@@ -362,7 +362,10 @@ last talked in. `Ctrl+a` lists those of every directory instead, and pressed aga
 the directory's; with nothing open, every directory's are listed. Typing
 narrows the list by a fuzzy match on the title and the directory. The keys
 [over the window](keys.md#over-the-window) move, choose and close the list.
-`Ctrl+g` groups the rows by agent, then by directory, then not at all.
+`Ctrl+g` groups the rows by agent, then by directory, then not at all. To
+find a conversation by what was said in it, the picker searches the
+conversations' words instead
+([picker](tree.md#searching-more-than-sessions-and-directories)).
 
 Below the list, the conversation under the cursor shows its first prompt, in
 full, and its latest turns, read from what its agent kept. It is read without

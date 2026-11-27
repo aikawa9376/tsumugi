@@ -109,23 +109,27 @@ fn conversation(path: &Path, dir: Option<&Path>, names: &HashMap<String, String>
 
 /// What the conversation kept in the record at `path` says.
 pub(super) fn preview(path: &Path) -> Option<Preview> {
-    crate::preview::read(path, |v| {
-        let p = &v["payload"];
-        if v["type"] != "response_item" || p["type"] != "message" {
-            return None;
-        }
-        match p["role"].as_str()? {
-            "user" => Some(Turn {
-                speaker: Speaker::User,
-                text: typed(&serde_json::to_vec(v).ok()?)?,
-            }),
-            "assistant" => Some(Turn {
-                speaker: Speaker::Agent,
-                text: crate::preview::text_of(&p["content"], "output_text")?,
-            }),
-            _ => None,
-        }
-    })
+    crate::preview::read(path, turn)
+}
+
+/// The turn the record `v` says, when it says one: what the user typed or
+/// the agent's text.
+pub(super) fn turn(v: &Value) -> Option<Turn> {
+    let p = &v["payload"];
+    if v["type"] != "response_item" || p["type"] != "message" {
+        return None;
+    }
+    match p["role"].as_str()? {
+        "user" => Some(Turn {
+            speaker: Speaker::User,
+            text: typed(&serde_json::to_vec(v).ok()?)?,
+        }),
+        "assistant" => Some(Turn {
+            speaker: Speaker::Agent,
+            text: crate::preview::text_of(&p["content"], "output_text")?,
+        }),
+        _ => None,
+    }
 }
 
 /// What the user typed, when `line` records a message of theirs. What Codex

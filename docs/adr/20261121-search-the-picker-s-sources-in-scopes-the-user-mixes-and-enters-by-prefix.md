@@ -20,7 +20,9 @@ its prefix first, and writes their own scopes in the settings, replacing
 those Tsumugi starts with. The sources are what the window already knows or
 can have the work host list for the project shown: sessions, directories,
 worktrees, resources, files and actions. The window ranks every source's rows
-by the same fuzzy match; the work host only lists the files.
+by the same fuzzy match; the work host only lists the files, and searches the
+words of past conversations itself
+(20261127-search-the-words-of-past-conversations-on-the-work-host-each-time-they-are-typed.md).
 
 ## Alternatives considered
 

@@ -189,12 +189,20 @@ pub(super) fn choose(state: &mut ViewState, at: usize) -> Vec<Effect> {
         return Vec::new();
     };
     close(&mut state.picker);
-    match row.session {
+    show_or_resume(state, environment, row.past, row.session)
+}
+
+/// The session `session` of `environment` shown, as it holds the
+/// conversation `past`, or else `past` resumed in a new session.
+pub(super) fn show_or_resume(
+    state: &mut ViewState,
+    environment: EnvironmentId,
+    past: Past,
+    session: Option<String>,
+) -> Vec<Effect> {
+    match session {
         Some(id) => content::show_session(state, environment, id),
-        None => vec![Effect::Resume {
-            environment,
-            past: row.past,
-        }],
+        None => vec![Effect::Resume { environment, past }],
     }
 }
 

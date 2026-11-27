@@ -42,7 +42,8 @@ pub use list::*;
 use resume::Resume;
 pub use scopes::Aim;
 pub use sources::{
-    ActionOffer, BranchOffer, FileOffer, NewWorktreeOffer, ResourceOffer, WorktreeOffer,
+    ActionOffer, BranchOffer, ConversationOffer, FileOffer, NewWorktreeOffer, ResourceOffer,
+    WorktreeOffer,
 };
 
 /// The most sessions, and the most directories, the picker going to a
@@ -135,6 +136,9 @@ impl PickerView {
             if aim.sources.contains(&PickerSource::Branches) {
                 sight.branches.insert(place.worktree.clone());
             }
+        }
+        if *environment == p.environment && aim.sources.contains(&PickerSource::Conversations) {
+            sight.conversations = sources::conversation_words(aim.query);
         }
         match GitHubTyped::parse(aim.query).filter(|_| clones) {
             Some(GitHubTyped::Owner(_)) => sight.accounts = true,
@@ -257,6 +261,14 @@ pub fn go_rows(picker: &GoPicker, home: &Path, hosts: &Hosts, tree: &TreeView) -
             PickerSource::Actions => rows.extend(sources::actions(query, cap)),
             PickerSource::Branches => {
                 rows.extend(sources::branches(hosts, picker.place.as_ref(), query, cap));
+            }
+            PickerSource::Conversations => {
+                rows.extend(sources::conversations(
+                    hosts,
+                    &picker.environment,
+                    query,
+                    cap,
+                ));
             }
         }
     }
@@ -591,6 +603,10 @@ pub(crate) fn choose(state: &mut ViewState, at: usize) -> Vec<Effect> {
             close(&mut state.picker);
             go_to_branch(state, b)
         }
+        Some(Choice::Conversation(c)) => {
+            close(&mut state.picker);
+            resume::show_or_resume(state, c.environment, c.found.past, c.session)
+        }
         Some(Choice::Owner(owner)) => query(&mut state.picker, GitHubTyped::owner_query(&owner)),
         Some(Choice::GitHubHelp) => query(&mut state.picker, GitHubTyped::PREFIX.to_string()),
         None => Vec::new(),
@@ -816,7 +832,8 @@ fn under_cursor(state: &ViewState) -> Option<(EnvironmentId, PathBuf)> {
         | Choice::NewWorktree(_)
         | Choice::Resource(_)
         | Choice::File(_)
-        | Choice::Action(_) => None,
+        | Choice::Action(_)
+        | Choice::Conversation(_) => None,
     }
 }
 

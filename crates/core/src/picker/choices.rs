@@ -10,7 +10,8 @@ use tsumugi_protocol::{Offers, PickWork};
 
 use super::fuzzy::{Query, best};
 use super::sources::{
-    ActionOffer, BranchOffer, FileOffer, NewWorktreeOffer, ResourceOffer, WorktreeOffer,
+    ActionOffer, BranchOffer, ConversationOffer, FileOffer, NewWorktreeOffer, ResourceOffer,
+    WorktreeOffer,
 };
 use crate::attention::{self, Changes};
 use crate::completion::Completions;
@@ -52,6 +53,8 @@ pub enum Mark {
     Action,
     /// A branch to go to or switch to.
     Branch,
+    /// A conversation an agent kept, found by what was said in it.
+    Conversation,
 }
 
 /// What the scratch row says.
@@ -87,6 +90,8 @@ pub enum Choice {
     Action(ActionOffer),
     /// A branch to go to, or switch the worktree shown to.
     Branch(BranchOffer),
+    /// A conversation to show, or resume in a new session.
+    Conversation(ConversationOffer),
 }
 
 impl Choice {
@@ -114,6 +119,11 @@ impl Choice {
             (Choice::Action(a), Choice::Action(b)) => a.name == b.name,
             (Choice::Branch(a), Choice::Branch(b)) => {
                 a.environment == b.environment && a.point == b.point
+            }
+            (Choice::Conversation(a), Choice::Conversation(b)) => {
+                a.environment == b.environment
+                    && a.found.past.agent == b.found.past.agent
+                    && a.found.past.id == b.found.past.id
             }
             _ => false,
         }
@@ -613,6 +623,26 @@ pub fn labelled_lines(
                         mark: Mark::Branch,
                     },
                 ),
+                Choice::Conversation(c) => {
+                    let past = &c.found.past;
+                    let place = format!("{} · {}", past.title, short(&past.cwd, home));
+                    (
+                        Some(PickerSource::Conversations.heading()),
+                        Line {
+                            heading: None,
+                            name: c.found.turn.text.clone(),
+                            place: Some(match label(&c.environment) {
+                                Some(environment) => format!("{environment} · {place}"),
+                                None => place,
+                            }),
+                            badge: match c.found.turns {
+                                0 | 1 => past.agent.label().to_string(),
+                                n => format!("{} · {n} turns", past.agent.label()),
+                            },
+                            mark: Mark::Conversation,
+                        },
+                    )
+                }
             };
             let heading = group.filter(|_| last != Some(group));
             last = Some(group);

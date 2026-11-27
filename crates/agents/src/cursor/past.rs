@@ -173,7 +173,7 @@ fn conversation(id: String, path: PathBuf, meta: &Meta, dir: Option<&Path>) -> O
 
 /// The turn `record` says, when it says one. Cursor wraps what the user
 /// typed in a tag.
-fn turn(record: &Value) -> Option<Turn> {
+pub(super) fn turn(record: &Value) -> Option<Turn> {
     let content = &record["message"]["content"];
     let (speaker, text) = match record["role"].as_str()? {
         "user" => {

@@ -34,6 +34,7 @@ mod place;
 mod ports;
 mod processes;
 mod repository;
+mod search;
 pub(crate) mod sessions;
 mod standings;
 mod system;
@@ -342,6 +343,7 @@ pub fn start(watched: Watched) {
     crate::environment::spawn(owners::watch(watched.clone()));
     crate::environment::spawn(files::watch(watched.clone()));
     crate::environment::spawn(branches::watch(watched.clone()));
+    crate::environment::spawn(search::watch(watched.clone()));
     crate::environment::spawn(commands::watch(watched.clone()));
     crate::environment::spawn(place::watch(watched.clone()));
     crate::environment::spawn(entries::watch(watched.clone()));

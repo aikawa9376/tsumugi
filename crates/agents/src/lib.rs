@@ -18,6 +18,7 @@ pub mod patch;
 pub mod pi;
 mod preview;
 pub mod rules;
+mod search;
 pub mod skills;
 mod tail;
 #[cfg(test)]
@@ -28,6 +29,7 @@ mod verdict;
 pub use codex::hook_args as codex_hook_args;
 pub use delivery::{DeliveryFailure, DeliveryFuture};
 pub use own_login::conflict;
+pub use search::Words;
 pub use verdict::*;
 
 use std::path::{Path, PathBuf};
@@ -554,6 +556,16 @@ pub trait AgentAdapter: Sync {
     }
     /// What the conversation `past` says, read from the file it is kept in.
     fn preview(&self, _past: &tsumugi_model::Past) -> Option<tsumugi_model::Preview> {
+        None
+    }
+    /// The first turn of the conversation `past` that holds `words`, cut
+    /// around them, and how many of its turns do, read from the file it is
+    /// kept in; none when no turn does or it is kept in no file.
+    fn search(
+        &self,
+        _past: &tsumugi_model::Past,
+        _words: &Words,
+    ) -> Option<(tsumugi_model::Turn, usize)> {
         None
     }
     /// The conversations the agent kept that ran in `dir`, or in any

@@ -206,6 +206,13 @@ impl AgentAdapter for Pi {
     fn preview(&self, past: &tsumugi_model::Past) -> Option<tsumugi_model::Preview> {
         sessions::preview(past.log.as_deref()?)
     }
+    fn search(
+        &self,
+        past: &tsumugi_model::Past,
+        words: &crate::Words,
+    ) -> Option<(tsumugi_model::Turn, usize)> {
+        crate::search::read(past.log.as_deref()?, words, sessions::turn)
+    }
 
     fn past(
         &self,

@@ -89,18 +89,22 @@ fn conversation(path: &Path) -> Option<Past> {
 
 /// What the conversation kept in the file at `path` says.
 pub(crate) fn preview(path: &Path) -> Option<Preview> {
-    crate::preview::read(path, |v| {
-        if v["isMeta"] == true || v["isSidechain"] == true {
-            return None;
-        }
-        let content = &v["message"]["content"];
-        let (speaker, text) = match v["type"].as_str()? {
-            "user" => (Speaker::User, typed(content)?),
-            "assistant" => (Speaker::Agent, crate::preview::text_of(content, "text")?),
-            _ => return None,
-        };
-        Some(Turn { speaker, text })
-    })
+    crate::preview::read(path, turn)
+}
+
+/// The turn the record `v` says, when it says one of the conversation's
+/// own: what the user typed or the agent's text.
+pub(crate) fn turn(v: &Value) -> Option<Turn> {
+    if v["isMeta"] == true || v["isSidechain"] == true {
+        return None;
+    }
+    let content = &v["message"]["content"];
+    let (speaker, text) = match v["type"].as_str()? {
+        "user" => (Speaker::User, typed(content)?),
+        "assistant" => (Speaker::Agent, crate::preview::text_of(content, "text")?),
+        _ => return None,
+    };
+    Some(Turn { speaker, text })
 }
 
 #[derive(Default)]
@@ -200,6 +204,37 @@ mod tests {
         assert_eq!(got[0].cwd, PathBuf::from("/src/api"));
         assert_eq!(got[0].title, "fix the login");
         assert!(got[0].at_ms > 0);
+    }
+
+    #[test]
+    fn a_search_finds_what_was_said_not_what_tools_printed_or_subagents_said() {
+        let projects = tempfile::tempdir().unwrap();
+        let assistant = |content: Value| {
+            line(json!({"type": "assistant", "message": {"role": "assistant", "content": content}}))
+        };
+        let path = write(
+            projects.path(),
+            "/r",
+            "a1",
+            &[
+                user("/r", json!("rename the parser")),
+                assistant(
+                    json!([{"type": "tool_use", "name": "Grep", "input": {"pattern": "parser"}}]),
+                ),
+                user(
+                    "/r",
+                    json!([{"type": "tool_result", "content": "parser.rs"}]),
+                ),
+                line(json!({"type": "user", "isSidechain": true,
+                    "message": {"role": "user", "content": "the parser"}})),
+                assistant(json!([{"type": "text", "text": "The parser is renamed."}])),
+            ],
+        );
+        let words = crate::Words::new("parser").unwrap();
+        let (first, turns) = crate::search::read(&path, &words, turn).unwrap();
+        assert_eq!(first.speaker, Speaker::User);
+        assert_eq!(first.text, "rename the parser");
+        assert_eq!(turns, 2);
     }
 
     #[test]

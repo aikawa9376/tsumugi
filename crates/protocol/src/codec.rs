@@ -450,6 +450,7 @@ mod tests {
                 accounts: true,
                 files: BTreeSet::from(["/w".into()]),
                 branches: BTreeSet::from(["/w".into()]),
+                conversations: Some("login".into()),
             }),
             place: Some(crate::HostPath::local("/w")),
             commands: Some(CommandsSight {
@@ -961,6 +962,22 @@ mod tests {
                         },
                         subject: "first".into(),
                         checked_out: Some("/w".into()),
+                    }],
+                )]
+                .into(),
+                conversations: [(
+                    "login".into(),
+                    vec![tsumugi_model::Found {
+                        past: tsumugi_model::Past {
+                            id: "c1".into(),
+                            cwd: "/w".into(),
+                            ..Default::default()
+                        },
+                        turn: tsumugi_model::Turn {
+                            speaker: tsumugi_model::Speaker::Agent,
+                            text: "the login is fixed".into(),
+                        },
+                        turns: 2,
                     }],
                 )]
                 .into(),

@@ -603,6 +603,17 @@ session or starts one as above. The sources are:
   where it is checked out; choosing one goes to it, and `Ctrl+o` switches the
   worktree shown to it instead ([branches](#going-to-a-branch)). They are read
   only while a scope that searches them is in use;
+- **conversations**, every conversation the agents kept in the environment
+  shown ([resuming](sessions.md#resuming-a-past-conversation)), searched for
+  the words typed in what the user and the agent said, not in what tools
+  printed; a letter's case is ignored unless one is typed in upper case. Each
+  row is one conversation, the newest first, with what was said around the
+  words, its title and directory, and how many of its turns hold them.
+  Choosing one shows the session that holds it, or else resumes it in a new
+  session as the list of past conversations does. Nothing is searched for
+  fewer than two characters, and only while a scope that searches them is in
+  use. A conversation its agent keeps in no file, as OpenCode's, is not
+  searched;
 - **actions**, everything the keys and menus run
   ([keys](reference/keys.md#actions)), by the name the menus give it or the
   name bindings use; choosing one closes the picker and runs it as its key
@@ -614,8 +625,8 @@ What is typed stays. A scope with a prefix is entered by typing the prefix
 first, and what follows is what is searched for, as `>` for the actions: the
 prefix wins over the scope stepped to. A prefix of letters stands alone as a
 word. The picker starts with scopes for going to a session or a directory,
-for the actions, the files, the resources, the worktrees and the branches each
-alone, and for the worktrees, resources and files together; the settings replace them with any mix and any
+for the actions, the files, the resources, the worktrees, the branches and the
+conversations each alone, and for the worktrees, resources and files together; the settings replace them with any mix and any
 prefixes ([settings](reference/settings.md#picker)). Adding to the tree
 offers directories alone, whatever the scopes say.
 

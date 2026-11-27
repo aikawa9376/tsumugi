@@ -26,6 +26,9 @@ pub struct PickSight {
     /// The worktrees whose repository's branches the picker offers.
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub branches: BTreeSet<PathBuf>,
+    /// What the picker searches the conversations the agents kept for.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub conversations: Option<String>,
 }
 
 /// The directories offered, by where each was found, in the order each
@@ -69,6 +72,11 @@ pub struct PickWork {
     /// closes.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub branches: BTreeMap<PathBuf, Vec<tsumugi_model::StartChoice>>,
+    /// The conversations found holding what was searched for, by what was,
+    /// the newest first; none for what has not been searched yet, and none
+    /// once the picker closes.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub conversations: BTreeMap<String, Vec<tsumugi_model::Found>>,
 }
 
 /// One change to what the host listed for the picker.
@@ -97,6 +105,11 @@ pub enum PickChange {
         worktree: PathBuf,
         branches: Vec<tsumugi_model::StartChoice>,
     },
+    /// The conversations found holding `words`.
+    Conversations {
+        words: String,
+        found: Vec<tsumugi_model::Found>,
+    },
     /// The host no longer lists them.
     Left,
 }
@@ -122,15 +135,21 @@ impl PickWork {
                 let was = self.branches.insert(worktree, branches.clone());
                 was.as_ref() != Some(&branches)
             }
+            PickChange::Conversations { words, found } => {
+                let was = self.conversations.insert(words, found.clone());
+                was.as_ref() != Some(&found)
+            }
             PickChange::Left => {
                 let owned = !self.owned.is_empty();
                 let files = !self.files.is_empty();
                 let branches = !self.branches.is_empty();
+                let conversations = !self.conversations.is_empty();
                 self.owned.clear();
                 self.files.clear();
                 self.branches.clear();
+                self.conversations.clear();
                 let accounts = set(&mut self.accounts, None);
-                set(&mut self.offers, None) | owned | accounts | files | branches
+                set(&mut self.offers, None) | owned | accounts | files | branches | conversations
             }
         }
     }
@@ -199,6 +218,30 @@ mod tests {
         assert_eq!(work.branches[Path::new("/w")].len(), 2);
         assert!(work.apply(PickChange::Left));
         assert!(work.branches.is_empty());
+    }
+
+    #[test]
+    fn the_conversations_found_are_kept_by_the_words_until_the_picker_closes() {
+        let mut work = PickWork::default();
+        let found = |words: &str, ids: &[&str]| PickChange::Conversations {
+            words: words.into(),
+            found: ids
+                .iter()
+                .map(|id| tsumugi_model::Found {
+                    past: tsumugi_model::Past {
+                        id: id.to_string(),
+                        ..Default::default()
+                    },
+                    ..Default::default()
+                })
+                .collect(),
+        };
+        assert!(work.apply(found("log", &["a"])));
+        assert!(!work.apply(found("log", &["a"])));
+        assert!(work.apply(found("login", &[])));
+        assert_eq!(work.conversations["log"].len(), 1);
+        assert!(work.apply(PickChange::Left));
+        assert!(work.conversations.is_empty());
     }
 
     #[test]

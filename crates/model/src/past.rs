@@ -57,6 +57,15 @@ pub struct Preview {
     pub recent: Vec<Turn>,
 }
 
+/// A conversation found holding the words searched for: the first turn that
+/// holds them, cut around them, and how many of its turns do.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Found {
+    pub past: Past,
+    pub turn: Turn,
+    pub turns: usize,
+}
+
 /// The most a title keeps of what it is made from, in characters.
 const TITLE_CHARS: usize = 200;
 

@@ -89,6 +89,56 @@ impl BranchOffer {
     }
 }
 
+/// A conversation an agent kept, found holding the words typed, to show or
+/// resume.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ConversationOffer {
+    pub environment: EnvironmentId,
+    pub found: tsumugi_model::Found,
+    /// The session of this instance that holds it, if one does.
+    pub session: Option<String>,
+}
+
+/// What the host is asked to search the conversations for, for `query`:
+/// none while nothing is typed.
+pub fn conversation_words(query: &str) -> Option<String> {
+    Some(query.trim().to_string()).filter(|q| !q.is_empty())
+}
+
+/// The conversations the host of `environment` found holding what `query`
+/// asks for, in the order it found them, at most `cap`; none until it has
+/// searched for it.
+pub fn conversations(
+    hosts: &Hosts,
+    environment: &EnvironmentId,
+    query: &str,
+    cap: usize,
+) -> Vec<Choice> {
+    let Some(work) = hosts.work(environment) else {
+        return Vec::new();
+    };
+    let Some(found) = conversation_words(query).and_then(|w| work.pick.conversations.get(&w))
+    else {
+        return Vec::new();
+    };
+    let sessions = work.tree.sessions();
+    found
+        .iter()
+        .take(cap)
+        .map(|f| {
+            let session = sessions
+                .iter()
+                .find(|s| s.agent == f.past.agent && s.session_id == f.past.id)
+                .map(|s| s.id.clone());
+            Choice::Conversation(ConversationOffer {
+                environment: environment.clone(),
+                found: f.clone(),
+                session,
+            })
+        })
+        .collect()
+}
+
 /// An action to run, as the keys and menus name it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ActionOffer {

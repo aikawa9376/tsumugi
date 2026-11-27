@@ -547,7 +547,8 @@ impl Default for PickerSettings {
 }
 
 /// Where the picker's rows come from: `sessions`, `directories`,
-/// `worktrees`, `resources`, `files` or `actions`.
+/// `worktrees`, `resources`, `files`, `actions`, `branches` or
+/// `conversations`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "lowercase")]
 pub enum PickerSource {
@@ -565,6 +566,9 @@ pub enum PickerSource {
     Actions,
     // The branches of the repository of the project shown.
     Branches,
+    // What was said in the conversations the agents kept, searched for the
+    // words typed.
+    Conversations,
 }
 
 impl PickerSource {
@@ -578,6 +582,7 @@ impl PickerSource {
             PickerSource::Files => "Files",
             PickerSource::Actions => "Actions",
             PickerSource::Branches => "Branches",
+            PickerSource::Conversations => "Conversations",
         }
     }
 }
@@ -616,6 +621,7 @@ impl PickerScope {
             Self::of("Resources", "*", &[Resources]),
             Self::of("Worktrees", ":", &[Worktrees]),
             Self::of("Branches", "@", &[Branches]),
+            Self::of("Conversations", "#", &[Conversations]),
             Self::of("Project", "&", &[Worktrees, Resources, Files]),
         ]
     }

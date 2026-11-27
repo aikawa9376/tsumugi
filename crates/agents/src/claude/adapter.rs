@@ -170,6 +170,13 @@ impl AgentAdapter for Claude {
     fn preview(&self, past: &tsumugi_model::Past) -> Option<tsumugi_model::Preview> {
         super::past::preview(past.log.as_deref()?)
     }
+    fn search(
+        &self,
+        past: &tsumugi_model::Past,
+        words: &crate::Words,
+    ) -> Option<(tsumugi_model::Turn, usize)> {
+        crate::search::read(past.log.as_deref()?, words, super::past::turn)
+    }
     fn past(
         &self,
         context: &AgentContext,

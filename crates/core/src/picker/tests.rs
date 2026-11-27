@@ -1028,7 +1028,7 @@ fn scope_name(run: &Scenario) -> String {
 fn the_picker_opens_on_the_first_scope_and_ctrl_g_steps_through_the_rest_and_round() {
     let mut run = scoped("");
     let mut seen = vec![scope_name(&run)];
-    for _ in 0..7 {
+    for _ in 0..8 {
         run = run.send(ctrl("g"));
         seen.push(scope_name(&run));
     }
@@ -1041,6 +1041,7 @@ fn the_picker_opens_on_the_first_scope_and_ctrl_g_steps_through_the_rest_and_rou
             "Resources",
             "Worktrees",
             "Branches",
+            "Conversations",
             "Project",
             "Go"
         ]
@@ -1467,5 +1468,92 @@ fn ctrl_shift_g_steps_back_round_to_the_last_scope() {
     let run = scoped("").send(Msg::PickerKey(Key::new("G").ctrl().shift()));
     assert_eq!(scope_name(&run), "Project");
     let run = run.send(Msg::PickerKey(Key::new("G").ctrl().shift()));
-    assert_eq!(scope_name(&run), "Branches");
+    assert_eq!(scope_name(&run), "Conversations");
+}
+
+fn conversations_asked(run: &Scenario) -> Option<String> {
+    run.state().picker.sight_in(&here())?.conversations
+}
+
+#[test]
+fn the_conversations_are_searched_on_the_host_for_what_is_typed_only_while_a_scope_offers_them() {
+    let run = scoped("").send(Msg::PickerQuery("login".into()));
+    assert_eq!(conversations_asked(&run), None);
+    let run = run.send(Msg::PickerQuery("#  the login ".into()));
+    assert_eq!(conversations_asked(&run).as_deref(), Some("the login"));
+    let run = run.send(Msg::PickerQuery("# ".into()));
+    assert_eq!(conversations_asked(&run), None);
+}
+
+fn found(id: &str, said: &str, turns: usize) -> tsumugi_model::Found {
+    tsumugi_model::Found {
+        past: tsumugi_model::Past {
+            agent: tsumugi_model::Agent::Claude,
+            id: id.into(),
+            cwd: format!("{HOME}/src").into(),
+            title: format!("{id} title"),
+            ..Default::default()
+        },
+        turn: tsumugi_model::Turn {
+            speaker: tsumugi_model::Speaker::Agent,
+            text: said.into(),
+        },
+        turns,
+    }
+}
+
+/// The picker searching the conversations for `login`, which the host
+/// found in `conv-a`, the conversation of session `a`, and in `conv-b`.
+fn searching() -> Scenario {
+    Scenario::new()
+        .send(Msg::Opened {
+            environment: here(),
+            home: HOME.into(),
+        })
+        .event(listing([session("a").session_id("conv-a")]))
+        .send(Msg::PickerOpen)
+        .send(Msg::PickerQuery("#login".into()))
+        .tell(PickChange::Conversations {
+            words: "login".into(),
+            found: vec![
+                found("conv-b", "the login is fixed", 3),
+                found("conv-a", "fix the login", 1),
+            ],
+        })
+}
+
+#[test]
+fn the_conversations_found_are_listed_as_the_host_found_them_with_what_was_said() {
+    let run = searching();
+    assert_eq!(names(&run), ["the login is fixed", "fix the login"]);
+    let lines = go_lines(
+        picker(&run),
+        &run.state().picker.home,
+        &run.state().hosts,
+        &run.state().tree,
+    );
+    assert_eq!(lines[0].heading, Some("Conversations"));
+    assert!(lines.iter().all(|l| l.mark == Mark::Conversation));
+    assert_eq!(lines[0].place.as_deref(), Some("conv-b title · ~/src"));
+    assert_eq!(lines[0].badge, "Claude Code · 3 turns");
+    assert_eq!(lines[1].badge, "Claude Code");
+    let run = run.send(Msg::PickerQuery("#logout".into()));
+    assert!(names(&run).is_empty(), "not searched for yet");
+}
+
+#[test]
+fn choosing_a_conversation_found_resumes_it_unless_a_session_holds_it() {
+    let run = searching().send(Msg::PickerChoose(0));
+    assert_eq!(run.state().picker.open, None);
+    assert!(run.last_effects().contains(&Effect::Resume {
+        environment: here(),
+        past: found("conv-b", "", 0).past,
+    }));
+    let run = searching().send(Msg::PickerChoose(1));
+    assert!(
+        !run.last_effects()
+            .iter()
+            .any(|e| matches!(e, Effect::Resume { .. }))
+    );
+    assert_eq!(run.state().content.showing().tab, Some(session_tab("a")));
 }

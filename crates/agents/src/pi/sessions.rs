@@ -186,22 +186,26 @@ pub(super) fn past(root: &Path, dir: Option<&Path>) -> Vec<Past> {
 
 /// What the conversation kept in the session file at `path` says.
 pub(super) fn preview(path: &Path) -> Option<Preview> {
-    crate::preview::read(path, |entry| {
-        if entry["type"] != "message" {
-            return None;
-        }
-        match entry["message"]["role"].as_str()? {
-            "user" => Some(Turn {
-                speaker: Speaker::User,
-                text: typed(entry)?,
-            }),
-            "assistant" => Some(Turn {
-                speaker: Speaker::Agent,
-                text: crate::preview::text_of(&entry["message"]["content"], "text")?,
-            }),
-            _ => None,
-        }
-    })
+    crate::preview::read(path, turn)
+}
+
+/// The turn the session entry `entry` says, when it says one: what the user
+/// typed or the agent's text.
+pub(super) fn turn(entry: &Value) -> Option<Turn> {
+    if entry["type"] != "message" {
+        return None;
+    }
+    match entry["message"]["role"].as_str()? {
+        "user" => Some(Turn {
+            speaker: Speaker::User,
+            text: typed(entry)?,
+        }),
+        "assistant" => Some(Turn {
+            speaker: Speaker::Agent,
+            text: crate::preview::text_of(&entry["message"]["content"], "text")?,
+        }),
+        _ => None,
+    }
 }
 
 /// The prompts sent in `project`, oldest first, from every conversation Pi

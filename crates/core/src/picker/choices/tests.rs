@@ -259,6 +259,7 @@ fn chosen(found: &[Choice]) -> Vec<String> {
             Choice::File(f) => format!("file {}", f.path),
             Choice::Action(a) => format!("action {}", a.name),
             Choice::Branch(b) => format!("branch {}", b.point.name()),
+            Choice::Conversation(c) => format!("conversation {}", c.found.past.id),
         })
         .collect()
 }
