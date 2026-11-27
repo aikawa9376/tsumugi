@@ -921,6 +921,34 @@ mod tests {
     }
 
     #[test]
+    fn claude_reads_the_conversation_of_a_session_that_moved_from_where_it_started() {
+        let home = tempfile::tempdir().unwrap();
+        let context = AgentContext {
+            home: Some(home.path().into()),
+            ..AgentContext::builtin(Agent::Claude)
+        };
+        let kept = crate::claude::places::transcript(&context, home.path(), Path::new("/r"), "c1");
+        std::fs::create_dir_all(kept.parent().unwrap()).unwrap();
+        let prompt = serde_json::json!({
+            "type": "user",
+            "message": {"role": "user", "content": "fix the tree"},
+        });
+        std::fs::write(&kept, format!("{prompt}\n")).unwrap();
+        let session = tsumugi_model::Session {
+            agent: Agent::Claude,
+            session_id: "c1".into(),
+            cwd: "/r-wt/fix".into(),
+            started_in: Some("/r".into()),
+            ..Default::default()
+        };
+        let mut reader = adapter(Agent::Claude)
+            .transcript(&context, home.path(), &session)
+            .unwrap();
+        reader.read();
+        assert!(!reader.messages().is_empty());
+    }
+
+    #[test]
     fn claude_startup_classification_requires_a_live_prompt_or_human_decision() {
         use tsumugi_model::StartupReadiness::*;
         let claude = adapter(Agent::Claude);

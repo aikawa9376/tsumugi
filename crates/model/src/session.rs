@@ -131,7 +131,13 @@ pub struct Session {
     /// until it is listed.
     pub pid: Option<u32>,
     pub name: String,
+    /// Where it works: the directory it started in, or the worktree its
+    /// agent moved to since.
     pub cwd: PathBuf,
+    /// The directory it started in, where its agent keeps its conversation,
+    /// once its agent has moved elsewhere; none while it works there.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub started_in: Option<PathBuf>,
     pub state: State,
     /// What its program said with the state it last reported, if anything.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -233,6 +239,12 @@ impl Rest {
 }
 
 impl Session {
+    /// The directory it started in, which its conversation is read and
+    /// resumed from wherever it works now.
+    pub fn started_dir(&self) -> &std::path::Path {
+        self.started_in.as_deref().unwrap_or(&self.cwd)
+    }
+
     /// Whether it can be put to sleep and woken into its conversation again:
     /// the host keeps a record of it, it told its conversation, it is not
     /// Cursor's or a command agent's, which cannot be resumed from Tsumugi,
@@ -362,6 +374,18 @@ pub fn parse_agents(json: &str) -> Result<Vec<Running>, ParseError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_session_that_moved_keeps_the_directory_it_started_in_for_its_conversation() {
+        let stayed = crate::testing::session("a").cwd("/r").build();
+        assert_eq!(stayed.started_dir(), std::path::Path::new("/r"));
+        let moved = crate::testing::session("a")
+            .cwd("/r-wt/fix")
+            .started_in("/r")
+            .build();
+        assert_eq!(moved.cwd, PathBuf::from("/r-wt/fix"));
+        assert_eq!(moved.started_dir(), std::path::Path::new("/r"));
+    }
 
     #[test]
     fn an_exit_keeps_the_last_lines_that_say_something_and_the_end_of_a_long_one() {

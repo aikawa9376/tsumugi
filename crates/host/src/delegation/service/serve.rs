@@ -110,6 +110,7 @@ async fn dispatch(context: &Context, request: Request) -> Result<Value> {
         Command::ReportDone(asked) => report_done(context, &caller, asked).await,
         Command::Wait(asked) => wait(context, &caller, asked).await,
         Command::Prompted { cleared } => prompted(context, &caller, cleared).await,
+        Command::Here { dir } => super::moves::here(context, &caller, dir).await,
         Command::TimelineTasks(asked) => record_timeline(context, &caller, asked).await,
         Command::Timeline => {
             let code = caller.code.clone();

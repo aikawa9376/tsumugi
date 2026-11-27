@@ -14,6 +14,9 @@ pub const NAME: &str = "tsumugi.name";
 /// The directory a session was started in, which the daemon does not list
 /// (felis-terminal/felis#7).
 pub(crate) const CWD: &str = "tsumugi.cwd";
+/// The worktree a session's agent moved to and works in, which the session
+/// is placed in instead of the directory it started in.
+pub(crate) const HERE: &str = "tsumugi.here";
 const STARTED: &str = "tsumugi.started";
 /// The file a Neovim was started on.
 const FILE: &str = "tsumugi.file";
@@ -50,6 +53,9 @@ const RESTORED: &str = "tsumugi.restored";
 const FLOATING: &str = "tsumugi.floating";
 
 /// A session the daemon holds, as what it runs.
+// Not boxed: a `Kept` lives only while a listing is read, and its sessions
+// are moved out at once, so the size the agent's variant takes costs nothing.
+#[allow(clippy::large_enum_variant)]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Kept {
     Agent(Session),
@@ -109,40 +115,47 @@ pub fn read_any_environment(session: &tsumugi_term::Session) -> Option<Kept> {
     let cwd = PathBuf::from(tags::value(t, CWD)?);
     let kind = tags::value(t, KIND)?;
     match tsumugi_model::Agent::parse(&kind) {
-        Some(agent) => Some(Kept::Agent(Session {
-            delegation: tags::value(t, SESSION_TAG).and_then(|id| id.parse().ok()),
-            code: tags::value(t, CODE_TAG).and_then(|code| code.parse().ok()),
-            parent: tags::value(t, PARENT_TAG).and_then(|id| id.parse().ok()),
-            show: tags::value(t, SHOW_TAG).is_some(),
-            agent,
-            profile: match tags::value(t, PROFILE) {
-                Some(id) => id.parse().ok()?,
-                None => ProfileId::builtin(agent),
-            },
-            home: tags::value(t, HOME).map(PathBuf::from),
-            profile_name: String::new(),
-            id: hex(session.id),
-            session_id: tags::value(t, CONVERSATION).unwrap_or_default(),
-            pid: tags::value(t, PID).and_then(|p| p.parse().ok()),
-            name,
-            cwd,
-            state: session
-                .status
-                .as_ref()
-                .map(|s| State::reported(&s.state, s.kind.as_deref()))
-                .unwrap_or(State::Starting),
-            status_message: session.status.as_ref().and_then(|s| s.msg.clone()),
-            started_ms: tags::value(t, STARTED).and_then(|s| s.parse().ok()),
-            last_input_ms: tags::value(t, LAST_INPUT).and_then(|s| s.parse().ok()),
-            permissions: match tags::value(t, PERMISSIONS) {
-                Some(raw) => serde_json::from_str(&raw).ok()?,
-                None => tsumugi_model::AgentPermissions::Default,
-            },
-            tsumugi_editor: tags::value(t, EDITOR).is_some(),
-            restored_from: tags::value(t, RESTORED),
-            rest: None,
-            exit: None,
-        })),
+        Some(agent) => {
+            let here = tags::value(t, HERE).map(PathBuf::from);
+            Some(Kept::Agent(Session {
+                delegation: tags::value(t, SESSION_TAG).and_then(|id| id.parse().ok()),
+                code: tags::value(t, CODE_TAG).and_then(|code| code.parse().ok()),
+                parent: tags::value(t, PARENT_TAG).and_then(|id| id.parse().ok()),
+                show: tags::value(t, SHOW_TAG).is_some(),
+                agent,
+                profile: match tags::value(t, PROFILE) {
+                    Some(id) => id.parse().ok()?,
+                    None => ProfileId::builtin(agent),
+                },
+                home: tags::value(t, HOME).map(PathBuf::from),
+                profile_name: String::new(),
+                id: hex(session.id),
+                session_id: tags::value(t, CONVERSATION).unwrap_or_default(),
+                pid: tags::value(t, PID).and_then(|p| p.parse().ok()),
+                name,
+                started_in: here
+                    .as_ref()
+                    .filter(|here| **here != cwd)
+                    .map(|_| cwd.clone()),
+                cwd: here.unwrap_or(cwd),
+                state: session
+                    .status
+                    .as_ref()
+                    .map(|s| State::reported(&s.state, s.kind.as_deref()))
+                    .unwrap_or(State::Starting),
+                status_message: session.status.as_ref().and_then(|s| s.msg.clone()),
+                started_ms: tags::value(t, STARTED).and_then(|s| s.parse().ok()),
+                last_input_ms: tags::value(t, LAST_INPUT).and_then(|s| s.parse().ok()),
+                permissions: match tags::value(t, PERMISSIONS) {
+                    Some(raw) => serde_json::from_str(&raw).ok()?,
+                    None => tsumugi_model::AgentPermissions::Default,
+                },
+                tsumugi_editor: tags::value(t, EDITOR).is_some(),
+                restored_from: tags::value(t, RESTORED),
+                rest: None,
+                exit: None,
+            }))
+        }
         None if kind == "terminal" => Some(Kept::Terminal(TerminalSession {
             id: session.id,
             resource_id: tags::value(t, RESOURCE)?.parse().ok()?,
@@ -211,6 +224,11 @@ pub fn agent_tags(
     ));
     out.extend(tags::tagged(KIND, agent.key()));
     out
+}
+
+/// The tag saying a session's agent works in `dir`.
+pub fn here_tags(dir: &std::path::Path) -> Vec<String> {
+    tags::tagged(HERE, &dir.to_string_lossy())
 }
 
 /// The tags naming the profile a session started from and the folder of its
@@ -496,6 +514,28 @@ mod tests {
             status: None,
             sequence: 1,
         }
+    }
+
+    #[test]
+    fn a_session_whose_agent_moved_works_there_and_keeps_where_it_started() {
+        let tags = fix_tags("uuid", &tsumugi_model::AgentPermissions::Default, 0);
+        let Some(Kept::Agent(stayed)) = read(&kept(1, tags.clone())) else {
+            panic!("an agent session")
+        };
+        assert_eq!(stayed.started_in, None);
+        let mut moved = tags.clone();
+        moved.extend(here_tags(std::path::Path::new("/repo-wt/fix")));
+        let Some(Kept::Agent(moved)) = read(&kept(1, moved)) else {
+            panic!("an agent session")
+        };
+        assert_eq!(moved.cwd, PathBuf::from("/repo-wt/fix"));
+        assert_eq!(moved.started_dir(), stayed.cwd);
+        let mut back = tags;
+        back.extend(here_tags(&stayed.cwd));
+        let Some(Kept::Agent(back)) = read(&kept(1, back)) else {
+            panic!("an agent session")
+        };
+        assert_eq!((back.cwd, back.started_in), (stayed.cwd, None));
     }
 
     #[test]

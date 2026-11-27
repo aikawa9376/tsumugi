@@ -105,6 +105,11 @@ pub enum Command {
     Prompted {
         cleared: bool,
     },
+    /// The directory the caller's agent is in, told by its hooks, which
+    /// places the caller in the worktree it lies in.
+    Here {
+        dir: PathBuf,
+    },
     /// Record changes to the caller's timeline.
     TimelineTasks(TimelineTasks),
     /// The caller's timeline as it stands.

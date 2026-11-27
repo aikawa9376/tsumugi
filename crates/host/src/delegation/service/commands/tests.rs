@@ -1269,6 +1269,10 @@ fn a_resumed_session_runs_where_the_old_one_ran_as_the_old_one_was_started() {
     assert_eq!(request.name, "old-2");
     assert!(request.name_given);
     assert!(request.code.is_none());
+
+    old.started_in = Some("/repo".into());
+    let moved = resumed_request(&old, "old-3".into());
+    assert_eq!(moved.cwd, std::path::Path::new("/repo"), "where it started");
 }
 
 #[tokio::test]

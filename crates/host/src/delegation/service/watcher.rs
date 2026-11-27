@@ -285,7 +285,11 @@ impl Watcher {
         if (discovering || adapter.conversation_title_needs_lookup(title))
             && self.looking.insert(id)
         {
-            let (context, title, cwd) = (context.clone(), title.to_owned(), record.cwd.clone());
+            let (context, title, cwd) = (
+                context.clone(),
+                title.to_owned(),
+                record.started_dir().to_path_buf(),
+            );
             let (profile, home) = (record.profile.clone(), record.home.clone());
             let started_ms = record.started_ms;
             self.lookups.spawn(async move {
@@ -341,7 +345,7 @@ impl Watcher {
         };
         self.delivering.insert(id);
         let text = envelope(&message, sender.as_ref(), record.parent);
-        let (context, cwd) = (context.clone(), record.cwd.clone());
+        let (context, cwd) = (context.clone(), record.started_dir().to_path_buf());
         self.deliveries.spawn(async move {
             let handed = crate::execution::deliver(started, cwd, conversation, text).await;
             if handed.is_ok() {

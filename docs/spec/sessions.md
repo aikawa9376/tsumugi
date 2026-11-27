@@ -467,6 +467,22 @@ sessions of an instance have the same code, and a code is never given again.
 The tree and the session's tab show it beside the name, and other sessions and
 the `tsumugi session` commands take it wherever they take the session's id.
 
+## Where a session works
+
+A session is listed under the worktree it works in, and that worktree is the
+one its details tell of and the one the gate, merging, its ports and the
+worktree tools take as its own. It starts as the directory it was started in.
+When its agent moves into another worktree of the same repository, one it
+made itself or one that was there, the session moves with it, and back again
+when the agent returns. A directory outside that repository, or in no
+worktree, leaves it where it was. Claude Code sessions tell where they are as
+each prompt arrives and after each tool that can change the directory; a
+session of another agent stays where it started.
+
+Its conversation is still read, resumed and brought back from the directory
+it was started in, where its agent keeps it; a session brought back starts
+there, and moves again once its agent tells where it works.
+
 ## Renaming a session
 
 Double-clicking a session's name in the tree or its tab edits that name

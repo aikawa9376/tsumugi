@@ -102,6 +102,7 @@ pub fn resting(records: &[Session]) -> Vec<tsumugi_model::Session> {
                 session_id: record.conversation.clone().unwrap_or_default(),
                 name: record.name.clone(),
                 cwd: record.cwd.clone(),
+                started_in: record.started_in.clone(),
                 state: tsumugi_model::State::Idle,
                 started_ms: Some(record.started_ms),
                 permissions: record.permissions.clone(),
@@ -225,9 +226,9 @@ pub fn plan(
             ));
             continue;
         }
-        if !exists(&record.cwd) {
+        if !exists(record.started_dir()) {
             steps.push(refuse(
-                format!("{} is not there any more", record.cwd.display()),
+                format!("{} is not there any more", record.started_dir().display()),
                 None,
             ));
             continue;
@@ -431,7 +432,7 @@ async fn resume(
         name: record.name.clone(),
         name_given: record.name_given,
         code: Some(record.code.clone()),
-        cwd: record.cwd.clone(),
+        cwd: record.started_dir().to_path_buf(),
         permissions: record.permissions.clone(),
         resume: record.conversation.clone(),
         home: record.home.clone(),
@@ -683,6 +684,19 @@ mod tests {
                 "refuse shell: /gone is not there any more"
             ]
         );
+    }
+
+    #[test]
+    fn a_session_that_moved_comes_back_where_it_started_though_its_worktree_is_gone() {
+        let mut moved = interrupted("a", 1, Some("c1"));
+        moved.started_in = Some(moved.cwd.clone());
+        moved.cwd = "/repo-wt/gone".into();
+
+        let steps = plan(&chosen(&[1]), &[moved], &[], &[], |p| {
+            p != Path::new("/repo-wt/gone")
+        });
+
+        assert_eq!(outcomes(&steps), ["resume a"]);
     }
 
     #[test]

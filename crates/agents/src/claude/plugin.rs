@@ -24,9 +24,13 @@ pub fn install(program: &Path, dir: &Path) -> std::io::Result<()> {
 /// The tools Claude Code writes a file with, each naming it `file_path`.
 pub const WRITING_TOOLS: [&str; 3] = ["Edit", "MultiEdit", "Write"];
 
+/// The tools that can leave Claude Code in another directory than before.
+const MOVING_TOOLS: [&str; 3] = ["Bash", "EnterWorktree", "ExitWorktree"];
+
 /// The hooks that ask `program` what to tell Claude: once a conversation is
-/// cleared and as each prompt arrives; and that tell it of each file Claude
-/// is about to write and has written.
+/// cleared and as each prompt arrives; that tell it of each file Claude
+/// is about to write and has written; and that tell it where Claude is
+/// after a tool that can move it.
 fn hooks(program: &Path) -> String {
     let asked = serde_json::json!([{
         "type": "command",
@@ -37,7 +41,10 @@ fn hooks(program: &Path) -> String {
         "SessionStart": [{"matcher": "clear", "hooks": asked}],
         "UserPromptSubmit": [{"hooks": asked}],
         "PreToolUse": [{"matcher": WRITING_TOOLS.join("|"), "hooks": asked}],
-        "PostToolUse": [{"matcher": WRITING_TOOLS.join("|"), "hooks": asked}],
+        "PostToolUse": [
+            {"matcher": WRITING_TOOLS.join("|"), "hooks": asked},
+            {"matcher": MOVING_TOOLS.join("|"), "hooks": asked},
+        ],
     }});
     serde_json::to_string_pretty(&hooks).expect("the hooks are JSON")
 }
@@ -103,6 +110,19 @@ mod tests {
                 "{event}"
             );
         }
+    }
+
+    #[test]
+    fn the_plugin_tells_tsumugi_where_claude_is_after_each_tool_that_can_move_it() {
+        let dir = tempfile::tempdir().unwrap();
+        install(Path::new("/bin/tsumugi"), dir.path()).unwrap();
+        let hooks: serde_json::Value = serde_json::from_str(
+            &std::fs::read_to_string(dir.path().join("hooks/hooks.json")).unwrap(),
+        )
+        .unwrap();
+        let after = &hooks["hooks"]["PostToolUse"][1];
+        assert_eq!(after["matcher"], "Bash|EnterWorktree|ExitWorktree");
+        assert_eq!(after["hooks"][0]["command"], "/bin/tsumugi mcp hook");
     }
 
     #[test]

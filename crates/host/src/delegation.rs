@@ -1,5 +1,8 @@
 //! Sessions that open sessions beside them and message one another.
-use std::{fmt, path::PathBuf};
+use std::{
+    fmt,
+    path::{Path, PathBuf},
+};
 
 use serde::{Deserialize, Serialize};
 use tsumugi_model::Agent;
@@ -52,7 +55,13 @@ pub struct Session {
     pub profile: tsumugi_model::profile::ProfileId,
     pub home: Option<PathBuf>,
     pub name: String,
+    /// Where it works: the directory it started in, or the worktree its
+    /// agent moved to since.
     pub cwd: PathBuf,
+    /// The directory it started in, which its conversation is resumed from,
+    /// once its agent has moved elsewhere; none while it works there.
+    #[serde(default)]
+    pub started_in: Option<PathBuf>,
     pub terminal: Option<u128>,
     pub conversation: Option<String>,
     pub readiness: Readiness,
@@ -78,6 +87,14 @@ pub struct Session {
     pub rest: Option<tsumugi_model::Rest>,
     /// How its program left, when it exited on its own and that was seen.
     pub exit: Option<tsumugi_model::Exit>,
+}
+
+impl Session {
+    /// The directory it started in, which its conversation is resumed from
+    /// wherever it works now.
+    pub fn started_dir(&self) -> &Path {
+        self.started_in.as_deref().unwrap_or(&self.cwd)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

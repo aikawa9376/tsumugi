@@ -335,7 +335,7 @@ impl AgentAdapter for OpenCode {
         Some(Box::new(transcript::Transcript::open(
             context.clone(),
             session.session_id.clone(),
-            &session.cwd,
+            session.started_dir(),
             &tsumugi_model::paths::home(),
         )))
     }

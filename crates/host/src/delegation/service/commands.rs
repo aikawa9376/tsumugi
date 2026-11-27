@@ -678,7 +678,7 @@ fn resumed_request(old: &Session, name: String) -> crate::execution::StartReques
         model: old.model.clone(),
         name,
         name_given: old.name_given,
-        cwd: old.cwd.clone(),
+        cwd: old.started_dir().to_path_buf(),
         permissions: old.permissions.clone(),
         resume: old.conversation.clone(),
         home: old.home.clone(),

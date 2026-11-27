@@ -103,7 +103,10 @@ impl AgentAdapter for Claude {
         session: &tsumugi_model::Session,
         model: Option<String>,
     ) -> ContextProbe {
-        let (dir, id) = (session.cwd.clone(), session.session_id.clone());
+        let (dir, id) = (
+            session.started_dir().to_path_buf(),
+            session.session_id.clone(),
+        );
         Box::pin(async move {
             if id.is_empty() {
                 return None;
@@ -124,9 +127,10 @@ impl AgentAdapter for Claude {
         home: &Path,
         session: &tsumugi_model::Session,
     ) -> Option<Box<dyn ConversationReader>> {
-        let path = super::places::transcript(context, home, &session.cwd, &session.session_id);
+        let path =
+            super::places::transcript(context, home, session.started_dir(), &session.session_id);
         Some(Box::new(ClaudeConversation(
-            super::transcript::Transcript::new(path, &session.cwd, home.to_path_buf()),
+            super::transcript::Transcript::new(path, session.started_dir(), home.to_path_buf()),
         )))
     }
     fn work_behind(
@@ -135,7 +139,8 @@ impl AgentAdapter for Claude {
         home: &Path,
         session: &tsumugi_model::Session,
     ) -> Option<Box<dyn WorkBehind>> {
-        let path = super::places::transcript(context, home, &session.cwd, &session.session_id);
+        let path =
+            super::places::transcript(context, home, session.started_dir(), &session.session_id);
         Some(Box::new(super::subagents::Behind::new(&path)))
     }
     fn list_sessions(&self, context: AgentContext) -> Listing {

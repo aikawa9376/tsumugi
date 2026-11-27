@@ -13,7 +13,7 @@ use tsumugi_model::{Agent, AgentPermissions, Exit, Rest, SessionCode, TerminalSe
 use super::{Code, Error, Message, MessageId, Readiness, Result, Session, SessionId};
 use crate::settings::Settings;
 
-const SCHEMA_VERSION: i64 = 21;
+const SCHEMA_VERSION: i64 = 22;
 
 mod attempts;
 mod checkpoints;
@@ -242,6 +242,12 @@ const MIGRATIONS: &[&str] = &[
          error TEXT,
          PRIMARY KEY (issue, number)
      );",
+    // The worktree a session's agent moved to and works in, apart from the
+    // directory it started in, which its conversation is resumed from.
+    "CREATE TABLE IF NOT EXISTS moves (
+         session TEXT PRIMARY KEY REFERENCES sessions(id),
+         dir TEXT NOT NULL
+     );",
 ];
 
 /// What the window or the work host knows of a session before its program starts.
@@ -447,6 +453,31 @@ impl Store {
         )?;
         if changed == 0 {
             return Err(Error::new(Code::NotFound, "the session is unknown"));
+        }
+        Ok(())
+    }
+
+    /// Records that the agent of `id` works in `dir` now; `dir` being the
+    /// directory it started in puts it back there.
+    pub fn move_to(&mut self, id: SessionId, dir: &Path) -> Result<()> {
+        let started: Option<String> = self
+            .connection
+            .query_row(
+                "SELECT cwd FROM sessions WHERE id = ?1",
+                [id.to_string()],
+                |row| row.get(0),
+            )
+            .optional()?;
+        let started =
+            started.ok_or_else(|| Error::new(Code::NotFound, "the session is unknown"))?;
+        if Path::new(&started) == dir {
+            self.connection
+                .execute("DELETE FROM moves WHERE session = ?1", [id.to_string()])?;
+        } else {
+            self.connection.execute(
+                "INSERT OR REPLACE INTO moves (session, dir) VALUES (?1, ?2)",
+                params![id.to_string(), dir.to_string_lossy()],
+            )?;
         }
         Ok(())
     }
@@ -835,7 +866,7 @@ impl Store {
     }
 }
 
-const SESSION_COLUMNS: &str = "id, parent, agent, name, cwd, terminal, conversation, readiness, started_ms, ended, profile, home, model, permissions, generation, interrupted, brought_back_by, name_given, code, (SELECT rest FROM rests WHERE session = sessions.id) AS rest, (SELECT at_ms FROM exits WHERE session = sessions.id) AS exit_ms, (SELECT tail FROM exits WHERE session = sessions.id) AS exit_tail";
+const SESSION_COLUMNS: &str = "id, parent, agent, name, cwd, terminal, conversation, readiness, started_ms, ended, profile, home, model, permissions, generation, interrupted, brought_back_by, name_given, code, (SELECT rest FROM rests WHERE session = sessions.id) AS rest, (SELECT at_ms FROM exits WHERE session = sessions.id) AS exit_ms, (SELECT tail FROM exits WHERE session = sessions.id) AS exit_tail, (SELECT dir FROM moves WHERE session = sessions.id) AS moved";
 
 fn read_session(row: &rusqlite::Row<'_>) -> rusqlite::Result<Result<Session>> {
     let id: String = row.get("id")?;
@@ -860,6 +891,7 @@ fn read_session(row: &rusqlite::Row<'_>) -> rusqlite::Result<Result<Session>> {
     let rest: Option<String> = row.get("rest")?;
     let exit_ms: Option<i64> = row.get("exit_ms")?;
     let exit_tail: Option<String> = row.get("exit_tail")?;
+    let moved: Option<String> = row.get("moved")?;
     Ok((|| {
         Ok(Session {
             id: id.parse().map_err(Error::storage)?,
@@ -874,7 +906,8 @@ fn read_session(row: &rusqlite::Row<'_>) -> rusqlite::Result<Result<Session>> {
             profile: profile.parse().map_err(Error::storage)?,
             home: home.map(PathBuf::from),
             name,
-            cwd: PathBuf::from(cwd),
+            started_in: moved.as_ref().map(|_| PathBuf::from(&cwd)),
+            cwd: PathBuf::from(moved.unwrap_or(cwd)),
             terminal: terminal.as_deref().and_then(crate::sessions::id_of),
             conversation,
             readiness: Readiness::from_key(&readiness)
@@ -1606,6 +1639,27 @@ PRAGMA user_version = 1;
 
         assert!(store.known(given).unwrap().name_given);
         assert!(!store.known(made).unwrap().name_given);
+    }
+
+    #[test]
+    fn a_session_moved_works_in_its_new_worktree_and_keeps_where_it_started() {
+        let (_dir, mut store) = store();
+        let id = register(&mut store, None, "fix");
+        store.move_to(id, Path::new("/repo-wt/fix")).unwrap();
+        let moved = store.known(id).unwrap();
+        assert_eq!(
+            (moved.cwd.as_path(), moved.started_in.as_deref()),
+            (Path::new("/repo-wt/fix"), Some(Path::new("/repo")))
+        );
+        assert_eq!(moved.started_dir(), Path::new("/repo"));
+        store.move_to(id, Path::new("/repo")).unwrap();
+        let back = store.known(id).unwrap();
+        assert_eq!(
+            (back.cwd.as_path(), back.started_in),
+            (Path::new("/repo"), None)
+        );
+        let unknown = SessionId::new();
+        assert!(store.move_to(unknown, Path::new("/x")).is_err());
     }
 
     #[test]

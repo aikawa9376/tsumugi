@@ -626,9 +626,16 @@ async fn rpc_error<W: AsyncWrite + Unpin>(
 /// host tells the agent as a prompt arrives or once the conversation was
 /// cleared; nothing for any other event, or while the work host cannot say.
 /// Around a tool that writes files, the work host is told of each and
-/// nothing is said.
+/// nothing is said. With each of those events the work host is told the
+/// directory the agent is in, which places its session.
 async fn hook(event: &Value, daemon: impl Daemon) -> Option<Value> {
     let name = event["hook_event_name"].as_str()?;
+    let heard = matches!(name, "UserPromptSubmit" | "PreToolUse" | "PostToolUse")
+        || (name == "SessionStart" && event["source"] == "clear");
+    if heard && let Some(dir) = event["cwd"].as_str() {
+        let here = Command::Here { dir: dir.into() };
+        let _ = daemon.ask(here, None).await;
+    }
     let cleared = match name {
         "UserPromptSubmit" => false,
         "SessionStart" if event["source"] == "clear" => true,
@@ -894,6 +901,25 @@ mod tests {
             assert_eq!(hook(&event, daemon.clone()).await, None, "{source}");
             assert!(daemon.asked.lock().unwrap().is_empty(), "{source}");
         }
+    }
+
+    #[tokio::test]
+    async fn the_work_host_is_told_where_the_agent_is_as_a_prompt_arrives_and_after_a_tool() {
+        for event in [
+            json!({"hook_event_name": "UserPromptSubmit", "prompt": "hi", "cwd": "/w-wt/fix"}),
+            json!({"hook_event_name": "PostToolUse", "tool_name": "EnterWorktree",
+                "tool_use_id": "toolu_1", "tool_input": {}, "cwd": "/w-wt/fix"}),
+        ] {
+            let daemon = Fake::new();
+            hook(&event, daemon.clone()).await;
+            let asked = daemon.asked.lock().unwrap().clone();
+            assert_eq!(asked.first().map(String::as_str), Some("here"), "{event}");
+        }
+        let daemon = Fake::new();
+        let nowhere = json!({"hook_event_name": "PostToolUse", "tool_name": "Bash",
+            "tool_use_id": "toolu_1", "tool_input": {}});
+        hook(&nowhere, daemon.clone()).await;
+        assert!(daemon.asked.lock().unwrap().is_empty());
     }
 
     #[test]

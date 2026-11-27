@@ -40,6 +40,12 @@ impl SessionBuilder {
         self
     }
 
+    /// Started in `dir`, which it has since left for its `cwd`.
+    pub fn started_in(mut self, dir: impl Into<PathBuf>) -> Self {
+        self.0.started_in = Some(dir.into());
+        self
+    }
+
     /// Brought back for the interrupted session the daemon knew as `old`.
     pub fn restored_from(mut self, old: impl Into<String>) -> Self {
         self.0.restored_from = Some(old.into());

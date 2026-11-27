@@ -200,7 +200,7 @@ impl AgentAdapter for Codex {
         Some(Box::new(transcript::Transcript::open(
             root(context, home),
             session.session_id.clone(),
-            &session.cwd,
+            session.started_dir(),
             home,
         )))
     }
