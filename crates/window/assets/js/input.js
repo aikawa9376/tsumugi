@@ -17,6 +17,14 @@ if (window.tsumugiDebugKeys) {
   window.addEventListener('error', (e) => trace('error ' + e.message + ' at ' + e.lineno + ':' + e.colno));
   window.addEventListener('unhandledrejection', (e) => trace('rejection ' + e.reason));
 }
+// WebKitGTK reports Super as a key of its own and never as `metaKey`: held,
+// it is Command, as kitty takes it.
+let superHeld = false;
+const isSuper = (e) => e.key === 'Super' || e.key === 'Hyper';
+window.addEventListener('keydown', (e) => { if (isSuper(e)) superHeld = true; }, true);
+window.addEventListener('keyup', (e) => { if (isSuper(e)) superHeld = false; }, true);
+window.addEventListener('blur', () => { superHeld = false; });
+const command = (e) => e.metaKey || superHeld;
 // Every key that reaches the page, wherever its keys are, so the window can
 // tell keys macOS gave it that never came, as WebKit holds them while an
 // input method leaves one unanswered.
@@ -24,7 +32,7 @@ window.addEventListener('keydown', () => current() && dioxus.send({ kind: 'seen'
 // The modifier keys, but for Shift, let go: the tab switcher shows the tab it
 // moved to.
 window.addEventListener('keyup', (e) => {
-  if (current() && ['Control', 'Meta', 'Alt'].includes(e.key) && !e.ctrlKey && !e.metaKey && !e.altKey) {
+  if (current() && ['Control', 'Meta', 'Super', 'Hyper', 'Alt'].includes(e.key) && !e.ctrlKey && !command(e) && !e.altKey) {
     dioxus.send({ kind: 'released' });
   }
 }, true);
@@ -143,12 +151,13 @@ const onKey = (e, astray) => {
   if (['Alphanumeric', 'Eisu', 'NonConvert', 'Convert', 'KanaMode', 'KanjiMode',
     'Hiragana', 'Katakana', 'HiraganaKatakana', 'Romaji', 'Hankaku', 'Zenkaku',
     'ZenkakuHankaku', 'ModeChange'].includes(e.key)) return;
+  if (isSuper(e)) return;
   // WebKit sends the key that ends a composition after `compositionend`,
   // no longer composing but still with key code 229.
   // Command with a key the menu does not hold is the window's own; the
   // letter is read from the key itself, as Command and Option change what it
   // types.
-  if (e.metaKey && !e.isComposing && !['Meta', 'Shift', 'Control', 'Alt'].includes(e.key)) {
+  if (command(e) && !e.isComposing && !['Meta', 'Shift', 'Control', 'Alt'].includes(e.key)) {
     const code = /^(Key[A-Z]|Digit[0-9])$/.exec(e.code);
     let name = code ? e.code.slice(-1) : e.key;
     if (code && !e.shiftKey) name = name.toLowerCase();
@@ -160,7 +169,7 @@ const onKey = (e, astray) => {
     dioxus.send({ kind: 'key', key: name, ctrl: e.ctrlKey, alt: e.altKey, shift: e.shiftKey, meta: true });
     return;
   }
-  if (e.metaKey) return;
+  if (command(e)) return;
   if (e.isComposing || e.keyCode === 229 || e.key === 'Process') {
     dropped();
     return;
@@ -205,6 +214,54 @@ window.addEventListener('keydown', (e) => {
   t.focus();
   onKey(e, true);
 });
+// The keys the window edits with itself, where no menu does:
+// `window.tsumugiEditing` names what each, written as the window writes it,
+// does. They are taken before anything else on the page sees them.
+const written = (e) => {
+  const letter = /^Key[A-Z]$/.test(e.code);
+  let name = letter ? e.code.slice(-1) : e.key;
+  if (letter && !e.shiftKey) name = name.toLowerCase();
+  return (command(e) ? 'Cmd+' : '') + (e.ctrlKey ? 'Ctrl+' : '') + (e.altKey ? 'Alt+' : '')
+    + (e.shiftKey && !letter ? 'Shift+' : '') + name;
+};
+// A text field selects and copies itself; what is pasted into it the window
+// reads, as the page cannot.
+const editField = (a, edit) => {
+  const selects = typeof a.selectionStart === 'number';
+  if (edit === 'select_all') {
+    if (selects) a.select();
+    return;
+  }
+  if (edit === 'paste') {
+    dioxus.send({ kind: 'edit', edit, field: true });
+    return;
+  }
+  const text = selects ? a.value.slice(a.selectionStart, a.selectionEnd) : '';
+  if (!text) return;
+  dioxus.send({ kind: 'copy', text });
+  if (edit === 'cut') document.execCommand('delete');
+};
+window.addEventListener('keydown', (e) => {
+  if (!current() || e.isComposing) return;
+  const edit = (window.tsumugiEditing || {})[written(e)];
+  const a = document.activeElement;
+  const field = a !== t && typesIn(a);
+  if (!edit) {
+    // Super types nothing, though WebKitGTK types the key it is held with.
+    if (field && superHeld && !e.metaKey && [...e.key].length === 1) e.preventDefault();
+    return;
+  }
+  e.preventDefault();
+  e.stopPropagation();
+  if (field) editField(a, edit);
+  else dioxus.send({ kind: 'edit', edit });
+}, true);
+// What the window read to paste into the text field that has the keys; a
+// field that lost them meanwhile gets nothing.
+me.insert = (text) => {
+  const a = document.activeElement;
+  if (current() && a !== t && typesIn(a)) document.execCommand('insertText', false, text);
+};
 // A text field's key that ends a composition comes, as on the text area,
 // after `compositionend` with key code 229 and no longer composing, which is
 // all Rust would see of it: the Enter that commits the input method's text

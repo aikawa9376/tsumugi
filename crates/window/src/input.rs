@@ -12,7 +12,7 @@ use tsumugi_core::actions::Action;
 use tsumugi_core::console::reader::Edge;
 use tsumugi_core::console::{Probe, ReaderAt};
 use tsumugi_core::content::{Area, Tab};
-use tsumugi_core::keymap::MENU_KEYS;
+use tsumugi_core::keymap::{Editing, editing_keys, menu_letters};
 use tsumugi_core::msg::Msg;
 use tsumugi_core::overlay;
 use tsumugi_model::Key;
@@ -226,8 +226,14 @@ async fn listen(
 ) {
     let app = ui.app;
     let run = || {
+        let editing: serde_json::Map<String, serde_json::Value> = editing_keys()
+            .iter()
+            .map(|(key, edit)| (key.to_string(), serde_json::json!(edit)))
+            .collect();
         document::eval(&format!(
-            "window.tsumugiHeld ??= {MENU_KEYS:?};\nwindow.tsumugiDebugKeys = {};\n{INPUT}",
+            "window.tsumugiHeld ??= {:?};\nwindow.tsumugiEditing = {};\nwindow.tsumugiDebugKeys = {};\n{INPUT}",
+            menu_letters(),
+            serde_json::Value::Object(editing),
             *keys::TRACED
         ))
     };
@@ -297,9 +303,113 @@ async fn listen(
                 });
             }
             keys::Message::Released => app.dispatch(Msg::SwitcherRelease),
+            keys::Message::Edit { edit, field } => {
+                keys::trace(|| format!("edit {edit:?} field={field}"));
+                ui.edit(edit, field);
+            }
+            keys::Message::Copy { text } => copied(app, &text),
             keys::Message::Key { .. } | keys::Message::Lost | keys::Message::Seen => {}
         }
     }
+}
+
+impl Ui {
+    /// Do what a key the window edits with itself does, where the keys are:
+    /// in a text field when `field` has them.
+    fn edit(&self, edit: Editing, field: bool) {
+        let app = self.app;
+        let cut = match edit {
+            Editing::Paste => {
+                spawn(paste(app, field));
+                return;
+            }
+            // A text field selects and copies in the page itself.
+            Editing::SelectAll => return,
+            Editing::Copy => false,
+            Editing::Cut => true,
+        };
+        if field {
+            return;
+        }
+        // The prompt's or the reader's visual selection; the reader, being
+        // only read, is copied from when cut.
+        let nvim = match app.focus() {
+            Area::Prompt => self.consoles.nvim.peek().clone().map(|n| (n, cut)),
+            Area::Console => self.consoles.reader.peek().clone().map(|n| (n, false)),
+            _ => None,
+        };
+        let Some((nvim, cut)) = nvim else {
+            return;
+        };
+        spawn(async move {
+            if let Ok(Some(text)) = nvim.selection(cut).await {
+                copied(app, &text);
+            }
+        });
+    }
+}
+
+/// Put `text` on the clipboard, telling how much was copied.
+fn copied(app: AppCtx, text: &str) {
+    if text.is_empty() {
+        return;
+    }
+    let lines = text.trim_end_matches('\n').split('\n').count();
+    match crate::clipboard::copy_to_clipboard(text) {
+        Ok(()) if lines == 1 => app.notice("Copied a line".into()),
+        Ok(()) => app.notice(format!("Copied {lines} lines")),
+        Err(e) => app.notice(format!("cannot copy: {e}")),
+    }
+}
+
+/// Paste what the clipboard holds where the keys are: text into the text
+/// field that has them when `field`, else text or an image as a paste from
+/// the hidden text area is.
+async fn paste(app: AppCtx, field: bool) {
+    let clip = match read_clipboard().await {
+        Ok(Some(clip)) => clip,
+        Ok(None) => return,
+        Err(e) => {
+            app.notice(format!("cannot paste: {e}"));
+            return;
+        }
+    };
+    match clip {
+        Clip::Text(text) if field => {
+            let text = serde_json::Value::from(text);
+            document::eval(&format!("window.tsumugiInput?.insert?.({text});"));
+        }
+        Clip::Text(text) => app.dispatch(Msg::Text { text, pasted: true }),
+        Clip::Image { .. } if field => {}
+        Clip::Image { mime, bytes } => {
+            use base64::Engine;
+            let data = base64::engine::general_purpose::STANDARD.encode(bytes);
+            app.dispatch(Msg::ImagePasted { mime, data });
+        }
+    }
+}
+
+#[cfg(target_os = "linux")]
+use tsumugi_sys::desktop::Clip;
+
+#[cfg(target_os = "linux")]
+async fn read_clipboard() -> std::io::Result<Option<Clip>> {
+    tokio::task::spawn_blocking(tsumugi_sys::desktop::read_clipboard)
+        .await
+        .map_err(std::io::Error::other)?
+}
+
+/// Only Linux sends the keys that paste to the window; elsewhere the menu
+/// pastes.
+#[cfg(not(target_os = "linux"))]
+enum Clip {
+    Text(String),
+    Image { mime: String, bytes: Vec<u8> },
+}
+
+#[cfg(not(target_os = "linux"))]
+async fn read_clipboard() -> std::io::Result<Option<Clip>> {
+    Ok(None)
 }
 
 /// Tell of keys the input method lost, on the standard error and in the

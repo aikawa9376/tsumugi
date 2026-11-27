@@ -60,6 +60,8 @@ const VIEW: &str = include_str!("../lua/view.lua");
 
 const SET_VIEW: &str = include_str!("../lua/set_view.lua");
 
+const SELECTION: &str = include_str!("../lua/selection.lua");
+
 #[derive(Clone)]
 struct Listener {
     state: Arc<Mutex<UiState>>,
@@ -604,6 +606,14 @@ impl Embedded {
     pub async fn take_text(&self) -> Result<String, Error> {
         self.state().forget_message();
         self.exec_string(TAKE_TEXT).await
+    }
+
+    /// The text selected in visual mode, for the window to copy, leaving
+    /// visual mode; with `cut`, the text is deleted as well. Outside visual
+    /// mode, none.
+    pub async fn selection(&self, cut: bool) -> Result<Option<String>, Error> {
+        let taken = self.exec_lua(SELECTION, vec![Value::from(cut)]).await?;
+        Ok(taken.as_str().map(str::to_string))
     }
 
     /// Put `text` in a prompt just started, leaving the message it started

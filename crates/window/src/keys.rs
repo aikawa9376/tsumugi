@@ -4,6 +4,7 @@ use std::sync::LazyLock;
 
 use dioxus::document::EvalError;
 use serde::Deserialize;
+use tsumugi_core::keymap::Editing;
 use tsumugi_term::Key;
 
 /// What the window's script tells, one JSON object a message tagged by its
@@ -67,6 +68,17 @@ pub enum Message {
     Seen,
     /// The last of the modifier keys held, other than Shift, was let go.
     Released,
+    /// A key the window edits with itself, pressed where the hidden text
+    /// area has the keys or, with `field`, a text field.
+    Edit {
+        edit: Editing,
+        #[serde(default)]
+        field: bool,
+    },
+    /// Text a text field had selected when a key copied or cut it.
+    Copy {
+        text: String,
+    },
 }
 
 /// What to do with what the script sent.
@@ -281,7 +293,7 @@ pub fn trace<D: std::fmt::Display>(what: impl FnOnce() -> D) {
 pub fn held_alone(key: &Key) -> bool {
     matches!(
         key.key.as_str(),
-        "Shift" | "Control" | "Alt" | "Meta" | "CapsLock" | "Fn"
+        "Shift" | "Control" | "Alt" | "Meta" | "Super" | "Hyper" | "CapsLock" | "Fn"
     )
 }
 
@@ -326,7 +338,10 @@ mod tests {
 
     #[test]
     fn a_modifier_pressed_alone_is_no_key_of_its_own() {
-        for name in ["Shift", "Control", "Alt", "Meta", "CapsLock", "Fn"] {
+        // WebKitGTK names Super as a key of its own rather than as Meta.
+        for name in [
+            "Shift", "Control", "Alt", "Meta", "Super", "Hyper", "CapsLock", "Fn",
+        ] {
             assert!(held_alone(&Key::new(name)), "{name}");
         }
         assert!(!held_alone(&Key::new("g")));
@@ -357,6 +372,30 @@ mod tests {
 
     fn read(json: &str) -> Message {
         serde_json::from_str(json).unwrap()
+    }
+
+    #[test]
+    fn a_key_that_edits_names_what_it_does_and_whether_a_field_has_it() {
+        assert_eq!(
+            read(r#"{"kind":"edit","edit":"paste"}"#),
+            Message::Edit {
+                edit: Editing::Paste,
+                field: false
+            }
+        );
+        assert_eq!(
+            read(r#"{"kind":"edit","edit":"select_all","field":true}"#),
+            Message::Edit {
+                edit: Editing::SelectAll,
+                field: true
+            }
+        );
+        assert_eq!(
+            read(r#"{"kind":"copy","text":"日本語"}"#),
+            Message::Copy {
+                text: "日本語".into()
+            }
+        );
     }
 
     #[test]

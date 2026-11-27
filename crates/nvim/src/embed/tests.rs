@@ -1148,3 +1148,41 @@ async fn a_request_given_up_before_its_answer_leaves_the_connection_alive() {
     assert!(answered.is_ok(), "a later request is answered");
     wait(&mut rx, |_| e.state().screen().text()[0] == "hello").await;
 }
+
+#[tokio::test]
+async fn the_visual_selection_is_taken_to_copy_and_visual_mode_left() {
+    let (e, mut rx) = start().await;
+    e.type_text("hello world\nnext").await.unwrap();
+    e.input("<Esc>ggwve").await.unwrap();
+    wait(&mut rx, |_| e.state().mode().starts_with("visual")).await;
+    assert_eq!(e.selection(false).await.unwrap().as_deref(), Some("world"));
+    until(&mut rx, || e.state().mode().starts_with("normal")).await;
+    assert_eq!(e.state().screen().text()[0], "hello world");
+    e.input("Vj").await.unwrap();
+    wait(&mut rx, |_| e.state().mode().starts_with("visual")).await;
+    assert_eq!(
+        e.selection(false).await.unwrap().as_deref(),
+        Some("hello world\nnext\n")
+    );
+}
+
+#[tokio::test]
+async fn the_visual_selection_cut_is_taken_out_of_the_prompt() {
+    let (e, mut rx) = start().await;
+    e.type_text("hello world").await.unwrap();
+    // `d` mapped otherwise does not change what cutting does.
+    e.input("<Esc>:nnoremap d x<CR>:xnoremap d x<CR>0ve")
+        .await
+        .unwrap();
+    wait(&mut rx, |_| e.state().mode().starts_with("visual")).await;
+    assert_eq!(e.selection(true).await.unwrap().as_deref(), Some("hello"));
+    until(&mut rx, || e.state().screen().text()[0] == " world").await;
+}
+
+#[tokio::test]
+async fn nothing_is_taken_without_a_visual_selection() {
+    let (e, _rx) = start().await;
+    e.type_text("hello").await.unwrap();
+    assert_eq!(e.selection(false).await.unwrap(), None);
+    assert_eq!(e.take_text().await.unwrap(), "hello");
+}

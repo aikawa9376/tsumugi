@@ -94,6 +94,25 @@ With `$TSUMUGI_DEBUG_KEYS` set to anything but empty, the window writes to its
 standard error, line by line, each key it receives, where focus moves and
 where each key goes.
 
+## Copying and pasting
+
+On macOS the menu's editing entries copy and paste with Command, as in other
+applications.
+
+On Linux the window copies and pastes itself, with Super taken as Command
+is on macOS. `Super+v`, `Ctrl+Shift+v` and `Shift+Insert` paste;
+`Super+c`, `Ctrl+Shift+c` and `Ctrl+Insert` copy; `Super+x` and
+`Ctrl+Shift+x` cut; `Super+a` and `Ctrl+Shift+a` select all of a text
+field. Ctrl alone with these letters stays Vim's and the console program's,
+and Super with any other key types nothing.
+
+What is pasted is the clipboard's text, or its image when it holds no text,
+and it goes where the keys are as any paste does: into the prompt, to the
+console's program, or into the text field being typed in, which takes text
+only. Copying takes the prompt's or the reader's visual selection, leaving
+visual mode, or a text field's selection. Cutting takes the selection out of
+the prompt or the field; in the reader, which is only read, it copies.
+
 ## Where the file is
 
 The file is on the computer the window runs on, and its bindings are in force
@@ -232,8 +251,10 @@ A key is written as its modifiers, then its name, joined by `+`: `Ctrl+q`,
 so one binding serves every platform; the window writes it as the keys it is
 there. Off macOS, a character other than a letter keeps the Shift `Mod`
 holds: `Mod+]` is `Ctrl+Shift+]`. Command or `Mod` with `c`, `v`, `x`, `a`,
-`z`, `q`, `h` and `m` stays with the menu: editing, quitting, hiding and
-minimizing.
+`z`, `q`, `h` and `m` cannot be bound: on macOS it stays with the menu,
+editing, quitting, hiding and minimizing, and on Linux the window copies and
+pastes with it ([copying and pasting](#copying-and-pasting)). On Linux,
+`Shift+Insert` and `Ctrl+Insert` cannot be bound either.
 A key held with `Mod` or Command reaches the `global` bindings wherever the
 keys are, the prompt's insert mode and a console passing its keys on
 included.

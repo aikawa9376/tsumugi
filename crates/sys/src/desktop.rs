@@ -38,6 +38,92 @@ pub fn copy_to_clipboard(text: &str) -> io::Result<()> {
     copy_using(text, &mut clipboard_command(wayland))
 }
 
+/// What the clipboard holds to paste: text, or an image of a media type with
+/// its bytes when it holds no text.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Clip {
+    Text(String),
+    Image { mime: String, bytes: Vec<u8> },
+}
+
+/// What of the types the clipboard offers is read.
+#[derive(Debug, PartialEq, Eq)]
+enum Wanted<'a> {
+    Text(&'a str),
+    Image(&'a str),
+}
+
+/// The text types Wayland's and X11's clipboards offer, the one read first
+/// first: the rest may be in another encoding.
+const TEXT_TYPES: &[&str] = &["text/plain;charset=utf-8", "UTF8_STRING", "text/plain"];
+
+/// Text when the clipboard offers it, else an image, PNG before another type.
+fn wanted<'a>(types: &[&'a str]) -> Option<Wanted<'a>> {
+    let offered = |t: &str| types.iter().copied().find(|o| *o == t);
+    TEXT_TYPES
+        .iter()
+        .find_map(|t| offered(t))
+        .map(Wanted::Text)
+        .or_else(|| offered("image/png").map(Wanted::Image))
+        .or_else(|| {
+            types
+                .iter()
+                .copied()
+                .find(|t| t.starts_with("image/"))
+                .map(Wanted::Image)
+        })
+}
+
+/// The command that reads the clipboard: the types it offers, or with
+/// `mime` what it holds of that type.
+fn paste_command(wayland: bool, mime: Option<&str>) -> Command {
+    if wayland {
+        let mut command = Command::new("wl-paste");
+        match mime {
+            // wl-paste otherwise ends text with a newline of its own.
+            Some(mime) => command.args(["--no-newline", "--type", mime]),
+            None => command.arg("--list-types"),
+        };
+        command
+    } else {
+        let mut command = Command::new("xclip");
+        command.args(["-selection", "clipboard", "-out", "-target"]);
+        command.arg(mime.unwrap_or("TARGETS"));
+        command
+    }
+}
+
+fn read_using(mut command: Command) -> io::Result<Vec<u8>> {
+    let output = command
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .output()?;
+    // Both helpers fail on a clipboard that is empty, which pastes nothing.
+    Ok(if output.status.success() {
+        output.stdout
+    } else {
+        Vec::new()
+    })
+}
+
+/// What the current session's clipboard holds to paste, if anything.
+pub fn read_clipboard() -> io::Result<Option<Clip>> {
+    let wayland = std::env::var_os("WAYLAND_DISPLAY").is_some_and(|s| !s.is_empty());
+    let types = String::from_utf8_lossy(&read_using(paste_command(wayland, None))?).into_owned();
+    let types: Vec<&str> = types.lines().map(str::trim).collect();
+    Ok(match wanted(&types) {
+        Some(Wanted::Text(mime)) => {
+            let bytes = read_using(paste_command(wayland, Some(mime)))?;
+            Some(Clip::Text(String::from_utf8_lossy(&bytes).into_owned()))
+        }
+        Some(Wanted::Image(mime)) => Some(Clip::Image {
+            mime: mime.to_string(),
+            bytes: read_using(paste_command(wayland, Some(mime)))?,
+        }),
+        None => None,
+    })
+}
+
 /// Translate the window's open/reveal/edit requests to a freedesktop opener.
 pub fn open_command(args: &[OsString]) -> Option<Command> {
     let target = match args {
@@ -87,6 +173,45 @@ mod tests {
         let x11 = clipboard_command(false);
         assert_eq!(x11.get_program(), "xclip");
         assert_eq!(args(&x11), ["-selection", "clipboard", "-in"]);
+    }
+
+    #[test]
+    fn pasting_takes_text_before_an_image_and_nothing_else() {
+        let wayland = ["image/png", "text/plain;charset=utf-8", "text/plain"];
+        assert_eq!(
+            wanted(&wayland),
+            Some(Wanted::Text("text/plain;charset=utf-8"))
+        );
+        let x11 = ["TARGETS", "image/png", "UTF8_STRING", "STRING"];
+        assert_eq!(wanted(&x11), Some(Wanted::Text("UTF8_STRING")));
+        assert_eq!(wanted(&["text/plain"]), Some(Wanted::Text("text/plain")));
+        assert_eq!(
+            wanted(&["TARGETS", "image/jpeg", "image/png"]),
+            Some(Wanted::Image("image/png"))
+        );
+        assert_eq!(wanted(&["image/jpeg"]), Some(Wanted::Image("image/jpeg")));
+        assert_eq!(wanted(&["application/x-kde-cutselection"]), None);
+        assert_eq!(wanted(&[]), None);
+    }
+
+    #[test]
+    fn pasting_reads_the_clipboard_through_the_active_display_protocol() {
+        let wayland = paste_command(true, None);
+        assert_eq!(wayland.get_program(), "wl-paste");
+        assert_eq!(args(&wayland), ["--list-types"]);
+        let text = paste_command(true, Some("text/plain"));
+        assert_eq!(args(&text), ["--no-newline", "--type", "text/plain"]);
+        let x11 = paste_command(false, None);
+        assert_eq!(x11.get_program(), "xclip");
+        assert_eq!(
+            args(&x11),
+            ["-selection", "clipboard", "-out", "-target", "TARGETS"]
+        );
+        let image = paste_command(false, Some("image/png"));
+        assert_eq!(
+            args(&image),
+            ["-selection", "clipboard", "-out", "-target", "image/png"]
+        );
     }
 
     #[test]

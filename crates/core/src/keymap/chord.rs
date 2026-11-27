@@ -33,6 +33,57 @@ fn menu_key(key: &str) -> bool {
     MENU_KEYS.contains(&key.to_lowercase().as_str())
 }
 
+/// The letters [`MENU_KEYS`] the menu holds with Command, as the window
+/// leaves them to it: none where the window edits itself.
+pub fn menu_letters() -> &'static [&'static str] {
+    menu_letters_on(EDITS_ITSELF)
+}
+
+fn menu_letters_on(edits_itself: bool) -> &'static [&'static str] {
+    if edits_itself { &[] } else { MENU_KEYS }
+}
+
+/// What the window does itself with a key that edits, where no menu does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Editing {
+    Paste,
+    Copy,
+    Cut,
+    SelectAll,
+}
+
+/// Whether the window copies and pastes with keys of its own. On Linux
+/// muda's editing entries answer Ctrl, which Vim and terminals keep, and send
+/// their keys through X11, so Super, as kitty takes it, would do nothing.
+const EDITS_ITSELF: bool = cfg!(target_os = "linux");
+
+/// Super with the letters macOS's Command edits with, `Mod` with them as
+/// terminals there take it, and the Insert keys X11 programs paste and copy
+/// with.
+const EDITING: &[(&str, Editing)] = &[
+    ("Cmd+v", Editing::Paste),
+    ("Ctrl+V", Editing::Paste),
+    ("Shift+Insert", Editing::Paste),
+    ("Cmd+c", Editing::Copy),
+    ("Ctrl+C", Editing::Copy),
+    ("Ctrl+Insert", Editing::Copy),
+    ("Cmd+x", Editing::Cut),
+    ("Ctrl+X", Editing::Cut),
+    ("Cmd+a", Editing::SelectAll),
+    ("Ctrl+A", Editing::SelectAll),
+];
+
+/// The keys the window edits with itself, written as the window writes the
+/// key pressed; none where the menu edits.
+pub fn editing_keys() -> &'static [(&'static str, Editing)] {
+    editing_keys_on(EDITS_ITSELF)
+}
+
+fn editing_keys_on(edits_itself: bool) -> &'static [(&'static str, Editing)] {
+    if edits_itself { EDITING } else { &[] }
+}
+
 /// Whether `Mod` is Command, as on macOS, rather than Ctrl with Shift, which
 /// terminal applications elsewhere take for themselves.
 const MOD_IS_CMD: bool = cfg!(target_os = "macos");
@@ -55,6 +106,12 @@ impl Chord {
     /// `text` read with `Mod` as Command, or as Ctrl with Shift unless
     /// `mod_is_cmd`.
     fn parse_on(text: &str, mod_is_cmd: bool) -> Result<Self, Error> {
+        Self::parse_on_editing(text, mod_is_cmd, EDITS_ITSELF)
+    }
+
+    /// `text` read as [`Chord::parse_on`] does, refusing the keys the window
+    /// edits with when it `edits_itself`.
+    fn parse_on_editing(text: &str, mod_is_cmd: bool, edits_itself: bool) -> Result<Self, Error> {
         let bad = || Error(format!("{text:?} is not a key"));
         let (mods, name) = match text.rsplit_once('+') {
             Some((mods, name)) => (mods, name),
@@ -114,6 +171,13 @@ impl Chord {
         }
         if (c.meta || held_mod) && menu_key(&c.key) {
             return Err(Error(format!("{text:?} stays with the menu")));
+        }
+        let written = c.to_string();
+        if editing_keys_on(edits_itself)
+            .iter()
+            .any(|(k, _)| *k == written)
+        {
+            return Err(Error(format!("{text:?} pastes or copies")));
         }
         Ok(c)
     }
@@ -300,6 +364,59 @@ mod tests {
         // The menu's keys stay with it, whichever keys Mod is.
         assert!(mac("Mod+c").is_err());
         assert!(other("Mod+c").is_err());
+    }
+
+    #[test]
+    fn the_menu_holds_the_editing_letters_only_where_it_answers_them() {
+        // macOS's menu runs copy, paste and the rest with Command; on Linux
+        // the menu answers no Super key, and the window edits itself.
+        assert_eq!(menu_letters_on(false), MENU_KEYS);
+        assert!(menu_letters_on(true).is_empty());
+        assert!(editing_keys_on(false).is_empty());
+        let edits = |written: &str| {
+            editing_keys_on(true)
+                .iter()
+                .find(|(k, _)| *k == written)
+                .map(|(_, e)| *e)
+        };
+        assert_eq!(edits("Cmd+v"), Some(Editing::Paste));
+        assert_eq!(edits("Shift+Insert"), Some(Editing::Paste));
+        assert_eq!(edits("Cmd+c"), Some(Editing::Copy));
+        assert_eq!(edits("Ctrl+Insert"), Some(Editing::Copy));
+        assert_eq!(edits("Cmd+x"), Some(Editing::Cut));
+        assert_eq!(edits("Cmd+a"), Some(Editing::SelectAll));
+        for (letter, edit) in [
+            ("v", Editing::Paste),
+            ("c", Editing::Copy),
+            ("x", Editing::Cut),
+            ("a", Editing::SelectAll),
+        ] {
+            // `Mod` with the letter, as the window writes it pressed.
+            let held = Chord::parse_on_editing(&format!("Mod+{letter}"), false, false).unwrap_err();
+            assert!(held.0.contains("menu"));
+            let written = |edits_itself| {
+                Chord::parse_on_editing(&format!("Ctrl+Shift+{letter}"), false, edits_itself)
+            };
+            assert!(written(true).is_err());
+            assert!(written(false).is_ok());
+            assert_eq!(
+                edits(&format!("Ctrl+{}", letter.to_uppercase())),
+                Some(edit)
+            );
+        }
+        // Ctrl alone with them is Vim's and the terminal's.
+        assert_eq!(edits("Ctrl+v"), None);
+        assert_eq!(edits("Ctrl+c"), None);
+        assert_eq!(edits("Cmd+V"), None);
+    }
+
+    #[test]
+    fn the_keys_the_window_edits_with_cannot_be_bound_where_it_does() {
+        assert!(Chord::parse_on_editing("Shift+Insert", false, true).is_err());
+        assert!(Chord::parse_on_editing("Ctrl+Insert", false, true).is_err());
+        assert!(Chord::parse_on_editing("Shift+Insert", false, false).is_ok());
+        assert!(Chord::parse_on_editing("Insert", false, true).is_ok());
+        assert!(Chord::parse_on_editing("Cmd+v", false, true).is_err());
     }
 
     #[test]

@@ -9,7 +9,7 @@ use dioxus::desktop::muda::{
 };
 
 use crate::actions::Action;
-use crate::keymap::{Chord, Context, Keymap, MENU_KEYS, Step};
+use crate::keymap::{Chord, Context, Keymap, Step, menu_letters};
 
 /// An entry macOS draws and runs itself.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -250,6 +250,7 @@ pub fn accelerator(chord: &Chord) -> Option<Accelerator> {
 /// The keys the window leaves to the menu rather than taking itself, as it
 /// names them: a letter for Command with it whatever else is held, which
 /// macOS's own entries answer to, and each Command key the entries show.
+/// Linux's entries answer none of the letters, which the window takes.
 pub fn left_to_menu(keymap: &Keymap) -> Vec<String> {
     let full_screen = Chord::parse(FULL_SCREEN).expect("the full screen key reads");
     let bound = keymap.resolve(&Context::ALL, &[], &full_screen.key()) != Step::Nothing;
@@ -260,7 +261,7 @@ pub fn left_to_menu(keymap: &Keymap) -> Vec<String> {
             Entry::Action(a) => shortcut(keymap, &a),
             _ => None,
         });
-    MENU_KEYS
+    menu_letters()
         .iter()
         .map(|k| k.to_string())
         .chain((!bound).then(|| full_screen.to_string()))
@@ -455,6 +456,7 @@ mod tests {
 
     use super::*;
     use crate::actions::ACTIONS;
+    use crate::keymap::MENU_KEYS;
 
     fn offered() -> Vec<Action> {
         sections()
@@ -636,8 +638,16 @@ mod tests {
     #[test]
     fn the_window_leaves_the_system_s_letters_and_every_shortcut_to_the_menu() {
         let held = left_to_menu(&Keymap::defaults());
-        for letter in MENU_KEYS {
+        for letter in menu_letters() {
             assert!(held.contains(&letter.to_string()), "{letter}");
+        }
+        // Linux's menu answers no Super key: the window pastes and copies.
+        for letter in MENU_KEYS {
+            assert_eq!(
+                held.contains(&letter.to_string()),
+                !cfg!(target_os = "linux"),
+                "{letter}"
+            );
         }
         for chord in ["Mod+n", "Mod+p", "Mod+,", "Mod+w"] {
             if let Some(shown) = written(chord) {
