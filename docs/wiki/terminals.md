@@ -1,0 +1,96 @@
+# ターミナルとブラウザー
+
+[wiki トップ](README.md) ／ 仕様：[content](../spec/content.md)・[linux](../spec/linux.md)・[saved-commands](../spec/saved-commands.md)
+
+ターミナルは、エージェントの会話とは別にシェル・Neovim・任意のプログラムを動かすものです。動いている worktree の Terminals や Neovim の見出しの下に並びます。セッションと同じく、ウィンドウを閉じても動き続けます。
+
+## シェルを開く
+
+| 場所 | 操作 |
+| --- | --- |
+| どこでも | `Mod+s`（フォーカス中の作業場所で） |
+| ツリー | 行を選んで `$` |
+| ピッカー | 場所を選んで `Ctrl+s` |
+
+アカウントのログインシェルが起動します。zsh なら `.zshrc`、エイリアス、プラグインもそのまま使えます。シェルの中ではキーはすべてシェルに届きます（モード表示は `PASS`）。抜けるときは `Ctrl+q h` などで別の領域へ移ります。
+
+起動コマンドや環境変数を変えたいときは **Settings → Programs → Shell** で設定します。
+
+## Neovim でファイルを編集する
+
+| やりたいこと | 操作 |
+| --- | --- |
+| ツリーからファイルを開く | Files を展開して `Enter`（Neovim かビューアーで開く） |
+| 作業場所で Neovim を開く | `Mod+e`、ツリーでは `e`、ピッカーでは `Ctrl+e` |
+| Markdown などをビューアーから編集する | `e`、または `Ctrl+q e` |
+| 新しいファイル / ディレクトリを作る | ツリーで `N` / `K` |
+| 隠しファイルを表示する | ファイルツリーで `!` |
+
+ファイル編集用の Neovim は **あなた自身の設定** で起動し、ローカルでは GUI として表示されます。実行ファイル・引数・環境変数は **Settings → Programs → Neovim** で変えられます。依頼を書く入力欄の Neovim とは別物です。
+
+ファイルの行は、そのファイルを開いている Neovim を表します。どのウィンドウにも表示されなくなると `:qa` と同じく終了を求めますが、未保存の変更があれば断って動き続けます。もう一度ファイルの行を開けば戻れます。ウィンドウを閉じただけなら未保存の内容も残りますが、再起動には耐えないので `:w` で保存してください。
+
+## 保存コマンド
+
+`just ci`、開発サーバー、セットアップスクリプトのように、何度も打つコマンドを保存しておけます。
+
+1. ツリーで worktree を選んで `c`（**Saved Commands…**）を押す。
+2. 一覧の中で、追加・編集・削除ができる（削除は確認あり）。複数行のコマンドも保存できます。
+3. 実行したいコマンドに移って決定すると、確認のあと選択中の worktree で実行されます。
+
+文字を打つと、ラベルやコマンドの一部で絞り込めます。
+
+## 浮動ターミナル
+
+どの worktree にも属さない、ウィンドウの上に浮かぶシェルのパネルです。ちょっとしたコマンドを、表示中の作業を変えずに打ちたいときに使います。
+
+| キー | 操作 |
+| --- | --- |
+| `Ctrl+Alt+a` | 開く → キーを渡す → 閉じる（押すたびに順に） |
+| `Ctrl+Alt+t` | 浮動ターミナルに新しいシェルを足す |
+| `Ctrl+Alt+]` / `Ctrl+Alt+[` | 次 / 前のシェルへ |
+| `Ctrl+Alt+w` | 今のシェルを閉じる |
+
+閉じても中のシェルは動き続けます。別の worktree を表示していても、ウィンドウを開き直しても、同じ状態で戻ります。
+
+## ブラウザー
+
+環境ごとのブラウザーで、Web ページやローカルの開発サーバーを Tsumugi の中で開けます。
+
+1. アプリメニュー、またはツリーの行の開始メニューから **Open Browser** を選ぶ。
+2. 開いた worktree の **Browser** 見出しの下にページが並びます。
+3. アドレス欄に URL（例：`http://localhost:3000`）を入れて開く。
+
+| やりたいこと | 操作 |
+| --- | --- |
+| 戻る・進む・再読み込み | ツールバーのボタン |
+| キャッシュを無視して再読み込み | 再読み込みを Shift+クリック、または右クリック |
+| ページ内を検索する | `browser.find`（`Mod+p` → `>browser.find`）。`Enter` で次、`Shift+Enter` で前 |
+| 最後に閉じたページを開き直す | `Mod+Alt+t`（macOS は `Cmd+Shift+t`） |
+
+エージェントも、同じ worktree のページを MCP ツールや `tsumugi browser` で操作できます。開く、読む、クリック、入力、スクリーンショット、PDF 出力、コンソールやネットワークの確認などです。エージェントが動作確認する様子を、そのまま横で見られます。
+
+## コンソール内の画像
+
+セッションやターミナルのプログラムは kitty graphics protocol で画像を描けます。グラフやプレビューを端末に描くツールが、そのまま Tsumugi でも動きます。
+
+## コマンドラインからターミナルを操作する
+
+ワークホストが実行するので、ウィンドウがなくても使えます。エージェントが開発サーバーやテストを、あなたから見えるターミナルで動かすときにも使います。
+
+```sh
+tsumugi terminal start --program shell --dir ~/src/api --json
+tsumugi terminal start --program neovim --dir ~/src/api --json
+tsumugi terminal start --program command --dir ~/src/api --json -- npm run dev
+tsumugi terminal list --json
+tsumugi terminal input --terminal <id> --text "hello" --keys Tab Enter --json
+tsumugi terminal screen --terminal <id> --json
+tsumugi terminal wait --terminal <id> --text "ready" --timeout 60 --new --json
+tsumugi terminal stop --terminal <id> --json
+```
+
+`--program command` のターミナルは、プログラムが終わっても画面と終了ステータスが残ります。
+
+## 表示の選択（Linux）
+
+Settings のコンソール設定で、端末を描く方法を選べます。内蔵の描画のほか、Linux では kitty（X11 / XWayland のウィンドウ）や GTK3 VTE を使えます。切り替えても、動いているプログラムとスクロールバックはそのままです。Wayland で開いているウィンドウで kitty を選ぶと、Tsumugi を起動し直したときから効きます。

@@ -163,8 +163,9 @@ DIRECT は `Esc` で解除します。DIRECT 中も `Ctrl+c` は Escape の送�
 
 | キー | 操作・条件 |
 | --- | --- |
-| `Ctrl+Tab` / `Ctrl+PageDown` / `Ctrl+q g t` | 次のタブ |
-| `Ctrl+Shift+Tab` / `Ctrl+PageUp` / `Ctrl+q g T` | 前のタブ |
+| `Ctrl+Tab` / `Ctrl+Shift+Tab` | タブの切り替え画面を、最近表示した順で開き、次 / 前へ進む。押すたびに進み、修飾キーを離すか `Enter` で確定、`Esc` で取りやめ |
+| `Ctrl+PageDown` / `Ctrl+q g t` | 次のタブ |
+| `Ctrl+PageUp` / `Ctrl+q g T` | 前のタブ |
 | `Cmd+}` / `Cmd+{` | macOS：次 / 前のタブ |
 | `Mod+1`〜`Mod+8` / `Ctrl+q 1`〜`Ctrl+q 8` | 中央の指定番号のタブへ。番号が数を超えると最後へ |
 | `Mod+9` / `Ctrl+q 9` | 中央の最後のタブへ |
