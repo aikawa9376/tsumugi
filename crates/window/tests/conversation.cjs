@@ -24,11 +24,18 @@ const context = {
     documentElement: { scrollHeight: 2000 },
     querySelector: () => ({
       getAttribute: () => 'initial',
+      childNodes: [],
       querySelectorAll: (selector) => (selector.startsWith('time') ? times : details),
     }),
   },
   scrollTo: (x, y) => { context.scrollY = Math.min(y, 1500); scrolls.push(y); },
 };
+context.window = context;
+const node = html => ({ nodeType: 1, outerHTML: html });
+context.document.createElement = () => ({
+  content: { childNodes: [] },
+  set innerHTML(html) { this.content.childNodes = html.split('|').map(node); },
+});
 vm.runInNewContext(fs.readFileSync(`${__dirname}/../assets/js/conversation-page.js`, 'utf8'), context);
 fire('DOMContentLoaded');
 assert.equal(scrolls.at(-1), 2000, 'a conversation opens at the latest reply');
@@ -106,3 +113,21 @@ updateContext.message = { markdown: 'Appended', conversation: 'session' };
 vm.runInNewContext(updateScript, updateContext);
 assert.equal(delivered.at(-1).markdown, 'Appended', 'a loaded frame receives updates immediately');
 assert.equal(delivered.at(-1).tsumugiViewer, 1);
+
+// A refresh replaces only the blocks that changed: those that came again
+// keep their nodes, highlighted code and all, so the page does not flash.
+const thread = {
+  childNodes: [],
+  replaceChild(n, was) { this.childNodes[this.childNodes.indexOf(was)] = n; },
+  appendChild(n) { this.childNodes.push(n); },
+  removeChild(n) { this.childNodes.splice(this.childNodes.indexOf(n), 1); },
+};
+context.tsumugiPatch(thread, '<p>a</p>|<p>b</p>');
+const [a, b] = thread.childNodes;
+a.outerHTML = '<p class="hljs">a</p>';
+context.tsumugiPatch(thread, '<p>a</p>|<p>b, more</p>|<p>c</p>');
+assert.equal(thread.childNodes[0], a, 'an unchanged block keeps its node even once drawn on');
+assert.notEqual(thread.childNodes[1], b, 'a changed block is drawn again');
+assert.deepEqual(thread.childNodes.map(n => n.tsumugiSource), ['<p>a</p>', '<p>b, more</p>', '<p>c</p>']);
+context.tsumugiPatch(thread, '<p>a</p>');
+assert.equal(thread.childNodes.length, 1, 'blocks no longer drawn are taken out');

@@ -152,15 +152,15 @@ fn an_edit_opens_to_its_diff_and_counts_its_lines() {
     assert!(html.contains("<span class=\"added\">+2</span><span class=\"removed\">−1</span>"));
     assert!(
         html.contains(
-            "<div class=\"removed\"><span class=\"mark\">−</span><span>    1</span></div>"
+            "<div class=\"removed\"><span class=\"mark\">−</span><pre><code class=\"language-rust\">    1</code></pre></div>"
         )
     );
     assert!(
-        html.contains("<div class=\"added\"><span class=\"mark\">+</span><span>    3</span></div>")
+        html.contains("<div class=\"added\"><span class=\"mark\">+</span><pre><code class=\"language-rust\">    3</code></pre></div>")
     );
     assert!(
         html.contains(
-            "<div class=\"same\"><span class=\"mark\"> </span><span>fn a() {</span></div>"
+            "<div class=\"same\"><span class=\"mark\"> </span><pre><code class=\"language-rust\">fn a() {</code></pre></div>"
         )
     );
     assert!(html.contains(">lib.rs<"));
@@ -175,6 +175,29 @@ fn a_codex_patch_is_read_as_a_diff_of_the_file_it_names() {
     assert!(
         html.contains("<div class=\"gap\"><span class=\"mark\"></span><span>src/x.rs</span></div>")
     );
+}
+
+#[test]
+fn each_file_a_patch_names_colours_its_lines_in_its_own_language() {
+    let patch = "*** Begin Patch\n*** Update File: src/x.rs\n@@\n-old\n*** Add File: web/y.ts\n+new\n*** Add File: notes\n+plain\n*** End Patch";
+    let html = drawn(&[called("apply_patch", patch, Some("Done"), false)]);
+    assert!(html.contains("<pre><code class=\"language-rust\">old</code></pre>"));
+    assert!(html.contains("<pre><code class=\"language-typescript\">new</code></pre>"));
+    // A file of no language known is left plain, not guessed at line by line.
+    assert!(html.contains("<span class=\"mark\">+</span><span>plain</span>"));
+}
+
+#[test]
+fn a_call_s_line_is_coloured_by_the_kind_of_work_it_did() {
+    let html = drawn(&[called("Bash", "{\"command\":\"ls\"}", Some("a"), false)]);
+    assert!(html.contains("class=\"conversation-tool done command\""));
+    let html = drawn(&[called(
+        "Read",
+        "{\"file_path\":\"/a.rs\"}",
+        Some("a"),
+        false,
+    )]);
+    assert!(html.contains("class=\"conversation-tool done read\""));
 }
 
 #[test]
@@ -202,7 +225,7 @@ fn a_command_opens_to_the_whole_command_and_what_it_printed() {
         false,
     )]);
     assert!(html.contains(
-        "<pre class=\"conversation-command\"><code>cargo test \\\n  -p core</code></pre>"
+        "<pre class=\"conversation-command\"><code class=\"language-bash\">cargo test \\\n  -p core</code></pre>"
     ));
     assert!(html.contains("<b>Output</b><pre>ok</pre>"));
 }

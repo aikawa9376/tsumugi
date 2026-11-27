@@ -53,6 +53,21 @@ impl Kind {
         }
     }
 
+    /// The class its line is coloured by.
+    pub fn class(self) -> &'static str {
+        match self {
+            Kind::Command => "command",
+            Kind::Read => "read",
+            Kind::Edit => "edit",
+            Kind::Search => "search",
+            Kind::List => "list",
+            Kind::Web => "web",
+            Kind::Agent => "agent",
+            Kind::Plan => "plan",
+            Kind::Other => "other",
+        }
+    }
+
     /// The verb a call of this kind is told with, as it runs, once it is
     /// done, and once it failed.
     fn verbs(self) -> [&'static str; 3] {
@@ -225,6 +240,62 @@ fn patch_text(input: &str) -> String {
         Ok(Value::String(s)) => s,
         _ => input.to_string(),
     }
+}
+
+/// The file an edit was made to, when its input names one.
+pub fn edited_file(tool: &Tool) -> Option<String> {
+    parsed(tool).as_ref().and_then(file_path)
+}
+
+/// The language highlight.js colours the file at `path` in, by its name or
+/// extension; `None` for one it is not known to colour.
+pub fn language(path: &str) -> Option<&'static str> {
+    let name = file_name(path).to_ascii_lowercase();
+    match name.as_str() {
+        "dockerfile" | "containerfile" => return Some("dockerfile"),
+        "makefile" | "gnumakefile" => return Some("makefile"),
+        "cmakelists.txt" => return Some("cmake"),
+        _ => {}
+    }
+    let (_, extension) = name.rsplit_once('.')?;
+    Some(match extension {
+        "rs" => "rust",
+        "ts" | "tsx" | "mts" | "cts" => "typescript",
+        "js" | "jsx" | "mjs" | "cjs" => "javascript",
+        "json" | "jsonc" | "json5" => "json",
+        "py" | "pyi" => "python",
+        "go" => "go",
+        "rb" => "ruby",
+        "java" => "java",
+        "kt" | "kts" => "kotlin",
+        "swift" => "swift",
+        "c" | "h" => "c",
+        "cc" | "cpp" | "cxx" | "hpp" | "hh" | "hxx" => "cpp",
+        "cs" => "csharp",
+        "php" => "php",
+        "lua" => "lua",
+        "sh" | "bash" | "zsh" => "bash",
+        "ps1" => "powershell",
+        "html" | "htm" | "xml" | "svg" | "plist" | "vue" => "xml",
+        "css" => "css",
+        "scss" => "scss",
+        "less" => "less",
+        "md" | "markdown" => "markdown",
+        "toml" | "ini" | "cfg" => "ini",
+        "yaml" | "yml" => "yaml",
+        "sql" => "sql",
+        "nix" => "nix",
+        "vim" => "vim",
+        "ex" | "exs" => "elixir",
+        "hs" => "haskell",
+        "scala" => "scala",
+        "dart" => "dart",
+        "diff" | "patch" => "diff",
+        "gradle" => "gradle",
+        "proto" => "protobuf",
+        "graphql" | "gql" => "graphql",
+        _ => return None,
+    })
 }
 
 /// A line of an edit, as a diff shows it.

@@ -50,7 +50,11 @@ addEventListener('message',function(e){
   if(m.theme)paint(m.theme);
   if(typeof m.markdown==='string')load(m.scripts||[],function(){
     var body=viewer&&viewer.querySelector('.markdown-body');
-    if(body){body.innerHTML=m.markdown;draw();}
+    if(!body)return;
+    // A page that knows its own blocks puts in only those that changed.
+    if(typeof window.tsumugiPatch==='function')window.tsumugiPatch(body,m.markdown);
+    else body.innerHTML=m.markdown;
+    draw();
   });
 });
 document.addEventListener('DOMContentLoaded',function(){

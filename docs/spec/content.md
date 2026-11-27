@@ -74,7 +74,8 @@ still available below it. The button on its tab switches between the two;
 switching keeps the session running and the message being written. The view
 opens at the latest reply and follows the conversation as the agent records
 it, for Claude Code, Codex, Pi, OpenCode and Cursor, unless the user scrolled
-back to read earlier messages.
+back to read earlier messages. What it already shows stays drawn as it is
+while new messages come in.
 
 The conversation shows the user's words, as bubbles, and the assistant's
 replies, without injected instructions. All replies addressed to the user
@@ -83,8 +84,9 @@ between two replies fold into one line that tells what they did, such as the
 files read and the commands run, with the lines the edits changed and the
 calls that failed; while the latest of them runs, the line tells what it is
 doing. Opened, it shows a line for each call, saying what it did to which
-file or command; a call opens to the edit it made as a diff, the command it
-ran, and what it returned. A plan the assistant writes shows as a checklist.
+file or command, coloured by the kind of work; a call opens to the edit it
+made as a diff highlighted in its file's language, the command it ran,
+highlighted, and what it returned. A plan the assistant writes shows as a checklist.
 A question the assistant asks shows as a card of numbered options, which
 keeps the answer given once it is answered. A message can be copied as it was
 written, and tells when it was said; a turn that ended tells how long it

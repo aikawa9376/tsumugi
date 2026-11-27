@@ -43,12 +43,33 @@ details[open]>summary>.conversation-icon:last-child{transform:rotate(90deg)}
 .conversation-thought-text{margin:4px 0 8px 24px;color:var(--fgColor-muted)}
 
 .conversation-diff{max-height:360px;overflow:auto;border:1px solid var(--borderColor-default);border-radius:8px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.75rem;line-height:1.5}
-.conversation-diff>div{display:flex;white-space:pre-wrap;overflow-wrap:anywhere}
+.conversation-diff>div{display:flex;white-space:pre-wrap;overflow-wrap:anywhere;border-left:3px solid transparent}
 .conversation-diff .mark{flex:none;width:20px;text-align:center;user-select:none;color:var(--fgColor-muted)}
-.conversation-diff .added{background:var(--bgColor-success-muted,rgba(46,160,67,.15))}
-.conversation-diff .removed{background:var(--bgColor-danger-muted,rgba(248,81,73,.15))}
-.conversation-diff .gap{padding:2px 8px;color:var(--fgColor-muted);background:var(--bgColor-muted)}
+.conversation-diff .added{background:var(--bgColor-success-muted,rgba(46,160,67,.15));border-left-color:var(--fgColor-success,#1a7f37)}
+.conversation-diff .removed{background:var(--bgColor-danger-muted,rgba(248,81,73,.15));border-left-color:var(--fgColor-danger,#d1242f)}
+.conversation-diff .added>.mark{color:var(--fgColor-success,#1a7f37);font-weight:600}
+.conversation-diff .removed>.mark{color:var(--fgColor-danger,#d1242f);font-weight:600}
+.conversation-diff .gap{padding:2px 8px;color:var(--fgColor-accent,#0969da);background:var(--bgColor-muted);font-weight:600}
 .conversation-diff .gap .mark{display:none}
+/* Each line is a code block of its own, highlighted in its file's language
+   but drawn as a line of the diff: no box, no copy button. */
+.conversation-diff pre,.conversation-diff pre code{flex:1;min-width:0;margin:0!important;padding:0!important;border:0!important;border-radius:0;background:transparent!important;font:inherit!important;line-height:inherit;white-space:pre-wrap;overflow:visible;overflow-wrap:anywhere}
+.conversation-diff pre>button{display:none!important}
+
+/* Each kind of work has its colour, as its icon and verb show it. */
+.conversation-tool.command{--kind:var(--fgColor-done,#8250df)}
+.conversation-tool.read{--kind:var(--fgColor-accent,#0969da)}
+.conversation-tool.edit{--kind:var(--fgColor-attention,#9a6700)}
+.conversation-tool.search,.conversation-tool.list{--kind:var(--prettylights-syntax-constant,#0550ae)}
+.conversation-tool.web{--kind:var(--fgColor-accent,#0969da)}
+.conversation-tool.agent{--kind:var(--fgColor-severe,#bc4c00)}
+.conversation-tool.plan{--kind:var(--fgColor-success,#1a7f37)}
+.conversation-tool:not(.failed)>summary>.conversation-icon:first-child{color:var(--kind,var(--fgColor-muted))}
+.conversation-thought>summary>.conversation-icon:first-child{color:var(--fgColor-done,#8250df)}
+.running>summary>.conversation-icon:first-child{color:var(--fgColor-accent,#0969da)!important}
+.conversation-run.running>summary .conversation-run-heading{color:var(--fgColor-default)}
+.conversation-command{border-left:3px solid var(--fgColor-done,#8250df)!important}
+.conversation-bubble{border-color:color-mix(in srgb,var(--fgColor-accent,#0969da) 40%,transparent);background:var(--bgColor-accent-muted,var(--bgColor-muted))}
 
 .conversation-plan{margin:0 0 16px;padding:10px 14px;border:1px solid var(--borderColor-default);border-radius:10px;font-size:.8125rem}
 .conversation-plan>header{display:flex;align-items:center;gap:8px;margin-bottom:6px;font-weight:600}

@@ -256,11 +256,11 @@ fn call(tool: &Tool, index: usize, live: bool) -> String {
         Phase::Done => icon(kind.icon()),
     };
     let given = match (&edit, tools::command(tool)) {
-        (Some(changes), _) => diff(changes),
+        (Some(changes), _) => diff(changes, tools::edited_file(tool).as_deref()),
         // The line shows a command it holds whole; one cut short opens to it.
         (None, Some(command)) if command.trim() == line.target => String::new(),
         (None, Some(command)) => format!(
-            "<pre class=\"conversation-command\"><code>{}</code></pre>",
+            "<pre class=\"conversation-command\"><code class=\"language-bash\">{}</code></pre>",
             escape(&command)
         ),
         (None, None) if tools::said_by_its_line(tool) => String::new(),
@@ -275,11 +275,12 @@ fn call(tool: &Tool, index: usize, live: bool) -> String {
         tool.output.as_deref().unwrap_or_default(),
     );
     format!(
-        "<details class=\"conversation-tool {}\" data-progress=\"tool-{index}\">\
+        "<details class=\"conversation-tool {} {}\" data-progress=\"tool-{index}\">\
         <summary title=\"{}\">{mark}<span class=\"conversation-tool-verb\">{}</span>\
         <span class=\"conversation-tool-target\">{}</span>{counts}{}</summary>\
         <div class=\"conversation-tool-body\">{given}{output}</div></details>",
         phase.class(),
+        kind.class(),
         escape(&line.title),
         escape(&line.verb),
         escape(&line.target),
@@ -307,7 +308,10 @@ fn part(label: &str, text: &str) -> String {
     )
 }
 
-fn diff(changes: &[Change]) -> String {
+/// An edit's lines, each coloured in the language of the file it is in:
+/// `path`'s, until a patch names another file.
+fn diff(changes: &[Change], path: Option<&str>) -> String {
+    let mut language = path.and_then(tools::language);
     let rows: String = changes
         .iter()
         .map(|c| {
@@ -315,12 +319,24 @@ fn diff(changes: &[Change]) -> String {
                 Change::Same(t) => ("same", " ", t.as_str()),
                 Change::Removed(t) => ("removed", "−", t.as_str()),
                 Change::Added(t) => ("added", "+", t.as_str()),
-                Change::Gap(t) => ("gap", "", t.as_str()),
+                Change::Gap(t) => {
+                    if !t.is_empty() {
+                        language = tools::language(t);
+                    }
+                    ("gap", "", t.as_str())
+                }
             };
-            format!(
-                "<div class=\"{class}\"><span class=\"mark\">{mark}</span><span>{}</span></div>",
-                escape(text)
-            )
+            // Each line is a block of its own for the page to highlight; a
+            // line of no known language is left plain, as one guessed at
+            // alone is guessed wrong.
+            let code = match language.filter(|_| class != "gap") {
+                Some(language) => format!(
+                    "<pre><code class=\"language-{language}\">{}</code></pre>",
+                    escape(text)
+                ),
+                None => format!("<span>{}</span>", escape(text)),
+            };
+            format!("<div class=\"{class}\"><span class=\"mark\">{mark}</span>{code}</div>")
         })
         .collect();
     format!("<div class=\"conversation-diff\">{rows}</div>")
