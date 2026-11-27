@@ -88,7 +88,9 @@ Scratch                    ← every scratch session, straight under it
 
 A git workspace with a remote on GitHub lists Pull Requests and Issues
 after the rows of what runs in it, while `gh` is installed on its work
-machine; without `gh` it lists neither. Both start folded. Unfolded, each
+machine; without `gh` it lists neither. A heading GitHub counts none open
+is left out, Issues only while no [local issue](local-issues.md) is under
+it either, and comes back once one is opened. Both start folded. Unfolded, each
 lists what is open on GitHub, as the login
 `gh` uses there sees it, each row by its title and who opened it, a pull
 request marked with how its checks stand and drawn dim while it is a draft.

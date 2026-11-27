@@ -508,6 +508,57 @@ fn a_repository_not_on_github_lists_no_listing() {
 }
 
 #[test]
+fn a_listing_github_counts_empty_is_not_listed_unless_local_issues_fill_it() {
+    let t = tree();
+    let mut github = github();
+    let web = github.get_mut(Path::new("/web")).unwrap();
+    web.open = Some(tsumugi_model::github::Counts {
+        pulls: 0,
+        issues: 0,
+    });
+    let api = github.get_mut(Path::new("/api")).unwrap();
+    api.open = Some(tsumugi_model::github::Counts {
+        pulls: 0,
+        issues: 0,
+    });
+    let listed = |issues: &[tsumugi_model::LocalIssue]| {
+        let got = items_with_issues(
+            &here(),
+            &t,
+            &Folds::default(),
+            &|_| vec![],
+            &github,
+            issues,
+            &[],
+        );
+        Listing::ALL
+            .into_iter()
+            .flat_map(|l| [("/api", l), ("/web", l)])
+            .filter(|(root, l)| got.contains(&on_github(root, *l)))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        listed(&[]),
+        [("/api", Listing::Pulls), ("/api", Listing::Issues)],
+        "what was read, or failed to be, outweighs a count of none"
+    );
+    let issue = tsumugi_model::LocalIssue {
+        id: "local-web".into(),
+        dir: "/web".into(),
+        title: "Hide empty headings".into(),
+        body: String::new(),
+        state: tsumugi_model::LocalIssueState::Open,
+        record: None,
+        session: None,
+        error: None,
+        schedule: None,
+        attempts: Vec::new(),
+    };
+    assert!(listed(std::slice::from_ref(&issue)).contains(&("/web", Listing::Issues)));
+    assert!(!listed(std::slice::from_ref(&issue)).contains(&("/web", Listing::Pulls)));
+}
+
+#[test]
 fn an_unfolded_listing_holds_what_was_read_or_one_row_saying_why_it_was_not() {
     let t = tree();
     let mut folds = Folds::default();

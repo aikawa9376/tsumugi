@@ -187,7 +187,8 @@ fn on_github(
     let repository = github.get(root);
     let mut out = Vec::new();
     for listing in Listing::ALL {
-        if repository.is_none() && (listing != Listing::Issues || local.is_empty()) {
+        let local_here = listing == Listing::Issues && !local.is_empty();
+        if !local_here && repository.is_none_or(|repository| empty(repository, listing)) {
             continue;
         }
         let heading = Item::GitHub(environment.clone(), root.to_path_buf(), listing);
@@ -213,6 +214,19 @@ fn on_github(
         }
     }
     out
+}
+
+/// Whether GitHub counts none of `listing` open and nothing read says
+/// otherwise. A heading whose count is not known yet stays, so that `gh`
+/// failing still has a row to say so; the count is read whether the heading
+/// is listed or not, so one opened later brings it back.
+fn empty(repository: &Repository, listing: Listing) -> bool {
+    let read_none = match repository.read(listing) {
+        None => true,
+        Some(Ok(items)) => items.is_empty(),
+        Some(Err(_)) => false,
+    };
+    read_none && repository.count(listing) == Some(0)
 }
 
 /// A worktree's headings, each followed by its rows while it is open. A
