@@ -72,3 +72,12 @@ jiff = { version = "1.0.2", features = ["tzdb-bundle-always"] }
 uuid = { version = "1.28.0", features = ["v4"] }
 uniffi = "0.33.0"
 windows-sys = "0.61.2"
+
+# The builds the tests and checks make: lines are enough for a backtrace,
+# and the full debug information, which made each build of a crate hundreds
+# of megabytes, is left to a build made for a debugger.
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false

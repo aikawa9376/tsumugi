@@ -14,6 +14,7 @@ fn each_platform_s_gate_runs_its_own_checks() {
         BundleTest,
         TestNeovim,
         TestHeadless,
+        Sweep,
     ];
     // (platform, what its gate runs)
     let cases: [(Os, &[Task]); 3] = [
@@ -29,10 +30,14 @@ fn each_platform_s_gate_runs_its_own_checks() {
                 LicensesCheck,
                 TestNeovim,
                 TestHeadless,
+                Sweep,
             ],
         ),
         // A work machine runs Unix, so Windows builds no headless executable.
-        (Os::Windows, &[FmtCheck, Lint, StampCheck, TestNeovim]),
+        (
+            Os::Windows,
+            &[FmtCheck, Lint, StampCheck, TestNeovim, Sweep],
+        ),
     ];
     for (os, want) in cases {
         assert_eq!(gate(os), want, "{os:?}");
@@ -118,4 +123,194 @@ fn a_task_is_named_as_it_is_typed() {
         assert_eq!(Task::named(task.name()), Some(*task));
     }
     assert_eq!(Task::named("nothing"), None);
+}
+
+#[test]
+fn an_artifact_is_known_by_the_hash_cargo_gave_its_unit() {
+    // (entry in deps/, build/ or examples/, the unit's hash)
+    let cases = [
+        (
+            "libtsumugi_host-3fba5dc61e0c6275.rlib",
+            Some("3fba5dc61e0c6275"),
+        ),
+        ("tsumugi_host-3fba5dc61e0c6275.d", Some("3fba5dc61e0c6275")),
+        ("hosts-0123456789abcdef", Some("0123456789abcdef")),
+        ("liblibc-092e2f7ceea7b0f5.rmeta", Some("092e2f7ceea7b0f5")),
+        ("tsumugi.exe", None),
+        ("libfoo-short.rlib", None),
+        ("libfoo-0123456789ABCDEF.rlib", None),
+    ];
+    for (entry, hash) in cases {
+        assert_eq!(unit_hash(entry), hash, "{entry}");
+    }
+}
+
+#[test]
+fn a_fingerprint_names_its_package_and_the_kind_of_unit() {
+    // (the fingerprint's directory, the files in it, its package and kind)
+    type Case<'a> = (&'a str, &'a [&'a str], Option<(&'a str, &'a str)>);
+    let cases: [Case; 4] = [
+        (
+            "tsumugi-host-3fba5dc61e0c6275",
+            &[
+                "dep-lib-tsumugi_host",
+                "invoked.timestamp",
+                "lib-tsumugi_host",
+                "lib-tsumugi_host.json",
+            ],
+            Some(("tsumugi-host", "lib-tsumugi_host")),
+        ),
+        (
+            "libc-fe69ad08f100413c",
+            &[
+                "run-build-script-build-script-build",
+                "run-build-script-build-script-build.json",
+            ],
+            Some(("libc", "run-build-script-build-script-build")),
+        ),
+        (
+            "tsumugi-host-0123456789abcdef",
+            &[
+                "dep-test-lib-tsumugi_host",
+                "output-test-lib-tsumugi_host",
+                "test-lib-tsumugi_host",
+            ],
+            Some(("tsumugi-host", "test-lib-tsumugi_host")),
+        ),
+        ("not-a-unit", &["lib-x"], None),
+    ];
+    for (dir, files, want) in cases {
+        let got = unit_of(dir, files.iter().copied(), UNIX_EPOCH);
+        assert_eq!(
+            got.as_ref().map(|u| (u.package.as_str(), u.kind.as_str())),
+            want,
+            "{dir}"
+        );
+    }
+}
+
+#[test]
+fn a_sweep_keeps_the_newest_builds_of_each_kind_of_unit() {
+    let unit = |package: &str, kind: &str, hash: &str, secs| Unit {
+        package: package.into(),
+        kind: kind.into(),
+        hash: hash.into(),
+        built: UNIX_EPOCH + std::time::Duration::from_secs(secs),
+    };
+    let units = [
+        unit("host", "lib-host", "a", 1),
+        unit("host", "lib-host", "b", 5),
+        unit("host", "lib-host", "c", 3),
+        unit("host", "lib-host", "d", 4),
+        // Another kind of the same package is counted apart.
+        unit("host", "test-lib-host", "e", 0),
+        unit("libc", "lib-libc", "f", 0),
+    ];
+    let mut gone = stale_units(&units, 2);
+    gone.sort_unstable();
+    assert_eq!(gone, ["a", "c"]);
+}
+
+#[test]
+fn a_sweep_keeps_the_newest_incremental_caches_of_each_crate() {
+    let at = |secs| UNIX_EPOCH + std::time::Duration::from_secs(secs);
+    let caches = [
+        ("tsumugi_host-3utuit3d4agx0".to_string(), at(1)),
+        ("tsumugi_host-0bka84qyr60uu".to_string(), at(3)),
+        ("tsumugi_host-3vomvy109aj3b".to_string(), at(2)),
+        ("tsumugi_window-2ccle3zzth22a".to_string(), at(0)),
+        ("no_hash".to_string(), at(0)),
+    ];
+    assert_eq!(stale_caches(&caches, 2), ["tsumugi_host-3utuit3d4agx0"]);
+}
+
+#[test]
+fn the_gate_s_builds_keep_no_incremental_cache_unless_asked_to() {
+    // (CARGO_INCREMENTAL as set, what the gate's Cargo is given)
+    let cases = [
+        (None, Some("0")),
+        (Some(""), Some("0")),
+        (Some("1"), None),
+        (Some("0"), None),
+    ];
+    for (configured, want) in cases {
+        let configured = configured.map(OsString::from);
+        assert_eq!(
+            incremental(configured.as_deref()),
+            want.map(OsString::from),
+            "{configured:?}"
+        );
+    }
+}
+
+#[test]
+fn a_sweep_takes_away_only_the_artifacts_of_stale_units() {
+    let root = Scratch::new("sweep-test").unwrap();
+    let profile = root.0.join("target/debug");
+    let old = UNIX_EPOCH + std::time::Duration::from_secs(1);
+    let new = UNIX_EPOCH + std::time::Duration::from_secs(2);
+    let touch = |path: &Path, at| {
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let file = std::fs::File::create(path).unwrap();
+        file.set_modified(at).unwrap();
+    };
+    for (hash, at) in [("aaaaaaaaaaaaaaaa", old), ("bbbbbbbbbbbbbbbb", new)] {
+        touch(
+            &profile.join(format!(".fingerprint/host-{hash}/lib-host")),
+            at,
+        );
+        touch(&profile.join(format!("deps/libhost-{hash}.rlib")), at);
+        touch(&profile.join(format!("build/host-{hash}/output")), at);
+    }
+    touch(&profile.join("deps/libother-cccccccccccccccc.rlib"), old);
+    touch(&profile.join("tsumugi"), old);
+    sweep_profile(&profile, 1).unwrap();
+    let mut left: Vec<String> = ["deps", "build", ".fingerprint", "."]
+        .iter()
+        .flat_map(|dir| std::fs::read_dir(profile.join(dir)).unwrap())
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    left.sort();
+    assert_eq!(
+        left,
+        [
+            ".fingerprint",
+            "build",
+            "deps",
+            "host-bbbbbbbbbbbbbbbb",
+            "host-bbbbbbbbbbbbbbbb",
+            "libhost-bbbbbbbbbbbbbbbb.rlib",
+            "tsumugi",
+        ]
+    );
+}
+
+#[test]
+fn a_sweep_finds_each_profile_under_the_target_directory() {
+    let root = Scratch::new("sweep-find").unwrap();
+    for dir in [
+        "debug/.fingerprint",
+        "release/.fingerprint",
+        "headless/debug/.fingerprint",
+        "aarch64-linux-android/release/.fingerprint",
+        "debug/deps/nested/.fingerprint",
+        "neovim/bin",
+    ] {
+        std::fs::create_dir_all(root.0.join(dir)).unwrap();
+    }
+    let mut found: Vec<PathBuf> = profiles(&root.0)
+        .into_iter()
+        .map(|p| p.strip_prefix(&root.0).unwrap().to_path_buf())
+        .collect();
+    found.sort();
+    assert_eq!(
+        found,
+        [
+            "aarch64-linux-android/release",
+            "debug",
+            "headless/debug",
+            "release"
+        ]
+        .map(PathBuf::from)
+    );
 }

@@ -19,6 +19,11 @@ platform it runs on. It builds the version without the desktop runtime in its
 own target directory, so `target/debug/tsumugi` stays the desktop build.
 `cargo xtask run` runs it.
 
+Cargo keeps every build it made of a crate, so the tests and the gate end by
+running `cargo xtask sweep`, which keeps the newest builds of each and takes
+the rest away; their builds keep no incremental cache unless
+`CARGO_INCREMENTAL` is set.
+
 ## Packaging
 
 `cargo xtask bundle-linux VERSION` builds a Linux archive with its installer, desktop

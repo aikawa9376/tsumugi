@@ -34,6 +34,7 @@ enum Task {
     InstallLinux,
     BundleLinux,
     SourceArchive,
+    Sweep,
 }
 
 impl Task {
@@ -60,6 +61,7 @@ impl Task {
         Task::InstallLinux,
         Task::BundleLinux,
         Task::SourceArchive,
+        Task::Sweep,
     ];
 
     fn name(self) -> &'static str {
@@ -86,6 +88,7 @@ impl Task {
             Task::InstallLinux => "install-linux",
             Task::BundleLinux => "bundle-linux",
             Task::SourceArchive => "source-archive",
+            Task::Sweep => "sweep",
         }
     }
 
@@ -140,6 +143,7 @@ impl Task {
             Task::SourceArchive => {
                 "[version] package the source and vendored dependencies of a release"
             }
+            Task::Sweep => "take away the stale builds Cargo left in the target directory",
         }
     }
 }
@@ -170,7 +174,7 @@ fn gate(os: Os) -> Vec<Task> {
     match os {
         // A work machine runs Unix, so Windows builds no headless executable;
         // the Python checks are about the bundles, which Unix makes.
-        Os::Windows => vec![FmtCheck, Lint, StampCheck, TestNeovim],
+        Os::Windows => vec![FmtCheck, Lint, StampCheck, TestNeovim, Sweep],
         // The licences are checked where the app that ships them is built.
         Os::Macos => vec![
             FmtCheck,
@@ -181,6 +185,7 @@ fn gate(os: Os) -> Vec<Task> {
             LicensesCheck,
             TestNeovim,
             TestHeadless,
+            Sweep,
         ],
         Os::Linux => vec![
             FmtCheck,
@@ -190,6 +195,7 @@ fn gate(os: Os) -> Vec<Task> {
             BundleTest,
             TestNeovim,
             TestHeadless,
+            Sweep,
         ],
     }
 }
@@ -234,6 +240,213 @@ fn target_dir(configured: Option<&OsStr>) -> PathBuf {
 /// a build without its features would otherwise replace.
 fn headless_target(configured: Option<&OsStr>) -> PathBuf {
     target_dir(configured).join("headless")
+}
+
+/// How many builds of each kind of unit, and incremental caches of each
+/// crate, a sweep keeps: enough for the builds the tasks and an editor make
+/// of one unit side by side, a check and a build, with and without the
+/// desktop's features.
+const SWEEP_KEEP: usize = 4;
+
+/// What the gate's Cargo is given as `CARGO_INCREMENTAL`, beside the
+/// `configured` one: a gate's build is not edited and built again soon, so
+/// its cache would only take disk, while a value set is honoured.
+fn incremental(configured: Option<&OsStr>) -> Option<OsString> {
+    match configured {
+        Some(set) if !set.is_empty() => None,
+        _ => Some("0".into()),
+    }
+}
+
+/// Cargo with the incremental cache the gate's builds keep.
+fn gate_cargo() -> Command {
+    let mut command = cargo();
+    if let Some(value) = incremental(std::env::var_os("CARGO_INCREMENTAL").as_deref()) {
+        command.env("CARGO_INCREMENTAL", value);
+    }
+    command
+}
+
+/// The hash Cargo gave the unit an entry of `deps/`, `build/`, `examples/` or
+/// `.fingerprint/` belongs to: sixteen hex digits after the last dash.
+fn unit_hash(entry: &str) -> Option<&str> {
+    let stem = entry.split('.').next()?;
+    let (_, hash) = stem.rsplit_once('-')?;
+    (hash.len() == 16 && hash.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')))
+        .then_some(hash)
+}
+
+/// A unit Cargo built, as its fingerprint names it.
+#[derive(Debug)]
+struct Unit {
+    package: String,
+    /// What was built of the package: `lib-…`, `test-lib-…`,
+    /// `run-build-script-…`, as the fingerprint's own file is named.
+    kind: String,
+    hash: String,
+    built: SystemTime,
+}
+
+/// The unit the fingerprint directory `dir` holding `files` stands for.
+fn unit_of<'a>(dir: &str, files: impl Iterator<Item = &'a str>, built: SystemTime) -> Option<Unit> {
+    let hash = unit_hash(dir)?;
+    let package = &dir[..dir.len() - hash.len() - 1];
+    let kind = files
+        .filter(|f| !f.contains('.') && !f.starts_with("dep-") && !f.starts_with("output-"))
+        .min()?;
+    Some(Unit {
+        package: package.into(),
+        kind: kind.into(),
+        hash: hash.into(),
+        built,
+    })
+}
+
+/// The hashes of the units older than the `keep` newest of their kind.
+fn stale_units(units: &[Unit], keep: usize) -> Vec<&str> {
+    let mut kinds: std::collections::BTreeMap<(&str, &str), Vec<&Unit>> = Default::default();
+    for unit in units {
+        kinds
+            .entry((&unit.package, &unit.kind))
+            .or_default()
+            .push(unit);
+    }
+    kinds
+        .into_values()
+        .flat_map(|mut builds| {
+            builds.sort_by_key(|u| std::cmp::Reverse(u.built));
+            builds.into_iter().skip(keep).map(|u| u.hash.as_str())
+        })
+        .collect()
+}
+
+/// The incremental caches older than the `keep` newest of their crate: their
+/// names are the crate's and a hash of rustc's own, past the last dash.
+fn stale_caches(caches: &[(String, SystemTime)], keep: usize) -> Vec<&str> {
+    let mut crates: std::collections::BTreeMap<&str, Vec<&(String, SystemTime)>> =
+        Default::default();
+    for cache in caches {
+        if let Some((name, _)) = cache.0.rsplit_once('-') {
+            crates.entry(name).or_default().push(cache);
+        }
+    }
+    crates
+        .into_values()
+        .flat_map(|mut caches| {
+            caches.sort_by_key(|c| std::cmp::Reverse(c.1));
+            caches.into_iter().skip(keep).map(|c| c.0.as_str())
+        })
+        .collect()
+}
+
+/// When `path` or, for a directory, the newest file in it was last written.
+fn written(path: &Path) -> SystemTime {
+    let own = std::fs::metadata(path)
+        .and_then(|m| m.modified())
+        .unwrap_or(UNIX_EPOCH);
+    std::fs::read_dir(path)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|e| e.metadata().ok()?.modified().ok())
+        .fold(own, SystemTime::max)
+}
+
+fn names(dir: &Path) -> Vec<String> {
+    std::fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .collect()
+}
+
+fn remove(path: &Path) -> std::io::Result<()> {
+    if path.is_dir() {
+        std::fs::remove_dir_all(path)
+    } else {
+        std::fs::remove_file(path)
+    }
+}
+
+/// Takes away from the profile directory `profile` the artifacts of the units
+/// older than the `keep` newest of their kind, those no fingerprint owns any
+/// more, and the old incremental caches. Cargo keeps every build it made of a
+/// unit, one per hash, and the hash changes with the features, the flags and
+/// the dependencies a build has; nothing else ever takes them away.
+fn sweep_profile(profile: &Path, keep: usize) -> std::io::Result<usize> {
+    let fingerprints = profile.join(".fingerprint");
+    let units: Vec<Unit> = names(&fingerprints)
+        .iter()
+        .filter_map(|dir| {
+            let path = fingerprints.join(dir);
+            let files = names(&path);
+            unit_of(dir, files.iter().map(String::as_str), written(&path))
+        })
+        .collect();
+    let stale: std::collections::HashSet<&str> = stale_units(&units, keep).into_iter().collect();
+    let kept: std::collections::HashSet<&str> = units
+        .iter()
+        .map(|u| u.hash.as_str())
+        .filter(|h| !stale.contains(h))
+        .collect();
+    let mut removed = 0;
+    for dir in [".fingerprint", "deps", "build", "examples"] {
+        let dir = profile.join(dir);
+        for entry in names(&dir) {
+            if unit_hash(&entry).is_some_and(|h| !kept.contains(h)) {
+                remove(&dir.join(&entry))?;
+                removed += 1;
+            }
+        }
+    }
+    let incremental = profile.join("incremental");
+    let caches: Vec<(String, SystemTime)> = names(&incremental)
+        .into_iter()
+        .map(|name| {
+            let at = written(&incremental.join(&name));
+            (name, at)
+        })
+        .collect();
+    for cache in stale_caches(&caches, keep) {
+        remove(&incremental.join(cache))?;
+        removed += 1;
+    }
+    Ok(removed)
+}
+
+/// The profile directories under the target directory `target`: those that
+/// hold Cargo's fingerprints, up to a target triple and a target directory of
+/// the tasks' own deep.
+fn profiles(target: &Path) -> Vec<PathBuf> {
+    fn find(dir: &Path, depth: usize, found: &mut Vec<PathBuf>) {
+        if dir.join(".fingerprint").is_dir() {
+            found.push(dir.to_path_buf());
+            return;
+        }
+        if depth == 0 {
+            return;
+        }
+        for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+            if entry.file_type().is_ok_and(|t| t.is_dir()) {
+                find(&entry.path(), depth - 1, found);
+            }
+        }
+    }
+    let mut found = Vec::new();
+    find(target, 3, &mut found);
+    found
+}
+
+/// Sweeps every profile under the target directory.
+fn sweep() -> Result<(), String> {
+    let target = target_dir(std::env::var_os("CARGO_TARGET_DIR").as_deref());
+    for profile in profiles(&target) {
+        let removed = sweep_profile(&profile, SWEEP_KEEP)
+            .map_err(|e| format!("{}: {e}", profile.display()))?;
+        eprintln!("swept {removed} stale artifacts from {}", profile.display());
+    }
+    Ok(())
 }
 
 /// A directory of this run's own, taken away when it is dropped.
@@ -317,7 +530,7 @@ fn python_tests(dir: &str) -> Result<(), String> {
 /// The tests, with `nvim` as the Neovim they run in when it is given.
 fn test(args: &[String], nvim: Option<&Path>) -> Result<(), String> {
     let root = Scratch::new("tests")?;
-    let mut command = cargo();
+    let mut command = gate_cargo();
     command.arg("test");
     if args.is_empty() {
         command.args(["--workspace", "--no-fail-fast"]);
@@ -334,7 +547,9 @@ fn test(args: &[String], nvim: Option<&Path>) -> Result<(), String> {
     if let Some(nvim) = nvim {
         command.env("TSUMUGI_NVIM", nvim);
     }
-    run(&mut command)
+    let tested = run(&mut command);
+    sweep()?;
+    tested
 }
 
 /// The Neovim the app carries, fetched and checked against its pin.
@@ -391,7 +606,7 @@ fn perform(task: Task, args: &[String]) -> Result<(), String> {
         }
         Task::Fmt => run(cargo().args(["fmt", "--all"])),
         Task::FmtCheck => run(cargo().args(["fmt", "--all", "--check"])),
-        Task::Lint => run(cargo().args([
+        Task::Lint => run(gate_cargo().args([
             "clippy",
             "--workspace",
             "--all-targets",
@@ -409,7 +624,7 @@ fn perform(task: Task, args: &[String]) -> Result<(), String> {
         }
         Task::TestHeadless => {
             let target = headless_target(std::env::var_os("CARGO_TARGET_DIR").as_deref());
-            run(cargo()
+            run(gate_cargo()
                 .env("CARGO_TARGET_DIR", &target)
                 .args([
                     "clippy",
@@ -419,7 +634,7 @@ fn perform(task: Task, args: &[String]) -> Result<(), String> {
                     "--no-default-features",
                 ])
                 .args(["--", "-D", "warnings"]))?;
-            run(cargo()
+            run(gate_cargo()
                 .env("CARGO_TARGET_DIR", &target)
                 .args(["test", "-p", "tsumugi", "--no-default-features"])
                 .args(["--test", "headless", "--test", "hosts"])
@@ -522,6 +737,7 @@ fn perform(task: Task, args: &[String]) -> Result<(), String> {
         Task::SourceArchive => {
             run(script("assets/release/source.sh").args([version(args), "dist"]))
         }
+        Task::Sweep => sweep(),
     }
 }
 
