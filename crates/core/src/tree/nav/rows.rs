@@ -92,16 +92,20 @@ pub fn items_organized(
             Heading::Neovim,
             Heading::Browser,
         ] {
+            let rows: Vec<Item> = ws
+                .worktrees
+                .iter()
+                .flat_map(|w| under(environment, w, heading, pages))
+                .map(|row| Item::Gathered(Box::new(row)))
+                .collect();
+            if rows.is_empty() {
+                continue;
+            }
             let hi = Item::Across(environment.clone(), ws.root.clone(), heading);
             let open = folds.is_open(&hi);
             out.push(hi);
             if open {
-                out.extend(
-                    ws.worktrees
-                        .iter()
-                        .flat_map(|w| under(environment, w, heading, pages))
-                        .map(|row| Item::Gathered(Box::new(row))),
-                );
+                out.extend(rows);
             }
         }
         out.extend(on_github(environment, &ws.root, github, folds, &local));
@@ -211,7 +215,9 @@ fn on_github(
     out
 }
 
-/// A worktree's headings, each followed by its rows while it is open.
+/// A worktree's headings, each followed by its rows while it is open. A
+/// heading of what runs is left out while nothing runs under it: what the
+/// `+` of its worktree starts brings it back.
 fn headed(
     environment: &EnvironmentId,
     w: &WorktreeNode,
@@ -221,6 +227,10 @@ fn headed(
 ) -> Vec<Item> {
     let mut out = Vec::new();
     for heading in Heading::ALL {
+        let rows = under(environment, w, heading, pages);
+        if heading != Heading::Files && rows.is_empty() {
+            continue;
+        }
         let hi = Item::Heading(environment.clone(), w.worktree.path.clone(), heading);
         let open = folds.is_open(&hi);
         out.push(hi);
@@ -232,7 +242,7 @@ fn headed(
                 let root = &w.worktree.path;
                 files_in(environment, root, root, folds, read, &mut out);
             }
-            _ => out.extend(under(environment, w, heading, pages)),
+            _ => out.extend(rows),
         }
     }
     out

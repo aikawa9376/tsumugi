@@ -305,7 +305,7 @@ fn moving_through_files_reveals_open_tabs_and_never_starts_an_editor() {
 fn the_keys_move_the_selection_through_the_rows() {
     let base = || {
         Scenario::new()
-            .event(listing([session("a").cwd("/r")]))
+            .event(listing([session("a").cwd("/r"), session("b").cwd("/r")]))
             .send(Msg::TreeSelect(Some(Item::Session(here(), "a".into()))))
     };
     let all = rows(&base());

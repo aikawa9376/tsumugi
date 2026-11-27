@@ -29,7 +29,9 @@ unfold it, it stays as you left it.
 
 A worktree's files sit under its Files heading, and what runs in it under
 Sessions, Terminals and Neovim: agent sessions, shells and commands, and
-Neovim are listed and counted separately. A Neovim started on a file is
+Neovim are listed and counted separately. Every heading but Files is listed
+only while it holds a row: a worktree where no Neovim runs has no Neovim
+heading until one is started from its `+`. A Neovim started on a file is
 represented by that file's row. A terminal whose program reports how it
 stands, as a session's does
 ([how a session stands](sessions.md#how-a-session-stands)), is marked with

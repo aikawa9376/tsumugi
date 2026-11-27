@@ -34,7 +34,7 @@ fn browser_pages_hang_under_the_browser_heading_of_the_worktree_they_were_opened
     );
     let heading = across("/api", Heading::Browser);
     let pos = rows.iter().position(|row| row == &heading).unwrap();
-    assert_eq!(rows[pos - 1], across("/api", Heading::Neovim));
+    assert_eq!(rows[pos - 1], gathered_session("o"));
     let page = Item::Browser(here(), OAUTH.into(), oauth.id);
     assert_eq!(rows[pos + 1], Item::Gathered(Box::new(page.clone())));
     assert!(holds(&heading));
@@ -48,6 +48,43 @@ fn browser_pages_hang_under_the_browser_heading_of_the_worktree_they_were_opened
     assert_eq!(
         parent(&rows, |item| depth(&t, item), &flat_page),
         Some(flat)
+    );
+}
+
+#[test]
+fn a_heading_with_nothing_under_it_is_not_listed_but_files_always_is() {
+    let t = repositories()
+        .session(testing::session("a").cwd("/web"))
+        .build();
+    let got = rows(&t, &Folds::default());
+    assert_eq!(
+        got,
+        [
+            ws("/web"),
+            files_of("/web"),
+            sessions_of("/web"),
+            session("a")
+        ]
+    );
+    let t = repositories()
+        .session(testing::session("a").cwd("/api"))
+        .session(testing::session("o").cwd(OAUTH))
+        .terminal(testing::shell(7, OAUTH))
+        .build();
+    let mut folds = Folds::default();
+    folds.toggle(&worktree("/api"));
+    let got = rows(&t, &folds);
+    let main = [files_of("/api"), sessions_of("/api"), session("a")];
+    assert_eq!(
+        got,
+        [
+            &[ws("/api")][..],
+            &gathered("/api", &["a", "o"], &[7]),
+            &[worktree("/api")],
+            &main,
+            &[worktree(OAUTH)],
+        ]
+        .concat()
     );
 }
 
@@ -246,20 +283,27 @@ fn gathered_session(id: &str) -> Item {
     Item::Gathered(Box::new(session(id)))
 }
 
-/// A repository's headings over every worktree, with the rows under each.
+/// A repository's headings over every worktree, with the rows under each;
+/// a heading with no row is not listed.
 fn gathered(root: &str, sessions: &[&str], shells: &[u128]) -> Vec<Item> {
-    [
-        vec![across(root, Heading::Sessions)],
-        sessions.iter().map(|id| gathered_session(id)).collect(),
-        vec![across(root, Heading::Terminals)],
-        shells
-            .iter()
-            .map(|&id| Item::Gathered(Box::new(Item::Terminal(here(), id))))
-            .collect(),
-        vec![across(root, Heading::Neovim)],
-        vec![across(root, Heading::Browser)],
-    ]
-    .concat()
+    let sessions: Vec<Item> = sessions.iter().map(|id| gathered_session(id)).collect();
+    let shells: Vec<Item> = shells
+        .iter()
+        .map(|&id| Item::Gathered(Box::new(Item::Terminal(here(), id))))
+        .collect();
+    headed_by(&[
+        (across(root, Heading::Sessions), &sessions),
+        (across(root, Heading::Terminals), &shells),
+    ])
+}
+
+/// Each heading followed by its rows, left out where it has none.
+fn headed_by(headings: &[(Item, &[Item])]) -> Vec<Item> {
+    headings
+        .iter()
+        .filter(|(_, rows)| !rows.is_empty())
+        .flat_map(|(heading, rows)| std::iter::once(heading.clone()).chain(rows.iter().cloned()))
+        .collect()
 }
 
 #[test]
@@ -270,7 +314,7 @@ fn a_repository_s_worktrees_start_folded_and_unfold_to_their_own_headings() {
     let got = rows(&t, &folds);
     let at = got.iter().position(|i| *i == worktree(OAUTH)).unwrap();
     assert_eq!(got[at - 1], worktree("/api"));
-    assert_eq!(got[at + 1..at + 7], group(OAUTH, &[session("o")], &[])[..]);
+    assert_eq!(got[at + 1..at + 4], group(OAUTH, &[session("o")], &[])[..]);
     assert_eq!(depth(&t, &across("/api", Heading::Sessions)), 1);
     assert_eq!(depth(&t, &gathered_session("o")), 2);
     assert_eq!(depth(&t, &sessions_of(OAUTH)), 2);
@@ -361,12 +405,8 @@ fn a_gathered_row_opens_and_copies_what_its_own_row_does() {
 /// A worktree's headings with the rows under each, its files folded.
 fn group(path: &str, sessions: &[Item], shells: &[Item]) -> Vec<Item> {
     [
-        &[files_of(path), sessions_of(path)][..],
-        sessions,
-        &[shells_of(path)],
-        shells,
-        &[Item::Heading(here(), path.into(), Heading::Neovim)],
-        &[Item::Heading(here(), path.into(), Heading::Browser)],
+        vec![files_of(path)],
+        headed_by(&[(sessions_of(path), sessions), (shells_of(path), shells)]),
     ]
     .concat()
 }
@@ -440,7 +480,7 @@ fn a_repository_on_github_lists_its_listings_folded_after_what_runs_before_its_w
         .iter()
         .position(|i| *i == on_github("/api", Listing::Pulls))
         .unwrap();
-    assert_eq!(got[at - 1], across("/api", Heading::Browser));
+    assert_eq!(got[at - 1], gathered_session("o"));
     assert_eq!(
         got[at + 1..at + 3],
         [on_github("/api", Listing::Issues), worktree("/api")]
@@ -456,10 +496,7 @@ fn a_flat_repository_lists_its_listings_after_its_checkout_s_headings() {
         .iter()
         .position(|i| *i == on_github("/web", Listing::Pulls))
         .unwrap();
-    assert_eq!(
-        got[at - 1],
-        Item::Heading(here(), "/web".into(), Heading::Browser)
-    );
+    assert_eq!(got[at - 1], session("c"));
     assert_eq!(depth(&t, &on_github("/web", Listing::Pulls)), 1);
 }
 
@@ -1323,7 +1360,7 @@ fn folding_a_heading_hides_its_rows_and_leaves_the_other_headings() {
     let mut folds = unfolded();
     folds.set(&shells_of(DEV), false);
     let list = rows(&shelled(), &folds);
-    assert!(list.contains(&shells_of(DEV)) && list.contains(&sessions_of(DEV)));
+    assert!(list.contains(&shells_of(DEV)) && list.contains(&files_of(DEV)));
     assert!(!list.contains(&shell(2)));
 }
 
