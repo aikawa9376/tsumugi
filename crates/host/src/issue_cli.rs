@@ -501,9 +501,9 @@ mod tests {
     #[test]
     fn a_task_is_created_in_a_project_instead_of_a_directory() {
         assert_eq!(
-            asked(&["create", "--title", "Add editing", "--project", "ec"]),
+            asked(&["create", "--title", "Edit users", "--project", "ec"]),
             Some(What::Create {
-                title: "Add editing".into(),
+                title: "Edit users".into(),
                 body: None,
                 dir: None,
                 project: Some("ec".into())

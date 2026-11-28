@@ -378,7 +378,7 @@ mod tests {
         let new = tsumugi_model::NewLocalIssue {
             id: SessionId::new().to_string(),
             dir: "/tasks/t1".into(),
-            title: "Add editing".into(),
+            title: "Edit users".into(),
             body: String::new(),
             project: Some("p1".into()),
         };

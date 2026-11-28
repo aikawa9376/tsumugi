@@ -13,6 +13,9 @@
 .local-issue-directory { color: var(--text-3); font: var(--ui-font-caption) var(--mono); margin: 6px 0; overflow-wrap: anywhere; }
 .local-issue-form { display: flex; flex-direction: column; gap: 8px; }
 .local-issue-form label { color: var(--text-2); font-size: var(--ui-font-small); }
+.new-task-title-head { display: flex; justify-content: space-between; align-items: baseline; }
+.new-task-count { color: var(--text-2); font-size: var(--ui-font-small); font-variant-numeric: tabular-nums; }
+.new-task-count.over { color: var(--fail); }
 .local-issue-description { resize: vertical; min-height: 96px; padding: 8px 10px; border: 1px solid var(--line-strong); border-radius: 6px; background: var(--raised); color: var(--text); font: inherit; outline: none; }
 .local-issue-description:focus { border-color: var(--input-focus); }
 .local-issue-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }

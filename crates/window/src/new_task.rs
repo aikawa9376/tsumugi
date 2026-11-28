@@ -1,16 +1,15 @@
-//! Asking a project for a task: only the request is written; the work host
-//! keeps the task's folder and starts its work.
+//! Asking a project for a task: a short title and the request, as a local
+//! issue is asked, with no directory: the work host keeps the task's folder
+//! and starts its work.
 use dioxus::prelude::*;
 use tsumugi_core::msg::Msg;
 use tsumugi_core::overlay::NewTask;
+use tsumugi_model::project::{TASK_TITLE_CHARS, task_title};
 use tsumugi_model::{NewLocalIssue, SessionId};
 use tsumugi_protocol::{Answer, Ask};
 
 use crate::bridge::AppCtx;
 use crate::components::{Button, Dialog};
-
-/// The longest a task's title may be, taken from its request's first line.
-const TITLE: usize = 256;
 
 #[component]
 pub(crate) fn NewTaskSheet() -> Element {
@@ -27,6 +26,7 @@ pub(crate) fn NewTaskSheet() -> Element {
 fn Sheet(asked: NewTask) -> Element {
     let app = use_context::<AppCtx>();
     let id = use_signal(|| SessionId::new().to_string());
+    let mut title = use_signal(String::new);
     let mut request = use_signal(String::new);
     let mut busy = use_signal(|| false);
     let mut error = use_signal(|| None::<String>);
@@ -45,8 +45,7 @@ fn Sheet(asked: NewTask) -> Element {
         .unwrap_or_default();
     let close = move || app.dispatch(Msg::NewTaskClose);
     let send = move |_| {
-        let text = request();
-        let Some(title) = title_of(&text) else {
+        let Some(title) = task_title(&title()).map(str::to_owned) else {
             return;
         };
         if busy() {
@@ -58,7 +57,7 @@ fn Sheet(asked: NewTask) -> Element {
             id: id(),
             dir: Default::default(),
             title,
-            body: text,
+            body: request(),
             project: Some(asked.project.clone()),
         };
         let environment = environment.clone();
@@ -86,50 +85,32 @@ fn Sheet(asked: NewTask) -> Element {
             close();
         }
     };
+    let typed = title().trim().chars().count();
     rsx! {
         Dialog { kind: "local-issues-dialog", title: "New Task · {name}", escapes: true, onclose: move |_| close(),
             div { class: "local-issues-body",
-                p { class: "adding-note", "Say what the task is. Its leader finds the repositories it needs; its first line names it." }
+                p { class: "adding-note", "Name the task shortly and say what it is. Its leader finds the repositories it needs." }
                 div { class: "local-issue-form",
-                    textarea { id: "new-task-request", class: "adding-input", value: "{request}", disabled: busy(),
-                        rows: 8, autofocus: true, onkeydown: field_key, oninput: move |e| request.set(e.value()) }
+                    div { class: "new-task-title-head",
+                        label { r#for: "new-task-title", "Title" }
+                        span { class: if typed > TASK_TITLE_CHARS { "new-task-count over" } else { "new-task-count" },
+                            "{typed}/{TASK_TITLE_CHARS}" }
+                    }
+                    input { id: "new-task-title", class: "adding-input", value: "{title}", disabled: busy(),
+                        onmounted: move |e| async move { let _ = e.data().set_focus(true).await; },
+                        onkeydown: field_key, oninput: move |e| title.set(e.value()) }
+                    label { r#for: "new-task-request", "Request" }
+                    textarea { id: "new-task-request", class: "local-issue-description", value: "{request}", disabled: busy(),
+                        rows: 8, onkeydown: field_key, oninput: move |e| request.set(e.value()) }
                     if let Some(text) = error() { p { class: "adding-error", role: "alert", "{text}" } }
                     div { class: "local-issue-actions",
                         Button { onclick: move |_| close(), "Close" }
-                        Button { kind: "primary", disabled: busy() || title_of(&request()).is_none(), onclick: send,
+                        Button { kind: "primary", disabled: busy() || task_title(&title()).is_none(), onclick: send,
                             if !asked.start { "Save issue" } else if busy() { "Starting…" } else { "Start task" }
                         }
                     }
                 }
             }
         }
-    }
-}
-
-/// A task's title: its request's first line that says something, cut to
-/// what a title holds.
-fn title_of(request: &str) -> Option<String> {
-    let line = request.lines().map(str::trim).find(|l| !l.is_empty())?;
-    let mut end = line.len().min(TITLE);
-    while !line.is_char_boundary(end) {
-        end -= 1;
-    }
-    Some(line[..end].to_owned())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_task_is_named_by_the_first_line_of_its_request_that_says_something() {
-        assert_eq!(
-            title_of("\n  Add editing  \nto members"),
-            Some("Add editing".into())
-        );
-        assert_eq!(title_of(" \n\t"), None);
-        let long = "会".repeat(100);
-        let title = title_of(&long).unwrap();
-        assert!(title.len() <= TITLE && long.starts_with(&title));
     }
 }

@@ -65,13 +65,16 @@ A task is a [local issue](local-issues.md) of a project rather than of a
 directory: a request saved for the product. A task saved and not started is
 listed under the project's Issues; once started it is a session of the
 project, listed under its Tasks, and stays there when it ends. `n` on a
-project's row or its Tasks heading opens New Task, which takes only the
-request: its first line names the task. Starting it saves the task and starts
+project's row or its Tasks heading opens New Task, which takes a title
+and the request, as a local issue does, but no directory. The title names
+the task wherever it is shown, its leader among them; it is at most ten
+characters, however they are written, so it is decided short, and a longer
+one is refused. Starting it saves the task and starts
 it at once; `n` on the Issues heading saves it without starting it, and
 `task.start` ([keys](reference/keys.md#actions)) on an issue's row starts it. Each task is worked in a folder the
 work host keeps for it alone, so the tasks of one project never wait for each
 other's directory. From the command line, `tsumugi issue create --project
-<project>` saves a task, and `tsumugi issue list --project <project>` lists a
+<project>` saves a task under the same rule for its title, and `tsumugi issue list --project <project>` lists a
 project's tasks.
 
 `task.stop` on a task's row ends, after asking, what runs for it: its leader
@@ -169,6 +172,7 @@ again until it is removed from the tree.
 - removing a repository takes out only its reference
 - an archived project is kept and takes no new repository
 - a task keeps its project and an archived or missing project takes none
+- a task's title is at most ten characters however many bytes
 - a project lists its tasks and its repositories with what each runs
 - a project's repositories fold under their heading
 - a project without repositories still has its heading
