@@ -91,7 +91,7 @@ impl Organized {
 
 /// Every row of `sources` as projects list it: each project of `projects`
 /// not archived, kept by the work host of `keeper`, with its Sessions,
-/// Repositories, Resources and Issues; then each workspace of every source no
+/// Repositories, Resources of `resources` and Issues; then each workspace of every source no
 /// such project names, as a project of its own, the scratch ones last. A
 /// repository a project lists after another is listed there again in
 /// [`Item::InProject`], folded apart. The rows of the worktrees a source's
@@ -101,6 +101,7 @@ pub fn organized(
     sources: &[Source],
     keeper: &EnvironmentId,
     projects: &[tsumugi_model::project::Project],
+    resources: &[tsumugi_model::Resource],
     folds: &Folds,
 ) -> Organized {
     let mut out = Organized::default();
@@ -185,7 +186,18 @@ pub fn organized(
                 out.push(item, level);
             }
         }
-        out.push(part(ProjectPart::Resources), 1);
+        let heading = part(ProjectPart::Resources);
+        let shown = folds.is_open(&heading);
+        out.push(heading, 1);
+        if shown {
+            for resource in resources
+                .iter()
+                .filter(|r| !project.folder.as_os_str().is_empty() && r.project == project.folder)
+            {
+                let row = Item::Resource(keeper.clone(), project.id.clone(), resource.id.clone());
+                out.push(row, 2);
+            }
+        }
         let heading = part(ProjectPart::Issues);
         let shown = folds.is_open(&heading);
         out.push(heading, 1);
@@ -536,7 +548,7 @@ pub fn depth(tree: &Tree, item: &Item) -> usize {
         if flat { 1 } else { 2 }
     };
     match item {
-        Item::Project(..) | Item::ProjectPart(..) | Item::Environment(..) => 0,
+        Item::Project(..) | Item::ProjectPart(..) | Item::Environment(..) | Item::Resource(..) => 0,
         Item::Task(..) => 1,
         Item::InTask(..) => 2,
         Item::InProject(_, own) => depth(tree, own),

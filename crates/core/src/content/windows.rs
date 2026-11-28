@@ -519,6 +519,35 @@ pub(crate) fn preview_row(state: &mut ViewState, item: &Item) -> Vec<Effect> {
     effects
 }
 
+/// Open the resource of `id` a project of `environment` keeps: a path as its
+/// file opens, any address as the system opens it.
+fn open_resource(
+    state: &mut ViewState,
+    environment: &EnvironmentId,
+    id: &str,
+    how: Opening,
+) -> Vec<Effect> {
+    let Some(resource) = tree::listed_resources(state.hosts.work(environment))
+        .iter()
+        .find(|r| r.id == id)
+        .cloned()
+    else {
+        return Vec::new();
+    };
+    match resource.reach() {
+        tsumugi_model::Reach::Path => open_file(
+            state,
+            environment.clone(),
+            PathBuf::from(resource.target),
+            how,
+        ),
+        tsumugi_model::Reach::Address => vec![Effect::Open {
+            environment: environment.clone(),
+            target: resource.target,
+        }],
+    }
+}
+
 /// Open a row where `how` says, or as anything else opens a thing when it
 /// says nothing. Only the keys that open rather than split fold a row, and on a
 /// folded one they unfold it first. With `take_keys`, the keys go to what
@@ -529,6 +558,10 @@ pub(crate) fn open_row(
     how: Option<Opening>,
     take_keys: bool,
 ) -> Vec<Effect> {
+    if let Item::Resource(environment, _, id) = &item {
+        state.tree.selected = Some(item.clone());
+        return open_resource(state, environment, id, how.unwrap_or(Opening::Existing));
+    }
     let work = state.hosts.work(item.environment());
     let terminals = tree::terminals(work);
     let view = &mut state.tree;

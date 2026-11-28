@@ -180,7 +180,11 @@ pub fn place_of(tree: &Tree, item: &Item) -> Option<Place> {
             Some(at(path))
         }
         Item::Gathered(own) | Item::InTask(_, own) | Item::InProject(_, own) => place_of(tree, own),
-        Item::Project(..) | Item::ProjectPart(..) | Item::Task(..) | Item::Environment(..) => None,
+        Item::Project(..)
+        | Item::ProjectPart(..)
+        | Item::Task(..)
+        | Item::Environment(..)
+        | Item::Resource(..) => None,
         // Not the root itself: a bare repository, a submodule or a separate
         // git directory is named by its git directory.
         Item::Workspace(_, root)

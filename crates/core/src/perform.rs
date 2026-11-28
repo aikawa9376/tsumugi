@@ -665,6 +665,21 @@ pub(crate) fn perform(
         Action::LocalIssues => crate::local_issues::open(state),
         Action::LocalIssuesLeader => crate::local_issues::open_for_leader(state),
         Action::SavedCommands => step(state, Msg::CommandsOpen),
+        // On a project's row, its Resources or one of them, the resource is
+        // the project's own.
+        Action::ResourceAdd
+            if on_list
+                && let Some(
+                    Item::Project(environment, id) | Item::ProjectPart(environment, id, _),
+                ) = cur.clone() =>
+        {
+            crate::resources::add_to_project(state, &environment, &id)
+        }
+        Action::ResourceRemove
+            if on_list && let Some(Item::Resource(environment, _, id)) = cur.clone() =>
+        {
+            vec![Effect::DropResource { environment, id }]
+        }
         Action::ResourceAdd => crate::resources::add(state),
         Action::ResourceEdit => crate::resources::edit(state),
         Action::ResourceRemove => crate::resources::remove(state),

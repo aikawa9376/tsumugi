@@ -104,7 +104,7 @@ async fn new_resource(
     };
     Ok(NewResource {
         id: SessionId::new().to_string(),
-        project: crate::workspaces::root_of(&dir).await,
+        project: crate::projects::resource_owner(&dir).await,
         target,
         label,
         note,

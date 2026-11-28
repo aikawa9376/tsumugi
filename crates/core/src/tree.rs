@@ -243,6 +243,11 @@ pub fn listed_issues(work: Option<&WorkSnapshot>) -> &[tsumugi_model::LocalIssue
     &facts(work).local_issues
 }
 
+/// The resources every project and repository keeps.
+pub fn listed_resources(work: Option<&WorkSnapshot>) -> &[tsumugi_model::Resource] {
+    &facts(work).resources
+}
+
 /// The main checkouts kept at a task's worktrees.
 pub fn listed_syncs(work: Option<&WorkSnapshot>) -> &[tsumugi_model::project::Sync] {
     &facts(work).syncs
@@ -607,7 +612,8 @@ pub(crate) fn build(view: &mut TreeView, hosts: &Hosts, pages: &[(EnvironmentId,
             }
         })
         .collect();
-    let organized = nav::organized(&sources, keeper, projects, &view.folds);
+    let resources = &facts(hosts.own().work.as_ref()).resources;
+    let organized = nav::organized(&sources, keeper, projects, resources, &view.folds);
     drop(sources);
     drop(reads);
     let mut levels = organized.levels;

@@ -31,6 +31,7 @@ fn every_entry_of_every_menu_shows_an_icon_and_has_a_row_in_the_table() {
         Target::Row(Item::ProjectPart(here(), "p1".into(), ProjectPart::Issues)),
         Target::Row(Item::Project(here(), "p1".into())),
         Target::Row(Item::Environment(here())),
+        Target::Row(Item::Resource(here(), "p1".into(), "r1".into())),
         Target::Row(Item::ProjectPart(
             here(),
             "p1".into(),
@@ -274,6 +275,28 @@ fn a_project_s_headings_and_tasks_offer_what_their_keys_do_there() {
             Action::TaskSync,
             Action::ProjectOpen
         ]
+    );
+}
+
+#[test]
+fn a_project_s_resource_opens_and_is_removed_and_its_heading_keeps_one() {
+    assert_eq!(
+        actions(
+            Target::Row(Item::Resource(here(), "p1".into(), "r1".into())),
+            None
+        ),
+        [Action::CursorGo, Action::ResourceRemove]
+    );
+    assert_eq!(
+        actions(
+            Target::Row(Item::ProjectPart(
+                here(),
+                "p1".into(),
+                ProjectPart::Resources
+            )),
+            None
+        ),
+        [Action::CursorGo, Action::ResourceAdd, Action::ProjectOpen]
     );
 }
 

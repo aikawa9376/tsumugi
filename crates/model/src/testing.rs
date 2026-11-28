@@ -351,6 +351,7 @@ pub fn project(id: impl Into<String>, name: impl Into<String>) -> ProjectBuilder
         description: String::new(),
         repositories: Vec::new(),
         archived: false,
+        folder: Default::default(),
     })
 }
 

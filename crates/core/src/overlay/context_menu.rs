@@ -135,7 +135,10 @@ pub fn entries(
             offer(Action::ProjectOpen),
         ],
         Target::Row(Item::ProjectPart(_, _, ProjectPart::Resources)) => {
-            vec![fold, offer(Action::ProjectOpen)]
+            vec![fold, offer(Action::ResourceAdd), offer(Action::ProjectOpen)]
+        }
+        Target::Row(Item::Resource(..)) => {
+            vec![(Action::CursorGo, "Open"), offer(Action::ResourceRemove)]
         }
         Target::Row(Item::ProjectPart(_, _, ProjectPart::Issues)) => vec![
             fold,

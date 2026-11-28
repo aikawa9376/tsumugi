@@ -2510,6 +2510,52 @@ fn a_new_issue_asked_on_a_project_s_issues_is_saved_without_starting() {
 }
 
 #[test]
+fn a_project_s_resources_are_kept_for_its_folder_and_removed_from_their_rows() {
+    let listed = || {
+        Scenario::new()
+            .send(opened(None))
+            .event(listing([session("a")]).with(|work| {
+                let mut project = tsumugi_model::testing::project("p1", "EC").build();
+                project.folder = "/data/projects/p1".into();
+                work.tree.projects = vec![project];
+            }))
+    };
+    let perform = |run: Scenario, row: Item, action: Action| {
+        run.send(Msg::TreeSelect(Some(row)))
+            .send(Msg::Focus(Area::Sidebar))
+            .send(Msg::Perform {
+                action,
+                key: None,
+                probe: Box::default(),
+            })
+    };
+    let heading = Item::ProjectPart(
+        here(),
+        "p1".into(),
+        crate::tree::nav::ProjectPart::Resources,
+    );
+    let adding = perform(listed(), heading, Action::ResourceAdd);
+    assert_eq!(
+        adding
+            .state()
+            .overlays
+            .resources
+            .as_ref()
+            .map(|s| s.place.clone()),
+        Some(crate::tree::Place::at(&here(), "/data/projects/p1"))
+    );
+    let removing = perform(
+        listed(),
+        Item::Resource(here(), "p1".into(), "r1".into()),
+        Action::ResourceRemove,
+    );
+    assert!(removing.last_effects().contains(&Effect::DropResource {
+        environment: here(),
+        id: "r1".into()
+    }));
+}
+
+#[test]
 fn the_project_sheet_makes_a_project_of_a_project_of_its_own_with_its_repository() {
     let opened = Scenario::new()
         .send(opened(None))

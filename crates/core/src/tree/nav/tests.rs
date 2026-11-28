@@ -1851,7 +1851,7 @@ fn organized_of(
         pages: &[],
         hidden: &hidden,
     };
-    organized(&[source], &here(), projects, folds)
+    organized(&[source], &here(), projects, &[], folds)
 }
 
 fn project_rows_of(
@@ -1965,6 +1965,49 @@ fn a_task_saved_and_not_started_is_listed_under_issues_and_started_under_session
 }
 
 #[test]
+fn a_project_lists_its_own_resources_under_its_resources_heading() {
+    let (tree, mut project_, _) = project_and_task();
+    project_.folder = "/data/projects/p1".into();
+    let kept = |id: &str, project: &str| tsumugi_model::Resource {
+        id: id.into(),
+        project: project.into(),
+        target: "https://a.dev".into(),
+        label: None,
+        note: None,
+    };
+    let resources = [kept("r1", "/data/projects/p1"), kept("r2", "/api")];
+    let read = |_: &Path| Vec::new();
+    let github = BTreeMap::new();
+    let hidden = BTreeSet::new();
+    let source = Source {
+        environment: &here(),
+        tree: &tree,
+        read: &read,
+        github: &github,
+        issues: &[],
+        pages: &[],
+        hidden: &hidden,
+    };
+    let listed = organized(
+        &[source],
+        &here(),
+        &[project_],
+        &resources,
+        &Folds::default(),
+    );
+    let row = Item::Resource(here(), "p1".into(), "r1".into());
+    let at = |item: &Item| listed.rows.iter().position(|r| r == item).unwrap();
+    assert_eq!(at(&row), at(&part("p1", ProjectPart::Resources)) + 1);
+    assert_eq!(listed.levels[&row], 2);
+    assert!(
+        !listed
+            .rows
+            .contains(&Item::Resource(here(), "p1".into(), "r2".into())),
+        "a repository's own resource is not the project's"
+    );
+}
+
+#[test]
 fn a_project_s_repositories_fold_under_their_heading() {
     let (tree, project_, _) = project_and_task();
     let mut folds = Folds::default();
@@ -2012,6 +2055,7 @@ fn rows_of_two_environments_are_listed_under_the_project_that_names_them() {
         &[source(&here(), &here_tree), source(&there, &there_tree)],
         &here(),
         &[project_],
+        &[],
         &Folds::default(),
     );
     let far = Item::Workspace(there.clone(), "/far".into());

@@ -185,16 +185,21 @@ async fn start(issue: &tsumugi_model::LocalIssue) -> Result<(), String> {
     // A task of a project is led from its folder by a session that only
     // reads, which has the work host make the worktrees its work is done in.
     let project = match issue.project.clone() {
-        Some(id) => Some(
-            with_store(&root(), move |store| store.project(&id))
+        Some(id) => {
+            let folder = crate::projects::projects_root().join(&id);
+            Some(
+                with_store(&root(), move |store| {
+                    Ok((store.project(&id)?, store.resources(Some(&folder))?))
+                })
                 .await
                 .map_err(|e| e.to_string())?,
-        ),
+            )
+        }
         None => None,
     };
     let (prompt, permissions) = match &project {
-        Some(project) => (
-            crate::projects::leader_prompt(project, issue),
+        Some((project, resources)) => (
+            crate::projects::leader_prompt(project, resources, issue),
             tsumugi_model::AgentPermissions::ReadOnly,
         ),
         None => (

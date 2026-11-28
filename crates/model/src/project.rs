@@ -22,6 +22,14 @@ pub struct Project {
     pub repositories: Vec<Member>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub archived: bool,
+    /// The folder the work host keeps for the project, holding its tasks'
+    /// folders; the project's own resources are kept for it.
+    #[serde(default, skip_serializing_if = "crate::project::no_folder")]
+    pub folder: PathBuf,
+}
+
+fn no_folder(folder: &Path) -> bool {
+    folder.as_os_str().is_empty()
 }
 
 /// A repository of a project: the root of its primary checkout, the
@@ -293,6 +301,7 @@ mod tests {
                 environment: None,
             }],
             archived: false,
+            folder: PathBuf::new(),
         };
         assert_eq!(project.member("api").unwrap().path, Path::new("/src/api"));
         assert!(project.member("web").is_none());

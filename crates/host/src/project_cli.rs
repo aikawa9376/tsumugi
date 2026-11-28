@@ -307,6 +307,7 @@ mod tests {
                 environment: None,
             }],
             archived: false,
+            folder: Default::default(),
         };
         assert_eq!(line(&project), "01234567  EC  [api]");
         assert_eq!(

@@ -344,6 +344,7 @@ fn read(row: &rusqlite::Row<'_>) -> rusqlite::Result<Project> {
         description: row.get(2)?,
         repositories: Vec::new(),
         archived: row.get(3)?,
+        folder: PathBuf::new(),
     })
 }
 

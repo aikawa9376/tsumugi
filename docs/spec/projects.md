@@ -28,8 +28,8 @@ in its project, listed with the work last received from it.
 In the window, `project.open` ([keys](reference/keys.md#actions)) on a
 project's row, or a row under it, opens its sheet: its name and description,
 its repositories, each added by any directory of it in the environment
-chosen (`~` is that machine's home) and taken out by its ×, its resources,
-and its archive. On a project of one repository no project names, it opens
+chosen (`~` is that machine's home) and taken out by its ×, and its
+archive. On a project of one repository no project names, it opens
 the sheet making a new project holding that repository. The same is done
 from the command line:
 
@@ -48,9 +48,10 @@ A project is named by its name, its id or the start of its id.
 
 A project's resources are the paths and addresses kept for the whole
 product rather than for one repository: the specification, the design, a
-site ([resources](resources.md)). They are kept, opened and removed as a
-repository's are, from the project's sheet, its Resources heading or a
-session of its own, and every session of the project is told them. A
+site ([resources](resources.md)). They are kept from the project's Resources
+heading, or by a session of its own as a repository's are, opened from
+their rows there and removed from their menus, and each task's leader is
+told them. A
 repository keeps its own resources apart.
 
 ## Tasks

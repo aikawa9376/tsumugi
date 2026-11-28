@@ -140,7 +140,7 @@ async fn project_of(
                 "Choose an existing directory on the work machine",
             )
         })?;
-    Ok(crate::workspaces::root_of(&dir).await)
+    Ok(crate::projects::resource_owner(&dir).await)
 }
 
 /// A worktree of a repository of the task `asked` names, or the task the

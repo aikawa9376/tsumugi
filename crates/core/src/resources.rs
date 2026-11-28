@@ -13,6 +13,31 @@ pub(crate) fn add(state: &mut ViewState) -> Vec<Effect> {
     open(state, None)
 }
 
+/// Open the sheet that takes a resource for the project of `id`, which the
+/// work host of `environment` keeps: one kept for the project's folder.
+pub(crate) fn add_to_project(
+    state: &mut ViewState,
+    environment: &tsumugi_model::EnvironmentId,
+    id: &str,
+) -> Vec<Effect> {
+    let folder = crate::tree::listed_projects(state.hosts.work(environment))
+        .iter()
+        .find(|p| p.id == id)
+        .map(|p| p.folder.clone())
+        .filter(|folder| !folder.as_os_str().is_empty());
+    let Some(folder) = folder else {
+        return vec![Effect::Notice(
+            "The work host has not told where this project's folder is yet".into(),
+        )];
+    };
+    state.overlays.menu = None;
+    state.overlays.resources = Some(ResourceSheet {
+        place: Place::at(environment, folder),
+        editing: None,
+    });
+    Vec::new()
+}
+
 /// Open the sheet on the pinned resource the panel's cursor is on.
 pub(crate) fn edit(state: &mut ViewState) -> Vec<Effect> {
     match chosen(state) {

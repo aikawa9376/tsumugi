@@ -81,6 +81,7 @@ pub(crate) fn row_tip(item: &Item) -> &'static str {
         Item::Environment(..) => {
             "An environment: where work runs, and how its connection stands. Its menu holds its settings"
         }
+        Item::Resource(..) => "Material kept for the project. Enter opens it",
         Item::Task(..) => {
             "A task of the project and what its work runs. Enter folds it; g s starts one not started"
         }
@@ -418,7 +419,15 @@ pub(crate) fn TreeRow(item: Item, context: RowContext, on: RowEvents) -> Element
                 nav::ProjectPart::Sessions => of_project().filter(|i| i.state != open).count(),
                 nav::ProjectPart::Issues => of_project().filter(|i| i.state == open).count(),
                 nav::ProjectPart::Repositories => project(id).map_or(0, |p| p.repositories.len()),
-                nav::ProjectPart::Resources => 0,
+                nav::ProjectPart::Resources => project(id).map_or(0, |p| {
+                    keeper.map_or(0, |work| {
+                        work.tree
+                            .resources
+                            .iter()
+                            .filter(|r| !p.folder.as_os_str().is_empty() && r.project == p.folder)
+                            .count()
+                    })
+                }),
             };
             ("group", part.name().to_string(), count.to_string(), None)
         }
@@ -588,6 +597,15 @@ pub(crate) fn TreeRow(item: Item, context: RowContext, on: RowEvents) -> Element
             Some(pending) => pending_look(pending),
             None => ("dim", String::new(), String::new(), None),
         },
+        Item::Resource(_, _, id) => {
+            let kept = keeper.and_then(|work| work.tree.resources.iter().find(|r| &r.id == id));
+            (
+                "",
+                kept.map_or_else(|| id.clone(), |r| r.title()),
+                kept.map(|r| r.target.clone()).unwrap_or_default(),
+                None,
+            )
+        }
         Item::Environment(..)
         | Item::File { .. }
         | Item::Waiting(_, _)
@@ -622,6 +640,15 @@ pub(crate) fn TreeRow(item: Item, context: RowContext, on: RowEvents) -> Element
     };
     let place_icon = match &it {
         Item::Browser(..) => Some(Icon::World),
+        Item::Resource(_, _, id) => Some(
+            match keeper
+                .and_then(|work| work.tree.resources.iter().find(|r| &r.id == id))
+                .map(tsumugi_model::Resource::reach)
+            {
+                Some(tsumugi_model::Reach::Path) => Icon::File,
+                _ => Icon::World,
+            },
+        ),
         Item::Workspace(_, root) if t.workspace_of(root).is_some_and(|w| w.scratch) => {
             Some(Icon::Notes)
         }

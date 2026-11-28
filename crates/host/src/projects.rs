@@ -12,9 +12,12 @@ use crate::watch::Watched;
 
 /// Tell the windows the projects as they are kept, and hand them back.
 pub(crate) async fn publish(watched: &Watched) -> Result<Vec<Project>, String> {
-    let projects = with_store(&root(), |store| store.projects())
+    let mut projects = with_store(&root(), |store| store.projects())
         .await
         .map_err(|e| e.to_string())?;
+    for project in &mut projects {
+        project.folder = projects_root().join(&project.id);
+    }
     watched.record([TreeChange::Projects {
         projects: projects.clone(),
     }]);
@@ -41,6 +44,26 @@ pub(crate) fn listed_repositories(projects: &[Project]) -> Vec<PathBuf> {
 /// The folder the work host keeps the projects' tasks in.
 pub(crate) fn projects_root() -> PathBuf {
     crate::paths::data_dir().join("projects")
+}
+
+/// What keeps the resources kept from `dir`: the repository or directory
+/// holding it, as for any workspace, or, for a directory of a project's
+/// folder outside any repository, as a task's folder is, the project's
+/// folder, so the project's own resources are kept once for all its tasks.
+pub(crate) async fn resource_owner(dir: &Path) -> PathBuf {
+    if tsumugi_vcs::inspect(dir).await.is_none()
+        && let Some(folder) = folder_holding(&projects_root(), dir)
+    {
+        return folder;
+    }
+    crate::workspaces::root_of(dir).await
+}
+
+/// The folder of the project under `root` that holds `dir`.
+fn folder_holding(root: &Path, dir: &Path) -> Option<PathBuf> {
+    let root = tsumugi_sys::fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
+    let id = dir.strip_prefix(&root).ok()?.components().next()?;
+    Some(root.join(id))
 }
 
 /// What a script set up in a task's worktree at `worktree` is told of the
@@ -94,10 +117,16 @@ pub(crate) async fn create(
             "A project needs an id Tsumugi made",
         ));
     }
+    let folder = projects_root().join(&id);
     let made = with_store(&root(), move |store| {
         store.create_project(&id, &name, &description)
     })
     .await?;
+    // Its own resources are kept for its folder, which is there before its
+    // first task.
+    if let Err(error) = std::fs::create_dir_all(&folder) {
+        tracing::warn!(%error, folder = %folder.display(), "cannot make the project's folder");
+    }
     published(watched).await?;
     Ok(made)
 }
@@ -324,7 +353,11 @@ pub(crate) fn member_view(member: &TaskMember) -> serde_json::Value {
 /// What the leader of `task` is first told: the project's repositories, to
 /// read; how to have a worktree made of each one the change needs, the only
 /// place its work is done; and the request.
-pub(crate) fn leader_prompt(project: &Project, task: &tsumugi_model::LocalIssue) -> String {
+pub(crate) fn leader_prompt(
+    project: &Project,
+    resources: &[tsumugi_model::Resource],
+    task: &tsumugi_model::LocalIssue,
+) -> String {
     let mut told = format!(
         "You lead the task \"{}\" of the project {}. Your session only reads: it cannot change a file, \
          and the repositories' checkouts below are the user's, to read and never to change.\n\n",
@@ -348,6 +381,17 @@ pub(crate) fn leader_prompt(project: &Project, task: &tsumugi_model::LocalIssue)
         told.push_str(
             "- none yet: ask the user to add the repositories with `tsumugi project add-repo`\n",
         );
+    }
+    if !resources.is_empty() {
+        told.push_str(
+            "\nThe project's own material, which `resources` also lists (title: path or address):\n",
+        );
+        for resource in resources {
+            told.push_str(&format!("- {}: {}\n", resource.title(), resource.target));
+            if let Some(note) = resource.note.as_deref().filter(|n| !n.is_empty()) {
+                told.push_str(&format!("  {note}\n"));
+            }
+        }
     }
     told.push_str(&format!(
         "\nWork through the task this way:\n\
@@ -388,6 +432,22 @@ mod tests {
 
     use super::*;
     use tsumugi_model::project::Member;
+
+    #[test]
+    fn a_directory_of_a_project_s_folder_keeps_resources_for_the_project() {
+        let root = tempfile::tempdir().unwrap();
+        let root = tsumugi_sys::fs::canonicalize(root.path()).unwrap();
+        assert_eq!(
+            folder_holding(&root, &root.join("p1/tasks/t1")),
+            Some(root.join("p1"))
+        );
+        assert_eq!(
+            folder_holding(&root, &root.join("p1")),
+            Some(root.join("p1"))
+        );
+        assert_eq!(folder_holding(&root, Path::new("/elsewhere")), None);
+        assert_eq!(folder_holding(&root, &root), None);
+    }
 
     #[test]
     fn a_task_cannot_take_a_repository_of_another_environment() {
@@ -453,6 +513,7 @@ mod tests {
                 environment: None,
             }],
             archived: false,
+            folder: Default::default(),
         };
         let task = tsumugi_model::LocalIssue {
             id: "t1".into(),
@@ -468,7 +529,16 @@ mod tests {
             project: Some("p1".into()),
             members: Vec::new(),
         };
-        let told = leader_prompt(&project, &task);
+        let resource = tsumugi_model::Resource {
+            id: "r1".into(),
+            project: "/data/projects/p1".into(),
+            target: "/docs/spec.md".into(),
+            label: Some("Spec".into()),
+            note: Some("read first".into()),
+        };
+        let told = leader_prompt(&project, std::slice::from_ref(&resource), &task);
+        assert!(told.contains("Spec: /docs/spec.md"));
+        assert!(told.contains("read first"));
         for said in [
             "\"Add member editing\" of the project EC Platform",
             "only reads",
@@ -486,6 +556,6 @@ mod tests {
             repositories: Vec::new(),
             ..project
         };
-        assert!(leader_prompt(&empty, &task).contains("tsumugi project add-repo"));
+        assert!(leader_prompt(&empty, &[], &task).contains("tsumugi project add-repo"));
     }
 }
