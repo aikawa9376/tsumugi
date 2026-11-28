@@ -56,6 +56,7 @@ fn migrating_a_legacy_instance_preserves_its_active_target_and_pending_choice() 
     assert_eq!(binding.target, Target::Local);
     assert_eq!(binding.scope, None);
     assert_eq!(catalog.environments.len(), 2);
+    assert_eq!(catalog.environments[0].name, "This computer");
     assert_eq!(catalog.environments[1].target, remote);
     assert!(state.join("execution.next.toml").exists());
     assert_eq!(catalog.import_legacy("default", &state).unwrap(), binding);

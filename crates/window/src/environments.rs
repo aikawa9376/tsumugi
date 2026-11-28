@@ -9,7 +9,7 @@ use tsumugi_model::EnvironmentId;
 pub(crate) fn active_name() -> String {
     let binding = tsumugi_connect::environments::active().ok().flatten();
     binding.map_or_else(
-        || "Personal".into(),
+        || "This computer".into(),
         |binding| {
             Catalog::load(&Catalog::path())
                 .ok()

@@ -254,7 +254,7 @@ impl Catalog {
         let active = Target::load(&state.join("execution.toml"))?;
         let mut environment = Environment::new(
             if client == "default" {
-                "Personal"
+                "This computer"
             } else {
                 client
             },
