@@ -18,11 +18,7 @@ fn every_entry_of_every_menu_shows_an_icon_and_has_a_row_in_the_table() {
         Target::Row(Item::Session(here(), "a".into())),
         Target::Row(Item::Waiting(here(), "a".into())),
         Target::Row(Item::Terminal(here(), 1)),
-        Target::Row(Item::ProjectPart(
-            here(),
-            "p1".into(),
-            ProjectPart::Sessions,
-        )),
+        Target::Row(Item::ProjectPart(here(), "p1".into(), ProjectPart::Tasks)),
         Target::Row(Item::ProjectPart(
             here(),
             "p1".into(),
@@ -255,7 +251,7 @@ fn the_plus_of_a_workspace_or_worktree_offers_a_new_worktree_beside_what_starts_
 fn a_project_s_headings_and_tasks_offer_what_their_keys_do_there() {
     let part = |part| Target::Row(Item::ProjectPart(here(), "p1".into(), part));
     assert_eq!(
-        actions(part(ProjectPart::Sessions), None),
+        actions(part(ProjectPart::Tasks), None),
         [Action::CursorGo, Action::SessionNew, Action::ProjectOpen]
     );
     assert_eq!(
@@ -272,6 +268,8 @@ fn a_project_s_headings_and_tasks_offer_what_their_keys_do_there() {
             Action::CursorGo,
             Action::TaskStart,
             Action::TaskSync,
+            Action::TaskStop,
+            Action::TaskDelete,
             Action::ProjectOpen
         ]
     );

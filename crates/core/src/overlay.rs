@@ -716,6 +716,12 @@ pub(crate) fn answer(state: &mut ViewState, yes: bool) -> Vec<Effect> {
             sessions,
             terminals,
             ..
+        }
+        | Ask::StopTask {
+            environment,
+            sessions,
+            terminals,
+            ..
         } => {
             let ends = terminals.iter().map(|id| Effect::EndShell {
                 environment: environment.clone(),

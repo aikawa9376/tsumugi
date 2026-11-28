@@ -64,8 +64,8 @@ repository keeps its own resources apart.
 A task is a [local issue](local-issues.md) of a project rather than of a
 directory: a request saved for the product. A task saved and not started is
 listed under the project's Issues; once started it is a session of the
-project, listed under its Sessions, and stays there when it ends. `n` on a
-project's row or its Sessions heading opens New Task, which takes a title
+project, listed under its Tasks, and stays there when it ends. `n` on a
+project's row or its Tasks heading opens New Task, which takes a title
 and the request, as a local issue does, but no directory. The title names
 the task wherever it is shown, its leader among them; it is at most ten
 characters, however they are written, so it is decided short, and a longer
@@ -76,6 +76,13 @@ work host keeps for it alone, so the tasks of one project never wait for each
 other's directory. From the command line, `tsumugi issue create --project
 <project>` saves a task under the same rule for its title, and `tsumugi issue list --project <project>` lists a
 project's tasks.
+
+`task.stop` on a task's row ends, after asking, what runs for it: its leader
+and the sessions and terminals of its folder and its worktrees, which stay.
+`task.delete` deletes a task once nothing works on it; while it works it is
+stopped first. The row offers whichever of the two applies. A task that failed
+or was cancelled follows a session started again in its folder: that session
+leads it from then on, and the task stands as that session does.
 
 ### The leader
 
@@ -94,6 +101,12 @@ failed is tried again. A repository the project does not have is refused:
 only the user adds repositories to a project. So is one on another machine
 than this computer, which a task cannot take yet. The leader then has workers
 change those worktrees and reports to the user what changed in each.
+
+A leader starts without asking to trust the task's folder. Claude Code keeps
+it read-only in its sandbox, which on Linux needs bubblewrap and socat; without
+them the task fails naming what to install, rather than starting a leader that
+can write. A task whose leader's program exited says what its screen last
+showed.
 
 Two tasks that change the same repository do so on different branches in
 different worktrees. Stopping, finishing or archiving a task deletes none of
@@ -124,7 +137,7 @@ while it lasts, and the repository's row names the task it shows.
 Every row at the top of the tree is a project ([the tree](tree.md#projects)).
 Under a project are four headings, each folding apart:
 
-- **Sessions**: its tasks once started, each with its leader, the sessions
+- **Tasks**: its tasks once started, each with its leader, the sessions
   that run in its folder, and each worktree made inside it with the sessions
   running there;
 - **Repositories**: each of its repositories, listed as a workspace is, with
@@ -170,7 +183,13 @@ again until it is removed from the tree.
 - projects are kept by this computer's work host and name repositories of any machine
 - a repository of a project on a work machine is marked with it
 - a project's resources are told to its tasks' leaders
-- a task saved and not started is listed under Issues and started under Sessions
+- a task saved and not started is listed under Issues and started under Tasks
+- stopping a task asks first and then ends what runs in its folder and worktrees
+- a task is deleted only once nothing works on it
+- a failed task follows a leader started again in its folder
+- a read-only session names the sandbox programs missing from its path
+- trusting a folder marks it and keeps the rest of Claude Code's state
+- a work whose program exited says what its screen last showed
 - adding to the tree from a named project adds a repository to it
 - a directory outside git added from a project is listed as a project of its own
 - a task's folder is not listed again as a directory but its worktrees stay in their repository

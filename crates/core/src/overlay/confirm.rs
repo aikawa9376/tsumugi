@@ -33,6 +33,14 @@ pub enum Ask {
         sessions: Vec<Session>,
         terminals: Vec<u128>,
     },
+    /// Stop the task by this name: end what runs for it, these sessions and
+    /// the terminals by these ids; its folder and worktrees stay.
+    StopTask {
+        environment: EnvironmentId,
+        name: String,
+        sessions: Vec<Session>,
+        terminals: Vec<u128>,
+    },
     /// Delete the worktree at `path` by this name, as it stands: its
     /// directory goes, after ending these sessions and the terminals by these
     /// ids, and its branch too when `delete_branch`.
@@ -203,6 +211,17 @@ impl Ask {
                 format!("Close {name}?"),
                 format!("Ending its {} takes it out of the tree; the workspace stays listed. Conversations remain in the provider's history.", running(sessions, terminals)),
                 "End and close",
+            ),
+            Self::StopTask {
+                name,
+                sessions,
+                terminals,
+                ..
+            } => (
+                Icon::PlayerStop,
+                format!("Stop {name}?"),
+                format!("Ending its {} stops the task; its folder and worktrees stay. Conversations remain in the provider's history.", running(sessions, terminals)),
+                "End and stop",
             ),
             Self::DeleteWorktree {
                 path,
@@ -450,9 +469,9 @@ The main checkout is not touched. {base} is merged into {name} in its worktree i
             | Self::AbortOperation { .. }
             | Self::AmendCommit { .. }
             | Self::ForcePush { .. } => true,
-            Self::RemoveWorkspace { terminals, .. } | Self::CloseWorktree { terminals, .. } => {
-                !terminals.is_empty()
-            }
+            Self::RemoveWorkspace { terminals, .. }
+            | Self::CloseWorktree { terminals, .. }
+            | Self::StopTask { terminals, .. } => !terminals.is_empty(),
             Self::DeleteWorktree {
                 standing,
                 terminals,
