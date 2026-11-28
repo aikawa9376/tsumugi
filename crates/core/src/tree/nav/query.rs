@@ -141,8 +141,12 @@ pub fn place_of(tree: &Tree, item: &Item) -> Option<Place> {
         Item::Worktree(_, path) | Item::Heading(_, path, _) | Item::File { worktree: path, .. } => {
             Some(at(path))
         }
-        Item::Gathered(own) => place_of(tree, own),
-        Item::Environment(_) => None,
+        Item::Gathered(own) | Item::InTask(_, own) => place_of(tree, own),
+        Item::Environment(_)
+        | Item::Project(..)
+        | Item::ProjectPart(..)
+        | Item::Member(..)
+        | Item::Task(..) => None,
         // Not the root itself: a bare repository, a submodule or a separate
         // git directory is named by its git directory.
         Item::Workspace(_, root)

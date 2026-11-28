@@ -13,11 +13,13 @@ use tsumugi_model::{Agent, AgentPermissions, Exit, Rest, SessionCode, TerminalSe
 use super::{Code, Error, Message, MessageId, Readiness, Result, Session, SessionId};
 use crate::settings::Settings;
 
-const SCHEMA_VERSION: i64 = 22;
+const SCHEMA_VERSION: i64 = 23;
 
 mod attempts;
 mod checkpoints;
 mod issues;
+mod projects;
+pub use projects::Claim;
 mod resources;
 mod saved_commands;
 mod schedules;
@@ -247,6 +249,38 @@ const MIGRATIONS: &[&str] = &[
     "CREATE TABLE IF NOT EXISTS moves (
          session TEXT PRIMARY KEY REFERENCES sessions(id),
          dir TEXT NOT NULL
+     );",
+    // The projects the user names, the repositories each is made of by
+    // reference, and the project an issue is a task of.
+    "CREATE TABLE IF NOT EXISTS projects (
+         seq INTEGER PRIMARY KEY AUTOINCREMENT,
+         id TEXT NOT NULL UNIQUE,
+         name TEXT NOT NULL,
+         description TEXT NOT NULL DEFAULT '',
+         archived INTEGER NOT NULL DEFAULT 0
+     );
+     CREATE TABLE IF NOT EXISTS project_repositories (
+         seq INTEGER PRIMARY KEY AUTOINCREMENT,
+         project TEXT NOT NULL REFERENCES projects(id),
+         alias TEXT NOT NULL,
+         path TEXT NOT NULL,
+         UNIQUE (project, alias),
+         UNIQUE (project, path)
+     );
+     CREATE TABLE IF NOT EXISTS task_projects (
+         issue TEXT PRIMARY KEY REFERENCES local_issues(id) ON DELETE CASCADE,
+         project TEXT NOT NULL
+     );
+     CREATE TABLE IF NOT EXISTS task_members (
+         seq INTEGER PRIMARY KEY AUTOINCREMENT,
+         issue TEXT NOT NULL REFERENCES local_issues(id) ON DELETE CASCADE,
+         alias TEXT NOT NULL,
+         path TEXT NOT NULL,
+         branch TEXT NOT NULL,
+         base TEXT NOT NULL DEFAULT '',
+         ready INTEGER NOT NULL DEFAULT 0,
+         error TEXT,
+         UNIQUE (issue, alias)
      );",
 ];
 

@@ -10,7 +10,7 @@ use crate::command::Output;
 use crate::delegation::{Code, Error};
 use crate::watch::Watched;
 
-const USAGE: &str = "usage: tsumugi issue <list [--state <state>] [--dir <path>] | show <issue> | create --title <title> [--body <text|->] [--dir <path>] | start <issue> [--attempt <profile>[:<model>]]... | cancel <issue> | retry <issue> | close <issue> | reopen <issue> | delete <issue>> [--json] [--instance <name>]";
+const USAGE: &str = "usage: tsumugi issue <list [--state <state>] [--dir <path>] [--project <project>] | show <issue> | create --title <title> [--body <text|->] [--dir <path> | --project <project>] | start <issue> [--attempt <profile>[:<model>]]... | cancel <issue> | retry <issue> | close <issue> | reopen <issue> | delete <issue>> [--json] [--instance <name>]";
 
 /// What `tsumugi issue` was asked.
 #[derive(Debug, PartialEq, Eq)]
@@ -24,6 +24,7 @@ enum What {
     List {
         state: Option<LocalIssueState>,
         dir: Option<PathBuf>,
+        project: Option<String>,
     },
     Show(String),
     Create {
@@ -31,6 +32,9 @@ enum What {
         /// `-` is the standard input.
         body: Option<String>,
         dir: Option<PathBuf>,
+        /// The project it is a task of, which keeps the folder it is worked
+        /// in, so a directory is not named with it.
+        project: Option<String>,
     },
     Act(LocalIssueAction, String),
     /// Start the issue as one attempt for each of these.
@@ -41,6 +45,7 @@ fn parse(args: &[String]) -> Option<Asked> {
     let (verb, mut rest) = args.split_first()?;
     let (mut json, mut state, mut dir, mut title, mut body) = (false, None, None, None, None);
     let mut selector = None;
+    let mut project = None;
     let mut tries = Vec::new();
     while let Some((word, after)) = rest.split_first() {
         rest = after;
@@ -58,6 +63,7 @@ fn parse(args: &[String]) -> Option<Asked> {
                 state = Some(LocalIssueState::parse(&value()?)?);
             }
             ("list" | "create", "--dir") if dir.is_none() => dir = Some(PathBuf::from(value()?)),
+            ("list" | "create", "--project") if project.is_none() => project = Some(value()?),
             ("create", "--title") if title.is_none() => title = Some(value()?),
             ("create", "--body") if body.is_none() => body = Some(value()?),
             ("start", "--attempt") => tries.push(TryAs::parse(&value()?)?),
@@ -72,11 +78,17 @@ fn parse(args: &[String]) -> Option<Asked> {
         }
     }
     let what = match verb.as_str() {
-        "list" => What::List { state, dir },
+        "list" => What::List {
+            state,
+            dir,
+            project,
+        },
+        "create" if dir.is_some() && project.is_some() => return None,
         "create" => What::Create {
             title: title?,
             body,
             dir,
+            project,
         },
         "show" => What::Show(selector?),
         "start" if !tries.is_empty() => What::Try(selector?, tries),
@@ -161,13 +173,24 @@ async fn carry_out(
 ) -> Result<Shown, Error> {
     use crate::delegation::app::{root, with_store};
     match what {
-        What::List { state, dir } => {
+        What::List {
+            state,
+            dir,
+            project,
+        } => {
             let dir = dir.map(|dir| resolved(cwd, &dir));
-            let all = with_store(&root(), |store| store.numbered_local_issues()).await?;
+            let (all, project) = with_store(&root(), move |store| {
+                let project = project
+                    .map(|selector| store.project_named(&selector).map(|p| p.id))
+                    .transpose()?;
+                Ok((store.numbered_local_issues()?, project))
+            })
+            .await?;
             Ok(Shown::Issues(
                 all.into_iter()
                     .filter(|(_, issue)| state.is_none_or(|state| issue.state == state))
                     .filter(|(_, issue)| dir.as_ref().is_none_or(|dir| issue.dir.starts_with(dir)))
+                    .filter(|(_, issue)| project.is_none() || issue.project == project)
                     .collect(),
             ))
         }
@@ -176,17 +199,29 @@ async fn carry_out(
                 with_store(&root(), move |store| store.local_issue_named(&selector)).await?;
             Ok(Shown::One(number, issue))
         }
-        What::Create { title, body, dir } => {
+        What::Create {
+            title,
+            body,
+            dir,
+            project,
+        } => {
             let body = match body.as_deref() {
                 Some("-") => input.unwrap_or_default(),
                 Some(text) => text.to_owned(),
                 None => String::new(),
             };
+            let id = tsumugi_model::SessionId::new().to_string();
+            // A task's folder is the work host's to choose.
+            let dir = match project {
+                Some(_) => PathBuf::new(),
+                None => resolved(cwd, &dir.unwrap_or_default()),
+            };
             let new = NewLocalIssue {
-                id: tsumugi_model::SessionId::new().to_string(),
-                dir: resolved(cwd, &dir.unwrap_or_default()),
+                id,
+                dir,
                 title,
                 body,
+                project,
             };
             let id = new.id.clone();
             crate::local_issues::create(watched, new)
@@ -301,6 +336,8 @@ mod tests {
 
     fn saved(state: LocalIssueState) -> LocalIssue {
         LocalIssue {
+            members: Vec::new(),
+            project: None,
             id: "ab12".to_owned() + &"0".repeat(28),
             dir: "/project".into(),
             title: "Fix it".into(),
@@ -358,7 +395,8 @@ mod tests {
             asked(&["list", "--state", "failed", "--dir", "api"]),
             Some(What::List {
                 state: Some(LocalIssueState::Failed),
-                dir: Some("api".into())
+                dir: Some("api".into()),
+                project: None
             })
         );
         assert_eq!(asked(&["list", "--state", "stuck"]), None);
@@ -372,10 +410,36 @@ mod tests {
             Some(What::Create {
                 title: "Fix".into(),
                 body: Some("-".into()),
-                dir: Some(".".into())
+                dir: Some(".".into()),
+                project: None
             })
         );
         assert_eq!(asked(&["create", "--body", "text"]), None);
+    }
+
+    #[test]
+    fn a_task_is_created_in_a_project_instead_of_a_directory() {
+        assert_eq!(
+            asked(&["create", "--title", "Add editing", "--project", "ec"]),
+            Some(What::Create {
+                title: "Add editing".into(),
+                body: None,
+                dir: None,
+                project: Some("ec".into())
+            })
+        );
+        assert_eq!(
+            asked(&["create", "--title", "x", "--project", "ec", "--dir", "."]),
+            None
+        );
+        assert_eq!(
+            asked(&["list", "--project", "ec"]),
+            Some(What::List {
+                state: None,
+                dir: None,
+                project: Some("ec".into())
+            })
+        );
     }
 
     #[test]

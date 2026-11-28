@@ -181,7 +181,7 @@ fn IssueSheet(place: Place, selected: Option<String>, leader: bool) -> Element {
                         Button { onclick: move |_| close(), "Close" }
                         Button { kind: "primary", disabled: busy() || title().trim().is_empty() || dir().trim().is_empty(),
                             onclick: move |_| mutate.call(Ask::CreateLocalIssue(NewLocalIssue {
-                                id: id(), dir: dir().into(), title: title(), body: body(),
+                                id: id(), dir: dir().into(), title: title(), body: body(), project: None,
                             })),
                             if busy() { "Saving…" } else { "Save issue" }
                         }

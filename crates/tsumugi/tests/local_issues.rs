@@ -127,6 +127,7 @@ fn saved_issues_wait_for_start_then_run_in_order_and_survive_a_work_host_restart
             dir: root.into(),
             title: title.into(),
             body: "Do the requested work.".into(),
+            project: None,
         };
         ids.push(issue.id.clone());
         assert_eq!(

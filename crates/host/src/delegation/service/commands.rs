@@ -32,6 +32,7 @@ pub(super) async fn create_local_issue(
             )
         })?;
     let issue = tsumugi_model::NewLocalIssue {
+        project: None,
         id: tsumugi_model::SessionId::new().to_string(),
         dir,
         title: asked.title,

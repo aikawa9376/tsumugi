@@ -384,6 +384,11 @@ async fn answer(watched: &Watched, judged: &watch::Sender<Judged>, ask: Ask) -> 
             }
         }
         Ask::Run { args, cwd, input } => Ok(match args.split_first() {
+            Some((command, rest)) if command == "project" => {
+                crate::project_cli::run(watched, rest, &cwd)
+                    .await
+                    .answer(crate::remote::active())
+            }
             Some((command, rest)) if command == "issue" => {
                 crate::issue_cli::run(watched, rest, &cwd, input)
                     .await

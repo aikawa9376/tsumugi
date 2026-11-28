@@ -179,6 +179,7 @@ mod tests {
 
     fn saved(store: &mut Store, dir: &str, title: &str) -> String {
         let new = NewLocalIssue {
+            project: None,
             id: SessionId::new().to_string(),
             dir: dir.into(),
             title: title.into(),

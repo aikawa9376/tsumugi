@@ -66,6 +66,34 @@ pub enum Item {
     /// A worktree being made, by the root of the workspace it is made in and
     /// its number.
     Pending(EnvironmentId, PathBuf, u64),
+    /// A project the user named, by its id.
+    Project(EnvironmentId, String),
+    /// A heading of a project, by the project's id.
+    ProjectPart(EnvironmentId, String, ProjectPart),
+    /// A repository of a project, by the project's id and the repository's
+    /// alias there.
+    Member(EnvironmentId, String, String),
+    /// A task of a project: a local issue of it, by the issue's id.
+    Task(EnvironmentId, String),
+    /// A row of what a task's work runs, listed again under the task, by
+    /// the task's id.
+    InTask(String, Box<Item>),
+}
+
+/// What a project's heading holds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ProjectPart {
+    Repositories,
+    Tasks,
+}
+
+impl ProjectPart {
+    pub fn name(self) -> &'static str {
+        match self {
+            ProjectPart::Repositories => "Repositories",
+            ProjectPart::Tasks => "Tasks",
+        }
+    }
 }
 
 /// What a worktree's heading holds.
@@ -115,15 +143,19 @@ impl Item {
             | Item::GitHubItem(environment, ..)
             | Item::LocalIssue(environment, ..)
             | Item::GitHubFailed(environment, ..)
-            | Item::Pending(environment, ..) => environment,
-            Item::Gathered(own) => own.environment(),
+            | Item::Pending(environment, ..)
+            | Item::Project(environment, _)
+            | Item::ProjectPart(environment, ..)
+            | Item::Member(environment, ..)
+            | Item::Task(environment, _) => environment,
+            Item::Gathered(own) | Item::InTask(_, own) => own.environment(),
         }
     }
 
     /// The row this one is a second row of, or else itself.
     pub fn own(&self) -> &Item {
         match self {
-            Item::Gathered(own) => own,
+            Item::Gathered(own) | Item::InTask(_, own) => own.own(),
             _ => self,
         }
     }
@@ -137,6 +169,9 @@ impl Item {
             Item::Across(_, root, heading) => format!("across-{heading:?}:{}", root.display()),
             Item::Heading(_, path, heading) => format!("{heading:?}:{}", path.display()),
             Item::GitHub(_, root, listing) => format!("github-{listing:?}:{}", root.display()),
+            Item::Project(_, id) => format!("project:{id}"),
+            Item::ProjectPart(_, id, part) => format!("project-{part:?}:{id}"),
+            Item::Task(_, id) => format!("task:{id}"),
             Item::File {
                 worktree,
                 path,
@@ -159,6 +194,7 @@ impl Item {
                 | Item::Heading(_, _, Heading::Files)
                 | Item::File { .. }
                 | Item::GitHub(..)
+                | Item::ProjectPart(_, _, ProjectPart::Repositories)
         )
     }
 }

@@ -22,6 +22,14 @@ impl Store {
                 "An issue needs an absolute directory, a title of 1–256 bytes and a description of at most 65536 bytes",
             ));
         }
+        if let Some(project) = &new.project
+            && self.project(project)?.archived
+        {
+            return Err(Error::new(
+                Code::Refused,
+                "This project is archived and takes no new task",
+            ));
+        }
         let transaction = self
             .connection
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -52,6 +60,12 @@ impl Store {
             "INSERT INTO local_issues (id, dir, title, body, state) VALUES (?1, ?2, ?3, ?4, 'open')",
             params![new.id, dir, new.title.trim(), new.body],
         )?;
+        if let Some(project) = &new.project {
+            transaction.execute(
+                "INSERT INTO task_projects (issue, project) VALUES (?1, ?2)",
+                params![new.id, project],
+            )?;
+        }
         transaction.commit()?;
         Ok(())
     }
@@ -68,8 +82,9 @@ impl Store {
     /// which a deletion never hands on to another issue.
     pub fn numbered_local_issues(&self) -> Result<Vec<(u64, LocalIssue)>> {
         let mut query = self.connection.prepare(
-            "SELECT i.id, i.dir, i.title, i.body, i.state, i.session, s.terminal, i.error, i.seq, o.schedule
+            "SELECT i.id, i.dir, i.title, i.body, i.state, i.session, s.terminal, i.error, i.seq, o.schedule, t.project
              FROM local_issues i LEFT JOIN sessions s ON s.id = i.session
+             LEFT JOIN task_projects t ON t.issue = i.id
              LEFT JOIN schedule_issues o ON o.issue = i.id ORDER BY i.seq",
         )?;
         let rows = query.query_map([], |row| {
@@ -79,6 +94,7 @@ impl Store {
                 rusqlite::Error::FromSqlConversionFailure(4, rusqlite::types::Type::Text, error)
             };
             let issue = LocalIssue {
+                members: Vec::new(),
                 id: row.get(0)?,
                 dir: std::path::PathBuf::from(row.get::<_, String>(1)?),
                 title: row.get(2)?,
@@ -93,12 +109,14 @@ impl Store {
                 error: row.get(7)?,
                 schedule: row.get(9)?,
                 attempts: Vec::new(),
+                project: row.get(10)?,
             };
             Ok((row.get::<_, i64>(8)?.unsigned_abs(), issue))
         })?;
         let mut issues = rows.collect::<std::result::Result<Vec<_>, _>>()?;
         for (_, issue) in &mut issues {
             issue.attempts = self.attempts_of(&issue.id)?;
+            issue.members = self.task_members(&issue.id)?;
         }
         Ok(issues)
     }
@@ -464,6 +482,7 @@ mod tests {
             dir: std::env::temp_dir().join(dir.trim_start_matches('/')),
             title: title.into(),
             body: "Please implement this request.".into(),
+            project: None,
         }
     }
 
@@ -471,6 +490,40 @@ mod tests {
         let id = new.id.clone();
         store.add_local_issue(new).unwrap();
         store.start_local_issue(&id).unwrap();
+    }
+
+    #[test]
+    fn a_task_keeps_its_project_and_an_archived_or_missing_project_takes_none() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut store = Store::open(&directory.path().join("state.sqlite3")).unwrap();
+        store.create_project("p1", "EC", "").unwrap();
+        let task = NewLocalIssue {
+            project: Some("p1".into()),
+            ..issue("/tasks/a", "Add member editing")
+        };
+        store.add_local_issue(task.clone()).unwrap();
+        let (_, kept) = store.local_issue_named(&task.id).unwrap();
+        assert_eq!(kept.project.as_deref(), Some("p1"));
+        let missing = NewLocalIssue {
+            project: Some("nope".into()),
+            ..issue("/tasks/b", "Lost")
+        };
+        assert_eq!(
+            store.add_local_issue(missing).unwrap_err().code,
+            Code::NotFound
+        );
+        store.archive_project("p1", true).unwrap();
+        let archived = NewLocalIssue {
+            project: Some("p1".into()),
+            ..issue("/tasks/c", "Late")
+        };
+        assert_eq!(
+            store.add_local_issue(archived).unwrap_err().code,
+            Code::Refused
+        );
+        let plain = issue("/project", "No project");
+        store.add_local_issue(plain.clone()).unwrap();
+        assert_eq!(store.local_issue_named(&plain.id).unwrap().1.project, None);
     }
 
     #[test]

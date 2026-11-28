@@ -697,6 +697,7 @@ fn common(change: &Change) -> bool {
                 | TreeChange::Failing { .. }
                 | TreeChange::GitHub { .. }
                 | TreeChange::LocalIssues { .. }
+                | TreeChange::Projects { .. }
                 | TreeChange::Resources { .. }
                 | TreeChange::SavedCommands { .. }
                 | TreeChange::Checkpoints { .. }
@@ -722,6 +723,7 @@ fn in_sight(change: &Change, sight: &Sight) -> bool {
             | TreeChange::Failing { .. }
             | TreeChange::GitHub { .. }
             | TreeChange::LocalIssues { .. }
+            | TreeChange::Projects { .. }
             | TreeChange::Resources { .. }
             | TreeChange::SavedCommands { .. }
             | TreeChange::Checkpoints { .. }

@@ -29,6 +29,7 @@ mod past;
 pub mod paths;
 mod port;
 mod process;
+pub mod project;
 pub mod profile;
 pub mod repository;
 mod resource;

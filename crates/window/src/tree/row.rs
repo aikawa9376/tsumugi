@@ -64,7 +64,16 @@ pub(crate) fn row_tip(item: &Item) -> &'static str {
         Item::Across(..) => {
             "What runs in every worktree of the repository, of one kind. Enter folds it"
         }
-        Item::Gathered(own) => row_tip(own),
+        Item::Gathered(own) | Item::InTask(_, own) => row_tip(own),
+        Item::Project(..) => "A project: the repositories of one product and the tasks done on it",
+        Item::ProjectPart(_, _, nav::ProjectPart::Repositories) => {
+            "The repositories the project is made of. Enter folds it"
+        }
+        Item::ProjectPart(_, _, nav::ProjectPart::Tasks) => {
+            "The tasks of the project, each led by a session of its own. Enter folds it"
+        }
+        Item::Member(..) => "A repository of the project, by the name its tasks know it by",
+        Item::Task(..) => "A task of the project and what its work runs. Enter folds it",
         Item::Heading(..) => "What runs in the worktree, of one kind. Enter folds it",
         Item::File { dir: true, .. } => {
             "A directory of the worktree. l goes into it, h folds it or the one it is in, Enter folds or unfolds it"
@@ -336,7 +345,46 @@ pub(crate) fn TreeRow(item: Item, context: RowContext, on: RowEvents) -> Element
         Item::Session(_, id) => nav::find(t, id).and_then(|(_, s)| session_mark(s.reads_only())),
         _ => None,
     };
+    let projects = work.map_or(&[][..], |work| work.tree.projects.as_slice());
+    let project = |id: &str| projects.iter().find(|p| p.id == id);
     let (kind, text, meta, glyph_class) = match &own {
+        Item::Project(_, id) => (
+            "head",
+            project(id).map_or_else(|| id.clone(), |p| p.name.clone()),
+            String::new(),
+            None,
+        ),
+        Item::ProjectPart(_, id, part) => {
+            let count = match part {
+                nav::ProjectPart::Repositories => project(id).map_or(0, |p| p.repositories.len()),
+                nav::ProjectPart::Tasks => work.map_or(0, |work| {
+                    work.tree
+                        .local_issues
+                        .iter()
+                        .filter(|i| i.project.as_deref() == Some(id.as_str()))
+                        .count()
+                }),
+            };
+            ("group", part.name().to_string(), count.to_string(), None)
+        }
+        Item::Member(_, id, alias) => (
+            "mono",
+            alias.clone(),
+            project(id)
+                .and_then(|p| p.member(alias))
+                .map(|m| short(&m.path))
+                .unwrap_or_default(),
+            None,
+        ),
+        Item::Task(_, id) => {
+            let task = work.and_then(|work| work.tree.local_issues.iter().find(|i| &i.id == id));
+            (
+                "local-issue-row",
+                task.map_or_else(|| id.clone(), |t| t.title.clone()),
+                task.map(|t| t.state.word().to_owned()).unwrap_or_default(),
+                None,
+            )
+        }
         Item::Workspace(_, root) => {
             let name = t
                 .workspace_of(root)
@@ -458,7 +506,11 @@ pub(crate) fn TreeRow(item: Item, context: RowContext, on: RowEvents) -> Element
             Some(pending) => pending_look(pending),
             None => ("dim", String::new(), String::new(), None),
         },
-        Item::Environment(_) | Item::File { .. } | Item::Waiting(_, _) | Item::Gathered(_) => {
+        Item::Environment(_)
+        | Item::File { .. }
+        | Item::Waiting(_, _)
+        | Item::Gathered(_)
+        | Item::InTask(..) => {
             ("", String::new(), String::new(), None)
         }
     };

@@ -87,6 +87,48 @@ pub async fn create_new(source: &Path, new: &NewWorktree) -> Result<Worktree> {
     Ok(spot.with(base, Some(branch)))
 }
 
+/// Makes a worktree of the repository holding `source` at `path`, on the
+/// new branch `branch`, starting from `base`, or from the primary checkout's
+/// current commit when none is given. A path that is there already, or a
+/// branch that exists, is refused and nothing is made: the caller chose both,
+/// and neither is taken from another's work.
+pub async fn create_at(
+    source: &Path,
+    path: &Path,
+    branch: &str,
+    base: Option<&str>,
+) -> Result<Worktree> {
+    valid_branch(source, branch).await?;
+    let source = canonical(source)?;
+    let (root, _) = identify(&source).await?;
+    if branch_exists(&root, branch).await {
+        return Err(format!("the branch {branch} already exists"));
+    }
+    if exists(path)? {
+        return Err(format!("{} is there already", path.display()));
+    }
+    let primary = primary(&source).await?;
+    let base = revision(&primary, base.unwrap_or("HEAD")).await?;
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)
+            .map_err(|error| format!("cannot create {}: {error}", parent.display()))?;
+    }
+    let spot = Spot {
+        source,
+        root,
+        path: path.to_path_buf(),
+        branch: branch.to_string(),
+    };
+    spot.git(&[
+        "-b".as_ref(),
+        branch.as_ref(),
+        spot.path.as_os_str(),
+        base.as_ref(),
+    ])
+    .await?;
+    Ok(spot.with(base, Some(branch.to_string())))
+}
+
 /// `branch` as a name git can give a branch.
 async fn valid_branch(source: &Path, branch: &str) -> Result<()> {
     let checked = output(
@@ -554,6 +596,29 @@ mod tests {
         assert_eq!(made.path, trees.join("fix-the-flaky-login-test"));
         assert_eq!(made.base, head.trim());
         assert!(made.path.join("a.txt").is_file());
+    }
+
+    #[tokio::test]
+    async fn a_worktree_is_made_where_and_on_the_branch_it_is_asked_for_from_the_primary_checkout()
+    {
+        let dir = tempfile::tempdir().unwrap();
+        let source = git_repository(dir.path());
+        let head = run(&source, "git", &["rev-parse", "HEAD"]);
+        std::fs::write(source.join("a.txt"), "uncommitted").unwrap();
+        let at = dir.path().join("task/api");
+
+        let made = create_at(&source, &at, "tsumugi/edit-1a2b", None)
+            .await
+            .unwrap();
+
+        assert_eq!(made.base, head.trim());
+        assert_eq!(made.branch.as_deref(), Some("tsumugi/edit-1a2b"));
+        assert_eq!(std::fs::read_to_string(at.join("a.txt")).unwrap(), "a");
+        let again = create_at(&source, &dir.path().join("other"), "tsumugi/edit-1a2b", None).await;
+        assert!(again.unwrap_err().contains("already exists"));
+        let taken = create_at(&source, &at, "tsumugi/other", None).await;
+        assert!(taken.unwrap_err().contains("there already"));
+        assert!(create_at(&source, &dir.path().join("x"), "bad..name", None).await.is_err());
     }
 
     #[tokio::test]

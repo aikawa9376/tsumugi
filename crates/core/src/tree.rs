@@ -459,6 +459,7 @@ pub(crate) fn build(view: &mut TreeView, hosts: &Hosts, pages: &[(EnvironmentId,
                 &facts.local_issues,
                 &own,
                 &hidden,
+                &facts.projects,
             );
             rows.extend(nav::with_making(listed, &view.making, &view.folds));
         }

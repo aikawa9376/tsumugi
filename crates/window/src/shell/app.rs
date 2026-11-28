@@ -89,6 +89,7 @@ fn App() -> Element {
             KeysHelp {}
             crate::adding::AddingSheet {}
             crate::local_issues::LocalIssues {}
+            crate::new_task::NewTaskSheet {}
             super::composer::ComposerDialog {}
             super::cleanup::CleanupDialog {}
             crate::resources::ResourceSheet {}

@@ -285,6 +285,7 @@ mod tests {
         use crate::Ask;
         use tsumugi_model::{LocalIssue, LocalIssueState, NewLocalIssue};
         let new = NewLocalIssue {
+            project: None,
             id: tsumugi_model::SessionId::new().to_string(),
             dir: "/project with spaces/日本語".into(),
             title: "直してほしい".into(),
@@ -395,6 +396,8 @@ mod tests {
         });
         round_trips(TreeChange::LocalIssues {
             issues: vec![LocalIssue {
+                members: Vec::new(),
+                project: None,
                 id: new.id,
                 dir: new.dir,
                 title: new.title,

@@ -184,6 +184,19 @@ pub(crate) fn act(state: &mut ViewState, action: Action) -> Vec<Effect> {
         {
             on_github(state, environment, &root, listing, number)
         }
+        Action::SessionNew
+            if let Some(
+                Item::Project(environment, project)
+                | Item::ProjectPart(environment, project, nav::ProjectPart::Tasks),
+            ) = crate::sidebar::selected(state).filter(|_| on_list) =>
+        {
+            state.overlays.menu = None;
+            state.overlays.new_task = Some(crate::overlay::NewTask {
+                environment,
+                project,
+            });
+            Vec::new()
+        }
         Action::SessionNew => match place_here(state, on_list) {
             Some(p) => draft(&mut state.content, p.environment, p.worktree, true),
             None => Vec::new(),

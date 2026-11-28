@@ -1302,6 +1302,8 @@ async fn a_resume_names_no_place_of_its_own_and_one_that_cannot_be_found_leaves_
 #[test]
 fn an_issue_is_worked_from_its_own_text_followed_by_what_the_opener_adds() {
     let issue = tsumugi_model::LocalIssue {
+        members: Vec::new(),
+        project: None,
         id: "a".into(),
         dir: "/repo".into(),
         title: "Fix login".into(),

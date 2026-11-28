@@ -7,7 +7,7 @@ use tsumugi_model::files::Entry;
 use tsumugi_model::github::{Listing, Repository};
 use tsumugi_model::{EnvironmentId, TerminalProgram, TerminalSession, Tree, WorktreeNode};
 
-use super::{Folds, Heading, Item};
+use super::{Folds, Heading, Item, ProjectPart};
 use crate::content::BrowserId;
 
 /// A page of the browser of an environment, as the tree lists it: under the
@@ -52,11 +52,14 @@ pub fn items_with_issues(
         issues,
         pages,
         &BTreeSet::new(),
+        &[],
     )
 }
 
 /// The same tree without the rows of the worktrees `hidden` names: what runs
-/// in them is still listed under their workspace's headings.
+/// in them is still listed under their workspace's headings. The `projects`
+/// not archived come first, each with its tasks and what they run; a task's
+/// folder is then not listed again as a directory of its own.
 #[allow(clippy::too_many_arguments)]
 pub fn items_organized(
     environment: &EnvironmentId,
@@ -67,9 +70,23 @@ pub fn items_organized(
     issues: &[tsumugi_model::LocalIssue],
     pages: &[Page],
     hidden: &BTreeSet<PathBuf>,
+    projects: &[tsumugi_model::project::Project],
 ) -> Vec<Item> {
-    let mut out = Vec::new();
-    for ws in &tree.workspaces {
+    let mut out = project_rows(environment, tree, folds, projects, issues);
+    let tasks: Vec<&tsumugi_model::LocalIssue> = issues
+        .iter()
+        .filter(|issue| {
+            issue
+                .project
+                .as_ref()
+                .is_some_and(|p| projects.iter().any(|project| &project.id == p && !project.archived))
+        })
+        .collect();
+    for ws in tree
+        .workspaces
+        .iter()
+        .filter(|ws| !tasks.iter().any(|task| ws.root.starts_with(&task.dir)))
+    {
         let local = issues_in(tree, &ws.root, issues);
         let wi = Item::Workspace(environment.clone(), ws.root.clone());
         let ws_open = folds.is_open(&wi);
@@ -122,6 +139,92 @@ pub fn items_organized(
             }
         }
     }
+    out
+}
+
+/// The rows of every project not archived: its repositories, folded until
+/// opened, and its tasks, each with the sessions that run in its folder and
+/// the worktrees made there.
+fn project_rows(
+    environment: &EnvironmentId,
+    tree: &Tree,
+    folds: &Folds,
+    projects: &[tsumugi_model::project::Project],
+    issues: &[tsumugi_model::LocalIssue],
+) -> Vec<Item> {
+    let mut out = Vec::new();
+    for project in projects.iter().filter(|p| !p.archived) {
+        let row = Item::Project(environment.clone(), project.id.clone());
+        let open = folds.is_open(&row);
+        out.push(row);
+        if !open {
+            continue;
+        }
+        let repositories =
+            Item::ProjectPart(environment.clone(), project.id.clone(), ProjectPart::Repositories);
+        let open = folds.is_open(&repositories);
+        out.push(repositories);
+        if open {
+            out.extend(
+                project
+                    .repositories
+                    .iter()
+                    .map(|m| Item::Member(environment.clone(), project.id.clone(), m.alias.clone())),
+            );
+        }
+        let tasks = Item::ProjectPart(environment.clone(), project.id.clone(), ProjectPart::Tasks);
+        let open = folds.is_open(&tasks);
+        out.push(tasks);
+        if !open {
+            continue;
+        }
+        for task in issues
+            .iter()
+            .filter(|i| i.project.as_deref() == Some(project.id.as_str()))
+        {
+            let row = Item::Task(environment.clone(), task.id.clone());
+            let open = folds.is_open(&row);
+            out.push(row);
+            if open {
+                out.extend(task_rows(environment, tree, task));
+            }
+        }
+    }
+    out
+}
+
+/// What runs for `task`: the sessions of its folder, then each worktree made
+/// in it followed by the sessions that run there.
+fn task_rows(
+    environment: &EnvironmentId,
+    tree: &Tree,
+    task: &tsumugi_model::LocalIssue,
+) -> Vec<Item> {
+    let wrap = |item: Item| Item::InTask(task.id.clone(), Box::new(item));
+    let mut out = Vec::new();
+    let mut worktrees = Vec::new();
+    for ws in &tree.workspaces {
+        for w in ws
+            .worktrees
+            .iter()
+            .filter(|w| w.worktree.path.starts_with(&task.dir))
+        {
+            let sessions = w
+                .sessions
+                .iter()
+                .map(|s| wrap(Item::Session(environment.clone(), s.id.clone())));
+            if ws.git {
+                worktrees.push(wrap(Item::Worktree(
+                    environment.clone(),
+                    w.worktree.path.clone(),
+                )));
+                worktrees.extend(sessions);
+            } else {
+                out.extend(sessions);
+            }
+        }
+    }
+    out.extend(worktrees);
     out
 }
 
@@ -334,6 +437,10 @@ pub fn depth(tree: &Tree, item: &Item) -> usize {
         if flat { 1 } else { 2 }
     };
     match item {
+        Item::Project(..) => 0,
+        Item::ProjectPart(..) => 1,
+        Item::Member(..) | Item::Task(..) => 2,
+        Item::InTask(..) => 3,
         Item::Environment(_) | Item::Workspace(_, _) | Item::Waiting(_, _) => 0,
         Item::Worktree(_, _) | Item::Across(..) | Item::GitHub(..) | Item::Pending(..) => 1,
         Item::GitHubItem(..) | Item::LocalIssue(..) | Item::GitHubFailed(..) => 2,

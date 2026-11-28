@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use tsumugi_model::files::Entry;
@@ -156,6 +156,8 @@ fn local_issues_share_the_issues_toggle_at_the_same_depth_as_github_issues() {
     use tsumugi_model::{LocalIssue, LocalIssueState};
     let tree = tree();
     let issue = LocalIssue {
+        members: Vec::new(),
+        project: None,
         id: "local-one".into(),
         dir: OAUTH.into(),
         title: "Compare Orca".into(),
@@ -206,6 +208,8 @@ fn local_issues_share_the_issues_toggle_at_the_same_depth_as_github_issues() {
             ..Default::default()
         }]));
     let issues = [tsumugi_model::LocalIssue {
+        members: Vec::new(),
+        project: None,
         id: "local-one".into(),
         dir: OAUTH.into(),
         title: "Compare Orca".into(),
@@ -543,6 +547,8 @@ fn a_listing_github_counts_empty_is_not_listed_unless_local_issues_fill_it() {
         "what was read, or failed to be, outweighs a count of none"
     );
     let issue = tsumugi_model::LocalIssue {
+        members: Vec::new(),
+        project: None,
         id: "local-web".into(),
         dir: "/web".into(),
         title: "Hide empty headings".into(),
@@ -1786,4 +1792,132 @@ fn a_status_chip_adds_its_word_to_the_filter_and_the_same_chip_takes_it_away() {
     );
     assert_eq!(status_toggled("status:review x", InReview), "x");
     assert_eq!(status_toggled("status:todo", Todo), "");
+}
+
+const TASK: &str = "/data/projects/p1/tasks/t1";
+
+/// A project of `api` and `web` with one task, whose leader runs in the
+/// task's folder and whose worktree of `api` is made inside it.
+fn project_and_task() -> (Tree, tsumugi_model::project::Project, tsumugi_model::LocalIssue) {
+    use tsumugi_model::project::{Member, Project};
+    let tree = repositories()
+        .checkout(&format!("{TASK}/api"), "/api", "tsumugi/t1")
+        .found(TASK, None)
+        .session(testing::session("lead").cwd(TASK))
+        .session(testing::session("work").cwd(&format!("{TASK}/api")))
+        .session(testing::session("c").cwd("/web"))
+        .build();
+    let project = Project {
+        id: "p1".into(),
+        name: "EC".into(),
+        description: String::new(),
+        repositories: vec![
+            Member {
+                alias: "api".into(),
+                path: "/api".into(),
+            },
+            Member {
+                alias: "web".into(),
+                path: "/web".into(),
+            },
+        ],
+        archived: false,
+    };
+    let task = tsumugi_model::LocalIssue {
+        members: Vec::new(),
+        id: "t1".into(),
+        dir: TASK.into(),
+        title: "Add member editing".into(),
+        body: String::new(),
+        state: tsumugi_model::LocalIssueState::Running,
+        record: None,
+        session: None,
+        error: None,
+        schedule: None,
+        attempts: Vec::new(),
+        project: Some("p1".into()),
+    };
+    (tree, project, task)
+}
+
+fn project_rows_of(
+    tree: &Tree,
+    folds: &Folds,
+    projects: &[tsumugi_model::project::Project],
+    issues: &[tsumugi_model::LocalIssue],
+) -> Vec<Item> {
+    items_organized(
+        &here(),
+        tree,
+        folds,
+        &|_| Vec::new(),
+        &BTreeMap::new(),
+        issues,
+        &[],
+        &BTreeSet::new(),
+        projects,
+    )
+}
+
+#[test]
+fn a_project_lists_its_repositories_folded_and_its_tasks_with_what_each_runs() {
+    let (tree, project, task) = project_and_task();
+    let mut folds = Folds::default();
+    let rows = project_rows_of(&tree, &folds, std::slice::from_ref(&project), &[task.clone()]);
+    let in_task = |item: Item| Item::InTask("t1".into(), Box::new(item));
+    let head = [
+        Item::Project(here(), "p1".into()),
+        Item::ProjectPart(here(), "p1".into(), ProjectPart::Repositories),
+        Item::ProjectPart(here(), "p1".into(), ProjectPart::Tasks),
+        Item::Task(here(), "t1".into()),
+        in_task(session("lead")),
+        in_task(worktree(&format!("{TASK}/api"))),
+        in_task(session("work")),
+    ];
+    assert_eq!(rows[..head.len()], head);
+    let depths: Vec<usize> = head.iter().map(|row| depth(&tree, row)).collect();
+    assert_eq!(depths, [0, 1, 1, 2, 3, 3, 3]);
+    assert_eq!(
+        parent(&rows, |item| depth(&tree, item), &head[4]),
+        Some(head[3].clone())
+    );
+    folds.set(&head[1], true);
+    let rows = project_rows_of(&tree, &folds, &[project], &[task]);
+    assert_eq!(
+        rows[2..4],
+        [
+            Item::Member(here(), "p1".into(), "api".into()),
+            Item::Member(here(), "p1".into(), "web".into()),
+        ]
+    );
+    assert_eq!(depth(&tree, &rows[2]), 2);
+}
+
+#[test]
+fn a_task_s_folder_is_not_listed_again_as_a_directory_but_its_worktrees_stay_in_their_repository()
+{
+    let (tree, project, task) = project_and_task();
+    let rows = project_rows_of(&tree, &Folds::default(), &[project], &[task]);
+    assert!(!rows.contains(&ws(TASK)));
+    assert!(rows.contains(&ws("/api")));
+    assert!(rows.contains(&worktree(&format!("{TASK}/api"))));
+    assert!(rows.contains(&ws("/web")));
+}
+
+#[test]
+fn an_archived_project_is_not_listed_and_a_project_without_tasks_still_is() {
+    let (tree, mut project, _) = project_and_task();
+    let rows = project_rows_of(&tree, &Folds::default(), std::slice::from_ref(&project), &[]);
+    assert_eq!(
+        rows[..3],
+        [
+            Item::Project(here(), "p1".into()),
+            Item::ProjectPart(here(), "p1".into(), ProjectPart::Repositories),
+            Item::ProjectPart(here(), "p1".into(), ProjectPart::Tasks),
+        ]
+    );
+    assert!(rows.contains(&ws(TASK)), "a folder no task claims is a directory");
+    project.archived = true;
+    let rows = project_rows_of(&tree, &Folds::default(), &[project], &[]);
+    assert!(!rows.contains(&Item::Project(here(), "p1".into())));
 }

@@ -1,11 +1,26 @@
 //! The work host owns issue processing independently of its connected windows.
-use tsumugi_model::{LocalIssue, LocalIssueAction, NewLocalIssue, Session, TryAs};
+use tsumugi_model::{LocalIssue, LocalIssueAction, NewLocalIssue, Session, SessionId, TryAs};
 use tsumugi_protocol::{Answer, TreeChange};
 
 use crate::delegation::app::{root, with_store};
 use crate::watch::Watched;
 
 pub(crate) async fn create(watched: &Watched, mut issue: NewLocalIssue) -> Result<Answer, String> {
+    if let Some(selector) = issue.project.clone() {
+        if issue.id.parse::<SessionId>().is_err() {
+            return Err("A task needs an id Tsumugi made".into());
+        }
+        // A task is worked in the folder the work host keeps for it, never
+        // in a directory the window names.
+        let project = with_store(&root(), move |store| store.project_named(&selector))
+            .await
+            .map_err(|e| e.to_string())?;
+        let folder = crate::projects::task_folder(&project.id, &issue.id);
+        std::fs::create_dir_all(&folder)
+            .map_err(|error| format!("cannot make {}: {error}", folder.display()))?;
+        issue.dir = folder;
+        issue.project = Some(project.id);
+    }
     issue.dir = tsumugi_sys::fs::canonicalize(&issue.dir)
         .ok()
         .filter(|dir| dir.is_dir())
