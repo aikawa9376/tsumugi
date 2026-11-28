@@ -550,7 +550,7 @@ pub static ACTIONS: &[ActionSpec] = &[
     S::new(A::EnvironmentRemove, "environment.remove", "remove the environment selected in the tree from every window after asking, unless the window was started in it; its sessions keep running on its host ([details](environments.md))")
         .icon(Icon::SquareMinus)
         .row("Remove environment…", End),
-    S::new(A::EnvironmentRename, "environment.rename", "edit the name of the environment selected in the tree in place, on its heading; every window calls it by the name given ([details](environments.md))")
+    S::new(A::EnvironmentRename, "environment.rename", "edit the name of the environment of the project selected in the tree in place, on its row; every window calls it by the name given ([details](environments.md))")
         .icon(Icon::Pencil)
         .row("Rename…", Go),
     S::new(A::EnvironmentRetry, "environment.retry", "try at once to reach again the work machine of the environment selected in the tree, or else of the tab shown, while the window waits to try it ([details](environments.md))")

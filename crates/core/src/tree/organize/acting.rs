@@ -18,27 +18,34 @@ use super::{Hide, Organize, Sort};
 /// working one) and `/r/c` (nothing) are listed in that order after the main
 /// checkout, a shell running in `/r/d`.
 fn repository() -> Scenario {
+    repository_in(Vec::new())
+}
+
+/// [`repository`], with `projects` listed beside it.
+fn repository_in(projects: Vec<tsumugi_model::project::Project>) -> Scenario {
     Scenario::new()
         .event(
-            snapshot().listed(
-                listed()
-                    .session(session("sb").cwd("/r/b").started_ms(100).state(State::Done))
-                    .session(
-                        session("sa")
-                            .cwd("/r/a")
-                            .started_ms(900)
-                            .state(State::Working),
-                    )
-                    .terminal(shell(7, "/r/d"))
-                    .found("/r/b", Some(worktree("/r/b", "/r", "b")))
-                    .found("/r/a", Some(worktree("/r/a", "/r", "a")))
-                    .found("/r/d", Some(worktree("/r/d", "/r", "d")))
-                    .worktree(worktree("/r", "/r", "main"))
-                    .worktree(worktree("/r/b", "/r", "b"))
-                    .worktree(worktree("/r/a", "/r", "a"))
-                    .worktree(worktree("/r/c", "/r", "c"))
-                    .worktree(worktree("/r/d", "/r", "d")),
-            ),
+            snapshot()
+                .with(|work| work.tree.projects = projects)
+                .listed(
+                    listed()
+                        .session(session("sb").cwd("/r/b").started_ms(100).state(State::Done))
+                        .session(
+                            session("sa")
+                                .cwd("/r/a")
+                                .started_ms(900)
+                                .state(State::Working),
+                        )
+                        .terminal(shell(7, "/r/d"))
+                        .found("/r/b", Some(worktree("/r/b", "/r", "b")))
+                        .found("/r/a", Some(worktree("/r/a", "/r", "a")))
+                        .found("/r/d", Some(worktree("/r/d", "/r", "d")))
+                        .worktree(worktree("/r", "/r", "main"))
+                        .worktree(worktree("/r/b", "/r", "b"))
+                        .worktree(worktree("/r/a", "/r", "a"))
+                        .worktree(worktree("/r/c", "/r", "c"))
+                        .worktree(worktree("/r/d", "/r", "d")),
+                ),
         )
         .send(Msg::Focus(Area::Sidebar))
 }
@@ -227,6 +234,38 @@ fn revealing_the_current_session_selects_its_row_unfolding_the_way_to_it() {
             .rows()
             .contains(&Item::Session(here(), "sa".into()))
     );
+}
+
+/// [`repository`] with `/r` a repository of the projects `p1` and `p2`.
+fn in_two_projects() -> Scenario {
+    let projects = vec![
+        tsumugi_model::testing::project("p1", "EC")
+            .repo("/r")
+            .build(),
+        tsumugi_model::testing::project("p2", "Admin")
+            .repo("/r")
+            .build(),
+    ];
+    repository_in(projects)
+}
+
+#[test]
+fn a_session_in_two_projects_is_revealed_under_the_one_the_cursor_is_in_or_else_the_first() {
+    let own = Item::Session(here(), "sa".into());
+    let again = Item::InProject("p2".into(), Box::new(own.clone()));
+    let cases = [
+        (None, own.clone()),
+        (Some(Item::Project(here(), "p1".into())), own.clone()),
+        (Some(Item::Project(here(), "p2".into())), again.clone()),
+    ];
+    for (cursor, want) in cases {
+        let run = in_two_projects()
+            .send(show(session_tab("sa")))
+            .send(Msg::TreeSelect(cursor.clone()))
+            .send(perform(Action::TreeRevealCurrent));
+        assert_eq!(run.state().tree.selected, Some(want.clone()), "{cursor:?}");
+        assert!(run.state().tree.rows().contains(&want), "{cursor:?}");
+    }
 }
 
 #[test]

@@ -671,15 +671,19 @@ pub(crate) fn perform(
             let delay = state.details.shown.settings.capture_delay();
             crate::capture::start(state, delay)
         }
-        // An environment holds no directory to start in: where the session,
-        // the shell or the Neovim works is picked in that environment.
-        Action::SessionNew if on_list && matches!(cur, Some(Item::Environment(_))) => {
+        // A project holds no directory to start in: where the session, the
+        // shell or the Neovim works is picked in its environment. A named
+        // project's new session is a task instead, which the content asks.
+        Action::SessionNew
+            if on_list
+                && matches!(&cur, Some(Item::Project(_, id)) if id == tsumugi_model::project::PERSONAL) =>
+        {
             step(state, Msg::PickerOpen)
         }
-        Action::ShellOpen if on_list && matches!(cur, Some(Item::Environment(_))) => {
+        Action::ShellOpen if on_list && matches!(cur, Some(Item::Project(..))) => {
             crate::picker::open(state, crate::picker::Purpose::Shell)
         }
-        Action::NeovimOpen if on_list && matches!(cur, Some(Item::Environment(_))) => {
+        Action::NeovimOpen if on_list && matches!(cur, Some(Item::Project(..))) => {
             crate::picker::open(state, crate::picker::Purpose::Neovim)
         }
         Action::SessionScratch => {
@@ -717,7 +721,7 @@ pub(crate) fn perform(
         Action::WindowClose => vec![Effect::CloseWindow],
         Action::WindowOpen => vec![Effect::OpenWindow],
         Action::EnvironmentRemove => match cur.as_ref().filter(|_| on_list) {
-            Some(Item::Environment(environment)) if *environment != state.hosts.environment => {
+            Some(Item::Project(environment, _)) if *environment != state.hosts.environment => {
                 let name = state.hosts.name(environment);
                 step(
                     state,
@@ -728,7 +732,7 @@ pub(crate) fn perform(
         },
         Action::EnvironmentAdd => step(state, Msg::AddingOpen),
         Action::EnvironmentRename => match cur.filter(|_| on_list) {
-            Some(Item::Environment(environment)) => step(
+            Some(Item::Project(environment, _)) => step(
                 state,
                 Msg::RenameStart {
                     environment,
@@ -747,8 +751,22 @@ pub(crate) fn perform(
         Action::EnvironmentEditor => vec![Effect::OpenRemoteEditor(content::focused_environment(
             state,
         ))],
-        Action::WorkspaceRemove => match cur.filter(|_| on_list) {
+        Action::WorkspaceRemove => match cur.filter(|_| on_list).as_ref().map(Item::own) {
+            // Under a named project, the row goes with the project's
+            // reference alone: nothing ends, and it is listed under Personal.
+            Some(Item::Workspace(environment, root))
+                if let Some(project) = state.tree.named_project_at(environment) =>
+            {
+                vec![Effect::Host {
+                    environment: environment.clone(),
+                    request: Request::DropWorkspace {
+                        root: root.clone(),
+                        project: Some(project),
+                    },
+                }]
+            }
             Some(Item::Workspace(environment, root)) => {
+                let (environment, root) = (environment.clone(), root.clone());
                 let tree = tree::listed(state.hosts.work(&environment));
                 let Some(ws) = tree.workspaces.iter().find(|ws| ws.root == root) else {
                     return Vec::new();
@@ -763,7 +781,10 @@ pub(crate) fn perform(
                 if sessions.is_empty() && terminals.is_empty() {
                     return vec![Effect::Host {
                         environment,
-                        request: Request::DropWorkspace { root },
+                        request: Request::DropWorkspace {
+                            root,
+                            project: None,
+                        },
                     }];
                 }
                 let ask = Ask::RemoveWorkspace {
@@ -809,18 +830,16 @@ pub(crate) fn perform(
                 || crate::content::focused_environment(state),
                 |row| row.environment().clone(),
             );
-            let project = match selected.as_ref().map(Item::own) {
-                Some(
-                    Item::Project(_, id) | Item::ProjectPart(_, id, _) | Item::Member(_, id, _),
-                ) => Some(id.clone()),
-                Some(Item::Task(_, task)) => {
-                    crate::tree::listed_issues(state.hosts.work(&environment))
-                        .iter()
-                        .find(|i| &i.id == task)
-                        .and_then(|i| i.project.clone())
-                }
-                _ => None,
-            };
+            // On Personal, or a row under it, a new project is made.
+            let project = selected
+                .as_ref()
+                .and_then(|row| state.tree.project_of(row))
+                .and_then(|row| match row {
+                    Item::Project(_, id) if id != tsumugi_model::project::PERSONAL => {
+                        Some(id.clone())
+                    }
+                    _ => None,
+                });
             state.overlays.menu = None;
             state.overlays.project_sheet = Some(crate::overlay::ProjectSheet {
                 environment,

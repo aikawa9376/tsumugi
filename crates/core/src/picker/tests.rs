@@ -326,11 +326,17 @@ fn started(run: &Scenario) -> Option<(PathBuf, TerminalProgram)> {
 
 /// The directory `run` last asked the host to keep in the tree.
 fn kept(run: &Scenario) -> Option<PathBuf> {
+    kept_into(run).map(|(dir, _)| dir)
+}
+
+/// The directory `run` last asked the host to keep in the tree, with the
+/// project it asked to add it to.
+fn kept_into(run: &Scenario) -> Option<(PathBuf, Option<String>)> {
     run.last_effects().iter().find_map(|e| match e {
         Effect::Host {
-            request: Request::KeepWorkspace { dir },
+            request: Request::KeepWorkspace { dir, project },
             ..
-        } => Some(dir.clone()),
+        } => Some((dir.clone(), project.clone())),
         _ => None,
     })
 }
@@ -413,6 +419,78 @@ fn choosing_a_directory_to_add_keeps_it_in_the_tree_and_starts_nothing() {
             !run.last_effects().contains(&Effect::StartWriting),
             "{want}"
         );
+    }
+}
+
+#[test]
+fn adding_to_the_tree_from_a_named_project_adds_a_repository_to_it() {
+    use crate::tree::nav::Item;
+    let personal = tsumugi_model::project::PERSONAL;
+    let listed = || {
+        Scenario::new()
+            .send(Msg::Opened {
+                environment: here(),
+                home: HOME.into(),
+            })
+            .event(listing([session("a")]).with(|work| {
+                work.tree.projects = vec![
+                    tsumugi_model::testing::project("p1", "EC")
+                        .repo("/r")
+                        .build(),
+                ]
+            }))
+    };
+    for (row, into) in [
+        (Item::Project(here(), "p1".into()), Some("p1")),
+        (Item::Workspace(here(), "/r".into()), Some("p1")),
+        (Item::Project(here(), personal.into()), None),
+    ] {
+        let run = listed()
+            .send(Msg::TreeSelect(Some(row.clone())))
+            .send(Msg::PickerAddOpen)
+            .send(Msg::PickerDir("/Users/me/src".into()));
+        assert_eq!(
+            kept_into(&run),
+            Some(("/Users/me/src".into(), into.map(Into::into))),
+            "{row:?}"
+        );
+    }
+}
+
+#[test]
+fn a_shell_from_a_named_project_is_picked_among_its_repositories() {
+    use crate::tree::nav::Item;
+    let personal = tsumugi_model::project::PERSONAL;
+    for (row, want) in [
+        (Item::Project(here(), "p1".into()), vec!["/r/a"]),
+        (
+            Item::Project(here(), personal.into()),
+            vec!["/r/a", "/w/repo"],
+        ),
+    ] {
+        let run = Scenario::new()
+            .send(Msg::Opened {
+                environment: here(),
+                home: HOME.into(),
+            })
+            .event(listing([session("a")]).with(|work| {
+                work.tree.projects = vec![
+                    tsumugi_model::testing::project("p1", "EC")
+                        .repo("/r")
+                        .build(),
+                ]
+            }))
+            .send(Msg::Focus(crate::content::Area::Sidebar))
+            .send(Msg::TreeSelect(Some(row.clone())))
+            .send(Msg::Perform {
+                action: crate::actions::Action::ShellOpen,
+                key: None,
+                probe: Box::default(),
+            })
+            .tell(offers(&["/w/repo"], &[], &[]));
+        let mut names = names(&run);
+        names.sort();
+        assert_eq!(names, want, "{row:?}");
     }
 }
 

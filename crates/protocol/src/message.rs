@@ -94,11 +94,22 @@ pub enum Request {
         id: u128,
     },
     /// Keep the workspace holding `dir` in the tree, whether anything runs
-    /// there or not.
-    KeepWorkspace { dir: PathBuf },
+    /// there or not, and add its repository to `project` when one is named.
+    /// What the project refuses, or what is outside git, is kept for
+    /// Personal alone.
+    KeepWorkspace {
+        dir: PathBuf,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        project: Option<String>,
+    },
     /// Keep the workspace `root` in the tree no more; it is listed again
-    /// while anything runs there.
-    DropWorkspace { root: PathBuf },
+    /// while anything runs there. With `project` named, take its repository
+    /// out of that project alone instead, which leaves it in the tree.
+    DropWorkspace {
+        root: PathBuf,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        project: Option<String>,
+    },
     /// The window calls the environment it works in `name`, which the host
     /// offers whoever joins the environment from another window.
     Call { name: String },

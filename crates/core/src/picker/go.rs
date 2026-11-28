@@ -75,6 +75,9 @@ pub struct GoPicker {
     /// The worktree shown when the picker opened, whose files, and whose
     /// project's resources, come first.
     pub place: Option<Place>,
+    /// The directories it offers alone, those of the named project it was
+    /// opened on for a shell or a Neovim; any while empty.
+    pub within: Vec<PathBuf>,
 }
 
 impl GoPicker {

@@ -10,7 +10,8 @@ use tsumugi_core::overlay::context_menu::{Reach, Target};
 use tsumugi_core::settings::Settings;
 use tsumugi_core::tree;
 use tsumugi_model::github::{Listing, Standing};
-use tsumugi_model::{EnvironmentId, InboxItem, TerminalSession, Tree};
+use tsumugi_model::project::{PERSONAL, PERSONAL_NAME, Project};
+use tsumugi_model::{EnvironmentId, InboxItem, LocalIssue, TerminalSession, Tree};
 
 use super::signals::use_row_focus;
 use super::summary::{WorkSummary, summarize};
@@ -47,9 +48,6 @@ fn checkpoint_status(
 /// What a sidebar row is, told when the pointer rests on it.
 pub(crate) fn row_tip(item: &Item) -> &'static str {
     match item {
-        Item::Environment(_) => {
-            "An environment, how its connection stands and the work in it. Enter folds it"
-        }
         Item::Workspace(_, _) => {
             "A workspace: a git repository or a directory sessions run in. Enter folds it; n starts a session there"
         }
@@ -64,15 +62,16 @@ pub(crate) fn row_tip(item: &Item) -> &'static str {
         Item::Across(..) => {
             "What runs in every worktree of the repository, of one kind. Enter folds it"
         }
-        Item::Gathered(own) | Item::InTask(_, own) => row_tip(own),
-        Item::Project(..) => "A project: the repositories of one product and the tasks done on it",
-        Item::ProjectPart(_, _, nav::ProjectPart::Repositories) => {
-            "The repositories the project is made of. Enter folds it"
+        Item::Gathered(own) | Item::InTask(_, own) | Item::InProject(_, own) => row_tip(own),
+        Item::Project(_, id) if id == PERSONAL => {
+            "Personal: what no other project of the environment lists, and how the environment's connection stands. Enter folds it"
+        }
+        Item::Project(..) => {
+            "A project: the repositories of one product and the tasks done on it, and how its environment's connection stands. Enter folds it"
         }
         Item::ProjectPart(_, _, nav::ProjectPart::Tasks) => {
             "The tasks of the project, each led by a session of its own. Enter folds it"
         }
-        Item::Member(..) => "A repository of the project, by the name its tasks know it by",
         Item::Task(..) => "A task of the project and what its work runs. Enter folds it",
         Item::Heading(..) => "What runs in the worktree, of one kind. Enter folds it",
         Item::File { dir: true, .. } => {
@@ -195,7 +194,7 @@ pub(crate) struct RowEvents {
     pub(crate) onclose: EventHandler<Item>,
 }
 
-/// The `+` of an environment's heading: a menu of what starts work there,
+/// The `+` of a project's row: a menu of what starts work there,
 /// opened under the pointer.
 fn start_menu(app: AppCtx, item: Item) -> EventHandler<MouseEvent> {
     EventHandler::new(move |e: MouseEvent| {
@@ -294,23 +293,49 @@ pub(crate) fn TreeRow(item: Item, context: RowContext, on: RowEvents) -> Element
             }
         };
     }
-    let summary = summarize(
-        if matches!(it, Item::Environment(_)) {
-            t
-        } else {
-            view.narrowed(it.environment())
-        },
-        &context.completions.read(),
-        &it,
-    );
+    let projects = work.map_or(&[][..], |work| work.tree.projects.as_slice());
+    let summary = match &it {
+        // A project counts all its work, whatever the filter keeps.
+        Item::Project(_, id) => {
+            let issues = work.map_or(&[][..], |work| work.tree.local_issues.as_slice());
+            summarize(
+                &project_tree(t, projects, issues, id),
+                &context.completions.read(),
+                &it,
+            )
+        }
+        _ => summarize(
+            view.narrowed(it.environment()),
+            &context.completions.read(),
+            &own,
+        ),
+    };
     let has_summary = summary.as_ref().is_some_and(|s| !s.is_empty());
-    if let Item::Environment(environment) = &it {
+    if let Item::Project(environment, id) = &it {
         let standing = connection::standing_of(&app, environment);
+        let name = if id == PERSONAL {
+            PERSONAL_NAME.to_owned()
+        } else {
+            projects
+                .iter()
+                .find(|p| &p.id == id)
+                .map_or_else(|| id.clone(), |p| p.name.clone())
+        };
+        // The environment's name is renamed in place on the row it was asked
+        // from, and otherwise told only while there is more than one.
+        let renaming = is_sel
+            && app
+                .overlays
+                .read()
+                .rename
+                .as_ref()
+                .is_some_and(|r| r.is_for(environment, "", RenamePlace::Heading));
+        let several = hosts.each().nth(1).is_some();
         let kind = match (standing.mark == connection::Mark::Stopped, elsewhere) {
-            (true, true) => "head environment dim elsewhere",
-            (true, false) => "head environment dim",
-            (false, true) => "head environment elsewhere",
-            (false, false) => "head environment",
+            (true, true) => "head project dim elsewhere",
+            (true, false) => "head project dim",
+            (false, true) => "head project elsewhere",
+            (false, false) => "head project",
         };
         let here = it.clone();
         let kind = if has_summary {
@@ -329,10 +354,15 @@ pub(crate) fn TreeRow(item: Item, context: RowContext, on: RowEvents) -> Element
                 PlaceMark { icon: if open { Icon::ChevronDown } else { Icon::ChevronRight } }
                 connection::StandingDot { mark: standing.mark }
                 span { class: "kind-mark", IconView { icon: standing.kind.icon(), size: 14 } }
-                span { class: "list-row-name",
-                    SessionName {
-                        environment: environment.clone(), id: String::new(), name: app.environment_name(environment), place: RenamePlace::Heading,
+                span { class: "list-row-name", "{name}" }
+                if renaming {
+                    span { class: "project-environment",
+                        SessionName {
+                            environment: environment.clone(), id: String::new(), name: app.environment_name(environment), place: RenamePlace::Heading,
+                        }
                     }
+                } else if several {
+                    span { class: "project-environment", title: "The environment it is in", "{app.environment_name(environment)}" }
                 }
                 if let Some(note) = standing.note {
                     connection::StandingPill { note }
@@ -353,7 +383,6 @@ pub(crate) fn TreeRow(item: Item, context: RowContext, on: RowEvents) -> Element
         Item::Session(_, id) => nav::find(t, id).and_then(|(_, s)| session_mark(s.reads_only())),
         _ => None,
     };
-    let projects = work.map_or(&[][..], |work| work.tree.projects.as_slice());
     let project = |id: &str| projects.iter().find(|p| p.id == id);
     let syncs = work.map_or(&[][..], |work| work.tree.syncs.as_slice());
     let (kind, text, meta, glyph_class) = match &own {
@@ -365,7 +394,6 @@ pub(crate) fn TreeRow(item: Item, context: RowContext, on: RowEvents) -> Element
         ),
         Item::ProjectPart(_, id, part) => {
             let count = match part {
-                nav::ProjectPart::Repositories => project(id).map_or(0, |p| p.repositories.len()),
                 nav::ProjectPart::Tasks => work.map_or(0, |work| {
                     work.tree
                         .local_issues
@@ -375,44 +403,6 @@ pub(crate) fn TreeRow(item: Item, context: RowContext, on: RowEvents) -> Element
                 }),
             };
             ("group", part.name().to_string(), count.to_string(), None)
-        }
-        Item::Member(_, id, alias) => {
-            let member = project(id).and_then(|p| p.member(alias));
-            let synced = member.and_then(|m| {
-                syncs
-                    .iter()
-                    .find(|s| s.repository == m.path && s.error.is_none())
-            });
-            let shows = synced.and_then(|s| {
-                work.and_then(|w| w.tree.local_issues.iter().find(|i| i.id == s.task))
-            });
-            (
-                "mono",
-                alias.clone(),
-                match shows {
-                    Some(task) => format!("shows {}", task.title),
-                    None => {
-                        // The tasks at work on the repository, which may
-                        // change the same files.
-                        let working = work.map_or(0, |work| {
-                            work.tree
-                                .local_issues
-                                .iter()
-                                .filter(|i| i.project.as_deref() == Some(id.as_str()))
-                                .filter(|i| i.state.is_active())
-                                .filter(|i| i.members.iter().any(|m| &m.alias == alias))
-                                .count()
-                        });
-                        let path = member.map(|m| short(&m.path)).unwrap_or_default();
-                        match working {
-                            0 => path,
-                            1 => format!("1 task · {path}"),
-                            n => format!("{n} tasks · {path}"),
-                        }
-                    }
-                },
-                synced.map(|_| SYNCED),
-            )
         }
         Item::Task(_, id) => {
             let task = work.and_then(|work| work.tree.local_issues.iter().find(|i| &i.id == id));
@@ -429,7 +419,42 @@ pub(crate) fn TreeRow(item: Item, context: RowContext, on: RowEvents) -> Element
                 .workspace_of(root)
                 .map(|w| w.name.clone())
                 .unwrap_or_else(|| short(root));
-            ("head", name, String::new(), None)
+            // Under a named project, a repository says the task it shows,
+            // or else how many of the project's tasks are at work on it.
+            let under = match view.project_of(&it) {
+                Some(Item::Project(_, id)) => project(id),
+                _ => None,
+            };
+            let member = under.and_then(|p| p.repositories.iter().find(|m| &m.path == root));
+            let synced = member.and_then(|_| {
+                syncs
+                    .iter()
+                    .find(|s| &s.repository == root && s.error.is_none())
+            });
+            let shows = synced.and_then(|s| {
+                work.and_then(|w| w.tree.local_issues.iter().find(|i| i.id == s.task))
+            });
+            let meta = match (under, member, shows) {
+                (_, _, Some(task)) => format!("shows {}", task.title),
+                (Some(project), Some(member), None) => {
+                    let working = work.map_or(0, |work| {
+                        work.tree
+                            .local_issues
+                            .iter()
+                            .filter(|i| i.project.as_deref() == Some(project.id.as_str()))
+                            .filter(|i| i.state.is_active())
+                            .filter(|i| i.members.iter().any(|m| m.alias == member.alias))
+                            .count()
+                    });
+                    match working {
+                        0 => String::new(),
+                        1 => "1 task".into(),
+                        n => format!("{n} tasks"),
+                    }
+                }
+                _ => String::new(),
+            };
+            ("head", name, meta, synced.map(|_| SYNCED))
         }
         Item::Worktree(_, path) => {
             let node = t.worktrees().find(|w| &w.worktree.path == path);
@@ -545,11 +570,11 @@ pub(crate) fn TreeRow(item: Item, context: RowContext, on: RowEvents) -> Element
             Some(pending) => pending_look(pending),
             None => ("dim", String::new(), String::new(), None),
         },
-        Item::Environment(_)
-        | Item::File { .. }
+        Item::File { .. }
         | Item::Waiting(_, _)
         | Item::Gathered(_)
-        | Item::InTask(..) => ("", String::new(), String::new(), None),
+        | Item::InTask(..)
+        | Item::InProject(..) => ("", String::new(), String::new(), None),
     };
     let indent = 14 * view.depth(&it);
     // The tabs of the content that show it.
@@ -865,6 +890,42 @@ fn status_class(status: tsumugi_model::WorktreeStatus) -> &'static str {
     }
 }
 
+/// The part of `tree` the project `id` lists, the workspaces of its tasks'
+/// folders too, for its row to count all its work.
+fn project_tree(tree: &Tree, projects: &[Project], issues: &[LocalIssue], id: &str) -> Tree {
+    let tasks: Vec<std::path::PathBuf> = issues
+        .iter()
+        .filter(|i| i.project.as_deref() == Some(id))
+        .map(|i| i.dir.clone())
+        .collect();
+    let all_tasks: Vec<std::path::PathBuf> = issues
+        .iter()
+        .filter(|i| {
+            i.project.as_deref().is_some_and(|p| {
+                projects
+                    .iter()
+                    .any(|project| project.id == p && !project.archived)
+            })
+        })
+        .map(|i| i.dir.clone())
+        .collect();
+    let roots = tsumugi_model::project::file(tree, projects, &all_tasks)
+        .into_iter()
+        .find(|filed| filed.project == id)
+        .map(|filed| filed.roots)
+        .unwrap_or_default();
+    Tree {
+        workspaces: tree
+            .workspaces
+            .iter()
+            .filter(|ws| {
+                roots.contains(&ws.root) || tasks.iter().any(|dir| ws.root.starts_with(dir))
+            })
+            .cloned()
+            .collect(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use tsumugi_model::EnvironmentId;
@@ -873,6 +934,28 @@ mod tests {
 
     use super::*;
     use crate::shell::status_bar::mode_tip;
+
+    #[test]
+    fn a_project_counts_the_work_of_its_repositories_and_personal_the_rest() {
+        let t = tree()
+            .session(session("a").cwd("/api"))
+            .session(session("b").cwd("/notes"))
+            .checkout("/api", "/api", "main")
+            .found("/notes", None)
+            .build();
+        let projects = [tsumugi_model::testing::project("p1", "EC")
+            .repo("/api")
+            .build()];
+        let roots = |id: &str| -> Vec<std::path::PathBuf> {
+            project_tree(&t, &projects, &[], id)
+                .workspaces
+                .into_iter()
+                .map(|ws| ws.root)
+                .collect()
+        };
+        assert_eq!(roots("p1"), [std::path::PathBuf::from("/api")]);
+        assert_eq!(roots(PERSONAL), [std::path::PathBuf::from("/notes")]);
+    }
 
     #[test]
     fn a_worktree_row_shows_the_status_its_checkpoint_says_and_none_when_it_says_nothing() {

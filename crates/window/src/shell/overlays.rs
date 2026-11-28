@@ -122,7 +122,7 @@ pub(crate) fn menu_opener(app: AppCtx, target: Target) -> EventHandler<MouseEven
         e.stop_propagation();
         let at = e.client_coordinates();
         let reach = match &target {
-            Target::Row(Item::Environment(environment)) => {
+            Target::Row(Item::Project(environment, _)) => {
                 crate::connection::reach_of(&app, environment)
             }
             _ => Reach::Here,

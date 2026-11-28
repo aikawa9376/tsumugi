@@ -314,13 +314,14 @@ pub(crate) fn reveal_current(state: &mut ViewState) -> Vec<Effect> {
     };
     let environment = tab.environment().clone();
     let tree = listed(state, &environment);
+    let projects = tree::listed_projects(state.hosts.work(&environment)).to_vec();
     let (shown, worktree) = match &tab {
         Tab::Session(_, id) => (
-            tree::reveal_session(&mut state.tree, &environment, &tree, id),
+            tree::reveal_session(&mut state.tree, &environment, &tree, &projects, id),
             tree.find(id).map(|(_, w, _)| w.worktree.path.clone()),
         ),
         Tab::Terminal(_, id) => (
-            tree::reveal_terminal(&mut state.tree, &environment, &tree, *id),
+            tree::reveal_terminal(&mut state.tree, &environment, &tree, &projects, *id),
             tree.terminal(*id).map(|(_, w, _)| w.worktree.path.clone()),
         ),
         _ => (false, None),
@@ -403,7 +404,8 @@ pub(crate) fn go_round(state: &mut ViewState, forward: bool) -> Vec<Effect> {
         .find(|(e, i, _)| *e == environment && *i == id)
         .map_or(Need::Nothing, |(_, _, need)| *need);
     let tree = listed(state, &environment);
-    if !tree::reveal_session(&mut state.tree, &environment, &tree, &id) {
+    let projects = tree::listed_projects(state.hosts.work(&environment)).to_vec();
+    if !tree::reveal_session(&mut state.tree, &environment, &tree, &projects, &id) {
         return Vec::new();
     }
     let worktree = tree.find(&id).map(|(_, w, _)| w.worktree.path.clone());

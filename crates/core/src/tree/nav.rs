@@ -1,5 +1,6 @@
-//! The tree as one column of items: the workspaces, each worktree's headings
-//! and what they hold, then the sessions waiting on the user.
+//! The tree as one column of items: the projects, each with its tasks and
+//! its workspaces, each worktree's headings and what they hold, then the
+//! sessions waiting on the user.
 
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
@@ -25,9 +26,6 @@ pub use rows::*;
 /// there.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum Item {
-    /// An environment, heading its work while the window shows more than
-    /// one.
-    Environment(EnvironmentId),
     /// A session waiting on the user, listed in the inbox.
     Waiting(EnvironmentId, String),
     /// A workspace, by the repository or directory it is.
@@ -66,31 +64,30 @@ pub enum Item {
     /// A worktree being made, by the root of the workspace it is made in and
     /// its number.
     Pending(EnvironmentId, PathBuf, u64),
-    /// A project the user named, by its id.
+    /// A project, by its id: one the user named, or the environment's own
+    /// Personal by [`tsumugi_model::project::PERSONAL`].
     Project(EnvironmentId, String),
     /// A heading of a project, by the project's id.
     ProjectPart(EnvironmentId, String, ProjectPart),
-    /// A repository of a project, by the project's id and the repository's
-    /// alias there.
-    Member(EnvironmentId, String, String),
     /// A task of a project: a local issue of it, by the issue's id.
     Task(EnvironmentId, String),
     /// A row of what a task's work runs, listed again under the task, by
     /// the task's id.
     InTask(String, Box<Item>),
+    /// A row of a repository listed again under another project it belongs
+    /// to, by that project's id: its first project lists it as its own.
+    InProject(String, Box<Item>),
 }
 
 /// What a project's heading holds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ProjectPart {
-    Repositories,
     Tasks,
 }
 
 impl ProjectPart {
     pub fn name(self) -> &'static str {
         match self {
-            ProjectPart::Repositories => "Repositories",
             ProjectPart::Tasks => "Tasks",
         }
     }
@@ -129,8 +126,7 @@ impl Heading {
 impl Item {
     pub fn environment(&self) -> &EnvironmentId {
         match self {
-            Item::Environment(environment)
-            | Item::Waiting(environment, _)
+            Item::Waiting(environment, _)
             | Item::Workspace(environment, _)
             | Item::Worktree(environment, _)
             | Item::Across(environment, ..)
@@ -146,16 +142,17 @@ impl Item {
             | Item::Pending(environment, ..)
             | Item::Project(environment, _)
             | Item::ProjectPart(environment, ..)
-            | Item::Member(environment, ..)
             | Item::Task(environment, _) => environment,
-            Item::Gathered(own) | Item::InTask(_, own) => own.environment(),
+            Item::Gathered(own) | Item::InTask(_, own) | Item::InProject(_, own) => {
+                own.environment()
+            }
         }
     }
 
     /// The row this one is a second row of, or else itself.
     pub fn own(&self) -> &Item {
         match self {
-            Item::Gathered(own) | Item::InTask(_, own) => own.own(),
+            Item::Gathered(own) | Item::InTask(_, own) | Item::InProject(_, own) => own.own(),
             _ => self,
         }
     }
@@ -163,7 +160,9 @@ impl Item {
     /// The key used to remember whether a node is folded.
     pub fn fold_key(&self) -> Option<String> {
         let key = match self {
-            Item::Environment(_) => "environment".into(),
+            Item::InProject(project, own) => {
+                return own.fold_key().map(|key| format!("{project}/{key}"));
+            }
             Item::Workspace(_, root) => format!("ws:{}", root.display()),
             Item::Worktree(_, path) => format!("wt:{}", path.display()),
             Item::Across(_, root, heading) => format!("across-{heading:?}:{}", root.display()),
@@ -188,13 +187,15 @@ impl Item {
     /// for, and a worktree of a repository would repeat the rows its
     /// repository's headings list.
     fn starts_open(&self) -> bool {
+        if let Item::InProject(_, own) = self {
+            return own.starts_open();
+        }
         !matches!(
             self,
             Item::Worktree(..)
                 | Item::Heading(_, _, Heading::Files)
                 | Item::File { .. }
                 | Item::GitHub(..)
-                | Item::ProjectPart(_, _, ProjectPart::Repositories)
         )
     }
 }
@@ -225,6 +226,7 @@ impl Folds {
 
     fn rests(&self, item: &Item) -> bool {
         match item {
+            Item::InProject(_, own) => self.rests(own),
             Item::Workspace(environment, root) => self
                 .resting
                 .iter()

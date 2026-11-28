@@ -272,11 +272,17 @@ pub fn go_rows(picker: &GoPicker, home: &Path, hosts: &Hosts, tree: &TreeView) -
             }
         }
     }
+    let within = |c: &Choice| match c {
+        Choice::Directory(d) if !picker.within.is_empty() => {
+            picker.within.iter().any(|dir| d.path.starts_with(dir))
+        }
+        _ => true,
+    };
     match picker.purpose.directories_only() {
         false => rows,
         true => rows
             .into_iter()
-            .filter(|c| !matches!(c, Choice::Scratch | Choice::Session(_)))
+            .filter(|c| !matches!(c, Choice::Scratch | Choice::Session(_)) && within(c))
             .collect(),
     }
 }
@@ -317,9 +323,14 @@ pub(crate) fn open(state: &mut ViewState, purpose: Purpose) -> Vec<Effect> {
     let environment = content::focused_environment(state);
     let work = state.hosts.work(&environment);
     let home = home_of(state, &environment);
+    let within = match purpose {
+        Purpose::Shell | Purpose::Neovim => project_dirs(state, &environment),
+        _ => Vec::new(),
+    };
     let mut picker = GoPicker {
         running,
         purpose,
+        within,
         environment,
         home: home.clone(),
         scopes: state.config.settings.picker.scopes.clone(),
@@ -329,6 +340,33 @@ pub(crate) fn open(state: &mut ViewState, purpose: Purpose) -> Vec<Effect> {
     enter(&mut picker, work);
     state.picker.open = Some(Picking::Go(Box::new(picker)));
     Vec::new()
+}
+
+/// The directories of the named project the tree's cursor is in: its
+/// repositories and every worktree of them the tree lists.
+fn project_dirs(state: &ViewState, environment: &EnvironmentId) -> Vec<PathBuf> {
+    let Some(id) = state.tree.named_project_at(environment) else {
+        return Vec::new();
+    };
+    let work = state.hosts.work(environment);
+    let Some(project) = tree::listed_projects(work).iter().find(|p| p.id == id) else {
+        return Vec::new();
+    };
+    let roots: Vec<&Path> = project
+        .repositories
+        .iter()
+        .map(|m| m.path.as_path())
+        .collect();
+    let worktrees = tree::listed(work)
+        .workspaces
+        .iter()
+        .filter(|ws| roots.contains(&ws.root.as_path()))
+        .flat_map(|ws| ws.worktrees.iter().map(|w| w.worktree.path.clone()));
+    roots
+        .iter()
+        .map(|root| root.to_path_buf())
+        .chain(worktrees)
+        .collect()
 }
 
 /// Open the list of past conversations.
@@ -903,9 +941,10 @@ fn take(
         Then::Shell => TerminalProgram::Shell,
         Then::Neovim => TerminalProgram::Neovim,
         Then::Keep => {
+            let project = state.tree.named_project_at(&environment);
             return vec![Effect::Host {
                 environment,
-                request: Request::KeepWorkspace { dir },
+                request: Request::KeepWorkspace { dir, project },
             }];
         }
     };

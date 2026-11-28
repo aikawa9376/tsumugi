@@ -194,7 +194,8 @@ pub(crate) fn keep_rename(state: &mut ViewState) {
                 && state
                     .tree
                     .rows()
-                    .contains(&Item::Environment(r.environment.clone()))
+                    .iter()
+                    .any(|row| matches!(row, Item::Project(e, _) if *e == r.environment))
         }
         Place::Tab => state
             .content

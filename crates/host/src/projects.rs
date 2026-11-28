@@ -10,12 +10,26 @@ use crate::delegation::store::Claim;
 use crate::delegation::{Code, Error};
 use crate::watch::Watched;
 
-pub(crate) async fn publish(watched: &Watched) -> Result<(), String> {
+/// Tell the windows the projects as they are kept, and hand them back.
+pub(crate) async fn publish(watched: &Watched) -> Result<Vec<Project>, String> {
     let projects = with_store(&root(), |store| store.projects())
         .await
         .map_err(|e| e.to_string())?;
-    watched.record([TreeChange::Projects { projects }]);
-    Ok(())
+    watched.record([TreeChange::Projects {
+        projects: projects.clone(),
+    }]);
+    Ok(projects)
+}
+
+/// The repositories of every project not archived, which the tree keeps
+/// whether anything runs in them or not, so that one taken out of its
+/// project, or of one archived, stays listed under Personal.
+pub(crate) fn listed_repositories(projects: &[Project]) -> Vec<PathBuf> {
+    projects
+        .iter()
+        .filter(|p| !p.archived)
+        .flat_map(|p| p.repositories.iter().map(|m| m.path.clone()))
+        .collect()
 }
 
 /// The folder the work host keeps the projects' tasks in.
@@ -130,6 +144,7 @@ pub(crate) async fn change(
 async fn published(watched: &Watched) -> crate::delegation::Result<()> {
     publish(watched)
         .await
+        .map(|_| ())
         .map_err(crate::delegation::Error::storage)
 }
 
@@ -306,6 +321,19 @@ pub(crate) fn leader_prompt(project: &Project, task: &tsumugi_model::LocalIssue)
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_tree_keeps_the_repositories_of_every_project_not_archived() {
+        use tsumugi_model::testing::project;
+        let projects = [
+            project("p1", "EC").repo("/api").repo("/web").build(),
+            project("p2", "Old").repo("/legacy").archived().build(),
+        ];
+        assert_eq!(
+            listed_repositories(&projects),
+            [PathBuf::from("/api"), PathBuf::from("/web")]
+        );
+    }
+
     use super::*;
     use tsumugi_model::project::Member;
 
