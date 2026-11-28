@@ -513,6 +513,12 @@ fn a_name_being_typed_goes_with_the_row_or_the_tab_it_is_typed_in() {
 }
 
 #[test]
+fn a_row_that_offers_nothing_opens_no_menu() {
+    let run = window().send(menu_on(Target::Row(Item::Pending(here(), "/r".into(), 1))));
+    assert_eq!(run.state().overlays.menu, None);
+}
+
+#[test]
 fn a_menu_runs_its_entry_on_what_it_was_opened_on() {
     // (target, the area the keys go to)
     let cases = [

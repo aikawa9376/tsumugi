@@ -18,6 +18,13 @@ fn every_entry_of_every_menu_shows_an_icon_and_has_a_row_in_the_table() {
         Target::Row(Item::Session(here(), "a".into())),
         Target::Row(Item::Waiting(here(), "a".into())),
         Target::Row(Item::Terminal(here(), 1)),
+        Target::Row(Item::ProjectPart(here(), "p1".into(), ProjectPart::Tasks)),
+        Target::Row(Item::ProjectPart(
+            here(),
+            "p1".into(),
+            ProjectPart::Repositories,
+        )),
+        Target::Row(Item::Task(here(), "t1".into())),
         Target::Tab(Tab::Session(here(), "a".into())),
         Target::Tab(Tab::Terminal(here(), 1)),
         Target::Link { at: 0, file: true },
@@ -229,6 +236,23 @@ fn the_plus_of_a_workspace_or_worktree_offers_a_new_worktree_beside_what_starts_
         let offered = actions(Target::Start(row), None);
         assert_eq!(offered.last(), Some(&Action::WorktreeNew));
     }
+}
+
+#[test]
+fn a_project_s_headings_and_tasks_offer_what_their_keys_do_there() {
+    let part = |part| Target::Row(Item::ProjectPart(here(), "p1".into(), part));
+    assert_eq!(
+        actions(part(ProjectPart::Tasks), None),
+        [Action::CursorGo, Action::SessionNew, Action::ProjectOpen]
+    );
+    assert_eq!(
+        actions(part(ProjectPart::Repositories), None),
+        [Action::CursorGo, Action::WorkspaceAdd, Action::ProjectOpen]
+    );
+    assert_eq!(
+        actions(Target::Row(Item::Task(here(), "t1".into())), None),
+        [Action::CursorGo, Action::TaskSync, Action::ProjectOpen]
+    );
 }
 
 #[test]

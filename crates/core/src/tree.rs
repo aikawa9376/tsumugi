@@ -86,6 +86,8 @@ struct Built {
     narrowed_waiting: Vec<(EnvironmentId, InboxItem)>,
     /// Every row, top to bottom, the sessions waiting on the user last.
     rows: Vec<Item>,
+    /// The rows listed under a named project's Repositories heading.
+    deeper: std::collections::HashSet<Item>,
     /// The worktrees whose files the rows list, by their environment.
     marked: BTreeSet<(EnvironmentId, PathBuf)>,
     /// The directories whose entries the rows list, by their environment.
@@ -155,7 +157,7 @@ impl TreeView {
     /// are of the narrowed trees, where a workspace can be flat that is not
     /// in full.
     pub fn depth(&self, item: &Item) -> usize {
-        nav::listed_depth(self.narrowed(item.environment()), item)
+        nav::filed_depth(self.narrowed(item.environment()), &self.built.deeper, item)
     }
 
     /// The named project of `environment` the selected row is listed
@@ -580,6 +582,7 @@ pub(crate) fn build(view: &mut TreeView, hosts: &Hosts, pages: &[(EnvironmentId,
         })
         .collect();
     if view.built.rows != rows {
+        view.built.deeper = nav::under_repositories(&rows);
         view.built.rows = rows;
         view.built.times += 1;
     }

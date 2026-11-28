@@ -393,6 +393,9 @@ fn menu_key(state: &mut ViewState, action: Option<Action>) -> Vec<Effect> {
 
 pub(crate) fn open_menu(state: &mut ViewState, menu: Menu) -> Vec<Effect> {
     let mut effects = Vec::new();
+    if menu_entries(&menu, &state.hosts).is_empty() {
+        return effects;
+    }
     if let Some(panel) = menu_panel(&menu.target)
         && panel != state.sidebar.panel
     {

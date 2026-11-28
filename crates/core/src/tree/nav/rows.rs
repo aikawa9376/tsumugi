@@ -1,6 +1,6 @@
 //! Building the rows the tree shows, and where each sits among them.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::path::{Path, PathBuf};
 
 use tsumugi_model::files::Entry;
@@ -95,6 +95,7 @@ pub fn items_organized(
         if !open {
             continue;
         }
+        let mut shown = true;
         if filed.project != tsumugi_model::project::PERSONAL {
             out.extend(task_heading(
                 environment,
@@ -103,12 +104,25 @@ pub fn items_organized(
                 &filed.project,
                 &tasks,
             ));
+            let heading = Item::ProjectPart(
+                environment.clone(),
+                filed.project.clone(),
+                ProjectPart::Repositories,
+            );
+            shown = folds.is_open(&heading);
+            out.push(heading);
         }
         for root in &filed.roots {
             let Some(ws) = tree.workspaces.iter().find(|ws| &ws.root == root) else {
                 continue;
             };
-            let rows = if seen.insert(root.clone()) {
+            // Kept as seen while folded, so the repository's row in a later
+            // project stays the one folded apart from it.
+            let first = seen.insert(root.clone());
+            if !shown {
+                continue;
+            }
+            let rows = if first {
                 let open = |item: &Item| folds.is_open(item);
                 workspace_rows(
                     environment,
@@ -520,6 +534,30 @@ pub fn listed_depth(tree: &Tree, item: &Item) -> usize {
         Item::Project(..) | Item::Waiting(..) => 0,
         _ => depth(tree, item) + 1,
     }
+}
+
+/// The rows of `rows` listed under a named project's Repositories heading,
+/// which sit a level deeper than the same rows listed under Personal.
+pub fn under_repositories(rows: &[Item]) -> HashSet<Item> {
+    let mut under = false;
+    let mut out = HashSet::new();
+    for row in rows {
+        match row {
+            Item::ProjectPart(_, _, ProjectPart::Repositories) => under = true,
+            Item::Project(..) | Item::ProjectPart(..) | Item::Waiting(..) => under = false,
+            _ if under => {
+                out.insert(row.clone());
+            }
+            _ => {}
+        }
+    }
+    out
+}
+
+/// How deep `item` sits among the rows of its environment, a level deeper
+/// when it is one of the rows `deeper` holds.
+pub fn filed_depth(tree: &Tree, deeper: &HashSet<Item>, item: &Item) -> usize {
+    listed_depth(tree, item) + usize::from(deeper.contains(item))
 }
 
 /// The row `item` sits under in `list`: the nearest above it one level up,

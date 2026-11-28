@@ -83,12 +83,14 @@ pub enum Item {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ProjectPart {
     Tasks,
+    Repositories,
 }
 
 impl ProjectPart {
     pub fn name(self) -> &'static str {
         match self {
             ProjectPart::Tasks => "Tasks",
+            ProjectPart::Repositories => "Repositories",
         }
     }
 }

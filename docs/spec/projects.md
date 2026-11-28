@@ -99,8 +99,9 @@ while it lasts, and the repository's row names the task it shows.
 
 Every row at the top of the tree is a project, and each environment has one
 of its own, Personal, for whatever its other projects do not list
-([the tree](tree.md#projects)). Under a named project are its Tasks and its
-repositories, each listed as a workspace is, with what runs in it. Under each
+([the tree](tree.md#projects)). Under a named project are two headings, Tasks
+and Repositories, each folding apart; under Repositories is each of its
+repositories, listed as a workspace is, with what runs in it. Under each
 task are the sessions that run in its folder, and each worktree made inside
 it with the sessions running there. A task's folder is not listed again as a
 directory of its own; a worktree made in it is still listed in its
@@ -126,6 +127,8 @@ until it is removed from there.
 - an archived project is kept and takes no new repository
 - a task keeps its project and an archived or missing project takes none
 - a project lists its tasks and its repositories with what each runs
+- a project's repositories fold under their heading
+- a project without repositories still has its heading
 - a repository with nothing running in it is listed under its project folded
 - a repository in two projects is listed under both with what runs in it
 - what no named project lists is listed under Personal

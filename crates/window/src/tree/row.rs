@@ -72,6 +72,9 @@ pub(crate) fn row_tip(item: &Item) -> &'static str {
         Item::ProjectPart(_, _, nav::ProjectPart::Tasks) => {
             "The tasks of the project, each led by a session of its own. Enter folds it"
         }
+        Item::ProjectPart(_, _, nav::ProjectPart::Repositories) => {
+            "The repositories of the project and what runs in each. Enter folds it"
+        }
         Item::Task(..) => "A task of the project and what its work runs. Enter folds it",
         Item::Heading(..) => "What runs in the worktree, of one kind. Enter folds it",
         Item::File { dir: true, .. } => {
@@ -401,6 +404,7 @@ pub(crate) fn TreeRow(item: Item, context: RowContext, on: RowEvents) -> Element
                         .filter(|i| i.project.as_deref() == Some(id.as_str()))
                         .count()
                 }),
+                nav::ProjectPart::Repositories => project(id).map_or(0, |p| p.repositories.len()),
             };
             ("group", part.name().to_string(), count.to_string(), None)
         }

@@ -5,7 +5,7 @@ use tsumugi_model::{EnvironmentId, Session};
 
 use crate::actions::{Action, Group};
 use crate::content::Tab;
-use crate::tree::nav::{Heading, Item};
+use crate::tree::nav::{Heading, Item, ProjectPart};
 
 /// What a menu was opened on.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -124,7 +124,19 @@ pub fn entries(
             entries.insert(opens.len(), offer(Action::AgentsReveal));
             entries
         }
-        Target::Row(Item::ProjectPart(..) | Item::Task(..)) => Vec::new(),
+        Target::Row(Item::ProjectPart(_, _, ProjectPart::Tasks)) => vec![
+            fold,
+            (Action::SessionNew, "New task…"),
+            offer(Action::ProjectOpen),
+        ],
+        Target::Row(Item::ProjectPart(_, _, ProjectPart::Repositories)) => vec![
+            fold,
+            offer(Action::WorkspaceAdd),
+            offer(Action::ProjectOpen),
+        ],
+        Target::Row(Item::Task(..)) => {
+            vec![fold, offer(Action::TaskSync), offer(Action::ProjectOpen)]
+        }
         Target::Row(Item::Gathered(row) | Item::InTask(_, row) | Item::InProject(_, row)) => {
             entries(&Target::Row((**row).clone()), session, own, reach)
         }

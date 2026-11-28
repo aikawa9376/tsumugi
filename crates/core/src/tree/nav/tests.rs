@@ -1860,6 +1860,37 @@ fn personal() -> Item {
     project(tsumugi_model::project::PERSONAL)
 }
 
+fn repositories_of(id: &str) -> Item {
+    Item::ProjectPart(here(), id.into(), ProjectPart::Repositories)
+}
+
+#[test]
+fn a_project_s_repositories_fold_under_their_heading() {
+    let (tree, project_, _) = project_and_task();
+    let mut folds = Folds::default();
+    folds.set(&repositories_of("p1"), false);
+    let rows = project_rows_of(&tree, &folds, &[project_], &[]);
+    assert!(rows.contains(&repositories_of("p1")));
+    assert!(!rows.contains(&ws("/api")));
+    assert!(!rows.contains(&ws("/web")));
+}
+
+#[test]
+fn a_project_without_repositories_still_has_its_heading() {
+    let (tree, _, _) = project_and_task();
+    let empty = testing::project("p1", "EC").build();
+    let rows = project_rows_of(&tree, &Folds::default(), &[empty], &[]);
+    assert_eq!(
+        rows[..4],
+        [
+            project("p1"),
+            Item::ProjectPart(here(), "p1".into(), ProjectPart::Tasks),
+            repositories_of("p1"),
+            personal(),
+        ]
+    );
+}
+
 #[test]
 fn a_project_lists_its_tasks_and_its_repositories_with_what_each_runs() {
     let (tree, project_, task) = project_and_task();
@@ -1877,21 +1908,27 @@ fn a_project_lists_its_tasks_and_its_repositories_with_what_each_runs() {
         in_task(session("lead")),
         in_task(worktree(&format!("{TASK}/api"))),
         in_task(session("work")),
+        repositories_of("p1"),
         ws("/api"),
     ];
     assert_eq!(rows[..head.len()], head);
-    let depths: Vec<usize> = head.iter().map(|row| listed_depth(&tree, row)).collect();
-    assert_eq!(depths, [0, 1, 2, 3, 3, 3, 1]);
-    assert_eq!(
-        parent(&rows, |item| listed_depth(&tree, item), &head[3]),
-        Some(head[2].clone())
-    );
+    let deeper = under_repositories(&rows);
+    let depth = |item: &Item| filed_depth(&tree, &deeper, item);
+    let depths: Vec<usize> = head.iter().map(depth).collect();
+    assert_eq!(depths, [0, 1, 2, 3, 3, 3, 1, 2]);
+    assert_eq!(parent(&rows, depth, &head[3]), Some(head[2].clone()));
     let web = rows.iter().position(|row| row == &ws("/web")).unwrap();
     let personal_at = rows.iter().position(|row| row == &personal()).unwrap();
     assert!(web < personal_at);
     assert_eq!(
-        parent(&rows, |item| listed_depth(&tree, item), &ws("/web")),
-        Some(project("p1"))
+        parent(&rows, depth, &ws("/web")),
+        Some(repositories_of("p1"))
+    );
+    assert_eq!(depth(&session("c")), listed_depth(&tree, &session("c")) + 1);
+    assert_eq!(
+        depth(&ws("/notes")),
+        1,
+        "Personal lists its directories bare"
     );
     assert_eq!(rows[personal_at + 1], ws("/notes"));
 }
@@ -1929,14 +1966,16 @@ fn a_repository_in_two_projects_is_listed_under_both_with_what_runs_in_it() {
         rows[at + 1],
         Item::ProjectPart(here(), "p2".into(), ProjectPart::Tasks)
     );
-    assert_eq!(rows[at + 2], again(ws("/web")));
-    assert_eq!(rows[at + 3], again(files_of("/web")));
-    assert_eq!(rows[at + 4], again(sessions_of("/web")));
-    assert_eq!(rows[at + 5], again(session("c")));
-    assert_eq!(rows[at + 2].own(), &ws("/web"));
+    assert_eq!(rows[at + 2], repositories_of("p2"));
+    assert_eq!(rows[at + 3], again(ws("/web")));
+    assert_eq!(rows[at + 4], again(files_of("/web")));
+    assert_eq!(rows[at + 5], again(sessions_of("/web")));
+    assert_eq!(rows[at + 6], again(session("c")));
+    assert_eq!(rows[at + 3].own(), &ws("/web"));
+    let deeper = under_repositories(&rows);
     assert_eq!(
-        listed_depth(&tree, &rows[at + 5]),
-        listed_depth(&tree, &session("c"))
+        filed_depth(&tree, &deeper, &rows[at + 6]),
+        filed_depth(&tree, &deeper, &session("c"))
     );
     assert!(
         rows.contains(&ws("/web")),
@@ -1979,10 +2018,11 @@ fn a_project_without_tasks_is_still_listed() {
     let (tree, project_, _) = project_and_task();
     let rows = project_rows_of(&tree, &Folds::default(), &[project_], &[]);
     assert_eq!(
-        rows[..3],
+        rows[..4],
         [
             project("p1"),
             Item::ProjectPart(here(), "p1".into(), ProjectPart::Tasks),
+            repositories_of("p1"),
             ws("/api"),
         ]
     );
