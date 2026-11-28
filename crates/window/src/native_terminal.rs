@@ -70,12 +70,18 @@ pub(crate) fn choose_backend() {
 }
 
 #[cfg(any(target_os = "linux", test))]
-fn presents(renderer: tsumugi_core::settings::TerminalRenderer, tab: Option<&Tab>) -> bool {
+fn presents(
+    renderer: tsumugi_core::settings::TerminalRenderer,
+    tab: Option<&Tab>,
+    conversation: bool,
+) -> bool {
     use tsumugi_core::settings::TerminalRenderer::{Kitty, Vte};
-    matches!(
-        (renderer, tab),
-        (Kitty, Some(Tab::Session(..) | Tab::Terminal(..))) | (Vte, Some(Tab::Terminal(..)))
-    )
+    // A conversation is drawn by the page in the console's place.
+    !conversation
+        && matches!(
+            (renderer, tab),
+            (Kitty, Some(Tab::Session(..) | Tab::Terminal(..))) | (Vte, Some(Tab::Terminal(..)))
+        )
 }
 
 #[cfg(any(target_os = "linux", test))]
@@ -174,14 +180,22 @@ mod tests {
         let session = Tab::Session(environment.clone(), "agent".into());
         let terminal = Tab::Terminal(environment.clone(), 1);
         let draft = Tab::draft(environment, "/repo");
-        assert!(presents(Kitty, Some(&session)));
-        assert!(presents(Kitty, Some(&terminal)));
-        assert!(!presents(Kitty, Some(&draft)));
-        assert!(!presents(Kitty, None));
-        assert!(!presents(Vte, Some(&session)));
-        assert!(presents(Vte, Some(&terminal)));
-        assert!(!presents(Builtin, Some(&session)));
-        assert!(!presents(Builtin, Some(&terminal)));
+        assert!(presents(Kitty, Some(&session), false));
+        assert!(presents(Kitty, Some(&terminal), false));
+        assert!(!presents(Kitty, Some(&draft), false));
+        assert!(!presents(Kitty, None, false));
+        assert!(!presents(Vte, Some(&session), false));
+        assert!(presents(Vte, Some(&terminal), false));
+        assert!(!presents(Builtin, Some(&session), false));
+        assert!(!presents(Builtin, Some(&terminal), false));
+    }
+
+    #[test]
+    fn a_session_whose_conversation_is_shown_is_not_presented_natively() {
+        use tsumugi_core::settings::TerminalRenderer::Kitty;
+        let session = Tab::Session(tsumugi_model::EnvironmentId::unbound(), "agent".into());
+        assert!(presents(Kitty, Some(&session), false));
+        assert!(!presents(Kitty, Some(&session), true));
     }
 
     fn sample() -> Screen {

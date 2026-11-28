@@ -346,8 +346,11 @@ async fn follow(ui: Ui, mut shown_size: Signal<Option<(Tab, Size)>>) {
         let pane = tab
             .as_ref()
             .and_then(|t| ui.hub.panes.borrow().get(t).cloned());
-        let active = super::presents(renderer, tab.as_ref())
-            && !failed
+        let active = super::presents(
+            renderer,
+            tab.as_ref(),
+            app.content.peek().reading_conversation(),
+        ) && !failed
             && pane
                 .as_ref()
                 .is_some_and(|p| p.pictures().is_empty() && !p.exited())
@@ -422,6 +425,9 @@ async fn follow(ui: Ui, mut shown_size: Signal<Option<(Tab, Size)>>) {
                             shown_size.set(None);
                         }
                         last_frame = None;
+                        // With no console on the page, a frame drawn must ask
+                        // again rather than show the display at the old place.
+                        shown.tab = None;
                         continue;
                     }
                 };
