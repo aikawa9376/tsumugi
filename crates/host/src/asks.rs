@@ -112,6 +112,22 @@ async fn answer(watched: &Watched, judged: &watch::Sender<Judged>, ask: Ask) -> 
             crate::resources::describe(watched, id, label, note).await
         }
         Ask::DropResource { id } => crate::resources::drop(watched, id).await,
+        Ask::SyncTask { id, on: true } => crate::syncs::start(watched, id)
+            .await
+            .map(|synced| match synced.iter().find_map(|s| s.error.clone()) {
+                Some(error) => Answer::Failed { text: error },
+                None => Answer::Done,
+            })
+            .map_err(|error| error.message),
+        Ask::SyncTask { id, on: false } => crate::syncs::stop(watched, id)
+            .await
+            .map(|left| match left.is_empty() {
+                true => Answer::Done,
+                false => Answer::Failed {
+                    text: left.join("; "),
+                },
+            })
+            .map_err(|error| error.message),
         Ask::PathEntries { root, typed } => crate::completion::read(root, typed)
             .await
             .map(|entries| Answer::PathEntries { entries }),
@@ -384,6 +400,11 @@ async fn answer(watched: &Watched, judged: &watch::Sender<Judged>, ask: Ask) -> 
             }
         }
         Ask::Run { args, cwd, input } => Ok(match args.split_first() {
+            Some((command, rest)) if command == "project" => {
+                crate::project_cli::run(watched, rest, &cwd)
+                    .await
+                    .answer(crate::remote::active())
+            }
             Some((command, rest)) if command == "issue" => {
                 crate::issue_cli::run(watched, rest, &cwd, input)
                     .await

@@ -147,6 +147,8 @@ mod tests {
 
     fn issue(state: LocalIssueState) -> LocalIssue {
         LocalIssue {
+            members: Vec::new(),
+            project: None,
             id: "a".into(),
             dir: "/r/api".into(),
             title: "Fix the flaky test".into(),

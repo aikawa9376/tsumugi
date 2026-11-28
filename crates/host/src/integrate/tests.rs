@@ -55,6 +55,7 @@ async fn work() -> Work {
     std::fs::create_dir(&state).unwrap();
     let mut store = Store::open(&crate::delegation::app::database(&state)).unwrap();
     let new = NewLocalIssue {
+        project: None,
         id: SessionId::new().to_string(),
         dir: main.clone(),
         title: "Do the thing".into(),
@@ -143,6 +144,7 @@ async fn merging_one_attempt_closes_the_issue_and_names_the_others_worktrees() {
     let id = SessionId::new().to_string();
     store
         .add_local_issue(NewLocalIssue {
+            project: None,
             id: id.clone(),
             dir: main.clone(),
             title: "Try it three ways".into(),

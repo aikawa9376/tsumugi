@@ -43,6 +43,8 @@ pub enum Msg {
     /// The board's search field took the keys, or gave them back.
     BoardSearching(bool),
     LocalIssuesClose,
+    /// The new task's request was sent or put away.
+    NewTaskClose,
     /// Put the sheet of resources away.
     ResourcesClose,
     /// The window opened, with the home directory the paths it draws

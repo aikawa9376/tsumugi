@@ -112,6 +112,12 @@ pub enum Ask {
     DropResource {
         id: String,
     },
+    /// Sync the main checkouts with the worktrees of the task of `id`, or,
+    /// with `on` false, bring them back where they were.
+    SyncTask {
+        id: String,
+        on: bool,
+    },
     PathEntries {
         root: Option<HostPath>,
         typed: String,

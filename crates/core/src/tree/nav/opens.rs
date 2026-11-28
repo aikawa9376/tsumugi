@@ -57,6 +57,7 @@ pub fn opens(item: &Item, tree: &Tree, terminals: &[TerminalSession], local: boo
         Item::LocalIssue(environment, dir, id) => {
             Opens::LocalIssue(Place::at(environment, dir), id.clone())
         }
+        Item::InTask(_, own) => opens(own, tree, terminals, local),
         Item::Environment(_)
         | Item::Workspace(_, _)
         | Item::Across(..)
@@ -64,6 +65,10 @@ pub fn opens(item: &Item, tree: &Tree, terminals: &[TerminalSession], local: boo
         | Item::GitHub(..)
         | Item::GitHubFailed(..)
         | Item::Pending(..)
+        | Item::Project(..)
+        | Item::ProjectPart(..)
+        | Item::Member(..)
+        | Item::Task(..)
         | Item::File { dir: true, .. } => Opens::Fold,
         Item::GitHubItem(environment, root, listing, number) => Opens::Shows(
             Tab::GitHub {
@@ -182,7 +187,8 @@ pub fn copied(item: &Item, tree: &Tree, terminals: &[TerminalSession]) -> Option
             .iter()
             .find(|t| t.id == *id)
             .map(|t| Copied::Name(t.name.clone())),
-        Item::Gathered(own) => copied(own, tree, terminals),
+        Item::Gathered(own) | Item::InTask(_, own) => copied(own, tree, terminals),
+        Item::Project(..) | Item::ProjectPart(..) | Item::Member(..) | Item::Task(..) => None,
         Item::Environment(_)
         | Item::Across(..)
         | Item::Heading(..)

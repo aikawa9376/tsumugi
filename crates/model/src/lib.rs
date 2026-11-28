@@ -30,6 +30,7 @@ pub mod paths;
 mod port;
 mod process;
 pub mod profile;
+pub mod project;
 pub mod repository;
 mod resource;
 pub mod review;

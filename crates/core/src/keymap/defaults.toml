@@ -150,6 +150,7 @@
 "!" = "worktrees.toggle"
 "c" = "saved_commands.open"
 "W" = "worktree.new"
+"Y" = "task.sync"
 "I" = "worktree.merge"
 "D" = "worktree.delete"
 "C" = "worktree.cleanup"

@@ -32,6 +32,7 @@ pub(super) async fn create_local_issue(
             )
         })?;
     let issue = tsumugi_model::NewLocalIssue {
+        project: None,
         id: tsumugi_model::SessionId::new().to_string(),
         dir,
         title: asked.title,
@@ -140,6 +141,48 @@ async fn project_of(
             )
         })?;
     Ok(crate::workspaces::root_of(&dir).await)
+}
+
+/// A worktree of a repository of the task `asked` names, or the task the
+/// caller leads: the one whose folder it works in.
+pub(super) async fn add_task_repository(
+    context: &Context,
+    caller: &Session,
+    asked: protocol::AddTaskRepository,
+) -> Result<Value> {
+    let task = match asked.task {
+        Some(task) => task,
+        None => {
+            let cwd = caller.cwd.clone();
+            context
+                .call(move |store| {
+                    store.local_issues().map(|all| {
+                        all.into_iter()
+                            .find(|i| i.project.is_some() && cwd.starts_with(&i.dir))
+                    })
+                })
+                .await?
+                .map(|task| task.id)
+                .ok_or_else(|| {
+                    Error::new(
+                        Code::Invalid,
+                        "You lead no task of a project here; name the task",
+                    )
+                })?
+        }
+    };
+    let settings = context.settings()?;
+    let host = crate::starting::Host {
+        daemon: &context.daemon,
+        root: &context.root,
+        program: &context.program,
+    };
+    let member = crate::projects::add_to_task(host, &settings, task, asked.repository).await?;
+    if let Err(error) = crate::local_issues::publish(&context.watched).await {
+        tracing::warn!("cannot publish the issues: {error}");
+    }
+    context.watched.relist();
+    Ok(serde_json::json!({"worktree": crate::projects::member_view(&member)}))
 }
 
 /// What the user keeps in the project that holds `words`, each said to

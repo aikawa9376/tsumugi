@@ -11,6 +11,10 @@ pub struct NewLocalIssue {
     pub dir: PathBuf,
     pub title: String,
     pub body: String,
+    /// The project it is a task of, by id; none for an issue of its
+    /// directory alone.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -30,6 +34,14 @@ pub struct LocalIssue {
     /// none when one session works it where it is.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub attempts: Vec<Attempt>,
+    /// The project it is a task of, by id; none for an issue of its
+    /// directory alone.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project: Option<String>,
+    /// The worktrees made for it as a task, one for each repository it
+    /// changes.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub members: Vec<crate::project::TaskMember>,
 }
 
 /// One way to try an issue: the profile to start, its default when none is

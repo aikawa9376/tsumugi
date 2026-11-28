@@ -25,6 +25,7 @@
 .state-glyph.run { color: var(--run); }
 .state-glyph.behind { color: var(--run); }
 .state-glyph.done { color: var(--done); }
+.state-glyph.synced { color: var(--coord); }
 .state-glyph.idle { color: var(--text-3); }
 .state-glyph.fail { color: var(--fail); }
 .state-glyph.run .icon svg { animation: spin 1.8s linear infinite; }

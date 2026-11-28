@@ -3,8 +3,10 @@
 ## What it is
 
 Tsumugi is a desktop workspace for working through software changes with coding
-agents, a shell and Neovim. A project can hold several conversations at once;
-the work stays together while you move your attention between them.
+agents, a shell and Neovim. A project gathers the repositories of one product
+and what is known about it; you ask it for a task, and a leader agent works the
+task across the repositories it needs while other tasks go on beside it. The
+work stays together while you move your attention between them.
 
 The name つむぎ comes from spinning thread. Conversations, files and terminal
 sessions are the threads: Tsumugi gives them a shared place without taking over

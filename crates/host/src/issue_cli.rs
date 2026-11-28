@@ -10,7 +10,7 @@ use crate::command::Output;
 use crate::delegation::{Code, Error};
 use crate::watch::Watched;
 
-const USAGE: &str = "usage: tsumugi issue <list [--state <state>] [--dir <path>] | show <issue> | create --title <title> [--body <text|->] [--dir <path>] | start <issue> [--attempt <profile>[:<model>]]... | cancel <issue> | retry <issue> | close <issue> | reopen <issue> | delete <issue>> [--json] [--instance <name>]";
+const USAGE: &str = "usage: tsumugi issue <list [--state <state>] [--dir <path>] [--project <project>] | show <issue> | create --title <title> [--body <text|->] [--dir <path> | --project <project>] | start <issue> [--attempt <profile>[:<model>]]... | cancel <issue> | retry <issue> | close <issue> | reopen <issue> | delete <issue> | add-repo <task> <alias> | sync <task> | unsync <task>> [--json] [--instance <name>]";
 
 /// What `tsumugi issue` was asked.
 #[derive(Debug, PartialEq, Eq)]
@@ -24,6 +24,7 @@ enum What {
     List {
         state: Option<LocalIssueState>,
         dir: Option<PathBuf>,
+        project: Option<String>,
     },
     Show(String),
     Create {
@@ -31,17 +32,27 @@ enum What {
         /// `-` is the standard input.
         body: Option<String>,
         dir: Option<PathBuf>,
+        /// The project it is a task of, which keeps the folder it is worked
+        /// in, so a directory is not named with it.
+        project: Option<String>,
     },
     Act(LocalIssueAction, String),
     /// Start the issue as one attempt for each of these.
     Try(String, Vec<TryAs>),
+    /// Make the task's worktree of the repository its project knows by
+    /// this alias.
+    AddRepo(String, String),
+    /// Sync the task with the main checkouts, or stop.
+    Sync(String, bool),
 }
 
 fn parse(args: &[String]) -> Option<Asked> {
     let (verb, mut rest) = args.split_first()?;
     let (mut json, mut state, mut dir, mut title, mut body) = (false, None, None, None, None);
     let mut selector = None;
+    let mut project = None;
     let mut tries = Vec::new();
+    let mut alias = None;
     while let Some((word, after)) = rest.split_first() {
         rest = after;
         let mut value = || {
@@ -58,27 +69,39 @@ fn parse(args: &[String]) -> Option<Asked> {
                 state = Some(LocalIssueState::parse(&value()?)?);
             }
             ("list" | "create", "--dir") if dir.is_none() => dir = Some(PathBuf::from(value()?)),
+            ("list" | "create", "--project") if project.is_none() => project = Some(value()?),
             ("create", "--title") if title.is_none() => title = Some(value()?),
             ("create", "--body") if body.is_none() => body = Some(value()?),
             ("start", "--attempt") => tries.push(TryAs::parse(&value()?)?),
             (_, name) if name.starts_with("--") => return None,
             (
-                "show" | "start" | "cancel" | "retry" | "close" | "reopen" | "delete",
+                "show" | "start" | "cancel" | "retry" | "close" | "reopen" | "delete" | "add-repo"
+                | "sync" | "unsync",
                 selector_word,
             ) if selector.is_none() => {
                 selector = Some(selector_word.to_owned());
             }
+            ("add-repo", alias_word) if alias.is_none() => alias = Some(alias_word.to_owned()),
             _ => return None,
         }
     }
     let what = match verb.as_str() {
-        "list" => What::List { state, dir },
+        "list" => What::List {
+            state,
+            dir,
+            project,
+        },
+        "create" if dir.is_some() && project.is_some() => return None,
         "create" => What::Create {
             title: title?,
             body,
             dir,
+            project,
         },
         "show" => What::Show(selector?),
+        "add-repo" => What::AddRepo(selector?, alias?),
+        "sync" => What::Sync(selector?, true),
+        "unsync" => What::Sync(selector?, false),
         "start" if !tries.is_empty() => What::Try(selector?, tries),
         word => What::Act(LocalIssueAction::parse(word)?, selector?),
     };
@@ -151,6 +174,10 @@ enum Shown {
     Issues(Vec<(u64, LocalIssue)>),
     One(u64, LocalIssue),
     Changed(LocalIssueAction, u64, LocalIssue),
+    Member(tsumugi_model::project::TaskMember),
+    Synced(Vec<tsumugi_model::project::Sync>),
+    /// The main checkouts that could not go back, and why.
+    Unsynced(Vec<String>),
 }
 
 async fn carry_out(
@@ -161,13 +188,24 @@ async fn carry_out(
 ) -> Result<Shown, Error> {
     use crate::delegation::app::{root, with_store};
     match what {
-        What::List { state, dir } => {
+        What::List {
+            state,
+            dir,
+            project,
+        } => {
             let dir = dir.map(|dir| resolved(cwd, &dir));
-            let all = with_store(&root(), |store| store.numbered_local_issues()).await?;
+            let (all, project) = with_store(&root(), move |store| {
+                let project = project
+                    .map(|selector| store.project_named(&selector).map(|p| p.id))
+                    .transpose()?;
+                Ok((store.numbered_local_issues()?, project))
+            })
+            .await?;
             Ok(Shown::Issues(
                 all.into_iter()
                     .filter(|(_, issue)| state.is_none_or(|state| issue.state == state))
                     .filter(|(_, issue)| dir.as_ref().is_none_or(|dir| issue.dir.starts_with(dir)))
+                    .filter(|(_, issue)| project.is_none() || issue.project == project)
                     .collect(),
             ))
         }
@@ -176,17 +214,29 @@ async fn carry_out(
                 with_store(&root(), move |store| store.local_issue_named(&selector)).await?;
             Ok(Shown::One(number, issue))
         }
-        What::Create { title, body, dir } => {
+        What::Create {
+            title,
+            body,
+            dir,
+            project,
+        } => {
             let body = match body.as_deref() {
                 Some("-") => input.unwrap_or_default(),
                 Some(text) => text.to_owned(),
                 None => String::new(),
             };
+            let id = tsumugi_model::SessionId::new().to_string();
+            // A task's folder is the work host's to choose.
+            let dir = match project {
+                Some(_) => PathBuf::new(),
+                None => resolved(cwd, &dir.unwrap_or_default()),
+            };
             let new = NewLocalIssue {
-                id: tsumugi_model::SessionId::new().to_string(),
-                dir: resolved(cwd, &dir.unwrap_or_default()),
+                id,
+                dir,
                 title,
                 body,
+                project,
             };
             let id = new.id.clone();
             crate::local_issues::create(watched, new)
@@ -200,6 +250,31 @@ async fn carry_out(
             let (number, issue) = crate::local_issues::act(watched, &selector, action).await?;
             Ok(Shown::Changed(action, number, issue))
         }
+        What::AddRepo(selector, alias) => {
+            let settings = crate::settings::current();
+            let (root, daemon, program) = (
+                root(),
+                crate::daemon::daemon(),
+                crate::work_host::tsumugi_program(),
+            );
+            let host = crate::starting::Host {
+                daemon: &daemon,
+                root: &root,
+                program: &program,
+            };
+            let member = crate::projects::add_to_task(host, &settings, selector, alias).await;
+            if let Err(error) = crate::local_issues::publish(watched).await {
+                tracing::warn!("cannot publish the issues: {error}");
+            }
+            watched.relist();
+            Ok(Shown::Member(member?))
+        }
+        What::Sync(selector, true) => {
+            Ok(Shown::Synced(crate::syncs::start(watched, selector).await?))
+        }
+        What::Sync(selector, false) => Ok(Shown::Unsynced(
+            crate::syncs::stop(watched, selector).await?,
+        )),
         What::Try(selector, tries) => {
             let (number, issue) = crate::local_issues::try_as(watched, selector, tries)
                 .await
@@ -227,6 +302,11 @@ impl Shown {
                 Self::Changed(action, number, issue) => {
                     json!({"issue": view(*number, issue), "deleted": *action == LocalIssueAction::Delete})
                 }
+                Self::Member(member) => json!({"worktree": crate::projects::member_view(member)}),
+                Self::Synced(syncs) => json!({"synced": syncs.iter().map(|s| json!({
+                    "repository": s.repository, "alias": s.alias, "worktree": s.worktree, "error": s.error,
+                })).collect::<Vec<_>>()}),
+                Self::Unsynced(left) => json!({"left": left}),
             };
             return json!({"ok": true, "result": result}).to_string();
         }
@@ -242,6 +322,29 @@ impl Shown {
                 format!("#{number} deleted  {}", issue.title)
             }
             Self::Changed(_, number, issue) => line(*number, issue),
+            Self::Member(member) => format!(
+                "{}  {}  {}",
+                member.alias,
+                member.branch,
+                member.path.display()
+            ),
+            Self::Synced(syncs) => syncs
+                .iter()
+                .map(|s| match &s.error {
+                    Some(error) => format!("{}  not synced: {error}", s.alias),
+                    None => format!(
+                        "{}  {} shows {}",
+                        s.alias,
+                        s.repository.display(),
+                        s.worktree.display()
+                    ),
+                })
+                .collect::<Vec<_>>()
+                .join("\n"),
+            Self::Unsynced(left) if left.is_empty() => {
+                "Every main checkout is back where it was".into()
+            }
+            Self::Unsynced(left) => left.join("\n"),
         }
     }
 }
@@ -301,6 +404,8 @@ mod tests {
 
     fn saved(state: LocalIssueState) -> LocalIssue {
         LocalIssue {
+            members: Vec::new(),
+            project: None,
             id: "ab12".to_owned() + &"0".repeat(28),
             dir: "/project".into(),
             title: "Fix it".into(),
@@ -358,7 +463,8 @@ mod tests {
             asked(&["list", "--state", "failed", "--dir", "api"]),
             Some(What::List {
                 state: Some(LocalIssueState::Failed),
-                dir: Some("api".into())
+                dir: Some("api".into()),
+                project: None
             })
         );
         assert_eq!(asked(&["list", "--state", "stuck"]), None);
@@ -372,10 +478,49 @@ mod tests {
             Some(What::Create {
                 title: "Fix".into(),
                 body: Some("-".into()),
-                dir: Some(".".into())
+                dir: Some(".".into()),
+                project: None
             })
         );
         assert_eq!(asked(&["create", "--body", "text"]), None);
+    }
+
+    #[test]
+    fn a_task_is_given_a_repository_and_synced_by_its_name() {
+        assert_eq!(
+            asked(&["add-repo", "3", "api"]),
+            Some(What::AddRepo("3".into(), "api".into()))
+        );
+        assert_eq!(asked(&["add-repo", "3"]), None);
+        assert_eq!(asked(&["sync", "3"]), Some(What::Sync("3".into(), true)));
+        assert_eq!(asked(&["unsync", "3"]), Some(What::Sync("3".into(), false)));
+        assert_eq!(asked(&["sync"]), None);
+        assert_eq!(asked(&["sync", "3", "4"]), None);
+    }
+
+    #[test]
+    fn a_task_is_created_in_a_project_instead_of_a_directory() {
+        assert_eq!(
+            asked(&["create", "--title", "Add editing", "--project", "ec"]),
+            Some(What::Create {
+                title: "Add editing".into(),
+                body: None,
+                dir: None,
+                project: Some("ec".into())
+            })
+        );
+        assert_eq!(
+            asked(&["create", "--title", "x", "--project", "ec", "--dir", "."]),
+            None
+        );
+        assert_eq!(
+            asked(&["list", "--project", "ec"]),
+            Some(What::List {
+                state: None,
+                dir: None,
+                project: Some("ec".into())
+            })
+        );
     }
 
     #[test]

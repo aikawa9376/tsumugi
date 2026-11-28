@@ -2452,3 +2452,27 @@ fn a_session_whose_program_exited_says_how_it_left_once_that_was_seen() {
     );
     assert_eq!(exit_of(hosts, &b), None, "nothing was seen of its exit");
 }
+
+#[test]
+fn a_new_session_asked_on_a_project_or_its_tasks_asks_for_a_task_instead() {
+    for row in [
+        Item::Project(here(), "p1".into()),
+        Item::ProjectPart(here(), "p1".into(), crate::tree::nav::ProjectPart::Tasks),
+    ] {
+        let asked = listed_with([session("a")])
+            .send(Msg::TreeSelect(Some(row.clone())))
+            .send(Msg::Focus(Area::Sidebar))
+            .send(Msg::Window(Action::SessionNew));
+        assert_eq!(
+            asked.state().overlays.new_task,
+            Some(crate::overlay::NewTask {
+                environment: here(),
+                project: "p1".into()
+            }),
+            "{row:?}"
+        );
+        assert!(!matches!(active(&asked), Some(Tab::Draft { .. })));
+        let closed = asked.send(Msg::NewTaskClose);
+        assert_eq!(closed.state().overlays.new_task, None);
+    }
+}

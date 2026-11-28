@@ -1396,6 +1396,7 @@ mod tests {
         let path = directory.path().join("old.sqlite3");
         let mut store = Store::open(&path).unwrap();
         let issue = tsumugi_model::NewLocalIssue {
+            project: None,
             id: SessionId::new().to_string(),
             dir: std::env::temp_dir(),
             title: "Kept".into(),

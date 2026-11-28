@@ -1,11 +1,26 @@
 //! The work host owns issue processing independently of its connected windows.
-use tsumugi_model::{LocalIssue, LocalIssueAction, NewLocalIssue, Session, TryAs};
+use tsumugi_model::{LocalIssue, LocalIssueAction, NewLocalIssue, Session, SessionId, TryAs};
 use tsumugi_protocol::{Answer, TreeChange};
 
 use crate::delegation::app::{root, with_store};
 use crate::watch::Watched;
 
 pub(crate) async fn create(watched: &Watched, mut issue: NewLocalIssue) -> Result<Answer, String> {
+    if let Some(selector) = issue.project.clone() {
+        if issue.id.parse::<SessionId>().is_err() {
+            return Err("A task needs an id Tsumugi made".into());
+        }
+        // A task is worked in the folder the work host keeps for it, never
+        // in a directory the window names.
+        let project = with_store(&root(), move |store| store.project_named(&selector))
+            .await
+            .map_err(|e| e.to_string())?;
+        let folder = crate::projects::task_folder(&project.id, &issue.id);
+        std::fs::create_dir_all(&folder)
+            .map_err(|error| format!("cannot make {}: {error}", folder.display()))?;
+        issue.dir = folder;
+        issue.project = Some(project.id);
+    }
     issue.dir = tsumugi_sys::fs::canonicalize(&issue.dir)
         .ok()
         .filter(|dir| dir.is_dir())
@@ -167,13 +182,34 @@ async fn start(issue: &tsumugi_model::LocalIssue) -> Result<(), String> {
     let daemon = crate::daemon::daemon();
     let listed = daemon.sessions().await.map_err(|e| e.to_string())?;
     let name = crate::starting::name_for(Some(&issue.title), &issue.body, &listed);
+    // A task of a project is led from its folder by a session that only
+    // reads, which has the work host make the worktrees its work is done in.
+    let project = match issue.project.clone() {
+        Some(id) => Some(
+            with_store(&root(), move |store| store.project(&id))
+                .await
+                .map_err(|e| e.to_string())?,
+        ),
+        None => None,
+    };
+    let (prompt, permissions) = match &project {
+        Some(project) => (
+            crate::projects::leader_prompt(project, issue),
+            tsumugi_model::AgentPermissions::ReadOnly,
+        ),
+        None => (
+            format!("Local issue: {}\n\n{}", issue.title, issue.body),
+            tsumugi_model::AgentPermissions::Default,
+        ),
+    };
     let request = crate::execution::StartRequest {
         local_issue: Some(issue.id.clone()),
         agent: context.agent(),
         profile: Some(context.profile),
         name,
         name_given: true,
-        prompt: format!("Local issue: {}\n\n{}", issue.title, issue.body),
+        prompt,
+        permissions,
         env: crate::daemon::agent_env(),
         started_ms: tsumugi_model::time::now_ms(),
         ..Default::default()

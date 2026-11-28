@@ -803,6 +803,19 @@ pub(crate) fn perform(
             }
             _ => Vec::new(),
         },
+        Action::TaskSync => match cur.filter(|_| on_list) {
+            Some(Item::Task(environment, id)) => {
+                let on = !crate::tree::listed_syncs(state.hosts.work(&environment))
+                    .iter()
+                    .any(|s| s.task == id);
+                vec![Effect::SyncTask {
+                    environment,
+                    id,
+                    on,
+                }]
+            }
+            _ => Vec::new(),
+        },
         Action::WorktreeNew => match cur.filter(|_| on_list) {
             Some(row) => step(state, Msg::ComposerOpen(row)),
             None => Vec::new(),

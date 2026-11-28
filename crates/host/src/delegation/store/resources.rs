@@ -233,6 +233,7 @@ mod tests {
         let mut store = Store::open(&path).unwrap();
         store
             .add_local_issue(tsumugi_model::NewLocalIssue {
+                project: None,
                 id: SessionId::new().to_string(),
                 dir: std::env::temp_dir(),
                 title: "Kept".into(),

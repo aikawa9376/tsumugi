@@ -202,6 +202,11 @@ fn facts(work: Option<&WorkSnapshot>) -> &TreeWork {
     work.map_or(&NONE, |w| &w.tree)
 }
 
+/// The main checkouts kept at a task's worktrees.
+pub fn listed_syncs(work: Option<&WorkSnapshot>) -> &[tsumugi_model::project::Sync] {
+    &facts(work).syncs
+}
+
 /// The tree as last listed.
 pub fn listed(work: Option<&WorkSnapshot>) -> &Tree {
     facts(work).tree()
@@ -459,6 +464,7 @@ pub(crate) fn build(view: &mut TreeView, hosts: &Hosts, pages: &[(EnvironmentId,
                 &facts.local_issues,
                 &own,
                 &hidden,
+                &facts.projects,
             );
             rows.extend(nav::with_making(listed, &view.making, &view.folds));
         }

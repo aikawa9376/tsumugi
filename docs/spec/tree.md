@@ -1,7 +1,8 @@
 # The tree
 
-Tsumugi lists every session it runs by the directory it runs in
-([details](sessions.md)). What holds them is what git says about the directory
+The tree lists the [projects](projects.md) first, each with its tasks and
+what they run. Every other session Tsumugi runs is listed by the directory it
+runs in ([details](sessions.md)). What holds them is what git says about the directory
 each runs in. Sessions started outside Tsumugi are not listed; their
 conversations can be resumed in Tsumugi
 ([resuming](sessions.md#resuming-a-past-conversation)).

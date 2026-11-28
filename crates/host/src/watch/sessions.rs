@@ -47,6 +47,12 @@ pub(super) async fn watch(mut watched: Watched) {
                 if let Err(error) = crate::schedules::wake(&sessions).await {
                     tracing::warn!(%error, "cannot wake the sessions schedules tick");
                 }
+                if let Err(error) = crate::projects::publish(&watched).await {
+                    tracing::warn!(%error, "cannot read the projects");
+                }
+                if let Err(error) = crate::syncs::tick(&watched).await {
+                    tracing::warn!(%error, "cannot follow the synced worktrees");
+                }
                 if let Err(error) = crate::resources::publish(&watched).await {
                     tracing::warn!(%error, "cannot read the resources projects keep");
                 }

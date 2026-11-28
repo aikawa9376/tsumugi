@@ -32,6 +32,12 @@ pub struct TreeSight {
 pub struct TreeWork {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub local_issues: Vec<tsumugi_model::LocalIssue>,
+    /// The projects the user named, archived ones too.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub projects: Vec<tsumugi_model::project::Project>,
+    /// The main checkouts kept at a task's worktrees.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub syncs: Vec<tsumugi_model::project::Sync>,
     /// What each project keeps as its resources.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub resources: Vec<tsumugi_model::Resource>,
@@ -120,6 +126,12 @@ impl From<WireListed> for Listed {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum TreeChange {
+    Projects {
+        projects: Vec<tsumugi_model::project::Project>,
+    },
+    Syncs {
+        syncs: Vec<tsumugi_model::project::Sync>,
+    },
     LocalIssues {
         issues: Vec<tsumugi_model::LocalIssue>,
     },
@@ -185,6 +197,8 @@ impl TreeWork {
     pub fn apply(&mut self, change: TreeChange) -> bool {
         match change {
             TreeChange::LocalIssues { issues } => set(&mut self.local_issues, issues),
+            TreeChange::Projects { projects } => set(&mut self.projects, projects),
+            TreeChange::Syncs { syncs } => set(&mut self.syncs, syncs),
             TreeChange::Resources { resources } => set(&mut self.resources, resources),
             TreeChange::SavedCommands { commands } => set(&mut self.saved_commands, commands),
             TreeChange::Checkpoints { checkpoints } => set(&mut self.checkpoints, checkpoints),

@@ -87,6 +87,13 @@ pub enum Effect {
         environment: EnvironmentId,
         worktree: PathBuf,
     },
+    /// Ask the work host of `environment` to sync the task of `id` with the
+    /// main checkouts, or, with `on` false, to stop.
+    SyncTask {
+        environment: EnvironmentId,
+        id: String,
+        on: bool,
+    },
     /// Ask the work host of `environment` to keep the resource of `id` no
     /// more.
     DropResource {
