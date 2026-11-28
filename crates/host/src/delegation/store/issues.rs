@@ -962,7 +962,10 @@ mod tests {
     fn a_session_takes_up_an_issue_that_is_open_queued_failed_or_cancelled_and_no_other() {
         let directory = tempfile::tempdir().unwrap();
         let mut store = Store::open(&directory.path().join("state.sqlite3")).unwrap();
-        let new = issue("/project", "taken up");
+        let mut new = issue("/project", "taken up");
+        // `9` below names no number; an id starting with it would be named
+        // by its prefix instead.
+        new.id.replace_range(..1, "a");
         let id = new.id.clone();
         store.add_local_issue(new).unwrap();
         let stand = |store: &mut Store, state: &str| {
