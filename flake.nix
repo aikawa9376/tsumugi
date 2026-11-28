@@ -88,11 +88,18 @@
               build
               // {
                 cargoArtifacts = craneLib.buildDepsOnly build;
+                nativeBuildInputs = build.nativeBuildInputs ++ [ pkgs.makeWrapper ];
                 # Tsumugi's licence and those of the crates built into it go
-                # with it.
+                # with it. On Linux a read-only Claude Code session runs its
+                # shell in Claude Code's sandbox, which needs bubblewrap and
+                # socat on the PATH.
                 postInstall = ''
                   licenses="$out/share/licenses/tsumugi"
                   bash assets/release/install-notices.sh "$licenses"
+                ''
+                + lib.optionalString pkgs.stdenv.hostPlatform.isLinux ''
+                  wrapProgram "$out/bin/tsumugi" \
+                    --suffix PATH : ${lib.makeBinPath [ pkgs.bubblewrap pkgs.socat ]}
                 '';
                 meta.mainProgram = "tsumugi";
               }

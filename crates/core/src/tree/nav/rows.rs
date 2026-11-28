@@ -134,7 +134,7 @@ pub fn organized(
                 .iter()
                 .filter(|t| t.project.as_deref() == Some(project.id.as_str()))
         };
-        let heading = part(ProjectPart::Sessions);
+        let heading = part(ProjectPart::Tasks);
         let shown = folds.is_open(&heading);
         out.push(heading, 1);
         if shown {

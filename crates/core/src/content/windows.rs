@@ -187,7 +187,7 @@ pub(crate) fn act(state: &mut ViewState, action: Action) -> Vec<Effect> {
         Action::SessionNew
             if let Some(
                 Item::Project(environment, project)
-                | Item::ProjectPart(environment, project, nav::ProjectPart::Sessions),
+                | Item::ProjectPart(environment, project, nav::ProjectPart::Tasks),
             ) = crate::sidebar::selected(state).filter(|_| on_list) =>
         {
             state.overlays.menu = None;

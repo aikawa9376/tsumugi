@@ -84,7 +84,7 @@ pub enum Item {
 /// What a project's heading holds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ProjectPart {
-    Sessions,
+    Tasks,
     Repositories,
     Resources,
     Issues,
@@ -93,7 +93,7 @@ pub enum ProjectPart {
 impl ProjectPart {
     pub fn name(self) -> &'static str {
         match self {
-            ProjectPart::Sessions => "Sessions",
+            ProjectPart::Tasks => "Tasks",
             ProjectPart::Repositories => "Repositories",
             ProjectPart::Resources => "Resources",
             ProjectPart::Issues => "Issues",

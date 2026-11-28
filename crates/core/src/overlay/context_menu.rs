@@ -129,7 +129,7 @@ pub fn entries(
             entries.insert(opens.len(), offer(Action::AgentsReveal));
             entries
         }
-        Target::Row(Item::ProjectPart(_, _, ProjectPart::Sessions)) => vec![
+        Target::Row(Item::ProjectPart(_, _, ProjectPart::Tasks)) => vec![
             fold,
             (Action::SessionNew, "New task…"),
             offer(Action::ProjectOpen),
@@ -154,6 +154,8 @@ pub fn entries(
             fold,
             offer(Action::TaskStart),
             offer(Action::TaskSync),
+            offer(Action::TaskStop),
+            offer(Action::TaskDelete),
             offer(Action::ProjectOpen),
         ],
         Target::Row(Item::Gathered(row) | Item::InTask(_, row) | Item::InProject(_, row)) => {
