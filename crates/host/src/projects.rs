@@ -2,10 +2,11 @@
 //! read, and the changes made to them from a window or a command.
 use std::path::{Path, PathBuf};
 
-use tsumugi_model::project::{self, Project};
+use tsumugi_model::project::{self, Project, TaskMember};
 use tsumugi_protocol::TreeChange;
 
 use crate::delegation::app::{root, with_store};
+use crate::delegation::store::Claim;
 use crate::delegation::{Code, Error};
 use crate::watch::Watched;
 
@@ -71,7 +72,10 @@ pub(crate) async fn add_repository(
 pub(crate) async fn change(
     watched: &Watched,
     selector: String,
-    change: impl FnOnce(&mut crate::delegation::store::Store, &str) -> crate::delegation::Result<Project>
+    change: impl FnOnce(
+        &mut crate::delegation::store::Store,
+        &str,
+    ) -> crate::delegation::Result<Project>
     + Send
     + 'static,
 ) -> crate::delegation::Result<Project> {
@@ -90,6 +94,112 @@ async fn published(watched: &Watched) -> crate::delegation::Result<()> {
         .map_err(crate::delegation::Error::storage)
 }
 
+/// Add the repository the project of the task `selector` knows as `alias` to
+/// the task: a worktree of it in the task's folder, on the task's branch,
+/// made from the primary checkout's current commit and set up as the
+/// repository and the user's policy say. One made already is handed back as
+/// it is, and one that failed is tried again; a repository the project does
+/// not have is refused, since only the user adds repositories to a project.
+pub(crate) async fn add_to_task(
+    host: crate::starting::Host<'_>,
+    settings: &crate::settings::Settings,
+    selector: String,
+    alias: String,
+) -> crate::delegation::Result<TaskMember> {
+    let root = host.root.to_path_buf();
+    let (task, project) = with_store(&root, move |store| {
+        let (_, task) = store.local_issue_named(&selector)?;
+        let Some(project) = task.project.clone() else {
+            return Err(Error::new(
+                Code::Invalid,
+                "This local issue is no task of a project",
+            ));
+        };
+        let project = store.project(&project)?;
+        Ok((task, project))
+    })
+    .await?;
+    let Some(member) = project.member(&alias).cloned() else {
+        let known: Vec<&str> = project
+            .repositories
+            .iter()
+            .map(|m| m.alias.as_str())
+            .collect();
+        return Err(Error::new(
+            Code::Refused,
+            format!(
+                "{} has no repository {alias}; it has {}. Only the user adds repositories to a project",
+                project.name,
+                if known.is_empty() {
+                    "none".to_owned()
+                } else {
+                    known.join(", ")
+                }
+            ),
+        ));
+    };
+    let path = task.dir.join(&member.alias);
+    let branch = project::task_branch(&task.title, &task.id);
+    let claim = with_store(&root, {
+        let (id, alias, path) = (task.id.clone(), member.alias.clone(), path.clone());
+        move |store| store.claim_task_member(&id, &alias, &path, &branch)
+    })
+    .await?;
+    let claimed = match claim {
+        Claim::Ready(made) => return Ok(made),
+        Claim::Make(claimed) => claimed,
+    };
+    let made = make(host, settings, &member.path, &claimed).await;
+    let settled = with_store(&root, {
+        let (id, alias) = (task.id.clone(), member.alias.clone());
+        move |store| store.settle_task_member(&id, &alias, made.as_deref().map_err(String::as_str))
+    })
+    .await?;
+    match &settled.error {
+        Some(error) => Err(Error::new(Code::Refused, error.clone())),
+        None => Ok(settled),
+    }
+}
+
+/// The worktree `claimed` asks for made of the repository at `repository`
+/// and set up, with the commit it was made from. One that is there already,
+/// made by a try that failed in its setup, is set up again rather than made
+/// anew.
+async fn make(
+    host: crate::starting::Host<'_>,
+    settings: &crate::settings::Settings,
+    repository: &Path,
+    claimed: &TaskMember,
+) -> Result<String, String> {
+    let base = if claimed.path.exists() {
+        tsumugi_vcs::worktree::head(&claimed.path).await?
+    } else {
+        tsumugi_vcs::worktree::create_at(repository, &claimed.path, &claimed.branch, None)
+            .await?
+            .base
+    };
+    // No person is there to ask, so a policy of `ask` runs nothing.
+    let set_up = crate::worktree_setup::set_up(
+        host.daemon,
+        settings,
+        repository,
+        &claimed.path,
+        tsumugi_model::SetupChoice::Inherit,
+        false,
+    )
+    .await
+    .map_err(|error| {
+        format!(
+            "{} was made but its setup failed: {error}",
+            claimed.path.display()
+        )
+    })?;
+    for warning in set_up.warnings {
+        tracing::warn!(worktree = %claimed.path.display(), "{warning}");
+    }
+    Ok(base)
+}
+
 /// What a project says of itself to a command or an agent.
 pub(crate) fn view(project: &Project) -> serde_json::Value {
     serde_json::json!({
@@ -102,4 +212,108 @@ pub(crate) fn view(project: &Project) -> serde_json::Value {
             "path": m.path,
         })).collect::<Vec<_>>(),
     })
+}
+
+/// What a task's worktree says of itself to a command or an agent.
+pub(crate) fn member_view(member: &TaskMember) -> serde_json::Value {
+    serde_json::json!({
+        "repository": member.alias,
+        "path": member.path,
+        "branch": member.branch,
+        "base": member.base,
+        "ready": member.ready,
+        "error": member.error,
+    })
+}
+
+/// What the leader of `task` is first told: the project's repositories, to
+/// read; how to have a worktree made of each one the change needs, the only
+/// place its work is done; and the request.
+pub(crate) fn leader_prompt(project: &Project, task: &tsumugi_model::LocalIssue) -> String {
+    let mut told = format!(
+        "You lead the task \"{}\" of the project {}. Your session only reads: it cannot change a file, \
+         and the repositories' checkouts below are the user's, to read and never to change.\n\n",
+        task.title, project.name
+    );
+    if !project.description.is_empty() {
+        told.push_str(&format!("The project: {}\n\n", project.description));
+    }
+    told.push_str("Repositories of the project (alias: primary checkout):\n");
+    for member in &project.repositories {
+        told.push_str(&format!("- {}: {}\n", member.alias, member.path.display()));
+    }
+    if project.repositories.is_empty() {
+        told.push_str(
+            "- none yet: ask the user to add the repositories with `tsumugi project add-repo`\n",
+        );
+    }
+    told.push_str(&format!(
+        "\nWork through the task this way:\n\
+         1. Read the request and the repositories, and decide which repositories the change needs.\n\
+         2. For each one, call `add_task_repository` with its alias. The work host makes a worktree of it in this task's folder ({}), \
+         on a branch of this task's own, and answers with its path. Call it again whenever the work turns out to need another repository; \
+         one asked for twice is handed back as it is.\n\
+         3. Have each change made in those worktrees only: start a supervised worker with `start_session`, `dir` set to the worktree's path, \
+         and `wait` for its report. A worker may be given several worktrees when one change spans them.\n\
+         4. Read what the workers did, have the repositories' gates run where they have one, and tell the user, repository by repository, \
+         what changed, on which branch, how it was tested and what is left.\n\
+         Never merge, push or delete a branch unless the user says so.\n\n\
+         The request:\n\n{}\n",
+        task.dir.display(),
+        task.body
+    ));
+    told
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tsumugi_model::project::Member;
+
+    #[test]
+    fn a_task_s_leader_is_told_the_repositories_how_to_add_one_to_the_task_and_the_request() {
+        let project = Project {
+            id: "p1".into(),
+            name: "EC Platform".into(),
+            description: "A shop".into(),
+            repositories: vec![Member {
+                alias: "api".into(),
+                path: "/src/api".into(),
+            }],
+            archived: false,
+        };
+        let task = tsumugi_model::LocalIssue {
+            id: "t1".into(),
+            dir: "/data/projects/p1/tasks/t1".into(),
+            title: "Add member editing".into(),
+            body: "Members can edit their profile.".into(),
+            state: tsumugi_model::LocalIssueState::Starting,
+            record: None,
+            session: None,
+            error: None,
+            schedule: None,
+            attempts: Vec::new(),
+            project: Some("p1".into()),
+            members: Vec::new(),
+        };
+        let told = leader_prompt(&project, &task);
+        for said in [
+            "\"Add member editing\" of the project EC Platform",
+            "only reads",
+            "A shop",
+            "- api: /src/api",
+            "`add_task_repository`",
+            "/data/projects/p1/tasks/t1",
+            "`start_session`",
+            "Never merge, push",
+            "Members can edit their profile.",
+        ] {
+            assert!(told.contains(said), "{said} in {told}");
+        }
+        let empty = Project {
+            repositories: Vec::new(),
+            ..project
+        };
+        assert!(leader_prompt(&empty, &task).contains("tsumugi project add-repo"));
+    }
 }

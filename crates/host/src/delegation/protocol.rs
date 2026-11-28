@@ -64,6 +64,8 @@ pub enum Command {
     CancelLocalIssue(LocalIssueName),
     /// The resources the user keeps in the caller's project.
     Resources(Resources),
+    /// Have a worktree made of a repository of the task's project.
+    AddTaskRepository(AddTaskRepository),
     AddResource(AddResource),
     RemoveResource(RemoveResource),
     Send(Send),
@@ -351,6 +353,17 @@ pub struct LocalIssues {
 pub struct LocalIssueName {
     /// Its number as `local_issues` lists it, or the start of its id.
     pub issue: String,
+}
+
+/// Have the work host make a worktree of a repository of the task's project, for the task's work.
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct AddTaskRepository {
+    /// The repository's alias in the project, as your first prompt lists them.
+    pub repository: String,
+    /// The task, by its number or the start of its id; the one you lead when omitted.
+    #[serde(default)]
+    pub task: Option<String>,
 }
 
 /// Look up the paths and addresses the user keeps in the project.

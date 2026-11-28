@@ -124,9 +124,9 @@ pub fn entries(
             entries.insert(opens.len(), offer(Action::AgentsReveal));
             entries
         }
-        Target::Row(Item::Project(..) | Item::ProjectPart(..) | Item::Member(..) | Item::Task(..)) => {
-            Vec::new()
-        }
+        Target::Row(
+            Item::Project(..) | Item::ProjectPart(..) | Item::Member(..) | Item::Task(..),
+        ) => Vec::new(),
         Target::Row(Item::Gathered(row) | Item::InTask(_, row)) => {
             entries(&Target::Row((**row).clone()), session, own, reach)
         }

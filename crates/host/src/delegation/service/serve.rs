@@ -97,6 +97,9 @@ async fn dispatch(context: &Context, request: Request) -> Result<Value> {
             super::commands::change_local_issue(context, LocalIssueAction::Cancel, asked).await
         }
         Command::Resources(asked) => super::commands::resources(context, &caller, asked).await,
+        Command::AddTaskRepository(asked) => {
+            super::commands::add_task_repository(context, &caller, asked).await
+        }
         Command::AddResource(asked) => super::commands::add_resource(context, &caller, asked).await,
         Command::RemoveResource(asked) => super::commands::remove_resource(context, asked).await,
         Command::WorktreeCheckpoint(asked) => {

@@ -54,7 +54,10 @@ impl Store {
     pub fn project_named(&self, selector: &str) -> Result<Project> {
         let selector = selector.trim();
         if selector.is_empty() {
-            return Err(Error::new(Code::Invalid, "Name a project by its name or id"));
+            return Err(Error::new(
+                Code::Invalid,
+                "Name a project by its name or id",
+            ));
         }
         let all = self.projects()?;
         if let Some(found) = all.iter().find(|p| p.id == selector) {
@@ -120,10 +123,18 @@ impl Store {
     /// Add the repository whose primary checkout is at `path` to the project
     /// of `id` as `alias`. Nothing of the repository changes. A repository
     /// the project has already, or an alias it uses, is refused.
-    pub fn add_project_repository(&mut self, id: &str, alias: &str, path: &Path) -> Result<Project> {
+    pub fn add_project_repository(
+        &mut self,
+        id: &str,
+        alias: &str,
+        path: &Path,
+    ) -> Result<Project> {
         refused(project::refuse_alias(alias))?;
         if !path.is_absolute() {
-            return Err(Error::new(Code::Invalid, "A repository is an absolute directory"));
+            return Err(Error::new(
+                Code::Invalid,
+                "A repository is an absolute directory",
+            ));
         }
         let transaction = self
             .connection
@@ -338,7 +349,10 @@ fn found(changed: usize, id: &str) -> Result<()> {
     if changed == 1 {
         Ok(())
     } else {
-        Err(Error::new(Code::NotFound, format!("No project has the id {id}")))
+        Err(Error::new(
+            Code::NotFound,
+            format!("No project has the id {id}"),
+        ))
     }
 }
 
@@ -371,7 +385,9 @@ mod tests {
         let (_dir, mut store) = store();
         let id = task(&mut store);
         let at = Path::new("/tasks/t1/api");
-        let Claim::Make(claimed) = store.claim_task_member(&id, "api", at, "tsumugi/x").unwrap()
+        let Claim::Make(claimed) = store
+            .claim_task_member(&id, "api", at, "tsumugi/x")
+            .unwrap()
         else {
             panic!("the first claim makes it");
         };
@@ -382,7 +398,9 @@ mod tests {
         assert!(made.ready);
         assert_eq!(made.base, "abc");
         assert_eq!(
-            store.claim_task_member(&id, "api", at, "tsumugi/x").unwrap(),
+            store
+                .claim_task_member(&id, "api", at, "tsumugi/x")
+                .unwrap(),
             Claim::Ready(made.clone())
         );
         let (_, issue) = store.local_issue_named(&id).unwrap();
@@ -394,10 +412,16 @@ mod tests {
         let (_dir, mut store) = store();
         let id = task(&mut store);
         let at = Path::new("/tasks/t1/api");
-        store.claim_task_member(&id, "api", at, "tsumugi/x").unwrap();
-        let failed = store.settle_task_member(&id, "api", Err("no disk")).unwrap();
+        store
+            .claim_task_member(&id, "api", at, "tsumugi/x")
+            .unwrap();
+        let failed = store
+            .settle_task_member(&id, "api", Err("no disk"))
+            .unwrap();
         assert_eq!(failed.error.as_deref(), Some("no disk"));
-        let Claim::Make(again) = store.claim_task_member(&id, "api", at, "tsumugi/x").unwrap()
+        let Claim::Make(again) = store
+            .claim_task_member(&id, "api", at, "tsumugi/x")
+            .unwrap()
         else {
             panic!("a failed worktree is made again");
         };
@@ -417,7 +441,11 @@ mod tests {
             .unwrap();
         assert_eq!(project.name, "EC Platform");
         assert_eq!(project.description, "Shop");
-        let aliases: Vec<_> = project.repositories.iter().map(|m| m.alias.as_str()).collect();
+        let aliases: Vec<_> = project
+            .repositories
+            .iter()
+            .map(|m| m.alias.as_str())
+            .collect();
         assert_eq!(aliases, ["web", "api"]);
         assert_eq!(store.projects().unwrap(), vec![project]);
     }
@@ -474,7 +502,10 @@ mod tests {
         assert_eq!(renamed.repositories.len(), 1);
         assert!(store.describe_project("p1", Some(" "), None).is_err());
         assert_eq!(
-            store.describe_project("nope", Some("x"), None).unwrap_err().code,
+            store
+                .describe_project("nope", Some("x"), None)
+                .unwrap_err()
+                .code,
             Code::NotFound
         );
     }
@@ -489,7 +520,10 @@ mod tests {
         let project = store.remove_project_repository("p1", "api").unwrap();
         assert!(project.repositories.is_empty());
         assert_eq!(
-            store.remove_project_repository("p1", "api").unwrap_err().code,
+            store
+                .remove_project_repository("p1", "api")
+                .unwrap_err()
+                .code,
             Code::NotFound
         );
     }

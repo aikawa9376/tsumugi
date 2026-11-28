@@ -2457,11 +2457,7 @@ fn a_session_whose_program_exited_says_how_it_left_once_that_was_seen() {
 fn a_new_session_asked_on_a_project_or_its_tasks_asks_for_a_task_instead() {
     for row in [
         Item::Project(here(), "p1".into()),
-        Item::ProjectPart(
-            here(),
-            "p1".into(),
-            crate::tree::nav::ProjectPart::Tasks,
-        ),
+        Item::ProjectPart(here(), "p1".into(), crate::tree::nav::ProjectPart::Tasks),
     ] {
         let asked = listed_with([session("a")])
             .send(Msg::TreeSelect(Some(row.clone())))

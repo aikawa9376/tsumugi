@@ -1798,13 +1798,17 @@ const TASK: &str = "/data/projects/p1/tasks/t1";
 
 /// A project of `api` and `web` with one task, whose leader runs in the
 /// task's folder and whose worktree of `api` is made inside it.
-fn project_and_task() -> (Tree, tsumugi_model::project::Project, tsumugi_model::LocalIssue) {
+fn project_and_task() -> (
+    Tree,
+    tsumugi_model::project::Project,
+    tsumugi_model::LocalIssue,
+) {
     use tsumugi_model::project::{Member, Project};
     let tree = repositories()
         .checkout(&format!("{TASK}/api"), "/api", "tsumugi/t1")
         .found(TASK, None)
         .session(testing::session("lead").cwd(TASK))
-        .session(testing::session("work").cwd(&format!("{TASK}/api")))
+        .session(testing::session("work").cwd(format!("{TASK}/api")))
         .session(testing::session("c").cwd("/web"))
         .build();
     let project = Project {
@@ -1863,7 +1867,12 @@ fn project_rows_of(
 fn a_project_lists_its_repositories_folded_and_its_tasks_with_what_each_runs() {
     let (tree, project, task) = project_and_task();
     let mut folds = Folds::default();
-    let rows = project_rows_of(&tree, &folds, std::slice::from_ref(&project), &[task.clone()]);
+    let rows = project_rows_of(
+        &tree,
+        &folds,
+        std::slice::from_ref(&project),
+        std::slice::from_ref(&task),
+    );
     let in_task = |item: Item| Item::InTask("t1".into(), Box::new(item));
     let head = [
         Item::Project(here(), "p1".into()),
@@ -1894,8 +1903,7 @@ fn a_project_lists_its_repositories_folded_and_its_tasks_with_what_each_runs() {
 }
 
 #[test]
-fn a_task_s_folder_is_not_listed_again_as_a_directory_but_its_worktrees_stay_in_their_repository()
-{
+fn a_task_s_folder_is_not_listed_again_as_a_directory_but_its_worktrees_stay_in_their_repository() {
     let (tree, project, task) = project_and_task();
     let rows = project_rows_of(&tree, &Folds::default(), &[project], &[task]);
     assert!(!rows.contains(&ws(TASK)));
@@ -1907,7 +1915,12 @@ fn a_task_s_folder_is_not_listed_again_as_a_directory_but_its_worktrees_stay_in_
 #[test]
 fn an_archived_project_is_not_listed_and_a_project_without_tasks_still_is() {
     let (tree, mut project, _) = project_and_task();
-    let rows = project_rows_of(&tree, &Folds::default(), std::slice::from_ref(&project), &[]);
+    let rows = project_rows_of(
+        &tree,
+        &Folds::default(),
+        std::slice::from_ref(&project),
+        &[],
+    );
     assert_eq!(
         rows[..3],
         [
@@ -1916,7 +1929,10 @@ fn an_archived_project_is_not_listed_and_a_project_without_tasks_still_is() {
             Item::ProjectPart(here(), "p1".into(), ProjectPart::Tasks),
         ]
     );
-    assert!(rows.contains(&ws(TASK)), "a folder no task claims is a directory");
+    assert!(
+        rows.contains(&ws(TASK)),
+        "a folder no task claims is a directory"
+    );
     project.archived = true;
     let rows = project_rows_of(&tree, &Folds::default(), &[project], &[]);
     assert!(!rows.contains(&Item::Project(here(), "p1".into())));

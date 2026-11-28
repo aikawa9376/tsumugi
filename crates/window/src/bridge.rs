@@ -1443,6 +1443,24 @@ impl AppCtx {
                 part,
             } => crate::screen_capture::keep(*self, environment, dir, screen, part),
             Effect::DropCapture => crate::screen_capture::drop_stills(),
+            Effect::SyncTask {
+                environment,
+                id,
+                on,
+            } => {
+                let app = *self;
+                let asked = app.ask_in(&environment, Ask::SyncTask { id, on });
+                spawn(async move {
+                    match asked.await {
+                        Answer::Done if on => app.notice("The main checkouts show the task".into()),
+                        Answer::Done => {
+                            app.notice("The main checkouts are back where they were".into())
+                        }
+                        Answer::Failed { text } | Answer::Unconfirmed { text } => app.notice(text),
+                        answer => app.notice(format!("the work host answered {answer:?}")),
+                    }
+                });
+            }
             Effect::DropResource { environment, id } => {
                 let app = *self;
                 let dropped = app.ask_in(&environment, Ask::DropResource { id });

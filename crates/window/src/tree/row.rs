@@ -134,6 +134,14 @@ fn pending_look(
 
 /// The mark of how a pull request's checks stand, drawn as a session's
 /// state is.
+/// The mark of a task, or a repository of a project, synced with the main
+/// checkouts: the work there is the task's.
+const SYNCED: (&str, Icon, &str) = (
+    "state-glyph synced",
+    Icon::Refresh,
+    "The main checkout shows this task's work",
+);
+
 fn checks_glyph(standing: Standing) -> (&'static str, Icon, &'static str) {
     match standing {
         Standing::Passed => ("state-glyph done", Icon::Check, "Every check passed"),
@@ -347,6 +355,7 @@ pub(crate) fn TreeRow(item: Item, context: RowContext, on: RowEvents) -> Element
     };
     let projects = work.map_or(&[][..], |work| work.tree.projects.as_slice());
     let project = |id: &str| projects.iter().find(|p| p.id == id);
+    let syncs = work.map_or(&[][..], |work| work.tree.syncs.as_slice());
     let (kind, text, meta, glyph_class) = match &own {
         Item::Project(_, id) => (
             "head",
@@ -367,22 +376,34 @@ pub(crate) fn TreeRow(item: Item, context: RowContext, on: RowEvents) -> Element
             };
             ("group", part.name().to_string(), count.to_string(), None)
         }
-        Item::Member(_, id, alias) => (
-            "mono",
-            alias.clone(),
-            project(id)
-                .and_then(|p| p.member(alias))
-                .map(|m| short(&m.path))
-                .unwrap_or_default(),
-            None,
-        ),
+        Item::Member(_, id, alias) => {
+            let member = project(id).and_then(|p| p.member(alias));
+            let synced = member.and_then(|m| {
+                syncs
+                    .iter()
+                    .find(|s| s.repository == m.path && s.error.is_none())
+            });
+            let shows = synced.and_then(|s| {
+                work.and_then(|w| w.tree.local_issues.iter().find(|i| i.id == s.task))
+            });
+            (
+                "mono",
+                alias.clone(),
+                match shows {
+                    Some(task) => format!("shows {}", task.title),
+                    None => member.map(|m| short(&m.path)).unwrap_or_default(),
+                },
+                synced.map(|_| SYNCED),
+            )
+        }
         Item::Task(_, id) => {
             let task = work.and_then(|work| work.tree.local_issues.iter().find(|i| &i.id == id));
+            let synced = syncs.iter().any(|s| &s.task == id && s.error.is_none());
             (
                 "local-issue-row",
                 task.map_or_else(|| id.clone(), |t| t.title.clone()),
                 task.map(|t| t.state.word().to_owned()).unwrap_or_default(),
-                None,
+                synced.then_some(SYNCED),
             )
         }
         Item::Workspace(_, root) => {
@@ -510,9 +531,7 @@ pub(crate) fn TreeRow(item: Item, context: RowContext, on: RowEvents) -> Element
         | Item::File { .. }
         | Item::Waiting(_, _)
         | Item::Gathered(_)
-        | Item::InTask(..) => {
-            ("", String::new(), String::new(), None)
-        }
+        | Item::InTask(..) => ("", String::new(), String::new(), None),
     };
     let indent = 14 * view.depth(&it);
     // The tabs of the content that show it.

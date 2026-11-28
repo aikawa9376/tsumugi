@@ -365,6 +365,10 @@ mod tests {
             note: Some("first line\nsecond".into()),
         });
         round_trips(Ask::DropResource { id: "r".into() });
+        round_trips(Ask::SyncTask {
+            id: "t".into(),
+            on: true,
+        });
         round_trips(Ask::KeepScreenshot {
             dir: "/project".into(),
             data: "iVBORw0KGgo=".into(),

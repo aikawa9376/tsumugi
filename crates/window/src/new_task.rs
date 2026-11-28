@@ -121,7 +121,10 @@ mod tests {
 
     #[test]
     fn a_task_is_named_by_the_first_line_of_its_request_that_says_something() {
-        assert_eq!(title_of("\n  Add editing  \nto members"), Some("Add editing".into()));
+        assert_eq!(
+            title_of("\n  Add editing  \nto members"),
+            Some("Add editing".into())
+        );
         assert_eq!(title_of(" \n\t"), None);
         let long = "会".repeat(100);
         let title = title_of(&long).unwrap();

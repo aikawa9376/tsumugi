@@ -156,9 +156,9 @@ async fn carry_out(watched: &Watched, what: What, cwd: &Path) -> Result<Shown, E
         What::Show(selector) => {
             Shown::One(with_store(&root(), move |store| store.project_named(&selector)).await?)
         }
-        What::Create { name, description } => Shown::One(
-            projects::create(watched, name, description.unwrap_or_default()).await?,
-        ),
+        What::Create { name, description } => {
+            Shown::One(projects::create(watched, name, description.unwrap_or_default()).await?)
+        }
         What::Edit {
             project,
             name,
@@ -302,9 +302,15 @@ mod tests {
             archived: false,
         };
         assert_eq!(line(&project), "01234567  EC  [api]");
-        assert_eq!(detail(&project), "EC\nid: 0123456789abcdef\n\nShop\napi  /src/api");
+        assert_eq!(
+            detail(&project),
+            "EC\nid: 0123456789abcdef\n\nShop\napi  /src/api"
+        );
         let shown: serde_json::Value =
             serde_json::from_str(&render(&Shown::One(project), true)).unwrap();
-        assert_eq!(shown["result"]["project"]["repositories"][0]["alias"], "api");
+        assert_eq!(
+            shown["result"]["project"]["repositories"][0]["alias"],
+            "api"
+        );
     }
 }

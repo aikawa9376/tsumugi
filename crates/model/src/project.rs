@@ -50,6 +50,35 @@ pub struct TaskMember {
     pub error: Option<String>,
 }
 
+/// A main checkout kept at a task's worktree of its repository, so what the
+/// user runs there runs the task's work.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Sync {
+    /// The main checkout, by its path: the project's repository.
+    pub repository: PathBuf,
+    /// The task, by its id.
+    pub task: String,
+    pub alias: String,
+    /// The task's worktree it follows.
+    pub worktree: PathBuf,
+    /// Where the main checkout stood before, to go back to.
+    pub before: SyncBefore,
+    /// What it was last given, as a Git tree.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tree: Option<String>,
+    /// Why it follows the worktree no more, when it does not.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+}
+
+/// Where a main checkout stood before it was synced.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SyncBefore {
+    /// The branch it had checked out; none when its HEAD was detached.
+    pub branch: Option<String>,
+    pub head: String,
+}
+
 /// The branch a task's worktrees are made on: `tsumugi/` and the words of
 /// `title` Git can carry, ended by the start of the task's `id`, so no two
 /// tasks share one.
@@ -188,11 +217,17 @@ mod tests {
     #[test]
     fn a_task_s_branch_is_named_after_its_title_and_kept_apart_by_its_id() {
         let id = "1a2b3c4d5e6f";
-        assert_eq!(task_branch("Add member editing", id), "tsumugi/add-member-editing-1a2b3c4d");
+        assert_eq!(
+            task_branch("Add member editing", id),
+            "tsumugi/add-member-editing-1a2b3c4d"
+        );
         assert_eq!(task_branch("会員編集", id), "tsumugi/task-1a2b3c4d");
         let long = task_branch(&"word ".repeat(30), id);
         assert!(long.len() <= "tsumugi/".len() + 40 + 9, "{long}");
-        assert_ne!(task_branch("Same", "aaaaaaaa"), task_branch("Same", "bbbbbbbb"));
+        assert_ne!(
+            task_branch("Same", "aaaaaaaa"),
+            task_branch("Same", "bbbbbbbb")
+        );
     }
 
     #[test]

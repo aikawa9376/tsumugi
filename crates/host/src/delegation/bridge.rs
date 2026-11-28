@@ -104,6 +104,11 @@ fn tools() -> Vec<Value> {
             schemars::schema_for!(super::protocol::LocalIssueName),
         ),
         tool(
+            "add_task_repository",
+            "Have the work host make a worktree of a repository of your task's project, for the task's work: in the task's folder, on a branch of the task's own, from the repository's current commit, set up as the repository asks. It answers with the worktree's path, its branch and the commit it starts from. Call it for each repository the change needs, whenever the work turns out to need one; a repository asked for again is handed back as it is, and one that failed is tried again. Only the repositories of the project can be added; the user adds others to the project.",
+            schemars::schema_for!(super::protocol::AddTaskRepository),
+        ),
+        tool(
             "resources",
             "List the paths and addresses the user keeps in this project as its resources: the configuration, documents and sites they linked for the work. Only references are kept, never copies; read a path with your own tools and fetch an address as you would any. Call it, with the words the user used as `query`, when they point at something loosely — \"check the conf link\", \"see the docs I linked\" — or when you need material about the project that code does not hold. Call it without `query` to see them all.",
             schemars::schema_for!(super::protocol::Resources),
@@ -348,6 +353,9 @@ fn command(name: &str, arguments: Value) -> std::result::Result<Command, String>
             Command::CancelLocalIssue(serde_json::from_value(arguments).map_err(parsed)?)
         }
         "resources" => Command::Resources(serde_json::from_value(arguments).map_err(parsed)?),
+        "add_task_repository" => {
+            Command::AddTaskRepository(serde_json::from_value(arguments).map_err(parsed)?)
+        }
         "add_resource" => Command::AddResource(serde_json::from_value(arguments).map_err(parsed)?),
         "remove_resource" => {
             Command::RemoveResource(serde_json::from_value(arguments).map_err(parsed)?)
@@ -1064,6 +1072,7 @@ mod tests {
                 "close_local_issue",
                 "reopen_local_issue",
                 "cancel_local_issue",
+                "add_task_repository",
                 "resources",
                 "add_resource",
                 "remove_resource",

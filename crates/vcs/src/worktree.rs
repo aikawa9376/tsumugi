@@ -15,6 +15,7 @@ mod listing;
 mod placing;
 mod removal;
 mod starts;
+pub mod sync;
 
 pub use gating::{head, place_gate};
 pub use listing::{Entry, all};
@@ -614,11 +615,21 @@ mod tests {
         assert_eq!(made.base, head.trim());
         assert_eq!(made.branch.as_deref(), Some("tsumugi/edit-1a2b"));
         assert_eq!(std::fs::read_to_string(at.join("a.txt")).unwrap(), "a");
-        let again = create_at(&source, &dir.path().join("other"), "tsumugi/edit-1a2b", None).await;
+        let again = create_at(
+            &source,
+            &dir.path().join("other"),
+            "tsumugi/edit-1a2b",
+            None,
+        )
+        .await;
         assert!(again.unwrap_err().contains("already exists"));
         let taken = create_at(&source, &at, "tsumugi/other", None).await;
         assert!(taken.unwrap_err().contains("there already"));
-        assert!(create_at(&source, &dir.path().join("x"), "bad..name", None).await.is_err());
+        assert!(
+            create_at(&source, &dir.path().join("x"), "bad..name", None)
+                .await
+                .is_err()
+        );
     }
 
     #[tokio::test]

@@ -43,6 +43,47 @@ directory. From the command line, `tsumugi issue create --project <project>`
 saves a task, and `tsumugi issue list --project <project>` lists a
 project's tasks.
 
+### The leader
+
+A task's session is its leader. It starts in the task's folder and only
+reads: it is started read-only, and told the project's repositories, the
+request and how to lead. It changes no file itself. For each repository the
+change needs, at the start or whenever the work turns out to need one, it
+asks the work host to add that repository to the task, by its alias, with
+its `add_task_repository` tool. The work host makes a worktree of it inside
+the task's folder, on a branch of the task's own named after its title,
+from the repository's current commit, and sets it up as any new worktree is
+([worktree setup](worktree-setup.md)); the primary checkout and its
+uncommitted changes are left as they are. A repository asked for again is
+handed back as it is, one being made is not made a second time, and one that
+failed is tried again. A repository the project does not have is refused:
+only the user adds repositories to a project. The leader then has workers
+change those worktrees and reports to the user what changed in each.
+
+Two tasks that change the same repository do so on different branches in
+different worktrees. Stopping, finishing or archiving a task deletes none of
+its worktrees.
+
+## Checking a task in the main checkouts
+
+A task can be synced with the main checkouts of its repositories, where the
+user's development servers, watchers and databases already run: `task.sync`
+on the task's row ([keys](reference/keys.md#actions)), or `tsumugi issue sync
+<task>`. Each repository the task has a worktree of then has its main
+checkout's HEAD detached at the worktree's commit and its files those of the
+worktree, uncommitted and untracked ones too, shown in the main checkout as
+its changes; and it follows the worktree as it changes. What Git ignores
+there, builds and caches, is left alone. One task is synced with a
+repository at a time: syncing another moves the repository to it.
+
+A main checkout holding work of its own is not synced, and why is told. The
+sync runs one way: a change made in a synced main checkout stops that
+repository's sync and is kept where it is. Pressing the key again, or
+`tsumugi issue unsync <task>`, brings each main checkout back to the branch
+and commit it had; one changed while synced is left as it is, and that is
+told. The task's row and the repository's row are marked with a sync mark
+while it lasts, and the repository's row names the task it shows.
+
 ## In the tree
 
 Projects are listed first, each with its Repositories, folded until opened,
@@ -67,3 +108,13 @@ task is listed by its directory, as before ([the tree](tree.md)).
 - a task's folder is not listed again as a directory but its worktrees stay in their repository
 - an archived project is not listed and a project without tasks still is
 - a new session asked on a project or its tasks asks for a task instead
+- a task's branch is named after its title and kept apart by its id
+- a worktree is made where and on the branch it is asked for from the primary checkout
+- a task's worktree is made once and handed back once it is
+- a task's worktree that failed is claimed again without its error
+- a task's leader is told the repositories, how to add one to the task and the request
+- a synced main checkout has the worktree's commit and files and goes back
+- a main checkout with work of its own is not synced
+- a change made in the synced main checkout is kept and stops the sync
+- a main checkout is synced with one task at a time and keeps where it stood
+- a task is given a repository and synced by its name

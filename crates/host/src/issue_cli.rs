@@ -10,7 +10,7 @@ use crate::command::Output;
 use crate::delegation::{Code, Error};
 use crate::watch::Watched;
 
-const USAGE: &str = "usage: tsumugi issue <list [--state <state>] [--dir <path>] [--project <project>] | show <issue> | create --title <title> [--body <text|->] [--dir <path> | --project <project>] | start <issue> [--attempt <profile>[:<model>]]... | cancel <issue> | retry <issue> | close <issue> | reopen <issue> | delete <issue>> [--json] [--instance <name>]";
+const USAGE: &str = "usage: tsumugi issue <list [--state <state>] [--dir <path>] [--project <project>] | show <issue> | create --title <title> [--body <text|->] [--dir <path> | --project <project>] | start <issue> [--attempt <profile>[:<model>]]... | cancel <issue> | retry <issue> | close <issue> | reopen <issue> | delete <issue> | add-repo <task> <alias> | sync <task> | unsync <task>> [--json] [--instance <name>]";
 
 /// What `tsumugi issue` was asked.
 #[derive(Debug, PartialEq, Eq)]
@@ -39,6 +39,11 @@ enum What {
     Act(LocalIssueAction, String),
     /// Start the issue as one attempt for each of these.
     Try(String, Vec<TryAs>),
+    /// Make the task's worktree of the repository its project knows by
+    /// this alias.
+    AddRepo(String, String),
+    /// Sync the task with the main checkouts, or stop.
+    Sync(String, bool),
 }
 
 fn parse(args: &[String]) -> Option<Asked> {
@@ -47,6 +52,7 @@ fn parse(args: &[String]) -> Option<Asked> {
     let mut selector = None;
     let mut project = None;
     let mut tries = Vec::new();
+    let mut alias = None;
     while let Some((word, after)) = rest.split_first() {
         rest = after;
         let mut value = || {
@@ -69,11 +75,13 @@ fn parse(args: &[String]) -> Option<Asked> {
             ("start", "--attempt") => tries.push(TryAs::parse(&value()?)?),
             (_, name) if name.starts_with("--") => return None,
             (
-                "show" | "start" | "cancel" | "retry" | "close" | "reopen" | "delete",
+                "show" | "start" | "cancel" | "retry" | "close" | "reopen" | "delete" | "add-repo"
+                | "sync" | "unsync",
                 selector_word,
             ) if selector.is_none() => {
                 selector = Some(selector_word.to_owned());
             }
+            ("add-repo", alias_word) if alias.is_none() => alias = Some(alias_word.to_owned()),
             _ => return None,
         }
     }
@@ -91,6 +99,9 @@ fn parse(args: &[String]) -> Option<Asked> {
             project,
         },
         "show" => What::Show(selector?),
+        "add-repo" => What::AddRepo(selector?, alias?),
+        "sync" => What::Sync(selector?, true),
+        "unsync" => What::Sync(selector?, false),
         "start" if !tries.is_empty() => What::Try(selector?, tries),
         word => What::Act(LocalIssueAction::parse(word)?, selector?),
     };
@@ -163,6 +174,10 @@ enum Shown {
     Issues(Vec<(u64, LocalIssue)>),
     One(u64, LocalIssue),
     Changed(LocalIssueAction, u64, LocalIssue),
+    Member(tsumugi_model::project::TaskMember),
+    Synced(Vec<tsumugi_model::project::Sync>),
+    /// The main checkouts that could not go back, and why.
+    Unsynced(Vec<String>),
 }
 
 async fn carry_out(
@@ -235,6 +250,31 @@ async fn carry_out(
             let (number, issue) = crate::local_issues::act(watched, &selector, action).await?;
             Ok(Shown::Changed(action, number, issue))
         }
+        What::AddRepo(selector, alias) => {
+            let settings = crate::settings::current();
+            let (root, daemon, program) = (
+                root(),
+                crate::daemon::daemon(),
+                crate::work_host::tsumugi_program(),
+            );
+            let host = crate::starting::Host {
+                daemon: &daemon,
+                root: &root,
+                program: &program,
+            };
+            let member = crate::projects::add_to_task(host, &settings, selector, alias).await;
+            if let Err(error) = crate::local_issues::publish(watched).await {
+                tracing::warn!("cannot publish the issues: {error}");
+            }
+            watched.relist();
+            Ok(Shown::Member(member?))
+        }
+        What::Sync(selector, true) => {
+            Ok(Shown::Synced(crate::syncs::start(watched, selector).await?))
+        }
+        What::Sync(selector, false) => Ok(Shown::Unsynced(
+            crate::syncs::stop(watched, selector).await?,
+        )),
         What::Try(selector, tries) => {
             let (number, issue) = crate::local_issues::try_as(watched, selector, tries)
                 .await
@@ -262,6 +302,11 @@ impl Shown {
                 Self::Changed(action, number, issue) => {
                     json!({"issue": view(*number, issue), "deleted": *action == LocalIssueAction::Delete})
                 }
+                Self::Member(member) => json!({"worktree": crate::projects::member_view(member)}),
+                Self::Synced(syncs) => json!({"synced": syncs.iter().map(|s| json!({
+                    "repository": s.repository, "alias": s.alias, "worktree": s.worktree, "error": s.error,
+                })).collect::<Vec<_>>()}),
+                Self::Unsynced(left) => json!({"left": left}),
             };
             return json!({"ok": true, "result": result}).to_string();
         }
@@ -277,6 +322,29 @@ impl Shown {
                 format!("#{number} deleted  {}", issue.title)
             }
             Self::Changed(_, number, issue) => line(*number, issue),
+            Self::Member(member) => format!(
+                "{}  {}  {}",
+                member.alias,
+                member.branch,
+                member.path.display()
+            ),
+            Self::Synced(syncs) => syncs
+                .iter()
+                .map(|s| match &s.error {
+                    Some(error) => format!("{}  not synced: {error}", s.alias),
+                    None => format!(
+                        "{}  {} shows {}",
+                        s.alias,
+                        s.repository.display(),
+                        s.worktree.display()
+                    ),
+                })
+                .collect::<Vec<_>>()
+                .join("\n"),
+            Self::Unsynced(left) if left.is_empty() => {
+                "Every main checkout is back where it was".into()
+            }
+            Self::Unsynced(left) => left.join("\n"),
         }
     }
 }
@@ -415,6 +483,19 @@ mod tests {
             })
         );
         assert_eq!(asked(&["create", "--body", "text"]), None);
+    }
+
+    #[test]
+    fn a_task_is_given_a_repository_and_synced_by_its_name() {
+        assert_eq!(
+            asked(&["add-repo", "3", "api"]),
+            Some(What::AddRepo("3".into(), "api".into()))
+        );
+        assert_eq!(asked(&["add-repo", "3"]), None);
+        assert_eq!(asked(&["sync", "3"]), Some(What::Sync("3".into(), true)));
+        assert_eq!(asked(&["unsync", "3"]), Some(What::Sync("3".into(), false)));
+        assert_eq!(asked(&["sync"]), None);
+        assert_eq!(asked(&["sync", "3", "4"]), None);
     }
 
     #[test]

@@ -76,10 +76,11 @@ pub fn items_organized(
     let tasks: Vec<&tsumugi_model::LocalIssue> = issues
         .iter()
         .filter(|issue| {
-            issue
-                .project
-                .as_ref()
-                .is_some_and(|p| projects.iter().any(|project| &project.id == p && !project.archived))
+            issue.project.as_ref().is_some_and(|p| {
+                projects
+                    .iter()
+                    .any(|project| &project.id == p && !project.archived)
+            })
         })
         .collect();
     for ws in tree
@@ -160,16 +161,18 @@ fn project_rows(
         if !open {
             continue;
         }
-        let repositories =
-            Item::ProjectPart(environment.clone(), project.id.clone(), ProjectPart::Repositories);
+        let repositories = Item::ProjectPart(
+            environment.clone(),
+            project.id.clone(),
+            ProjectPart::Repositories,
+        );
         let open = folds.is_open(&repositories);
         out.push(repositories);
         if open {
             out.extend(
-                project
-                    .repositories
-                    .iter()
-                    .map(|m| Item::Member(environment.clone(), project.id.clone(), m.alias.clone())),
+                project.repositories.iter().map(|m| {
+                    Item::Member(environment.clone(), project.id.clone(), m.alias.clone())
+                }),
             );
         }
         let tasks = Item::ProjectPart(environment.clone(), project.id.clone(), ProjectPart::Tasks);
