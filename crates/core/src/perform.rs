@@ -865,6 +865,30 @@ pub(crate) fn perform(
             }],
             _ => Vec::new(),
         },
+        Action::TaskStop => match cur.filter(|_| on_list) {
+            Some(Item::Task(environment, id)) => stop_task(state, environment, &id),
+            _ => Vec::new(),
+        },
+        Action::TaskDelete => match cur.filter(|_| on_list) {
+            Some(Item::Task(environment, id)) => {
+                let can = state
+                    .hosts
+                    .work(&environment)
+                    .and_then(|w| w.tree.local_issues.iter().find(|i| i.id == id))
+                    .is_some_and(|task| task.state.can_delete());
+                if !can {
+                    return step(
+                        state,
+                        Msg::Notice("Stop the task before deleting it".into()),
+                    );
+                }
+                vec![Effect::ChangeProject {
+                    environment,
+                    ask: tsumugi_protocol::Ask::DeleteLocalIssue { id },
+                }]
+            }
+            _ => Vec::new(),
+        },
         Action::WorktreeNew => match cur.filter(|_| on_list) {
             Some(row) => step(state, Msg::ComposerOpen(row)),
             None => Vec::new(),
@@ -1062,4 +1086,36 @@ fn leave_project(
         }],
         None => Vec::new(),
     }
+}
+
+/// Ask, then end, what runs for the task `id`: the sessions and terminals of
+/// its folder and of every worktree made in it.
+fn stop_task(state: &mut ViewState, environment: EnvironmentId, id: &str) -> Vec<Effect> {
+    let work = state.hosts.work(&environment);
+    let Some(task) = work.and_then(|w| w.tree.local_issues.iter().find(|i| i.id == id)) else {
+        return Vec::new();
+    };
+    let mine = |path: &std::path::Path| path.starts_with(&task.dir);
+    let tree = tree::listed(work);
+    let sessions: Vec<_> = tree
+        .worktrees()
+        .filter(|w| mine(&w.worktree.path))
+        .flat_map(|w| w.sessions.iter().cloned())
+        .collect();
+    let terminals: Vec<_> = tree::terminals(work)
+        .iter()
+        .filter(|t| mine(&t.cwd))
+        .map(|t| t.id)
+        .collect();
+    // Nothing runs, so there is nothing to stop.
+    if sessions.is_empty() && terminals.is_empty() {
+        return step(state, Msg::Notice("Nothing runs for this task".into()));
+    }
+    let ask = crate::overlay::confirm::Ask::StopTask {
+        name: task.title.clone(),
+        sessions,
+        terminals,
+        environment,
+    };
+    step(state, Msg::Confirm(Box::new(ask)))
 }

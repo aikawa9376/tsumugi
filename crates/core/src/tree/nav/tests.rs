@@ -1874,7 +1874,7 @@ fn part(id: &str, part: ProjectPart) -> Item {
 /// The four headings of the project `id`, nothing under them.
 fn parts(id: &str) -> [Item; 4] {
     [
-        part(id, ProjectPart::Sessions),
+        part(id, ProjectPart::Tasks),
         part(id, ProjectPart::Repositories),
         part(id, ProjectPart::Resources),
         part(id, ProjectPart::Issues),
@@ -1894,7 +1894,7 @@ fn a_project_lists_its_tasks_and_its_repositories_with_what_each_runs() {
     let in_task = |item: Item| Item::InTask("t1".into(), Box::new(item));
     let head = [
         project("p1"),
-        part("p1", ProjectPart::Sessions),
+        part("p1", ProjectPart::Tasks),
         Item::Task(here(), "t1".into()),
         in_task(session("lead")),
         in_task(worktree(&format!("{TASK}/api"))),
@@ -1959,7 +1959,7 @@ fn a_task_saved_and_not_started_is_listed_under_issues_and_started_under_session
     let at = |item: &Item| rows.iter().position(|row| row == item).unwrap();
     let t1 = at(&Item::Task(here(), "t1".into()));
     let t2 = at(&Item::Task(here(), "t2".into()));
-    assert!(at(&part("p1", ProjectPart::Sessions)) < t1);
+    assert!(at(&part("p1", ProjectPart::Tasks)) < t1);
     assert!(t1 < at(&part("p1", ProjectPart::Repositories)));
     assert_eq!(t2, at(&part("p1", ProjectPart::Issues)) + 1);
 }

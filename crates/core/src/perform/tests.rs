@@ -835,6 +835,121 @@ fn closing_a_worktree_asks_first_naming_what_ends_and_then_ends_it_all() {
     );
 }
 
+/// The task `t1` in `state`, led in its folder by the session `lead`, with
+/// the session `work` and the shell 9 in its worktree of api, beside the
+/// session `c` of another repository.
+fn task_scenario(state: tsumugi_model::LocalIssueState) -> Scenario {
+    const TASK: &str = "/projects/p1/tasks/t1";
+    let task = tsumugi_model::LocalIssue {
+        members: Vec::new(),
+        id: "t1".into(),
+        dir: TASK.into(),
+        title: "Add member editing".into(),
+        body: String::new(),
+        state,
+        record: None,
+        session: None,
+        error: None,
+        schedule: None,
+        attempts: Vec::new(),
+        project: Some("p1".into()),
+    };
+    let api = format!("{TASK}/api");
+    let built = snapshot().listed(
+        listed()
+            .found(TASK, None)
+            .found(
+                &api,
+                Some(crate::testing::worktree(&api, "/api", "tsumugi/t1")),
+            )
+            .session(session("lead").cwd(TASK))
+            .session(session("work").cwd(&api))
+            .session(session("c").cwd("/web"))
+            .terminal(shell(9, &api)),
+    );
+    let mut work = built.build();
+    work.tree.local_issues = vec![task];
+    Scenario::new()
+        .event(snapshot().tree(work.tree))
+        .send(Msg::Focus(Area::Sidebar))
+        .send(Msg::TreeSelect(Some(Item::Task(here(), "t1".into()))))
+}
+
+#[test]
+fn stopping_a_task_asks_first_and_then_ends_what_runs_in_its_folder_and_worktrees() {
+    use crate::overlay::confirm::Ask;
+
+    let asked = task_scenario(tsumugi_model::LocalIssueState::Running).send(perform(
+        Action::TaskStop,
+        None,
+        Probe::default(),
+    ));
+    let Some(Ask::StopTask {
+        name,
+        sessions,
+        terminals,
+        ..
+    }) = asked.state().overlays.confirm.clone()
+    else {
+        panic!("{:?}", asked.state().overlays.confirm);
+    };
+    assert_eq!(name, "Add member editing");
+    let mut ids: Vec<_> = sessions.iter().map(|s| s.id.as_str()).collect();
+    ids.sort_unstable();
+    assert_eq!(ids, ["lead", "work"]);
+    assert_eq!(terminals, [9]);
+    assert!(asked.last_effects().is_empty());
+    let answered = asked.send(Msg::ConfirmAnswer(true));
+    let stopped = answered
+        .last_effects()
+        .iter()
+        .filter(|e| {
+            matches!(
+                e,
+                Effect::Host {
+                    request: Request::Stop { .. },
+                    ..
+                }
+            )
+        })
+        .count();
+    assert_eq!(stopped, 2, "{:?}", answered.last_effects());
+    assert!(
+        answered
+            .last_effects()
+            .iter()
+            .any(|e| matches!(e, Effect::EndShell { id: 9, .. }))
+    );
+}
+
+#[test]
+fn a_task_is_deleted_only_once_nothing_works_on_it() {
+    let ended = task_scenario(tsumugi_model::LocalIssueState::Failed).send(perform(
+        Action::TaskDelete,
+        None,
+        Probe::default(),
+    ));
+    assert_eq!(
+        ended.last_effects(),
+        [Effect::ChangeProject {
+            environment: here(),
+            ask: tsumugi_protocol::Ask::DeleteLocalIssue { id: "t1".into() },
+        }]
+    );
+    let running = task_scenario(tsumugi_model::LocalIssueState::Running).send(perform(
+        Action::TaskDelete,
+        None,
+        Probe::default(),
+    ));
+    assert!(
+        running
+            .last_effects()
+            .iter()
+            .all(|e| !matches!(e, Effect::ChangeProject { .. }))
+    );
+    assert!(running.state().chrome.status.line.is_some());
+}
+
 #[test]
 fn closing_a_worktree_where_nothing_runs_or_from_anywhere_but_its_row_does_nothing() {
     let vacant = Scenario::new()

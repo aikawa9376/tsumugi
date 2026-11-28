@@ -65,8 +65,8 @@ pub(crate) fn row_tip(item: &Item) -> &'static str {
         Item::Project(..) => {
             "A project: the repositories of one product, its material and the sessions working across them. Enter folds it"
         }
-        Item::ProjectPart(_, _, nav::ProjectPart::Sessions) => {
-            "The sessions of the project, each a task led by a session of its own. Enter folds it; n starts a task"
+        Item::ProjectPart(_, _, nav::ProjectPart::Tasks) => {
+            "The tasks of the project, each led by a session of its own. Enter folds it; n starts a task"
         }
         Item::ProjectPart(_, _, nav::ProjectPart::Repositories) => {
             "The repositories of the project and what runs in each. Enter folds it"
@@ -371,7 +371,7 @@ pub(crate) fn TreeRow(item: Item, context: RowContext, on: RowEvents) -> Element
             };
             let open = tsumugi_model::LocalIssueState::Open;
             let count = match part {
-                nav::ProjectPart::Sessions => of_project().filter(|i| i.state != open).count(),
+                nav::ProjectPart::Tasks => of_project().filter(|i| i.state != open).count(),
                 nav::ProjectPart::Issues => of_project().filter(|i| i.state == open).count(),
                 nav::ProjectPart::Repositories => project(id).map_or(0, |p| p.repositories.len()),
                 nav::ProjectPart::Resources => project(id).map_or(0, |p| {
@@ -739,6 +739,28 @@ pub(crate) fn TreeRow(item: Item, context: RowContext, on: RowEvents) -> Element
     let badge = row_badge(t, &app.config.read().settings, &own);
     let here = it.clone();
     let close = it.clone();
+    // A task is stopped while it works and deleted once it does not.
+    let task_action = match &own {
+        Item::Task(_, id) => work
+            .and_then(|work| work.tree.local_issues.iter().find(|issue| &issue.id == id))
+            .map(|task| {
+                if task.state.can_delete() {
+                    (
+                        tsumugi_core::actions::Action::TaskDelete,
+                        Icon::Trash,
+                        "Delete the task",
+                    )
+                } else {
+                    (
+                        tsumugi_core::actions::Action::TaskStop,
+                        Icon::PlayerStop,
+                        "Stop the task: end what runs for it",
+                    )
+                }
+            }),
+        _ => None,
+    };
+    let task_row = it.clone();
     let local_issue = if let Item::LocalIssue(_, _, id) = &it {
         work.and_then(|work| work.tree.local_issues.iter().find(|issue| &issue.id == id))
             .cloned()
@@ -832,6 +854,17 @@ pub(crate) fn TreeRow(item: Item, context: RowContext, on: RowEvents) -> Element
             if let Some(issue) = local_issue {
                 crate::local_issues::StartIssue { environment: it.environment().clone(), issue: issue.clone() }
                 crate::local_issues::DeleteIssue { environment: it.environment().clone(), issue }
+            }
+            if let Some((action, icon, tip)) = task_action {
+                IconButton {
+                    icon,
+                    place: "list-row-close",
+                    title: tip,
+                    onclick: move |e: Event<MouseData>| {
+                        e.stop_propagation();
+                        app.dispatch(Msg::MenuRun { target: Target::Row(task_row.clone()), action: action.clone() });
+                    },
+                }
             }
             if let Some(tip) = closes {
                 IconButton {

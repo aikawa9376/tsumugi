@@ -372,7 +372,17 @@ impl Store {
 
     /// Follow only a successful terminal listing; an unavailable host proves nothing.
     pub fn follow_local_issues(&mut self, sessions: &[Session]) -> Result<()> {
-        for issue in self.local_issues()? {
+        for mut issue in self.local_issues()? {
+            if let Some(leader) = restarted_leader(&issue, sessions)
+                && self.connection.execute(
+                    "UPDATE local_issues SET state = 'running', session = ?2, error = NULL, worked = 0
+                     WHERE id = ?1 AND EXISTS (SELECT 1 FROM sessions WHERE id = ?2)",
+                    params![issue.id, leader.to_string()],
+                )? == 1
+            {
+                issue.state = LocalIssueState::Running;
+                issue.record = Some(leader);
+            }
             if !matches!(
                 issue.state,
                 LocalIssueState::Starting | LocalIssueState::Running | LocalIssueState::Waiting
@@ -416,6 +426,28 @@ impl Store {
             },
         })
     }
+}
+
+/// The session started again in the folder of a task that failed or was
+/// cancelled, which leads the task from then on. The user brings a task's
+/// work back by starting its leader again there rather than by retrying it,
+/// which would start yet another leader. Only a task's own folder counts: a
+/// session in one of its worktrees does not lead it.
+fn restarted_leader(issue: &LocalIssue, sessions: &[Session]) -> Option<SessionId> {
+    if issue.project.is_none()
+        || !issue.attempts.is_empty()
+        || !matches!(
+            issue.state,
+            LocalIssueState::Failed | LocalIssueState::Cancelled
+        )
+    {
+        return None;
+    }
+    sessions
+        .iter()
+        .filter(|s| s.cwd == issue.dir && !matches!(s.state, State::Done | State::Failed))
+        .filter_map(|s| s.delegation)
+        .find(|id| issue.record != Some(*id))
 }
 
 /// How a session's record says it left, for one the listing does not show.
@@ -717,6 +749,75 @@ mod tests {
         assert_eq!(all[0].state, State::Failed);
         assert!(all[0].error.is_some());
         assert!(store.claim_local_issues().unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_failed_task_follows_a_leader_started_again_in_its_folder() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut store = Store::open(&directory.path().join("state.sqlite3")).unwrap();
+        store.create_project("p1", "EC", "").unwrap();
+        let task = NewLocalIssue {
+            project: Some("p1".into()),
+            ..issue("/tasks/a", "Add member editing")
+        };
+        let plain = issue("/tasks/b", "not a task");
+        queue(&mut store, task.clone());
+        queue(&mut store, plain.clone());
+        store.claim_local_issues().unwrap();
+        store.follow_local_issues(&[]).unwrap();
+        assert!(
+            store
+                .local_issues()
+                .unwrap()
+                .iter()
+                .all(|i| i.state == State::Failed)
+        );
+        let leader = |store: &mut Store, dir: std::path::PathBuf, state: tsumugi_model::State| {
+            let record = store
+                .register(NewSession {
+                    parent: None,
+                    agent: Agent::Claude,
+                    profile: ProfileId::builtin(Agent::Claude),
+                    home: None,
+                    name: "lead".into(),
+                    cwd: dir.clone(),
+                    launch: Settings::default(),
+                    model: None,
+                    permissions: tsumugi_model::AgentPermissions::Default,
+                    started_ms: 1,
+                    name_given: true,
+                    code: None,
+                })
+                .unwrap()
+                .0;
+            let mut session = tsumugi_model::testing::session("a").build();
+            session.state = state;
+            session.cwd = dir;
+            session.delegation = Some(record);
+            session
+        };
+        let below = leader(
+            &mut store,
+            task.dir.join("api"),
+            tsumugi_model::State::Working,
+        );
+        store.follow_local_issues(&[below]).unwrap();
+        assert_eq!(
+            store.local_issue_named(&task.id).unwrap().1.state,
+            State::Failed
+        );
+        let again = leader(&mut store, task.dir.clone(), tsumugi_model::State::Working);
+        store.follow_local_issues(std::slice::from_ref(&again)).unwrap();
+        let (_, followed) = store.local_issue_named(&task.id).unwrap();
+        assert_eq!(followed.state, State::Running);
+        assert_eq!(followed.record, again.delegation);
+        assert!(followed.error.is_none());
+        let stray = leader(&mut store, plain.dir.clone(), tsumugi_model::State::Working);
+        store.follow_local_issues(&[stray]).unwrap();
+        assert_eq!(
+            store.local_issue_named(&plain.id).unwrap().1.state,
+            State::Failed
+        );
     }
 
     #[test]

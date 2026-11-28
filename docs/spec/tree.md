@@ -1,7 +1,7 @@
 # The tree
 
 Every row at the top of the tree is a [project](projects.md): one the user
-named, with its Sessions, Repositories, Resources and Issues, or a
+named, with its Tasks, Repositories, Resources and Issues, or a
 repository or directory no project names, listed as a project of its own
 with what runs in it straight under it ([details](sessions.md)). Projects are
 not divided by [machine](remote-execution.md#machines): a project's
@@ -87,7 +87,7 @@ workspace's heading, or, while that is folded, the one under its worktree's.
 
 ```text
 EC Platform                  ← a named project
-├── Sessions
+├── Tasks
 │   └── add-oauth-login      ← a task, with what its work runs
 │       ├── lead-oauth
 │       └── api              ← the task's worktree of api
