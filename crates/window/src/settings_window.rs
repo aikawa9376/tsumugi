@@ -32,8 +32,8 @@ use crate::zoom::LEVELS;
 mod about;
 mod agents;
 mod details;
-mod environment;
 mod leader;
+mod machines;
 mod neovim;
 mod profiles;
 mod specimen;
@@ -116,7 +116,6 @@ pub fn close_in_front() -> bool {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Pane {
-    Environment,
     Window,
     Details,
     General,
@@ -127,36 +126,30 @@ enum Pane {
     Leader,
     Keys,
     Serving,
-    Removed,
+    Machines,
     About,
 }
 
 impl Pane {
-    /// The panes of the environment edited, in the order the sidebar lists
-    /// them under its name.
-    const ENVIRONMENT: [Pane; 5] = [
-        Pane::Environment,
-        Pane::General,
-        Pane::Agents,
-        Pane::Programs,
-        Pane::Leader,
-    ];
+    /// The panes of the machine edited, in the order the sidebar lists them
+    /// under its name.
+    const MACHINE: [Pane; 4] = [Pane::General, Pane::Agents, Pane::Programs, Pane::Leader];
 
-    /// The panes of this computer, for every environment, in the order the
-    /// sidebar lists them below the environment's; About is set apart below
+    /// The panes of this computer, for every machine, in the order the
+    /// sidebar lists them below the machine's; About is set apart below
     /// them.
-    const EVERY_ENVIRONMENT: [Pane; 7] = [
+    const EVERY_MACHINE: [Pane; 7] = [
         Pane::Appearance,
         Pane::Window,
         Pane::Console,
         Pane::Details,
         Pane::Keys,
         Pane::Serving,
-        Pane::Removed,
+        Pane::Machines,
     ];
 
-    /// Whether it changes nothing of the environment's work settings, so
-    /// stays editable while the environment cannot be reached.
+    /// Whether it changes nothing of the machine's work settings, so stays
+    /// editable while the machine cannot be reached.
     fn available_offline(self) -> bool {
         !matches!(
             self,
@@ -167,21 +160,19 @@ impl Pane {
     /// Where what a pane available offline changes is kept, and for what.
     fn kept_here(self) -> &'static str {
         match self {
-            Pane::Environment => "Kept on this computer, for this environment.",
             Pane::Serving => "This computer, for other computers to work on.",
-            Pane::Removed => "Kept on this computer; one restored is listed in every window again.",
+            Pane::Machines => "Kept on this computer; every window lists their work.",
             Pane::Appearance => {
-                "Saved on this computer for all environments, and written into each one's work settings."
+                "Saved on this computer for all machines, and written into each one's work settings."
             }
-            _ => "Saved on this computer for all environments.",
+            _ => "Saved on this computer for all machines.",
         }
     }
 
     fn title(self) -> &'static str {
         match self {
-            Pane::Environment => "Environment",
             Pane::Serving => "Accept connections",
-            Pane::Removed => "Removed environments",
+            Pane::Machines => "Machines",
             Pane::Window => "Window",
             Pane::Details => "Details panel",
             Pane::General => "General",
@@ -203,9 +194,8 @@ impl Pane {
 
     fn icon(self) -> Icon {
         match self {
-            Pane::Environment => Icon::Server,
             Pane::Serving => Icon::UsersGroup,
-            Pane::Removed => Icon::SquareMinus,
+            Pane::Machines => Icon::Server,
             Pane::Window => Icon::AdjustmentsHorizontal,
             Pane::Details => Icon::LayoutSidebarRight,
             Pane::General => Icon::AdjustmentsHorizontal,
@@ -335,10 +325,10 @@ fn SettingsWindow(agents: AgentsWork) -> Element {
         style { "{root_style}" }
         div { class: "settings",
             nav { class: "settings-nav",
-                p { class: "settings-nav-heading", "Environment: {edited.name}" }
-                for p in Pane::ENVIRONMENT.into_iter().chain(Pane::EVERY_ENVIRONMENT) {
+                p { class: "settings-nav-heading", "{edited.name}" }
+                for p in Pane::MACHINE.into_iter().chain(Pane::EVERY_MACHINE) {
                     div { key: "{p.title()}",
-                        if p == Pane::EVERY_ENVIRONMENT[0] { p { class: "settings-nav-heading", "All environments" } }
+                        if p == Pane::EVERY_MACHINE[0] { p { class: "settings-nav-heading", "All machines" } }
                         NavItem { pane: p, shown: pane }
                         if p == Pane::Agents && pane() == Pane::Agents {
                             for entry in agent_pages::entries(&now()) {
@@ -408,9 +398,8 @@ fn SettingsWindow(agents: AgentsWork) -> Element {
                         Pane::Programs => rsx! { ProgramsPane { now: now(), change } },
                         Pane::Leader => rsx! { leader::LeaderPane { now: now(), change } },
                         Pane::Keys => rsx! { KeysPane {} },
-                        Pane::Environment => rsx! { environment::EnvironmentPane {} },
                         Pane::Serving => rsx! { crate::serving_pane::ServingPane {} },
-                        Pane::Removed => rsx! { environment::RemovedPane {} },
+                        Pane::Machines => rsx! { machines::MachinesPane {} },
                         Pane::About => rsx! { about::AboutPane {} },
                     }
                     }
@@ -956,17 +945,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_panes_for_every_environment_stay_editable_while_the_environment_cannot_be_reached() {
-        for pane in Pane::EVERY_ENVIRONMENT
-            .into_iter()
-            .chain([Pane::Environment, Pane::About])
-        {
+    fn the_panes_for_every_machine_stay_editable_while_the_machine_cannot_be_reached() {
+        for pane in Pane::EVERY_MACHINE.into_iter().chain([Pane::About]) {
             assert!(pane.available_offline(), "{pane:?} should remain available");
         }
-        for pane in Pane::ENVIRONMENT
-            .into_iter()
-            .filter(|p| *p != Pane::Environment)
-        {
+        for pane in Pane::MACHINE {
             assert!(
                 !pane.available_offline(),
                 "{pane:?} edits work-machine settings"
@@ -976,23 +959,22 @@ mod tests {
 
     #[test]
     fn every_pane_but_about_is_listed_once_under_one_heading() {
-        let listed: Vec<Pane> = Pane::ENVIRONMENT
+        let listed: Vec<Pane> = Pane::MACHINE
             .into_iter()
-            .chain(Pane::EVERY_ENVIRONMENT)
+            .chain(Pane::EVERY_MACHINE)
             .collect();
         for pane in &listed {
             assert_eq!(listed.iter().filter(|p| *p == pane).count(), 1, "{pane:?}");
         }
         assert!(!listed.contains(&Pane::About));
-        assert!(Pane::EVERY_ENVIRONMENT.contains(&Pane::Keys));
-        assert!(Pane::EVERY_ENVIRONMENT.contains(&Pane::Appearance));
+        assert!(Pane::EVERY_MACHINE.contains(&Pane::Keys));
+        assert!(Pane::EVERY_MACHINE.contains(&Pane::Appearance));
     }
 
     #[test]
-    fn every_environment_s_panes_start_with_the_appearance_then_the_window_s_panels_left_to_right()
-    {
-        assert_eq!(Pane::EVERY_ENVIRONMENT[0], Pane::Appearance);
-        let at = |p| Pane::EVERY_ENVIRONMENT.iter().position(|q| *q == p);
+    fn every_machine_s_panes_start_with_the_appearance_then_the_window_s_panels_left_to_right() {
+        assert_eq!(Pane::EVERY_MACHINE[0], Pane::Appearance);
+        let at = |p| Pane::EVERY_MACHINE.iter().position(|q| *q == p);
         assert!(at(Pane::Window) < at(Pane::Console));
         assert_eq!(at(Pane::Console).map(|c| c + 1), at(Pane::Details));
     }

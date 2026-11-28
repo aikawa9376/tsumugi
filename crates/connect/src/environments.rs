@@ -24,10 +24,12 @@ pub struct Environment {
 }
 
 impl Environment {
+    /// A machine reached through `target`, working in its work host's own
+    /// work.
     pub fn new(name: &str, target: Target) -> Self {
         let id = uuid::Uuid::new_v4().simple().to_string();
         Self {
-            scope: Some(id.clone()),
+            scope: None,
             id,
             name: name.trim().into(),
             target,

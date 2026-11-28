@@ -2,7 +2,6 @@
 
 use std::path::Path;
 
-use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender};
 use tsumugi_connect::Target;
 use tsumugi_connect::environments::{Catalog, Environment};
 use tsumugi_model::EnvironmentId;
@@ -22,32 +21,6 @@ pub(crate) fn active_name() -> String {
                 .map_or(binding.name, |p| p.name)
         },
     )
-}
-
-thread_local! {
-    /// Where an environment asked for is shown: the window this process
-    /// holds, once it listens.
-    static SHOWING: std::cell::RefCell<Option<UnboundedSender<Environment>>> =
-        const { std::cell::RefCell::new(None) };
-}
-
-/// The environments asked to be shown in this process's window, from the
-/// Settings window, which has no hold of the window.
-pub(crate) fn listen() -> UnboundedReceiver<Environment> {
-    let (asked, showing) = tokio::sync::mpsc::unbounded_channel();
-    SHOWING.with(|s| *s.borrow_mut() = Some(asked));
-    showing
-}
-
-/// Show `environment`'s heading in this process's window.
-pub(crate) fn show(environment: &Environment) -> Result<(), String> {
-    let sent = SHOWING.with(|s| {
-        s.borrow()
-            .as_ref()
-            .is_some_and(|asked| asked.send(environment.clone()).is_ok())
-    });
-    sent.then_some(())
-        .ok_or_else(|| "No window can show the environment".into())
 }
 
 /// Where the work of `environment`, one a window shows beside its own, keeps
@@ -224,11 +197,6 @@ pub(crate) fn add(path: &Path, name: &str, target: Target) -> Result<Environment
 /// window saved it since it was read.
 pub(crate) fn archive(path: &Path, environment: &EnvironmentId) -> Result<(), String> {
     change(path, environment, |kept| kept.archived = true)
-}
-
-/// List `environment`, archived in the catalog at `path`, again.
-pub(crate) fn restore(path: &Path, environment: &EnvironmentId) -> Result<(), String> {
-    change(path, environment, |kept| kept.archived = false)
 }
 
 /// Call `environment` in the catalog at `path` by `name`, keeping what it is,
@@ -496,20 +464,6 @@ mod tests {
         assert_eq!(
             Catalog::load(&path).unwrap().environments,
             [environment("own", false), environment("there", true)]
-        );
-    }
-
-    #[test]
-    fn an_environment_restored_is_listed_again() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("environments.toml");
-        catalog([environment("there", true)])
-            .save(&path, 0)
-            .unwrap();
-        restore(&path, &EnvironmentId::new("there")).unwrap();
-        assert_eq!(
-            Catalog::load(&path).unwrap().environments,
-            [environment("there", false)]
         );
     }
 

@@ -311,17 +311,6 @@ pub(crate) fn use_app() -> AppCtx {
             let link = app.links.peek().of(&environment).clone();
             app.listen(environment, events, &link);
         }
-        let mut asked = crate::environments::listen();
-        spawn(async move {
-            while let Some(environment) = asked.recv().await {
-                app.show_environment(&environment);
-                // Asked from the Settings window too, which stays in
-                // front otherwise.
-                let window = dioxus::desktop::window();
-                window.set_visible(true);
-                window.set_focus();
-            }
-        });
         // Not while the window is first drawn: listing one changes what is
         // drawn.
         spawn(async move { app.follow_catalog() });

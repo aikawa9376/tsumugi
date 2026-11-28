@@ -50,10 +50,10 @@ machines.
 
 A work machine is paired where a repository on it is first added to a
 project ([adding a repository](tree.md#adding-a-repository)), from the
-command line ([below](#paired-work-machines)), or from Machines in Settings,
-which lists every machine kept with how its connection stands: renaming one,
-trying it again at once, pairing with it again, such as when it no longer
-accepts this computer, and forgetting it. Forgetting a machine takes its work
+command line ([below](#paired-work-machines)). Machines, in Settings, lists
+every work machine kept, to rename one, test its connection or forget it; the
+menu of a workspace on one tries it again at once or pairs with it again,
+such as when it no longer accepts this computer. Forgetting a machine takes its work
 out of the tree, leaves its sessions running there, and keeps the projects
 naming its repositories. Pairing with a machine already kept, at another
 address too, keeps it once and moves it there. A machine is known by its

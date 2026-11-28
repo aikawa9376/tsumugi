@@ -2,33 +2,26 @@ use tsumugi_connect::Target;
 use tsumugi_connect::environments::{Binding, Catalog, Environment};
 
 #[test]
-fn environments_on_the_same_machine_keep_distinct_work_and_client_bindings() {
+fn a_machine_kept_works_in_its_work_host_s_own_work_whichever_window_binds_it() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("environments.toml");
     let mut catalog = Catalog::load(&path).unwrap();
-    let a = Environment::new("Personal", Target::Local);
-    let b = Environment::new("Work", Target::Local);
-    assert_ne!(a.scope, b.scope);
+    let a = Environment::new("Box", Target::Local);
+    let b = Environment::new("Box again", Target::Local);
+    assert_eq!(a.scope, None);
+    assert_ne!(a.id, b.id);
     catalog.environments.extend([a.clone(), b.clone()]);
     catalog.save(&path, 0).unwrap();
     let loaded = Catalog::load(&path).unwrap();
     assert_eq!(loaded.environments, vec![a.clone(), b.clone()]);
     let first = a.bind("first").unwrap();
     let second = b.bind("second").unwrap();
-    assert_ne!(first.scope, second.scope);
+    assert_eq!(first.scope, None);
     assert_ne!(first.client, second.client);
     let state = dir.path().join("state");
     let legacy = dir.path().join("legacy");
-    let first_home = first.local_data_dir(&state, &legacy).unwrap();
-    let second_home = second.local_data_dir(&state, &legacy).unwrap();
-    assert_ne!(first_home, second_home);
-    assert_eq!(
-        first_home,
-        a.bind("independent-window")
-            .unwrap()
-            .local_data_dir(&state, &legacy)
-            .unwrap()
-    );
+    assert_eq!(first.local_data_dir(&state, &legacy).unwrap(), legacy);
+    assert_eq!(second.local_data_dir(&state, &legacy).unwrap(), legacy);
 }
 
 #[test]
