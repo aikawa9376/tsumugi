@@ -87,9 +87,10 @@ pub(crate) struct Following {
 }
 
 /// How the window started in `own`, linked to `linked`, each with the target
-/// its link reaches when known, comes to list every environment `catalog`
+/// its link reaches when known, comes to list every work machine `catalog`
 /// keeps unarchived. `own` is never linked again nor unlinked: the window's
-/// process stays bound to it.
+/// process stays bound to it. This computer holds one body of work, the
+/// window's own, so nothing else kept on it is linked.
 pub(crate) fn follow(
     catalog: &Catalog,
     linked: impl IntoIterator<Item = (EnvironmentId, Option<Target>)>,
@@ -99,6 +100,7 @@ pub(crate) fn follow(
         .environments
         .iter()
         .filter(|environment| !environment.archived)
+        .filter(|environment| matches!(environment.target, Target::Native { .. }))
         .collect();
     let linked: Vec<(EnvironmentId, Option<Target>)> =
         linked.into_iter().filter(|(id, _)| id != own).collect();
@@ -402,22 +404,22 @@ mod tests {
     fn every_environment_kept_and_not_linked_is_linked_but_the_own_one() {
         let catalog = catalog([
             environment("own", false),
-            environment("linked", false),
-            environment("added", false),
-            environment("archived", true),
+            machine("linked", "aa", false),
+            machine("added", "bb", false),
+            machine("archived", "cc", true),
         ]);
         let following = follow(
             &catalog,
             linked(["own", "linked"], &catalog),
             &EnvironmentId::new("own"),
         );
-        assert_eq!(following.link, [environment("added", false)]);
+        assert_eq!(following.link, [machine("added", "bb", false)]);
         assert!(following.unlink.is_empty());
     }
 
     #[test]
     fn an_environment_archived_or_no_longer_kept_is_unlinked_but_never_the_own_one() {
-        let catalog = catalog([environment("own", true), environment("archived", true)]);
+        let catalog = catalog([environment("own", true), machine("archived", "aa", true)]);
         let following = follow(
             &catalog,
             linked(["own", "archived", "deleted"], &catalog),
@@ -428,8 +430,25 @@ mod tests {
     }
 
     #[test]
+    fn work_kept_on_this_computer_beside_the_window_s_own_is_never_linked_and_unlinked_when_it_was()
+    {
+        let catalog = catalog([
+            environment("own", false),
+            environment("beside", false),
+            machine("there", "aa", false),
+        ]);
+        let following = follow(
+            &catalog,
+            linked(["own", "beside"], &catalog),
+            &EnvironmentId::new("own"),
+        );
+        assert_eq!(following.link, [machine("there", "aa", false)]);
+        assert_eq!(following.unlink, ids(["beside"]));
+    }
+
+    #[test]
     fn a_window_listing_what_the_catalog_keeps_changes_nothing() {
-        let catalog = catalog([environment("own", false), environment("there", false)]);
+        let catalog = catalog([environment("own", false), machine("there", "aa", false)]);
         let following = follow(
             &catalog,
             linked(["own", "there"], &catalog),
@@ -458,12 +477,9 @@ mod tests {
     }
 
     #[test]
-    fn an_environment_kept_on_another_machine_is_linked_anew() {
+    fn an_entry_kept_for_another_machine_is_linked_anew() {
         let before = catalog([machine("box", "ab", false)]);
-        let after = catalog([Environment {
-            target: Target::Local,
-            ..machine("box", "ab", false)
-        }]);
+        let after = catalog([machine("box", "cd", false)]);
         let following = follow(&after, linked(["box"], &before), &EnvironmentId::new("own"));
         assert_eq!(following.unlink, ids(["box"]));
         assert_eq!(following.link, after.environments);
