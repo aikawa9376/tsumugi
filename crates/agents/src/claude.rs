@@ -201,6 +201,10 @@ impl Options {
 
 const EDITING_TOOLS: [&str; 3] = ["Edit", "Write", "NotebookEdit"];
 
+/// What Claude Code's sandbox needs on Linux: bubblewrap to confine the
+/// shell, socat to carry its network through the sandbox's proxy.
+const SANDBOX_PROGRAMS: [&str; 2] = ["bwrap", "socat"];
+
 /// A session kept from writing: its editing tools are taken away and its
 /// shell runs in Claude Code's sandbox, denied writes to the protected
 /// directories.
@@ -227,6 +231,20 @@ impl ReadOnly {
         Self {
             protected: paths.into_iter().map(Into::into).collect(),
         }
+    }
+
+    /// The programs Claude Code's sandbox runs the shell with that are not
+    /// found on the `PATH` `env` sets in `cwd`: it refuses to start without
+    /// them, as `failIfUnavailable` asks. macOS's sandbox comes with the
+    /// system.
+    pub fn missing(cwd: &Path, env: &[(String, String)]) -> Vec<&'static str> {
+        if !cfg!(target_os = "linux") {
+            return Vec::new();
+        }
+        SANDBOX_PROGRAMS
+            .into_iter()
+            .filter(|program| !tsumugi_sys::path::runnable(program, cwd, env))
+            .collect()
     }
 
     pub fn protected(&self) -> &[PathBuf] {
@@ -273,7 +291,10 @@ pub fn start_args(name: &str, session_id: &str, options: &Options, prompt: &str)
     ];
     args.extend(options.args());
     // The prompt follows `--`, so one starting with `-` is not read as a flag.
-    args.extend(["--".into(), prompt.into()]);
+    // None is sent for a conversation started again without one.
+    if !prompt.is_empty() {
+        args.extend(["--".into(), prompt.into()]);
+    }
     args
 }
 
@@ -305,6 +326,31 @@ pub fn shell_line(prompt: &str) -> Option<&str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_conversation_started_without_a_prompt_sends_none() {
+        assert_eq!(
+            start_args("fix", "a08b", &Options::default(), ""),
+            ["--name", "fix", "--session-id", "a08b"]
+        );
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_read_only_session_names_the_sandbox_programs_missing_from_its_path() {
+        use std::os::unix::fs::PermissionsExt;
+        let bin = tempfile::tempdir().unwrap();
+        let bwrap = bin.path().join("bwrap");
+        std::fs::write(&bwrap, "").unwrap();
+        std::fs::set_permissions(&bwrap, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let env = |path: &Path| vec![("PATH".to_owned(), path.to_string_lossy().into_owned())];
+        assert_eq!(ReadOnly::missing(bin.path(), &env(bin.path())), ["socat"]);
+        let empty = tempfile::tempdir().unwrap();
+        assert_eq!(
+            ReadOnly::missing(empty.path(), &env(empty.path())),
+            ["bwrap", "socat"]
+        );
+    }
 
     #[test]
     fn a_session_starts_named_with_its_conversation_and_first_prompt() {

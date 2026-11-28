@@ -207,6 +207,15 @@ async fn start(issue: &tsumugi_model::LocalIssue) -> Result<(), String> {
             tsumugi_model::AgentPermissions::Default,
         ),
     };
+    // A task's folder is new, and its leader would wait on Claude Code's
+    // trust dialog before it reads the request.
+    if project.is_some()
+        && context.agent() == tsumugi_model::Agent::Claude
+        && let Err(error) =
+            tsumugi_agents::claude::places::trust(&context, &crate::paths::home(), &issue.dir)
+    {
+        tracing::warn!(%error, dir = %issue.dir.display(), "could not mark the task's folder trusted");
+    }
     let request = crate::execution::StartRequest {
         local_issue: Some(issue.id.clone()),
         agent: context.agent(),

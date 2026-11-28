@@ -34,6 +34,47 @@ pub(crate) fn projects(context: &AgentContext, home: &Path) -> PathBuf {
     claude_home(config_dir(context).as_deref(), home).1
 }
 
+/// Mark `dir` trusted in Claude Code's state, started as `context` says, so
+/// a session started there asks nothing first: a folder Tsumugi made for a
+/// task is new each time, and its leader would otherwise wait on Claude
+/// Code's trust dialog. The state is written whole to a file beside it and
+/// moved over it, so Claude Code never reads it half written.
+pub fn trust(context: &AgentContext, home: &Path, dir: &Path) -> std::io::Result<()> {
+    let state = claude_home(config_dir(context).as_deref(), home).0;
+    let json = match std::fs::read_to_string(&state) {
+        Ok(json) => json,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => "{}".into(),
+        Err(e) => return Err(e),
+    };
+    let Some(trusted) = trusting(&json, dir) else {
+        return Ok(());
+    };
+    let next = state.with_extension("json.tsumugi");
+    std::fs::write(&next, trusted)?;
+    std::fs::rename(next, state)
+}
+
+/// Claude Code's state `json` with `dir` trusted; nothing when it is
+/// already, or when the state cannot be read as an object, which is left as
+/// it is.
+pub fn trusting(json: &str, dir: &Path) -> Option<String> {
+    let mut value: serde_json::Value = serde_json::from_str(json).ok()?;
+    let root = value.as_object_mut()?;
+    let projects = root
+        .entry("projects")
+        .or_insert_with(|| serde_json::json!({}))
+        .as_object_mut()?;
+    let project = projects
+        .entry(dir.to_string_lossy().into_owned())
+        .or_insert_with(|| serde_json::json!({}))
+        .as_object_mut()?;
+    if project.get("hasTrustDialogAccepted") == Some(&serde_json::Value::Bool(true)) {
+        return None;
+    }
+    project.insert("hasTrustDialogAccepted".into(), true.into());
+    serde_json::to_string_pretty(&value).ok()
+}
+
 /// The directories Claude Code's own state names as used.
 pub fn parse_known(json: &str) -> Vec<PathBuf> {
     let Ok(value) = serde_json::from_str::<serde_json::Value>(json) else {
@@ -117,6 +158,26 @@ mod tests {
     use tsumugi_model::Agent;
 
     use super::*;
+
+    #[test]
+    fn trusting_a_folder_marks_it_and_keeps_the_rest_of_claude_code_s_state() {
+        let dir = Path::new("/projects/p1/tasks/t1");
+        let json = r#"{"numStartups":3,"projects":{"/api":{"allowedTools":[]}}}"#;
+        let trusted: serde_json::Value =
+            serde_json::from_str(&trusting(json, dir).unwrap()).unwrap();
+        assert_eq!(trusted["numStartups"], 3);
+        assert_eq!(
+            trusted["projects"]["/api"]["allowedTools"],
+            serde_json::json!([])
+        );
+        assert_eq!(
+            trusted["projects"][dir.to_str().unwrap()]["hasTrustDialogAccepted"],
+            true
+        );
+        assert_eq!(trusting(&trusted.to_string(), dir), None);
+        assert!(trusting("{}", dir).is_some());
+        assert_eq!(trusting("not json", dir), None);
+    }
 
     #[test]
     fn a_login_of_its_own_s_conversations_are_read_in_its_directory_whatever_the_launch_sets() {

@@ -401,12 +401,44 @@ impl Store {
             let left = self.left(issue.record)?;
             let (state, error, worked) =
                 followed(issue.record, sessions, worked, issue.state, left);
+            let error = match (error, left) {
+                (Some(error), Left::Lost) => Some(match self.exit_tail(issue.record)? {
+                    Some(tail) => format!("{error}. Its screen last showed: {tail}"),
+                    None => error.to_owned(),
+                }),
+                (error, _) => error.map(str::to_owned),
+            };
             self.connection.execute(
                 "UPDATE local_issues SET state = ?2, error = ?3, worked = ?4 WHERE id = ?1",
                 params![issue.id, state.word(), error, worked],
             )?;
         }
         Ok(())
+    }
+
+    /// The last lines the program of the session `record` showed as it
+    /// exited on its own, joined into one.
+    fn exit_tail(&self, record: Option<SessionId>) -> Result<Option<String>> {
+        let Some(id) = record else {
+            return Ok(None);
+        };
+        let tail: Option<String> = self
+            .connection
+            .query_row(
+                "SELECT tail FROM exits WHERE session = ?1",
+                [id.to_string()],
+                |row| row.get(0),
+            )
+            .optional()?;
+        Ok(tail
+            .map(|tail| {
+                tail.lines()
+                    .map(str::trim)
+                    .filter(|line| !line.is_empty())
+                    .collect::<Vec<_>>()
+                    .join(" / ")
+            })
+            .filter(|tail| !tail.is_empty()))
     }
 
     /// How the durable record of the session `record` says it left, should
@@ -749,6 +781,50 @@ mod tests {
         assert_eq!(all[0].state, State::Failed);
         assert!(all[0].error.is_some());
         assert!(store.claim_local_issues().unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_work_whose_program_exited_says_what_its_screen_last_showed() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut store = Store::open(&directory.path().join("state.sqlite3")).unwrap();
+        let new = issue("/project", "exits");
+        queue(&mut store, new.clone());
+        store.claim_local_issues().unwrap();
+        let record = store
+            .register(NewSession {
+                parent: None,
+                agent: Agent::Claude,
+                profile: ProfileId::builtin(Agent::Claude),
+                home: None,
+                name: "lead".into(),
+                cwd: "/project".into(),
+                launch: Settings::default(),
+                model: None,
+                permissions: tsumugi_model::AgentPermissions::Default,
+                started_ms: 1,
+                name_given: true,
+                code: None,
+            })
+            .unwrap()
+            .0;
+        store.attach_local_issue(&new.id, record).unwrap();
+        store
+            .exit(
+                record,
+                Some(tsumugi_model::Exit {
+                    at_ms: 2,
+                    tail: "Error: sandbox required but unavailable\n  Refusing to start".into(),
+                }),
+            )
+            .unwrap();
+        store.follow_local_issues(&[]).unwrap();
+        let (_, failed) = store.local_issue_named(&new.id).unwrap();
+        assert_eq!(failed.state, State::Failed);
+        let error = failed.error.unwrap();
+        assert!(
+            error.ends_with("Error: sandbox required but unavailable / Refusing to start"),
+            "{error}"
+        );
     }
 
     #[test]

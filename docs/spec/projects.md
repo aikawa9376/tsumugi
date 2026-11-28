@@ -99,6 +99,12 @@ only the user adds repositories to a project. So is one on another machine
 than this computer, which a task cannot take yet. The leader then has workers
 change those worktrees and reports to the user what changed in each.
 
+A leader starts without asking to trust the task's folder. Claude Code keeps
+it read-only in its sandbox, which on Linux needs bubblewrap and socat; without
+them the task fails naming what to install, rather than starting a leader that
+can write. A task whose leader's program exited says what its screen last
+showed.
+
 Two tasks that change the same repository do so on different branches in
 different worktrees. Stopping, finishing or archiving a task deletes none of
 its worktrees.
@@ -177,6 +183,9 @@ again until it is removed from the tree.
 - stopping a task asks first and then ends what runs in its folder and worktrees
 - a task is deleted only once nothing works on it
 - a failed task follows a leader started again in its folder
+- a read-only session names the sandbox programs missing from its path
+- trusting a folder marks it and keeps the rest of Claude Code's state
+- a work whose program exited says what its screen last showed
 - adding to the tree from a named project adds a repository to it
 - a directory outside git added from a project is listed as a project of its own
 - a task's folder is not listed again as a directory but its worktrees stay in their repository

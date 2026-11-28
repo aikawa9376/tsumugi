@@ -298,6 +298,19 @@ pub fn resolve(
         ));
     }
     let adapter = agents::adapter(request.agent);
+    // A conversation Claude Code never wrote cannot be resumed: it ended
+    // before its first prompt was sent. It is started again under its id.
+    let unsaved = !request.fork
+        && request.agent == Agent::Claude
+        && request.resume.as_ref().is_some_and(|id| {
+            !tsumugi_agents::claude::places::transcript(
+                &context,
+                &crate::paths::home(),
+                &request.cwd,
+                id,
+            )
+            .exists()
+        });
     let forked = match (&request.resume, request.fork) {
         (Some(id), true) => Some(
             adapter
@@ -335,6 +348,9 @@ pub fn resolve(
     }
     match &request.resume {
         Some(_) if forked.is_some() => args.extend(forked.iter().flat_map(|f| f.args.clone())),
+        Some(_) if unsaved => {
+            args.extend(adapter.start_args(&context, &request.name, &conversation, &request.prompt))
+        }
         Some(id) => args.extend(
             adapter
                 .resume_args(&context, id)
@@ -463,6 +479,20 @@ fn configured(
             );
         }
         (AgentPermissions::ReadOnly, Agent::Claude) => {
+            let env: Vec<_> = context
+                .launch
+                .env
+                .iter()
+                .map(|(k, v)| (k.clone(), v.clone()))
+                .chain(request.env.iter().cloned())
+                .collect();
+            let missing = tsumugi_agents::claude::ReadOnly::missing(&request.cwd, &env);
+            if !missing.is_empty() {
+                let names = missing.join(" and ");
+                return Err(format!(
+                    "a read-only Claude Code session runs its shell in Claude Code's sandbox, which needs {names} on this machine's PATH: install {names}"
+                ));
+            }
             if let Some(options) = context.claude_mut() {
                 options.read_only = Some(
                     tsumugi_agents::claude::ReadOnly::for_dir(&request.cwd)
