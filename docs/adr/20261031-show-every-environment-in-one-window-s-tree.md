@@ -14,12 +14,13 @@ reached was told only once the user went to it.
 
 ## Decision
 
-A window's tree lists, at its top level, every environment the user keeps,
-whether or not it can be reached, and each says how its connection stands. The
-window holds a connection to each, which keeps its environment, and lists them
-alike. Work never moves between environments: each
-session, draft and send belongs to the environment it was made in. What waits
-on the user is gathered across the environments.
+A window's tree lists the work of every environment the user keeps, whether
+or not it can be reached, through the projects each keeps: every project
+names its environment and says how that environment's connection stands. The
+window holds a connection to each environment, which keeps its environment,
+and lists them alike. Work never moves between environments: each session,
+draft and send belongs to the environment it was made in. What waits on the
+user is gathered across the environments.
 
 ## Alternatives considered
 
@@ -33,21 +34,22 @@ on the user is gathered across the environments.
   split by window.
 - Keep a window per environment. The user goes through the windows to find
   what waits on them.
-- Merge the environments' work into one tree without headings. The same
-  directory on two machines, or in two environments of one machine, could not
-  be told apart.
+- Head each environment's work with a row of its own. Every project already
+  belongs to one environment, so the heading adds a level that only repeats
+  what each project could say.
 
 ## Consequences
 
 - The window connects to every environment it lists. One that cannot be
   reached stays listed with the work last received from it, and the window's
   other environments stay usable.
-- Adding an environment adds it to the tree, and only removing it takes it
-  out.
-- Work is known by its environment together with its own identity.
+- Adding an environment adds its projects to the tree, Personal at least,
+  and only removing it takes them out.
+- Work is known by its environment together with its own identity, so the
+  same directory in two environments is two rows.
 - What the window can do with an item, such as opening its files with local
   tools, follows the item's environment.
-- New work chooses its environment where it chooses its directory, and work
+- New work chooses its environment where it chooses its project, and work
   settings are changed for an environment chosen in the window.
 - Each window is still a process of its own, as
   20261024-run-each-window-of-an-instance-as-a-process-of-its-own.md decides.

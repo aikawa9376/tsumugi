@@ -1,25 +1,61 @@
 # The tree
 
-The tree lists the [projects](projects.md) first, each with its tasks and
-what they run. Every other session Tsumugi runs is listed by the directory it
-runs in ([details](sessions.md)). What holds them is what git says about the directory
-each runs in. Sessions started outside Tsumugi are not listed; their
-conversations can be resumed in Tsumugi
-([resuming](sessions.md#resuming-a-past-conversation)).
+Everything the tree lists is listed under a [project](projects.md). Each
+row at the top of the tree is a project, and under it are its Tasks and its
+workspaces, each with what runs in it ([details](sessions.md)). Every
+[environment](environments.md) has a project of its own, **Personal**,
+which holds whatever no other project of that environment lists: the
+[scratch sessions](#scratch-sessions) and every directory something runs
+in, or that was added to the tree, outside the projects' repositories.
+Sessions started outside Tsumugi are not listed; their conversations can be
+resumed in Tsumugi ([resuming](sessions.md#resuming-a-past-conversation)).
 
 The sidebar's Agents section offers a separate view of session states and the
 parents that started them, without unfolding directories
 ([the agents panel](agents-panel.md)).
 
+## Projects
+
+Personal is always there; it cannot be archived, renamed or deleted, and it
+has no Tasks. While the window shows more than one environment, a project's row
+names its environment beside its name, and the rows of every environment but
+the one of the selected row, or else of what is shown, are drawn dimmer, all
+but the sessions waiting on you.
+
+A project's row says in words when its environment is being reached, cannot
+be reached, with how old its work is, reads only, or holds a change sent
+there that needs you. It summarizes the project's sessions, terminals and
+Neovims and how they stand, folded or open, across all its work even while
+the tree is filtered. Selecting a project shows its environment in the
+details: how its connection stands, what went wrong, a way to try again at
+once or to pair with its work machine again, the address and key of its work machine,
+its agents, the drafts and changes waiting for it, and a way to its
+settings. The menu of every project's row holds its environment's items as
+well: its settings, renaming it in place, trying its work machine again at
+once while the window waits to, pairing with its work machine again, and
+removing it.
+
+A repository of a named project is listed under it whether anything runs
+there or not, and a repository in two projects is listed under both, with
+what runs in it under each. A worktree made in a task's folder is listed
+under its task and in its repository's workspace. The rest is listed under
+Personal, by the directory it runs in. A repository taken out of its last
+project is listed under Personal again while it is kept in the tree
+([below](#workspaces-and-worktrees)); one added to a project leaves
+Personal.
+
 ## Workspaces and worktrees
 
-A **workspace** is where sessions and the shells you open in Tsumugi run:
+A **workspace** is where sessions and the shells you open in Tsumugi run,
+listed under a project:
 
-- Scratch, holding every session and shell that runs in the scratch folder or
-  below it ([scratch sessions](#scratch-sessions));
-- a git repository, holding every session and shell that runs in any of its
-  worktrees or in a directory below one;
-- otherwise the directory a session or a shell runs in.
+- a repository of the project, holding every session and shell that runs in
+  any of its worktrees or in a directory below one;
+- under Personal, Scratch, holding every session and shell that runs in the
+  scratch folder or below it ([scratch sessions](#scratch-sessions)), listed
+  after the others;
+- under Personal, any other git repository, or otherwise the directory a
+  session or a shell runs in.
 
 Inside a git workspace, each worktree where something runs has a row of its
 own; a worktree where only shells or Neovim run is listed for them. A
@@ -58,33 +94,39 @@ Terminals and Neovim. The row of what a window shows is the one under the
 workspace's heading, or, while that is folded, the one under its worktree's.
 
 ```text
-api                        ← a git repository with sessions in two worktrees
-├── Sessions               ← every session of every worktree of api
-│   ├── auth-revamp
-│   ├── review-api
-│   └── implement
-├── Terminals
-│   └── $ dev-server
-├── Pull Requests          ← what is open on GitHub, folded until opened
-├── Issues
-├── main                   ← a worktree, folded until opened
-│   ├── Files
-│   ├── Sessions
+EC Platform        work-mac  ← a named project, with its environment's name
+├── Tasks
+│   └── add-oauth-login      ← a task, with what its work runs
+│       ├── lead-oauth
+│       └── api              ← the task's worktree of api
+├── api                      ← a repository of the project, sessions in two worktrees
+│   ├── Sessions             ← every session of every worktree of api
 │   │   ├── auth-revamp
-│   │   └── review-api
-│   └── Terminals
-│       └── $ dev-server
-└── feat/oauth
-    ├── Files
-    ├── Sessions
-    │   └── implement
-    └── Terminals
-notes                      ← a directory outside git: no worktree row
-├── Files
-└── Sessions
-    └── outline-the-talk
-Scratch                    ← every scratch session, straight under it
-└── explain-regex-flags
+│   │   └── implement
+│   ├── Terminals
+│   │   └── $ dev-server
+│   ├── Pull Requests        ← what is open on GitHub, folded until opened
+│   ├── Issues
+│   ├── main                 ← a worktree, folded until opened
+│   │   ├── Files
+│   │   ├── Sessions
+│   │   │   └── auth-revamp
+│   │   └── Terminals
+│   │       └── $ dev-server
+│   └── feat/oauth
+│       ├── Files
+│       └── Sessions
+│           └── implement
+└── web                      ← nothing runs here: folded
+Personal           work-mac  ← the environment's own project
+├── notes                    ← a directory outside git: no worktree row
+│   ├── Files
+│   └── Sessions
+│       └── outline-the-talk
+└── Scratch                  ← every scratch session, straight under it
+    └── explain-regex-flags
+Personal           laptop    ← another environment's
+└── Scratch
 ```
 
 A git workspace with a remote on GitHub lists Pull Requests and Issues
@@ -146,8 +188,8 @@ Moving the cursor to one of these rows shows its tab while the keys stay in
 Tree. A file already open in a tab follows the cursor too; moving through
 files does not start an editor.
 
-A session opened by another session is listed by the directory it runs in,
-like any other; the session it came from is told in its details
+A session opened by another session is listed where the directory it runs
+in puts it, like any other; the session it came from is told in its details
 ([details](details.md)). There is one tree: no view lists sessions by who
 opened them.
 
@@ -172,7 +214,11 @@ across runs, until it is removed from the tree, from its row's menu or the
 close button its row shows under the pointer. Where nothing runs, removing it
 asks nothing; where something does, it asks first and then ends every session
 and terminal running there. Starting anything in a removed workspace lists it
-again. A workspace whose directory is gone is listed no more.
+again. A workspace whose directory is gone is listed no more. These hold
+for the workspaces of Personal. A repository of a named project is removed
+from its row the same ways, which takes it out of that project alone, as its
+sheet does ([projects](projects.md#projects)): nothing running there ends,
+and it is listed under Personal again while it is kept.
 
 A worktree where something runs is closed the same ways: it asks first, then
 ends every session and terminal running there, and its row goes while its
@@ -439,7 +485,7 @@ to sleep, and the status line names it.
 
 A workspace or a worktree is pinned from its row or its menu
 ([keys](reference/keys.md#actions)): a pinned workspace stands above the
-others, scratch excepted, and a pinned worktree above the others of its
+others of its project, scratch excepted, and a pinned worktree above the others of its
 workspace. The rest of a workspace's worktrees keep the order the work host
 lists them in, or are put in the order of their last activity, which is when a
 session in them was last written to or started, or of their names. Hide
@@ -452,37 +498,27 @@ and the filters are kept for the next run of the window.
 Reveal Current selects the row of the session or terminal the focused window
 shows, unfolding the way to it, and shows its worktree again where a filter
 left it out.
+A session or a terminal listed under several projects is revealed, and
+reached going round the sessions, under the project the cursor is in when
+that project lists it, or else under the first that does.
 
 The filter at the top of the tree narrows it as it is typed into, by the
 fuzzy match the pickers use, fzf's syntax included, on the names of
-sessions, terminals, worktrees and workspaces; a worktree or a workspace that
-matches keeps all it holds, and the rows keep the tree's order. The sessions
+projects, sessions, terminals, worktrees and workspaces; a project, a
+worktree or a workspace that matches keeps all it holds, and the rows keep the tree's order. The sessions
 waiting on you are listed again at the bottom of the tree, apart from it.
 
-The tree heads each [environment](environments.md)'s work with a row named
-after it, which folds like a heading, one for every environment the window
-shows, however many there are. The same directory in two environments is two
-rows. Each heading says in words when its environment is being reached,
-cannot be reached, with how old its work is, reads only, or holds a change
-sent there that needs you. The heading also summarizes its sessions, terminals and
-Neovims and how they stand, whether folded or open, across all its work even
-while the tree is filtered.
-The rows of every environment but the one of the selected row, or else of what
-is shown, are drawn dimmer, all but the sessions waiting on you.
-Selecting a heading shows its environment in the details: how its connection
-stands, what went wrong, a way to try again at once or to pair with its work
-machine again, the address and key of its work machine, its agents, the
-drafts and changes waiting for it, and a way to its settings. The
-sessions waiting on you are gathered from every environment, and going round
-the sessions reaches each of them. A session, a shell or a Neovim
-started from a row, or beside a tab, starts in the environment of that row or
-tab. From a heading, a new session opens the picker on that environment, and a
-shell or a Neovim opens it on that environment's directories alone, to start
-in the one chosen. The `+` on a heading offers what starts
-work in its environment: a new session, a shell, a Neovim, and Add to Tree
-for any directory. A heading's menu also opens the environment's
-settings, renames it in place, tries its work machine again at once while the
-window waits to, pairs with its work machine again, and removes it.
+The same directory in two environments is two rows. The sessions waiting on
+you are gathered from every environment, and going round the sessions
+reaches each of them. A session, a shell or a Neovim started from a row, or
+beside a tab, starts in the environment of that row or tab, and new work
+started from a row goes into the project of that row. From Personal, a new
+session opens the picker on its environment, and a shell or a Neovim opens
+it on that environment's directories alone, to start in the one chosen; from
+a named project, a shell or a Neovim opens it on the project's repositories.
+The `+` on a project offers what starts work in it: a new session, or a task
+in a named project ([tasks](projects.md#tasks)), a shell, a Neovim, and Add
+to Tree for any directory.
 
 ## Going to a session or starting one
 
@@ -562,12 +598,19 @@ the slash. Where `gh` is not installed or not logged in, no owner is
 offered, and `github:owner/repo` typed in full offers that repository
 alone.
 
-Add to Tree, in the Session menu, on an environment's heading or `A` in the
-tree, opens the picker on the directories alone, of the environment it was
-opened in: choosing one, from the list or the file tree, adds its workspace
-to the tree, and `Ctrl+s` and `Ctrl+e` still open a shell and Neovim there.
+Add to Tree, in the Session menu, on a project's `+` or `A` in the tree,
+opens the picker on the directories alone, of the environment it was opened
+in: choosing one, from the list or the file tree, adds its workspace to the
+project of the row selected, and `Ctrl+s` and `Ctrl+e` still open a shell
+and Neovim there. In a named project the workspace is added as a repository
+of it, as its sheet adds one ([projects](projects.md#projects)); a directory
+outside git, or one the project refuses, is added to Personal instead, and
+the status line says why. With no row selected, or one of Personal, it is
+added to Personal; a repository a named project already has stays listed
+there. `Ctrl+t` in the picker and a repository cloned from it are added the
+same way.
 
-The `+` of an environment, workspace or worktree also opens
+The `+` of a project, a workspace or a worktree also opens
 [Local Issues](local-issues.md), where requests can be queued for the
 environment's default agent. The working directory is filled from the row
 where it was opened and can be changed before queuing the request.
@@ -647,8 +690,8 @@ one the settings name, or `$XDG_DATA_HOME/tsumugi/scratch`
 the first one starts.
 
 The tree lists everything that runs in the scratch folder or below it as one
-workspace, Scratch, after every other, its sessions and shells straight under
-it. Starting a session from it starts another scratch session; a shell opened
+workspace, Scratch, under Personal after its other workspaces, its sessions
+and shells straight under it. Starting a session from it starts another scratch session; a shell opened
 from it runs in the scratch folder.
 
 A scratch session keeps to talk that belongs to no project. When the talk

@@ -16,7 +16,10 @@ worktrees and the tasks' work stay. Renaming a project changes nothing else.
 
 A project is archived rather than deleted. An archived project is kept with
 its tasks, is not listed in the tree and takes no new task or repository
-until it is brought back.
+until it is brought back; its repositories kept in the tree are listed under
+Personal meanwhile. Personal, which every environment has, is not one the
+user makes: it is never archived, renamed or deleted, takes no repository
+and no task, and is not listed by `tsumugi project list`.
 
 Projects are kept by the work host of their environment, so every window and
 command reaching it sees the same projects, and they outlive both.
@@ -24,8 +27,8 @@ command reaching it sees the same projects, and they outlive both.
 In the window, `project.open` ([keys](reference/keys.md#actions)) on a
 project's row, or a row under it, opens its sheet: its name and description,
 its repositories, each added by any directory of it and taken out by its ×,
-and its archive. Elsewhere in the tree it opens the sheet making a new
-project; once made, its repositories are added on the same sheet. The same
+and its archive. On Personal, or a row under it, it opens the sheet making a
+new project; once made, its repositories are added on the same sheet. The same
 is done from the command line:
 
 ```sh
@@ -93,14 +96,22 @@ while it lasts, and the repository's row names the task it shows.
 
 ## In the tree
 
-Projects are listed first, each with its Repositories, folded until opened,
-and its Tasks. Under each task are the sessions that run in its folder, and
-each worktree made inside it with the sessions running there. A task's
-folder is not listed again as a directory of its own; a worktree made in it
-is still listed in its repository's workspace too. A repository's row says
-how many of the project's tasks are at work on it, since they may change
-the same files; Tsumugi neither merges nor stops one for another. Work that belongs to no
-task is listed by its directory, as before ([the tree](tree.md)).
+Every row at the top of the tree is a project, and each environment has one
+of its own, Personal, for whatever its other projects do not list
+([the tree](tree.md#projects)). Under a named project are its Tasks and its
+repositories, each listed as a workspace is, with what runs in it. Under each
+task are the sessions that run in its folder, and each worktree made inside
+it with the sessions running there. A task's folder is not listed again as a
+directory of its own; a worktree made in it is still listed in its
+repository's workspace too. A repository's row says how many of the
+project's tasks are at work on it, since they may change the same files;
+Tsumugi neither merges nor stops one for another.
+
+Adding a directory to the tree from a named project's row adds it to the
+project as a repository ([adding to the tree](tree.md#going-to-a-session-or-starting-one)),
+and removing a repository's row takes it out of the project. A repository
+taken out of a project, or of one archived, stays in the tree under Personal
+until it is removed from there.
 
 ## Tests
 
@@ -113,9 +124,17 @@ task is listed by its directory, as before ([the tree](tree.md)).
 - removing a repository takes out only its reference
 - an archived project is kept and takes no new repository
 - a task keeps its project and an archived or missing project takes none
-- a project lists its repositories folded and its tasks with what each runs
+- a project lists its tasks and its repositories with what each runs
+- a repository with nothing running in it is listed under its project folded
+- a repository in two projects is listed under both with what runs in it
+- what no named project lists is listed under Personal
+- a repository taken out of its project is listed under Personal again
+- every environment lists a Personal project that cannot be archived or renamed
+- adding to the tree from a named project adds a repository to it
+- a directory outside git added from a named project goes to Personal
 - a task's folder is not listed again as a directory but its worktrees stay in their repository
-- an archived project is not listed and a project without tasks still is
+- an archived project is not listed and its repositories go to Personal
+- a project without tasks is still listed
 - a new session asked on a project or its tasks asks for a task instead
 - a task's branch is named after its title and kept apart by its id
 - a worktree is made where and on the branch it is asked for from the primary checkout
