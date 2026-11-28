@@ -520,7 +520,13 @@ fn a_menu_runs_its_entry_on_what_it_was_opened_on() {
             Target::Row(Item::Session(here(), "b".into())),
             Area::Sidebar,
         ),
-        (Target::Start(Item::Environment(here())), Area::Sidebar),
+        (
+            Target::Start(Item::Project(
+                here(),
+                tsumugi_model::project::PERSONAL.into(),
+            )),
+            Area::Sidebar,
+        ),
         (Target::Tab(session_tab("a")), Area::Console),
         (Target::Link { at: 0, file: false }, Area::Details),
         (Target::Change { at: 0 }, Area::Details),

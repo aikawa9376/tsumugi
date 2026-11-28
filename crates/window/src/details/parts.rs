@@ -130,7 +130,7 @@ pub(super) fn PartView(
     // The environment a row of the tree is of, or else the one shown.
     let selected_item = app.details.read().shown.selected.clone();
     let environment = match &selected_item {
-        Some(Item::Environment(e) | Item::GitHubItem(e, ..)) => e.clone(),
+        Some(Item::Project(e, _) | Item::GitHubItem(e, ..)) => e.clone(),
         _ => app.shown_environment(),
     };
     match part.placed.component {

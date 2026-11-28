@@ -48,8 +48,17 @@ pub(crate) async fn apply(watched: &Watched, window: WindowId, mut job: Request)
             Ok(())
         }
         Request::EndTerminal { id } => end_terminal(watched, id).await,
-        Request::KeepWorkspace { dir } => keep_workspace(watched, window, dir).await,
-        Request::DropWorkspace { root } => drop_workspace(watched, window, root).await,
+        Request::KeepWorkspace { dir, project } => {
+            keep_workspace(watched, window, dir, project).await
+        }
+        Request::DropWorkspace {
+            root,
+            project: Some(project),
+        } => leave_project(watched, window, root, project).await,
+        Request::DropWorkspace {
+            root,
+            project: None,
+        } => drop_workspace(watched, window, root).await,
         _ => Err("unsupported mutation request".into()),
     };
     match result {
@@ -183,7 +192,12 @@ async fn end_terminal(watched: &Watched, id: u128) -> Result<(), String> {
 
 /// Keep the workspace holding `dir` in the tree: its repository's when git
 /// holds it, the scratch folder's for one below it, or else the directory.
-async fn keep_workspace(watched: &Watched, window: WindowId, dir: PathBuf) -> Result<(), String> {
+async fn keep_workspace(
+    watched: &Watched,
+    window: WindowId,
+    dir: PathBuf,
+    project: Option<String>,
+) -> Result<(), String> {
     if !dir.is_dir() {
         let text = format!("{} is not a directory", dir.display());
         watched.tell(window, failure(text.clone()));
@@ -196,6 +210,17 @@ async fn keep_workspace(watched: &Watched, window: WindowId, dir: PathBuf) -> Re
     let result = kept.map_err(|e| e.to_string()).and_then(|kept| kept);
     if let Err(error) = &result {
         watched.tell(window, failure(format!("cannot add to the tree: {error}")));
+    }
+    // What the project refuses, a directory outside git among it, stays in
+    // the tree under Personal.
+    if result.is_ok()
+        && let Some(project) = project
+        && let Err(error) = crate::projects::add_repository(watched, project, &dir, None).await
+    {
+        watched.tell(
+            window,
+            failure(format!("Added to Personal: {}", error.message)),
+        );
     }
     watched.relist();
     result.map(|_| ())
@@ -215,6 +240,33 @@ async fn drop_workspace(watched: &Watched, window: WindowId, root: PathBuf) -> R
     }
     watched.relist();
     result.map(|_| ())
+}
+
+/// Take the repository at `root` out of `project`, leaving it in the tree.
+async fn leave_project(
+    watched: &Watched,
+    window: WindowId,
+    root: PathBuf,
+    project: String,
+) -> Result<(), String> {
+    let result = crate::projects::change(watched, project, move |store, id| {
+        let project = store.project(id)?;
+        let Some(member) = project.repositories.iter().find(|m| m.path == root) else {
+            return Ok(project);
+        };
+        store.remove_project_repository(id, &member.alias.clone())
+    })
+    .await
+    .map(|_| ())
+    .map_err(|error| error.message);
+    if let Err(error) = &result {
+        watched.tell(
+            window,
+            failure(format!("cannot take it out of the project: {error}")),
+        );
+    }
+    watched.relist();
+    result
 }
 
 /// Kill `process`, which runs in `session`.

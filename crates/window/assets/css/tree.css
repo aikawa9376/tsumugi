@@ -42,10 +42,11 @@
 .tab-where { flex: none; padding: 0 5px; border-radius: 4px; background: var(--raised); color: var(--text-3); font-family: var(--mono); font-size: var(--ui-font-tiny); line-height: 18px; }
 .list-row.shown .tab-where { background: var(--run-tint); color: var(--run); }
 .sidebar-inbox .list-row-name .reads-only-mark { margin-left: 6px; vertical-align: -2px; }
-.list-row.environment { height: 36px; gap: 7px; }
-.list-row.environment:not(:first-child) { margin-top: 6px; }
-.list-row.environment .kind-mark { flex: none; display: inline-flex; color: var(--text-2); }
-.list-row.environment.dim .list-row-name { color: var(--text-2); }
+.list-row.project { height: 36px; gap: 7px; }
+.list-row.project:not(:first-child) { margin-top: 6px; }
+.list-row.project .kind-mark { flex: none; display: inline-flex; color: var(--text-2); }
+.list-row.project.dim .list-row-name { color: var(--text-2); }
+.list-row.project .project-environment { flex: none; color: var(--text-3); font-size: var(--ui-font-caption); background: var(--raised); border-radius: 4px; padding: 1px 6px; white-space: nowrap; }
 .standing-dot { flex: none; width: 7px; height: 7px; border-radius: 50%; }
 .standing-dot.fail { background: var(--fail); }
 .standing-dot.busy { width: 9px; height: 9px; border: 1.5px solid var(--run); border-right-color: transparent; animation: spin 1.2s linear infinite; }
@@ -61,7 +62,7 @@
 .standing-pill.status-completed { background: var(--raised); color: var(--done); }
 .standing-pill.wait { background: var(--wait-tint); color: var(--wait); }
 .list-row.with-summary { height: auto; min-height: 32px; padding-top: 3px; padding-bottom: 3px; }
-.list-row.environment.with-summary { min-height: 36px; }
+.list-row.project.with-summary { min-height: 36px; }
 .list-row.with-summary .list-row-name { min-width: 4em; }
 .tree-summary { display: inline-flex; flex: 0 1 auto; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 3px; max-width: 65%; min-width: 0; }
 .tree-count { display: inline-flex; flex: none; align-items: center; gap: 3px; padding: 0 4px; border-radius: 4px; font: 500 var(--ui-font-tiny)/20px var(--mono); }

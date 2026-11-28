@@ -150,15 +150,38 @@ impl TreeView {
         &self.built.narrowed_waiting
     }
 
-    /// How deep `item` sits among the rows: an environment's heading and the
-    /// sessions waiting on the user at the top, an environment's rows a level
-    /// below its heading. The rows are of the narrowed trees, where a
-    /// workspace can be flat that is not in full.
+    /// How deep `item` sits among the rows: the projects and the sessions
+    /// waiting on the user at the top, the rest under its project. The rows
+    /// are of the narrowed trees, where a workspace can be flat that is not
+    /// in full.
     pub fn depth(&self, item: &Item) -> usize {
-        match item {
-            Item::Environment(_) | Item::Waiting(_, _) => 0,
-            _ => nav::depth(self.narrowed(item.environment()), item) + 1,
+        nav::listed_depth(self.narrowed(item.environment()), item)
+    }
+
+    /// The named project of `environment` the selected row is listed
+    /// under; none on Personal, on nothing, or in another environment.
+    pub fn named_project_at(&self, environment: &EnvironmentId) -> Option<String> {
+        match self.project_of(self.selected.as_ref()?)? {
+            Item::Project(e, id) if e == environment && id != tsumugi_model::project::PERSONAL => {
+                Some(id.clone())
+            }
+            _ => None,
         }
+    }
+
+    /// The project `row` is listed under, by its own row; a row listed only
+    /// as a second row of it, as a session gathered under its repository,
+    /// is under the project of the first such.
+    pub fn project_of(&self, row: &Item) -> Option<&Item> {
+        let rows = &self.built.rows;
+        let at = rows
+            .iter()
+            .position(|r| r == row)
+            .or_else(|| rows.iter().position(|r| r.own() == row))?;
+        rows[..=at]
+            .iter()
+            .rev()
+            .find(|r| matches!(r, Item::Project(..)))
     }
 
     /// How many sessions of `environment` wait on the user, whatever the
@@ -212,6 +235,11 @@ pub fn listed_syncs(work: Option<&WorkSnapshot>) -> &[tsumugi_model::project::Sy
     &facts(work).syncs
 }
 
+/// The projects the user named, archived ones too, as last listed.
+pub fn listed_projects(work: Option<&WorkSnapshot>) -> &[tsumugi_model::project::Project] {
+    &facts(work).projects
+}
+
 /// The tree as last listed.
 pub fn listed(work: Option<&WorkSnapshot>) -> &Tree {
     facts(work).tree()
@@ -257,24 +285,22 @@ pub(crate) fn reveal_session(
     view: &mut TreeView,
     environment: &EnvironmentId,
     tree: &Tree,
+    projects: &[tsumugi_model::project::Project],
     id: &str,
 ) -> bool {
     let Some((workspace, worktree, _)) = tree.find(id) else {
         return false;
     };
-    let in_environment = Item::Environment(environment.clone());
-    let workspace_row = Item::Workspace(environment.clone(), workspace.root.clone());
-    let worktree_row = Item::Worktree(environment.clone(), worktree.worktree.path.clone());
-    let heading = Item::Heading(
-        environment.clone(),
-        worktree.worktree.path.clone(),
+    let path = worktree.worktree.path.clone();
+    reveal(
+        view,
+        environment,
+        projects,
+        &workspace.root,
+        &path,
         Heading::Sessions,
+        Item::Session(environment.clone(), id.to_owned()),
     );
-    for row in [in_environment, workspace_row, worktree_row, heading] {
-        view.folds.set(&row, true);
-    }
-    view.filter.clear();
-    view.selected = Some(Item::Session(environment.clone(), id.to_owned()));
     true
 }
 
@@ -284,25 +310,76 @@ pub(crate) fn reveal_terminal(
     view: &mut TreeView,
     environment: &EnvironmentId,
     tree: &Tree,
+    projects: &[tsumugi_model::project::Project],
     id: u128,
 ) -> bool {
     let Some((workspace, worktree, _)) = tree.terminal(id) else {
         return false;
     };
-    let in_environment = Item::Environment(environment.clone());
-    let workspace_row = Item::Workspace(environment.clone(), workspace.root.clone());
-    let worktree_row = Item::Worktree(environment.clone(), worktree.worktree.path.clone());
-    let heading = Item::Heading(
-        environment.clone(),
-        worktree.worktree.path.clone(),
+    let path = worktree.worktree.path.clone();
+    reveal(
+        view,
+        environment,
+        projects,
+        &workspace.root,
+        &path,
         Heading::Terminals,
+        Item::Terminal(environment.clone(), id),
     );
-    for row in [in_environment, workspace_row, worktree_row, heading] {
-        view.folds.set(&row, true);
+    true
+}
+
+/// Unfold the way to `row`, under `heading` of the worktree at `path` of the
+/// workspace at `root`, and select it: under the project the cursor is in
+/// when that one lists the workspace, or else under the first that does.
+fn reveal(
+    view: &mut TreeView,
+    environment: &EnvironmentId,
+    projects: &[tsumugi_model::project::Project],
+    root: &Path,
+    path: &Path,
+    heading: Heading,
+    row: Item,
+) {
+    let listing: Vec<&str> = projects
+        .iter()
+        .filter(|p| !p.archived && p.repositories.iter().any(|m| m.path == root))
+        .map(|p| p.id.as_str())
+        .collect();
+    let cursor = view
+        .selected
+        .as_ref()
+        .and_then(|row| view.project_of(row))
+        .and_then(|row| match row {
+            Item::Project(e, id) if e == environment => Some(id.clone()),
+            _ => None,
+        });
+    let (project, again) = match (listing.first(), cursor) {
+        (None, _) => (tsumugi_model::project::PERSONAL.to_owned(), false),
+        (Some(first), Some(here)) if listing.contains(&here.as_str()) => {
+            let again = here != *first;
+            (here, again)
+        }
+        (Some(first), _) => ((*first).to_owned(), false),
+    };
+    let wrap = |item: Item| {
+        if again {
+            Item::InProject(project.clone(), Box::new(item))
+        } else {
+            item
+        }
+    };
+    view.folds
+        .set(&Item::Project(environment.clone(), project.clone()), true);
+    for container in [
+        Item::Workspace(environment.clone(), root.to_path_buf()),
+        Item::Worktree(environment.clone(), path.to_path_buf()),
+        Item::Heading(environment.clone(), path.to_path_buf(), heading),
+    ] {
+        view.folds.set(&wrap(container), true);
     }
     view.filter.clear();
-    view.selected = Some(Item::Terminal(environment.clone(), id));
-    true
+    view.selected = Some(wrap(row));
 }
 
 /// What the window arranged before it closed comes back.
@@ -404,7 +481,7 @@ fn press(view: &mut TreeView, key: Key) -> Vec<Effect> {
 
 /// The rows built anew from the trees the host of each environment listed,
 /// when one of them, the filter or the folds changed since they were last
-/// built: each environment's under its heading, then
+/// built: each environment's projects, then
 /// the sessions waiting on the user in all of them. A directory's entries
 /// come from what its environment's host listed of it.
 pub(crate) fn build(view: &mut TreeView, hosts: &Hosts, pages: &[(EnvironmentId, nav::Page)]) {
@@ -435,16 +512,18 @@ pub(crate) fn build(view: &mut TreeView, hosts: &Hosts, pages: &[(EnvironmentId,
     let mut rows = Vec::new();
     for (environment, host) in hosts.each() {
         let facts = facts(host.work.as_ref());
-        let mut narrowed = nav::narrowed_by(facts.tree(), &view.filter, &facts.checkpoints);
+        let mut narrowed = nav::narrowed_with_projects(
+            facts.tree(),
+            &view.filter,
+            &facts.checkpoints,
+            &facts.projects,
+        );
         view.organize.order(environment, &mut narrowed);
         let hidden = view.organize.hidden(environment, &narrowed);
         let of = |tree: &Tree| inbox(tree).into_iter().map(|i| (environment.clone(), i));
         view.built.waiting.extend(of(facts.tree()));
         view.built.narrowed_waiting.extend(of(&narrowed));
-        let heading = Item::Environment(environment.clone());
-        let open = view.folds.is_open(&heading);
-        rows.push(heading);
-        if open {
+        {
             let read = |dir: &Path| {
                 asked
                     .borrow_mut()
@@ -483,7 +562,7 @@ pub(crate) fn build(view: &mut TreeView, hosts: &Hosts, pages: &[(EnvironmentId,
     );
     view.built.marked = rows
         .iter()
-        .filter_map(|row| match row {
+        .filter_map(|row| match row.own() {
             Item::Heading(environment, path, Heading::Files) if view.folds.is_open(row) => {
                 Some((environment.clone(), path.clone()))
             }
@@ -493,7 +572,7 @@ pub(crate) fn build(view: &mut TreeView, hosts: &Hosts, pages: &[(EnvironmentId,
     view.built.listed = asked.into_inner();
     view.built.github = rows
         .iter()
-        .filter_map(|row| match row {
+        .filter_map(|row| match row.own() {
             Item::GitHub(environment, root, listing) if view.folds.is_open(row) => {
                 Some((environment.clone(), root.clone(), *listing))
             }

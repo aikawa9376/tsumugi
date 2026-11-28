@@ -665,7 +665,10 @@ pub(crate) fn answer(state: &mut ViewState, yes: bool) -> Vec<Effect> {
             });
             let dropped = Effect::Host {
                 environment: environment.clone(),
-                request: Request::DropWorkspace { root },
+                request: Request::DropWorkspace {
+                    root,
+                    project: None,
+                },
             };
             sessions
                 .into_iter()

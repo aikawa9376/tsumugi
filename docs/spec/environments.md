@@ -1,18 +1,19 @@
 # Environments
 
 An environment is a named place to work: its connection, its agents and its
-work settings. The main window's tree lists every environment kept on this
-computer, each under a heading of its own ([tree](tree.md)), and the window
+work settings. The main window's tree lists the projects of every
+environment kept on this computer, each naming its environment while there
+are several, Personal at least ([tree](tree.md#projects)), and the window
 connects to all of them when it opens and to each one added while it is open.
 An environment that cannot be reached stays listed with the work last received
 from it, the window keeps trying it, and the window's other environments stay
 usable. Each one's tabs come back once its host lists its work. The header
 names the environment of the tab shown.
 
-Removing an environment from its heading, after asking, archives it and takes
+Removing an environment from the menu of one of its projects, after asking, archives it and takes
 it out of every window's tree; its sessions keep running on its host. A window
 cannot remove the environment it was started in. Renaming an environment on
-its heading changes its name in every window. Settings configures the
+a project's row changes its name in every window. Settings configures the
 environment of the selected tree row or the tab shown, including its name and
 connection.
 
@@ -23,7 +24,7 @@ Settings creates another environment, leaving the original alone.
 
 The agent profiles a session starts from ([settings](settings.md#profiles))
 live inside an environment; an environment is not one of them. The details
-of its heading list them, each with its login and the usage left on it
+of its projects' rows list them, each with its login and the usage left on it
 ([details](details.md)).
 
 ## Create and configure
@@ -44,7 +45,7 @@ was removed is listed again. The environment is named as the machine serves it,
 or after its work machine, unless another name is typed, and the tree lists it
 at once. Each computer keeps its own name for an environment; the last one a
 window used is what the machine offers whoever joins it next. An environment's work machine is
-paired with again from its heading's menu or its details, such as when it no
+paired with again from its projects' menus or its details, such as when it no
 longer accepts this computer; pairing with a work machine at another address than its environment keeps
 moves that environment there. Pairing from the command line
 adds an environment too, which every window lists. Testing a connection, in Settings,

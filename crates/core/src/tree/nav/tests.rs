@@ -1803,30 +1803,19 @@ fn project_and_task() -> (
     tsumugi_model::project::Project,
     tsumugi_model::LocalIssue,
 ) {
-    use tsumugi_model::project::{Member, Project};
     let tree = repositories()
         .checkout(&format!("{TASK}/api"), "/api", "tsumugi/t1")
         .found(TASK, None)
+        .found("/notes", None)
         .session(testing::session("lead").cwd(TASK))
         .session(testing::session("work").cwd(format!("{TASK}/api")))
         .session(testing::session("c").cwd("/web"))
+        .session(testing::session("n").cwd("/notes"))
         .build();
-    let project = Project {
-        id: "p1".into(),
-        name: "EC".into(),
-        description: String::new(),
-        repositories: vec![
-            Member {
-                alias: "api".into(),
-                path: "/api".into(),
-            },
-            Member {
-                alias: "web".into(),
-                path: "/web".into(),
-            },
-        ],
-        archived: false,
-    };
+    let project = testing::project("p1", "EC")
+        .repo("/api")
+        .repo("/web")
+        .build();
     let task = tsumugi_model::LocalIssue {
         members: Vec::new(),
         id: "t1".into(),
@@ -1863,43 +1852,103 @@ fn project_rows_of(
     )
 }
 
+fn project(id: &str) -> Item {
+    Item::Project(here(), id.into())
+}
+
+fn personal() -> Item {
+    project(tsumugi_model::project::PERSONAL)
+}
+
 #[test]
-fn a_project_lists_its_repositories_folded_and_its_tasks_with_what_each_runs() {
-    let (tree, project, task) = project_and_task();
-    let mut folds = Folds::default();
+fn a_project_lists_its_tasks_and_its_repositories_with_what_each_runs() {
+    let (tree, project_, task) = project_and_task();
     let rows = project_rows_of(
         &tree,
-        &folds,
-        std::slice::from_ref(&project),
+        &Folds::default(),
+        std::slice::from_ref(&project_),
         std::slice::from_ref(&task),
     );
     let in_task = |item: Item| Item::InTask("t1".into(), Box::new(item));
     let head = [
-        Item::Project(here(), "p1".into()),
-        Item::ProjectPart(here(), "p1".into(), ProjectPart::Repositories),
+        project("p1"),
         Item::ProjectPart(here(), "p1".into(), ProjectPart::Tasks),
         Item::Task(here(), "t1".into()),
         in_task(session("lead")),
         in_task(worktree(&format!("{TASK}/api"))),
         in_task(session("work")),
+        ws("/api"),
     ];
     assert_eq!(rows[..head.len()], head);
-    let depths: Vec<usize> = head.iter().map(|row| depth(&tree, row)).collect();
-    assert_eq!(depths, [0, 1, 1, 2, 3, 3, 3]);
+    let depths: Vec<usize> = head.iter().map(|row| listed_depth(&tree, row)).collect();
+    assert_eq!(depths, [0, 1, 2, 3, 3, 3, 1]);
     assert_eq!(
-        parent(&rows, |item| depth(&tree, item), &head[4]),
-        Some(head[3].clone())
+        parent(&rows, |item| listed_depth(&tree, item), &head[3]),
+        Some(head[2].clone())
     );
-    folds.set(&head[1], true);
-    let rows = project_rows_of(&tree, &folds, &[project], &[task]);
+    let web = rows.iter().position(|row| row == &ws("/web")).unwrap();
+    let personal_at = rows.iter().position(|row| row == &personal()).unwrap();
+    assert!(web < personal_at);
     assert_eq!(
-        rows[2..4],
-        [
-            Item::Member(here(), "p1".into(), "api".into()),
-            Item::Member(here(), "p1".into(), "web".into()),
-        ]
+        parent(&rows, |item| listed_depth(&tree, item), &ws("/web")),
+        Some(project("p1"))
     );
-    assert_eq!(depth(&tree, &rows[2]), 2);
+    assert_eq!(rows[personal_at + 1], ws("/notes"));
+}
+
+#[test]
+fn every_environment_lists_a_personal_project_with_what_no_named_project_lists() {
+    let t = tree();
+    let rows = project_rows_of(&t, &Folds::default(), &[], &[]);
+    assert_eq!(rows[0], personal());
+    assert_eq!(rows[1..], rows_of_workspaces(&t)[..]);
+    assert!(rows[1..].iter().all(|row| listed_depth(&t, row) >= 1));
+    let rows = project_rows_of(&Tree::default(), &Folds::default(), &[], &[]);
+    assert_eq!(rows, vec![personal()]);
+}
+
+fn rows_of_workspaces(tree: &Tree) -> Vec<Item> {
+    items(
+        &here(),
+        tree,
+        &Folds::default(),
+        &|_| Vec::new(),
+        &BTreeMap::new(),
+    )
+}
+
+#[test]
+fn a_repository_in_two_projects_is_listed_under_both_with_what_runs_in_it() {
+    let (tree, first, _) = project_and_task();
+    let second = testing::project("p2", "Admin").repo("/web").build();
+    let mut folds = Folds::default();
+    let rows = project_rows_of(&tree, &folds, &[first, second.clone()], &[]);
+    let again = |item: Item| Item::InProject("p2".into(), Box::new(item));
+    let at = rows.iter().position(|row| row == &project("p2")).unwrap();
+    assert_eq!(
+        rows[at + 1],
+        Item::ProjectPart(here(), "p2".into(), ProjectPart::Tasks)
+    );
+    assert_eq!(rows[at + 2], again(ws("/web")));
+    assert_eq!(rows[at + 3], again(files_of("/web")));
+    assert_eq!(rows[at + 4], again(sessions_of("/web")));
+    assert_eq!(rows[at + 5], again(session("c")));
+    assert_eq!(rows[at + 2].own(), &ws("/web"));
+    assert_eq!(
+        listed_depth(&tree, &rows[at + 5]),
+        listed_depth(&tree, &session("c"))
+    );
+    assert!(
+        rows.contains(&ws("/web")),
+        "its first project lists it as its own"
+    );
+    folds.set(&again(ws("/web")), false);
+    let rows = project_rows_of(&tree, &folds, &[project_and_task().1, second], &[]);
+    assert!(!rows.contains(&again(session("c"))));
+    assert!(
+        rows.contains(&session("c")),
+        "folded apart from its own row"
+    );
 }
 
 #[test]
@@ -1913,27 +1962,53 @@ fn a_task_s_folder_is_not_listed_again_as_a_directory_but_its_worktrees_stay_in_
 }
 
 #[test]
-fn an_archived_project_is_not_listed_and_a_project_without_tasks_still_is() {
-    let (tree, mut project, _) = project_and_task();
-    let rows = project_rows_of(
-        &tree,
-        &Folds::default(),
-        std::slice::from_ref(&project),
-        &[],
+fn an_archived_project_is_not_listed_and_its_repositories_go_to_personal() {
+    let (tree, mut project_, _) = project_and_task();
+    project_.archived = true;
+    let rows = project_rows_of(&tree, &Folds::default(), &[project_], &[]);
+    assert!(!rows.contains(&project("p1")));
+    assert_eq!(rows[0], personal());
+    assert_eq!(
+        parent(&rows, |item| listed_depth(&tree, item), &ws("/api")),
+        Some(personal())
     );
+}
+
+#[test]
+fn a_project_without_tasks_is_still_listed() {
+    let (tree, project_, _) = project_and_task();
+    let rows = project_rows_of(&tree, &Folds::default(), &[project_], &[]);
     assert_eq!(
         rows[..3],
         [
-            Item::Project(here(), "p1".into()),
-            Item::ProjectPart(here(), "p1".into(), ProjectPart::Repositories),
+            project("p1"),
             Item::ProjectPart(here(), "p1".into(), ProjectPart::Tasks),
+            ws("/api"),
         ]
     );
     assert!(
         rows.contains(&ws(TASK)),
-        "a folder no task claims is a directory"
+        "a folder no task claims is a directory of Personal"
     );
-    project.archived = true;
-    let rows = project_rows_of(&tree, &Folds::default(), &[project], &[]);
-    assert!(!rows.contains(&Item::Project(here(), "p1".into())));
+}
+
+#[test]
+fn a_folded_project_lists_nothing_under_it() {
+    let (tree, project_, task) = project_and_task();
+    let mut folds = Folds::default();
+    folds.set(&project("p1"), false);
+    let rows = project_rows_of(&tree, &folds, &[project_], &[task]);
+    assert_eq!(rows[..2], [project("p1"), personal()]);
+}
+
+#[test]
+fn a_project_whose_name_matches_the_filter_keeps_all_it_holds() {
+    let (tree, project_, _) = project_and_task();
+    let projects = [project_];
+    let kept = narrowed_with_projects(&tree, "EC", &[], &projects);
+    assert!(kept.workspace_of(Path::new("/api")).is_some());
+    assert!(kept.workspace_of(Path::new("/web")).is_some());
+    assert!(kept.workspace_of(Path::new("/notes")).is_none());
+    let narrowed = narrowed_with_projects(&tree, "zzz", &[], &projects);
+    assert!(narrowed.workspaces.is_empty());
 }

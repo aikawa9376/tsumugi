@@ -238,9 +238,12 @@ fn the_row_of_a_worktree_being_made_offers_nothing() {
 }
 
 #[test]
-fn the_plus_of_an_environment_s_heading_offers_only_what_starts_work_there() {
-    let start = Target::Start(Item::Environment(crate::testing::there()));
-    assert_eq!(actions(start.clone(), None), STARTS);
+fn the_plus_of_a_project_offers_only_what_starts_work_there() {
+    let start = Target::Start(Item::Project(
+        crate::testing::there(),
+        tsumugi_model::project::PERSONAL.into(),
+    ));
+    assert_eq!(actions(start.clone(), None), STARTS[..6]);
     for (action, label) in entries(&start, None, &here(), Reach::Here) {
         assert!(action.icon().is_some(), "{label}");
         assert!(action.spec().row.is_some(), "{label}");
@@ -345,7 +348,10 @@ fn closing_a_tab_and_stopping_its_agent_or_terminal_are_distinct_actions() {
 
 fn heading_groups(environment: EnvironmentId, reach: Reach) -> Vec<Vec<Action>> {
     groups(
-        &Target::Row(Item::Environment(environment)),
+        &Target::Row(Item::Project(
+            environment,
+            tsumugi_model::project::PERSONAL.into(),
+        )),
         None,
         &here(),
         reach,
@@ -355,13 +361,14 @@ fn heading_groups(environment: EnvironmentId, reach: Reach) -> Vec<Vec<Action>> 
     .collect()
 }
 
-const STARTS: [Action; 6] = [
+const STARTS: [Action; 7] = [
     Action::SessionNew,
     Action::ShellOpen,
     Action::NeovimOpen,
     Action::BrowserOpen,
     Action::LocalIssues,
     Action::WorkspaceAdd,
+    Action::ProjectOpen,
 ];
 const CONFIGURES: [Action; 3] = [
     Action::SettingsOpen,
@@ -370,7 +377,7 @@ const CONFIGURES: [Action; 3] = [
 ];
 
 #[test]
-fn an_environment_s_heading_starts_work_in_it_configures_it_and_removes_it() {
+fn a_project_s_row_starts_work_in_it_makes_projects_and_configures_and_removes_its_environment() {
     use crate::testing::there;
 
     assert_eq!(
@@ -392,7 +399,7 @@ fn the_window_s_own_environment_is_never_offered_for_removal() {
 }
 
 #[test]
-fn a_work_machine_s_heading_pairs_again_and_retries_only_while_the_window_waits_to() {
+fn a_work_machine_s_projects_pair_again_and_retries_only_while_the_window_waits_to() {
     use crate::testing::there;
 
     let reaching = |retryable| heading_groups(there(), Reach::Machine { retryable })[2].clone();
@@ -412,7 +419,10 @@ fn a_work_machine_s_heading_pairs_again_and_retries_only_while_the_window_waits_
 
 #[test]
 fn every_entry_of_a_heading_s_menu_shows_an_icon_and_has_a_row_in_the_table() {
-    let target = Target::Row(Item::Environment(crate::testing::there()));
+    let target = Target::Row(Item::Project(
+        crate::testing::there(),
+        tsumugi_model::project::PERSONAL.into(),
+    ));
     for (action, label) in entries(&target, None, &here(), Reach::Machine { retryable: true }) {
         assert!(action.icon().is_some(), "{label}");
         assert!(action.spec().row.is_some(), "{label}");

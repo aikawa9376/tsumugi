@@ -29,7 +29,10 @@ fn active(run: &Scenario) -> Option<Tab> {
 #[test]
 fn a_browser_opens_for_the_selected_environment_without_starting_a_program() {
     let run = Scenario::new()
-        .send(Msg::TreeSelect(Some(Item::Environment(there()))))
+        .send(Msg::TreeSelect(Some(Item::Project(
+            there(),
+            tsumugi_model::project::PERSONAL.into(),
+        ))))
         .send(Msg::Focus(Area::Sidebar))
         .send(Msg::Window(Action::BrowserOpen));
     let tab = active(&run).unwrap();
@@ -2492,11 +2495,23 @@ fn a_new_session_asked_on_a_project_or_its_tasks_asks_for_a_task_instead() {
 fn the_project_sheet_changes_the_project_selected_and_makes_one_elsewhere() {
     let cases = [
         (Item::Project(here(), "p1".into()), Some("p1")),
-        (Item::Member(here(), "p1".into(), "api".into()), Some("p1")),
-        (Item::Session(here(), "a".into()), None),
+        (Item::Workspace(here(), "/r".into()), Some("p1")),
+        (Item::Session(here(), "a".into()), Some("p1")),
+        (
+            Item::Project(here(), tsumugi_model::project::PERSONAL.into()),
+            None,
+        ),
     ];
     for (row, project) in cases {
-        let opened = listed_with([session("a")])
+        let opened = Scenario::new()
+            .send(opened(None))
+            .event(listing([session("a")]).with(|work| {
+                work.tree.projects = vec![
+                    tsumugi_model::testing::project("p1", "EC")
+                        .repo("/r")
+                        .build(),
+                ]
+            }))
             .send(Msg::TreeSelect(Some(row.clone())))
             .send(Msg::Focus(Area::Sidebar))
             .send(Msg::Perform {

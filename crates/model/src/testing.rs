@@ -342,3 +342,46 @@ impl ProfileBuilder {
         self.0
     }
 }
+
+/// A project the user named `name`, with `id` and no repository yet.
+pub fn project(id: impl Into<String>, name: impl Into<String>) -> ProjectBuilder {
+    ProjectBuilder(crate::project::Project {
+        id: id.into(),
+        name: name.into(),
+        description: String::new(),
+        repositories: Vec::new(),
+        archived: false,
+    })
+}
+
+/// A [`crate::project::Project`] being built; see [`project`].
+#[derive(Debug, Clone)]
+#[must_use]
+pub struct ProjectBuilder(crate::project::Project);
+
+impl ProjectBuilder {
+    /// The repository at `path`, known as the last part of it.
+    pub fn repo(mut self, path: impl Into<PathBuf>) -> Self {
+        let path = path.into();
+        self.0.repositories.push(crate::project::Member {
+            alias: crate::project::alias_for(&path),
+            path,
+        });
+        self
+    }
+
+    pub fn archived(mut self) -> Self {
+        self.0.archived = true;
+        self
+    }
+
+    pub fn build(self) -> crate::project::Project {
+        self.0
+    }
+}
+
+impl From<ProjectBuilder> for crate::project::Project {
+    fn from(builder: ProjectBuilder) -> Self {
+        builder.build()
+    }
+}

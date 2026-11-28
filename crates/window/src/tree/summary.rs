@@ -52,7 +52,7 @@ impl Summary {
 /// for rows under it. Folds do not affect the work counted here.
 pub(super) fn summarize(tree: &Tree, marks: &Completions, row: &Item) -> Option<Summary> {
     let heading = match row {
-        Item::Environment(_) | Item::Workspace(..) | Item::Worktree(..) => None,
+        Item::Project(..) | Item::Workspace(..) | Item::Worktree(..) => None,
         Item::Across(_, _, heading) | Item::Heading(_, _, heading)
             if !matches!(heading, Heading::Files | Heading::Browser) =>
         {
@@ -173,7 +173,7 @@ mod tests {
             .updated(&tree, Some(Viewed::Session("seen")))
             .updated(&tree, Some(Viewed::Terminal(1)));
         for row in [
-            Item::Environment(environment()),
+            Item::Project(environment(), tsumugi_model::project::PERSONAL.into()),
             Item::Workspace(environment(), "/api".into()),
             Item::Worktree(environment(), "/api".into()),
             Item::Heading(environment(), "/api".into(), Heading::Sessions),
@@ -184,7 +184,12 @@ mod tests {
             assert!(summary.states.is_empty(), "{row:?}: {summary:?}");
             assert!(!summary.label().contains("idle"));
         }
-        let summary = summarize(&tree, &marks, &Item::Environment(environment())).unwrap();
+        let summary = summarize(
+            &tree,
+            &marks,
+            &Item::Project(environment(), tsumugi_model::project::PERSONAL.into()),
+        )
+        .unwrap();
         assert_eq!((summary.sessions, summary.terminals), (2, 1));
     }
 
@@ -202,7 +207,12 @@ mod tests {
             .checkout("/api/topic", "/api", "topic")
             .build();
         let marks = Completions::default();
-        let summary = summarize(&tree, &marks, &Item::Environment(environment())).unwrap();
+        let summary = summarize(
+            &tree,
+            &marks,
+            &Item::Project(environment(), tsumugi_model::project::PERSONAL.into()),
+        )
+        .unwrap();
         assert_eq!(summary.sessions, 3);
         assert_eq!(summary.terminals, 0);
         assert_eq!(
@@ -257,9 +267,13 @@ mod tests {
         assert_eq!(summary.sessions, 1);
         assert_eq!(summary.states, vec![(State::Working, 1)]);
         assert_eq!(
-            summarize(&full, &marks, &Item::Environment(environment()))
-                .unwrap()
-                .sessions,
+            summarize(
+                &full,
+                &marks,
+                &Item::Project(environment(), tsumugi_model::project::PERSONAL.into())
+            )
+            .unwrap()
+            .sessions,
             2
         );
     }
@@ -283,7 +297,12 @@ mod tests {
             .session(session("done").cwd("/api").state(State::Done))
             .build();
         let marks = Completions::default().updated(&tree, Some(Viewed::Session("done")));
-        let summary = summarize(&tree, &marks, &Item::Environment(environment())).unwrap();
+        let summary = summarize(
+            &tree,
+            &marks,
+            &Item::Project(environment(), tsumugi_model::project::PERSONAL.into()),
+        )
+        .unwrap();
         assert_eq!(summary.sessions, 6);
         assert_eq!(
             summary.states,
@@ -296,7 +315,7 @@ mod tests {
         let unseen = summarize(
             &tree,
             &Completions::default(),
-            &Item::Environment(environment()),
+            &Item::Project(environment(), tsumugi_model::project::PERSONAL.into()),
         )
         .unwrap();
         assert!(unseen.states.contains(&(State::Done, 1)));
@@ -324,7 +343,12 @@ mod tests {
         assert_eq!(summary.sessions, 0);
         assert_eq!(summary.terminals, 3);
         assert_eq!(summary.states, vec![(State::Working, 1)]);
-        let all = summarize(&tree, &marks, &Item::Environment(environment())).unwrap();
+        let all = summarize(
+            &tree,
+            &marks,
+            &Item::Project(environment(), tsumugi_model::project::PERSONAL.into()),
+        )
+        .unwrap();
         assert_eq!(all.terminals, 3);
         assert_eq!(all.neovims, 1);
         assert!(all.states.contains(&(State::Failed, 1)));
@@ -346,7 +370,7 @@ mod tests {
         let summary = summarize(
             &tree,
             &Completions::default(),
-            &Item::Environment(environment()),
+            &Item::Project(environment(), tsumugi_model::project::PERSONAL.into()),
         )
         .unwrap();
         assert_eq!(summary.sessions, 1);
@@ -398,7 +422,7 @@ mod tests {
         let all = summarize(
             &tree,
             &Completions::default(),
-            &Item::Environment(environment()),
+            &Item::Project(environment(), tsumugi_model::project::PERSONAL.into()),
         )
         .unwrap();
         assert_eq!((all.sessions, all.terminals, all.neovims), (1, 1, 1));
@@ -410,9 +434,13 @@ mod tests {
         let tree = tree().build();
         let marks = Completions::default();
         assert!(
-            summarize(&tree, &marks, &Item::Environment(environment()))
-                .unwrap()
-                .is_empty()
+            summarize(
+                &tree,
+                &marks,
+                &Item::Project(environment(), tsumugi_model::project::PERSONAL.into())
+            )
+            .unwrap()
+            .is_empty()
         );
         for row in [
             Item::Heading(environment(), "/api".into(), Heading::Files),

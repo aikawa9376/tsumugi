@@ -73,7 +73,7 @@ Each environment a window shows uses its own work machine for its work,
 filesystem and programs. The window never starts a local host to replace an
 unavailable remote one.
 The connection state remains visible, including how old the displayed work
-is during a disconnect, on each environment's heading. A connection that
+is during a disconnect, on the rows of each environment's projects. A connection that
 keeps failing is reported in the status line once, naming its environment
 while the window shows several. Reconnection preserves the terminal host's identity;
 a replacement terminal host requires opening a new connection explicitly.
@@ -205,8 +205,8 @@ or cannot connect, when the work machine has no matching `tsumugi` and
 `--install` was not given or cannot send one, when the tunnel does not come
 up, or when no gateway answers through it.
 
-The environment made this way remembers its ssh destination. Its heading's
-menu then offers Open in editor (Remote-SSH), which opens VS Code, VS Code
+The environment made this way remembers its ssh destination. The menu of
+each of its projects' rows then offers Open in editor (Remote-SSH), which opens VS Code, VS Code
 Insiders or Cursor through Remote-SSH, or Zed by its ssh address, on that work
 machine; `$TSUMUGI_REMOTE_EDITOR` names the editor's program, VS Code's
 `code` when it is not set.

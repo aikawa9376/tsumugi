@@ -61,6 +61,37 @@ pub fn narrowed_by(tree: &Tree, text: &str, checkpoints: &[tsumugi_model::Checkp
     narrowed_to_names(&kept, &rest)
 }
 
+/// [`narrowed_by`], with the repositories of each project not archived
+/// whose name `text` matches kept with all they hold.
+pub fn narrowed_with_projects(
+    tree: &Tree,
+    text: &str,
+    checkpoints: &[tsumugi_model::Checkpoint],
+    projects: &[tsumugi_model::project::Project],
+) -> Tree {
+    let mut out = narrowed_by(tree, text, checkpoints);
+    let query = Query::new(&split_statuses(text).1);
+    if query.is_empty() {
+        return out;
+    }
+    let roots: Vec<&Path> = projects
+        .iter()
+        .filter(|p| !p.archived && query.matches(&p.name))
+        .flat_map(|p| p.repositories.iter().map(|m| m.path.as_path()))
+        .collect();
+    for ws in tree
+        .workspaces
+        .iter()
+        .filter(|ws| roots.contains(&ws.root.as_path()))
+    {
+        match out.workspaces.iter_mut().find(|kept| kept.root == ws.root) {
+            Some(kept) => *kept = ws.clone(),
+            None => out.workspaces.push(ws.clone()),
+        }
+    }
+    out
+}
+
 /// `text` with the word `status:<status>` added, or taken away when it is
 /// there, as clicking a status chip narrows the tree to a status or widens it.
 pub fn status_toggled(text: &str, status: tsumugi_model::WorktreeStatus) -> String {
@@ -141,12 +172,8 @@ pub fn place_of(tree: &Tree, item: &Item) -> Option<Place> {
         Item::Worktree(_, path) | Item::Heading(_, path, _) | Item::File { worktree: path, .. } => {
             Some(at(path))
         }
-        Item::Gathered(own) | Item::InTask(_, own) => place_of(tree, own),
-        Item::Environment(_)
-        | Item::Project(..)
-        | Item::ProjectPart(..)
-        | Item::Member(..)
-        | Item::Task(..) => None,
+        Item::Gathered(own) | Item::InTask(_, own) | Item::InProject(_, own) => place_of(tree, own),
+        Item::Project(..) | Item::ProjectPart(..) | Item::Task(..) => None,
         // Not the root itself: a bare repository, a submodule or a separate
         // git directory is named by its git directory.
         Item::Workspace(_, root)

@@ -360,13 +360,16 @@ impl AppCtx {
         });
     }
 
-    /// Select `environment`'s heading, once the window lists what the
-    /// catalog keeps now; one archived is not listed, and says so.
+    /// Select `environment`'s Personal project, once the window lists what
+    /// the catalog keeps now; one archived is not listed, and says so.
     pub(crate) fn show_environment(&self, environment: &Environment) {
         self.follow_catalog();
         let id = EnvironmentId::new(&environment.id);
         if self.links.peek().shows(&id) {
-            self.dispatch(Msg::TreeSelect(Some(Item::Environment(id))));
+            self.dispatch(Msg::TreeSelect(Some(Item::Project(
+                id,
+                tsumugi_model::project::PERSONAL.into(),
+            ))));
         } else if environment.archived {
             self.notice(format!("{} is removed; restore it first", environment.name));
         }
