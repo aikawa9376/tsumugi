@@ -3,8 +3,8 @@
 On Linux, Tsumugi publishes its input destination through an
 application-independent input-context protocol. An integration can discover
 the foreground process through the operating system and subscribe by PID,
-without knowing the application name, its configuration or its selected work
-environment. Application identity and window titles keep their usual meaning.
+without knowing the application name, its configuration or the machine its
+work runs on. Application identity and window titles keep their usual meaning.
 
 ## Subscription format
 

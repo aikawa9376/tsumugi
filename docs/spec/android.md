@@ -31,7 +31,7 @@ revoke` or Settings on the work machine does.
 
 ## What waits
 
-The app lists the sessions of the machine's own environment that wait on you,
+The app lists the sessions of the machine that wait on you,
 the one that began to wait last first, each with its name, its workspace, its
 agent, and the last words of you and of its agent in its conversation, where
 the work host reads them.

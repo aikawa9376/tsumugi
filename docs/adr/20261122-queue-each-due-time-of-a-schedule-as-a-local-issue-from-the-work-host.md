@@ -24,7 +24,7 @@ schedule never has more than one request unfinished in the queue.
   each directory and the recovery of the queue, which would then be written a
   second time.
 - Leave the timing to the operating system's scheduler. It does not follow the
-  work host's environments, is not seen from the windows, and cannot tell
+  work host's machine, is not seen from the windows, and cannot tell
   whether the previous request is still working.
 - Let a window hold the timer. Closing the window would stop the schedule, and
   two windows would run it twice.

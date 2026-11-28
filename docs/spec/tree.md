@@ -4,8 +4,10 @@ Every row at the top of the tree is a [project](projects.md): one the user
 named, with its Sessions, Repositories, Resources and Issues, or a
 repository or directory no project names, listed as a project of its own
 with what runs in it straight under it ([details](sessions.md)). Projects are
-not divided by [environment](environments.md): a project's repositories can
-be in any of them, and the environments are listed apart, below the tree.
+not divided by [machine](remote-execution.md#machines): a project's
+repositories can be on this computer or any work machine paired with it, and
+no machine has a row of its own. Below the tree, Add Project makes a new
+project ([projects](projects.md#projects)).
 Sessions started outside Tsumugi are not listed; their conversations can be
 resumed in Tsumugi ([resuming](sessions.md#resuming-a-past-conversation)).
 
@@ -30,23 +32,9 @@ directory it runs in. A repository taken out of its last project is listed as
 a project of its own again while it is kept in the tree
 ([below](#workspaces-and-worktrees)); one added to a project leaves its own.
 
-A row of work in an environment other than this computer is marked with the
-environment's mark, and names the environment when the pointer rests on it.
-While a row is selected, the rows of the other environments are drawn as
-they are; nothing of the tree is dimmed by environment.
-
-## Environments
-
-Below the tree, each environment kept on this computer has a row of its own:
-its name, and in words whether it is being reached, cannot be reached, with
-how old its work is, reads only, or holds a change sent there that needs you.
-Selecting one shows it in the details: how its connection stands, what went
-wrong, a way to try again at once or to pair with its work machine again,
-the address and key of its work machine, its agents, the drafts and changes
-waiting for it, and a way to its settings. Its menu holds its settings,
-renaming it in place, trying its work machine again at once while the window
-waits to, pairing with its work machine again, and removing it. Adding an
-environment is done from there too ([environments](environments.md)).
+A row of work on a machine other than this computer is marked with the
+machine's mark, and names the machine when the pointer rests on it. While
+the machine cannot be reached, the mark says so, with how old its work is.
 
 ## Workspaces and worktrees
 
@@ -303,7 +291,7 @@ unresolved one with no card selected.
 
 The request is written in the draft of a new session on the pull request, in
 the worktree that has its branch checked out where there is one, otherwise in
-a worktree made for it as `n` on its row does. It says the environment, the
+a worktree made for it as `n` on its row does. It says the machine, the
 repository, the branch and its base, and the worktree; gives the pull request's
 title and link; and, for checks, each failed one with its name, link and the
 end of its log, those still running by name, and for threads each one's file,
@@ -507,24 +495,27 @@ projects, sessions, terminals, worktrees and workspaces; a project, a
 worktree or a workspace that matches keeps all it holds, and the rows keep the tree's order. The sessions
 waiting on you are listed again at the bottom of the tree, apart from it.
 
-The same directory in two environments is two rows. The sessions waiting on
-you are gathered from every environment, and going round the sessions
+The same directory on two machines is two rows. The sessions waiting on
+you are gathered from every machine, and going round the sessions
 reaches each of them. A session, a shell or a Neovim started from a row, or
-beside a tab, starts in the environment of that row or tab, and new work
+beside a tab, starts on the machine of that row or tab, and new work
 started from a row goes into the project of that row. From a project of its
 own, a new session, a shell or a Neovim starts in its directory; from a
 named project, a shell or a Neovim opens the picker on the project's
 repositories.
 The `+` on a project offers what starts work in it: a new session, or a task
 in a named project ([tasks](projects.md#tasks)), a shell, a Neovim, and Add
-to Tree for any directory.
+Repository, which adds a repository to it
+([below](#adding-a-repository)).
 
 ## Going to a session or starting one
 
 `Mod+p`, `w`, `+` beside the tree's filter, or the Session menu opens the
 **picker**. Its first row starts a [scratch session](#scratch-sessions). It
-lists every session next, each with where it runs and how it stands, and then
-the directories to start a new session in:
+lists every session next, each with where it runs and how it stands, then
+the named projects, and then, as projects of their own, the directories to
+start a new session in, of every machine reached, each of a work machine
+marked with it:
 
 - the directories the tree lists;
 - the directories Claude Code has been used in, the most recent first;
@@ -539,9 +530,10 @@ need the user, those waiting on the user first and those finished unseen
 next, and of those that stand alike the one the window last saw change comes
 first. The tree keeps its own order.
 
-Typing narrows both by a fuzzy match, fzf's syntax included: a session on its
-name and where it runs, a directory on its path. The sessions stay above the
-directories however well either answers, and the scratch row stays on top
+Typing narrows them by a fuzzy match, fzf's syntax included: a session on its
+name and where it runs, a project on its name, a directory on its path and
+its machine's name. The sessions stay above the projects, and the projects
+above the directories, however well either answers, and the scratch row stays on top
 while what is typed matches its words. A word `@` followed by a state, or the
 start of one, keeps only the sessions in that state, `@w` those waiting on
 the user, and offers nothing else. While the rows move as sessions change, the
@@ -549,7 +541,8 @@ cursor stays on the row it is on. The keys [over the window](keys.md#over-the-wi
 move, choose and close the picker.
 
 Choosing a session opens it as its row in the tree would, leaving the keys
-where they were. Choosing a directory opens a new session there: the first
+where they were. Choosing a named project opens its New Task
+([tasks](projects.md#tasks)). Choosing a directory opens a new session there: the first
 prompt sent starts it, named from a first line `name: <label>`, or else
 from its first words, a path or a URL among them by what it names. A prompt
 with words in another script, Japanese for one, is named by its own letters
@@ -557,10 +550,8 @@ as far as a row of the tree holds them, cut where a word likely ends. A name
 made from the prompt stands until the session's agent
 [names the session](sessions.md#renaming-a-session).
 
-A window showing more than one environment offers the sessions and the
-directories of each, every row naming its environment, and a new session
-starts in the environment its directory was chosen in. Its file tree and its
-scratch row are of the environment of the selected row or the tab shown.
+Its file tree and its scratch row are of the machine of the selected row or
+the tab shown.
 
 `Ctrl+f` turns the picker into a [file tree](#file-trees) for a directory the
 list does not offer. It shows the directories under the home directory of the work machine it
@@ -576,7 +567,7 @@ directory's workspace to the tree with nothing started there.
 Typing a repository ghq can clone — `host/owner/repo` or a URL git clones
 from — offers a row to clone it after
 the directories, which typing a filter and `Enter` therefore never chooses
-over a directory that matches, in each environment where ghq is offered as
+over a directory that matches, on each machine where ghq is offered as
 above and does not keep that repository already. Choosing it runs `ghq get`
 on that work machine in a terminal shown with the keys, so whatever the clone asks, a
 passphrase or a host to trust, is answered there. Once the clone succeeds,
@@ -597,28 +588,35 @@ the slash. Where `gh` is not installed or not logged in, no owner is
 offered, and `github:owner/repo` typed in full offers that repository
 alone.
 
-Add to Tree, in the Session menu, on a project's `+` or `A` in the tree,
-opens the picker on the directories alone, of the environment it was opened
-in: choosing one, from the list or the file tree, adds its workspace to the
-project of the row selected, and `Ctrl+s` and `Ctrl+e` still open a shell
-and Neovim there. In a named project the workspace is added as a repository
-of it, as its sheet adds one ([projects](projects.md#projects)); a directory
-outside git, or one the project refuses, is listed as a project of its own
-instead, and the status line says why. With no row selected, or one of a
-project of its own, it is listed as a project of its own; a repository a
-named project already has stays listed there. `Ctrl+t` in the picker and a repository cloned from it are added the
-same way.
+## Adding a repository
+
+Add Repository, on a project's `+`, in its menu or `A` in the tree, and Add
+to Tree in the Session menu open the picker on the directories alone, of
+every machine reached, each of a work machine marked with it. Choosing one,
+from the list or the file tree, adds its workspace to the project of the row
+selected, and `Ctrl+s` and `Ctrl+e` still open a shell and Neovim there. In a
+named project the workspace is added as a repository of it, as its sheet
+adds one ([projects](projects.md#projects)); a directory outside git, or one
+the project refuses, is listed as a project of its own instead, and the
+status line says why. With no row selected, or one of a project of its own,
+it is listed as a project of its own; a repository a named project already
+has stays listed there. `Ctrl+t` in the picker and a repository cloned from
+it are added the same way.
+
+Its last row pairs with a work machine not paired yet
+([machines](remote-execution.md#machines)); once paired, the picker lists
+that machine's directories too, and the file tree can browse it.
 
 The `+` of a project, a workspace or a worktree also opens
 [Local Issues](local-issues.md), where requests can be queued for the
-environment's default agent. The working directory is filled from the row
+machine's default agent. The working directory is filled from the row
 where it was opened and can be changed before queuing the request.
 
 `n` on a row starts a session in that row's worktree or directory without the
 picker. `Ctrl+q }` and `Ctrl+q {` open a session of the next and the
 previous workspace without asking, the one last shown there.
 
-`Mod+j` goes round every session of every environment, those that need you
+`Mod+j` goes round every session of every machine, those that need you
 first: the sessions waiting on you, then those finished unseen, then the rest
 in the tree's order; `Mod+k` goes round the other way. It moves the tree's
 cursor to the session's own row, unfolding the way to it and showing its
@@ -650,7 +648,7 @@ session or starts one as above. The sources are:
   where it is checked out; choosing one goes to it, and `Ctrl+o` switches the
   worktree shown to it instead ([branches](#going-to-a-branch)). They are read
   only while a scope that searches them is in use;
-- **conversations**, every conversation the agents kept in the environment
+- **conversations**, every conversation the agents kept on the machine
   shown ([resuming](sessions.md#resuming-a-past-conversation)), searched for
   the words typed in what the user and the agent said, not in what tools
   printed; a letter's case is ignored unless one is typed in upper case. Each
@@ -674,7 +672,7 @@ prefix wins over the scope stepped to. A prefix of letters stands alone as a
 word. The picker starts with scopes for going to a session or a directory,
 for the actions, the files, the resources, the worktrees, the branches and the
 conversations each alone, and for the worktrees, resources and files together; the settings replace them with any mix and any
-prefixes ([settings](reference/settings.md#picker)). Adding to the tree
+prefixes ([settings](reference/settings.md#picker)). Adding a repository
 offers directories alone, whatever the scopes say.
 
 ## Scratch sessions

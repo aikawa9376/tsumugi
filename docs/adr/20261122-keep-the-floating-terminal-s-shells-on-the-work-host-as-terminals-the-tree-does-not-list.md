@@ -16,7 +16,7 @@ would lose its program with it.
 The floating terminal's shells are terminals of the work host like any other,
 marked as floating when started. The tree leaves floating terminals out; the
 window reads the panel's tabs off the same listing as every terminal, and
-holds only whether the panel is open and has the keys. Each environment's work
+holds only whether the panel is open and has the keys. Each machine's work
 host holds its own floating shells.
 
 ## Alternatives considered

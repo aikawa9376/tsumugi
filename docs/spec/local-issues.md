@@ -1,10 +1,10 @@
 # Local issues
 
-Local issues keep work to do in an environment, without a GitHub account.
+Local issues keep work to do on a machine, without a GitHub account.
 Open Local Issues from a `+` menu, choose the working directory, and write a
 title and a description. Local issues also appear in the workspace's Issues
 list alongside GitHub issues, marked as local. Saving an issue leaves it open;
-its Start button queues it for work. Queuing authorizes the environment's
+its Start button queues it for work. Queuing authorizes the machine's
 default agent profile to start a session and work on that request with its
 normal permissions.
 
@@ -34,8 +34,8 @@ before its issue can be closed or deleted.
 
 Restarting the work host retains issues and follows sessions already started.
 A start interrupted before it can be confirmed is not silently repeated.
-An environment begins processing its saved queue when its host serves it
-again. Issues belong to that environment on the work machine, so every
+A machine begins processing its saved queue when its host serves it
+again. Issues belong to that machine, so every
 window connected to it sees the same work.
 
 ## Trying an issue several ways
@@ -95,7 +95,7 @@ discretion ([leader mode](leader-mode.md)).
 ## From the command line
 
 `tsumugi issue` does from a terminal what the Issues window does, through the
-running work host of the environment, starting it where none runs; every
+running work host of the machine, starting it where none runs; every
 window sees the change as it does one made there.
 
 ```
@@ -108,8 +108,8 @@ tsumugi issue cancel|retry|close|reopen|delete <issue>
 
 Each takes `--json`, which prints `{"ok":true,"result":…}`, or on failure
 `{"ok":false,"error":{"code":…,"message":…}}`, and `--instance <name>` to act
-in the environment of another instance, as the other commands do. A command
-typed in a session acts in that session's environment.
+in another instance, as the other commands do. A command
+typed in a session acts on that session's machine.
 
 An issue is named by its number, which `list` shows and which is never given
 to another issue, or by the start of its id. A name that fits no issue or

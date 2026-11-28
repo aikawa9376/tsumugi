@@ -9,10 +9,9 @@ infrastructure, not always on one machine. A change to the product touches
 some of them, and the material that explains the product belongs to none of
 them. Listing work by the repository it runs in splits one change across as
 many places as it has repositories and leaves the shared material nowhere.
-Filing what no project named under a catch-all of each environment, and
-heading projects by their environment, gave the tree a second way of grouping
-work and tied a product to one machine, so acting on the environment from a
-project's row acted on every project of it.
+Filing what no project named under a catch-all of each machine, and heading
+projects by their machine, gave the tree a second way of grouping work and
+tied a product to one machine.
 
 ## Decision
 
@@ -26,19 +25,19 @@ something runs in, or the user added, that no project names is listed as a
 project of its own holding only that repository, until the user files it.
 
 Projects are kept by the work host of the user's own computer. A repository
-of a project names the environment it is in, and the tree marks one that is
-on another machine; nothing else of the project depends on where its
+of a project names the machine it is on, and the tree marks one that is on
+another machine; nothing else of the project depends on where its
 repositories are.
 
 ## Alternatives considered
 
-- A catch-all project per environment for what no project names. Work is then
+- A catch-all project per machine for what no project names. Work is then
   grouped two ways, and a product's place in the tree depends on the machine
   its repositories are on.
 - Projects only, with every directory filed by the user before it is listed.
   Work that starts as a conversation in a directory would have to be filed
   before it is understood.
-- Keep each project on the work host of one environment. A product whose
+- Keep each project on the work host of one machine. A product whose
   repositories are on two machines could not be one project.
 - Derive projects from the disk, such as every repository below one folder.
   Which repositories make a product is the user's knowledge, and the same
@@ -49,12 +48,12 @@ repositories are.
 ## Consequences
 
 - A project is a record its repositories are references from, and they can go
-  missing, or their environment become unreachable, without it being lost.
+  missing, or their machine become unreachable, without it being lost.
 - A project of one repository is made from what no project lists rather than
   kept as a record, so naming the repository in a project removes it, and
   taking it out of its last project brings it back.
-- The tree has no level for environments, and acting on an environment is
-  done where environments are listed, never from a project's row.
+- The tree has no level for machines, and nothing done from a project's row
+  acts on a machine.
 - The same row can stand in several projects, so a row is known by the
   project it is listed under as well as by what it shows.
 - Where a project's session belongs is told by the project, not guessed from

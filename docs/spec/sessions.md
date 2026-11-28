@@ -36,8 +36,8 @@ is not logged in offers to open the login terminal
 ([settings](settings.md#agent-setups-in-the-settings-window)), which runs that
 program, and asks again once that terminal ends or, while it is open, when
 asked to or cancelled; one whose program cannot be found says so. A draft
-asks in its own environment, whose login is its own even for a profile of
-the same name elsewhere; a draft of an environment on a work machine says to
+asks on its own machine, whose login is its own even for a profile of
+the same name elsewhere; a draft on a work machine says to
 log in there instead of offering the login terminal. However
 it is started, from a draft, `tsumugi session start` or another session, a
 session is refused before anything is recorded or runs when its profile is
@@ -194,7 +194,7 @@ input. Every agent session Tsumugi starts, from the window, from
 `$EDITOR`, keeping the user's own editor in `$TSUMUGI_USER_EDITOR`; every
 terminal keeps the user's editor. A window asks for the input only of a
 session started this way, and `tsumugi editor` offers the file to each window
-showing the session's environment, as its own or beside it, in turn, so the
+showing the session's machine, in turn, so the
 input reaches the window that asked for it. A
 JSONL request `{"op":"editor","path":"/tmp/prompt.md"}` receives
 `{"taken":2}` when two lines were taken, or `"declined"` when the window did
@@ -234,10 +234,7 @@ flowchart LR
 
 The folder of either socket has to be yours and open to no one else: Tsumugi
 makes it so when it makes the folder, and refuses one already there that is
-not, leaving it as it is. The one exception is an environment's own folder in
-Tsumugi's state, which a window may have made first: the work host closes it to
-others before serving the environment from it.
-
+not, leaving it as it is. 
 A window works with a host whenever they share a version of its protocol,
 whichever build of Tsumugi either is, so an update of Tsumugi that leaves the
 protocols alone asks nothing of the user. The window starts the work host of
@@ -245,9 +242,9 @@ its instance when none answers, and the work host starts the terminal host.
 A work host the window cannot work with, or one of another build, the window
 replaces without asking; nothing ends with it. A terminal host the window
 cannot work with the window never replaces on its own: it shows a banner
-offering to restart it, with the build the host says it is. Each environment
+offering to restart it, with the build the host says it is. Each machine
 the window shows has its terminal host judged so, and the banner names the
-environment when it is not the window's own.
+machine when it is not this computer.
 
 `tsumugi daemon stop` stops the terminal host of the instance and waits until
 its process is gone; `tsumugi daemon restart` stops it, if one runs, and starts
@@ -263,8 +260,8 @@ the work host's would cut it off from its work host.
 The window restarts the terminal host with Restart Session Daemon
 (`daemon.restart`), only after the user confirms that every session ends
 until brought back:
-that of the environment the banner names, or else of the selected row's or
-the shown tab's environment.
+that of the machine the banner names, or else of the selected row's or
+the shown tab's machine.
 
 The hosts and session commands can be built without the desktop window. That
 build never opens a window, and refuses the window's editor integration. Its

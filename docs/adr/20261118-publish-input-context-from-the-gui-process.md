@@ -14,7 +14,7 @@ away from an editor.
 Publish input context from the GUI process, deriving the destination from the
 same policy that delivers its keys. Local integrations can identify that
 process through the operating system's foreground window and subscribe
-without depending on Tsumugi's selected work environment.
+without depending on Tsumugi's selected work machine.
 
 ## Alternatives considered
 

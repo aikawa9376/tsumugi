@@ -2,18 +2,16 @@
 
 Tsumugi's settings are changed in its Settings window, opened with Command
 comma or the gear in the header. It configures the
-[environment](environments.md) of the selected tree row or the tab shown,
-which its title names: its name and connection, a test of that connection,
-and its agents, programs and working paths. Removed environments are restored
-there. Environments are added below the main window's tree.
+[machine](remote-execution.md#machines) of the selected tree row or the tab
+shown, which its title names: its agents, programs and working paths.
 
-Its sidebar lists that environment's work settings under the environment's
-name, and below them, under All environments, what belongs to this computer
-for every environment: the appearance and its themes, the window, the
-console panel's console and prompt with their embedded Neovims, what the
-details panel is made of, the key bindings, accepting connections from
-other computers, and the removed environments. These stay editable while the environment cannot be
-reached. Changes apply to windows using the same settings owner and remain
+Its sidebar lists that machine's work settings under the machine's name,
+and below them, under All machines, what belongs to this computer for every
+machine: the appearance and its themes, the window, the console panel's
+console and prompt with their embedded Neovims, what the details panel is
+made of, the key bindings, accepting connections from other computers, and
+Machines, the work machines kept with how each is reached. These stay
+editable while the machine cannot be reached. Changes apply to windows using the same settings owner and remain
 for the next run. The settings and key binding files are saved whole, never
 left half written, and one kept elsewhere and linked to is saved where it is
 kept, the link left as it is. A stale save is refused rather than overwriting newer work
@@ -21,8 +19,8 @@ settings.
 
 The appearance, the light theme and the dark theme are chosen once, on this
 computer, and the window writes them into the work settings of each
-environment it reaches and can write to, once as it reaches it where they
-differ and again whenever you change them, leaving the environment's other
+machine it reaches and can write to, once as it reaches it where they
+differ and again whenever you change them, leaving the machine's other
 settings as they are. One changed there otherwise, by hand or by another
 computer, is kept until the window starts again or you change them. Each
 work host goes on choosing the theme from its own settings, so it keeps

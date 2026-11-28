@@ -22,7 +22,7 @@ and removed lines together with added ones cannot be commented on together.
 
 Comments are kept on the work host, per worktree, in files of Tsumugi's own,
 and are never sent to GitHub. They outlive windows and sessions, and every
-window of the environment sees the same ones. They are deleted only by you.
+window of the machine sees the same ones. They are deleted only by you.
 
 ## Notes from agents
 

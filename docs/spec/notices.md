@@ -21,7 +21,7 @@ adds no notice for sessions still waiting, failed or finished.
 ## Going through them
 
 **Notices…** in the Session menu (`notices.open`) opens a list of the notices
-of every environment the window shows. Type to narrow it by session,
+of every machine the window shows. Type to narrow it by session,
 workspace, kind or reason. A row whose session still stands as the notice
 says is marked as current and comes first; then those not read, each newest
 first. A notice whose session has moved on is marked past, and one whose

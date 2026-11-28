@@ -37,23 +37,57 @@ gateway. Closing this diagnostic closes its connection, never the hosts. A
 work machine whose key differs from the paired one, and a client key it does
 not know, are refused.
 
+## Machines
+
+Work runs on a **machine**: this computer, or a work machine paired with it.
+Each machine's work host holds one body of work, its sessions, agents and work
+settings, which every window that reaches it shares, from any computer. A
+window connects to every machine this computer keeps when it opens, and to
+each one paired while it is open, without restarting. A machine that cannot
+be reached stays listed with the work last received from it, the window
+keeps trying it, and the other machines stay usable. Work never moves between
+machines.
+
+A work machine is paired where a repository on it is first added to a
+project ([adding a repository](tree.md#adding-a-repository)), from the
+command line ([below](#paired-work-machines)), or from Machines in Settings,
+which lists every machine kept with how its connection stands: renaming one,
+trying it again at once, pairing with it again, such as when it no longer
+accepts this computer, and forgetting it. Forgetting a machine takes its work
+out of the tree, leaves its sessions running there, and keeps the projects
+naming its repositories. Pairing with a machine already kept, at another
+address too, keeps it once and moves it there. A machine is known by its
+key; its name is this computer's alone, the machine's host name unless
+another is given.
+
+Settings configures the agents, working directories and programs of the
+machine of the selected tree row or the tab shown. Its agent profiles use the
+programs installed on that machine, and installation and login checks run
+there; they never substitute the client's agents or credentials. Agent launch
+changes apply to new sessions, not programs already running. Stale settings
+saves are refused so an older window cannot overwrite a newer configuration.
+Fonts, zoom, prompt dimensions, notifications, key bindings, the appearance
+and local console input preferences are this computer's, for every machine,
+and stay editable while a machine cannot be reached; work settings cannot be
+saved locally in their place.
+
+This computer keeps the work machines it paired with in `machines.toml`
+beside its `settings.toml`. It has `version = 1`, a `revision` that grows with
+every save and is checked before one, and `[[machines]]` entries:
+
+- `id`: a stable identifier, independent of the name.
+- `name`: a nonempty name, at most 256 bytes.
+- `target`: a table in the [execution target format](#execution-configuration).
+
+Unknown versions, invalid entries and duplicate IDs are refused. This
+computer itself is never listed there.
+
 ## Execution configuration
 
-Each client instance reads `execution.toml` in its own state folder. An absent
-file selects local execution. An invalid file is an error, not a request to
-use local execution.
-
-[Environments](environments.md) group a connection with its agents and work
-settings. A window lists every environment and connects to each without
-redirecting the current instance or requiring the application to restart.
-Settings checks an environment's connection and explains work-machine setup.
-Existing execution files remain readable for legacy clients; an environment
-binding takes precedence.
-
-Work settings received from a host belong to the selected environment. Remote
-paths cannot be opened by local file tools, and remote account login must be
-performed on the work machine. Display and input preferences and the embedded
-prompt and reader Neovims stay on the client computer.
+Work settings received from a host belong to its machine. Remote paths cannot
+be opened by local file tools, and remote account login must be performed on
+the work machine. Display and input preferences and the embedded prompt and
+reader Neovims stay on the client computer.
 
 `backend` is `local` or `native`. A local target has no other fields.
 A native target names a paired work machine by `address`, a host name or IP
@@ -69,18 +103,17 @@ server = "3f5c0e9a4d1b7c2e8f6a5d3b9c0e1f2a4b6c8d0e2f4a6b8c0d2e4f6a8b0c2d4e"
 
 ## The remote window
 
-Each environment a window shows uses its own work machine for its work,
+Each work machine a window shows uses its own work host for its work,
 filesystem and programs. The window never starts a local host to replace an
 unavailable remote one.
 The connection state remains visible, including how old the displayed work
-is during a disconnect, on the rows of each environment's projects. A connection that
-keeps failing is reported in the status line once, naming its environment
-while the window shows several. Reconnection preserves the terminal host's identity;
+is during a disconnect, on the rows of each machine's repositories. A connection that
+keeps failing is reported in the status line once, naming its machine. Reconnection preserves the terminal host's identity;
 a replacement terminal host requires opening a new connection explicitly.
 
 Prompts are sent from an open session or draft. Before sending, the window
 retains the full draft durably and stops editing the prompt of that
-environment's tabs until the outcome is handled. A confirmed send clears only matching text and attachments;
+machine's tabs until the outcome is handled. A confirmed send clears only matching text and attachments;
 newer drafts are preserved. A lost answer leaves the original draft available
 for inspection and recovery. Restarting the window queries the original
 operation rather than sending it again.
@@ -89,7 +122,7 @@ A remote window types into its consoles while it is connected. Keys typed
 before a connection is lost never reach a program after it reconnects.
 Local file viewers, external editors, revealing remote paths in Finder,
 login terminals and attachments supplied as local file paths are
-unavailable for its files; those of an environment on this computer that the
+unavailable for its files; those of this computer that the
 same window shows still open locally. A file of a work machine that a viewer
 would show opens in Neovim there when it is also text, such as an HTML page,
 and otherwise does not open. Image data
@@ -129,9 +162,9 @@ replaced work host.
 
 To pair, run `tsumugi connect pair <address>` on the client. On the work
 machine, run `tsumugi remote pair` and type the code the client shows once its
-request appears. The client then has an environment for the work machine.
-On the client, adding an environment lists the work machines announced on the
-local network and shows the code; on the work machine, Accept connections in
+request appears. The client then keeps the work machine.
+In the window, pairing lists the work machines announced on the local network,
+takes an address typed instead, and shows the code; on the work machine, Accept connections in
 Settings turns the gateway on and off, chooses
 whether the gateway announces itself, allows pairing, takes the code for each
 request, and lists and revokes the paired clients. Turning it on is done once
@@ -179,7 +212,7 @@ anything `ssh` takes: a name from `~/.ssh/config`, a host name or `user@host`.
 It makes a tunnel with the client's own `ssh`, which asks for the host key,
 passphrase or password on the terminal as it always does, ending on this
 computer's loopback and on the work machine's. It then pairs as `connect pair`
-does, adds an environment for the work machine, and leaves the tunnel running
+does, keeps the work machine, and leaves the tunnel running
 in the background. The work machine is known by its key as over any other
 network; the tunnel only carries bytes.
 
@@ -190,7 +223,7 @@ work machine do that first, as `tsumugi remote enable --listen 127.0.0.1:47130
 nothing. Without it, the command assumes a gateway is serving there already.
 
 The tunnel ends in the same port on this computer for the same host, which
-`--port` chooses otherwise, so the environment keeps its address; running the
+`--port` chooses otherwise, so the machine keeps its address; running the
 command again makes the tunnel again when it was lost, and uses it while it
 answers. A lost tunnel is a lost connection, shown as any other.
 
@@ -205,8 +238,8 @@ or cannot connect, when the work machine has no matching `tsumugi` and
 `--install` was not given or cannot send one, when the tunnel does not come
 up, or when no gateway answers through it.
 
-The environment made this way remembers its ssh destination. The menu of
-its row below the tree then offers Open in editor (Remote-SSH), which opens VS Code, VS Code
+A machine paired this way remembers its ssh destination. The menu of a
+workspace or worktree on it then offers Open in editor (Remote-SSH), which opens VS Code, VS Code
 Insiders or Cursor through Remote-SSH, or Zed by its ssh address, on that work
 machine; `$TSUMUGI_REMOTE_EDITOR` names the editor's program, VS Code's
 `code` when it is not set.

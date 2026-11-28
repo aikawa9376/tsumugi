@@ -3,7 +3,7 @@
 The middle of the window is the content. It holds tabs, each tab is split into
 windows, and each window shows one thing: a session, a session not started
 yet, a terminal Tsumugi runs ([terminals](#terminals)), a page of an
-environment's browser ([browsing](#browsing)), or a file in the viewer
+machine's browser ([browsing](#browsing)), or a file in the viewer
 of its kind ([viewers](#viewers)).
 
 ## Tabs
@@ -149,7 +149,7 @@ kept content's place.
 ## Browsing
 
 Open Browser in the application menu or a row's start menu opens a new page
-of that environment's browser, listed under the Browser heading of the
+of that machine's browser, listed under the Browser heading of the
 worktree it was opened in, beside that worktree's sessions and terminals
 ([the tree](tree.md)). A page is shown, closed and told apart from the others
 as any row there is, and is named after the site it shows. Its address field
@@ -206,15 +206,15 @@ position when it is shown, with the address that was being typed into its bar
 as it was. A page an agent is using, or one with unsent input or notes, is not
 freed, and freeing one page never frees another worktree's. Closing a page
 ends it; pages are not restored across application runs. Website data belongs to
-the environment and to the profile a page is in, shared by the pages of that
+the machine and to the profile a page is in, shared by the pages of that
 pair, and stays separate from every other pair's. On macOS before 14, website
 data is temporary.
 
 The page takes its own keys. Ctrl+Shift+Escape gives the keys back to the
 workspace. Browsing runs on the computer displaying Tsumugi, including for
-a remote environment: localhost reaches this computer, not its work host.
+a work machine: localhost reaches this computer, not its work host.
 A development server the work machine runs is listed in the details panel's
-ports ([details](details.md#components)). In a page of a remote environment,
+ports ([details](details.md#components)). In a page of a work machine,
 an address on `localhost`, `127.0.0.1` or `[::1]` with a port reaches that
 port of the work machine through a forward, however the page is opened, and
 the address field shows the address as the work machine writes it; links
@@ -240,7 +240,7 @@ the element; the element's HTML and computed styles are added when the user
 asks for page details. When an image cannot be captured, the note says so;
 images are available on Linux and macOS.
 
-Feedback is added to the prompt of a session of the page's environment, or
+Feedback is added to the prompt of a session of the page's machine, or
 copied as text; the sessions of the worktree the page hangs under come first
 and the first of them is chosen until the user chooses another. Its existing
 text and attachments are preserved. The user reviews the prompt and sends it
@@ -264,8 +264,8 @@ takes no script of the agent's own. A page an agent opens is an ordinary page,
 listed, shown and closed like any other, and opens behind the tab shown. The
 user can use a page while an agent does.
 
-An agent reaches the pages of the worktree its session works in, in its own
-environment, and no other: it cannot name another worktree's page or another
+An agent reaches the pages of the worktree its session works in, on its own
+machine, and no other: it cannot name another worktree's page or another
 session's, and a session working outside every worktree has none to reach.
 Password fields are never read to an agent. The page's scripts cannot reach the
 workspace or the agent's tools; what a page shows an agent, its text and what it
@@ -273,9 +273,9 @@ wrote to its console, is the web's content. The console and the requests are
 kept without bodies or headers, and only the latest entries are given.
 
 The pages render on the computer displaying Tsumugi, so a command needs a
-window of Tsumugi open for the environment: with none open, or when it closes
+window of Tsumugi open for the machine: with none open, or when it closes
 before it answers, the command fails saying so. An address is held to the
-rules of the address field, a loopback one of a remote environment reaching
+rules of the address field, a loopback one of a work machine reaching
 the work machine through a forward.
 
 ## Terminals
@@ -293,7 +293,7 @@ Neovims of the prompt and the console's reader are part of the window, not
 terminals.
 
 When a command finishes successfully, its tabs and splits close automatically.
-Settings lets each environment keep those windows open instead. Its output
+Settings lets each machine keep those windows open instead. Its output
 remains available by opening the terminal from the tree. A failed command
 keeps its windows open.
 
@@ -316,15 +316,15 @@ change it. `floating.toggle` opens it with the keys; pressed with it open
 but without the keys, it gives it them; pressed with the keys, it closes
 it. Closing only hides the panel: its shells keep running, their output
 and the programs in them untouched, and opening it again shows them as they
-were, whichever worktree, session or environment was shown meanwhile and
+were, whichever worktree, session or machine was shown meanwhile and
 after the window restarts.
 
 The panel has a tab for each shell. `floating.new` opens another,
 `floating.close_tab` ends the one shown and closes the panel with the last,
 and `floating.next` and `floating.prev` step through the tabs. Each
-environment has shells of its own, started on its work machine; the panel
-shows those of the environment the window shows. A shell starts in the
-folder `floating_terminal.directory` names in that environment's settings, its
+machine has shells of its own, started on it; the panel
+shows those of the machine the window shows. A shell starts in the
+folder `floating_terminal.directory` names in that machine's settings, its
 home folder unless one is chosen ([settings](reference/settings.md)).
 
 The panel moves the keys only when asked to: by its key, or by a click on it.

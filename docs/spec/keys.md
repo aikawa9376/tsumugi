@@ -30,7 +30,7 @@ right-clicking it, each entry with the keys bound to it. A tab closes with its
 to resize them, a workspace's or worktree's row starts a session there with its `+`, and
 the buttons beside the tree's filter list every worktree and start a session.
 A click on the shade around what is drawn over the window, a picker, a
-question, the keys help or the sheet adding an environment, closes it as
+question, the keys help or the sheet pairing with a work machine, closes it as
 `overlay.close` does, answering a question no; so does a click outside a menu.
 
 A click on the console, live or read, reaches a program that reads the mouse,
@@ -40,8 +40,8 @@ told nothing.
 ## Over the window
 
 A picker, the list of past conversations, a menu opened by a right click, a
-question asked before ending something, the keys help and the sheet adding an
-environment hold the keys while they are open, and nothing behind them acts.
+question asked before ending something, the keys help and the sheet pairing with
+a work machine hold the keys while they are open, and nothing behind them acts.
 They share the bindings of the `overlay` area: the same keys close each of
 them, move through what it lists and choose what is moved to. A question
 answers yes to what chooses and no to what closes, and to the keys of its own
@@ -116,7 +116,7 @@ the prompt or the field; in the reader, which is only read, it copies.
 ## Where the file is
 
 The file is on the computer the window runs on, and its bindings are in force
-for every environment the window shows, whichever machine the work runs on.
+for every machine the window shows.
 A `keys.toml` on another work machine is not read by the window.
 
 - `$TSUMUGI_KEYS`, when set;
@@ -185,7 +185,7 @@ takes the keys away, so they do nothing there.
 | `check` | a check's log in the focused window, before `viewer` |
 | `conversation` | a session's conversation in the focused window, before `viewer` |
 | `floating` | the floating terminal while it has the keys, before `global`; every other key goes to its shell |
-| `overlay` | what is drawn over the window: a picker, a menu, a question, the keys help, the sheet adding an environment |
+| `overlay` | what is drawn over the window: a picker, a menu, a question, the keys help, the sheet pairing with a work machine |
 | `confirm` | a question to answer, before `overlay` |
 
 Tsumugi binds keys in an agent's area where that agent takes a key otherwise

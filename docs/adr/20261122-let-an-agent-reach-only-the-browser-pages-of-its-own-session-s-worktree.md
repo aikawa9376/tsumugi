@@ -11,7 +11,7 @@ site or the application under development of another line of work.
 ## Decision
 
 A browser command acts on the pages of the worktree holding the directory the
-calling session works in, in the environment it works in, and on no other. No
+calling session works in, on the machine it works on, and on no other. No
 command names a worktree or a page of anyone else's: pages are counted within
 the caller's own worktree.
 

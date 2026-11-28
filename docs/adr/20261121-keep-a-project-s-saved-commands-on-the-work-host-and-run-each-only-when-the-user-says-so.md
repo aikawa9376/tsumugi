@@ -43,8 +43,8 @@ comes from files in the repository.
 
 - Every window and every session of the project sees the same commands, and
   they outlive both.
-- A command runs on the machine of the environment it was chosen in, since
-  that environment's host both keeps and starts it.
+- A command runs on the machine it was chosen on, since
+  that machine's host both keeps and starts it.
 - Output, exit status, stopping and running again are the command
   terminals' own, with nothing added.
 - The text reaches the shell as one argument, so quoting, spaces, Unicode and

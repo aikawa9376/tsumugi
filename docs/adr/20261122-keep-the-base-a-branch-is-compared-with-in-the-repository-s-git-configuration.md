@@ -6,7 +6,7 @@ Status: Accepted
 
 The Changes list compares a branch with the branch it will be merged into, and
 the user can choose that base for each branch. Worktrees of one repository are
-made and read from different windows and environments, and the work host reads
+made and read from different windows and machines, and the work host reads
 them through Git alone.
 
 ## Decision
@@ -17,7 +17,7 @@ configuration, under that branch, and nowhere in Tsumugi's state.
 ## Alternatives considered
 
 - Keep it in Tsumugi's own state, by worktree. A worktree made again, or read
-  from another environment, would forget it, and the state would have a second
+  from another machine, would forget it, and the state would have a second
   copy of what the repository can hold.
 - Take the base from the branch's upstream. A pushed feature branch's upstream
   is itself, which says nothing about what it will be merged into.

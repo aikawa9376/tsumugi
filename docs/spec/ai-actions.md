@@ -68,4 +68,4 @@ including what it tells the agent not to do, so keep it unless you mean to.
 A long diff is cut in the middle, with what is left out said.
 
 Agents are run once through their own non-interactive mode, as the profile
-starts them, in the worktree, on the machine of the worktree's environment.
+starts them, in the worktree, on the worktree's machine.

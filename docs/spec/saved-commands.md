@@ -23,8 +23,8 @@ runs in and the machine it runs on. It starts only when you confirm.
 
 A command runs in a new command terminal in the worktree selected when you
 choose it, not the one it was saved from: a command saved from one worktree
-runs in another when that is the one selected. It runs on the machine of that
-worktree's environment. The text is given to the shell as it is written, so
+runs in another when that is the one selected. It runs on that worktree's
+machine. The text is given to the shell as it is written, so
 spaces and non-ASCII characters in the directory or the text, and several
 lines, need nothing extra.
 

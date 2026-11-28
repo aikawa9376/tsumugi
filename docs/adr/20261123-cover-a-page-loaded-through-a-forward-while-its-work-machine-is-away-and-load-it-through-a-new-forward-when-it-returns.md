@@ -4,10 +4,10 @@ Status: Accepted
 
 ## Context
 
-A page of a remote environment that shows a development server reaches it
+A page of a remote machine that shows a development server reaches it
 through a forward that lasts only as long as the connection to the work
 machine
-(`20261122-reach-a-work-machine-s-loopback-from-a-page-only-through-a-forward-for-the-page-s-environment.md`).
+(`20261122-reach-a-work-machine-s-loopback-from-a-page-only-through-a-forward-for-the-page-s-machine.md`).
 When the connection drops, the page stays on screen, looking alive, and
 anything it does fails against a closed port. Orca's browser marks such a page
 with the host it goes through and covers it when that host is not connected.

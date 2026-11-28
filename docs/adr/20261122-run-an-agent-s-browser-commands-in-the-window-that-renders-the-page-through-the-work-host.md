@@ -4,14 +4,14 @@ Status: Accepted
 
 ## Context
 
-A browser page renders on the computer showing Tsumugi, also for an
-environment on a work machine. The agent that should drive it runs in a
+A browser page renders on the computer showing Tsumugi, also for work
+on a work machine. The agent that should drive it runs in a
 session on the work machine and reaches Tsumugi only through the work host.
 
 ## Decision
 
 A browser command from an agent goes to the work host, which hands it to a
-window of its environment; the window carries it out on its own page and
+window of its machine; the window carries it out on its own page and
 answers the host, which answers the agent. With no window open, the command
 fails at once and says that a window is needed, and one left unanswered
 because its window closed fails the same way.

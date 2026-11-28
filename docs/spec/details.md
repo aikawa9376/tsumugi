@@ -6,16 +6,15 @@ window and from tab to tab, including tabs shown by moving the cursor in Tree
 or Agents while the keys stay in that section. With nothing open in a
 worktree, it still tells of that worktree: its change, its branch's pull
 request, its changes and its log. With no worktree either, it tells of the
-environment shown, as when its row below the tree is selected. While an
-environment's row is selected, it tells of that environment, and
-while a pull request's or an issue's row is selected, of that
+machine shown, and while a pull request's or an issue's row is selected, of
+that
 ([tree](tree.md)). A window showing an image a
 session's console drew is described as that session, and one showing a file
 in the worktree already described keeps the session described before.
 
 The panel is made of [components](#components), each one piece of what it can
 tell. They are arranged into tabs, and into a foot shown under every tab, once
-for each thing the panel describes: what a window shows, an environment, and a
+for each thing the panel describes: what a window shows, a machine, and a
 pull request or issue. Tsumugi comes with an arrangement of its own, and you
 can make your own ([below](#arranging-the-panel)). Each of the three comes
 back to the tab it was last left on. Clicking a tab shows it; `1` to `9`, in
@@ -27,7 +26,7 @@ change, the branch's pull request, the three newest trees of its timeline,
 what runs for it, the ports it listens on and About), Code (changes and log), Timeline, Conversation (prompts,
 messages, subagents and sessions) and Resources (pinned resources, files,
 links, artifacts and images), over a foot of the conversation's context, the account's limits and
-the machine's load. An environment's has the tabs Overview (its connection,
+the machine's load. A machine's has the tabs Overview (its connection,
 its buttons and what waits for it) and Profiles, over a foot of its
 machine's meters; a pull request's or issue's has the tabs Overview (it and
 its buttons), Conversation and Files, over a foot of its checks.
@@ -35,7 +34,7 @@ its buttons), Conversation and Files, over a foot of its checks.
 ## Components
 
 What only a window shows can be placed only where a window is described; what
-is of an environment, anywhere, where it is of the environment of the row
+is of a machine, anywhere, where it is of the machine of the row
 described or else of the one shown; and a pull request or issue where a
 window or such a row is described.
 
@@ -126,15 +125,15 @@ window or such a row is described.
   week ([below](#usage)).
 - **cpu**, **gpu**, **memory** and **storage** — the machine's meter of each
   ([below](#usage)).
-- **environment** — how the environment's connection stands, when it last
-  worked, the address and key of its work machine, and what went wrong.
-- **environment-waiting** — the changes and drafts waiting for it.
-- **environment-retry**, **environment-pair** and **environment-settings** —
-  buttons that try its connection again, while that can be done, pair with
-  its work machine again, and open Settings on it.
-- **profiles** — each agent profile of the environment, with its agent,
+- **machine** — how the machine's connection stands, when it last worked,
+  its address and key, and what went wrong.
+- **machine-waiting** — the changes and drafts waiting for it.
+- **machine-retry**, **machine-pair** and **machine-settings** — buttons
+  that try its connection again, while that can be done, pair with it again,
+  and open Settings on it.
+- **profiles** — each agent profile of the machine, with its agent,
   whether it is the default, whether its login is logged in, as that
-  environment's machine says, and, for an agent whose account has usage
+  machine says, and, for an agent whose account has usage
   limits, what is left of them for that login with a link to the agent's
   usage page, the login nearest its limits first. A login that is logged
   out, whose usage could not be read or that is set not to poll says so in
@@ -156,7 +155,7 @@ window or such a row is described.
   it in Tsumugi, open it on GitHub and start a session on it, as its row's
   keys do ([tree](tree.md)).
 
-A value of a table, as the session's, the environment's or a pull request's,
+A value of a table, as the session's, the machine's or a pull request's,
 is copied by the button shown while the pointer is over it.
 
 A shell or a draft has no conversation, and what is read of one shows
@@ -267,10 +266,10 @@ user has said so, and the log's own rows stay as they were.
 
 ## Arranging the panel
 
-The arrangement is this computer's, for every environment, kept with its
+The arrangement is this computer's, for every machine, kept with its
 other display preferences ([settings](settings.md)) and written in
 `settings.toml` as the table `[panel]`
-([reference](reference/settings.md#panel)). It holds `session`, `environment`
+([reference](reference/settings.md#panel)). It holds `session`, `machine`
 and `github`, each what the panel shows of that subject; one left out is as
 Tsumugi has it, and one given replaces Tsumugi's whole.
 
@@ -308,7 +307,7 @@ components = [
 A component placed where it cannot tell anything, an icon Tsumugi does not
 have, or a subject with no tab, is refused as any setting out of form is.
 
-The Settings window arranges it too, under All environments in Details
+The Settings window arranges it too, under All machines in Details
 panel, on a picture of the panel for each of the three, drawn as the panel
 draws itself with sample content: its tabs, each named and given an icon
 picked among the icons, and the foot. The components the subject can be
@@ -374,15 +373,15 @@ context utilization.
 
 The usage limits are asked of the session's agent while one of its limits
 is in sight, again every few minutes, without starting a conversation or spending any of
-them. Those of an environment's profiles are asked the same way, on that
-environment's machine, only while **profiles** is in sight. An account without such limits, or an agent that does not answer,
+them. Those of a machine's profiles are asked the same way, on that
+machine, only while **profiles** is in sight. An account without such limits, or an agent that does not answer,
 shows none; one that stops answering keeps showing what it last said.
 When the conversation does not record its context window, the context
 utilization is asked of the agent the same way, again as the conversation
 moves on, without changing or continuing the conversation.
 The meters show live CPU, GPU and memory usage for the whole machine and
 capacity used on the startup volume, in Shell and Neovim windows too. The
-machine is that of the environment of the row selected in the tree, or else
+machine is that of the row selected in the tree, or else
 of what is shown. A work machine samples only the meters some window shows
 of it. A meter that
 cannot be read is marked unavailable. The meters have distinct colors; high

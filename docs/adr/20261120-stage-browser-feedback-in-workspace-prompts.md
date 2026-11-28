@@ -6,7 +6,7 @@ Status: Accepted
 
 A page can identify its rendered elements, but its content is untrusted.
 Element feedback needs both that context and the user's intent, addressed
-to the right environment's agent.
+to the right machine's agent.
 
 ## Decision
 
@@ -25,5 +25,5 @@ the resulting feedback in the chosen session's prompt for review.
 
 - Page scripts cannot submit agent work through the browser bridge.
 - Feedback is reference material accompanying the user's instructions.
-- Images cross the environment's normal attachment boundary, including when
+- Images cross the machine's normal attachment boundary, including when
   the destination work host is remote.

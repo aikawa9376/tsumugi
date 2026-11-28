@@ -1,20 +1,20 @@
-# Reach a work machine's loopback from a page only through a forward for the page's environment
+# Reach a work machine's loopback from a page only through a forward for the page's machine
 
 Status: Accepted
 
 ## Context
 
 A page renders on the computer showing Tsumugi, where `localhost` is that
-computer. A development server of a remote environment listens on the work
-machine's loopback, and two environments may each have a server on the same
+computer. A development server of a remote machine listens on the work
+machine's loopback, and two machines may each have a server on the same
 port number. A page that took `localhost:3000` at its word would show this
-computer's server, or another environment's, as if it were the worktree's.
+computer's server, or another machine's, as if it were the worktree's.
 
 ## Decision
 
 Every address a page is pointed at, typed or given whole by a port or a
 resource, has its loopback port replaced by a local port forwarded over the
-paired connection to the same port of the page's own environment. An address
+paired connection to the same port of the page's own machine. An address
 that no forward can make reach the work machine is refused, not opened here.
 
 ## Alternatives considered

@@ -1,7 +1,7 @@
 # The agent board
 
 The board is a window of the content that shows every session of every
-connected environment as a card, in the column of what it asks of you: Needs
+connected machine as a card, in the column of what it asks of you: Needs
 You for a session waiting on you or failed, Working, Done for one that
 finished, and Idle for one that finished, was seen and has been quiet for half
 an hour. Idle is hidden until asked for, with how long each card has been idle

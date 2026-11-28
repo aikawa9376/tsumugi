@@ -6,7 +6,7 @@ stays in place above both and searches the focused section. Each section
 keeps its own query, cursor and folds when focus changes.
 
 Tree keeps the view by directory; Agents shows sessions across connected
-environments independently of the tree's folds. Sessions can be opened with
+machines independently of the tree's folds. Sessions can be opened with
 the keyboard or a click. Moving the cursor to a session shows its tab while
 the keys stay in Agents. Agent rows offer session actions in their context
 menus, applied to the row the menu was opened on.
@@ -22,6 +22,6 @@ pretending that it is still running. Relationships come from Tsumugi's
 session records; a shared directory does not imply a parent relationship.
 
 The panel summarizes activity across its sessions. Filtering finds sessions
-without losing the parents that explain where they came from. Environment
+without losing the parents that explain where they came from. Machine
 connection status remains separate from agent status, so a disconnected
-environment's last report is not presented as a fresh connection.
+machine's last report is not presented as a fresh connection.

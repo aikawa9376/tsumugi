@@ -7,8 +7,9 @@ do not say which repositories, branches or worktrees it takes.
 ## Projects
 
 A project has a name, a description, its repositories and its resources. A
-repository is added by any directory of it, in any environment, and is known
-by its environment and its primary checkout whichever worktree was named;
+repository is added by any directory of it, on this computer or a work
+machine paired with it, and is known by its machine and its primary checkout
+whichever worktree was named;
 each has an alias, its directory's name unless another is given, which the
 project's tasks know it by. Adding a repository changes nothing in it, the
 same repository can belong to several projects, and taking it out of a
@@ -21,16 +22,20 @@ until it is brought back; its repositories kept in the tree are listed as
 projects of their own meanwhile.
 
 Projects are kept by the work host of this computer, so every window of it
-sees the same projects, and they outlive windows and the environments their
-repositories are in. A repository whose environment cannot be reached stays
-in its project, listed with the work last received from it.
+sees the same projects, and they outlive windows and the machines their
+repositories are on. A repository whose machine cannot be reached stays in
+its project, listed with the work last received from it.
 
-In the window, `project.open` ([keys](reference/keys.md#actions)) on a
-project's row, or a row under it, opens its sheet: its name and description,
-its repositories, each added by any directory of it in the environment
-chosen (`~` is that machine's home) and taken out by its ×, and its
-archive. On a project of one repository no project names, it opens
-the sheet making a new project holding that repository. The same is done
+In the window, Add Project below the tree, or `project.open`
+([keys](reference/keys.md#actions)) elsewhere than on a project, opens the
+sheet making a new project. On a project's row, or a row under it, it opens
+the project's sheet: its name and description, its repositories, each added
+by any directory of it on the machine chosen (`~` is that machine's home) and
+taken out by its ×, and its archive. On a project of one repository no
+project names, it opens the sheet making a new project holding that
+repository. A repository is also added from the project's `+`
+([adding a repository](tree.md#adding-a-repository)), which can pair with a
+new work machine on the way. The same is done
 from the command line:
 
 ```sh
@@ -83,8 +88,8 @@ from the repository's current commit, and sets it up as any new worktree is
 uncommitted changes are left as they are. A repository asked for again is
 handed back as it is, one being made is not made a second time, and one that
 failed is tried again. A repository the project does not have is refused:
-only the user adds repositories to a project. So is one in another
-environment than this computer, which a task cannot take yet. The leader then has workers
+only the user adds repositories to a project. So is one on another machine
+than this computer, which a task cannot take yet. The leader then has workers
 change those worktrees and reports to the user what changed in each.
 
 Two tasks that change the same repository do so on different branches in
@@ -120,8 +125,8 @@ Under a project are four headings, each folding apart:
   that run in its folder, and each worktree made inside it with the sessions
   running there;
 - **Repositories**: each of its repositories, listed as a workspace is, with
-  what runs in it, its own issues and resources; one in another environment
-  is marked so;
+  what runs in it, its own issues and resources; one on a work machine
+  is marked with it;
 - **Resources**: the project's own resources;
 - **Issues**: its tasks saved and not started.
 
@@ -135,7 +140,7 @@ tree, and that no project names is listed as a project of its own, named
 after it, with its own rows straight under it; so is Scratch
 ([scratch sessions](tree.md#scratch-sessions)), last. Adding a directory to
 the tree from a project's row adds it to that project as a repository
-([adding to the tree](tree.md#going-to-a-session-or-starting-one)), and
+([adding a repository](tree.md#adding-a-repository)), and
 removing a repository's row takes it out of the project; one taken out of
 its last project, or of one archived, is listed as a project of its own
 again until it is removed from the tree.
@@ -158,8 +163,8 @@ again until it is removed from the tree.
 - a repository in two projects is listed under both with what runs in it
 - what no project names is listed as a project of its own
 - a repository taken out of its project is listed as a project of its own again
-- projects are kept by this computer's work host and name repositories of any environment
-- a repository of a project in another environment is marked so
+- projects are kept by this computer's work host and name repositories of any machine
+- a repository of a project on a work machine is marked with it
 - a project's resources are told to its tasks' leaders
 - a task saved and not started is listed under Issues and started under Sessions
 - adding to the tree from a named project adds a repository to it
@@ -180,4 +185,6 @@ again until it is removed from the tree.
 - a task is given a repository and synced by its name
 - the project sheet changes the project selected and makes one elsewhere
 - a task's worktree's setup is told its task and ports of its own
-- a task cannot take a repository of another environment
+- a task cannot take a repository of another machine
+- the picker adding a repository lists the directories of every machine reached
+- pairing from the picker adding a repository lists the new machine's directories

@@ -22,7 +22,7 @@ the start.
 - Close a page with the layout it is in and load its last address when the
   worktree comes back. The state above is lost, and a development server may
   answer differently the second time.
-- Keep one view for each environment and point it at the address of the
+- Keep one view for each machine and point it at the address of the
   worktree shown. Two worktrees would share one history and one set of
   unfinished input, and could not show different pages at once.
 

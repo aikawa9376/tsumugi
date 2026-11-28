@@ -15,7 +15,7 @@ one authorizes an agent to work with its normal permissions.
 `tsumugi issue <verb>` operates local issues, as `tsumugi session` and
 `tsumugi terminal` operate sessions and terminals: a noun, then a verb, with
 `--json` for scripts and `--instance` to act in another instance, so the
-environment is chosen as for the commands beside it. Each verb is an ask to the
+machine is chosen as for the commands beside it. Each verb is an ask to the
 running work host that owns the queue; nothing writes the queue behind it, so
 every window sees the change as it does one made in Issues.
 

@@ -26,9 +26,7 @@ refused with a word to the user.
 
 `{"op":"stop"}` asks the work host to stop, in every version: it answers
 `{"stopping":true}` and goes. `tsumugi host stop` and `tsumugi host restart`
-ask so. `{"op":"environments"}` lists the environments the work host serves,
-and `{"op":"forget_environment","id":…}` deletes one, answering
-`{"forgotten":…}` or `{"error":…}`, in every version too.
+ask so.
 
 ## The work, as a window shows it
 
@@ -38,7 +36,7 @@ speaks.
 
 Welcomed, the window says what it shows, again whenever that changes: the
 directories it has unfolded, the session its details describe, whether they list the
-environment's agents, whether its picker is open, the terminals its tabs show. The host sends it the work as it shows it, whole, as a
+machine's agents, whether its picker is open, the terminals its tabs show. The host sends it the work as it shows it, whole, as a
 snapshot, and from then on every change to that as a patch. Each patch is
 numbered one past the one before it, and a snapshot carries the number of
 the last change it holds, so a window applies each patch on top of the one

@@ -83,7 +83,7 @@ own session starts from `[leader]`'s profile and model.
 ## Handing issues over
 
 Let the leader handle it… is an action of the Actions picker. It opens the
-Issues sheet on the open issues of the environment and asks to confirm before
+Issues sheet on the open issues of the machine and asks to confirm before
 anything starts: the issues to hand over, how many workers the leader keeps at
 work, what each tier runs, the leader's own profile and model, and the actions
 it decides and those it asks about first. The settings window's Leader page

@@ -19,11 +19,11 @@ followed from which fixed sheet was shown.
 
 The details panel is made of components. A component is one piece of
 information with what it needs read and what it can describe — a session, an
-environment, or a GitHub pull request or issue. The user arranges components
+machine, or a GitHub pull request or issue. The user arranges components
 into tabs of their own naming, and into a foot shown under every tab, once
 for each of the things the panel can describe. The arrangement is a display
 preference of the client computer, kept beside its other display preferences,
-for every environment.
+for every machine.
 
 Tsumugi ships an arrangement that the user's replaces whole. The work host is
 asked to read only what the components in sight need: the shown tab's and the
@@ -34,8 +34,8 @@ foot's.
 - Keep fixed sheets and let the user hide or reorder them. A piece of
   information still lives in one sheet only, and a new kind still needs a
   sheet chosen for it.
-- Keep the arrangement in each environment's work settings. The same window
-  would change under the user as they move between environments, as
+- Keep the arrangement in each machine's work settings. The same window
+  would change under the user as they move between machines, as
   20261101-keep-display-keys-and-appearance-on-the-client-and-write-the-appearance-into-each-work-host.md
   found for keys and appearance.
 - Let the user list only additions to Tsumugi's arrangement. What to take out
