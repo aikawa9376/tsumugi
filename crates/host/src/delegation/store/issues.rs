@@ -22,6 +22,15 @@ impl Store {
                 "An issue needs an absolute directory, a title of 1–256 bytes and a description of at most 65536 bytes",
             ));
         }
+        if new.project.is_some() && tsumugi_model::project::task_title(&new.title).is_none() {
+            return Err(Error::new(
+                Code::Invalid,
+                format!(
+                    "A task's title is 1–{} characters; say the rest in its request",
+                    tsumugi_model::project::TASK_TITLE_CHARS
+                ),
+            ));
+        }
         if let Some(project) = &new.project
             && self.project(project)?.archived
         {
@@ -499,7 +508,7 @@ mod tests {
         store.create_project("p1", "EC", "").unwrap();
         let task = NewLocalIssue {
             project: Some("p1".into()),
-            ..issue("/tasks/a", "Add member editing")
+            ..issue("/tasks/a", "会員編集")
         };
         store.add_local_issue(task.clone()).unwrap();
         let (_, kept) = store.local_issue_named(&task.id).unwrap();
@@ -520,6 +529,17 @@ mod tests {
         assert_eq!(
             store.add_local_issue(archived).unwrap_err().code,
             Code::Refused
+        );
+        let long = NewLocalIssue {
+            project: Some("p1".into()),
+            ..issue("/tasks/d", &"会".repeat(11))
+        };
+        let refused = store.add_local_issue(long).unwrap_err();
+        assert_eq!(refused.code, Code::Invalid);
+        assert!(
+            refused.message.contains("10 characters"),
+            "{}",
+            refused.message
         );
         let plain = issue("/project", "No project");
         store.add_local_issue(plain.clone()).unwrap();
