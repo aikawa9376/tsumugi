@@ -807,7 +807,9 @@ mod tests {
             State::Failed
         );
         let again = leader(&mut store, task.dir.clone(), tsumugi_model::State::Working);
-        store.follow_local_issues(std::slice::from_ref(&again)).unwrap();
+        store
+            .follow_local_issues(std::slice::from_ref(&again))
+            .unwrap();
         let (_, followed) = store.local_issue_named(&task.id).unwrap();
         assert_eq!(followed.state, State::Running);
         assert_eq!(followed.record, again.delegation);
