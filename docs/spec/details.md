@@ -6,9 +6,8 @@ window and from tab to tab, including tabs shown by moving the cursor in Tree
 or Agents while the keys stay in that section. With nothing open in a
 worktree, it still tells of that worktree: its change, its branch's pull
 request, its changes and its log. With no worktree either, it tells of the
-environment shown, as when one of its projects is selected. While a
-project's row is selected in the tree, it tells instead of the project's
-environment, and
+environment shown, as when its row below the tree is selected. While an
+environment's row is selected, it tells of that environment, and
 while a pull request's or an issue's row is selected, of that
 ([tree](tree.md)). A window showing an image a
 session's console drew is described as that session, and one showing a file

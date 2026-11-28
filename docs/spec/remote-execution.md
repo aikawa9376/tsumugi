@@ -206,7 +206,7 @@ or cannot connect, when the work machine has no matching `tsumugi` and
 up, or when no gateway answers through it.
 
 The environment made this way remembers its ssh destination. The menu of
-each of its projects' rows then offers Open in editor (Remote-SSH), which opens VS Code, VS Code
+its row below the tree then offers Open in editor (Remote-SSH), which opens VS Code, VS Code
 Insiders or Cursor through Remote-SSH, or Zed by its ssh address, on that work
 machine; `$TSUMUGI_REMOTE_EDITOR` names the editor's program, VS Code's
 `code` when it is not set.

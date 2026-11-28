@@ -1,12 +1,11 @@
 # The tree
 
-Everything the tree lists is listed under a [project](projects.md). Each
-row at the top of the tree is a project, and under it are its Tasks and its
-workspaces, each with what runs in it ([details](sessions.md)). Every
-[environment](environments.md) has a project of its own, **Personal**,
-which holds whatever no other project of that environment lists: the
-[scratch sessions](#scratch-sessions) and every directory something runs
-in, or that was added to the tree, outside the projects' repositories.
+Every row at the top of the tree is a [project](projects.md): one the user
+named, with its Sessions, Repositories, Resources and Issues, or a
+repository or directory no project names, listed as a project of its own
+with what runs in it straight under it ([details](sessions.md)). Projects are
+not divided by [environment](environments.md): a project's repositories can
+be in any of them, and the environments are listed apart, below the tree.
 Sessions started outside Tsumugi are not listed; their conversations can be
 resumed in Tsumugi ([resuming](sessions.md#resuming-a-past-conversation)).
 
@@ -16,33 +15,38 @@ parents that started them, without unfolding directories
 
 ## Projects
 
-Personal is always there; it cannot be archived, renamed or deleted, and it
-has no Tasks. While the window shows more than one environment, a project's row
-names its environment beside its name, and the rows of every environment but
-the one of the selected row, or else of what is shown, are drawn dimmer, all
-but the sessions waiting on you.
-
-A project's row says in words when its environment is being reached, cannot
-be reached, with how old its work is, reads only, or holds a change sent
-there that needs you. It summarizes the project's sessions, terminals and
-Neovims and how they stand, folded or open, across all its work even while
-the tree is filtered. Selecting a project shows its environment in the
-details: how its connection stands, what went wrong, a way to try again at
-once or to pair with its work machine again, the address and key of its work machine,
-its agents, the drafts and changes waiting for it, and a way to its
-settings. The menu of every project's row holds its environment's items as
-well: its settings, renaming it in place, trying its work machine again at
-once while the window waits to, pairing with its work machine again, and
-removing it.
+A project's row summarizes the project's sessions, terminals and Neovims and
+how they stand, folded or open, across all its work even while the tree is
+filtered. Its menu holds what is done to the project: a new session or task,
+adding a repository, its sheet, folding. A project of one repository no
+project names offers making a project of it.
 
 A repository of a named project is listed under its Repositories heading
-whether anything runs there or not, and a repository in two projects is listed under both, with
-what runs in it under each. A worktree made in a task's folder is listed
-under its task and in its repository's workspace. The rest is listed under
-Personal, by the directory it runs in. A repository taken out of its last
-project is listed under Personal again while it is kept in the tree
-([below](#workspaces-and-worktrees)); one added to a project leaves
-Personal.
+whether anything runs there or not, and a repository in two projects is
+listed under both, with what runs in it under each. A worktree made in a
+task's folder is listed under its task and in its repository's workspace.
+What no project names is listed as a project of its own, by the repository or
+directory it runs in. A repository taken out of its last project is listed as
+a project of its own again while it is kept in the tree
+([below](#workspaces-and-worktrees)); one added to a project leaves its own.
+
+A row of work in an environment other than this computer is marked with the
+environment's mark, and names the environment when the pointer rests on it.
+While a row is selected, the rows of the other environments are drawn as
+they are; nothing of the tree is dimmed by environment.
+
+## Environments
+
+Below the tree, each environment kept on this computer has a row of its own:
+its name, and in words whether it is being reached, cannot be reached, with
+how old its work is, reads only, or holds a change sent there that needs you.
+Selecting one shows it in the details: how its connection stands, what went
+wrong, a way to try again at once or to pair with its work machine again,
+the address and key of its work machine, its agents, the drafts and changes
+waiting for it, and a way to its settings. Its menu holds its settings,
+renaming it in place, trying its work machine again at once while the window
+waits to, pairing with its work machine again, and removing it. Adding an
+environment is done from there too ([environments](environments.md)).
 
 ## Workspaces and worktrees
 
@@ -51,11 +55,11 @@ listed under a project:
 
 - a repository of the project, holding every session and shell that runs in
   any of its worktrees or in a directory below one;
-- under Personal, Scratch, holding every session and shell that runs in the
-  scratch folder or below it ([scratch sessions](#scratch-sessions)), listed
-  after the others;
-- under Personal, any other git repository, or otherwise the directory a
-  session or a shell runs in.
+- Scratch, a project of its own, holding every session and shell that runs
+  in the scratch folder or below it ([scratch sessions](#scratch-sessions)),
+  listed after the other projects;
+- as a project of its own, any other git repository, or otherwise the
+  directory a session or a shell runs in.
 
 Inside a git workspace, each worktree where something runs has a row of its
 own; a worktree where only shells or Neovim run is listed for them. A
@@ -94,39 +98,33 @@ Terminals and Neovim. The row of what a window shows is the one under the
 workspace's heading, or, while that is folded, the one under its worktree's.
 
 ```text
-EC Platform        work-mac  ← a named project, with its environment's name
-├── Tasks
+EC Platform                  ← a named project
+├── Sessions
 │   └── add-oauth-login      ← a task, with what its work runs
 │       ├── lead-oauth
 │       └── api              ← the task's worktree of api
-├── api                      ← a repository of the project, sessions in two worktrees
-│   ├── Sessions             ← every session of every worktree of api
-│   │   ├── auth-revamp
-│   │   └── implement
-│   ├── Terminals
-│   │   └── $ dev-server
-│   ├── Pull Requests        ← what is open on GitHub, folded until opened
-│   ├── Issues
-│   ├── main                 ← a worktree, folded until opened
-│   │   ├── Files
-│   │   ├── Sessions
-│   │   │   └── auth-revamp
-│   │   └── Terminals
-│   │       └── $ dev-server
-│   └── feat/oauth
-│       ├── Files
-│       └── Sessions
-│           └── implement
-└── web                      ← nothing runs here: folded
-Personal           work-mac  ← the environment's own project
-├── notes                    ← a directory outside git: no worktree row
-│   ├── Files
-│   └── Sessions
-│       └── outline-the-talk
-└── Scratch                  ← every scratch session, straight under it
-    └── explain-regex-flags
-Personal           laptop    ← another environment's
-└── Scratch
+├── Repositories
+│   ├── api                  ← a repository of the project, sessions in two worktrees
+│   │   ├── Sessions         ← every session of every worktree of api
+│   │   │   ├── auth-revamp
+│   │   │   └── implement
+│   │   ├── Terminals
+│   │   │   └── $ dev-server
+│   │   ├── Pull Requests    ← what is open on GitHub, folded until opened
+│   │   ├── Issues
+│   │   ├── main             ← a worktree, folded until opened
+│   │   └── feat/oauth
+│   └── web  ⌂ work-mac      ← on another machine; nothing runs here: folded
+├── Resources
+│   └── design.md
+└── Issues
+    └── search-is-slow       ← a task saved, not started
+notes                        ← a directory outside git no project names
+├── Files
+└── Sessions
+    └── outline-the-talk
+Scratch                      ← every scratch session, straight under it
+└── explain-regex-flags
 ```
 
 A git workspace with a remote on GitHub lists Pull Requests and Issues
@@ -215,10 +213,11 @@ close button its row shows under the pointer. Where nothing runs, removing it
 asks nothing; where something does, it asks first and then ends every session
 and terminal running there. Starting anything in a removed workspace lists it
 again. A workspace whose directory is gone is listed no more. These hold
-for the workspaces of Personal. A repository of a named project is removed
-from its row the same ways, which takes it out of that project alone, as its
-sheet does ([projects](projects.md#projects)): nothing running there ends,
-and it is listed under Personal again while it is kept.
+for the projects of one repository no project names. A repository of a named
+project is removed from its row the same ways, which takes it out of that
+project alone, as its sheet does ([projects](projects.md#projects)): nothing
+running there ends, and it is listed as a project of its own again while it
+is kept.
 
 A worktree where something runs is closed the same ways: it asks first, then
 ends every session and terminal running there, and its row goes while its
@@ -512,10 +511,10 @@ The same directory in two environments is two rows. The sessions waiting on
 you are gathered from every environment, and going round the sessions
 reaches each of them. A session, a shell or a Neovim started from a row, or
 beside a tab, starts in the environment of that row or tab, and new work
-started from a row goes into the project of that row. From Personal, a new
-session opens the picker on its environment, and a shell or a Neovim opens
-it on that environment's directories alone, to start in the one chosen; from
-a named project, a shell or a Neovim opens it on the project's repositories.
+started from a row goes into the project of that row. From a project of its
+own, a new session, a shell or a Neovim starts in its directory; from a
+named project, a shell or a Neovim opens the picker on the project's
+repositories.
 The `+` on a project offers what starts work in it: a new session, or a task
 in a named project ([tasks](projects.md#tasks)), a shell, a Neovim, and Add
 to Tree for any directory.
@@ -604,10 +603,10 @@ in: choosing one, from the list or the file tree, adds its workspace to the
 project of the row selected, and `Ctrl+s` and `Ctrl+e` still open a shell
 and Neovim there. In a named project the workspace is added as a repository
 of it, as its sheet adds one ([projects](projects.md#projects)); a directory
-outside git, or one the project refuses, is added to Personal instead, and
-the status line says why. With no row selected, or one of Personal, it is
-added to Personal; a repository a named project already has stays listed
-there. `Ctrl+t` in the picker and a repository cloned from it are added the
+outside git, or one the project refuses, is listed as a project of its own
+instead, and the status line says why. With no row selected, or one of a
+project of its own, it is listed as a project of its own; a repository a
+named project already has stays listed there. `Ctrl+t` in the picker and a repository cloned from it are added the
 same way.
 
 The `+` of a project, a workspace or a worktree also opens
@@ -690,7 +689,7 @@ one the settings name, or `$XDG_DATA_HOME/tsumugi/scratch`
 the first one starts.
 
 The tree lists everything that runs in the scratch folder or below it as one
-workspace, Scratch, under Personal after its other workspaces, its sessions
+workspace, Scratch, a project of its own after the others, its sessions
 and shells straight under it. Starting a session from it starts another scratch session; a shell opened
 from it runs in the scratch folder.
 

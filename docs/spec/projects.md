@@ -6,31 +6,32 @@ do not say which repositories, branches or worktrees it takes.
 
 ## Projects
 
-A project has a name, a description and its repositories. A repository is
-added by any directory of it, and is known by its primary checkout whichever
-worktree was named; each has an alias, its directory's name unless another
-is given, which the project's tasks know it by. Adding a repository changes
-nothing in it, the same repository can belong to several projects, and
-taking it out of a project removes only the reference: the repository, its
-worktrees and the tasks' work stay. Renaming a project changes nothing else.
+A project has a name, a description, its repositories and its resources. A
+repository is added by any directory of it, in any environment, and is known
+by its environment and its primary checkout whichever worktree was named;
+each has an alias, its directory's name unless another is given, which the
+project's tasks know it by. Adding a repository changes nothing in it, the
+same repository can belong to several projects, and taking it out of a
+project removes only the reference: the repository, its worktrees and the
+tasks' work stay. Renaming a project changes nothing else.
 
 A project is archived rather than deleted. An archived project is kept with
 its tasks, is not listed in the tree and takes no new task or repository
-until it is brought back; its repositories kept in the tree are listed under
-Personal meanwhile. Personal, which every environment has, is not one the
-user makes: it is never archived, renamed or deleted, takes no repository
-and no task, and is not listed by `tsumugi project list`.
+until it is brought back; its repositories kept in the tree are listed as
+projects of their own meanwhile.
 
-Projects are kept by the work host of their environment, so every window and
-command reaching it sees the same projects, and they outlive both.
+Projects are kept by the work host of this computer, so every window of it
+sees the same projects, and they outlive windows and the environments their
+repositories are in. A repository whose environment cannot be reached stays
+in its project, listed with the work last received from it.
 
 In the window, `project.open` ([keys](reference/keys.md#actions)) on a
 project's row, or a row under it, opens its sheet: its name and description,
-its repositories, each added by any directory of it (`~` is the work
-machine's home) and taken out by its ×,
-and its archive. On Personal, or a row under it, it opens the sheet making a
-new project; once made, its repositories are added on the same sheet. The same
-is done from the command line:
+its repositories, each added by any directory of it in the environment
+chosen (`~` is that machine's home) and taken out by its ×, its resources,
+and its archive. On a project of one repository no project names, it opens
+the sheet making a new project holding that repository. The same is done
+from the command line:
 
 ```sh
 tsumugi project create --name 'EC Platform' [--description <text>]
@@ -43,22 +44,35 @@ tsumugi project list | show <project>  # --json for programs
 
 A project is named by its name, its id or the start of its id.
 
+### Its resources
+
+A project's resources are the paths and addresses kept for the whole
+product rather than for one repository: the specification, the design, a
+site ([resources](resources.md)). They are kept, opened and removed as a
+repository's are, from the project's sheet, its Resources heading or a
+session of its own, and every session of the project is told them. A
+repository keeps its own resources apart.
+
 ## Tasks
 
 A task is a [local issue](local-issues.md) of a project rather than of a
-directory. `n` on a project's row or its Tasks heading opens New Task, which
-takes only the request: its first line names the task. Starting it saves the
-task and queues it at once, and each task is worked in a folder the work host
-keeps for it alone, so the tasks of one project never wait for each other's
-directory. From the command line, `tsumugi issue create --project <project>`
-saves a task, and `tsumugi issue list --project <project>` lists a
+directory: a request saved for the product. A task saved and not started is
+listed under the project's Issues; once started it is a session of the
+project, listed under its Sessions, and stays there when it ends. `n` on a
+project's row or its Sessions heading opens New Task, which takes only the
+request: its first line names the task. Starting it saves the task and starts
+it at once; `n` on the Issues heading saves it without starting it, and
+`issue.run` on an issue's row starts it. Each task is worked in a folder the
+work host keeps for it alone, so the tasks of one project never wait for each
+other's directory. From the command line, `tsumugi issue create --project
+<project>` saves a task, and `tsumugi issue list --project <project>` lists a
 project's tasks.
 
 ### The leader
 
 A task's session is its leader. It starts in the task's folder and only
-reads: it is started read-only, and told the project's repositories, the
-request and how to lead. It changes no file itself. For each repository the
+reads: it is started read-only, and told the project's repositories, its
+resources, the request and how to lead. It changes no file itself. For each repository the
 change needs, at the start or whenever the work turns out to need one, it
 asks the work host to add that repository to the task, by its alias, with
 its `add_task_repository` tool. The work host makes a worktree of it inside
@@ -68,7 +82,8 @@ from the repository's current commit, and sets it up as any new worktree is
 uncommitted changes are left as they are. A repository asked for again is
 handed back as it is, one being made is not made a second time, and one that
 failed is tried again. A repository the project does not have is refused:
-only the user adds repositories to a project. The leader then has workers
+only the user adds repositories to a project. So is one in another
+environment than this computer, which a task cannot take yet. The leader then has workers
 change those worktrees and reports to the user what changed in each.
 
 Two tasks that change the same repository do so on different branches in
@@ -97,23 +112,32 @@ while it lasts, and the repository's row names the task it shows.
 
 ## In the tree
 
-Every row at the top of the tree is a project, and each environment has one
-of its own, Personal, for whatever its other projects do not list
-([the tree](tree.md#projects)). Under a named project are two headings, Tasks
-and Repositories, each folding apart; under Repositories is each of its
-repositories, listed as a workspace is, with what runs in it. Under each
-task are the sessions that run in its folder, and each worktree made inside
-it with the sessions running there. A task's folder is not listed again as a
-directory of its own; a worktree made in it is still listed in its
-repository's workspace too. A repository's row says how many of the
-project's tasks are at work on it, since they may change the same files;
-Tsumugi neither merges nor stops one for another.
+Every row at the top of the tree is a project ([the tree](tree.md#projects)).
+Under a project are four headings, each folding apart:
 
-Adding a directory to the tree from a named project's row adds it to the
-project as a repository ([adding to the tree](tree.md#going-to-a-session-or-starting-one)),
-and removing a repository's row takes it out of the project. A repository
-taken out of a project, or of one archived, stays in the tree under Personal
-until it is removed from there.
+- **Sessions**: its tasks once started, each with its leader, the sessions
+  that run in its folder, and each worktree made inside it with the sessions
+  running there;
+- **Repositories**: each of its repositories, listed as a workspace is, with
+  what runs in it, its own issues and resources; one in another environment
+  is marked so;
+- **Resources**: the project's own resources;
+- **Issues**: its tasks saved and not started.
+
+A task's folder is not listed again as a directory of its own; a worktree
+made in it is still listed in its repository's workspace too. A repository's
+row says how many of the project's tasks are at work on it, since they may
+change the same files; Tsumugi neither merges nor stops one for another.
+
+A repository or directory that something runs in, or that was added to the
+tree, and that no project names is listed as a project of its own, named
+after it, with its own rows straight under it; so is Scratch
+([scratch sessions](tree.md#scratch-sessions)), last. Adding a directory to
+the tree from a project's row adds it to that project as a repository
+([adding to the tree](tree.md#going-to-a-session-or-starting-one)), and
+removing a repository's row takes it out of the project; one taken out of
+its last project, or of one archived, is listed as a project of its own
+again until it is removed from the tree.
 
 ## Tests
 
@@ -131,13 +155,16 @@ until it is removed from there.
 - a project without repositories still has its heading
 - a repository with nothing running in it is listed under its project folded
 - a repository in two projects is listed under both with what runs in it
-- what no named project lists is listed under Personal
-- a repository taken out of its project is listed under Personal again
-- every environment lists a Personal project that cannot be archived or renamed
+- what no project names is listed as a project of its own
+- a repository taken out of its project is listed as a project of its own again
+- projects are kept by this computer's work host and name repositories of any environment
+- a repository of a project in another environment is marked so
+- a project's resources are told to its tasks' leaders
+- a task saved and not started is listed under Issues and started under Sessions
 - adding to the tree from a named project adds a repository to it
-- a directory outside git added from a named project goes to Personal
+- a directory outside git added from a project is listed as a project of its own
 - a task's folder is not listed again as a directory but its worktrees stay in their repository
-- an archived project is not listed and its repositories go to Personal
+- an archived project is not listed and its repositories are listed as projects of their own
 - a project without tasks is still listed
 - a new session asked on a project or its tasks asks for a task instead
 - a task's branch is named after its title and kept apart by its id
@@ -152,3 +179,4 @@ until it is removed from there.
 - a task is given a repository and synced by its name
 - the project sheet changes the project selected and makes one elsewhere
 - a task's worktree's setup is told its task and ports of its own
+- a task cannot take a repository of another environment
