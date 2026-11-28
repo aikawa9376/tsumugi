@@ -391,7 +391,25 @@ pub(crate) fn TreeRow(item: Item, context: RowContext, on: RowEvents) -> Element
                 alias.clone(),
                 match shows {
                     Some(task) => format!("shows {}", task.title),
-                    None => member.map(|m| short(&m.path)).unwrap_or_default(),
+                    None => {
+                        // The tasks at work on the repository, which may
+                        // change the same files.
+                        let working = work.map_or(0, |work| {
+                            work.tree
+                                .local_issues
+                                .iter()
+                                .filter(|i| i.project.as_deref() == Some(id.as_str()))
+                                .filter(|i| i.state.is_active())
+                                .filter(|i| i.members.iter().any(|m| &m.alias == alias))
+                                .count()
+                        });
+                        let path = member.map(|m| short(&m.path)).unwrap_or_default();
+                        match working {
+                            0 => path,
+                            1 => format!("1 task · {path}"),
+                            n => format!("{n} tasks · {path}"),
+                        }
+                    }
                 },
                 synced.map(|_| SYNCED),
             )

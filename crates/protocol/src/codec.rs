@@ -365,6 +365,20 @@ mod tests {
             note: Some("first line\nsecond".into()),
         });
         round_trips(Ask::DropResource { id: "r".into() });
+        round_trips(Ask::CreateProject {
+            id: "p".into(),
+            name: "EC".into(),
+            description: String::new(),
+        });
+        round_trips(Ask::AddProjectRepository {
+            id: "p".into(),
+            dir: "/src/api".into(),
+            alias: Some("api".into()),
+        });
+        round_trips(Ask::ArchiveProject {
+            id: "p".into(),
+            archived: true,
+        });
         round_trips(Ask::SyncTask {
             id: "t".into(),
             on: true,

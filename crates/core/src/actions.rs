@@ -121,6 +121,7 @@ pub enum Action {
     WorktreeClose,
     WorktreeNew,
     TaskSync,
+    ProjectOpen,
     WorktreeMerge,
     WorktreeDelete,
     WorktreeCleanup,
@@ -600,6 +601,9 @@ pub static ACTIONS: &[ActionSpec] = &[
     S::new(A::WorktreeNew, "worktree.new", "open the dialog asking for a new worktree of the repository of the workspace or worktree selected in the tree: its name, where it starts, listed from the repository's branches or given as a commit, and optionally the branch it works on; it is made in the background, a row in the tree showing how far it has come, and a new session's draft opens in it once it is made ([details](tree.md#making-and-deleting-worktrees))")
         .icon(Icon::GitBranch)
         .row("New worktree…", Start),
+    S::new(A::ProjectOpen, "project.open", "on a project's row in the tree, or a row under it, open its sheet to name and describe it, add and take out its repositories, or archive it; elsewhere, open the sheet making a new project in the selected row's environment ([details](projects.md#projects))")
+        .icon(Icon::Folder)
+        .row("Project…", Start),
     S::new(A::TaskSync, "task.sync", "sync the main checkouts of the repositories of the task selected in the tree with its worktrees, so what runs there runs the task's work, following them as they change; when the task is synced, bring the main checkouts back to the branch and commit they had ([details](projects.md#checking-a-task-in-the-main-checkouts))")
         .icon(Icon::Refresh)
         .row("Sync with main checkouts", Start),
@@ -1086,6 +1090,7 @@ mod tests {
             WorktreeClose,
             WorktreeNew,
             TaskSync,
+            ProjectOpen,
             WorktreeMerge,
             WorktreeDelete,
             WorktreeCleanup,

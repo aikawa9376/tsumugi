@@ -112,6 +112,46 @@ async fn answer(watched: &Watched, judged: &watch::Sender<Judged>, ask: Ask) -> 
             crate::resources::describe(watched, id, label, note).await
         }
         Ask::DropResource { id } => crate::resources::drop(watched, id).await,
+        Ask::CreateProject {
+            id,
+            name,
+            description,
+        } => crate::projects::create(watched, id, name, description)
+            .await
+            .map(|_| Answer::Done)
+            .map_err(|error| error.message),
+        Ask::EditProject {
+            id,
+            name,
+            description,
+        } => crate::projects::change(watched, id, move |store, id| {
+            store.describe_project(id, Some(&name), Some(&description))
+        })
+        .await
+        .map(|_| Answer::Done)
+        .map_err(|error| error.message),
+        Ask::AddProjectRepository { id, dir, alias } => {
+            crate::projects::add_repository(watched, id, &dir, alias)
+                .await
+                .map(|_| Answer::Done)
+                .map_err(|error| error.message)
+        }
+        Ask::RemoveProjectRepository { id, alias } => {
+            crate::projects::change(watched, id, move |store, id| {
+                store.remove_project_repository(id, &alias)
+            })
+            .await
+            .map(|_| Answer::Done)
+            .map_err(|error| error.message)
+        }
+        Ask::ArchiveProject { id, archived } => {
+            crate::projects::change(watched, id, move |store, id| {
+                store.archive_project(id, archived)
+            })
+            .await
+            .map(|_| Answer::Done)
+            .map_err(|error| error.message)
+        }
         Ask::SyncTask { id, on: true } => crate::syncs::start(watched, id)
             .await
             .map(|synced| match synced.iter().find_map(|s| s.error.clone()) {

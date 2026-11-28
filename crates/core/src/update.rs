@@ -75,6 +75,10 @@ pub fn update(state: &mut ViewState, msg: Msg) -> Vec<Effect> {
             state.overlays.new_task = None;
             Vec::new()
         }
+        Msg::ProjectSheetClose => {
+            state.overlays.project_sheet = None;
+            Vec::new()
+        }
         Msg::Opened { home, environment } => {
             state.picker.home = home;
             state.hosts.open(environment.clone());

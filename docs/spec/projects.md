@@ -21,6 +21,13 @@ until it is brought back.
 Projects are kept by the work host of their environment, so every window and
 command reaching it sees the same projects, and they outlive both.
 
+In the window, `project.open` ([keys](reference/keys.md#actions)) on a
+project's row, or a row under it, opens its sheet: its name and description,
+its repositories, each added by any directory of it and taken out by its ×,
+and its archive. Elsewhere in the tree it opens the sheet making a new
+project; once made, its repositories are added on the same sheet. The same
+is done from the command line:
+
 ```sh
 tsumugi project create --name 'EC Platform' [--description <text>]
 tsumugi project add-repo <project> [--dir <path>] [--alias <alias>]
@@ -90,7 +97,9 @@ Projects are listed first, each with its Repositories, folded until opened,
 and its Tasks. Under each task are the sessions that run in its folder, and
 each worktree made inside it with the sessions running there. A task's
 folder is not listed again as a directory of its own; a worktree made in it
-is still listed in its repository's workspace too. Work that belongs to no
+is still listed in its repository's workspace too. A repository's row says
+how many of the project's tasks are at work on it, since they may change
+the same files; Tsumugi neither merges nor stops one for another. Work that belongs to no
 task is listed by its directory, as before ([the tree](tree.md)).
 
 ## Tests
@@ -118,3 +127,5 @@ task is listed by its directory, as before ([the tree](tree.md)).
 - a change made in the synced main checkout is kept and stops the sync
 - a main checkout is synced with one task at a time and keeps where it stood
 - a task is given a repository and synced by its name
+- the project sheet changes the project selected and makes one elsewhere
+- a task's worktree's setup is told its task and ports of its own

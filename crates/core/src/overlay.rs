@@ -57,6 +57,8 @@ pub struct Overlays {
     pub local_issues: Option<LocalIssues>,
     /// A new task being asked of a project.
     pub new_task: Option<NewTask>,
+    /// A project being made, or the one being changed.
+    pub project_sheet: Option<ProjectSheet>,
     /// The sheet that takes a resource to keep, or one to describe anew.
     pub resources: Option<ResourceSheet>,
     /// A session's images looked at one at a time.
@@ -70,6 +72,14 @@ pub struct Overlays {
     /// question about the one before is answered: the attempts a merge did
     /// not choose.
     pub discards: std::collections::VecDeque<(EnvironmentId, std::path::PathBuf)>,
+}
+
+/// The sheet that makes a project in `environment`, or changes the one of
+/// `project`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProjectSheet {
+    pub environment: EnvironmentId,
+    pub project: Option<String>,
 }
 
 /// The request for a new task, written for the project of `project` in

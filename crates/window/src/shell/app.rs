@@ -90,6 +90,7 @@ fn App() -> Element {
             crate::adding::AddingSheet {}
             crate::local_issues::LocalIssues {}
             crate::new_task::NewTaskSheet {}
+            crate::project_sheet::ProjectSheet {}
             super::composer::ComposerDialog {}
             super::cleanup::CleanupDialog {}
             crate::resources::ResourceSheet {}

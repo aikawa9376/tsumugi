@@ -190,7 +190,12 @@ impl LocalIssueState {
     }
 
     pub fn can_delete(self) -> bool {
-        !matches!(self, Self::Starting | Self::Running | Self::Waiting)
+        !self.is_active()
+    }
+
+    /// Whether a session is at work on it, or about to be.
+    pub fn is_active(self) -> bool {
+        matches!(self, Self::Starting | Self::Running | Self::Waiting)
     }
 
     /// How an issue stands that its attempts, standing as `attempts`, work:
