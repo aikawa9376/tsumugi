@@ -854,7 +854,7 @@ mod tests {
         store.create_project("p1", "EC", "").unwrap();
         let task = NewLocalIssue {
             project: Some("p1".into()),
-            ..issue("/tasks/a", "Add member editing")
+            ..issue("/tasks/a", "会員編集")
         };
         let plain = issue("/tasks/b", "not a task");
         queue(&mut store, task.clone());
