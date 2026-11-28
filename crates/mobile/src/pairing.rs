@@ -42,8 +42,8 @@ pub async fn pair(
     loop {
         let stream = tokio::time::timeout(REACH, tokio::net::TcpStream::connect(address))
             .await
-            .map_err(|_| format!("cannot reach {address}: timed out"))?
-            .map_err(|e| format!("cannot reach {address}: {e}"))?;
+            .map_err(|_| unreachable(address, "connection timed out"))?
+            .map_err(|error| unreachable(address, error))?;
         let shown = Step::Shown {
             code: code.to_string(),
         };
@@ -63,4 +63,10 @@ pub async fn pair(
             Err(error) => return Err(error.to_string()),
         }
     }
+}
+
+fn unreachable(address: &str, why: impl std::fmt::Display) -> String {
+    format!(
+        "Cannot reach {address} ({why}). Check that the Tsumugi gateway is running and the address is reachable."
+    )
 }

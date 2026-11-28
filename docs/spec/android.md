@@ -9,12 +9,20 @@ no push service and no account, and it opens no port.
 
 ## Pairing
 
-The app asks for the work machine's address: a host name or an IP address,
-with the gateway's port 47130 when none is given. It then pairs as
-`tsumugi connect pair` does: once the machine's operator can see the request,
-the app shows a code to type there, keeps asking while the machine does not
-accept requests, and shows a new code after a wrong one. The app shows its own
-key, as `tsumugi remote devices` lists it.
+On Android versions that require local network permission, the app asks for
+it before connecting to work machines. If the request is denied, the user can
+grant access from the app or from Android settings.
+
+The app looks for work machines announcing themselves on the local network.
+For a first pairing, it starts the request when it finds one machine and
+offers a choice when it finds several. It says when it found none and how to
+check that the gateway is serving and announcing. A machine can also be
+entered by name or IP address, with the gateway's port 47130 when none is given.
+
+Pairing still requires the operator to enter the app's code on the work
+machine. The app keeps asking while the gateway does not accept requests and
+shows a new code after a wrong one. The app shows its own key, as
+`tsumugi remote devices` lists it.
 
 A paired machine is known by its key. Its name and its address can be changed
 in the app without pairing again; another machine at its address is refused.
@@ -60,11 +68,14 @@ while closed. Each time it comes to the front, or after losing the connection,
 it takes the whole work again. While it is not connected it shows the waits it
 was last told and how long ago that was, and tries again.
 
-The app tells a machine that refused it apart from one that cannot be reached:
-a phone the machine does not know, as after it was revoked there, is told to
-pair again, and a machine whose key is not the paired one is refused, neither
-of which it tries again. An app and a work host that share no version of the
-[work protocol](work-protocol.md) say which of the two is to be updated.
+If the saved address fails, the app looks for the paired key on the local
+network and can follow the machine to a new address after verifying its key.
+The app tells an unreachable machine apart from a different machine at the
+saved address and from one that no longer knows this device. It also reports
+when the gateway answers but the work host does not. A phone that has been
+revoked is told to pair again. An app and a work host that share no
+version of the [work protocol](work-protocol.md) say which of the two is to be
+updated.
 
 ## Building it
 

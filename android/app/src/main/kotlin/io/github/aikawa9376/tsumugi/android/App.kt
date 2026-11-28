@@ -1,5 +1,6 @@
 package io.github.aikawa9376.tsumugi.android
 
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -11,6 +12,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -30,6 +32,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -37,7 +40,11 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
+import io.github.aikawa9376.tsumugi.core.DiscoveredMachine
 import io.github.aikawa9376.tsumugi.core.MachineEntry
 import io.github.aikawa9376.tsumugi.core.Standing
 import io.github.aikawa9376.tsumugi.core.WaitAnswer
@@ -55,6 +62,7 @@ fun App(model: WorkModel) {
             pairing = pairing,
             phoneKey = screen.phoneKey,
             canCancel = screen.machines.isNotEmpty(),
+            discover = model::discover,
             onPair = model::pair,
             onCancel = {
                 model.cancelPairing()
@@ -102,48 +110,119 @@ private fun PairScreen(
     pairing: Pairing?,
     phoneKey: String,
     canCancel: Boolean,
-    onPair: (String) -> Unit,
+    discover: suspend () -> Result<List<DiscoveredMachine>>,
+    onPair: (String, String?) -> Unit,
     onCancel: () -> Unit,
     onDone: () -> Unit,
 ) {
-    var address by remember { mutableStateOf("") }
+    var address by rememberSaveable { mutableStateOf("") }
+    var manual by rememberSaveable { mutableStateOf(false) }
+    var automatic by rememberSaveable { mutableStateOf(!canCancel) }
+    var target by rememberSaveable { mutableStateOf<String?>(null) }
+    var search by remember { mutableLongStateOf(0L) }
+    var found by remember { mutableStateOf<Result<List<DiscoveredMachine>>?>(null) }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val choosing = pairing == null || pairing is Pairing.Failed
+
+    val beginPairing = { destination: String, name: String? ->
+        target = name ?: destination
+        onPair(destination, name)
+    }
+    val chooseMachine = { destination: String, name: String? ->
+        automatic = false
+        beginPairing(destination, name)
+    }
+    val cancel = {
+        automatic = false
+        onCancel()
+    }
+    LaunchedEffect(lifecycle, search, pairing, manual) {
+        if (!choosing || manual) return@LaunchedEffect
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            found = null
+            if (pairing is Pairing.Failed && automatic) delay(8_000)
+            while (true) {
+                val result = discover()
+                found = result
+                val machines = result.getOrNull().orEmpty()
+                if (machines.isNotEmpty()) {
+                    if (automatic) {
+                        machines.singleOrNull()?.let { beginPairing(it.address, it.name) }
+                    }
+                    break
+                }
+                delay(8_000)
+            }
+        }
+    }
     LaunchedEffect(pairing) {
-        if (pairing == null && address.isNotEmpty()) onDone()
+        if (pairing == null && target != null) {
+            target = null
+            onDone()
+        }
     }
     Scaffold(topBar = { TopAppBar(title = { Text("Pair with a work machine") }) }) { padding ->
         Column(
-            modifier = Modifier.padding(padding).padding(16.dp).fillMaxWidth(),
+            modifier = Modifier.padding(padding).verticalScroll(rememberScrollState()).padding(16.dp).fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Text(
-                "On the work machine, turn the gateway on and run `tsumugi remote pair`. " +
-                    "Give its address here, on the same network or over your VPN.",
-            )
-            OutlinedTextField(
-                value = address,
-                onValueChange = { address = it },
-                label = { Text("Address, such as work-box.local or 100.64.0.7:47130") },
-                singleLine = true,
-                enabled = pairing == null || pairing is Pairing.Failed,
-                modifier = Modifier.fillMaxWidth(),
-            )
             when (pairing) {
                 null, is Pairing.Failed -> {
                     if (pairing is Pairing.Failed) {
                         Text(pairing.why, color = MaterialTheme.colorScheme.error)
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(onClick = { onPair(address) }, enabled = address.isNotBlank()) { Text("Pair") }
-                        if (canCancel) TextButton(onClick = onCancel) { Text("Cancel") }
+                    if (manual) {
+                        OutlinedTextField(
+                            value = address,
+                            onValueChange = { address = it },
+                            label = { Text("Work machine address") },
+                            placeholder = { Text("work-box.local or 100.64.0.7:47130") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(onClick = { chooseMachine(address, null) }, enabled = address.isNotBlank()) {
+                                Text("Pair")
+                            }
+                            TextButton(onClick = { manual = false }) { Text("Find work machines") }
+                        }
+                    } else {
+                        val result = found
+                        val machines = result?.getOrNull().orEmpty()
+                        when {
+                            result == null -> Text("Looking for work machines…")
+                            result.isFailure -> Text("Could not search this network. Check the network and try again.")
+                            machines.isEmpty() -> Text(
+                                "No Tsumugi gateway found. Check that both devices are on the same network, " +
+                                    "and that Serve this computer and Announce on this network are on in Tsumugi Settings.",
+                            )
+                        }
+                        machines.forEach { machine ->
+                            Button(onClick = { chooseMachine(machine.address, machine.name) }) {
+                                Column {
+                                    Text(machine.name)
+                                    Text(machine.address, style = MaterialTheme.typography.labelMedium)
+                                }
+                            }
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            if (result != null) TextButton(onClick = { search++ }) { Text("Search again") }
+                            TextButton(onClick = {
+                                automatic = false
+                                manual = true
+                            }) { Text("Enter address") }
+                        }
                     }
+                    if (canCancel) TextButton(onClick = cancel) { Text("Cancel") }
                 }
                 Pairing.Asking -> {
-                    Text("Reaching the work machine…")
-                    TextButton(onClick = onCancel) { Text("Cancel") }
+                    Text("Reaching ${target ?: "the work machine"}…")
+                    TextButton(onClick = cancel) { Text("Cancel") }
                 }
                 Pairing.NotAccepting -> {
-                    Text("The work machine is not accepting pairing requests. Run `tsumugi remote pair` there; this phone keeps asking.")
-                    TextButton(onClick = onCancel) { Text("Cancel") }
+                    Text("Not accepting pairing requests on ${target ?: "the work machine"}.")
+                    Text("Allow pairing in Tsumugi Settings on that machine, or run `tsumugi remote pair` there.")
+                    TextButton(onClick = cancel) { Text("Cancel") }
                 }
                 is Pairing.Shown -> {
                     if (pairing.mismatched) {
@@ -151,7 +230,7 @@ private fun PairScreen(
                     }
                     Text("Type this code on the work machine:")
                     Text(pairing.code, fontSize = 40.sp, fontFamily = FontFamily.Monospace)
-                    TextButton(onClick = onCancel) { Text("Cancel") }
+                    TextButton(onClick = cancel) { Text("Cancel") }
                 }
             }
             Spacer(Modifier.padding(8.dp))
@@ -235,7 +314,7 @@ private fun StandingLine(standing: Standing?, asOfMs: Long?) {
     val (text, error) = when (standing) {
         null, Standing.Connecting -> "Connecting…$asOf" to false
         Standing.Live -> return
-        is Standing.Lost -> "Not connected: ${standing.why}. Trying again.$asOf" to false
+        is Standing.Lost -> "${standing.why}. Trying again.$asOf" to false
         is Standing.Refused -> "${standing.why}.$asOf" to true
     }
     Text(

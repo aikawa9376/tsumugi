@@ -37,6 +37,10 @@ pub enum LinkError {
     AppTooOld,
     #[error("Tsumugi on the work machine is too old for this app; update it there")]
     HostTooOld,
+    #[error(
+        "The Tsumugi gateway answered, but the work host did not. Check the work and terminal hosts in Tsumugi on the PC"
+    )]
+    WorkUnavailable,
     /// Nothing answered, or the connection was lost: it may come back.
     #[error("{0}")]
     Lost(String),
@@ -45,7 +49,7 @@ pub enum LinkError {
 impl LinkError {
     /// Whether connecting again may help.
     pub fn passing(&self) -> bool {
-        matches!(self, LinkError::Lost(_))
+        matches!(self, LinkError::Lost(_) | LinkError::WorkUnavailable)
     }
 }
 
@@ -54,9 +58,9 @@ impl From<tsumugi_net::Error> for LinkError {
         match error {
             tsumugi_net::Error::NotPaired => LinkError::NotPaired,
             tsumugi_net::Error::OtherServer => LinkError::OtherMachine,
-            tsumugi_net::Error::Unreachable(address) => {
-                LinkError::Lost(format!("nothing answered at {address}"))
-            }
+            tsumugi_net::Error::Unreachable(address) => LinkError::Lost(format!(
+                "Nothing answered at {address}. Check that the Tsumugi gateway is running and reachable"
+            )),
             error => LinkError::Lost(error.to_string()),
         }
     }
@@ -81,6 +85,24 @@ pub fn versions(ours: &[Version], theirs: &[Version]) -> Result<Version, LinkErr
 
 type Stream = TlsStream<TcpStream>;
 
+fn hello(
+    read: Result<std::io::Result<Option<String>>, tokio::time::error::Elapsed>,
+) -> Result<Hello, LinkError> {
+    use std::io::ErrorKind;
+    match read {
+        Ok(Ok(Some(line))) => decode(line).map_err(|error| LinkError::Lost(error.to_string())),
+        Ok(Err(error))
+            if !matches!(
+                error.kind(),
+                ErrorKind::UnexpectedEof | ErrorKind::ConnectionReset
+            ) =>
+        {
+            Err(error.into())
+        }
+        Ok(Ok(None)) | Ok(Err(_)) | Err(_) => Err(LinkError::WorkUnavailable),
+    }
+}
+
 /// A connection to the work host, welcomed in a version both speak.
 pub struct Work {
     events: Frames<BufReader<ReadHalf<Stream>>>,
@@ -95,12 +117,7 @@ impl Work {
             events: Frames::new(BufReader::new(read)),
             requests,
         };
-        let hello: Hello = match tokio::time::timeout(STEP, work.events.next()).await {
-            Ok(Ok(Some(line))) => decode(line).map_err(|e| LinkError::Lost(e.to_string()))?,
-            Ok(Ok(None)) => return Err(LinkError::Lost("the work host hung up".into())),
-            Ok(Err(error)) => return Err(error.into()),
-            Err(_) => return Err(LinkError::Lost("the work host said no hello".into())),
-        };
+        let hello = hello(tokio::time::timeout(STEP, work.events.next()).await)?;
         versions(SPOKEN, &hello.speaks)?;
         work.send(&Request::Hello {
             versions: SPOKEN.to_vec(),
@@ -377,6 +394,17 @@ mod tests {
         assert!(lost.passing());
         assert!(!LinkError::NotPaired.passing());
         assert!(!LinkError::AppTooOld.passing());
+    }
+
+    #[tokio::test]
+    async fn a_gateway_that_closes_before_the_work_host_hello_can_be_retried() {
+        use std::io::{Error, ErrorKind};
+        let failed = hello(Ok(Err(Error::from(ErrorKind::UnexpectedEof)))).unwrap_err();
+        assert_eq!(failed, LinkError::WorkUnavailable);
+        assert!(failed.passing());
+        assert_eq!(hello(Ok(Ok(None))).unwrap_err(), failed);
+        let timed_out = tokio::time::timeout(Duration::ZERO, std::future::pending()).await;
+        assert_eq!(hello(timed_out).unwrap_err(), failed);
     }
 
     fn waits(ids: &[(&str, u64)]) -> TreeChange {

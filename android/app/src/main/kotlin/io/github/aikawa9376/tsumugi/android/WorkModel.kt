@@ -1,10 +1,13 @@
 package io.github.aikawa9376.tsumugi.android
 
 import android.app.Application
+import android.net.wifi.WifiManager
 import android.os.Build
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import io.github.aikawa9376.tsumugi.core.DiscoveredMachine
 import io.github.aikawa9376.tsumugi.core.MachineEntry
+import io.github.aikawa9376.tsumugi.core.Multicast
 import io.github.aikawa9376.tsumugi.core.PairListener
 import io.github.aikawa9376.tsumugi.core.PairStep
 import io.github.aikawa9376.tsumugi.core.Phone
@@ -49,6 +52,15 @@ fun WaitEntry.key() = WaitKey(session, wait.toLong())
 
 class WorkModel(application: Application) : AndroidViewModel(application) {
     private val phone = Phone(application.filesDir.resolve("tsumugi").path)
+    private val multicast = object : Multicast {
+        private val lock = application.getSystemService(WifiManager::class.java)
+            ?.createMulticastLock("tsumugi.discovery")
+            ?.apply { setReferenceCounted(true) }
+
+        override fun listening(enabled: Boolean) {
+            if (enabled) lock?.acquire() else lock?.release()
+        }
+    }
     private val state = MutableStateFlow(Screen(phoneKey = phone.key()))
     val screen: StateFlow<Screen> = state.asStateFlow()
 
@@ -72,7 +84,7 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
         stop()
         val key = state.value.selected ?: return
         watching = try {
-            phone.watch(key, Listener(key))
+            phone.watch(key, multicast, Listener(key))
         } catch (error: PhoneException) {
             state.update { it.copy(problem = error.message) }
             null
@@ -93,7 +105,10 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
 
     private inner class Listener(private val key: String) : WorkListener {
         override fun standing(standing: Standing) {
-            state.update { if (it.selected == key) it.copy(standing = standing) else it }
+            val currentMachines = if (standing is Standing.Live) machines() else null
+            state.update {
+                if (it.selected == key) it.copy(standing = standing, machines = currentMachines ?: it.machines) else it
+            }
         }
 
         override fun waits(waits: List<WaitEntry>) {
@@ -135,7 +150,15 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun pair(address: String) {
+    suspend fun discover(): Result<List<DiscoveredMachine>> = withContext(Dispatchers.IO) {
+        try {
+            Result.success(phone.discover(multicast))
+        } catch (error: PhoneException) {
+            Result.failure(error)
+        }
+    }
+
+    fun pair(address: String, machineName: String?) {
         cancelPairing()
         state.update { it.copy(pairing = Pairing.Asking) }
         val listener = object : PairListener {
@@ -162,7 +185,7 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
             }
         }
         pairingTask = try {
-            phone.pair(address, Build.MODEL ?: "Android", listener)
+            phone.pair(address, Build.MODEL ?: "Android", machineName, listener)
         } catch (error: PhoneException) {
             state.update { it.copy(pairing = Pairing.Failed(error.message ?: "")) }
             null
@@ -176,7 +199,12 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
         state.update { it.copy(pairing = null) }
     }
 
-    fun readdress(key: String, address: String) = change { phone.readdress(key, address) }
+    fun readdress(key: String, address: String) {
+        val previous = state.value.machines.firstOrNull { it.key == key }?.address
+        change { phone.readdress(key, address) }
+        val current = state.value.machines.firstOrNull { it.key == key }?.address
+        if (state.value.selected == key && previous != current) start()
+    }
 
     fun rename(key: String, name: String) = change { phone.rename(key, name) }
 

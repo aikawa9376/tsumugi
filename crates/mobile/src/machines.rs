@@ -68,20 +68,14 @@ pub fn address(typed: &str) -> Result<String, MachinesError> {
 
 /// The file the paired machines are kept in.
 pub struct Machines {
-    dir: PathBuf,
     path: PathBuf,
 }
 
 impl Machines {
     pub fn new(dir: &Path) -> Self {
         Self {
-            dir: dir.to_path_buf(),
             path: dir.join("machines.json"),
         }
-    }
-
-    pub fn dir(&self) -> &Path {
-        &self.dir
     }
 
     /// The machines kept, in the order they were paired; none before any

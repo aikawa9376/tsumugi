@@ -17,6 +17,7 @@ use crate::waits::{Answer, Waiting};
 
 /// The longest a lost connection waits before it is tried again.
 const BACKOFF: Duration = Duration::from_secs(30);
+const DISCOVERY_WAIT: Duration = Duration::from_secs(3);
 
 #[derive(Debug, thiserror::Error, uniffi::Error)]
 #[uniffi(flat_error)]
@@ -44,6 +45,48 @@ impl From<Machine> for MachineEntry {
             name: machine.name,
             address: machine.address,
         }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct DiscoveredMachine {
+    pub name: String,
+    pub address: String,
+}
+
+fn advertised(found: &tsumugi_net::Found) -> Option<DiscoveredMachine> {
+    Some(DiscoveredMachine {
+        name: found.name.clone(),
+        address: addresses(found).next()?.to_string(),
+    })
+}
+
+fn addresses(found: &tsumugi_net::Found) -> impl Iterator<Item = std::net::SocketAddr> + '_ {
+    found
+        .addresses
+        .iter()
+        .copied()
+        .filter(|address| !address.ip().is_loopback() && !address.ip().is_unspecified())
+}
+
+/// Android Wi-Fi can filter multicast packets until an app requests them.
+#[uniffi::export(with_foreign)]
+pub trait Multicast: Send + Sync {
+    fn listening(&self, enabled: bool);
+}
+
+struct Receiving<'a>(&'a dyn Multicast);
+
+impl<'a> Receiving<'a> {
+    fn start(multicast: &'a dyn Multicast) -> Self {
+        multicast.listening(true);
+        Self(multicast)
+    }
+}
+
+impl Drop for Receiving<'_> {
+    fn drop(&mut self) {
+        self.0.listening(false);
     }
 }
 
@@ -159,7 +202,7 @@ pub trait PairListener: Send + Sync {
 #[derive(uniffi::Object)]
 pub struct Phone {
     identity: Identity,
-    machines: Machines,
+    machines: Arc<Mutex<Machines>>,
     runtime: tokio::runtime::Runtime,
     replies: Mutex<Replies>,
 }
@@ -203,7 +246,7 @@ impl Phone {
             .map_err(failed)?;
         Ok(Arc::new(Self {
             identity,
-            machines: Machines::new(&dir),
+            machines: Arc::new(Mutex::new(Machines::new(&dir))),
             runtime,
             replies: Mutex::default(),
         }))
@@ -217,11 +260,27 @@ impl Phone {
     pub fn machines(&self) -> Result<Vec<MachineEntry>, PhoneError> {
         Ok(self
             .machines
+            .lock()
+            .unwrap()
             .list()
             .map_err(failed)?
             .into_iter()
             .map(MachineEntry::from)
             .collect())
+    }
+
+    /// The machines announcing a gateway on the local network. Called off
+    /// the main thread while the app has local network access.
+    pub fn discover(
+        &self,
+        multicast: Arc<dyn Multicast>,
+    ) -> Result<Vec<DiscoveredMachine>, PhoneError> {
+        let _receiving = Receiving::start(multicast.as_ref());
+        let found = self
+            .runtime
+            .block_on(tsumugi_net::browse(DISCOVERY_WAIT))
+            .map_err(failed)?;
+        Ok(found.iter().filter_map(advertised).collect())
     }
 
     /// Pair under `name` with the machine at `address`, telling `listener`
@@ -230,11 +289,12 @@ impl Phone {
         &self,
         address: String,
         name: String,
+        machine_name: Option<String>,
         listener: Arc<dyn PairListener>,
     ) -> Result<Arc<Task>, PhoneError> {
         let address = machines::address(&address).map_err(failed)?;
         let identity = self.identity.clone();
-        let kept = Machines::new(self.machines.dir());
+        let kept = self.machines.clone();
         let task = self.runtime.spawn(async move {
             let step = |step: Step| {
                 listener.step(match step {
@@ -247,10 +307,13 @@ impl Phone {
                 Ok(server) => {
                     let machine = Machine {
                         key: server,
-                        name: host(&address).to_string(),
+                        name: machine_name
+                            .filter(|name| !name.trim().is_empty())
+                            .unwrap_or_else(|| host(&address).to_string()),
                         address,
                     };
-                    match kept.keep(machine.clone()) {
+                    let result = kept.lock().unwrap().keep(machine.clone());
+                    match result {
                         Ok(()) => listener.paired(machine.into()),
                         Err(error) => listener.failed(error.to_string()),
                     }
@@ -269,6 +332,8 @@ impl Phone {
         let key = self::key(&key)?;
         Ok(self
             .machines
+            .lock()
+            .unwrap()
             .readdress(&key, &address)
             .map_err(failed)?
             .into())
@@ -276,14 +341,20 @@ impl Phone {
 
     pub fn rename(&self, key: String, name: String) -> Result<MachineEntry, PhoneError> {
         let key = self::key(&key)?;
-        Ok(self.machines.rename(&key, &name).map_err(failed)?.into())
+        Ok(self
+            .machines
+            .lock()
+            .unwrap()
+            .rename(&key, &name)
+            .map_err(failed)?
+            .into())
     }
 
     /// Keep the machine of `key` no more; it knows this phone until it
     /// revokes it.
     pub fn forget(&self, key: String) -> Result<(), PhoneError> {
         let key = self::key(&key)?;
-        self.machines.forget(&key).map_err(failed)
+        self.machines.lock().unwrap().forget(&key).map_err(failed)
     }
 
     /// Watch the waits of the machine of `key`, telling `listener` how the
@@ -292,15 +363,19 @@ impl Phone {
     pub fn watch(
         &self,
         key: String,
+        multicast: Arc<dyn Multicast>,
         listener: Arc<dyn WorkListener>,
     ) -> Result<Arc<Task>, PhoneError> {
-        let remote = self.remote(&key)?;
+        let key = self::key(&key)?;
+        let mut remote = self.remote(&key)?;
+        let identity = self.identity.clone();
+        let kept = self.machines.clone();
         let task = self.runtime.spawn(async move {
             let mut backoff = Duration::from_secs(1);
             loop {
                 listener.standing(Standing::Connecting);
                 let mut live = false;
-                let error = link::watch(&remote, |waits| {
+                let mut error = link::watch(&remote, |waits| {
                     if !live {
                         live = true;
                         listener.standing(Standing::Live);
@@ -308,6 +383,30 @@ impl Phone {
                     listener.waits(waits.into_iter().map(WaitEntry::from).collect());
                 })
                 .await;
+                if matches!(error, LinkError::Lost(_) | LinkError::OtherMachine) {
+                    match recover(&identity, key, remote.address(), multicast.as_ref()).await {
+                        Ok(Some(found)) => {
+                            let saved = keep_recovered_address(
+                                &kept.lock().unwrap(),
+                                &key,
+                                remote.address(),
+                                found.address(),
+                            );
+                            match saved {
+                                Ok(true) => {
+                                    remote = found;
+                                    backoff = Duration::from_secs(1);
+                                    tokio::time::sleep(backoff).await;
+                                    continue;
+                                }
+                                Ok(false) => {}
+                                Err(failure) => error = LinkError::Lost(failure.to_string()),
+                            }
+                        }
+                        Ok(None) => {}
+                        Err(failure) => error = failure,
+                    }
+                }
                 if !error.passing() {
                     listener.standing(Standing::Refused {
                         why: error.to_string(),
@@ -341,7 +440,7 @@ impl Phone {
         text: String,
     ) -> ReplyOutcome {
         let not_sent = |why: String| ReplyOutcome::NotSent { why };
-        let remote = match self.remote(&key) {
+        let remote = match self::key(&key).and_then(|key| self.remote(&key)) {
             Ok(remote) => remote,
             Err(error) => return not_sent(error.to_string()),
         };
@@ -365,13 +464,53 @@ impl Phone {
 }
 
 impl Phone {
-    fn remote(&self, key: &str) -> Result<Remote, PhoneError> {
-        let machine = self.machines.get(&self::key(key)?).map_err(failed)?;
+    fn remote(&self, key: &Fingerprint) -> Result<Remote, PhoneError> {
+        let machine = self.machines.lock().unwrap().get(key).map_err(failed)?;
         Ok(Remote::new(
             self.identity.clone(),
             machine.key,
             machine.address,
         ))
+    }
+}
+
+/// An announcement only supplies locations. Try the pinned gateway at each
+/// one before allowing a replacement for the saved address.
+async fn recover(
+    identity: &Identity,
+    key: Fingerprint,
+    previous: &str,
+    multicast: &dyn Multicast,
+) -> Result<Option<Remote>, LinkError> {
+    let found = {
+        let _receiving = Receiving::start(multicast);
+        tsumugi_net::find(key, DISCOVERY_WAIT).await.ok().flatten()
+    };
+    for address in found.iter().flat_map(addresses) {
+        let address = address.to_string();
+        if address == previous {
+            continue;
+        }
+        let remote = Remote::new(identity.clone(), key, address);
+        match link::info(&remote).await {
+            Ok(_) => return Ok(Some(remote)),
+            Err(LinkError::NotPaired) => return Err(LinkError::NotPaired),
+            Err(_) => {}
+        }
+    }
+    Ok(None)
+}
+
+fn keep_recovered_address(
+    machines: &Machines,
+    key: &Fingerprint,
+    previous: &str,
+    found: &str,
+) -> Result<bool, machines::MachinesError> {
+    match machines.get(key) {
+        Ok(machine) if machine.address == previous => machines.readdress(key, found).map(|_| true),
+        Ok(_) | Err(machines::MachinesError::Unknown) => Ok(false),
+        Err(error) => Err(error),
     }
 }
 
@@ -391,6 +530,52 @@ impl From<LinkError> for PhoneError {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_announcement_supplies_a_name_and_a_non_loopback_address() {
+        let mut found = tsumugi_net::Found {
+            name: "Work PC".into(),
+            server: Fingerprint::of(b"work pc"),
+            addresses: vec!["127.0.0.1:47130".parse().unwrap()],
+        };
+        assert!(advertised(&found).is_none());
+        found.addresses.extend([
+            "192.168.3.21:47130"
+                .parse::<std::net::SocketAddr>()
+                .unwrap(),
+            "[fd00::1]:47130".parse().unwrap(),
+        ]);
+        assert_eq!(
+            advertised(&found),
+            Some(DiscoveredMachine {
+                name: "Work PC".into(),
+                address: "192.168.3.21:47130".into(),
+            })
+        );
+    }
+
+    #[test]
+    fn a_recovered_address_does_not_overwrite_one_the_user_changed_or_revive_a_forgotten_machine() {
+        let dir = tempfile::tempdir().unwrap();
+        let machines = Machines::new(dir.path());
+        let key = Fingerprint::of(b"work pc");
+        let original = "old.local:47130";
+        machines
+            .keep(Machine {
+                key,
+                name: "Work PC".into(),
+                address: original.into(),
+            })
+            .unwrap();
+        assert!(keep_recovered_address(&machines, &key, original, "new.local:47130").unwrap());
+        assert_eq!(machines.get(&key).unwrap().address, "new.local:47130");
+        machines.readdress(&key, "manual.local").unwrap();
+        assert!(!keep_recovered_address(&machines, &key, "new.local:47130", original).unwrap());
+        assert_eq!(machines.get(&key).unwrap().address, "manual.local:47130");
+        machines.forget(&key).unwrap();
+        assert!(!keep_recovered_address(&machines, &key, original, "new.local:47130").unwrap());
+        assert!(machines.list().unwrap().is_empty());
+    }
 
     #[test]
     fn a_machine_is_first_named_by_the_host_it_was_reached_at() {
