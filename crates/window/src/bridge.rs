@@ -360,16 +360,13 @@ impl AppCtx {
         });
     }
 
-    /// Select `environment`'s Personal project, once the window lists what
-    /// the catalog keeps now; one archived is not listed, and says so.
+    /// Select `environment`'s row, once the window lists what the catalog
+    /// keeps now; one archived is not listed, and says so.
     pub(crate) fn show_environment(&self, environment: &Environment) {
         self.follow_catalog();
         let id = EnvironmentId::new(&environment.id);
         if self.links.peek().shows(&id) {
-            self.dispatch(Msg::TreeSelect(Some(Item::Project(
-                id,
-                tsumugi_model::project::PERSONAL.into(),
-            ))));
+            self.dispatch(Msg::TreeSelect(Some(Item::Environment(id))));
         } else if environment.archived {
             self.notice(format!("{} is removed; restore it first", environment.name));
         }
@@ -1459,6 +1456,17 @@ impl AppCtx {
                         Answer::Done => {
                             app.notice("The main checkouts are back where they were".into())
                         }
+                        Answer::Failed { text } | Answer::Unconfirmed { text } => app.notice(text),
+                        answer => app.notice(format!("the work host answered {answer:?}")),
+                    }
+                });
+            }
+            Effect::ChangeProject { environment, ask } => {
+                let app = *self;
+                let asked = app.ask_in(&environment, ask);
+                spawn(async move {
+                    match asked.await {
+                        Answer::Done => {}
                         Answer::Failed { text } | Answer::Unconfirmed { text } => app.notice(text),
                         answer => app.notice(format!("the work host answered {answer:?}")),
                     }

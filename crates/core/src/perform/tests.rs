@@ -460,10 +460,7 @@ fn removing_an_environment_asks_first_and_then_has_the_window_archive_it() {
     use crate::testing::{shows_there, there};
 
     let asked = shows_there(showing(Area::Sidebar), [session("b")])
-        .send(Msg::TreeSelect(Some(Item::Project(
-            there(),
-            tsumugi_model::project::PERSONAL.into(),
-        ))))
+        .send(Msg::TreeSelect(Some(Item::Environment(there()))))
         .send(perform(Action::EnvironmentRemove, None, Probe::default()));
     assert_eq!(
         asked.state().overlays.confirm,
@@ -488,10 +485,7 @@ fn an_environment_no_longer_kept_drops_its_host_and_tabs_and_tells_the_window() 
 
     let run = shows_there(showing(Area::Sidebar), [session("b")])
         .send(Msg::ShowSession(there(), "b".into()))
-        .send(Msg::TreeSelect(Some(Item::Project(
-            there(),
-            tsumugi_model::project::PERSONAL.into(),
-        ))))
+        .send(Msg::TreeSelect(Some(Item::Environment(there()))))
         .send(Msg::EnvironmentRemoved(there()));
     assert!(run.state().hosts.get(&there()).is_none());
     assert!(
@@ -530,10 +524,7 @@ fn the_environment_the_window_was_started_in_is_never_removed_from_it() {
     use crate::testing::{shows_there, there};
 
     let asked = shows_there(showing(Area::Sidebar), [session("b")])
-        .send(Msg::TreeSelect(Some(Item::Project(
-            here(),
-            tsumugi_model::project::PERSONAL.into(),
-        ))))
+        .send(Msg::TreeSelect(Some(Item::Environment(here()))))
         .send(perform(Action::EnvironmentRemove, None, Probe::default()));
     assert_eq!(asked.state().overlays.confirm, None);
     assert!(asked.last_effects().is_empty());
@@ -574,14 +565,7 @@ fn the_settings_open_for_the_environment_of_the_selected_row_or_else_of_the_tab_
             Some(Item::Session(here(), "a".into())),
             here(),
         ),
-        (
-            Area::Sidebar,
-            Some(Item::Project(
-                there(),
-                tsumugi_model::project::PERSONAL.into(),
-            )),
-            there(),
-        ),
+        (Area::Sidebar, Some(Item::Environment(there())), there()),
     ];
     for (area, row, environment) in cases {
         let run = showing_there()
@@ -612,14 +596,7 @@ fn the_daemon_restart_is_asked_for_the_environment_of_the_selected_row_or_else_o
             Some(Item::Session(here(), "a".into())),
             here(),
         ),
-        (
-            Area::Sidebar,
-            Some(Item::Project(
-                there(),
-                tsumugi_model::project::PERSONAL.into(),
-            )),
-            there(),
-        ),
+        (Area::Sidebar, Some(Item::Environment(there())), there()),
     ];
     for (area, row, environment) in cases {
         let run = showing_there()
@@ -653,10 +630,7 @@ fn a_new_session_from_an_environment_s_heading_picks_where_it_works_in_that_envi
     use crate::testing::{shows_there, there};
 
     let run = shows_there(showing(Area::Sidebar), [session("b")])
-        .send(Msg::TreeSelect(Some(Item::Project(
-            there(),
-            tsumugi_model::project::PERSONAL.into(),
-        ))))
+        .send(Msg::TreeSelect(Some(Item::Environment(there()))))
         .send(perform(Action::SessionNew, None, Probe::default()));
     assert!(
         matches!(&run.state().picker.open, Some(Picking::Go(p)) if p.environment == there()),
@@ -692,11 +666,8 @@ fn on_heading(heading: EnvironmentId, there_says_home: bool) -> Scenario {
     } else {
         run
     };
-    run.send(Msg::TreeSelect(Some(Item::Project(
-        heading,
-        tsumugi_model::project::PERSONAL.into(),
-    ))))
-    .send(Msg::Focus(Area::Sidebar))
+    run.send(Msg::TreeSelect(Some(Item::Environment(heading))))
+        .send(Msg::Focus(Area::Sidebar))
 }
 
 fn terminal_started_in(run: &Scenario) -> Option<(EnvironmentId, std::path::PathBuf)> {
@@ -758,10 +729,7 @@ fn renaming_from_an_environment_s_heading_edits_its_name_there_and_has_the_windo
     use crate::testing::{shows_there, there};
 
     let run = shows_there(showing(Area::Sidebar), [session("b")])
-        .send(Msg::TreeSelect(Some(Item::Project(
-            there(),
-            tsumugi_model::project::PERSONAL.into(),
-        ))))
+        .send(Msg::TreeSelect(Some(Item::Environment(there()))))
         .send(perform(Action::EnvironmentRename, None, Probe::default()));
     assert_eq!(
         run.state().overlays.rename,
@@ -799,11 +767,8 @@ fn retrying_and_pairing_again_go_to_the_environment_of_the_selected_heading_or_e
             .send(Msg::ShowSession(there(), "b".into()))
     };
     let on_here = |run: Scenario| {
-        run.send(Msg::TreeSelect(Some(Item::Project(
-            here(),
-            tsumugi_model::project::PERSONAL.into(),
-        ))))
-        .send(Msg::Focus(Area::Sidebar))
+        run.send(Msg::TreeSelect(Some(Item::Environment(here()))))
+            .send(Msg::Focus(Area::Sidebar))
     };
     let from_console = |run: Scenario| run.send(Msg::Focus(Area::Console));
     let ran = |run: Scenario, action| {

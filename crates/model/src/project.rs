@@ -4,11 +4,6 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-/// The id of the project every environment has of its own, holding what no
-/// other project lists. Tsumugi makes every other id, never this one.
-pub const PERSONAL: &str = "personal";
-pub const PERSONAL_NAME: &str = "Personal";
-
 /// The longest a name, an alias and a description may be.
 pub const MAX_NAME: usize = 128;
 pub const MAX_ALIAS: usize = 64;
@@ -29,13 +24,28 @@ pub struct Project {
     pub archived: bool,
 }
 
-/// A repository of a project: the root of its primary checkout, and the
-/// short name the project's tasks know it by.
+/// A repository of a project: the root of its primary checkout, the
+/// environment it is in, and the short name the project's tasks know it by.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Member {
     /// Unique in its project, and fit to name a directory.
     pub alias: String,
     pub path: PathBuf,
+    /// The environment the repository is in, by its id; none for the one
+    /// whose work host keeps the project.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub environment: Option<String>,
+}
+
+impl Member {
+    /// Whether the repository is in `environment`, `keeper` being the
+    /// environment whose work host keeps the project.
+    pub fn is_in(&self, environment: &crate::EnvironmentId, keeper: &crate::EnvironmentId) -> bool {
+        match &self.environment {
+            Some(id) => id.as_str() == environment.to_string(),
+            None => environment == keeper,
+        }
+    }
 }
 
 /// A repository a task changes: the worktree the work host made of it in the
@@ -172,50 +182,31 @@ pub fn alias_for(path: &Path) -> String {
     alias
 }
 
-/// The workspaces of one project, by their roots, in the order they are
-/// listed under it.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Filed {
-    /// The project's id, [`PERSONAL`] for the environment's own.
-    pub project: String,
-    pub roots: Vec<PathBuf>,
-}
-
-/// Where each workspace of `tree` is listed: under every project not
-/// archived that has its repository, in the order the project added them,
-/// and the rest under Personal, last, in the tree's order. The workspaces in
-/// a task's folder, of `tasks`, are listed under the task instead.
-pub fn file(tree: &crate::Tree, projects: &[Project], tasks: &[PathBuf]) -> Vec<Filed> {
-    let listed: Vec<&Project> = projects.iter().filter(|p| !p.archived).collect();
-    let in_tree = |root: &Path| tree.workspaces.iter().any(|ws| ws.root == root);
-    let mut filed: Vec<Filed> = listed
-        .iter()
-        .map(|project| Filed {
-            project: project.id.clone(),
-            roots: project
-                .repositories
-                .iter()
-                .map(|m| m.path.clone())
-                .filter(|root| in_tree(root))
-                .collect(),
-        })
-        .collect();
+/// The workspaces of `tree`, of `environment`, that no project of
+/// `projects` not archived names, in the tree's order: each is listed as a
+/// project of its own. The workspaces in a task's folder, of `tasks`, are
+/// listed under the task instead. `keeper` is the environment whose work
+/// host keeps the projects.
+pub fn unnamed(
+    tree: &crate::Tree,
+    environment: &crate::EnvironmentId,
+    keeper: &crate::EnvironmentId,
+    projects: &[Project],
+    tasks: &[PathBuf],
+) -> Vec<PathBuf> {
     let named = |root: &Path| {
-        listed
-            .iter()
-            .any(|p| p.repositories.iter().any(|m| m.path == root))
+        projects.iter().filter(|p| !p.archived).any(|p| {
+            p.repositories
+                .iter()
+                .any(|m| m.path == root && m.is_in(environment, keeper))
+        })
     };
-    filed.push(Filed {
-        project: PERSONAL.into(),
-        roots: tree
-            .workspaces
-            .iter()
-            .map(|ws| &ws.root)
-            .filter(|root| !named(root) && !tasks.iter().any(|dir| root.starts_with(dir)))
-            .cloned()
-            .collect(),
-    });
-    filed
+    tree.workspaces
+        .iter()
+        .map(|ws| &ws.root)
+        .filter(|root| !named(root) && !tasks.iter().any(|dir| root.starts_with(dir)))
+        .cloned()
+        .collect()
 }
 
 #[cfg(test)]
@@ -299,6 +290,7 @@ mod tests {
             repositories: vec![Member {
                 alias: "api".into(),
                 path: "/src/api".into(),
+                environment: None,
             }],
             archived: false,
         };
@@ -308,10 +300,11 @@ mod tests {
 
     mod filing {
         use super::super::*;
+        use crate::EnvironmentId;
         use crate::testing::{project, session, tree};
 
-        fn roots(filed: &Filed) -> Vec<&str> {
-            filed.roots.iter().map(|r| r.to_str().unwrap()).collect()
+        fn here() -> EnvironmentId {
+            EnvironmentId::new("here")
         }
 
         fn sample() -> crate::Tree {
@@ -327,64 +320,52 @@ mod tests {
                 .build()
         }
 
+        fn unnamed_here(projects: &[Project], tasks: &[PathBuf]) -> Vec<PathBuf> {
+            unnamed(&sample(), &here(), &here(), projects, tasks)
+        }
+
         #[test]
-        fn what_no_named_project_lists_is_listed_under_personal() {
+        fn what_no_project_names_is_listed_as_a_project_of_its_own() {
             let projects = [project("p1", "EC").repo("/api").build()];
-            let filed = file(&sample(), &projects, &[]);
-            assert_eq!(filed.len(), 2);
-            assert_eq!(filed[0].project, "p1");
-            assert_eq!(roots(&filed[0]), vec!["/api"]);
-            assert_eq!(filed[1].project, PERSONAL);
-            assert_eq!(roots(&filed[1]), vec!["/notes", "/web", "/scratch"]);
-        }
-
-        #[test]
-        fn a_repository_in_two_projects_is_listed_under_both() {
-            let projects = [
-                project("p1", "EC").repo("/web").repo("/api").build(),
-                project("p2", "Admin").repo("/api").build(),
-            ];
-            let filed = file(&sample(), &projects, &[]);
-            assert_eq!(roots(&filed[0]), vec!["/web", "/api"]);
-            assert_eq!(roots(&filed[1]), vec!["/api"]);
-            assert_eq!(roots(&filed[2]), vec!["/notes", "/scratch"]);
-        }
-
-        #[test]
-        fn an_archived_project_is_not_listed_and_its_repositories_go_to_personal() {
-            let projects = [project("p1", "EC").repo("/api").archived().build()];
-            let filed = file(&sample(), &projects, &[]);
-            assert_eq!(filed.len(), 1);
-            assert_eq!(roots(&filed[0]), vec!["/api", "/notes", "/web", "/scratch"]);
-        }
-
-        #[test]
-        fn personal_is_listed_with_nothing_in_it() {
-            let filed = file(&crate::Tree::default(), &[], &[]);
             assert_eq!(
-                filed,
-                vec![Filed {
-                    project: PERSONAL.into(),
-                    roots: Vec::new()
-                }]
+                unnamed_here(&projects, &[]),
+                [PathBuf::from("/notes"), "/web".into(), "/scratch".into()]
             );
         }
 
         #[test]
-        fn a_repository_not_in_the_tree_is_not_listed_under_its_project() {
-            let projects = [project("p1", "EC").repo("/gone").build()];
-            let filed = file(&sample(), &projects, &[]);
-            assert!(filed[0].roots.is_empty());
+        fn an_archived_project_names_none_of_its_repositories() {
+            let projects = [project("p1", "EC").repo("/api").archived().build()];
+            assert_eq!(unnamed_here(&projects, &[]).len(), 4);
         }
 
         #[test]
-        fn a_task_s_folder_is_listed_under_no_project() {
+        fn a_repository_is_named_only_in_its_own_environment() {
+            let there = EnvironmentId::new("there");
+            let projects = [project("p1", "EC").repo_in("/web", "there").build()];
+            assert!(unnamed_here(&projects, &[]).contains(&PathBuf::from("/web")));
+            let unnamed_there = unnamed(&sample(), &there, &here(), &projects, &[]);
+            assert!(!unnamed_there.contains(&PathBuf::from("/web")));
+        }
+
+        #[test]
+        fn a_repository_of_the_keeping_environment_names_none() {
+            let member = Member {
+                alias: "api".into(),
+                path: "/api".into(),
+                environment: None,
+            };
+            assert!(member.is_in(&here(), &here()));
+            assert!(!member.is_in(&EnvironmentId::new("there"), &here()));
+        }
+
+        #[test]
+        fn a_task_s_folder_is_listed_as_no_project() {
             let t = tree()
                 .session(session("lead").cwd("/tasks/t1"))
                 .found("/tasks/t1", None)
                 .build();
-            let filed = file(&t, &[], &[PathBuf::from("/tasks/t1")]);
-            assert!(filed[0].roots.is_empty());
+            assert!(unnamed(&t, &here(), &here(), &[], &[PathBuf::from("/tasks/t1")]).is_empty());
         }
     }
 }

@@ -181,7 +181,7 @@ async fn carry_out(watched: &Watched, what: What, cwd: &Path) -> Result<Shown, E
             alias,
         } => {
             let dir = cwd.join(dir.unwrap_or_default());
-            Shown::One(projects::add_repository(watched, project, &dir, alias).await?)
+            Shown::One(projects::add_repository(watched, project, &dir, alias, None).await?)
         }
         What::RemoveRepo { project, alias } => Shown::One(
             projects::change(watched, project, move |store, id| {
@@ -304,6 +304,7 @@ mod tests {
             repositories: vec![tsumugi_model::project::Member {
                 alias: "api".into(),
                 path: "/src/api".into(),
+                environment: None,
             }],
             archived: false,
         };

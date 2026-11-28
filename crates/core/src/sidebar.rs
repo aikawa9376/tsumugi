@@ -386,7 +386,7 @@ pub(crate) fn press(
                     &mut state.tree,
                     &environment,
                     tree::listed(state.hosts.work(&environment)),
-                    tree::listed_projects(state.hosts.work(&environment)),
+                    tree::listed_projects(state.hosts.own().work.as_ref()),
                     &id,
                 )
             {

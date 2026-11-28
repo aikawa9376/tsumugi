@@ -13,7 +13,7 @@ use tsumugi_model::{Agent, AgentPermissions, Exit, Rest, SessionCode, TerminalSe
 use super::{Code, Error, Message, MessageId, Readiness, Result, Session, SessionId};
 use crate::settings::Settings;
 
-const SCHEMA_VERSION: i64 = 24;
+const SCHEMA_VERSION: i64 = 25;
 
 mod attempts;
 mod checkpoints;
@@ -296,6 +296,22 @@ const MIGRATIONS: &[&str] = &[
          tree TEXT,
          error TEXT
      );",
+    // A project's repository names the environment it is in, '' for the
+    // one whose work host keeps the project, so the same path in two
+    // environments is two repositories.
+    "CREATE TABLE project_repositories_in (
+         seq INTEGER PRIMARY KEY AUTOINCREMENT,
+         project TEXT NOT NULL REFERENCES projects(id),
+         alias TEXT NOT NULL,
+         path TEXT NOT NULL,
+         environment TEXT NOT NULL DEFAULT '',
+         UNIQUE (project, alias),
+         UNIQUE (project, environment, path)
+     );
+     INSERT INTO project_repositories_in (seq, project, alias, path)
+         SELECT seq, project, alias, path FROM project_repositories;
+     DROP TABLE project_repositories;
+     ALTER TABLE project_repositories_in RENAME TO project_repositories;",
 ];
 
 /// What the window or the work host knows of a session before its program starts.

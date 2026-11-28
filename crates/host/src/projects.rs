@@ -21,14 +21,20 @@ pub(crate) async fn publish(watched: &Watched) -> Result<Vec<Project>, String> {
     Ok(projects)
 }
 
-/// The repositories of every project not archived, which the tree keeps
-/// whether anything runs in them or not, so that one taken out of its
-/// project, or of one archived, stays listed under Personal.
+/// The repositories of this work host's own environment of every project
+/// not archived, which the tree keeps whether anything runs in them or not,
+/// so that one taken out of its project, or of one archived, stays listed as
+/// a project of its own.
 pub(crate) fn listed_repositories(projects: &[Project]) -> Vec<PathBuf> {
     projects
         .iter()
         .filter(|p| !p.archived)
-        .flat_map(|p| p.repositories.iter().map(|m| m.path.clone()))
+        .flat_map(|p| {
+            p.repositories
+                .iter()
+                .filter(|m| m.environment.is_none())
+                .map(|m| m.path.clone())
+        })
         .collect()
 }
 
@@ -98,28 +104,51 @@ pub(crate) async fn create(
 
 /// Add the repository holding `dir` to the project `selector` names, as
 /// `alias` or by its directory's name: the repository is known by its primary
-/// checkout, whichever of its worktrees `dir` is in.
+/// checkout, whichever of its worktrees `dir` is in. One of another
+/// `environment` is taken as the primary checkout it names, since only that
+/// environment's work host can look into it.
 pub(crate) async fn add_repository(
     watched: &Watched,
     selector: String,
     dir: &Path,
     alias: Option<String>,
+    environment: Option<String>,
 ) -> crate::delegation::Result<Project> {
-    let dir = typed(dir, &tsumugi_model::paths::home());
-    let primary = tsumugi_vcs::worktree::primary(&dir).await.map_err(|_| {
-        Error::new(
-            Code::Invalid,
-            format!("{} is not in a Git repository", dir.display()),
-        )
-    })?;
+    let primary = match &environment {
+        Some(_) => dir.to_path_buf(),
+        None => {
+            let dir = typed(dir, &tsumugi_model::paths::home());
+            tsumugi_vcs::worktree::primary(&dir).await.map_err(|_| {
+                Error::new(
+                    Code::Invalid,
+                    format!("{} is not in a Git repository", dir.display()),
+                )
+            })?
+        }
+    };
     let alias = alias.unwrap_or_else(|| project::alias_for(&primary));
     let changed = with_store(&root(), move |store| {
         let id = store.project_named(&selector)?.id;
-        store.add_project_repository(&id, &alias, &primary)
+        store.add_project_repository(&id, &alias, &primary, environment.as_deref())
     })
     .await?;
     published(watched).await?;
     Ok(changed)
+}
+
+/// Why a task cannot take `member`, when it is in another environment than
+/// the one whose work host keeps the task's folder.
+fn refuse_elsewhere(member: &project::Member) -> crate::delegation::Result<()> {
+    match &member.environment {
+        Some(environment) => Err(Error::new(
+            Code::Refused,
+            format!(
+                "{} is in the environment {environment}, and a task cannot take a repository of another environment yet",
+                member.alias
+            ),
+        )),
+        None => Ok(()),
+    }
 }
 
 /// `dir` as the user typed it, with a leading `~` standing for `home`: the
@@ -203,6 +232,7 @@ pub(crate) async fn add_to_task(
             ),
         ));
     };
+    refuse_elsewhere(&member)?;
     let path = task.dir.join(&member.alias);
     let branch = project::task_branch(&task.title, &task.id);
     let claim = with_store(&root, {
@@ -305,7 +335,14 @@ pub(crate) fn leader_prompt(project: &Project, task: &tsumugi_model::LocalIssue)
     }
     told.push_str("Repositories of the project (alias: primary checkout):\n");
     for member in &project.repositories {
-        told.push_str(&format!("- {}: {}\n", member.alias, member.path.display()));
+        match &member.environment {
+            None => told.push_str(&format!("- {}: {}\n", member.alias, member.path.display())),
+            Some(environment) => told.push_str(&format!(
+                "- {}: {} in the environment {environment}, on another machine: it cannot be added to this task\n",
+                member.alias,
+                member.path.display()
+            )),
+        }
     }
     if project.repositories.is_empty() {
         told.push_str(
@@ -336,7 +373,11 @@ mod tests {
     fn the_tree_keeps_the_repositories_of_every_project_not_archived() {
         use tsumugi_model::testing::project;
         let projects = [
-            project("p1", "EC").repo("/api").repo("/web").build(),
+            project("p1", "EC")
+                .repo("/api")
+                .repo("/web")
+                .repo_in("/elsewhere", "work-mac")
+                .build(),
             project("p2", "Old").repo("/legacy").archived().build(),
         ];
         assert_eq!(
@@ -347,6 +388,20 @@ mod tests {
 
     use super::*;
     use tsumugi_model::project::Member;
+
+    #[test]
+    fn a_task_cannot_take_a_repository_of_another_environment() {
+        let mut member = Member {
+            alias: "api".into(),
+            path: "/src/api".into(),
+            environment: None,
+        };
+        assert!(refuse_elsewhere(&member).is_ok());
+        member.environment = Some("work-mac".into());
+        let refused = refuse_elsewhere(&member).unwrap_err();
+        assert_eq!(refused.code, Code::Refused);
+        assert!(refused.message.contains("work-mac"));
+    }
 
     #[test]
     fn a_repository_typed_from_the_home_is_looked_for_there() {
@@ -395,6 +450,7 @@ mod tests {
             repositories: vec![Member {
                 alias: "api".into(),
                 path: "/src/api".into(),
+                environment: None,
             }],
             archived: false,
         };

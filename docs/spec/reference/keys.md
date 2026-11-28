@@ -119,6 +119,7 @@ changes them ([keys](../keys.md)).
 | `worktree.new` |  | open the dialog asking for a new worktree of the repository of the workspace or worktree selected in the tree: its name, where it starts, listed from the repository's branches or given as a commit, and optionally the branch it works on; it is made in the background, a row in the tree showing how far it has come, and a new session's draft opens in it once it is made ([details](../tree.md#making-and-deleting-worktrees)) | `tree`: `W` |
 | `project.open` |  | on a project's row in the tree, or a row under it, open its sheet to name and describe it, add and take out its repositories, or archive it; elsewhere, open the sheet making a new project in the selected row's environment ([details](../projects.md#projects)) | `tree`: `P` |
 | `task.sync` |  | sync the main checkouts of the repositories of the task selected in the tree with its worktrees, so what runs there runs the task's work, following them as they change; when the task is synced, bring the main checkouts back to the branch and commit they had ([details](../projects.md#checking-a-task-in-the-main-checkouts)) | `tree`: `Y` |
+| `task.start` |  | start the task selected under its project's Issues: its leader starts, and it is listed under the project's Sessions from then on ([details](../projects.md#tasks)) | `tree`: `g s` |
 | `worktree.merge` |  | merge the branch of the worktree selected in the tree into the main checkout with a merge commit, after asking and saying what it brings; a merge that would conflict is never begun there, and uncommitted changes in the main checkout are stashed or committed only as the question says; afterwards the local issue its session was started for is closed and the worktree is offered for deleting ([details](../tree.md#merging-a-worktree-into-main)) | `tree`: `I` |
 | `worktree.delete` |  | delete the worktree selected in the tree, its directory and, as the question says, its branch, after asking and saying what is lost: files changed, commits not pushed, commits not merged, and the sessions and terminals that end with it; it is never deleted while it has changes unless the question is answered to discard them ([details](../tree.md#making-and-deleting-worktrees)) | `tree`: `D` |
 | `worktree.cleanup` |  | list the worktrees of the repository of the workspace or worktree selected in the tree with what is weighed before deleting each: the branch, files changed, commits not pushed, whether the branch is merged into the base branch, the state of its pull request, its size and its last commit; those whose pull request is merged or closed and that lose nothing are chosen beforehand, and the chosen ones are deleted together, after a question that names what each loses wherever it loses anything ([details](../tree.md#cleaning-up-worktrees)) | `tree`: `C` |
@@ -450,6 +451,7 @@ changes them ([keys](../keys.md)).
 "c" = "saved_commands.open"
 "W" = "worktree.new"
 "Y" = "task.sync"
+"g s" = "task.start"
 "P" = "project.open"
 "I" = "worktree.merge"
 "D" = "worktree.delete"

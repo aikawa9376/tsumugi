@@ -86,8 +86,10 @@ struct Built {
     narrowed_waiting: Vec<(EnvironmentId, InboxItem)>,
     /// Every row, top to bottom, the sessions waiting on the user last.
     rows: Vec<Item>,
-    /// The rows listed under a named project's Repositories heading.
-    deeper: std::collections::HashSet<Item>,
+    /// How deep each row sits.
+    levels: std::collections::HashMap<Item, usize>,
+    /// The environment whose work host keeps the projects.
+    keeper: EnvironmentId,
     /// The worktrees whose files the rows list, by their environment.
     marked: BTreeSet<(EnvironmentId, PathBuf)>,
     /// The directories whose entries the rows list, by their environment.
@@ -157,33 +159,42 @@ impl TreeView {
     /// are of the narrowed trees, where a workspace can be flat that is not
     /// in full.
     pub fn depth(&self, item: &Item) -> usize {
-        nav::filed_depth(self.narrowed(item.environment()), &self.built.deeper, item)
+        match item {
+            Item::Waiting(..) => 0,
+            _ => self
+                .built
+                .levels
+                .get(item)
+                .copied()
+                .unwrap_or_else(|| nav::listed_depth(self.narrowed(item.environment()), item)),
+        }
     }
 
-    /// The named project of `environment` the selected row is listed
-    /// under; none on Personal, on nothing, or in another environment.
-    pub fn named_project_at(&self, environment: &EnvironmentId) -> Option<String> {
+    /// The named project the selected row is listed under; none on a
+    /// project of its own or on nothing.
+    pub fn named_project(&self) -> Option<String> {
         match self.project_of(self.selected.as_ref()?)? {
-            Item::Project(e, id) if e == environment && id != tsumugi_model::project::PERSONAL => {
-                Some(id.clone())
-            }
+            Item::Project(_, id) => Some(id.clone()),
             _ => None,
         }
+    }
+
+    /// The row at the top of the tree `row` is listed under: its project's,
+    /// or the workspace that is a project of its own.
+    pub fn top_of(&self, row: &Item) -> Option<&Item> {
+        let rows = &self.built.rows;
+        let at = rows
+            .iter()
+            .position(|r| r == row)
+            .or_else(|| rows.iter().position(|r| r.own() == row))?;
+        rows[..=at].iter().rev().find(|r| self.depth(r) == 0)
     }
 
     /// The project `row` is listed under, by its own row; a row listed only
     /// as a second row of it, as a session gathered under its repository,
     /// is under the project of the first such.
     pub fn project_of(&self, row: &Item) -> Option<&Item> {
-        let rows = &self.built.rows;
-        let at = rows
-            .iter()
-            .position(|r| r == row)
-            .or_else(|| rows.iter().position(|r| r.own() == row))?;
-        rows[..=at]
-            .iter()
-            .rev()
-            .find(|r| matches!(r, Item::Project(..)))
+        self.top_of(row).filter(|r| matches!(r, Item::Project(..)))
     }
 
     /// How many sessions of `environment` wait on the user, whatever the
@@ -343,9 +354,15 @@ fn reveal(
     heading: Heading,
     row: Item,
 ) {
+    let keeper = view.built.keeper.clone();
     let listing: Vec<&str> = projects
         .iter()
-        .filter(|p| !p.archived && p.repositories.iter().any(|m| m.path == root))
+        .filter(|p| {
+            !p.archived
+                && p.repositories
+                    .iter()
+                    .any(|m| m.path == root && m.is_in(environment, &keeper))
+        })
         .map(|p| p.id.as_str())
         .collect();
     let cursor = view
@@ -353,26 +370,33 @@ fn reveal(
         .as_ref()
         .and_then(|row| view.project_of(row))
         .and_then(|row| match row {
-            Item::Project(e, id) if e == environment => Some(id.clone()),
+            Item::Project(_, id) => Some(id.clone()),
             _ => None,
         });
     let (project, again) = match (listing.first(), cursor) {
-        (None, _) => (tsumugi_model::project::PERSONAL.to_owned(), false),
+        (None, _) => (None, false),
         (Some(first), Some(here)) if listing.contains(&here.as_str()) => {
             let again = here != *first;
-            (here, again)
+            (Some(here), again)
         }
-        (Some(first), _) => ((*first).to_owned(), false),
+        (Some(first), _) => (Some((*first).to_owned()), false),
     };
-    let wrap = |item: Item| {
-        if again {
-            Item::InProject(project.clone(), Box::new(item))
-        } else {
-            item
-        }
+    let wrap = |item: Item| match &project {
+        Some(project) if again => Item::InProject(project.clone(), Box::new(item)),
+        _ => item,
     };
-    view.folds
-        .set(&Item::Project(environment.clone(), project.clone()), true);
+    if let Some(project) = &project {
+        view.folds
+            .set(&Item::Project(keeper.clone(), project.clone()), true);
+        view.folds.set(
+            &Item::ProjectPart(
+                keeper.clone(),
+                project.clone(),
+                nav::ProjectPart::Repositories,
+            ),
+            true,
+        );
+    }
     for container in [
         Item::Workspace(environment.clone(), root.to_path_buf()),
         Item::Worktree(environment.clone(), path.to_path_buf()),
@@ -481,6 +505,9 @@ fn press(view: &mut TreeView, key: Key) -> Vec<Effect> {
     Vec::new()
 }
 
+/// How the rows read the entries of a directory of one environment.
+type Read<'a> = dyn Fn(&Path) -> Vec<Entry> + 'a;
+
 /// The rows built anew from the trees the host of each environment listed,
 /// when one of them, the filter or the folds changed since they were last
 /// built: each environment's projects, then
@@ -511,50 +538,93 @@ pub(crate) fn build(view: &mut TreeView, hosts: &Hosts, pages: &[(EnvironmentId,
     view.built.waiting.clear();
     view.built.narrowed_waiting.clear();
     let asked = RefCell::new(BTreeSet::new());
-    let mut rows = Vec::new();
+    let keeper = &hosts.environment;
+    view.built.keeper = keeper.clone();
+    let projects = &facts(hosts.own().work.as_ref()).projects;
+    let mut hidden = BTreeMap::new();
     for (environment, host) in hosts.each() {
         let facts = facts(host.work.as_ref());
         let mut narrowed = nav::narrowed_with_projects(
             facts.tree(),
             &view.filter,
             &facts.checkpoints,
-            &facts.projects,
+            projects,
+            environment,
+            keeper,
         );
         view.organize.order(environment, &mut narrowed);
-        let hidden = view.organize.hidden(environment, &narrowed);
+        hidden.insert(
+            environment.clone(),
+            view.organize.hidden(environment, &narrowed),
+        );
         let of = |tree: &Tree| inbox(tree).into_iter().map(|i| (environment.clone(), i));
         view.built.waiting.extend(of(facts.tree()));
         view.built.narrowed_waiting.extend(of(&narrowed));
-        {
-            let read = |dir: &Path| {
+        view.built.narrowed.insert(environment.clone(), narrowed);
+    }
+    let reads: Vec<Box<Read<'_>>> = hosts
+        .each()
+        .map(|(environment, host)| {
+            let facts = facts(host.work.as_ref());
+            let asked = &asked;
+            let hide = view.hide_dotfiles;
+            Box::new(move |dir: &Path| {
                 asked
                     .borrow_mut()
                     .insert((environment.clone(), dir.to_path_buf()));
                 let mut entries = facts.entries.get(dir).cloned().unwrap_or_default();
-                if view.hide_dotfiles {
+                if hide {
                     entries.retain(|e| !tsumugi_model::files::is_hidden(&e.path));
                 }
                 entries
-            };
-            let own: Vec<_> = pages
+            }) as Box<Read<'_>>
+        })
+        .collect();
+    let own_pages: Vec<Vec<nav::Page>> = hosts
+        .each()
+        .map(|(environment, _)| {
+            pages
                 .iter()
                 .filter(|(e, _)| e == environment)
                 .map(|(_, page)| page.clone())
-                .collect();
-            let listed = nav::items_organized(
+                .collect()
+        })
+        .collect();
+    let sources: Vec<nav::Source> = hosts
+        .each()
+        .zip(&reads)
+        .zip(&own_pages)
+        .map(|(((environment, host), read), pages)| {
+            let facts = facts(host.work.as_ref());
+            nav::Source {
                 environment,
-                &narrowed,
-                &view.folds,
-                &read as &dyn Fn(&Path) -> Vec<Entry>,
-                &facts.github,
-                &facts.local_issues,
-                &own,
-                &hidden,
-                &facts.projects,
-            );
-            rows.extend(nav::with_making(listed, &view.making, &view.folds));
+                tree: &view.built.narrowed[environment],
+                read: read.as_ref(),
+                github: &facts.github,
+                issues: &facts.local_issues,
+                pages,
+                hidden: &hidden[environment],
+            }
+        })
+        .collect();
+    let organized = nav::organized(&sources, keeper, projects, &view.folds);
+    drop(sources);
+    drop(reads);
+    let mut levels = organized.levels;
+    let mut rows = nav::with_making(organized.rows, &view.making, &view.folds);
+    for (environment, _) in hosts.each() {
+        let row = Item::Environment(environment.clone());
+        levels.insert(row.clone(), 0);
+        rows.push(row);
+    }
+    for row in &rows {
+        if let Item::Pending(environment, root, _) = row {
+            let at = levels
+                .get(&Item::Workspace(environment.clone(), root.clone()))
+                .copied()
+                .unwrap_or(0);
+            levels.insert(row.clone(), at + 1);
         }
-        view.built.narrowed.insert(environment.clone(), narrowed);
     }
     rows.extend(
         view.built
@@ -581,8 +651,8 @@ pub(crate) fn build(view: &mut TreeView, hosts: &Hosts, pages: &[(EnvironmentId,
             _ => None,
         })
         .collect();
-    if view.built.rows != rows {
-        view.built.deeper = nav::under_repositories(&rows);
+    if view.built.rows != rows || view.built.levels != levels {
+        view.built.levels = levels;
         view.built.rows = rows;
         view.built.times += 1;
     }

@@ -187,14 +187,26 @@ pub(crate) fn act(state: &mut ViewState, action: Action) -> Vec<Effect> {
         Action::SessionNew
             if let Some(
                 Item::Project(environment, project)
-                | Item::ProjectPart(environment, project, nav::ProjectPart::Tasks),
-            ) = crate::sidebar::selected(state).filter(|_| on_list)
-                && project != tsumugi_model::project::PERSONAL =>
+                | Item::ProjectPart(environment, project, nav::ProjectPart::Sessions),
+            ) = crate::sidebar::selected(state).filter(|_| on_list) =>
         {
             state.overlays.menu = None;
             state.overlays.new_task = Some(crate::overlay::NewTask {
                 environment,
                 project,
+                start: true,
+            });
+            Vec::new()
+        }
+        Action::SessionNew
+            if let Some(Item::ProjectPart(environment, project, nav::ProjectPart::Issues)) =
+                crate::sidebar::selected(state).filter(|_| on_list) =>
+        {
+            state.overlays.menu = None;
+            state.overlays.new_task = Some(crate::overlay::NewTask {
+                environment,
+                project,
+                start: false,
             });
             Vec::new()
         }
@@ -365,7 +377,7 @@ fn place_here(state: &ViewState, on_list: bool) -> Option<Place> {
     let selected = crate::sidebar::selected(state);
     match selected.as_ref().filter(|_| on_list) {
         // Where to start in an environment is picked there first.
-        Some(Item::Project(..)) => None,
+        Some(Item::Project(..) | Item::Environment(..)) => None,
         selected => selected
             .and_then(|c| nav::place_of(tree::listed(state.hosts.work(c.environment())), c))
             .or_else(|| state.content.place.clone()),

@@ -78,8 +78,12 @@ pub struct Overlays {
 /// `project`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ProjectSheet {
+    /// The environment whose work host keeps the projects.
     pub environment: EnvironmentId,
     pub project: Option<String>,
+    /// The repository a new project is made of, by its environment and
+    /// root: a project of its own made a named one.
+    pub seed: Option<(EnvironmentId, std::path::PathBuf)>,
 }
 
 /// The request for a new task, written for the project of `project` in
@@ -88,6 +92,8 @@ pub struct ProjectSheet {
 pub struct NewTask {
     pub environment: EnvironmentId,
     pub project: String,
+    /// Whether the task starts once saved, or waits under Issues.
+    pub start: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]

@@ -121,6 +121,7 @@ pub enum Action {
     WorktreeClose,
     WorktreeNew,
     TaskSync,
+    TaskStart,
     ProjectOpen,
     WorktreeMerge,
     WorktreeDelete,
@@ -607,6 +608,9 @@ pub static ACTIONS: &[ActionSpec] = &[
     S::new(A::TaskSync, "task.sync", "sync the main checkouts of the repositories of the task selected in the tree with its worktrees, so what runs there runs the task's work, following them as they change; when the task is synced, bring the main checkouts back to the branch and commit they had ([details](projects.md#checking-a-task-in-the-main-checkouts))")
         .icon(Icon::Refresh)
         .row("Sync with main checkouts", Start),
+    S::new(A::TaskStart, "task.start", "start the task selected under its project's Issues: its leader starts, and it is listed under the project's Sessions from then on ([details](projects.md#tasks))")
+        .icon(Icon::Plus)
+        .row("Start task", Start),
     S::new(A::WorktreeMerge, "worktree.merge", "merge the branch of the worktree selected in the tree into the main checkout with a merge commit, after asking and saying what it brings; a merge that would conflict is never begun there, and uncommitted changes in the main checkout are stashed or committed only as the question says; afterwards the local issue its session was started for is closed and the worktree is offered for deleting ([details](tree.md#merging-a-worktree-into-main))")
         .icon(Icon::GitBranch)
         .row("Merge into main…", Start),
@@ -1090,6 +1094,7 @@ mod tests {
             WorktreeClose,
             WorktreeNew,
             TaskSync,
+            TaskStart,
             ProjectOpen,
             WorktreeMerge,
             WorktreeDelete,

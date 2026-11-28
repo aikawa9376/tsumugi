@@ -64,11 +64,14 @@ pub enum Item {
     /// A worktree being made, by the root of the workspace it is made in and
     /// its number.
     Pending(EnvironmentId, PathBuf, u64),
-    /// A project, by its id: one the user named, or the environment's own
-    /// Personal by [`tsumugi_model::project::PERSONAL`].
+    /// A project the user named, by the environment whose work host keeps
+    /// it and its id.
     Project(EnvironmentId, String),
     /// A heading of a project, by the project's id.
     ProjectPart(EnvironmentId, String, ProjectPart),
+    /// An environment, listed below the projects with how its connection
+    /// stands.
+    Environment(EnvironmentId),
     /// A task of a project: a local issue of it, by the issue's id.
     Task(EnvironmentId, String),
     /// A row of what a task's work runs, listed again under the task, by
@@ -82,15 +85,19 @@ pub enum Item {
 /// What a project's heading holds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ProjectPart {
-    Tasks,
+    Sessions,
     Repositories,
+    Resources,
+    Issues,
 }
 
 impl ProjectPart {
     pub fn name(self) -> &'static str {
         match self {
-            ProjectPart::Tasks => "Tasks",
+            ProjectPart::Sessions => "Sessions",
             ProjectPart::Repositories => "Repositories",
+            ProjectPart::Resources => "Resources",
+            ProjectPart::Issues => "Issues",
         }
     }
 }
@@ -144,6 +151,7 @@ impl Item {
             | Item::Pending(environment, ..)
             | Item::Project(environment, _)
             | Item::ProjectPart(environment, ..)
+            | Item::Environment(environment)
             | Item::Task(environment, _) => environment,
             Item::Gathered(own) | Item::InTask(_, own) | Item::InProject(_, own) => {
                 own.environment()

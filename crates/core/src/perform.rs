@@ -1,6 +1,9 @@
 //! What an action does where the keys are now: what a binding runs, and
 //! what a click on a row's, a tab's or the menu bar's entry runs.
 
+use std::path::Path;
+
+use tsumugi_model::EnvironmentId;
 use tsumugi_model::Key;
 use tsumugi_protocol::Request;
 
@@ -671,19 +674,22 @@ pub(crate) fn perform(
             let delay = state.details.shown.settings.capture_delay();
             crate::capture::start(state, delay)
         }
-        // A project holds no directory to start in: where the session, the
-        // shell or the Neovim works is picked in its environment. A named
-        // project's new session is a task instead, which the content asks.
-        Action::SessionNew
-            if on_list
-                && matches!(&cur, Some(Item::Project(_, id)) if id == tsumugi_model::project::PERSONAL) =>
-        {
+        // An environment holds no directory to start in: where the session
+        // works is picked there.
+        Action::SessionNew if on_list && matches!(cur, Some(Item::Environment(..))) => {
             step(state, Msg::PickerOpen)
         }
-        Action::ShellOpen if on_list && matches!(cur, Some(Item::Project(..))) => {
+        // Nor does a project: where the shell or the Neovim works is picked
+        // among its repositories, or the environment's directories. Its new
+        // session is a task instead, which the content asks.
+        Action::ShellOpen
+            if on_list && matches!(cur, Some(Item::Project(..) | Item::Environment(..))) =>
+        {
             crate::picker::open(state, crate::picker::Purpose::Shell)
         }
-        Action::NeovimOpen if on_list && matches!(cur, Some(Item::Project(..))) => {
+        Action::NeovimOpen
+            if on_list && matches!(cur, Some(Item::Project(..) | Item::Environment(..))) =>
+        {
             crate::picker::open(state, crate::picker::Purpose::Neovim)
         }
         Action::SessionScratch => {
@@ -721,7 +727,7 @@ pub(crate) fn perform(
         Action::WindowClose => vec![Effect::CloseWindow],
         Action::WindowOpen => vec![Effect::OpenWindow],
         Action::EnvironmentRemove => match cur.as_ref().filter(|_| on_list) {
-            Some(Item::Project(environment, _)) if *environment != state.hosts.environment => {
+            Some(Item::Environment(environment)) if *environment != state.hosts.environment => {
                 let name = state.hosts.name(environment);
                 step(
                     state,
@@ -732,7 +738,7 @@ pub(crate) fn perform(
         },
         Action::EnvironmentAdd => step(state, Msg::AddingOpen),
         Action::EnvironmentRename => match cur.filter(|_| on_list) {
-            Some(Item::Project(environment, _)) => step(
+            Some(Item::Environment(environment)) => step(
                 state,
                 Msg::RenameStart {
                     environment,
@@ -753,17 +759,12 @@ pub(crate) fn perform(
         ))],
         Action::WorkspaceRemove => match cur.filter(|_| on_list).as_ref().map(Item::own) {
             // Under a named project, the row goes with the project's
-            // reference alone: nothing ends, and it is listed under Personal.
+            // reference alone: nothing ends, and it is listed as a project of
+            // its own.
             Some(Item::Workspace(environment, root))
-                if let Some(project) = state.tree.named_project_at(environment) =>
+                if let Some(project) = state.tree.named_project() =>
             {
-                vec![Effect::Host {
-                    environment: environment.clone(),
-                    request: Request::DropWorkspace {
-                        root: root.clone(),
-                        project: Some(project),
-                    },
-                }]
+                leave_project(state, environment, root, project)
             }
             Some(Item::Workspace(environment, root)) => {
                 let (environment, root) = (environment.clone(), root.clone());
@@ -826,24 +827,27 @@ pub(crate) fn perform(
         },
         Action::ProjectOpen => {
             let selected = cur.filter(|_| on_list);
-            let environment = selected.as_ref().map_or_else(
-                || crate::content::focused_environment(state),
-                |row| row.environment().clone(),
-            );
-            // On Personal, or a row under it, a new project is made.
             let project = selected
                 .as_ref()
                 .and_then(|row| state.tree.project_of(row))
                 .and_then(|row| match row {
-                    Item::Project(_, id) if id != tsumugi_model::project::PERSONAL => {
-                        Some(id.clone())
-                    }
+                    Item::Project(_, id) => Some(id.clone()),
                     _ => None,
                 });
+            // On a project of its own, or a row under it, a new project is
+            // made of its repository.
+            let seed = match (&project, selected.as_ref().map(Item::own)) {
+                (None, Some(row)) => state.tree.top_of(row).and_then(|top| match top {
+                    Item::Workspace(environment, root) => Some((environment.clone(), root.clone())),
+                    _ => None,
+                }),
+                _ => None,
+            };
             state.overlays.menu = None;
             state.overlays.project_sheet = Some(crate::overlay::ProjectSheet {
-                environment,
+                environment: state.hosts.environment.clone(),
                 project,
+                seed,
             });
             Vec::new()
         }
@@ -858,6 +862,13 @@ pub(crate) fn perform(
                     on,
                 }]
             }
+            _ => Vec::new(),
+        },
+        Action::TaskStart => match cur.filter(|_| on_list) {
+            Some(Item::Task(environment, id)) => vec![Effect::ChangeProject {
+                environment,
+                ask: tsumugi_protocol::Ask::StartLocalIssue { id },
+            }],
             _ => Vec::new(),
         },
         Action::WorktreeNew => match cur.filter(|_| on_list) {
@@ -1021,3 +1032,40 @@ fn switch_profile(state: &mut ViewState, forward: bool) -> Vec<Effect> {
 
 #[cfg(test)]
 mod tests;
+
+/// Take the repository at `root` of `environment` out of `project`: the
+/// work host of the environment keeping the projects is asked, and only the
+/// reference goes.
+fn leave_project(
+    state: &ViewState,
+    environment: &EnvironmentId,
+    root: &Path,
+    project: String,
+) -> Vec<Effect> {
+    let keeper = &state.hosts.environment;
+    if environment == keeper {
+        return vec![Effect::Host {
+            environment: environment.clone(),
+            request: Request::DropWorkspace {
+                root: root.to_path_buf(),
+                project: Some(project),
+            },
+        }];
+    }
+    let alias = tree::listed_projects(state.hosts.own().work.as_ref())
+        .iter()
+        .find(|p| p.id == project)
+        .and_then(|p| {
+            p.repositories
+                .iter()
+                .find(|m| m.path == root && m.is_in(environment, keeper))
+        })
+        .map(|m| m.alias.clone());
+    match alias {
+        Some(alias) => vec![Effect::ChangeProject {
+            environment: keeper.clone(),
+            ask: tsumugi_protocol::Ask::RemoveProjectRepository { id: project, alias },
+        }],
+        None => Vec::new(),
+    }
+}

@@ -454,7 +454,7 @@ pub(crate) fn sight(state: &ViewState, environment: &EnvironmentId) -> Sight {
     // The profiles listed are of the environment of the project selected,
     // or else of the one shown.
     let profiled = match &state.tree.selected {
-        Some(tree::nav::Item::Project(e, _)) => e == environment,
+        Some(tree::nav::Item::Environment(e)) => e == environment,
         _ => shown,
     };
     Sight {

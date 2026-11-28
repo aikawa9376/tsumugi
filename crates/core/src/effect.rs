@@ -94,6 +94,12 @@ pub enum Effect {
         id: String,
         on: bool,
     },
+    /// Ask the work host of `environment`, which keeps the projects, to
+    /// change one as `ask` says, telling only what went wrong.
+    ChangeProject {
+        environment: EnvironmentId,
+        ask: tsumugi_protocol::Ask,
+    },
     /// Ask the work host of `environment` to keep the resource of `id` no
     /// more.
     DropResource {

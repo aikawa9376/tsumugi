@@ -29,10 +29,7 @@ fn active(run: &Scenario) -> Option<Tab> {
 #[test]
 fn a_browser_opens_for_the_selected_environment_without_starting_a_program() {
     let run = Scenario::new()
-        .send(Msg::TreeSelect(Some(Item::Project(
-            there(),
-            tsumugi_model::project::PERSONAL.into(),
-        ))))
+        .send(Msg::TreeSelect(Some(Item::Environment(there()))))
         .send(Msg::Focus(Area::Sidebar))
         .send(Msg::Window(Action::BrowserOpen));
     let tab = active(&run).unwrap();
@@ -2460,7 +2457,7 @@ fn a_session_whose_program_exited_says_how_it_left_once_that_was_seen() {
 fn a_new_session_asked_on_a_project_or_its_tasks_asks_for_a_task_instead() {
     for row in [
         Item::Project(here(), "p1".into()),
-        Item::ProjectPart(here(), "p1".into(), crate::tree::nav::ProjectPart::Tasks),
+        Item::ProjectPart(here(), "p1".into(), crate::tree::nav::ProjectPart::Sessions),
     ] {
         let asked = listed_with([session("a")])
             .send(Msg::TreeSelect(Some(row.clone())))
@@ -2470,7 +2467,8 @@ fn a_new_session_asked_on_a_project_or_its_tasks_asks_for_a_task_instead() {
             asked.state().overlays.new_task,
             Some(crate::overlay::NewTask {
                 environment: here(),
-                project: "p1".into()
+                project: "p1".into(),
+                start: true,
             }),
             "{row:?}"
         );
@@ -2492,15 +2490,54 @@ fn a_new_session_asked_on_a_project_or_its_tasks_asks_for_a_task_instead() {
 }
 
 #[test]
+fn a_new_issue_asked_on_a_project_s_issues_is_saved_without_starting() {
+    let asked = listed_with([session("a")])
+        .send(Msg::TreeSelect(Some(Item::ProjectPart(
+            here(),
+            "p1".into(),
+            crate::tree::nav::ProjectPart::Issues,
+        ))))
+        .send(Msg::Focus(Area::Sidebar))
+        .send(Msg::Window(Action::SessionNew));
+    assert_eq!(
+        asked.state().overlays.new_task,
+        Some(crate::overlay::NewTask {
+            environment: here(),
+            project: "p1".into(),
+            start: false,
+        })
+    );
+}
+
+#[test]
+fn the_project_sheet_makes_a_project_of_a_project_of_its_own_with_its_repository() {
+    let opened = Scenario::new()
+        .send(opened(None))
+        .event(listing([session("a")]))
+        .send(Msg::TreeSelect(Some(Item::Session(here(), "a".into()))))
+        .send(Msg::Focus(Area::Sidebar))
+        .send(Msg::Perform {
+            action: Action::ProjectOpen,
+            key: None,
+            probe: Box::default(),
+        });
+    assert_eq!(
+        opened.state().overlays.project_sheet,
+        Some(crate::overlay::ProjectSheet {
+            environment: here(),
+            project: None,
+            seed: Some((here(), "/r".into())),
+        })
+    );
+}
+
+#[test]
 fn the_project_sheet_changes_the_project_selected_and_makes_one_elsewhere() {
     let cases = [
         (Item::Project(here(), "p1".into()), Some("p1")),
         (Item::Workspace(here(), "/r".into()), Some("p1")),
         (Item::Session(here(), "a".into()), Some("p1")),
-        (
-            Item::Project(here(), tsumugi_model::project::PERSONAL.into()),
-            None,
-        ),
+        (Item::Environment(here()), None),
     ];
     for (row, project) in cases {
         let opened = Scenario::new()
@@ -2524,6 +2561,7 @@ fn the_project_sheet_changes_the_project_selected_and_makes_one_elsewhere() {
             Some(crate::overlay::ProjectSheet {
                 environment: here(),
                 project: project.map(Into::into),
+                seed: None,
             }),
             "{row:?}"
         );

@@ -366,6 +366,18 @@ impl ProjectBuilder {
         self.0.repositories.push(crate::project::Member {
             alias: crate::project::alias_for(&path),
             path,
+            environment: None,
+        });
+        self
+    }
+
+    /// The repository at `path` in the environment of id `environment`.
+    pub fn repo_in(mut self, path: impl Into<PathBuf>, environment: &str) -> Self {
+        let path = path.into();
+        self.0.repositories.push(crate::project::Member {
+            alias: crate::project::alias_for(&path),
+            path,
+            environment: Some(environment.into()),
         });
         self
     }

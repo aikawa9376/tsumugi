@@ -18,7 +18,19 @@ fn every_entry_of_every_menu_shows_an_icon_and_has_a_row_in_the_table() {
         Target::Row(Item::Session(here(), "a".into())),
         Target::Row(Item::Waiting(here(), "a".into())),
         Target::Row(Item::Terminal(here(), 1)),
-        Target::Row(Item::ProjectPart(here(), "p1".into(), ProjectPart::Tasks)),
+        Target::Row(Item::ProjectPart(
+            here(),
+            "p1".into(),
+            ProjectPart::Sessions,
+        )),
+        Target::Row(Item::ProjectPart(
+            here(),
+            "p1".into(),
+            ProjectPart::Resources,
+        )),
+        Target::Row(Item::ProjectPart(here(), "p1".into(), ProjectPart::Issues)),
+        Target::Row(Item::Project(here(), "p1".into())),
+        Target::Row(Item::Environment(here())),
         Target::Row(Item::ProjectPart(
             here(),
             "p1".into(),
@@ -191,6 +203,7 @@ fn a_workspace_or_worktree_starts_sessions_and_shells_in_it() {
                 Action::WorktreeExplain,
                 Action::WorktreeNotes,
                 Action::WorktreeCleanup,
+                Action::ProjectOpen,
                 Action::WorkspaceRemove
             ]
         ]
@@ -242,7 +255,11 @@ fn the_plus_of_a_workspace_or_worktree_offers_a_new_worktree_beside_what_starts_
 fn a_project_s_headings_and_tasks_offer_what_their_keys_do_there() {
     let part = |part| Target::Row(Item::ProjectPart(here(), "p1".into(), part));
     assert_eq!(
-        actions(part(ProjectPart::Tasks), None),
+        actions(part(ProjectPart::Sessions), None),
+        [Action::CursorGo, Action::SessionNew, Action::ProjectOpen]
+    );
+    assert_eq!(
+        actions(part(ProjectPart::Issues), None),
         [Action::CursorGo, Action::SessionNew, Action::ProjectOpen]
     );
     assert_eq!(
@@ -251,7 +268,12 @@ fn a_project_s_headings_and_tasks_offer_what_their_keys_do_there() {
     );
     assert_eq!(
         actions(Target::Row(Item::Task(here(), "t1".into())), None),
-        [Action::CursorGo, Action::TaskSync, Action::ProjectOpen]
+        [
+            Action::CursorGo,
+            Action::TaskStart,
+            Action::TaskSync,
+            Action::ProjectOpen
+        ]
     );
 }
 
@@ -263,10 +285,7 @@ fn the_row_of_a_worktree_being_made_offers_nothing() {
 
 #[test]
 fn the_plus_of_a_project_offers_only_what_starts_work_there() {
-    let start = Target::Start(Item::Project(
-        crate::testing::there(),
-        tsumugi_model::project::PERSONAL.into(),
-    ));
+    let start = Target::Start(Item::Project(here(), "p1".into()));
     assert_eq!(actions(start.clone(), None), STARTS[..6]);
     for (action, label) in entries(&start, None, &here(), Reach::Here) {
         assert!(action.icon().is_some(), "{label}");
@@ -372,10 +391,7 @@ fn closing_a_tab_and_stopping_its_agent_or_terminal_are_distinct_actions() {
 
 fn heading_groups(environment: EnvironmentId, reach: Reach) -> Vec<Vec<Action>> {
     groups(
-        &Target::Row(Item::Project(
-            environment,
-            tsumugi_model::project::PERSONAL.into(),
-        )),
+        &Target::Row(Item::Environment(environment)),
         None,
         &here(),
         reach,
@@ -385,30 +401,32 @@ fn heading_groups(environment: EnvironmentId, reach: Reach) -> Vec<Vec<Action>> 
     .collect()
 }
 
-const STARTS: [Action; 7] = [
+const STARTS: [Action; 6] = [
     Action::SessionNew,
     Action::ShellOpen,
     Action::NeovimOpen,
     Action::BrowserOpen,
     Action::LocalIssues,
     Action::WorkspaceAdd,
-    Action::ProjectOpen,
-];
-const CONFIGURES: [Action; 3] = [
-    Action::SettingsOpen,
-    Action::EnvironmentRename,
-    Action::CursorGo,
 ];
 
 #[test]
-fn a_project_s_row_starts_work_in_it_makes_projects_and_configures_and_removes_its_environment() {
+fn a_project_s_row_starts_work_in_it_and_opens_its_sheet_and_nothing_of_an_environment() {
+    let offered = actions(Target::Row(Item::Project(here(), "p1".into())), None);
+    assert_eq!(
+        offered,
+        [&STARTS[..], &[Action::ProjectOpen, Action::CursorGo]].concat()
+    );
+}
+
+#[test]
+fn an_environment_s_row_configures_and_removes_it() {
     use crate::testing::there;
 
     assert_eq!(
         heading_groups(there(), Reach::Here),
         [
-            STARTS.to_vec(),
-            CONFIGURES.to_vec(),
+            vec![Action::SettingsOpen, Action::EnvironmentRename],
             vec![Action::EnvironmentRemove],
         ]
     );
@@ -418,15 +436,15 @@ fn a_project_s_row_starts_work_in_it_makes_projects_and_configures_and_removes_i
 fn the_window_s_own_environment_is_never_offered_for_removal() {
     assert_eq!(
         heading_groups(here(), Reach::Here),
-        [STARTS.to_vec(), CONFIGURES.to_vec()]
+        [vec![Action::SettingsOpen, Action::EnvironmentRename]]
     );
 }
 
 #[test]
-fn a_work_machine_s_projects_pair_again_and_retries_only_while_the_window_waits_to() {
+fn a_work_machine_s_row_pairs_again_and_retries_only_while_the_window_waits_to() {
     use crate::testing::there;
 
-    let reaching = |retryable| heading_groups(there(), Reach::Machine { retryable })[2].clone();
+    let reaching = |retryable| heading_groups(there(), Reach::Machine { retryable })[1].clone();
     assert_eq!(
         reaching(false),
         [Action::EnvironmentPair, Action::EnvironmentEditor]
@@ -443,10 +461,7 @@ fn a_work_machine_s_projects_pair_again_and_retries_only_while_the_window_waits_
 
 #[test]
 fn every_entry_of_a_heading_s_menu_shows_an_icon_and_has_a_row_in_the_table() {
-    let target = Target::Row(Item::Project(
-        crate::testing::there(),
-        tsumugi_model::project::PERSONAL.into(),
-    ));
+    let target = Target::Row(Item::Environment(crate::testing::there()));
     for (action, label) in entries(&target, None, &here(), Reach::Machine { retryable: true }) {
         assert!(action.icon().is_some(), "{label}");
         assert!(action.spec().row.is_some(), "{label}");

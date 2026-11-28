@@ -4,7 +4,7 @@
 use std::collections::HashSet;
 use std::path::Path;
 
-use tsumugi_model::{Session, Tree};
+use tsumugi_model::{EnvironmentId, Session, Tree};
 
 use super::Item;
 use crate::content::Tab;
@@ -68,6 +68,8 @@ pub fn narrowed_with_projects(
     text: &str,
     checkpoints: &[tsumugi_model::Checkpoint],
     projects: &[tsumugi_model::project::Project],
+    environment: &EnvironmentId,
+    keeper: &EnvironmentId,
 ) -> Tree {
     let mut out = narrowed_by(tree, text, checkpoints);
     let query = Query::new(&split_statuses(text).1);
@@ -77,7 +79,12 @@ pub fn narrowed_with_projects(
     let roots: Vec<&Path> = projects
         .iter()
         .filter(|p| !p.archived && query.matches(&p.name))
-        .flat_map(|p| p.repositories.iter().map(|m| m.path.as_path()))
+        .flat_map(|p| {
+            p.repositories
+                .iter()
+                .filter(|m| m.is_in(environment, keeper))
+                .map(|m| m.path.as_path())
+        })
         .collect();
     for ws in tree
         .workspaces
@@ -173,7 +180,7 @@ pub fn place_of(tree: &Tree, item: &Item) -> Option<Place> {
             Some(at(path))
         }
         Item::Gathered(own) | Item::InTask(_, own) | Item::InProject(_, own) => place_of(tree, own),
-        Item::Project(..) | Item::ProjectPart(..) | Item::Task(..) => None,
+        Item::Project(..) | Item::ProjectPart(..) | Item::Task(..) | Item::Environment(..) => None,
         // Not the root itself: a bare repository, a submodule or a separate
         // git directory is named by its git directory.
         Item::Workspace(_, root)

@@ -130,12 +130,15 @@ async fn answer(watched: &Watched, judged: &watch::Sender<Judged>, ask: Ask) -> 
         .await
         .map(|_| Answer::Done)
         .map_err(|error| error.message),
-        Ask::AddProjectRepository { id, dir, alias } => {
-            crate::projects::add_repository(watched, id, &dir, alias)
-                .await
-                .map(|_| Answer::Done)
-                .map_err(|error| error.message)
-        }
+        Ask::AddProjectRepository {
+            id,
+            dir,
+            alias,
+            environment,
+        } => crate::projects::add_repository(watched, id, &dir, alias, environment)
+            .await
+            .map(|_| Answer::Done)
+            .map_err(|error| error.message),
         Ask::RemoveProjectRepository { id, alias } => {
             crate::projects::change(watched, id, move |store, id| {
                 store.remove_project_repository(id, &alias)

@@ -62,8 +62,10 @@ fn Sheet(asked: NewTask) -> Element {
             project: Some(asked.project.clone()),
         };
         let environment = environment.clone();
+        let start = asked.start;
         spawn(async move {
             let answer = match app.ask_in(&environment, Ask::CreateLocalIssue(new)).await {
+                Answer::Done if !start => Answer::Done,
                 Answer::Done => {
                     app.ask_in(&environment, Ask::StartLocalIssue { id: id() })
                         .await
@@ -95,7 +97,7 @@ fn Sheet(asked: NewTask) -> Element {
                     div { class: "local-issue-actions",
                         Button { onclick: move |_| close(), "Close" }
                         Button { kind: "primary", disabled: busy() || title_of(&request()).is_none(), onclick: send,
-                            if busy() { "Starting…" } else { "Start task" }
+                            if !asked.start { "Save issue" } else if busy() { "Starting…" } else { "Start task" }
                         }
                     }
                 }

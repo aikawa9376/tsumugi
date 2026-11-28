@@ -68,6 +68,7 @@ pub fn opens(item: &Item, tree: &Tree, terminals: &[TerminalSession], local: boo
         | Item::Project(..)
         | Item::ProjectPart(..)
         | Item::Task(..)
+        | Item::Environment(..)
         | Item::File { dir: true, .. } => Opens::Fold,
         Item::GitHubItem(environment, root, listing, number) => Opens::Shows(
             Tab::GitHub {
@@ -189,7 +190,7 @@ pub fn copied(item: &Item, tree: &Tree, terminals: &[TerminalSession]) -> Option
         Item::Gathered(own) | Item::InTask(_, own) | Item::InProject(_, own) => {
             copied(own, tree, terminals)
         }
-        Item::Project(..) | Item::ProjectPart(..) | Item::Task(..) => None,
+        Item::Project(..) | Item::ProjectPart(..) | Item::Task(..) | Item::Environment(..) => None,
         Item::Across(..)
         | Item::Heading(..)
         | Item::GitHub(..)

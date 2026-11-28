@@ -62,7 +62,7 @@ project, listed under its Sessions, and stays there when it ends. `n` on a
 project's row or its Sessions heading opens New Task, which takes only the
 request: its first line names the task. Starting it saves the task and starts
 it at once; `n` on the Issues heading saves it without starting it, and
-`issue.run` on an issue's row starts it. Each task is worked in a folder the
+`task.start` ([keys](reference/keys.md#actions)) on an issue's row starts it. Each task is worked in a folder the
 work host keeps for it alone, so the tasks of one project never wait for each
 other's directory. From the command line, `tsumugi issue create --project
 <project>` saves a task, and `tsumugi issue list --project <project>` lists a

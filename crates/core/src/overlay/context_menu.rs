@@ -124,7 +124,7 @@ pub fn entries(
             entries.insert(opens.len(), offer(Action::AgentsReveal));
             entries
         }
-        Target::Row(Item::ProjectPart(_, _, ProjectPart::Tasks)) => vec![
+        Target::Row(Item::ProjectPart(_, _, ProjectPart::Sessions)) => vec![
             fold,
             (Action::SessionNew, "New task…"),
             offer(Action::ProjectOpen),
@@ -134,9 +134,20 @@ pub fn entries(
             offer(Action::WorkspaceAdd),
             offer(Action::ProjectOpen),
         ],
-        Target::Row(Item::Task(..)) => {
-            vec![fold, offer(Action::TaskSync), offer(Action::ProjectOpen)]
+        Target::Row(Item::ProjectPart(_, _, ProjectPart::Resources)) => {
+            vec![fold, offer(Action::ProjectOpen)]
         }
+        Target::Row(Item::ProjectPart(_, _, ProjectPart::Issues)) => vec![
+            fold,
+            (Action::SessionNew, "New issue…"),
+            offer(Action::ProjectOpen),
+        ],
+        Target::Row(Item::Task(..)) => vec![
+            fold,
+            offer(Action::TaskStart),
+            offer(Action::TaskSync),
+            offer(Action::ProjectOpen),
+        ],
         Target::Row(Item::Gathered(row) | Item::InTask(_, row) | Item::InProject(_, row)) => {
             entries(&Target::Row((**row).clone()), session, own, reach)
         }
@@ -200,6 +211,7 @@ pub fn entries(
                 offer(Action::WorktreeExplain),
                 offer(Action::WorktreeNotes),
                 offer(Action::WorktreeCleanup),
+                offer(Action::ProjectOpen),
                 offer(Action::WorkspaceRemove),
             ])
             .collect(),
@@ -223,22 +235,27 @@ pub fn entries(
                 .collect()
         }
         Target::Row(Item::GitHubFailed(..) | Item::LocalIssue(..)) => here.into_iter().collect(),
-        Target::Row(Item::Project(environment, _)) => {
+        Target::Row(Item::Project(..)) => here
+            .into_iter()
+            .chain([
+                offer(Action::WorkspaceAdd),
+                offer(Action::ProjectOpen),
+                fold,
+            ])
+            .collect(),
+        Target::Row(Item::Environment(environment)) => {
             let machine = matches!(reach, Reach::Machine { .. });
             let retry = matches!(reach, Reach::Machine { retryable: true });
-            here.into_iter()
-                .chain([
-                    offer(Action::WorkspaceAdd),
-                    offer(Action::ProjectOpen),
-                    offer(Action::SettingsOpen),
-                    offer(Action::EnvironmentRename),
-                    fold,
-                ])
-                .chain(retry.then(|| offer(Action::EnvironmentRetry)))
-                .chain(machine.then(|| offer(Action::EnvironmentPair)))
-                .chain(machine.then(|| offer(Action::EnvironmentEditor)))
-                .chain((environment != own).then(|| offer(Action::EnvironmentRemove)))
-                .collect()
+            [
+                offer(Action::SettingsOpen),
+                offer(Action::EnvironmentRename),
+            ]
+            .into_iter()
+            .chain(retry.then(|| offer(Action::EnvironmentRetry)))
+            .chain(machine.then(|| offer(Action::EnvironmentPair)))
+            .chain(machine.then(|| offer(Action::EnvironmentEditor)))
+            .chain((environment != own).then(|| offer(Action::EnvironmentRemove)))
+            .collect()
         }
         Target::Start(Item::Project(..)) => here
             .into_iter()

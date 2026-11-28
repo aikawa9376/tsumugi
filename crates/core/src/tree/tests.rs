@@ -105,13 +105,7 @@ fn the_rows_are_built_from_what_the_host_lists() {
 #[test]
 fn only_the_environment_s_heading_is_listed_before_its_host_lists_anything() {
     let run = Scenario::new().send(Msg::TreeFilter(String::new()));
-    assert_eq!(
-        rows(&run),
-        [Item::Project(
-            here(),
-            tsumugi_model::project::PERSONAL.into()
-        )]
-    );
+    assert_eq!(rows(&run), [Item::Environment(here())]);
     assert_eq!(
         listed(run.state().hosts.own().work.as_ref()),
         &Tree::default()
@@ -142,13 +136,7 @@ fn a_folded_workspace_hides_its_rows_until_unfolded() {
             row: ws.clone(),
             open: false,
         });
-    assert_eq!(
-        rows(&run),
-        [
-            Item::Project(here(), tsumugi_model::project::PERSONAL.into()),
-            ws.clone()
-        ]
-    );
+    assert_eq!(rows(&run), [ws.clone(), Item::Environment(here())]);
     let unfolded = run.send(Msg::TreeFoldToggle(ws));
     assert!(rows(&unfolded).contains(&Item::Session(here(), "a".into())));
 }
@@ -820,49 +808,58 @@ fn at(rows: &[Item], item: &Item) -> usize {
 }
 
 #[test]
-fn a_window_showing_one_environment_heads_it_too() {
+fn a_workspace_no_project_names_heads_the_tree_and_its_environment_is_listed_below() {
     let run = Scenario::new().event(listing([session("a").cwd("/r")]));
     let got = rows(&run);
     let ws = Item::Workspace(here(), "/r".into());
-    assert_eq!(
-        got[..2],
-        [
-            Item::Project(here(), tsumugi_model::project::PERSONAL.into()),
-            ws.clone()
-        ]
-    );
+    assert_eq!(got[0], ws);
+    assert_eq!(got.last(), Some(&Item::Environment(here())));
     let view = &run.state().tree;
-    assert_eq!(view.depth(&got[0]), 0);
-    assert_eq!(view.depth(&ws), 1);
-    assert_eq!(
-        view.parent(&ws),
-        Some(Item::Project(
-            here(),
-            tsumugi_model::project::PERSONAL.into()
-        ))
-    );
+    assert_eq!(view.depth(&ws), 0);
+    assert_eq!(view.depth(&Item::Environment(here())), 0);
+    assert_eq!(view.parent(&ws), None);
 }
 
 #[test]
-fn each_environment_s_work_sits_under_a_heading_of_its_own() {
+fn the_work_of_every_environment_is_listed_alike_and_the_environments_after_it() {
     let run = two_environments();
     let got = rows(&run);
-    let own = Item::Project(here(), tsumugi_model::project::PERSONAL.into());
-    let other = Item::Project(there(), tsumugi_model::project::PERSONAL.into());
-    assert_eq!(got.first(), Some(&own));
-    assert!(at(&got, &Item::Session(here(), "a".into())) < at(&got, &other));
-    assert!(at(&got, &other) < at(&got, &Item::Workspace(there(), "/r".into())));
-    assert!(
-        at(&got, &Item::Workspace(there(), "/r".into()))
-            < at(&got, &Item::Session(there(), "b".into()))
-    );
+    let far = Item::Workspace(there(), "/r".into());
+    assert!(at(&got, &Item::Session(here(), "a".into())) < at(&got, &far));
+    assert!(at(&got, &far) < at(&got, &Item::Session(there(), "b".into())));
+    assert!(at(&got, &Item::Session(there(), "b".into())) < at(&got, &Item::Environment(here())));
+    assert!(at(&got, &Item::Environment(here())) < at(&got, &Item::Environment(there())));
     let view = &run.state().tree;
-    assert_eq!(view.depth(&other), 0);
-    assert_eq!(view.depth(&Item::Workspace(there(), "/r".into())), 1);
-    assert_eq!(
-        view.parent(&Item::Workspace(there(), "/r".into())),
-        Some(other)
-    );
+    assert_eq!(view.depth(&far), 0);
+    assert_eq!(view.parent(&far), None);
+}
+
+#[test]
+fn a_repository_of_another_environment_is_listed_under_the_project_naming_it() {
+    let run = Scenario::new()
+        .send(Msg::EnvironmentOpened {
+            environment: there(),
+            name: "Work machine".into(),
+        })
+        .event_from(
+            here(),
+            listing([session("a").cwd("/r")]).with(|work| {
+                work.tree.projects = vec![
+                    tsumugi_model::testing::project("p1", "EC")
+                        .repo("/r")
+                        .repo_in("/r", "there")
+                        .build(),
+                ]
+            }),
+        )
+        .event_from(there(), listing([session("b").cwd("/r")]));
+    let got = rows(&run);
+    let far = Item::Workspace(there(), "/r".into());
+    let project = Item::Project(here(), "p1".into());
+    assert!(at(&got, &project) < at(&got, &far));
+    let view = &run.state().tree;
+    assert_eq!(view.depth(&far), 2);
+    assert_eq!(view.project_of(&far), Some(&project));
 }
 
 #[test]
@@ -891,50 +888,6 @@ fn an_environment_heading_is_named_by_the_name_it_was_opened_with_or_else_its_id
     assert_eq!(hosts.name(&there()), "Work machine");
     assert_eq!(hosts.name(&EnvironmentId::new("elsewhere")), "elsewhere");
     assert!(!hosts.name(&here()).is_empty());
-}
-
-#[test]
-fn folding_one_environment_leaves_the_other_open() {
-    let folded = two_environments().send(Msg::TreeFold {
-        row: Item::Project(there(), tsumugi_model::project::PERSONAL.into()),
-        open: false,
-    });
-    let got = rows(&folded);
-    assert!(got.contains(&Item::Project(
-        there(),
-        tsumugi_model::project::PERSONAL.into()
-    )));
-    assert!(!got.contains(&Item::Workspace(there(), "/r".into())));
-    assert!(got.contains(&Item::Session(here(), "a".into())));
-    let unfolded = folded.send(Msg::TreeFoldToggle(Item::Project(
-        there(),
-        tsumugi_model::project::PERSONAL.into(),
-    )));
-    assert!(rows(&unfolded).contains(&Item::Session(there(), "b".into())));
-}
-
-#[test]
-fn the_fold_key_on_an_environment_s_top_row_folds_the_environment() {
-    let ws = Item::Workspace(there(), "/r".into());
-    let run = two_environments()
-        .send(Msg::TreeFold {
-            row: ws.clone(),
-            open: false,
-        })
-        .send(Msg::TreeSelect(Some(ws)))
-        .send(Msg::TreeKey(Key::Fold));
-    assert_eq!(
-        selected(&run),
-        Some(Item::Project(
-            there(),
-            tsumugi_model::project::PERSONAL.into()
-        ))
-    );
-    assert!(!run.state().tree.folds.is_open(&Item::Project(
-        there(),
-        tsumugi_model::project::PERSONAL.into()
-    )));
-    assert!(rows(&run).contains(&Item::Session(here(), "a".into())));
 }
 
 fn both_waiting() -> Scenario {
@@ -1126,10 +1079,7 @@ fn the_host_of_the_environment_the_tree_is_at_keeps_the_details_read() {
         ))
     };
     assert!(run.state().details.shown.open);
-    let run = run.send(Msg::TreeSelect(Some(Item::Project(
-        there(),
-        tsumugi_model::project::PERSONAL.into(),
-    ))));
+    let run = run.send(Msg::TreeSelect(Some(Item::Environment(there()))));
     assert!(details(&run, there()));
     let within = run.send(Msg::TreeSelect(Some(Item::Workspace(there(), "/r".into()))));
     assert!(details(&within, there()));
@@ -1152,11 +1102,8 @@ fn only_the_host_of_the_environment_whose_heading_is_selected_lists_its_agents()
             ))
         };
         // On the tab that lists the profiles, as Tsumugi has it.
-        run.send(Msg::TreeSelect(Some(Item::Project(
-            environment,
-            tsumugi_model::project::PERSONAL.into(),
-        ))))
-        .send(Msg::DetailsTab(1))
+        run.send(Msg::TreeSelect(Some(Item::Environment(environment))))
+            .send(Msg::DetailsTab(1))
     };
     let there_heading = heading(there());
     let overview = heading(there()).send(Msg::DetailsTab(0));
@@ -1179,10 +1126,7 @@ fn only_the_host_of_the_environment_whose_heading_is_selected_lists_its_agents()
 fn the_environment_at_hand_is_the_selected_row_s_or_else_the_one_shown() {
     let run = two_environments();
     assert_eq!(run.state().tree.environment_at(&here()), here());
-    let selected = run.send(Msg::TreeSelect(Some(Item::Project(
-        there(),
-        tsumugi_model::project::PERSONAL.into(),
-    ))));
+    let selected = run.send(Msg::TreeSelect(Some(Item::Environment(there()))));
     assert_eq!(selected.state().tree.environment_at(&here()), there());
 }
 

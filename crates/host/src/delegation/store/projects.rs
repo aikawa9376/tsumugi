@@ -128,6 +128,7 @@ impl Store {
         id: &str,
         alias: &str,
         path: &Path,
+        environment: Option<&str>,
     ) -> Result<Project> {
         refused(project::refuse_alias(alias))?;
         if !path.is_absolute() {
@@ -149,16 +150,17 @@ impl Store {
             return Err(Error::new(Code::Refused, "This project is archived"));
         }
         let path = path.to_string_lossy();
+        let environment = environment.unwrap_or_default();
         let taken: Option<(String, String)> = transaction
             .query_row(
-                "SELECT alias, path FROM project_repositories
-                 WHERE project = ?1 AND (alias = ?2 OR path = ?3)",
-                params![id, alias, path],
+                "SELECT path, environment FROM project_repositories
+                 WHERE project = ?1 AND (alias = ?2 OR (path = ?3 AND environment = ?4))",
+                params![id, alias, path, environment],
                 |row| Ok((row.get(0)?, row.get(1)?)),
             )
             .optional()?;
         match taken {
-            Some((_, kept)) if kept == path => {
+            Some((kept, kept_in)) if kept == path && kept_in == environment => {
                 return Err(Error::new(
                     Code::Invalid,
                     "The project has this repository already",
@@ -173,8 +175,9 @@ impl Store {
             None => {}
         }
         transaction.execute(
-            "INSERT INTO project_repositories (project, alias, path) VALUES (?1, ?2, ?3)",
-            params![id, alias, path],
+            "INSERT INTO project_repositories (project, alias, path, environment)
+             VALUES (?1, ?2, ?3, ?4)",
+            params![id, alias, path, environment],
         )?;
         transaction.commit()?;
         self.project(id)
@@ -199,12 +202,15 @@ impl Store {
 
     fn members(&self, id: &str) -> Result<Vec<Member>> {
         let mut query = self.connection.prepare(
-            "SELECT alias, path FROM project_repositories WHERE project = ?1 ORDER BY seq",
+            "SELECT alias, path, environment FROM project_repositories
+             WHERE project = ?1 ORDER BY seq",
         )?;
         let rows = query.query_map([id], |row| {
+            let environment: String = row.get(2)?;
             Ok(Member {
                 alias: row.get(0)?,
                 path: PathBuf::from(row.get::<_, String>(1)?),
+                environment: (!environment.is_empty()).then_some(environment),
             })
         })?;
         rows.collect::<std::result::Result<_, _>>()
@@ -434,10 +440,10 @@ mod tests {
         let (_dir, mut store) = store();
         store.create_project("p1", " EC Platform ", "Shop").unwrap();
         store
-            .add_project_repository("p1", "web", Path::new("/src/web"))
+            .add_project_repository("p1", "web", Path::new("/src/web"), None)
             .unwrap();
         let project = store
-            .add_project_repository("p1", "api", Path::new("/src/api"))
+            .add_project_repository("p1", "api", Path::new("/src/api"), None)
             .unwrap();
         assert_eq!(project.name, "EC Platform");
         assert_eq!(project.description, "Shop");
@@ -455,17 +461,37 @@ mod tests {
         let (_dir, mut store) = store();
         store.create_project("p1", "EC", "").unwrap();
         store
-            .add_project_repository("p1", "api", Path::new("/src/api"))
+            .add_project_repository("p1", "api", Path::new("/src/api"), None)
             .unwrap();
-        let again = store.add_project_repository("p1", "backend", Path::new("/src/api"));
+        let again = store.add_project_repository("p1", "backend", Path::new("/src/api"), None);
         assert_eq!(again.unwrap_err().code, Code::Invalid);
-        let alias = store.add_project_repository("p1", "api", Path::new("/src/other"));
+        let alias = store.add_project_repository("p1", "api", Path::new("/src/other"), None);
         assert_eq!(alias.unwrap_err().code, Code::Invalid);
-        let bad = store.add_project_repository("p1", "../x", Path::new("/src/x"));
+        let bad = store.add_project_repository("p1", "../x", Path::new("/src/x"), None);
         assert_eq!(bad.unwrap_err().code, Code::Invalid);
-        let relative = store.add_project_repository("p1", "x", Path::new("src/x"));
+        let relative = store.add_project_repository("p1", "x", Path::new("src/x"), None);
         assert_eq!(relative.unwrap_err().code, Code::Invalid);
         assert_eq!(store.project("p1").unwrap().repositories.len(), 1);
+    }
+
+    #[test]
+    fn a_project_keeps_the_same_path_in_two_environments_as_two_repositories() {
+        let (_dir, mut store) = store();
+        store.create_project("p1", "EC", "").unwrap();
+        store
+            .add_project_repository("p1", "api", Path::new("/src/api"), None)
+            .unwrap();
+        let there = store
+            .add_project_repository("p1", "api-there", Path::new("/src/api"), Some("work-mac"))
+            .unwrap();
+        assert_eq!(there.repositories[0].environment, None);
+        assert_eq!(
+            there.repositories[1].environment.as_deref(),
+            Some("work-mac")
+        );
+        let again =
+            store.add_project_repository("p1", "other", Path::new("/src/api"), Some("work-mac"));
+        assert_eq!(again.unwrap_err().code, Code::Invalid);
     }
 
     #[test]
@@ -475,7 +501,7 @@ mod tests {
         store.create_project("p2", "Admin", "").unwrap();
         for id in ["p1", "p2"] {
             store
-                .add_project_repository(id, "api", Path::new("/src/api"))
+                .add_project_repository(id, "api", Path::new("/src/api"), None)
                 .unwrap();
         }
         assert!(
@@ -492,7 +518,7 @@ mod tests {
         let (_dir, mut store) = store();
         store.create_project("p1", "EC", "").unwrap();
         store
-            .add_project_repository("p1", "api", Path::new("/src/api"))
+            .add_project_repository("p1", "api", Path::new("/src/api"), None)
             .unwrap();
         let renamed = store
             .describe_project("p1", Some("EC Platform"), None)
@@ -515,7 +541,7 @@ mod tests {
         let (_dir, mut store) = store();
         store.create_project("p1", "EC", "").unwrap();
         store
-            .add_project_repository("p1", "api", Path::new("/src/api"))
+            .add_project_repository("p1", "api", Path::new("/src/api"), None)
             .unwrap();
         let project = store.remove_project_repository("p1", "api").unwrap();
         assert!(project.repositories.is_empty());
@@ -533,7 +559,7 @@ mod tests {
         let (_dir, mut store) = store();
         store.create_project("p1", "EC", "").unwrap();
         assert!(store.archive_project("p1", true).unwrap().archived);
-        let added = store.add_project_repository("p1", "api", Path::new("/src/api"));
+        let added = store.add_project_repository("p1", "api", Path::new("/src/api"), None);
         assert_eq!(added.unwrap_err().code, Code::Refused);
         assert_eq!(store.projects().unwrap().len(), 1);
         assert!(!store.archive_project("p1", false).unwrap().archived);
@@ -559,7 +585,7 @@ mod tests {
             let mut store = Store::open(&path).unwrap();
             store.create_project("p1", "EC", "").unwrap();
             store
-                .add_project_repository("p1", "api", Path::new("/src/api"))
+                .add_project_repository("p1", "api", Path::new("/src/api"), None)
                 .unwrap();
         }
         let store = Store::open(&path).unwrap();

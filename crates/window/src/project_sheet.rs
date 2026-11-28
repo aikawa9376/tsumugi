@@ -2,8 +2,8 @@
 //! repositories it is made of, and its archive.
 use dioxus::prelude::*;
 use tsumugi_core::msg::Msg;
-use tsumugi_model::SessionId;
 use tsumugi_model::project::Project;
+use tsumugi_model::{EnvironmentId, SessionId};
 use tsumugi_protocol::{Answer, Ask};
 
 use crate::bridge::AppCtx;
@@ -46,6 +46,16 @@ fn Sheet(asked: tsumugi_core::overlay::ProjectSheet) -> Element {
     });
     let mut dir = use_signal(String::new);
     let mut alias = use_signal(String::new);
+    // The environment a repository is added from: the keeping one unless
+    // another is chosen.
+    let mut place = use_signal(|| environment.clone());
+    let places: Vec<(EnvironmentId, String)> = app
+        .hosts
+        .read()
+        .each()
+        .map(|(e, _)| (e.clone(), app.environment_name(e)))
+        .collect();
+    let seed = asked.seed.clone();
     let mut busy = use_signal(|| false);
     let mut error = use_signal(|| None::<String>);
     let made = kept.is_some();
@@ -84,6 +94,7 @@ fn Sheet(asked: tsumugi_core::overlay::ProjectSheet) -> Element {
     };
     let save = {
         let mut ask = ask.clone();
+        let environment = environment.clone();
         move |_| {
             let asked = if made {
                 Ask::EditProject {
@@ -98,18 +109,50 @@ fn Sheet(asked: tsumugi_core::overlay::ProjectSheet) -> Element {
                     description: description(),
                 }
             };
-            ask(vec![asked], None);
+            let mut asks = vec![asked];
+            // A project made of a project of its own takes its repository.
+            if !made && let Some((there, root)) = seed.clone() {
+                asks.push(Ask::AddProjectRepository {
+                    id: id(),
+                    dir: root,
+                    alias: None,
+                    environment: (there != environment).then(|| there.to_string()),
+                });
+            }
+            ask(asks, None);
         }
     };
     let add = {
         let mut ask = ask.clone();
+        let environment = environment.clone();
         move |_| {
             let typed = alias().trim().to_owned();
+            let there = place();
+            let mut typed_dir = std::path::PathBuf::from(dir().trim());
+            let elsewhere = there != environment;
+            if elsewhere {
+                // Only that environment's work host can look into it: it
+                // keeps the directory listed, and the repository is known by
+                // the workspace it lists the directory in, when it does.
+                if let Some(ws) = tsumugi_core::tree::listed(app.hosts.read().work(&there))
+                    .workspace_of(&typed_dir)
+                {
+                    typed_dir = ws.root.clone();
+                }
+                app.tell_host_in(
+                    &there,
+                    tsumugi_protocol::Request::KeepWorkspace {
+                        dir: typed_dir.clone(),
+                        project: None,
+                    },
+                );
+            }
             ask(
                 vec![Ask::AddProjectRepository {
                     id: id(),
-                    dir: dir().trim().into(),
+                    dir: typed_dir,
                     alias: (!typed.is_empty()).then_some(typed),
+                    environment: elsewhere.then(|| there.to_string()),
                 }],
                 Some(Box::new(move || {
                     dir.set(String::new());
@@ -166,6 +209,11 @@ fn Sheet(asked: tsumugi_core::overlay::ProjectSheet) -> Element {
                             div { class: "local-issue-row", key: "{member.alias}",
                                 span { class: "list-row-name mono", "{member.alias}" }
                                 span { class: "dim", "{member.path.display()}" }
+                                if let Some(there) = &member.environment {
+                                    span { class: "dim", title: "The environment it is in",
+                                        "{app.environment_name(&EnvironmentId::new(there))}"
+                                    }
+                                }
                                 button { r#type: "button", class: "icon-button local-issue-action",
                                     title: "Take it out of the project", disabled: busy(),
                                     onclick: {
@@ -180,6 +228,14 @@ fn Sheet(asked: tsumugi_core::overlay::ProjectSheet) -> Element {
                     }
                     div { class: "local-issue-form",
                         label { r#for: "project-dir", "Add a repository by any directory of it" }
+                        if places.len() > 1 {
+                            select { id: "project-place", class: "adding-input", disabled: busy(),
+                                onchange: move |e| place.set(EnvironmentId::new(e.value())),
+                                for (there, name) in places.clone() {
+                                    option { value: "{there}", selected: there == place(), "{name}" }
+                                }
+                            }
+                        }
                         input { id: "project-dir", class: "adding-input", value: "{dir}", disabled: busy(),
                             placeholder: "/path/to/repository", onkeydown: field_key, oninput: move |e| dir.set(e.value()) }
                         input { id: "project-alias", class: "adding-input", value: "{alias}", disabled: busy(),

@@ -425,7 +425,6 @@ fn choosing_a_directory_to_add_keeps_it_in_the_tree_and_starts_nothing() {
 #[test]
 fn adding_to_the_tree_from_a_named_project_adds_a_repository_to_it() {
     use crate::tree::nav::Item;
-    let personal = tsumugi_model::project::PERSONAL;
     let listed = || {
         Scenario::new()
             .send(Msg::Opened {
@@ -443,7 +442,7 @@ fn adding_to_the_tree_from_a_named_project_adds_a_repository_to_it() {
     for (row, into) in [
         (Item::Project(here(), "p1".into()), Some("p1")),
         (Item::Workspace(here(), "/r".into()), Some("p1")),
-        (Item::Project(here(), personal.into()), None),
+        (Item::Environment(here()), None),
     ] {
         let run = listed()
             .send(Msg::TreeSelect(Some(row.clone())))
@@ -460,13 +459,9 @@ fn adding_to_the_tree_from_a_named_project_adds_a_repository_to_it() {
 #[test]
 fn a_shell_from_a_named_project_is_picked_among_its_repositories() {
     use crate::tree::nav::Item;
-    let personal = tsumugi_model::project::PERSONAL;
     for (row, want) in [
         (Item::Project(here(), "p1".into()), vec!["/r/a"]),
-        (
-            Item::Project(here(), personal.into()),
-            vec!["/r/a", "/w/repo"],
-        ),
+        (Item::Environment(here()), vec!["/r/a", "/w/repo"]),
     ] {
         let run = Scenario::new()
             .send(Msg::Opened {

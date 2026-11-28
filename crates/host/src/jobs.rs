@@ -215,7 +215,8 @@ async fn keep_workspace(
     // the tree under Personal.
     if result.is_ok()
         && let Some(project) = project
-        && let Err(error) = crate::projects::add_repository(watched, project, &dir, None).await
+        && let Err(error) =
+            crate::projects::add_repository(watched, project, &dir, None, None).await
     {
         watched.tell(
             window,

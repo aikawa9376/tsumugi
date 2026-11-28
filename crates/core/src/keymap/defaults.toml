@@ -151,6 +151,7 @@
 "c" = "saved_commands.open"
 "W" = "worktree.new"
 "Y" = "task.sync"
+"g s" = "task.start"
 "P" = "project.open"
 "I" = "worktree.merge"
 "D" = "worktree.delete"

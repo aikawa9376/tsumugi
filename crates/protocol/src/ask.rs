@@ -125,11 +125,15 @@ pub enum Ask {
         description: String,
     },
     /// Add the repository holding `dir` to the project of `id`, as `alias`
-    /// or by its directory's name.
+    /// or by its directory's name. With an `environment`, the repository is
+    /// in that environment rather than the work host's own, and `dir` is
+    /// already its primary checkout, which only that environment can check.
     AddProjectRepository {
         id: String,
         dir: std::path::PathBuf,
         alias: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        environment: Option<String>,
     },
     /// Take the repository known as `alias` out of the project of `id`.
     RemoveProjectRepository {

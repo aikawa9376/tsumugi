@@ -374,6 +374,13 @@ mod tests {
             id: "p".into(),
             dir: "/src/api".into(),
             alias: Some("api".into()),
+            environment: None,
+        });
+        round_trips(Ask::AddProjectRepository {
+            id: "p".into(),
+            dir: "/src/api".into(),
+            alias: None,
+            environment: Some("work-mac".into()),
         });
         round_trips(Ask::ArchiveProject {
             id: "p".into(),

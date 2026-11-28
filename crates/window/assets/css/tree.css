@@ -46,7 +46,10 @@
 .list-row.project:not(:first-child) { margin-top: 6px; }
 .list-row.project .kind-mark { flex: none; display: inline-flex; color: var(--text-2); }
 .list-row.project.dim .list-row-name { color: var(--text-2); }
-.list-row.project .project-environment { flex: none; color: var(--text-3); font-size: var(--ui-font-caption); background: var(--raised); border-radius: 4px; padding: 1px 6px; white-space: nowrap; }
+.list-row.environment { height: 30px; gap: 7px; }
+.list-row.environment .kind-mark { flex: none; display: inline-flex; color: var(--text-2); }
+.list-row.environment.dim .list-row-name { color: var(--text-2); }
+.list-row .remote-mark { color: var(--text-3); }
 .standing-dot { flex: none; width: 7px; height: 7px; border-radius: 50%; }
 .standing-dot.fail { background: var(--fail); }
 .standing-dot.busy { width: 9px; height: 9px; border: 1.5px solid var(--run); border-right-color: transparent; animation: spin 1.2s linear infinite; }

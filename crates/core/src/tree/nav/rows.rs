@@ -1,6 +1,6 @@
 //! Building the rows the tree shows, and where each sits among them.
 
-use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 
 use tsumugi_model::files::Entry;
@@ -44,116 +44,184 @@ pub fn items_with_issues(
     pages: &[Page],
 ) -> Vec<Item> {
     let open = |item: &Item| folds.is_open(item);
+    let hidden = BTreeSet::new();
+    let source = Source {
+        environment,
+        tree,
+        read,
+        github,
+        issues,
+        pages,
+        hidden: &hidden,
+    };
     tree.workspaces
         .iter()
-        .flat_map(|ws| {
-            workspace_rows(
-                environment,
-                tree,
-                ws,
-                &open,
-                read,
-                github,
-                issues,
-                pages,
-                &BTreeSet::new(),
-            )
-        })
+        .flat_map(|ws| workspace_rows(&source, ws, &open))
         .collect()
 }
 
-/// Every row of `environment`'s tree under the projects that list it: each
-/// project not archived of `projects`, with its tasks and its repositories,
-/// then Personal with what none of them lists. A repository a project lists
-/// after another is listed there again in [`Item::InProject`], folded apart.
-/// The rows of the worktrees `hidden` names are left out: what runs in them
-/// is still listed under their workspace's headings.
-#[allow(clippy::too_many_arguments)]
-pub fn items_organized(
-    environment: &EnvironmentId,
-    tree: &Tree,
-    folds: &Folds,
-    read: &dyn Fn(&Path) -> Vec<Entry>,
-    github: &BTreeMap<PathBuf, Repository>,
-    issues: &[tsumugi_model::LocalIssue],
-    pages: &[Page],
-    hidden: &BTreeSet<PathBuf>,
+/// What one environment's tree is listed from: its narrowed tree, the
+/// entries of its directories as `read` lists them, what is open on GitHub of
+/// its repositories, its local issues and browser pages, and the worktrees
+/// whose rows are left out.
+pub struct Source<'a> {
+    pub environment: &'a EnvironmentId,
+    pub tree: &'a Tree,
+    pub read: &'a dyn Fn(&Path) -> Vec<Entry>,
+    pub github: &'a BTreeMap<PathBuf, Repository>,
+    pub issues: &'a [tsumugi_model::LocalIssue],
+    pub pages: &'a [Page],
+    pub hidden: &'a BTreeSet<PathBuf>,
+}
+
+/// The rows of every environment's tree, top to bottom, with how deep each
+/// sits.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Organized {
+    pub rows: Vec<Item>,
+    pub levels: HashMap<Item, usize>,
+}
+
+impl Organized {
+    fn push(&mut self, item: Item, level: usize) {
+        self.levels.insert(item.clone(), level);
+        self.rows.push(item);
+    }
+}
+
+/// Every row of `sources` as projects list it: each project of `projects`
+/// not archived, kept by the work host of `keeper`, with its Sessions,
+/// Repositories, Resources and Issues; then each workspace of every source no
+/// such project names, as a project of its own, the scratch ones last. A
+/// repository a project lists after another is listed there again in
+/// [`Item::InProject`], folded apart. The rows of the worktrees a source's
+/// `hidden` names are left out: what runs in them is still listed under
+/// their workspace's headings.
+pub fn organized(
+    sources: &[Source],
+    keeper: &EnvironmentId,
     projects: &[tsumugi_model::project::Project],
-) -> Vec<Item> {
-    let listed = |id: &str| projects.iter().any(|p| p.id == id && !p.archived);
-    let tasks: Vec<&tsumugi_model::LocalIssue> = issues
-        .iter()
-        .filter(|issue| issue.project.as_deref().is_some_and(listed))
-        .collect();
-    let dirs: Vec<PathBuf> = tasks.iter().map(|task| task.dir.clone()).collect();
-    let mut out = Vec::new();
+    folds: &Folds,
+) -> Organized {
+    let mut out = Organized::default();
+    let own = sources.iter().find(|p| p.environment == keeper);
+    let listed: Vec<&tsumugi_model::project::Project> =
+        projects.iter().filter(|p| !p.archived).collect();
+    let tasks: Vec<&tsumugi_model::LocalIssue> = own.map_or_else(Vec::new, |own| {
+        own.issues
+            .iter()
+            .filter(|i| {
+                i.project
+                    .as_deref()
+                    .is_some_and(|id| listed.iter().any(|p| p.id == id))
+            })
+            .collect()
+    });
     let mut seen = BTreeSet::new();
-    for filed in tsumugi_model::project::file(tree, projects, &dirs) {
-        let row = Item::Project(environment.clone(), filed.project.clone());
+    for project in &listed {
+        let row = Item::Project(keeper.clone(), project.id.clone());
         let open = folds.is_open(&row);
-        out.push(row);
+        out.push(row, 0);
         if !open {
             continue;
         }
-        let mut shown = true;
-        if filed.project != tsumugi_model::project::PERSONAL {
-            out.extend(task_heading(
-                environment,
-                tree,
-                folds,
-                &filed.project,
-                &tasks,
-            ));
-            let heading = Item::ProjectPart(
-                environment.clone(),
-                filed.project.clone(),
-                ProjectPart::Repositories,
-            );
-            shown = folds.is_open(&heading);
-            out.push(heading);
+        let part = |part| Item::ProjectPart(keeper.clone(), project.id.clone(), part);
+        let started =
+            |task: &&&tsumugi_model::LocalIssue| task.state != tsumugi_model::LocalIssueState::Open;
+        let of_project = || {
+            tasks
+                .iter()
+                .filter(|t| t.project.as_deref() == Some(project.id.as_str()))
+        };
+        let heading = part(ProjectPart::Sessions);
+        let shown = folds.is_open(&heading);
+        out.push(heading, 1);
+        if shown {
+            for task in of_project().filter(started) {
+                let row = Item::Task(keeper.clone(), task.id.clone());
+                let open = folds.is_open(&row);
+                out.push(row, 2);
+                if open && let Some(own) = own {
+                    for item in task_rows(keeper, own.tree, task) {
+                        out.push(item, 3);
+                    }
+                }
+            }
         }
-        for root in &filed.roots {
-            let Some(ws) = tree.workspaces.iter().find(|ws| &ws.root == root) else {
+        let heading = part(ProjectPart::Repositories);
+        let shown = folds.is_open(&heading);
+        out.push(heading, 1);
+        for member in &project.repositories {
+            let Some(source) = sources.iter().find(|p| member.is_in(p.environment, keeper)) else {
+                continue;
+            };
+            let Some(ws) = source
+                .tree
+                .workspaces
+                .iter()
+                .find(|ws| ws.root == member.path)
+            else {
                 continue;
             };
             // Kept as seen while folded, so the repository's row in a later
             // project stays the one folded apart from it.
-            let first = seen.insert(root.clone());
+            let first = seen.insert((source.environment.clone(), ws.root.clone()));
             if !shown {
                 continue;
             }
             let rows = if first {
                 let open = |item: &Item| folds.is_open(item);
-                workspace_rows(
-                    environment,
-                    tree,
-                    ws,
-                    &open,
-                    read,
-                    github,
-                    issues,
-                    pages,
-                    hidden,
-                )
+                workspace_rows(source, ws, &open)
             } else {
-                let again = |item: Item| Item::InProject(filed.project.clone(), Box::new(item));
+                let again = |item: Item| Item::InProject(project.id.clone(), Box::new(item));
                 let open = |item: &Item| folds.is_open(&again(item.clone()));
-                workspace_rows(
-                    environment,
-                    tree,
-                    ws,
-                    &open,
-                    read,
-                    github,
-                    issues,
-                    pages,
-                    hidden,
-                )
-                .into_iter()
-                .map(again)
-                .collect()
+                workspace_rows(source, ws, &open)
+                    .into_iter()
+                    .map(again)
+                    .collect()
             };
-            out.extend(rows);
+            for item in rows {
+                let level = depth(source.tree, &item) + 2;
+                out.push(item, level);
+            }
+        }
+        out.push(part(ProjectPart::Resources), 1);
+        let heading = part(ProjectPart::Issues);
+        let shown = folds.is_open(&heading);
+        out.push(heading, 1);
+        if shown {
+            for task in of_project().filter(|t| !started(t)) {
+                out.push(Item::Task(keeper.clone(), task.id.clone()), 2);
+            }
+        }
+    }
+    let dirs: Vec<PathBuf> = tasks.iter().map(|task| task.dir.clone()).collect();
+    let mut unnamed: Vec<(&Source, &tsumugi_model::WorkspaceNode)> = Vec::new();
+    for source in sources {
+        let none: &[PathBuf] = &[];
+        let in_tasks = if source.environment == keeper {
+            &dirs[..]
+        } else {
+            none
+        };
+        for root in tsumugi_model::project::unnamed(
+            source.tree,
+            source.environment,
+            keeper,
+            projects,
+            in_tasks,
+        ) {
+            if let Some(ws) = source.tree.workspaces.iter().find(|ws| ws.root == root) {
+                unnamed.push((source, ws));
+            }
+        }
+    }
+    unnamed.sort_by_key(|(_, ws)| ws.scratch);
+    for (source, ws) in unnamed {
+        let open = |item: &Item| folds.is_open(item);
+        for item in workspace_rows(source, ws, &open) {
+            let level = depth(source.tree, &item);
+            out.push(item, level);
         }
     }
     out
@@ -161,18 +229,14 @@ pub fn items_organized(
 
 /// The rows of one workspace: its own, then, while `open` says it is,
 /// what runs in it, what is open on GitHub of it and its worktrees.
-#[allow(clippy::too_many_arguments)]
 fn workspace_rows(
-    environment: &EnvironmentId,
-    tree: &Tree,
+    source: &Source,
     ws: &tsumugi_model::WorkspaceNode,
     open: &dyn Fn(&Item) -> bool,
-    read: &dyn Fn(&Path) -> Vec<Entry>,
-    github: &BTreeMap<PathBuf, Repository>,
-    issues: &[tsumugi_model::LocalIssue],
-    pages: &[Page],
-    hidden: &BTreeSet<PathBuf>,
 ) -> Vec<Item> {
+    let (environment, tree, read) = (source.environment, source.tree, source.read);
+    let (github, issues, pages) = (source.github, source.issues, source.pages);
+    let hidden = source.hidden;
     let mut out = Vec::new();
     let local = issues_in(tree, &ws.root, issues);
     let wi = Item::Workspace(environment.clone(), ws.root.clone());
@@ -223,35 +287,6 @@ fn workspace_rows(
         out.push(ti);
         if t_open {
             out.extend(headed(environment, w, open, read, pages));
-        }
-    }
-    out
-}
-
-/// A named project's Tasks heading, then each of its `tasks` with what it
-/// runs while it is unfolded.
-fn task_heading(
-    environment: &EnvironmentId,
-    tree: &Tree,
-    folds: &Folds,
-    project: &str,
-    tasks: &[&tsumugi_model::LocalIssue],
-) -> Vec<Item> {
-    let heading = Item::ProjectPart(environment.clone(), project.to_owned(), ProjectPart::Tasks);
-    let open = folds.is_open(&heading);
-    let mut out = vec![heading];
-    if !open {
-        return out;
-    }
-    for task in tasks
-        .iter()
-        .filter(|i| i.project.as_deref() == Some(project))
-    {
-        let row = Item::Task(environment.clone(), task.id.clone());
-        let open = folds.is_open(&row);
-        out.push(row);
-        if open {
-            out.extend(task_rows(environment, tree, task));
         }
     }
     out
@@ -501,7 +536,7 @@ pub fn depth(tree: &Tree, item: &Item) -> usize {
         if flat { 1 } else { 2 }
     };
     match item {
-        Item::Project(..) | Item::ProjectPart(..) => 0,
+        Item::Project(..) | Item::ProjectPart(..) | Item::Environment(..) => 0,
         Item::Task(..) => 1,
         Item::InTask(..) => 2,
         Item::InProject(_, own) => depth(tree, own),
@@ -534,30 +569,6 @@ pub fn listed_depth(tree: &Tree, item: &Item) -> usize {
         Item::Project(..) | Item::Waiting(..) => 0,
         _ => depth(tree, item) + 1,
     }
-}
-
-/// The rows of `rows` listed under a named project's Repositories heading,
-/// which sit a level deeper than the same rows listed under Personal.
-pub fn under_repositories(rows: &[Item]) -> HashSet<Item> {
-    let mut under = false;
-    let mut out = HashSet::new();
-    for row in rows {
-        match row {
-            Item::ProjectPart(_, _, ProjectPart::Repositories) => under = true,
-            Item::Project(..) | Item::ProjectPart(..) | Item::Waiting(..) => under = false,
-            _ if under => {
-                out.insert(row.clone());
-            }
-            _ => {}
-        }
-    }
-    out
-}
-
-/// How deep `item` sits among the rows of its environment, a level deeper
-/// when it is one of the rows `deeper` holds.
-pub fn filed_depth(tree: &Tree, deeper: &HashSet<Item>, item: &Item) -> usize {
-    listed_depth(tree, item) + usize::from(deeper.contains(item))
 }
 
 /// The row `item` sits under in `list`: the nearest above it one level up,

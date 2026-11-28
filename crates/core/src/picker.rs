@@ -345,16 +345,19 @@ pub(crate) fn open(state: &mut ViewState, purpose: Purpose) -> Vec<Effect> {
 /// The directories of the named project the tree's cursor is in: its
 /// repositories and every worktree of them the tree lists.
 fn project_dirs(state: &ViewState, environment: &EnvironmentId) -> Vec<PathBuf> {
-    let Some(id) = state.tree.named_project_at(environment) else {
+    let Some(id) = state.tree.named_project() else {
+        return Vec::new();
+    };
+    let keeper = &state.hosts.environment;
+    let projects = tree::listed_projects(state.hosts.own().work.as_ref());
+    let Some(project) = projects.iter().find(|p| p.id == id) else {
         return Vec::new();
     };
     let work = state.hosts.work(environment);
-    let Some(project) = tree::listed_projects(work).iter().find(|p| p.id == id) else {
-        return Vec::new();
-    };
     let roots: Vec<&Path> = project
         .repositories
         .iter()
+        .filter(|m| m.is_in(environment, keeper))
         .map(|m| m.path.as_path())
         .collect();
     let worktrees = tree::listed(work)
@@ -941,11 +944,32 @@ fn take(
         Then::Shell => TerminalProgram::Shell,
         Then::Neovim => TerminalProgram::Neovim,
         Then::Keep => {
-            let project = state.tree.named_project_at(&environment);
-            return vec![Effect::Host {
-                environment,
-                request: Request::KeepWorkspace { dir, project },
-            }];
+            let project = state.tree.named_project();
+            let keeper = state.hosts.environment.clone();
+            if environment == keeper || project.is_none() {
+                return vec![Effect::Host {
+                    environment,
+                    request: Request::KeepWorkspace { dir, project },
+                }];
+            }
+            // The projects are kept elsewhere: the environment keeps the
+            // directory listed, and the keeper adds it to the project.
+            let ask = tsumugi_protocol::Ask::AddProjectRepository {
+                id: project.unwrap_or_default(),
+                dir: dir.clone(),
+                alias: None,
+                environment: Some(environment.to_string()),
+            };
+            return vec![
+                Effect::Host {
+                    environment,
+                    request: Request::KeepWorkspace { dir, project: None },
+                },
+                Effect::ChangeProject {
+                    environment: keeper,
+                    ask,
+                },
+            ];
         }
     };
     vec![Effect::StartTerminal(TerminalAsk {

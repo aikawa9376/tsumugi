@@ -430,7 +430,7 @@ fn showing_an_agent_in_tree_unfolds_its_directory_path_and_selects_its_own_row()
                 )
             };
             let ancestors = [
-                Item::Project(environment.clone(), tsumugi_model::project::PERSONAL.into()),
+                Item::Environment(environment.clone()),
                 Item::Workspace(environment.clone(), "/r".into()),
                 Item::Worktree(environment.clone(), "/r/topic".into()),
                 Item::Heading(environment.clone(), directory.into(), Heading::Sessions),
