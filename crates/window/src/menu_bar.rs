@@ -59,7 +59,8 @@ pub fn sections() -> Vec<Section> {
             entries: vec![
                 Sys(System::About),
                 Run(Action::SettingsOpen),
-                Run(Action::EnvironmentAdd),
+                Run(Action::ProjectNew),
+                Run(Action::MachineAdd),
                 Run(Action::DaemonRestart),
                 Separator,
                 Sys(System::Services),

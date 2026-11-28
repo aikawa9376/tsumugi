@@ -689,22 +689,13 @@ pub(crate) fn perform(
             let delay = state.details.shown.settings.capture_delay();
             crate::capture::start(state, delay)
         }
-        // An environment holds no directory to start in: where the session
-        // works is picked there.
-        Action::SessionNew if on_list && matches!(cur, Some(Item::Environment(..))) => {
-            step(state, Msg::PickerOpen)
-        }
-        // Nor does a project: where the shell or the Neovim works is picked
-        // among its repositories, or the environment's directories. Its new
-        // session is a task instead, which the content asks.
-        Action::ShellOpen
-            if on_list && matches!(cur, Some(Item::Project(..) | Item::Environment(..))) =>
-        {
+        // A project holds no directory to start in: where the shell or the
+        // Neovim works is picked among its repositories. Its new session is
+        // a task instead, which the content asks.
+        Action::ShellOpen if on_list && matches!(cur, Some(Item::Project(..))) => {
             crate::picker::open(state, crate::picker::Purpose::Shell)
         }
-        Action::NeovimOpen
-            if on_list && matches!(cur, Some(Item::Project(..) | Item::Environment(..))) =>
-        {
+        Action::NeovimOpen if on_list && matches!(cur, Some(Item::Project(..))) => {
             crate::picker::open(state, crate::picker::Purpose::Neovim)
         }
         Action::SessionScratch => {
@@ -741,35 +732,14 @@ pub(crate) fn perform(
         }
         Action::WindowClose => vec![Effect::CloseWindow],
         Action::WindowOpen => vec![Effect::OpenWindow],
-        Action::EnvironmentRemove => match cur.as_ref().filter(|_| on_list) {
-            Some(Item::Environment(environment)) if *environment != state.hosts.environment => {
-                let name = state.hosts.name(environment);
-                step(
-                    state,
-                    Msg::Confirm(Box::new(Ask::RemoveEnvironment(environment.clone(), name))),
-                )
-            }
-            _ => Vec::new(),
-        },
-        Action::EnvironmentAdd => step(state, Msg::AddingOpen),
-        Action::EnvironmentRename => match cur.filter(|_| on_list) {
-            Some(Item::Environment(environment)) => step(
-                state,
-                Msg::RenameStart {
-                    environment,
-                    id: String::new(),
-                    place: RenamePlace::Heading,
-                },
-            ),
-            _ => Vec::new(),
-        },
-        Action::EnvironmentRetry => {
+        Action::MachineAdd => step(state, Msg::AddingOpen),
+        Action::MachineRetry => {
             vec![Effect::RetryEnvironment(content::focused_environment(
                 state,
             ))]
         }
-        Action::EnvironmentPair => vec![Effect::PairAgain(content::focused_environment(state))],
-        Action::EnvironmentEditor => vec![Effect::OpenRemoteEditor(content::focused_environment(
+        Action::MachinePair => vec![Effect::PairAgain(content::focused_environment(state))],
+        Action::MachineEditor => vec![Effect::OpenRemoteEditor(content::focused_environment(
             state,
         ))],
         Action::WorkspaceRemove => match cur.filter(|_| on_list).as_ref().map(Item::own) {
@@ -840,6 +810,15 @@ pub(crate) fn perform(
             }
             _ => Vec::new(),
         },
+        Action::ProjectNew => {
+            state.overlays.menu = None;
+            state.overlays.project_sheet = Some(crate::overlay::ProjectSheet {
+                environment: state.hosts.environment.clone(),
+                project: None,
+                seed: None,
+            });
+            Vec::new()
+        }
         Action::ProjectOpen => {
             let selected = cur.filter(|_| on_list);
             let project = selected

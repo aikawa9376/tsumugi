@@ -2,7 +2,7 @@
 //! on the user. Its Find field belongs to the shared sidebar frame.
 
 use dioxus::prelude::*;
-use tsumugi_core::msg::Msg;
+use tsumugi_core::actions::Action;
 use tsumugi_core::tree;
 
 use super::naming_field::NamingField;
@@ -51,11 +51,11 @@ pub(crate) fn TreePanel(
                 }
                 button {
                     r#type: "button",
-                    class: "list-row add-environment",
-                    title: "Add an environment, on this computer or on a work machine",
-                    onclick: move |_| app.dispatch(Msg::AddingOpen),
+                    class: "list-row add-project",
+                    title: "Make a new project of repositories on this computer or any work machine",
+                    onclick: move |_| app.perform(Action::ProjectNew, None),
                     IconView { icon: Icon::Plus, size: 13 }
-                    span { class: "list-row-name", "Add environment…" }
+                    span { class: "list-row-name", "Add project…" }
                 }
             }
             if !waiting.is_empty() {

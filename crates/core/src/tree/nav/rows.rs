@@ -548,7 +548,7 @@ pub fn depth(tree: &Tree, item: &Item) -> usize {
         if flat { 1 } else { 2 }
     };
     match item {
-        Item::Project(..) | Item::ProjectPart(..) | Item::Environment(..) | Item::Resource(..) => 0,
+        Item::Project(..) | Item::ProjectPart(..) | Item::Resource(..) => 0,
         Item::Task(..) => 1,
         Item::InTask(..) => 2,
         Item::InProject(_, own) => depth(tree, own),

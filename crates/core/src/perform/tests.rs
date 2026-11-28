@@ -1,5 +1,5 @@
 use crate::testing::here;
-use tsumugi_model::{Agent, EnvironmentId, Key};
+use tsumugi_model::{Agent, Key};
 use tsumugi_protocol::Request;
 
 use super::*;
@@ -455,37 +455,12 @@ fn a_drawn_image_s_window_takes_the_viewer_s_actions() {
 }
 
 #[test]
-fn removing_an_environment_asks_first_and_then_has_the_window_archive_it() {
-    use crate::overlay::confirm::Ask;
-    use crate::testing::{shows_there, there};
-
-    let asked = shows_there(showing(Area::Sidebar), [session("b")])
-        .send(Msg::TreeSelect(Some(Item::Environment(there()))))
-        .send(perform(Action::EnvironmentRemove, None, Probe::default()));
-    assert_eq!(
-        asked.state().overlays.confirm,
-        Some(Ask::RemoveEnvironment(there(), "There".into()))
-    );
-    assert!(asked.last_effects().is_empty());
-
-    let answered = asked.send(Msg::ConfirmAnswer(true));
-    assert_eq!(
-        answered.last_effects(),
-        [Effect::ArchiveEnvironment(there())]
-    );
-    assert!(
-        answered.state().hosts.get(&there()).is_some(),
-        "listed until the catalog no longer keeps it"
-    );
-}
-
-#[test]
 fn an_environment_no_longer_kept_drops_its_host_and_tabs_and_tells_the_window() {
     use crate::testing::{shows_there, there};
 
     let run = shows_there(showing(Area::Sidebar), [session("b")])
         .send(Msg::ShowSession(there(), "b".into()))
-        .send(Msg::TreeSelect(Some(Item::Environment(there()))))
+        .send(Msg::TreeSelect(Some(Item::Session(there(), "b".into()))))
         .send(Msg::EnvironmentRemoved(there()));
     assert!(run.state().hosts.get(&there()).is_none());
     assert!(
@@ -520,27 +495,39 @@ fn an_environment_no_longer_kept_drops_its_host_and_tabs_and_tells_the_window() 
 }
 
 #[test]
-fn the_environment_the_window_was_started_in_is_never_removed_from_it() {
+fn this_computer_is_never_removed_from_the_window() {
     use crate::testing::{shows_there, there};
 
-    let asked = shows_there(showing(Area::Sidebar), [session("b")])
-        .send(Msg::TreeSelect(Some(Item::Environment(here()))))
-        .send(perform(Action::EnvironmentRemove, None, Probe::default()));
-    assert_eq!(asked.state().overlays.confirm, None);
-    assert!(asked.last_effects().is_empty());
-
-    let gone = asked.send(Msg::EnvironmentRemoved(here()));
+    let gone =
+        shows_there(showing(Area::Sidebar), [session("b")]).send(Msg::EnvironmentRemoved(here()));
     assert!(gone.state().hosts.get(&here()).is_some());
     assert!(gone.state().hosts.get(&there()).is_some());
     assert!(gone.last_effects().is_empty());
 }
 
 #[test]
-fn adding_an_environment_opens_its_sheet_from_anywhere() {
+fn pairing_with_a_work_machine_opens_its_sheet_from_anywhere() {
     for area in [Area::Sidebar, Area::Console] {
-        let run = showing(area).send(perform(Action::EnvironmentAdd, None, Probe::default()));
+        let run = showing(area).send(perform(Action::MachineAdd, None, Probe::default()));
         assert!(run.state().overlays.adding, "{area:?}");
         assert!(run.last_effects().is_empty(), "{area:?}");
+    }
+}
+
+#[test]
+fn a_new_project_s_sheet_opens_from_anywhere_whatever_row_is_selected() {
+    let on_row =
+        showing(Area::Sidebar).send(Msg::TreeSelect(Some(Item::Session(here(), "a".into()))));
+    for run in [showing(Area::Console), on_row] {
+        let run = run.send(perform(Action::ProjectNew, None, Probe::default()));
+        let sheet = run
+            .state()
+            .overlays
+            .project_sheet
+            .as_ref()
+            .expect("the sheet is open");
+        assert_eq!(sheet.project, None);
+        assert_eq!(sheet.seed, None);
     }
 }
 
@@ -565,7 +552,11 @@ fn the_settings_open_for_the_environment_of_the_selected_row_or_else_of_the_tab_
             Some(Item::Session(here(), "a".into())),
             here(),
         ),
-        (Area::Sidebar, Some(Item::Environment(there())), there()),
+        (
+            Area::Sidebar,
+            Some(Item::Session(there(), "b".into())),
+            there(),
+        ),
     ];
     for (area, row, environment) in cases {
         let run = showing_there()
@@ -596,7 +587,11 @@ fn the_daemon_restart_is_asked_for_the_environment_of_the_selected_row_or_else_o
             Some(Item::Session(here(), "a".into())),
             here(),
         ),
-        (Area::Sidebar, Some(Item::Environment(there())), there()),
+        (
+            Area::Sidebar,
+            Some(Item::Session(there(), "b".into())),
+            there(),
+        ),
     ];
     for (area, row, environment) in cases {
         let run = showing_there()
@@ -625,141 +620,7 @@ fn an_environment_no_longer_kept_takes_its_daemon_s_banner_away() {
 }
 
 #[test]
-fn a_new_session_from_an_environment_s_heading_picks_where_it_works_in_that_environment() {
-    use crate::picker::Picking;
-    use crate::testing::{shows_there, there};
-
-    let run = shows_there(showing(Area::Sidebar), [session("b")])
-        .send(Msg::TreeSelect(Some(Item::Environment(there()))))
-        .send(perform(Action::SessionNew, None, Probe::default()));
-    assert!(
-        matches!(&run.state().picker.open, Some(Picking::Go(p)) if p.environment == there()),
-        "{:?}",
-        run.state().picker.open
-    );
-}
-
-/// A window opened in `here()` with its home at `/home/here`, also showing
-/// `there()`, whose host says its home is `/home/there`, the keys in the
-/// tree on the heading of `heading`.
-fn on_heading(heading: EnvironmentId, there_says_home: bool) -> Scenario {
-    use crate::testing::{shows_there, there};
-
-    let run = Scenario::new().send(Msg::Opened {
-        environment: here(),
-        home: "/home/here".into(),
-    });
-    let run = shows_there(run.event(listing()), [session("b")]);
-    let run = if there_says_home {
-        run.event_from(
-            there(),
-            snapshot()
-                .seq(2)
-                .listed(listed().session(session("b")))
-                .with(|w| {
-                    w.config.configured = Some(tsumugi_protocol::Configured {
-                        home: "/home/there".into(),
-                        ..Default::default()
-                    })
-                }),
-        )
-    } else {
-        run
-    };
-    run.send(Msg::TreeSelect(Some(Item::Environment(heading))))
-        .send(Msg::Focus(Area::Sidebar))
-}
-
-fn terminal_started_in(run: &Scenario) -> Option<(EnvironmentId, std::path::PathBuf)> {
-    run.last_effects().iter().find_map(|e| match e {
-        Effect::StartTerminal(ask) => {
-            Some((ask.place.environment.clone(), ask.place.worktree.clone()))
-        }
-        _ => None,
-    })
-}
-
-#[test]
-fn a_shell_or_neovim_from_an_environment_s_heading_picks_a_directory_of_that_environment() {
-    use crate::picker::{Picking, Purpose};
-    use crate::testing::there;
-    use tsumugi_model::TerminalProgram;
-
-    for (action, purpose, runs) in [
-        (Action::ShellOpen, Purpose::Shell, TerminalProgram::Shell),
-        (Action::NeovimOpen, Purpose::Neovim, TerminalProgram::Neovim),
-    ] {
-        for heading in [here(), there()] {
-            let run = on_heading(heading.clone(), true).send(perform(
-                action.clone(),
-                None,
-                Probe::default(),
-            ));
-            assert_eq!(terminal_started_in(&run), None, "{action:?} {heading:?}");
-            assert!(
-                matches!(
-                    &run.state().picker.open,
-                    Some(Picking::Go(p))
-                        if p.environment == heading && p.purpose == purpose
-                ),
-                "{action:?} {heading:?}: {:?}",
-                run.state().picker.open
-            );
-            let run = run.send(Msg::PickerDir("/home/there/src".into()));
-            assert_eq!(run.state().picker.open, None, "{action:?} {heading:?}");
-            assert_eq!(
-                terminal_started_in(&run),
-                Some((heading.clone(), "/home/there/src".into())),
-                "{action:?} {heading:?}"
-            );
-            assert!(
-                run.last_effects()
-                    .iter()
-                    .any(|e| matches!(e, Effect::StartTerminal(ask) if ask.runs == runs)),
-                "{:?}",
-                run.last_effects()
-            );
-        }
-    }
-}
-
-#[test]
-fn renaming_from_an_environment_s_heading_edits_its_name_there_and_has_the_window_keep_it() {
-    use crate::overlay::rename::{Place as RenamePlace, Rename};
-    use crate::testing::{shows_there, there};
-
-    let run = shows_there(showing(Area::Sidebar), [session("b")])
-        .send(Msg::TreeSelect(Some(Item::Environment(there()))))
-        .send(perform(Action::EnvironmentRename, None, Probe::default()));
-    assert_eq!(
-        run.state().overlays.rename,
-        Some(Rename::of_environment(&there(), "There"))
-    );
-    let done = run
-        .send(Msg::RenameText {
-            environment: there(),
-            id: String::new(),
-            place: RenamePlace::Heading,
-            text: "GPU box".into(),
-        })
-        .send(Msg::RenameEnd {
-            environment: there(),
-            id: String::new(),
-            place: RenamePlace::Heading,
-            commit: true,
-        });
-    assert_eq!(
-        done.last_effects(),
-        [Effect::RenameEnvironment {
-            environment: there(),
-            name: "GPU box".into(),
-        }]
-    );
-}
-
-#[test]
-fn retrying_and_pairing_again_go_to_the_environment_of_the_selected_heading_or_else_of_the_tab_shown()
- {
+fn retrying_and_pairing_again_go_to_the_machine_of_the_selected_row_or_else_of_the_tab_shown() {
     use crate::testing::{shows_there, there};
 
     let showing_there = || {
@@ -767,7 +628,7 @@ fn retrying_and_pairing_again_go_to_the_environment_of_the_selected_heading_or_e
             .send(Msg::ShowSession(there(), "b".into()))
     };
     let on_here = |run: Scenario| {
-        run.send(Msg::TreeSelect(Some(Item::Environment(here()))))
+        run.send(Msg::TreeSelect(Some(Item::Session(here(), "a".into()))))
             .send(Msg::Focus(Area::Sidebar))
     };
     let from_console = |run: Scenario| run.send(Msg::Focus(Area::Console));
@@ -777,27 +638,27 @@ fn retrying_and_pairing_again_go_to_the_environment_of_the_selected_heading_or_e
             .to_vec()
     };
     assert_eq!(
-        ran(on_here(showing_there()), Action::EnvironmentRetry),
+        ran(on_here(showing_there()), Action::MachineRetry),
         [Effect::RetryEnvironment(here())]
     );
     assert_eq!(
-        ran(from_console(showing_there()), Action::EnvironmentRetry),
+        ran(from_console(showing_there()), Action::MachineRetry),
         [Effect::RetryEnvironment(there())]
     );
     assert_eq!(
-        ran(on_here(showing_there()), Action::EnvironmentPair),
+        ran(on_here(showing_there()), Action::MachinePair),
         [Effect::PairAgain(here())]
     );
     assert_eq!(
-        ran(from_console(showing_there()), Action::EnvironmentPair),
+        ran(from_console(showing_there()), Action::MachinePair),
         [Effect::PairAgain(there())]
     );
     assert_eq!(
-        ran(on_here(showing_there()), Action::EnvironmentEditor),
+        ran(on_here(showing_there()), Action::MachineEditor),
         [Effect::OpenRemoteEditor(here())]
     );
     assert_eq!(
-        ran(from_console(showing_there()), Action::EnvironmentEditor),
+        ran(from_console(showing_there()), Action::MachineEditor),
         [Effect::OpenRemoteEditor(there())]
     );
 }

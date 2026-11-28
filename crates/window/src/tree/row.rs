@@ -21,7 +21,6 @@ use crate::components::{
     AgentBadge, DraftMark, FileLook, FileRow, IconButton, ListRow, PlaceMark, SessionMark,
     StateGlyph, TerminalMark, glyph, runs_of, session_glyph, session_mark,
 };
-use crate::connection;
 use crate::content::Tab;
 use crate::files;
 use crate::icons::{Icon, IconView};
@@ -77,9 +76,6 @@ pub(crate) fn row_tip(item: &Item) -> &'static str {
         }
         Item::ProjectPart(_, _, nav::ProjectPart::Issues) => {
             "The project's tasks saved and not started. Enter folds it; n saves one"
-        }
-        Item::Environment(..) => {
-            "An environment: where work runs, and how its connection stands. Its menu holds its settings"
         }
         Item::Resource(..) => "Material kept for the project. Enter opens it",
         Item::Task(..) => {
@@ -353,47 +349,6 @@ pub(crate) fn TreeRow(item: Item, context: RowContext, on: RowEvents) -> Element
             }
         };
     }
-    if let Item::Environment(environment) = &it {
-        let standing = connection::standing_of(&app, environment);
-        // The environment's name is renamed in place on its row.
-        let renaming = is_sel
-            && app
-                .overlays
-                .read()
-                .rename
-                .as_ref()
-                .is_some_and(|r| r.is_for(environment, "", RenamePlace::Heading));
-        let kind = if standing.mark == connection::Mark::Stopped {
-            "head environment dim"
-        } else {
-            "head environment"
-        };
-        let here = it.clone();
-        return rsx! {
-            ListRow {
-                kind,
-                selected: is_sel,
-                style: "padding-left:8px",
-                title: row_tip(&it).to_owned(),
-                onclick: move |_| on.onopen.call(here.clone()),
-                oncontextmenu: menu_opener(app, Target::Row(it.clone())),
-                connection::StandingDot { mark: standing.mark }
-                span { class: "kind-mark", IconView { icon: standing.kind.icon(), size: 14 } }
-                if renaming {
-                    span { class: "list-row-name",
-                        SessionName {
-                            environment: environment.clone(), id: String::new(), name: app.environment_name(environment), place: RenamePlace::Heading,
-                        }
-                    }
-                } else {
-                    span { class: "list-row-name", "{app.environment_name(environment)}" }
-                }
-                if let Some(note) = standing.note {
-                    connection::StandingPill { note }
-                }
-            }
-        };
-    }
     let mark = match &own {
         Item::Session(_, id) => nav::find(t, id).and_then(|(_, s)| session_mark(s.reads_only())),
         _ => None,
@@ -606,8 +561,7 @@ pub(crate) fn TreeRow(item: Item, context: RowContext, on: RowEvents) -> Element
                 None,
             )
         }
-        Item::Environment(..)
-        | Item::File { .. }
+        Item::File { .. }
         | Item::Waiting(_, _)
         | Item::Gathered(_)
         | Item::InTask(..)
@@ -728,11 +682,13 @@ pub(crate) fn TreeRow(item: Item, context: RowContext, on: RowEvents) -> Element
             }
             _ => false,
         };
-    // Work on another machine says which, on its workspace's row.
+    // Work on another machine says which, and how it is reached, on its
+    // workspace's row.
     let remote = match &own {
-        Item::Workspace(environment, _) if *environment != hosts.environment => {
-            Some(app.environment_name(environment))
-        }
+        Item::Workspace(environment, _) if *environment != hosts.environment => Some((
+            app.environment_name(environment),
+            crate::connection::standing_of(&app, environment),
+        )),
         _ => None,
     };
     let sleeping = match &own {
@@ -814,9 +770,13 @@ pub(crate) fn TreeRow(item: Item, context: RowContext, on: RowEvents) -> Element
                 } else { "{text}" }
             }
             SessionMark { mark }
-            if let Some(name) = remote {
-                span { class: "muted-mark remote-mark", title: "On {name}, another machine",
+            if let Some((name, standing)) = remote {
+                span { class: "muted-mark remote-mark", title: "On {name}, another machine: {standing.words()}",
+                    crate::connection::StandingDot { mark: standing.mark }
                     IconView { icon: Icon::Server, size: 12 }
+                }
+                if let Some(note) = standing.note {
+                    crate::connection::StandingPill { note }
                 }
             }
             if pinned {

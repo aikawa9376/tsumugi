@@ -1,8 +1,8 @@
 /* Adding an environment: the row below the tree's rows, and its sheet. */
-.list-row.add-environment { width: 100%; margin-top: 8px; border: 1px dashed var(--line-strong); background: transparent;
+.list-row.add-project { width: 100%; margin-top: 8px; border: 1px dashed var(--line-strong); background: transparent;
   color: var(--text-3); font: inherit; text-align: left; }
-.list-row.add-environment .list-row-name { color: var(--text-2); }
-.list-row.add-environment:hover { background: var(--select); color: var(--text); }
+.list-row.add-project .list-row-name { color: var(--text-2); }
+.list-row.add-project:hover { background: var(--select); color: var(--text); }
 .dialog.adding-sheet { width: 560px; padding: 0; gap: 0; align-self: flex-start; margin-top: 92px; background: var(--panel); border-radius: 12px; overflow: hidden; }
 .adding-head { display: flex; align-items: center; gap: 10px; padding: 14px 16px; border-bottom: 1px solid var(--line); }
 .adding-head h3 { margin: 0; color: var(--text); font-size: var(--ui-font-large); font-weight: 600; }

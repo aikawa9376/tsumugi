@@ -65,12 +65,10 @@ fn offer(action: Action) -> (Action, &'static str) {
 
 /// The actions offered on `target`, each with what the menu calls it.
 /// `session` is the session the row or tab is for, when it is for one;
-/// `own` is the window's own environment, which it never removes; `reach`
-/// says where the environment of a heading works.
+/// `reach` says where the machine of a workspace or a worktree is.
 pub fn entries(
     target: &Target,
     session: Option<&Session>,
-    own: &EnvironmentId,
     reach: Reach,
 ) -> Vec<(Action, &'static str)> {
     let here = [
@@ -88,6 +86,14 @@ pub fn entries(
         .filter(|s| s.rest.is_some())
         .map(|_| offer(Action::SessionRestart));
     let mute = offer(Action::NotificationsMute);
+    let machine: Vec<_> = match reach {
+        Reach::Here => Vec::new(),
+        Reach::Machine { retryable } => retryable
+            .then(|| offer(Action::MachineRetry))
+            .into_iter()
+            .chain([offer(Action::MachinePair), offer(Action::MachineEditor)])
+            .collect(),
+    };
     // The key says where a row opens, as in fern.
     let opens = [
         Action::CursorGo,
@@ -118,7 +124,6 @@ pub fn entries(
             let mut entries = entries(
                 &Target::Row(Item::Session(environment.clone(), id.clone())),
                 session,
-                own,
                 reach,
             );
             entries.insert(opens.len(), offer(Action::AgentsReveal));
@@ -152,7 +157,7 @@ pub fn entries(
             offer(Action::ProjectOpen),
         ],
         Target::Row(Item::Gathered(row) | Item::InTask(_, row) | Item::InProject(_, row)) => {
-            entries(&Target::Row((**row).clone()), session, own, reach)
+            entries(&Target::Row((**row).clone()), session, reach)
         }
         Target::Row(Item::Session(_, _) | Item::Waiting(_, _)) => opens
             .into_iter()
@@ -201,6 +206,7 @@ pub fn entries(
                 offer(Action::WorktreeSleep),
                 offer(Action::WorktreeWake),
             ])
+            .chain(machine)
             .collect(),
         Target::Row(Item::Workspace(_, _)) => [fold, copy_path, mute]
             .into_iter()
@@ -217,6 +223,7 @@ pub fn entries(
                 offer(Action::ProjectOpen),
                 offer(Action::WorkspaceRemove),
             ])
+            .chain(machine)
             .collect(),
         Target::Row(Item::Pending(..)) => Vec::new(),
         Target::Row(Item::File { dir: true, .. }) => [fold, copy_path]
@@ -246,20 +253,6 @@ pub fn entries(
                 fold,
             ])
             .collect(),
-        Target::Row(Item::Environment(environment)) => {
-            let machine = matches!(reach, Reach::Machine { .. });
-            let retry = matches!(reach, Reach::Machine { retryable: true });
-            [
-                offer(Action::SettingsOpen),
-                offer(Action::EnvironmentRename),
-            ]
-            .into_iter()
-            .chain(retry.then(|| offer(Action::EnvironmentRetry)))
-            .chain(machine.then(|| offer(Action::EnvironmentPair)))
-            .chain(machine.then(|| offer(Action::EnvironmentEditor)))
-            .chain((environment != own).then(|| offer(Action::EnvironmentRemove)))
-            .collect()
-        }
         Target::Start(Item::Project(..)) => here
             .into_iter()
             .chain([offer(Action::WorkspaceAdd)])
@@ -324,12 +317,11 @@ pub fn entries(
 pub fn groups(
     target: &Target,
     session: Option<&Session>,
-    own: &EnvironmentId,
     reach: Reach,
 ) -> Vec<Vec<(Action, &'static str)>> {
     let group = |a: &Action| a.spec().row.map_or(Group::Go, |r| r.group);
     let mut out: Vec<Vec<(Action, &'static str)>> = Vec::new();
-    for entry in entries(target, session, own, reach) {
+    for entry in entries(target, session, reach) {
         match out.last_mut() {
             Some(g) if g.last().is_some_and(|(a, _)| group(a) == group(&entry.0)) => g.push(entry),
             _ => out.push(vec![entry]),

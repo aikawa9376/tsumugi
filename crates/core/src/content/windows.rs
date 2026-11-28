@@ -376,8 +376,8 @@ fn place_here(state: &ViewState, on_list: bool) -> Option<Place> {
     }
     let selected = crate::sidebar::selected(state);
     match selected.as_ref().filter(|_| on_list) {
-        // Where to start in an environment is picked there first.
-        Some(Item::Project(..) | Item::Environment(..)) => None,
+        // Where to start in a project is picked among its repositories.
+        Some(Item::Project(..)) => None,
         selected => selected
             .and_then(|c| nav::place_of(tree::listed(state.hosts.work(c.environment())), c))
             .or_else(|| state.content.place.clone()),

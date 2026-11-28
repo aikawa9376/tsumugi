@@ -59,7 +59,6 @@ impl Shown {
     /// shows, or else, with nothing of it to tell, the environment shown.
     pub fn subject(&self) -> Subject {
         match &self.selected {
-            Some(Item::Environment(..)) => Subject::Environment,
             Some(Item::GitHubItem(..)) => Subject::Github,
             _ if !self.described => Subject::Environment,
             _ => Subject::Session,
@@ -312,7 +311,7 @@ pub(crate) fn follow_settings(
 /// request's or issue's row, `selected` in the tree, or else what the window shows. Each
 /// subject comes back to the tab it was last left on.
 pub(crate) fn follow_selected(details: &mut Details, selected: Option<&Item>) {
-    let selected = selected.filter(|i| matches!(i, Item::Environment(..) | Item::GitHubItem(..)));
+    let selected = selected.filter(|i| matches!(i, Item::GitHubItem(..)));
     if details.shown.selected.as_ref() == selected {
         return;
     }
@@ -3452,8 +3451,14 @@ pub(crate) mod tests {
     fn each_thing_the_panel_describes_comes_back_to_the_tab_it_was_left_on() {
         let mut details = of_window();
         show_tab(&mut details, AGENTS);
-        follow_selected(&mut details, Some(&Item::Environment(here())));
-        assert_eq!(details.shown.subject(), Subject::Environment);
+        let pull = Item::GitHubItem(
+            here(),
+            "/r".into(),
+            tsumugi_model::github::Listing::Pulls,
+            1,
+        );
+        follow_selected(&mut details, Some(&pull));
+        assert_eq!(details.shown.subject(), Subject::Github);
         assert_eq!(details.drill.tab(), 0);
         follow_selected(&mut details, Some(&Item::Session(here(), "a".into())));
         assert_eq!(details.shown.subject(), Subject::Session);

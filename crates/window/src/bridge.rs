@@ -23,7 +23,6 @@ use tsumugi_core::picker::PickerView;
 use tsumugi_core::prompt::PromptView;
 use tsumugi_core::state::ViewState;
 use tsumugi_core::tree::TreeView;
-use tsumugi_core::tree::nav::Item;
 use tsumugi_core::update::step;
 use tsumugi_model::{EnvironmentId, Key};
 use tsumugi_protocol::{Answer, Ask, Request};
@@ -360,14 +359,11 @@ impl AppCtx {
         });
     }
 
-    /// Select `environment`'s row, once the window lists what the catalog
+    /// List the machine paired, once the window follows what the catalog
     /// keeps now; one archived is not listed, and says so.
     pub(crate) fn show_environment(&self, environment: &Environment) {
         self.follow_catalog();
-        let id = EnvironmentId::new(&environment.id);
-        if self.links.peek().shows(&id) {
-            self.dispatch(Msg::TreeSelect(Some(Item::Environment(id))));
-        } else if environment.archived {
+        if environment.archived {
             self.notice(format!("{} is removed; restore it first", environment.name));
         }
     }
@@ -1539,25 +1535,12 @@ impl AppCtx {
                 let mut links = self.links;
                 links.write().remove(&environment);
             }
-            Effect::RenameEnvironment { environment, name } => {
-                // The heading was named as the catalog the window follows
-                // every half second keeps it, so its revision is the one
-                // the name was typed over.
-                let seen = Catalog::load(&Catalog::path()).map_or(0, |c| c.revision);
-                match crate::environments::rename(&Catalog::path(), &environment, &name, seen) {
-                    Ok(()) => self.follow_catalog(),
-                    Err(e) => self.status(Some(format!("cannot rename the environment: {e}"))),
-                }
-            }
             Effect::RetryEnvironment(environment) => self.retry_remote(&environment),
             Effect::PairAgain(environment) => match crate::connection::work_machine(&environment) {
                 Some(machine) => {
                     self.pair_again(machine.address, self.environment_name(&environment))
                 }
-                None => self.notice(
-                    "this environment works on this computer, with no work machine to pair with"
-                        .into(),
-                ),
+                None => self.notice("this computer has no work machine to pair with".into()),
             },
             Effect::OpenRemoteEditor(environment) => {
                 let editor = std::env::var("TSUMUGI_REMOTE_EDITOR")
@@ -1566,7 +1549,7 @@ impl AppCtx {
                     .unwrap_or_else(|| "code".into());
                 match crate::connection::ssh_destination(&environment) {
                     None => self.notice(
-                        "this environment was not made by `tsumugi connect ssh`, so there is no ssh destination to open an editor on".into(),
+                        "this machine was not paired by `tsumugi connect ssh`, so there is no ssh destination to open an editor on".into(),
                     ),
                     Some(host) => match tsumugi_connect::ssh::remote_editor(&editor, &host, None) {
                         None => self.notice(format!(
@@ -1581,12 +1564,6 @@ impl AppCtx {
                             }
                         }
                     },
-                }
-            }
-            Effect::ArchiveEnvironment(environment) => {
-                match crate::environments::archive(&Catalog::path(), &environment) {
-                    Ok(()) => self.follow_catalog(),
-                    Err(e) => self.status(Some(format!("cannot remove the environment: {e}"))),
                 }
             }
             Effect::CloseWindow => dioxus::desktop::window().close(),

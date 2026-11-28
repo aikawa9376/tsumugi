@@ -103,9 +103,9 @@ fn the_rows_are_built_from_what_the_host_lists() {
 }
 
 #[test]
-fn only_the_environment_s_heading_is_listed_before_its_host_lists_anything() {
+fn nothing_is_listed_before_the_host_lists_anything() {
     let run = Scenario::new().send(Msg::TreeFilter(String::new()));
-    assert_eq!(rows(&run), [Item::Environment(here())]);
+    assert_eq!(rows(&run), []);
     assert_eq!(
         listed(run.state().hosts.own().work.as_ref()),
         &Tree::default()
@@ -136,7 +136,7 @@ fn a_folded_workspace_hides_its_rows_until_unfolded() {
             row: ws.clone(),
             open: false,
         });
-    assert_eq!(rows(&run), [ws.clone(), Item::Environment(here())]);
+    assert_eq!(rows(&run), std::slice::from_ref(&ws));
     let unfolded = run.send(Msg::TreeFoldToggle(ws));
     assert!(rows(&unfolded).contains(&Item::Session(here(), "a".into())));
 }
@@ -808,27 +808,24 @@ fn at(rows: &[Item], item: &Item) -> usize {
 }
 
 #[test]
-fn a_workspace_no_project_names_heads_the_tree_and_its_environment_is_listed_below() {
+fn a_workspace_no_project_names_heads_the_tree_and_no_row_stands_for_its_machine() {
     let run = Scenario::new().event(listing([session("a").cwd("/r")]));
     let got = rows(&run);
     let ws = Item::Workspace(here(), "/r".into());
     assert_eq!(got[0], ws);
-    assert_eq!(got.last(), Some(&Item::Environment(here())));
+    assert!(got.iter().all(|row| row.own() != &ws || row == &ws));
     let view = &run.state().tree;
     assert_eq!(view.depth(&ws), 0);
-    assert_eq!(view.depth(&Item::Environment(here())), 0);
     assert_eq!(view.parent(&ws), None);
 }
 
 #[test]
-fn the_work_of_every_environment_is_listed_alike_and_the_environments_after_it() {
+fn the_work_of_every_machine_is_listed_alike() {
     let run = two_environments();
     let got = rows(&run);
     let far = Item::Workspace(there(), "/r".into());
     assert!(at(&got, &Item::Session(here(), "a".into())) < at(&got, &far));
     assert!(at(&got, &far) < at(&got, &Item::Session(there(), "b".into())));
-    assert!(at(&got, &Item::Session(there(), "b".into())) < at(&got, &Item::Environment(here())));
-    assert!(at(&got, &Item::Environment(here())) < at(&got, &Item::Environment(there())));
     let view = &run.state().tree;
     assert_eq!(view.depth(&far), 0);
     assert_eq!(view.parent(&far), None);
@@ -1056,7 +1053,7 @@ fn each_environment_s_host_keeps_read_the_files_of_its_own_rows() {
 }
 
 #[test]
-fn the_host_of_the_environment_the_tree_is_at_keeps_the_details_read() {
+fn the_host_of_the_machine_the_tree_is_at_keeps_the_details_read() {
     let details = |run: &Scenario, environment: EnvironmentId| {
         run.effects()
             .iter()
@@ -1079,8 +1076,6 @@ fn the_host_of_the_environment_the_tree_is_at_keeps_the_details_read() {
         ))
     };
     assert!(run.state().details.shown.open);
-    let run = run.send(Msg::TreeSelect(Some(Item::Environment(there()))));
-    assert!(details(&run, there()));
     let within = run.send(Msg::TreeSelect(Some(Item::Workspace(there(), "/r".into()))));
     assert!(details(&within, there()));
     let away = within.send(Msg::TreeSelect(Some(Item::Workspace(here(), "/r".into()))));
@@ -1088,45 +1083,36 @@ fn the_host_of_the_environment_the_tree_is_at_keeps_the_details_read() {
 }
 
 #[test]
-fn only_the_host_of_the_environment_whose_heading_is_selected_lists_its_agents() {
+fn only_the_host_of_the_machine_described_lists_its_agents_while_they_are_in_sight() {
     let agents = |run: &Scenario, environment: EnvironmentId| {
         crate::settle::sight(run.state(), &environment).agents
     };
-    let heading = |environment: EnvironmentId| {
-        let run = two_environments();
-        let run = if run.state().details.shown.open {
-            run
-        } else {
-            run.send(Msg::PanelToggle(
-                crate::chrome::panels::layout::Side::Details,
-            ))
-        };
-        // On the tab that lists the profiles, as Tsumugi has it.
-        run.send(Msg::TreeSelect(Some(Item::Environment(environment))))
-            .send(Msg::DetailsTab(1))
+    let run = two_environments();
+    let run = if run.state().details.shown.open {
+        run
+    } else {
+        run.send(Msg::PanelToggle(
+            crate::chrome::panels::layout::Side::Details,
+        ))
     };
-    let there_heading = heading(there());
-    let overview = heading(there()).send(Msg::DetailsTab(0));
-    assert!(!agents(&overview, there()), "the profiles are not in sight");
-    assert!(agents(&there_heading, there()));
-    assert!(!agents(&there_heading, here()));
-    let here_heading = heading(here());
-    assert!(agents(&here_heading, here()));
-    assert!(!agents(&here_heading, there()));
-    let within = there_heading.send(Msg::TreeSelect(Some(Item::Workspace(there(), "/r".into()))));
-    assert!(!agents(&within, there()));
-    let closed = heading(there()).send(Msg::PanelToggle(
+    // On the tab that lists the profiles, as Tsumugi has it.
+    let profiles = run.send(Msg::DetailsTab(1));
+    assert!(agents(&profiles, here()));
+    assert!(!agents(&profiles, there()));
+    let overview = profiles.send(Msg::DetailsTab(0));
+    assert!(!agents(&overview, here()), "the profiles are not in sight");
+    let closed = overview.send(Msg::DetailsTab(1)).send(Msg::PanelToggle(
         crate::chrome::panels::layout::Side::Details,
     ));
     assert!(!closed.state().details.shown.open);
-    assert!(!agents(&closed, there()));
+    assert!(!agents(&closed, here()));
 }
 
 #[test]
-fn the_environment_at_hand_is_the_selected_row_s_or_else_the_one_shown() {
+fn the_machine_at_hand_is_the_selected_row_s_or_else_the_one_shown() {
     let run = two_environments();
     assert_eq!(run.state().tree.environment_at(&here()), here());
-    let selected = run.send(Msg::TreeSelect(Some(Item::Environment(there()))));
+    let selected = run.send(Msg::TreeSelect(Some(Item::Workspace(there(), "/r".into()))));
     assert_eq!(selected.state().tree.environment_at(&here()), there());
 }
 

@@ -368,14 +368,13 @@ fn an_agent_context_menu_has_the_tree_session_actions_and_targets_its_own_row() 
     let session = session("remote").state(State::Working).build();
     let target = Target::Agent(there(), "remote".into());
     assert_eq!(
-        entries(&target, Some(&session), &here(), Reach::Here)
+        entries(&target, Some(&session), Reach::Here)
             .into_iter()
             .filter(|(action, _)| *action != Action::AgentsReveal)
             .collect::<Vec<_>>(),
         entries(
             &Target::Row(crate::tree::nav::Item::Session(there(), "remote".into())),
             Some(&session),
-            &here(),
             Reach::Here
         )
     );
@@ -405,7 +404,6 @@ fn an_agent_menu_offers_show_in_tree() {
     let entries = entries(
         &Target::Agent(here(), "child".into()),
         Some(&session("child").build()),
-        &here(),
         Reach::Here,
     );
     assert!(entries.iter().any(|(action, label)| {
@@ -430,7 +428,6 @@ fn showing_an_agent_in_tree_unfolds_its_directory_path_and_selects_its_own_row()
                 )
             };
             let ancestors = [
-                Item::Environment(environment.clone()),
                 Item::Workspace(environment.clone(), "/r".into()),
                 Item::Worktree(environment.clone(), "/r/topic".into()),
                 Item::Heading(environment.clone(), directory.into(), Heading::Sessions),

@@ -101,12 +101,10 @@ pub enum Action {
     BrowserFind,
     BrowserReopen,
     TabClose,
-    EnvironmentAdd,
-    EnvironmentRemove,
-    EnvironmentRename,
-    EnvironmentRetry,
-    EnvironmentPair,
-    EnvironmentEditor,
+    MachineAdd,
+    MachineRetry,
+    MachinePair,
+    MachineEditor,
     WorkspaceAdd,
     LocalIssues,
     LocalIssuesLeader,
@@ -123,6 +121,7 @@ pub enum Action {
     TaskSync,
     TaskStart,
     ProjectOpen,
+    ProjectNew,
     WorktreeMerge,
     WorktreeDelete,
     WorktreeCleanup,
@@ -537,7 +536,7 @@ pub static ACTIONS: &[ActionSpec] = &[
     S::new(A::NeovimOpen, "neovim.open", "open Neovim, with your own configuration, in the worktree as `shell.open` opens a shell ([shells](content.md#terminals))")
         .bar("Open Neovim", Icon::Code)
         .row("Open Neovim here", Start),
-    S::new(A::BrowserOpen, "browser.open", "open a new page of the environment's browser, listed under the worktree it is opened in")
+    S::new(A::BrowserOpen, "browser.open", "open a new page of the machine's browser, listed under the worktree it is opened in")
         .bar("Open Browser", Icon::World)
         .row("Open Browser here", Start),
     S::new(A::BrowserFind, "browser.find", "search the browser page shown for text, in a bar under its toolbar: Enter shows the next match, Shift+Enter the previous and Escape closes the bar ([details](content.md#browsing))")
@@ -547,29 +546,23 @@ pub static ACTIONS: &[ActionSpec] = &[
     S::new(A::TabClose, "tab.close", "close the content's tab shown and every window in it; agents and terminals keep running and remain reachable from the tree")
         .bar("Close Tab", Icon::X)
         .row("Close tab", End),
-    S::new(A::EnvironmentAdd, "environment.add", "add an environment, on this computer or on a work machine paired then, which every window lists at once ([details](environments.md))").bar("Add Environment…", Icon::Plus),
-    S::new(A::EnvironmentRemove, "environment.remove", "remove the environment selected in the tree from every window after asking, unless the window was started in it; its sessions keep running on its host ([details](environments.md))")
-        .icon(Icon::SquareMinus)
-        .row("Remove environment…", End),
-    S::new(A::EnvironmentRename, "environment.rename", "edit the name of the environment of the project selected in the tree in place, on its row; every window calls it by the name given ([details](environments.md))")
-        .icon(Icon::Pencil)
-        .row("Rename…", Go),
-    S::new(A::EnvironmentRetry, "environment.retry", "try at once to reach again the work machine of the environment selected in the tree, or else of the tab shown, while the window waits to try it ([details](environments.md))")
+    S::new(A::MachineAdd, "machine.add", "pair with a work machine, heard on the local network or at an address typed, so the repositories on it can be added to projects ([details](remote-execution.md#machines))").bar("Pair with a Work Machine…", Icon::Link),
+    S::new(A::MachineRetry, "machine.retry", "try at once to reach again the work machine of the row selected in the tree, or else of the tab shown, while the window waits to try it ([details](remote-execution.md#machines))")
         .icon(Icon::Refresh)
         .row("Retry now", Reach),
-    S::new(A::EnvironmentPair, "environment.pair", "pair again with the work machine of the environment selected in the tree, or else of the tab shown, as when it no longer accepts this computer or answers at another address ([details](environments.md#create-and-configure))")
+    S::new(A::MachinePair, "machine.pair", "pair again with the work machine of the row selected in the tree, or else of the tab shown, as when it no longer accepts this computer or answers at another address ([details](remote-execution.md#machines))")
         .icon(Icon::Link)
         .row("Pair again…", Reach),
-    S::new(A::EnvironmentEditor, "environment.editor", "open the editor on the work machine of the environment selected in the tree, or else of the tab shown, when the environment was made by `tsumugi connect ssh`: VS Code, VS Code Insiders or Cursor through Remote-SSH, or Zed by its ssh address, whichever `$TSUMUGI_REMOTE_EDITOR` names, VS Code when it names none ([details](remote-execution.md#through-ssh))")
+    S::new(A::MachineEditor, "machine.editor", "open the editor on the work machine of the row selected in the tree, or else of the tab shown, when it was paired by `tsumugi connect ssh`: VS Code, VS Code Insiders or Cursor through Remote-SSH, or Zed by its ssh address, whichever `$TSUMUGI_REMOTE_EDITOR` names, VS Code when it names none ([details](remote-execution.md#through-ssh))")
         .icon(Icon::Code)
         .row("Open in editor (Remote-SSH)", Reach),
-    S::new(A::WorkspaceAdd, "workspace.add", "open the picker on the directories alone, to add the one chosen to the tree with nothing running there ([details](tree.md#going-to-a-session-or-starting-one))")
-        .bar("Add to Tree…", Icon::FolderPlus)
-        .row("Add to tree…", Start),
-    S::new(A::LocalIssues, "local_issues.open", "open local issues for this environment and working directory, to queue work for its default agent ([details](local-issues.md))")
+    S::new(A::WorkspaceAdd, "workspace.add", "open the picker on the directories of every machine reached, to add the one chosen to the project of the row selected as a repository, or else to the tree as a project of its own; its last row pairs with a work machine first ([details](tree.md#adding-a-repository))")
+        .bar("Add Repository…", Icon::FolderPlus)
+        .row("Add repository…", Start),
+    S::new(A::LocalIssues, "local_issues.open", "open local issues for this machine and working directory, to queue work for its default agent ([details](local-issues.md))")
         .bar("Local Issues…", Icon::Bug)
         .row("Local issues…", Start),
-    S::new(A::LocalIssuesLeader, "local_issues.leader", "hand the open local issues of this environment to a leader session that carries them through itself within the discretion you set, after confirming the issues, its workers, their models and what it may decide ([details](leader-mode.md))")
+    S::new(A::LocalIssuesLeader, "local_issues.leader", "hand the open local issues of this machine to a leader session that carries them through itself within the discretion you set, after confirming the issues, its workers, their models and what it may decide ([details](leader-mode.md))")
         .icon(Icon::UsersGroup)
         .row("Let the leader handle it…", Start),
     S::new(A::SavedCommands, "saved_commands.open", "open the commands the project keeps, to search them, run one in the selected worktree after confirming it, and add, edit or delete one ([details](saved-commands.md))")
@@ -602,9 +595,11 @@ pub static ACTIONS: &[ActionSpec] = &[
     S::new(A::WorktreeNew, "worktree.new", "open the dialog asking for a new worktree of the repository of the workspace or worktree selected in the tree: its name, where it starts, listed from the repository's branches or given as a commit, and optionally the branch it works on; it is made in the background, a row in the tree showing how far it has come, and a new session's draft opens in it once it is made ([details](tree.md#making-and-deleting-worktrees))")
         .icon(Icon::GitBranch)
         .row("New worktree…", Start),
-    S::new(A::ProjectOpen, "project.open", "on a project's row in the tree, or a row under it, open its sheet to name and describe it, add and take out its repositories, or archive it; elsewhere, open the sheet making a new project in the selected row's environment ([details](projects.md#projects))")
+    S::new(A::ProjectOpen, "project.open", "on a project's row in the tree, or a row under it, open its sheet to name and describe it, add and take out its repositories, or archive it; elsewhere, open the sheet making a new project ([details](projects.md#projects))")
         .icon(Icon::Folder)
         .row("Project…", Start),
+    S::new(A::ProjectNew, "project.new", "open the sheet making a new project: its name, its description and its repositories, on this computer or any work machine paired with it ([details](projects.md#projects))")
+        .bar("New Project…", Icon::Plus),
     S::new(A::TaskSync, "task.sync", "sync the main checkouts of the repositories of the task selected in the tree with its worktrees, so what runs there runs the task's work, following them as they change; when the task is synced, bring the main checkouts back to the branch and commit they had ([details](projects.md#checking-a-task-in-the-main-checkouts))")
         .icon(Icon::Refresh)
         .row("Sync with main checkouts", Start),
@@ -697,9 +692,9 @@ pub static ACTIONS: &[ActionSpec] = &[
     S::new(A::PromptTakeSuggestion, "prompt.take_suggestion", "on an empty prompt, send the key pressed to the session and then bring the session's input into the prompt, so a prompt Claude Code suggests is taken to edit; an agent whose input cannot be taken back gets the key alone. On a prompt holding text or images, the key, Tab when none, is typed into Neovim").says("Take the suggested prompt"),
     S::new(A::HistoryPrev, "prompt.history_prev", "put the prompt sent before the one shown in the prompt, to change and send again: those Claude Code recalls with its Up arrow where the focused window's session works").says("Previous prompt"),
     S::new(A::HistoryNext, "prompt.history_next", "put the prompt sent after the one shown in the prompt, as `prompt.history_prev` does").says("Next prompt"),
-    S::new(A::SettingsOpen, "settings.open", "open the Settings window, on the environment of the row selected in the tree or else of the tab shown")
+    S::new(A::SettingsOpen, "settings.open", "open the Settings window, on the machine of the row selected in the tree or else of the tab shown")
         .bar("Settings…", Icon::Settings)
-        .row("Environment settings…", Go),
+        .row("Machine settings…", Go),
     S::new(A::DaemonRestart, "daemon.restart", "restart the sessions' daemon after asking, ending every session it holds ([details](sessions.md#the-hosts))").bar("Restart Session Daemon…", Icon::ServerBolt),
     S::new(A::KeysHelp, "keys.help", "show every binding in force, area by area, the areas the keys are in first, each with what its action does and whether it repeats; `Escape`, `q` or the key that showed it closes it, and no other key acts behind it").bar("Keyboard Shortcuts", Icon::Keyboard),
     S::new(A::ZoomIn, "zoom.in", "draw the window a step larger").bar("Zoom In", Icon::ZoomIn),
@@ -845,10 +840,10 @@ pub static ACTIONS: &[ActionSpec] = &[
     S::new(A::FloatingCloseTab, "floating.close_tab", "in the floating terminal, end the shell of the tab shown; the panel closes with the last").says("Close floating shell"),
     S::new(A::FloatingNext, "floating.next", "in the floating terminal, show the next tab, going round at the end").says("Next floating shell"),
     S::new(A::FloatingPrev, "floating.prev", "in the floating terminal, show the previous tab, going round at the start").says("Previous floating shell"),
-    S::new(A::OverlayClose, "overlay.close", "close what is open over the window: a picker, a menu, the keys help or the sheet adding an environment; a question is answered no ([keys](keys.md#over-the-window))").says("Close"),
-    S::new(A::OverlayDown, "overlay.down", "over the window, move to the next row of a picker's list, a menu or the sheet adding an environment, going round at the end; scroll the keys help down a line").says("Move down"),
+    S::new(A::OverlayClose, "overlay.close", "close what is open over the window: a picker, a menu, the keys help or the sheet pairing with a work machine; a question is answered no ([keys](keys.md#over-the-window))").says("Close"),
+    S::new(A::OverlayDown, "overlay.down", "over the window, move to the next row of a picker's list, a menu or the sheet pairing with a work machine, going round at the end; scroll the keys help down a line").says("Move down"),
     S::new(A::OverlayUp, "overlay.up", "over the window, move to the previous row, as `overlay.down` moves to the next; scroll the keys help up a line").says("Move up"),
-    S::new(A::OverlayChoose, "overlay.choose", "over the window, choose the row moved to in a picker's list, a menu or the sheet adding an environment; a question is answered yes").says("Choose"),
+    S::new(A::OverlayChoose, "overlay.choose", "over the window, choose the row moved to in a picker's list, a menu or the sheet pairing with a work machine; a question is answered yes").says("Choose"),
     S::new(A::ConsoleSend(None), "console.send", "send the key pressed to the session; with a key named after it, as in `console.send Escape`, send that key instead").says("Send the key to the console"),
     S::new(A::TabGo(1), "tab.go", "show the content's tab numbered `n`, from 1 to 8, or the last when there are fewer; 9 shows the last however many there are").says("Go to tab"),
     S::new(A::TabMerge(1), "tab.merge", "merge the content's tab shown into the tab numbered `n`, as `tab.merge_last` does, from 1 to 8, or the last when there are fewer; 9 is the last however many there are").says("Merge the tab into tab"),
@@ -1074,12 +1069,10 @@ mod tests {
             BrowserFind,
             BrowserReopen,
             TabClose,
-            EnvironmentAdd,
-            EnvironmentRemove,
-            EnvironmentRename,
-            EnvironmentRetry,
-            EnvironmentPair,
-            EnvironmentEditor,
+            MachineAdd,
+            MachineRetry,
+            MachinePair,
+            MachineEditor,
             WorkspaceAdd,
             LocalIssues,
             LocalIssuesLeader,
@@ -1096,6 +1089,7 @@ mod tests {
             TaskSync,
             TaskStart,
             ProjectOpen,
+            ProjectNew,
             WorktreeMerge,
             WorktreeDelete,
             WorktreeCleanup,

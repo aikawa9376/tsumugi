@@ -442,7 +442,6 @@ fn adding_to_the_tree_from_a_named_project_adds_a_repository_to_it() {
     for (row, into) in [
         (Item::Project(here(), "p1".into()), Some("p1")),
         (Item::Workspace(here(), "/r".into()), Some("p1")),
-        (Item::Environment(here()), None),
     ] {
         let run = listed()
             .send(Msg::TreeSelect(Some(row.clone())))
@@ -459,10 +458,8 @@ fn adding_to_the_tree_from_a_named_project_adds_a_repository_to_it() {
 #[test]
 fn a_shell_from_a_named_project_is_picked_among_its_repositories() {
     use crate::tree::nav::Item;
-    for (row, want) in [
-        (Item::Project(here(), "p1".into()), vec!["/r/a"]),
-        (Item::Environment(here()), vec!["/r/a", "/w/repo"]),
-    ] {
+    let row = Item::Project(here(), "p1".into());
+    {
         let run = Scenario::new()
             .send(Msg::Opened {
                 environment: here(),
@@ -485,7 +482,7 @@ fn a_shell_from_a_named_project_is_picked_among_its_repositories() {
             .tell(offers(&["/w/repo"], &[], &[]));
         let mut names = names(&run);
         names.sort();
-        assert_eq!(names, want, "{row:?}");
+        assert_eq!(names, ["/r/a"], "{row:?}");
     }
 }
 

@@ -523,7 +523,7 @@ fn an_unknown_area_key_or_action_in_the_user_s_file_is_reported() {
         "[sidebar]\n\"j\" = \"cursor.down\"\n",
         "[global]\n\"Mod+y\" = \"sidebar.toggle\"\n",
         "[tree]\n\"l\" = \"cursor.show\"\n",
-        "[tree]\n\"P\" = \"project.new\"\n",
+        "[tree]\n\"P\" = \"environment.add\"\n",
     ] {
         assert!(Keymap::with_user(bad).is_err(), "{bad}");
     }

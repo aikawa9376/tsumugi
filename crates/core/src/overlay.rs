@@ -151,7 +151,7 @@ pub fn menu_entries(menu: &Menu, hosts: &Hosts) -> Vec<MenuEntry> {
         }
         _ => None,
     };
-    context_menu::groups(&target, session.as_ref(), &hosts.environment, menu.reach)
+    context_menu::groups(&target, session.as_ref(), menu.reach)
         .into_iter()
         .enumerate()
         .flat_map(|(g, group)| {
@@ -660,7 +660,6 @@ pub(crate) fn answer(state: &mut ViewState, yes: bool) -> Vec<Effect> {
             environment,
             worktree,
         } => crate::prompt::begin_commit(state, environment, worktree, true),
-        Ask::RemoveEnvironment(environment, _) => vec![Effect::ArchiveEnvironment(environment)],
         Ask::RemoveWorkspace {
             environment,
             root,

@@ -2,7 +2,7 @@ use super::*;
 use crate::testing::here;
 
 fn grouped(target: Target, s: Option<&Session>) -> Vec<Vec<Action>> {
-    groups(&target, s, &here(), Reach::Here)
+    groups(&target, s, Reach::Here)
         .into_iter()
         .map(|g| g.into_iter().map(|(a, _)| a).collect())
         .collect()
@@ -30,7 +30,6 @@ fn every_entry_of_every_menu_shows_an_icon_and_has_a_row_in_the_table() {
         )),
         Target::Row(Item::ProjectPart(here(), "p1".into(), ProjectPart::Issues)),
         Target::Row(Item::Project(here(), "p1".into())),
-        Target::Row(Item::Environment(here())),
         Target::Row(Item::Resource(here(), "p1".into(), "r1".into())),
         Target::Row(Item::ProjectPart(
             here(),
@@ -50,7 +49,7 @@ fn every_entry_of_every_menu_shows_an_icon_and_has_a_row_in_the_table() {
     ];
     for target in targets {
         for s in [None, Some(&own)] {
-            for (action, label) in entries(&target, s, &here(), Reach::Here) {
+            for (action, label) in entries(&target, s, Reach::Here) {
                 assert!(action.icon().is_some(), "{label}");
                 assert!(action.spec().row.is_some(), "{label}");
             }
@@ -146,7 +145,7 @@ fn session() -> Session {
 }
 
 fn actions(target: Target, s: Option<&Session>) -> Vec<Action> {
-    entries(&target, s, &here(), Reach::Here)
+    entries(&target, s, Reach::Here)
         .into_iter()
         .map(|(a, _)| a)
         .collect()
@@ -310,7 +309,7 @@ fn the_row_of_a_worktree_being_made_offers_nothing() {
 fn the_plus_of_a_project_offers_only_what_starts_work_there() {
     let start = Target::Start(Item::Project(here(), "p1".into()));
     assert_eq!(actions(start.clone(), None), STARTS[..6]);
-    for (action, label) in entries(&start, None, &here(), Reach::Here) {
+    for (action, label) in entries(&start, None, Reach::Here) {
         assert!(action.icon().is_some(), "{label}");
         assert!(action.spec().row.is_some(), "{label}");
     }
@@ -412,18 +411,6 @@ fn closing_a_tab_and_stopping_its_agent_or_terminal_are_distinct_actions() {
     );
 }
 
-fn heading_groups(environment: EnvironmentId, reach: Reach) -> Vec<Vec<Action>> {
-    groups(
-        &Target::Row(Item::Environment(environment)),
-        None,
-        &here(),
-        reach,
-    )
-    .into_iter()
-    .map(|g| g.into_iter().map(|(a, _)| a).collect())
-    .collect()
-}
-
 const STARTS: [Action; 6] = [
     Action::SessionNew,
     Action::ShellOpen,
@@ -434,7 +421,7 @@ const STARTS: [Action; 6] = [
 ];
 
 #[test]
-fn a_project_s_row_starts_work_in_it_and_opens_its_sheet_and_nothing_of_an_environment() {
+fn a_project_s_row_starts_work_in_it_and_opens_its_sheet_and_nothing_of_a_machine() {
     let offered = actions(Target::Row(Item::Project(here(), "p1".into())), None);
     assert_eq!(
         offered,
@@ -442,50 +429,51 @@ fn a_project_s_row_starts_work_in_it_and_opens_its_sheet_and_nothing_of_an_envir
     );
 }
 
-#[test]
-fn an_environment_s_row_configures_and_removes_it() {
-    use crate::testing::there;
-
-    assert_eq!(
-        heading_groups(there(), Reach::Here),
-        [
-            vec![Action::SettingsOpen, Action::EnvironmentRename],
-            vec![Action::EnvironmentRemove],
-        ]
-    );
+fn machine_actions(environment: EnvironmentId, reach: Reach) -> Vec<Action> {
+    entries(
+        &Target::Row(Item::Workspace(environment, "/r".into())),
+        None,
+        reach,
+    )
+    .into_iter()
+    .map(|(a, _)| a)
+    .filter(|a| {
+        matches!(
+            a,
+            Action::MachineRetry | Action::MachinePair | Action::MachineEditor
+        )
+    })
+    .collect()
 }
 
 #[test]
-fn the_window_s_own_environment_is_never_offered_for_removal() {
-    assert_eq!(
-        heading_groups(here(), Reach::Here),
-        [vec![Action::SettingsOpen, Action::EnvironmentRename]]
-    );
+fn a_workspace_on_this_computer_offers_nothing_of_a_machine() {
+    assert_eq!(machine_actions(here(), Reach::Here), []);
 }
 
 #[test]
-fn a_work_machine_s_row_pairs_again_and_retries_only_while_the_window_waits_to() {
+fn a_workspace_on_a_work_machine_pairs_again_and_retries_only_while_the_window_waits_to() {
     use crate::testing::there;
 
-    let reaching = |retryable| heading_groups(there(), Reach::Machine { retryable })[1].clone();
+    let reaching = |retryable| machine_actions(there(), Reach::Machine { retryable });
     assert_eq!(
         reaching(false),
-        [Action::EnvironmentPair, Action::EnvironmentEditor]
+        [Action::MachinePair, Action::MachineEditor]
     );
     assert_eq!(
         reaching(true),
         [
-            Action::EnvironmentRetry,
-            Action::EnvironmentPair,
-            Action::EnvironmentEditor
+            Action::MachineRetry,
+            Action::MachinePair,
+            Action::MachineEditor
         ]
     );
 }
 
 #[test]
-fn every_entry_of_a_heading_s_menu_shows_an_icon_and_has_a_row_in_the_table() {
-    let target = Target::Row(Item::Environment(crate::testing::there()));
-    for (action, label) in entries(&target, None, &here(), Reach::Machine { retryable: true }) {
+fn every_entry_of_a_work_machine_s_workspace_menu_shows_an_icon_and_has_a_row_in_the_table() {
+    let target = Target::Row(Item::Workspace(crate::testing::there(), "/r".into()));
+    for (action, label) in entries(&target, None, Reach::Machine { retryable: true }) {
         assert!(action.icon().is_some(), "{label}");
         assert!(action.spec().row.is_some(), "{label}");
     }

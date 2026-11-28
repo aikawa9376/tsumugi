@@ -39,7 +39,7 @@ pub fn SessionName(
             InlineField {
                 class: "session-rename-input",
                 value: rename.text,
-                aria_label: if place == Place::Heading { "Environment name" } else { "Session name" },
+                aria_label: "Session name",
                 focus: true,
                 contained: true,
                 onmounted: move |_| {

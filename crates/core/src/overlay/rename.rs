@@ -1,4 +1,4 @@
-//! A session's name, or an environment's, being edited where it is shown.
+//! A session's name being edited where it is shown.
 
 use tsumugi_model::{EnvironmentId, Session};
 use tsumugi_protocol::Request;
@@ -13,18 +13,13 @@ use crate::tree::nav::Item;
 pub enum Place {
     Sidebar,
     Tab,
-    /// An environment's heading in the tree, which names the environment
-    /// itself.
-    Heading,
 }
 
-/// A session or an environment being renamed, and the name typed for it so
-/// far.
+/// A session being renamed, and the name typed for it so far.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Rename {
-    /// The environment the session runs in, or the one renamed.
+    /// The environment the session runs in.
     pub environment: EnvironmentId,
-    /// The session's id; empty for an environment.
     pub id: String,
     /// What it is called now.
     pub was: String,
@@ -41,17 +36,6 @@ impl Rename {
             was: session.name.clone(),
             text: session.name.clone(),
             place,
-        }
-    }
-
-    /// Start renaming `environment`, called `name` now, on its heading.
-    pub fn of_environment(environment: &EnvironmentId, name: &str) -> Self {
-        Self {
-            environment: environment.clone(),
-            id: String::new(),
-            was: name.to_string(),
-            text: name.to_string(),
-            place: Place::Heading,
         }
     }
 
@@ -88,19 +72,13 @@ impl Rename {
 }
 
 /// Start typing a new name for the session `id` of `environment` where
-/// `place` shows it, or for `environment` itself on its heading; a session
-/// waiting on an answer is answered first.
+/// `place` shows it; a session waiting on an answer is answered first.
 pub(crate) fn start_rename(
     state: &mut ViewState,
     environment: &EnvironmentId,
     id: &str,
     place: Place,
 ) -> Vec<Effect> {
-    if place == Place::Heading {
-        let name = state.hosts.name(environment);
-        state.overlays.rename = Some(Rename::of_environment(environment, &name));
-        return Vec::new();
-    }
     match state.hosts.session(environment, id).map(|(_, s)| s) {
         Some(s) if s.state.takes_every_key() => {
             let text = format!("Answer {} first, then rename it", s.name);
@@ -145,14 +123,6 @@ pub(crate) fn end_rename(
     commit: bool,
 ) -> Vec<Effect> {
     match Rename::take(&mut state.overlays.rename, environment, id, place) {
-        Some(r) if commit && r.place == Place::Heading => r
-            .name()
-            .map(|name| Effect::RenameEnvironment {
-                environment: r.environment,
-                name,
-            })
-            .into_iter()
-            .collect(),
         Some(r) if commit => match r.name() {
             Some(name) => {
                 let tab = Tab::Session(r.environment.clone(), r.id.clone());
@@ -189,14 +159,6 @@ pub(crate) fn keep_rename(state: &mut ViewState) {
             && state.tree.rows().iter().any(
                 |item| matches!(item.own(), Item::Session(e, id) | Item::Waiting(e, id) if *e == r.environment && *id == r.id),
             ),
-        Place::Heading => {
-            state.chrome.panels.layout.show_sidebar
-                && state
-                    .tree
-                    .rows()
-                    .iter()
-                    .any(|row| matches!(row, Item::Environment(e) if *e == r.environment))
-        }
         Place::Tab => state
             .content
             .windows
@@ -220,16 +182,6 @@ mod tests {
 
     fn here() -> EnvironmentId {
         EnvironmentId::new("here")
-    }
-
-    #[test]
-    fn an_environment_is_renamed_on_its_heading_from_the_name_it_has() {
-        let mut r = Rename::of_environment(&here(), "Work box");
-        assert!(r.is_for(&here(), "", Place::Heading));
-        assert!(!r.is_for(&here(), "", Place::Sidebar));
-        assert_eq!(r.name(), None);
-        r.text = " GPU box ".into();
-        assert_eq!(r.name().as_deref(), Some("GPU box"));
     }
 
     #[test]

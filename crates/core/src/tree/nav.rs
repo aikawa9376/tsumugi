@@ -69,9 +69,6 @@ pub enum Item {
     Project(EnvironmentId, String),
     /// A heading of a project, by the project's id.
     ProjectPart(EnvironmentId, String, ProjectPart),
-    /// An environment, listed below the projects with how its connection
-    /// stands.
-    Environment(EnvironmentId),
     /// A resource of a project, by the project's id and the resource's.
     Resource(EnvironmentId, String, String),
     /// A task of a project: a local issue of it, by the issue's id.
@@ -153,7 +150,6 @@ impl Item {
             | Item::Pending(environment, ..)
             | Item::Project(environment, _)
             | Item::ProjectPart(environment, ..)
-            | Item::Environment(environment)
             | Item::Resource(environment, ..)
             | Item::Task(environment, _) => environment,
             Item::Gathered(own) | Item::InTask(_, own) | Item::InProject(_, own) => {

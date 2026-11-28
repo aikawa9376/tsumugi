@@ -618,11 +618,6 @@ pub(crate) fn build(view: &mut TreeView, hosts: &Hosts, pages: &[(EnvironmentId,
     drop(reads);
     let mut levels = organized.levels;
     let mut rows = nav::with_making(organized.rows, &view.making, &view.folds);
-    for (environment, _) in hosts.each() {
-        let row = Item::Environment(environment.clone());
-        levels.insert(row.clone(), 0);
-        rows.push(row);
-    }
     for row in &rows {
         if let Item::Pending(environment, root, _) = row {
             let at = levels

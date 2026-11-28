@@ -27,22 +27,6 @@ fn active(run: &Scenario) -> Option<Tab> {
 }
 
 #[test]
-fn a_browser_opens_for_the_selected_environment_without_starting_a_program() {
-    let run = Scenario::new()
-        .send(Msg::TreeSelect(Some(Item::Environment(there()))))
-        .send(Msg::Focus(Area::Sidebar))
-        .send(Msg::Window(Action::BrowserOpen));
-    let tab = active(&run).unwrap();
-    assert!(matches!(&tab, Tab::Browser { environment, .. } if *environment == there()));
-    assert!(!shows_prompt(Some(&tab)));
-    assert!(
-        run.last_effects()
-            .iter()
-            .all(|e| !matches!(e, Effect::StartTerminal(_)))
-    );
-}
-
-#[test]
 fn opening_a_browser_again_opens_another_page_listed_under_the_worktree_it_was_opened_in() {
     let run = listed_with([session("a").cwd("/r")])
         .send(show(session_tab("a")))
@@ -2583,7 +2567,6 @@ fn the_project_sheet_changes_the_project_selected_and_makes_one_elsewhere() {
         (Item::Project(here(), "p1".into()), Some("p1")),
         (Item::Workspace(here(), "/r".into()), Some("p1")),
         (Item::Session(here(), "a".into()), Some("p1")),
-        (Item::Environment(here()), None),
     ];
     for (row, project) in cases {
         let opened = Scenario::new()

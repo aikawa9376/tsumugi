@@ -16,7 +16,6 @@ pub enum Ask {
     /// Restart the terminal host of the environment.
     RestartDaemon(EnvironmentId),
     /// Remove the environment, by this name, from the environments kept.
-    RemoveEnvironment(EnvironmentId, String),
     /// Take the workspace at `root`, by this name, out of the tree, ending
     /// what runs there: these sessions and the terminals by these ids.
     RemoveWorkspace {
@@ -182,12 +181,6 @@ impl Ask {
                 "Restart the sessions' daemon?".into(),
                 "Every session it holds ends: agents and shells, with what they scrolled back. Afterwards you can bring them back: agents resume their conversations, and shells open again where they ran.".into(),
                 "Restart daemon",
-            ),
-            Self::RemoveEnvironment(_, name) => (
-                Icon::SquareMinus,
-                format!("Remove {name}?"),
-                "Every window stops listing it. Its sessions keep running on its host, and it can be restored from Settings.".into(),
-                "Remove",
             ),
             Self::RemoveWorkspace {
                 name,
@@ -479,7 +472,6 @@ The main checkout is not touched. {base} is merged into {name} in its worktree i
             }),
             Self::PullWrite { number, write, .. } => crate::pull_change::question(*number, write).3,
             Self::Stop(..)
-            | Self::RemoveEnvironment(..)
             | Self::SetupWorktree { .. }
             | Self::MergeWorktree { .. }
             | Self::ResolveMerge { .. }
@@ -518,16 +510,6 @@ mod tests {
     fn restarting_the_daemon_is_asked_as_a_loss_as_killing_a_process_is() {
         assert!(Ask::RestartDaemon(EnvironmentId::default()).destroys());
         assert!(!Ask::Stop(EnvironmentId::default(), Session::default()).destroys());
-    }
-
-    #[test]
-    fn removing_an_environment_names_it_and_is_not_asked_as_a_loss() {
-        let ask = Ask::RemoveEnvironment(EnvironmentId::new("there"), "There".into());
-        let (_, title, body, action) = ask.dialog();
-        assert_eq!(title, "Remove There?");
-        assert!(body.contains("keep running"), "{body}");
-        assert_eq!(action, "Remove");
-        assert!(!ask.destroys());
     }
 
     fn removing(sessions: Vec<Session>, terminals: Vec<u128>) -> Ask {
