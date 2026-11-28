@@ -105,7 +105,8 @@ pub(crate) async fn add_repository(
     dir: &Path,
     alias: Option<String>,
 ) -> crate::delegation::Result<Project> {
-    let primary = tsumugi_vcs::worktree::primary(dir).await.map_err(|_| {
+    let dir = typed(dir, &tsumugi_model::paths::home());
+    let primary = tsumugi_vcs::worktree::primary(&dir).await.map_err(|_| {
         Error::new(
             Code::Invalid,
             format!("{} is not in a Git repository", dir.display()),
@@ -119,6 +120,16 @@ pub(crate) async fn add_repository(
     .await?;
     published(watched).await?;
     Ok(changed)
+}
+
+/// `dir` as the user typed it, with a leading `~` standing for `home`: the
+/// window hands the field's text over unexpanded, and only the work host
+/// knows whose home it means.
+fn typed(dir: &Path, home: &Path) -> PathBuf {
+    match dir.strip_prefix("~") {
+        Ok(rest) => home.join(rest),
+        Err(_) => dir.to_path_buf(),
+    }
 }
 
 /// Do `change` to the project `selector` names, which the windows then show.
@@ -336,6 +347,24 @@ mod tests {
 
     use super::*;
     use tsumugi_model::project::Member;
+
+    #[test]
+    fn a_repository_typed_from_the_home_is_looked_for_there() {
+        let home = Path::new("/home/me");
+        assert_eq!(
+            typed(Path::new("~/work/api"), home),
+            PathBuf::from("/home/me/work/api")
+        );
+        assert_eq!(typed(Path::new("~"), home), PathBuf::from("/home/me"));
+        assert_eq!(
+            typed(Path::new("~other/api"), home),
+            PathBuf::from("~other/api")
+        );
+        assert_eq!(
+            typed(Path::new("/srv/~/api"), home),
+            PathBuf::from("/srv/~/api")
+        );
+    }
 
     #[test]
     fn a_task_s_worktree_s_setup_is_told_its_task_and_ports_of_its_own() {

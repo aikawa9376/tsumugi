@@ -26,7 +26,8 @@ command reaching it sees the same projects, and they outlive both.
 
 In the window, `project.open` ([keys](reference/keys.md#actions)) on a
 project's row, or a row under it, opens its sheet: its name and description,
-its repositories, each added by any directory of it and taken out by its ×,
+its repositories, each added by any directory of it (`~` is the work
+machine's home) and taken out by its ×,
 and its archive. On Personal, or a row under it, it opens the sheet making a
 new project; once made, its repositories are added on the same sheet. The same
 is done from the command line:
