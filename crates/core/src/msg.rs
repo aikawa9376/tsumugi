@@ -612,11 +612,14 @@ pub enum Msg {
     FloatingFailed {
         environment: EnvironmentId,
     },
-    /// Open the sheet adding an environment, holding the keys until it
+    /// Open the sheet pairing with a work machine, holding the keys until it
     /// closes.
     AddingOpen,
-    /// Close the sheet adding an environment, whether one was added or not.
+    /// Close the sheet pairing with a work machine, whether one was paired
+    /// or not.
     AddingClose,
+    /// A work machine was paired from the sheet, which closes.
+    AddingPaired,
     /// Ask this, holding the keys until it is answered.
     Confirm(Box<Ask>),
     /// Ask to end the selected row's session, from the tree, or else the

@@ -51,8 +51,11 @@ pub struct Overlays {
     pub composer: Option<crate::worktree::Composer>,
     /// The worktrees of a repository listed to be cleaned up.
     pub cleanup: Option<crate::worktree::Cleanup>,
-    /// The sheet adding an environment is open.
+    /// The sheet pairing with a work machine is open.
     pub adding: bool,
+    /// Whether the picker adding a repository opened the sheet, and opens
+    /// again once a machine is paired.
+    pub adding_then_pick: bool,
     /// Local issues are opened on this environment and directory.
     pub local_issues: Option<LocalIssues>,
     /// A new task being asked of a project.
@@ -453,7 +456,19 @@ pub(crate) fn run_menu(state: &mut ViewState, target: Target, action: Action) ->
 
 pub(crate) fn adding(state: &mut ViewState, open: bool) -> Vec<Effect> {
     state.overlays.adding = open;
+    state.overlays.adding_then_pick = false;
     Vec::new()
+}
+
+/// A work machine paired from the sheet, which closes; the picker that
+/// opened it opens again, to list the machine's directories too.
+pub(crate) fn paired(state: &mut ViewState) -> Vec<Effect> {
+    let then_pick = state.overlays.adding_then_pick;
+    adding(state, false);
+    match then_pick {
+        true => crate::picker::open(state, crate::picker::Purpose::Add),
+        false => Vec::new(),
+    }
 }
 
 pub(crate) fn ask(state: &mut ViewState, ask: Ask) -> Vec<Effect> {

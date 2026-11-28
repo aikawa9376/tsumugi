@@ -1,6 +1,6 @@
-//! The sheet adding an environment over the main window: where it works,
-//! pairing with a work machine not paired yet, which of the environments its
-//! work host serves it joins, and its name.
+//! The sheet pairing with a work machine over the main window: one heard on
+//! the local network or at an address typed, then the code shown to type on
+//! it. A machine paired is kept, working in its work host's own work.
 
 use dioxus::core::{Runtime, ScopeId, Task, current_scope_id};
 use dioxus::prelude::*;
@@ -11,54 +11,42 @@ use tsumugi_core::msg::Msg;
 use tsumugi_core::overlay::{self, Holder};
 use tsumugi_model::EnvironmentId;
 use tsumugi_model::Key;
-use tsumugi_protocol::ServedEnvironment;
 
 use crate::bridge::AppCtx;
 use crate::components::{Button, Dialog, InlineField};
-use crate::environments::{Joining, fresh_name, machine_name, of_machine, of_served, retarget};
+use crate::environments::{fresh_name, machine_name, of_machine};
 use crate::icons::{Icon, IconView};
 
-/// How far adding has come.
+/// How far pairing has come.
 #[derive(Debug, Clone, PartialEq)]
 enum Step {
     Where,
-    /// Pairing with the work machine at `address`, named `name` until
-    /// another name is typed.
+    /// Pairing with the work machine at `address`, called `name`.
     Pair {
         address: String,
         name: String,
     },
-    /// Choosing which environment the work host `target` reaches serves to
-    /// join, or a new one, named `name` until another name is typed;
-    /// `paired` names the work machine paired with on the way.
-    Join {
-        target: Target,
-        name: String,
-        paired: Option<String>,
-    },
-    /// Naming the environment for `target`, working where `joining` says.
-    Name {
-        target: Target,
-        name: String,
-        paired: Option<String>,
-        joining: Joining,
-    },
 }
 
-/// Where a choice leads: to a step, or to an environment kept already, as
-/// it is or moved to where its work machine was just paired.
+/// Where a choice leads: to pairing, to a machine kept already, or to
+/// keeping the one just paired.
 #[derive(Debug, Clone, PartialEq)]
 enum Next {
     Step(Step),
-    Select(Environment),
-    Move(Environment),
+    Kept(Environment),
+    /// Keep the work machine `target` reaches as `name`: the one kept for it
+    /// already, moved there and listed again when it was forgotten, or else
+    /// a new one.
+    Keep {
+        target: Target,
+        name: String,
+    },
 }
 
-/// Where the work machine `heard` on the network leads: to what it serves
-/// when an environment is kept for it, or else to pairing.
+/// Where the work machine `heard` on the network leads: to the one kept
+/// for it, or else to pairing.
 fn heard(catalog: &Catalog, heard: &Heard) -> Next {
     machine(
-        catalog,
         of_machine(catalog, |_, server| server.starts_with(&heard.key)),
         Step::Pair {
             address: heard.address.clone(),
@@ -72,7 +60,6 @@ fn heard(catalog: &Catalog, heard: &Heard) -> Next {
 fn typed(catalog: &Catalog, address: &str) -> Next {
     let address = address.trim();
     machine(
-        catalog,
         of_machine(catalog, |kept, _| kept == address),
         Step::Pair {
             address: address.into(),
@@ -81,99 +68,26 @@ fn typed(catalog: &Catalog, address: &str) -> Next {
     )
 }
 
-/// Where pairing with the work machine `target` reaches, called `name`,
-/// leads: its environment moved to `target` when it was reached another way,
-/// or else to what it serves.
-fn paired(catalog: &Catalog, target: Target, name: &str) -> Next {
-    let joined = |name: &str| {
-        Next::Step(Step::Join {
-            target: target.clone(),
-            name: fresh_name(catalog, name),
-            paired: Some(name_of(&target)),
-        })
-    };
-    match &target {
-        Target::Native { server, .. } => match of_machine(catalog, |_, kept| kept == server) {
-            Some(kept) if !kept.archived && kept.target != target => Next::Move(Environment {
-                target: target.clone(),
-                ..kept.clone()
-            }),
-            Some(kept) => joined(&kept.name),
-            None => joined(name),
-        },
-        Target::Local => joined(name),
-    }
-}
-
-/// What this computer's work host serves.
-fn this_computer(catalog: &Catalog) -> Next {
-    Next::Step(Step::Join {
-        target: Target::Local,
-        name: fresh_name(catalog, "This computer"),
-        paired: None,
-    })
-}
-
-/// What the work machine `kept` already serves, or else `pairing`.
-fn machine(catalog: &Catalog, kept: Option<&Environment>, pairing: Step) -> Next {
-    match kept {
-        Some(kept) => Next::Step(Step::Join {
-            target: kept.target.clone(),
-            name: fresh_name(catalog, &kept.name),
-            paired: None,
-        }),
+fn machine(kept: Option<&Environment>, pairing: Step) -> Next {
+    match kept.filter(|kept| !kept.archived) {
+        Some(kept) => Next::Kept(kept.clone()),
         None => Next::Step(pairing),
     }
 }
 
-/// Where choosing `served`, of the work host `target` reaches, leads: the
-/// environment kept working in it, or else naming one after what it was
-/// called, here or by a window elsewhere, or after its machine.
-fn chosen(
-    catalog: &Catalog,
-    target: &Target,
-    paired: Option<&str>,
-    served: &ServedEnvironment,
-) -> Next {
-    let kept = of_served(catalog, target, &served.id);
-    if let Some(kept) = kept.filter(|kept| !kept.archived) {
-        return Next::Select(kept.clone());
-    }
-    let name = kept
-        .map(|kept| kept.name.clone())
-        .or_else(|| served.name.clone())
-        .unwrap_or_else(|| name_of(target));
-    Next::Step(Step::Name {
-        target: target.clone(),
-        name: fresh_name(catalog, &name),
-        paired: paired.map(String::from),
-        joining: Joining::Served(served.id.clone()),
-    })
-}
-
-/// Whether `served`, of the work host `target` reaches, may be deleted there:
-/// not the machine's own, no session running in it, and not listed in this
-/// computer's tree.
-fn deletable(catalog: &Catalog, target: &Target, served: &ServedEnvironment) -> bool {
-    served.id.is_some()
-        && served.running == 0
-        && !of_served(catalog, target, &served.id).is_some_and(|kept| !kept.archived)
-}
-
-/// What the list calls `served`, of the machine named `machine`.
-fn served_label(served: &ServedEnvironment, machine: &str) -> String {
-    match (&served.name, &served.id) {
-        (Some(name), _) => name.clone(),
-        (None, None) => format!("{machine}'s own environment"),
-        (None, Some(_)) => "An environment not named yet".into(),
-    }
-}
-
-fn name_of(target: &Target) -> String {
-    match target {
-        Target::Native { address, .. } => machine_name(address),
-        Target::Local => "This computer".into(),
-    }
+/// What pairing with the work machine `target` reaches, heard or typed as
+/// `name`, keeps: the machine under the name this computer gave it before,
+/// or else under `name`.
+fn paired(catalog: &Catalog, target: Target, name: &str) -> Next {
+    let before = match &target {
+        Target::Native { server, .. } => of_machine(catalog, |_, kept| kept == server),
+        Target::Local => None,
+    };
+    let name = match before {
+        Some(kept) => kept.name.clone(),
+        None => fresh_name(catalog, name),
+    };
+    Next::Keep { target, name }
 }
 
 /// A key while the sheet holds the keys: its options are the sheet's own, so
@@ -240,23 +154,33 @@ impl Adding {
         self.app.dispatch(Msg::AddingClose);
     }
 
+    /// The machine `kept` is listed: the sheet closes, and what opened it
+    /// goes on.
+    fn done(self, kept: &Environment) {
+        self.app.show_environment(kept);
+        self.app.dispatch(Msg::AddingPaired);
+    }
+
     fn go(mut self, next: Next) {
         self.error.set(None);
         match next {
-            Next::Select(environment) => {
-                self.close();
-                self.app.show_environment(&environment);
-            }
-            Next::Move(environment) => {
-                let id = EnvironmentId::new(&environment.id);
-                match retarget(&Catalog::path(), &id, environment.target.clone()) {
-                    Ok(()) => {
-                        // The window's own environment is not followed from
-                        // the catalog, so its link is told here.
-                        if let Target::Native { address, .. } = &environment.target {
-                            self.app.move_remote(&id, address);
+            Next::Kept(kept) => self.done(&kept),
+            Next::Keep { target, name } => {
+                let path = Catalog::path();
+                let moved = Catalog::load(&path).ok().and_then(|catalog| match &target {
+                    Target::Native { server, address } => {
+                        of_machine(&catalog, |_, kept| kept == server)
+                            .filter(|kept| kept.target != target)
+                            .map(|kept| (EnvironmentId::new(&kept.id), address.clone()))
+                    }
+                    Target::Local => None,
+                });
+                match crate::environments::add(&path, &name, target) {
+                    Ok(kept) => {
+                        if let Some((id, address)) = moved {
+                            self.app.move_remote(&id, &address);
                         }
-                        self.go(Next::Select(environment))
+                        self.done(&kept)
                     }
                     Err(why) => self.error.set(Some(why)),
                 }
@@ -292,16 +216,13 @@ impl Adding {
                         self.catalog.set(catalog.clone());
                         match catalog {
                             Ok(catalog) => {
-                                // Their links, refused while this computer
-                                // was not paired, wait to be asked again.
-                                if let Target::Native { server, .. } = &target {
-                                    let on_it = |e: &&Environment| {
-                                        !e.archived
-                                            && matches!(&e.target, Target::Native { server: kept, .. } if kept == server)
-                                    };
-                                    for kept in catalog.environments.iter().filter(on_it) {
-                                        self.app.retry_remote(&EnvironmentId::new(&kept.id));
-                                    }
+                                // Its link, refused while this computer was
+                                // not paired, waits to be asked again.
+                                if let Target::Native { server, .. } = &target
+                                    && let Some(kept) =
+                                        of_machine(&catalog, |_, kept| kept == server)
+                                {
+                                    self.app.retry_remote(&EnvironmentId::new(&kept.id));
                                 }
                                 let next = paired(&catalog, target, &name);
                                 self.go(next)
@@ -330,17 +251,6 @@ impl Adding {
         self.error.set(None);
         self.step.set(Step::Where);
     }
-
-    fn add(mut self, name: &str, target: Target, joining: Joining) {
-        if name.trim().is_empty() {
-            self.error.set(Some("Give the environment a name".into()));
-            return;
-        }
-        match crate::environments::join(&Catalog::path(), name, target, joining) {
-            Ok(environment) => self.go(Next::Select(environment)),
-            Err(why) => self.error.set(Some(why)),
-        }
-    }
 }
 
 #[component]
@@ -363,18 +273,16 @@ fn Sheet() -> Element {
     });
     let step = adding.step.read().clone();
     let (title, at) = match &step {
-        Step::Where => ("Add environment".to_string(), 0),
+        Step::Where => ("Pair with a work machine".to_string(), 0),
         Step::Pair { name, .. } => (format!("Pair with {name}"), 1),
-        Step::Join { .. } => ("Join or start one".to_string(), 2),
-        Step::Name { .. } => ("Name it".to_string(), 3),
     };
     let error = adding.error.read().clone();
     rsx! {
-        Dialog { kind: "adding-sheet", label: "Add environment", escapes: true, onclose: move |_| adding.close(),
+        Dialog { kind: "adding-sheet", label: "Pair with a work machine", escapes: true, onclose: move |_| adding.close(),
             div { class: "adding-head",
                 h3 { "{title}" }
                 div { class: "adding-steps",
-                    for (i , label) in ["Where", "Pair", "Join", "Name"].into_iter().enumerate() {
+                    for (i , label) in ["Where", "Pair"].into_iter().enumerate() {
                         span { class: if i == at { "on" } else { "" }, "{label}" }
                     }
                 }
@@ -383,8 +291,6 @@ fn Sheet() -> Element {
                 match step {
                     Step::Where => rsx! { Where { adding } },
                     Step::Pair { name, .. } => rsx! { Pair { adding, name } },
-                    Step::Join { target, name, paired } => rsx! { Join { adding, target, name, paired } },
-                    Step::Name { target, name, paired, joining } => rsx! { Name { adding, target, name, paired, joining } },
                 }
                 if let Some(why) = error {
                     p { class: "adding-error", role: "alert", "{why}" }
@@ -464,10 +370,8 @@ fn Where(adding: Adding) -> Element {
                     }
                     span { class: "adding-option-go",
                         match next {
-                            Next::Select(_) | Next::Move(_) => "Already added",
-                            Next::Step(Step::Pair { .. }) => "Pair →",
-                            Next::Step(Step::Join { .. }) => "Paired · Next →",
-                            Next::Step(_) => "Next →",
+                            Next::Kept(_) => "Paired",
+                            _ => "Pair →",
                         }
                     }
                 }
@@ -491,20 +395,6 @@ fn Where(adding: Adding) -> Element {
                 onkey: move |k| take_key(adding.app, k),
             }
             Button { kind: "primary", onclick: move |_| pair_typed(), "Pair" }
-        }
-        div { class: "adding-label", "On this computer" }
-        div { class: "adding-options",
-            button {
-                r#type: "button",
-                class: "adding-option",
-                onclick: move |_| adding.go(this_computer(&adding.catalog.peek().clone().unwrap_or_default())),
-                IconView { icon: Icon::DeviceDesktop, size: 16 }
-                span { class: "adding-option-text",
-                    "This computer"
-                    small { "Join an environment it serves, or start another" }
-                }
-                span { class: "adding-option-go", "Next →" }
-            }
         }
         div { class: "dialog-actions",
             Button { onclick: move |_| adding.close(), "Cancel" }
@@ -548,213 +438,9 @@ fn Pair(adding: Adding, name: String) -> Element {
     }
 }
 
-#[component]
-fn Join(adding: Adding, target: Target, name: String, paired: Option<String>) -> Element {
-    let mut listed = use_signal(|| None::<Result<Vec<ServedEnvironment>, String>>);
-    // The environment whose deletion is being asked about, and why the last
-    // one asked for was not deleted.
-    let mut confirming = use_signal(|| None::<String>);
-    let mut refused = use_signal(|| None::<String>);
-    let mut deleting = use_signal(|| false);
-    use_hook({
-        let target = target.clone();
-        move || {
-            spawn(async move {
-                listed.set(Some(
-                    crate::link::served(&target, crate::bridge::work_host).await,
-                ));
-            });
-        }
-    });
-    let delete = {
-        let target = target.clone();
-        move |id: String| {
-            let target = target.clone();
-            deleting.set(true);
-            refused.set(None);
-            spawn(async move {
-                let forgotten =
-                    crate::link::forget_served(&target, crate::bridge::work_host, id).await;
-                if let Err(why) = forgotten {
-                    refused.set(Some(why));
-                }
-                confirming.set(None);
-                listed.set(Some(
-                    crate::link::served(&target, crate::bridge::work_host).await,
-                ));
-                deleting.set(false);
-            });
-        }
-    };
-    let catalog = adding.catalog.read().clone().unwrap_or_default();
-    let choices: Vec<(ServedEnvironment, Next, bool)> = match &*listed.read() {
-        Some(Ok(served)) => served
-            .iter()
-            .map(|s| {
-                (
-                    s.clone(),
-                    chosen(&catalog, &target, paired.as_deref(), s),
-                    deletable(&catalog, &target, s),
-                )
-            })
-            .collect(),
-        _ => Vec::new(),
-    };
-    let new = Next::Step(Step::Name {
-        target: target.clone(),
-        name,
-        paired: paired.clone(),
-        joining: Joining::New,
-    });
-    let machine = name_of(&target);
-    rsx! {
-        if let Some(machine) = &paired {
-            p { class: "adding-note adding-paired", IconView { icon: Icon::Check, size: 14 } "Paired with {machine}" }
-        }
-        div { class: "adding-label", "Running on {machine}" }
-        div { class: "adding-options", role: "list", aria_busy: listed.read().is_none(),
-            for (served , next , can_delete) in choices {
-                div { key: "{served.id:?}", role: "listitem", class: "adding-served",
-                    div { class: "adding-served-row",
-                        button {
-                            r#type: "button",
-                            class: "adding-option",
-                            onclick: {
-                                let next = next.clone();
-                                move |_| adding.go(next.clone())
-                            },
-                            IconView { icon: Icon::Server, size: 16 }
-                            span { class: "adding-option-text",
-                                "{served_label(&served, &machine)}"
-                                small {
-                                    match served.running {
-                                        0 => "No sessions running".to_string(),
-                                        1 => "1 session running".to_string(),
-                                        n => format!("{n} sessions running"),
-                                    }
-                                }
-                            }
-                            span { class: "adding-option-go",
-                                match next {
-                                    Next::Select(_) => "Already added",
-                                    _ => "Join →",
-                                }
-                            }
-                        }
-                        if let (true, Some(id)) = (can_delete, served.id.clone()) {
-                            button {
-                                r#type: "button",
-                                class: "adding-delete",
-                                title: "Delete it from {machine}",
-                                disabled: deleting(),
-                                onclick: move |_| {
-                                    refused.set(None);
-                                    confirming.set(Some(id.clone()));
-                                },
-                                "Delete…"
-                            }
-                        }
-                    }
-                    if confirming.read().is_some() && *confirming.read() == served.id {
-                        div { class: "adding-confirm", role: "alertdialog",
-                            p { class: "adding-note",
-                                "Delete “{served_label(&served, &machine)}” from {machine}? Its sessions' history, work settings and agents' logins go with it, for every computer that joined it."
-                            }
-                            div { class: "adding-confirm-actions",
-                                Button {
-                                    onclick: move |_| confirming.set(None),
-                                    "Keep it"
-                                }
-                                Button {
-                                    kind: "danger",
-                                    onclick: {
-                                        let delete = delete.clone();
-                                        let id = served.id.clone();
-                                        move |_| {
-                                            if let Some(id) = id.clone() {
-                                                delete.clone()(id);
-                                            }
-                                        }
-                                    },
-                                    if deleting() { "Deleting…" } else { "Delete" }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-            if let Some(why) = refused() {
-                p { class: "adding-error", role: "alert", "Not deleted: {why}" }
-            }
-            match &*listed.read() {
-                None => rsx! {
-                    p { class: "adding-note adding-waiting", span { class: "adding-spinner" } "Asking {machine} what it serves…" }
-                },
-                Some(Err(why)) => rsx! {
-                    p { class: "adding-note", "Cannot list what {machine} serves: {why}" }
-                },
-                Some(Ok(_)) => rsx! {},
-            }
-        }
-        div { class: "adding-label", "Or" }
-        div { class: "adding-options",
-            button {
-                r#type: "button",
-                class: "adding-option",
-                onclick: move |_| adding.go(new.clone()),
-                IconView { icon: Icon::Plus, size: 16 }
-                span { class: "adding-option-text",
-                    "New environment"
-                    small { "Its own agents, settings and sessions, on the same machine" }
-                }
-                span { class: "adding-option-go", "Next →" }
-            }
-        }
-        div { class: "dialog-actions",
-            Button { onclick: move |_| adding.back(), "Back" }
-            Button { onclick: move |_| adding.close(), "Cancel" }
-        }
-    }
-}
-
-#[component]
-fn Name(
-    adding: Adding,
-    target: Target,
-    name: String,
-    paired: Option<String>,
-    joining: Joining,
-) -> Element {
-    let mut typed = use_signal(|| name.clone());
-    let target = use_signal(|| target.clone());
-    let joining = use_signal(|| joining.clone());
-    let add = move || adding.add(&typed.peek(), target.peek().clone(), joining.peek().clone());
-    rsx! {
-        if let Some(machine) = paired {
-            p { class: "adding-note adding-paired", IconView { icon: Icon::Check, size: 14 } "Paired with {machine}" }
-        }
-        div { class: "adding-label", "Name" }
-        InlineField {
-            class: "adding-input",
-            contained: true,
-            aria_label: "Environment name",
-            value: typed(),
-            focus: true,
-            oninput: move |text| typed.set(text),
-            onenter: move |()| add(),
-            onkey: move |k| take_key(adding.app, k),
-        }
-        div { class: "dialog-actions",
-            Button { onclick: move |_| adding.back(), "Back" }
-            Button { kind: "primary", onclick: move |_| add(), "Add environment" }
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use tsumugi_protocol::ServedEnvironment;
 
     fn kept(id: &str, name: &str, address: &str, archived: bool) -> Environment {
         Environment {
@@ -787,25 +473,13 @@ mod tests {
         }
     }
 
-    fn served(id: Option<&str>, name: Option<&str>) -> ServedEnvironment {
-        ServedEnvironment {
-            id: id.map(String::from),
-            name: name.map(String::from),
-            running: 0,
-        }
-    }
-
     #[test]
-    fn a_machine_heard_with_an_environment_kept_lists_what_it_serves_and_one_unknown_is_paired() {
+    fn a_machine_heard_and_kept_is_paired_already_and_one_unknown_is_paired() {
         let listed = kept("aa", "Box", "box.local:47130", false);
         let catalog = catalog([listed.clone()]);
         assert_eq!(
             heard(&catalog, &found("box", "10.0.0.2:47130", "aa")),
-            Next::Step(Step::Join {
-                target: listed.target,
-                name: "Box 2".into(),
-                paired: None
-            })
+            Next::Kept(listed)
         );
         assert_eq!(
             heard(&catalog, &found("gpu", "gpu.local:47130", "bb")),
@@ -817,29 +491,19 @@ mod tests {
     }
 
     #[test]
-    fn a_machine_whose_environment_was_removed_lists_what_it_serves_without_pairing() {
+    fn a_machine_forgotten_is_paired_again() {
         let removed = kept("aa", "Box", "box.local:47130", true);
-        assert_eq!(
-            heard(
-                &catalog([removed.clone()]),
-                &found("box", "box.local:47130", "aa")
-            ),
-            Next::Step(Step::Join {
-                target: removed.target,
-                name: "Box".into(),
-                paired: None
-            })
-        );
+        assert!(matches!(
+            heard(&catalog([removed]), &found("box", "box.local:47130", "aa")),
+            Next::Step(Step::Pair { .. })
+        ));
     }
 
     #[test]
-    fn an_address_typed_is_paired_named_after_its_host_unless_an_environment_is_kept_for_it() {
+    fn an_address_typed_is_paired_named_after_its_host_unless_a_machine_is_kept_there() {
         let listed = kept("aa", "Box", "box.local:47130", false);
         let catalog = catalog([listed.clone()]);
-        assert!(matches!(
-            typed(&catalog, " box.local:47130 "),
-            Next::Step(Step::Join { .. })
-        ));
+        assert_eq!(typed(&catalog, " box.local:47130 "), Next::Kept(listed));
         assert_eq!(
             typed(&catalog, "gpu.example.com:47130"),
             Next::Step(Step::Pair {
@@ -850,146 +514,30 @@ mod tests {
     }
 
     #[test]
-    fn a_machine_paired_lists_what_it_serves() {
-        let listed = kept("aa", "Box", "box.local:47130", false);
+    fn a_machine_paired_is_kept_under_the_name_it_had_or_else_one_of_its_own() {
+        let listed = kept("aa", "Box", "box.local:47130", true);
         let catalog = catalog([listed.clone()]);
         let new = Target::Native {
             address: "gpu.local:47130".into(),
             server: format!("{:0<64}", "bb"),
         };
         assert_eq!(
-            paired(&catalog, new.clone(), "Box"),
-            Next::Step(Step::Join {
+            paired(&catalog, new.clone(), "gpu"),
+            Next::Keep {
                 target: new,
-                name: "Box 2".into(),
-                paired: Some("gpu.local".into())
-            })
+                name: "gpu".into()
+            }
         );
-        assert!(matches!(
-            paired(&catalog, listed.target.clone(), "box"),
-            Next::Step(Step::Join { .. })
-        ));
-    }
-
-    #[test]
-    fn a_machine_paired_at_another_address_moves_its_listed_environment_there() {
-        let listed = kept("aa", "Box", "box.local:47130", false);
         let moved = Target::Native {
             address: "10.0.0.2:47130".into(),
             server: format!("{:0<64}", "aa"),
         };
         assert_eq!(
-            paired(&catalog([listed.clone()]), moved.clone(), "box"),
-            Next::Move(Environment {
+            paired(&catalog, moved.clone(), "box"),
+            Next::Keep {
                 target: moved,
-                ..listed
-            })
+                name: "Box".into()
+            }
         );
-    }
-
-    #[test]
-    fn this_computer_lists_what_its_work_host_serves() {
-        let catalog = catalog([Environment::new("This computer", Target::Local)]);
-        assert_eq!(
-            this_computer(&catalog),
-            Next::Step(Step::Join {
-                target: Target::Local,
-                name: "This computer 2".into(),
-                paired: None
-            })
-        );
-    }
-
-    #[test]
-    fn an_environment_served_and_kept_is_selected() {
-        let listed = Environment {
-            scope: Some("w".into()),
-            ..kept("aa", "Work", "box.local:47130", false)
-        };
-        let catalog = catalog([listed.clone()]);
-        assert_eq!(
-            chosen(
-                &catalog,
-                &listed.target,
-                None,
-                &served(Some("w"), Some("Work"))
-            ),
-            Next::Select(listed)
-        );
-    }
-
-    #[test]
-    fn an_environment_served_and_not_kept_is_named_after_what_a_window_called_it() {
-        let target = Target::Local;
-        assert_eq!(
-            chosen(&catalog([]), &target, None, &served(None, Some("Personal"))),
-            Next::Step(Step::Name {
-                target: target.clone(),
-                name: "Personal".into(),
-                paired: None,
-                joining: Joining::Served(None),
-            })
-        );
-        let removed = Environment {
-            scope: Some("w".into()),
-            ..kept("aa", "Old", "box.local:47130", true)
-        };
-        assert_eq!(
-            chosen(
-                &catalog([removed.clone()]),
-                &removed.target,
-                Some("box.local"),
-                &served(Some("w"), None)
-            ),
-            Next::Step(Step::Name {
-                target: removed.target.clone(),
-                name: "Old".into(),
-                paired: Some("box.local".into()),
-                joining: Joining::Served(Some("w".into())),
-            })
-        );
-    }
-
-    #[test]
-    fn an_environment_served_that_no_window_named_is_named_after_its_machine() {
-        let target = Target::Native {
-            address: "box.local:47130".into(),
-            server: "ab".repeat(32),
-        };
-        let Next::Step(Step::Name { name, .. }) =
-            chosen(&catalog([]), &target, None, &served(Some("w"), None))
-        else {
-            panic!("not named");
-        };
-        assert_eq!(name, "box.local");
-    }
-
-    #[test]
-    fn an_environment_served_with_no_session_running_and_not_listed_here_can_be_deleted() {
-        let removed = Environment {
-            scope: Some("w".into()),
-            ..kept("aa", "Old", "box.local:47130", true)
-        };
-        let catalog = catalog([removed.clone()]);
-        let target = &removed.target;
-        assert!(deletable(&catalog, target, &served(Some("w"), None)));
-        assert!(deletable(&catalog, target, &served(Some("x"), None)));
-    }
-
-    #[test]
-    fn an_environment_served_that_is_the_machines_own_or_runs_sessions_or_is_listed_here_is_kept() {
-        let listed = Environment {
-            scope: Some("w".into()),
-            ..kept("aa", "Work", "box.local:47130", false)
-        };
-        let catalog = catalog([listed.clone()]);
-        let target = &listed.target;
-        assert!(!deletable(&catalog, target, &served(None, None)));
-        assert!(!deletable(&catalog, target, &served(Some("w"), None)));
-        let busy = ServedEnvironment {
-            running: 1,
-            ..served(Some("x"), None)
-        };
-        assert!(!deletable(&catalog, target, &busy));
     }
 }

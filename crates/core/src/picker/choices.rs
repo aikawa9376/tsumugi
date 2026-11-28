@@ -55,10 +55,17 @@ pub enum Mark {
     Branch,
     /// A conversation an agent kept, found by what was said in it.
     Conversation,
+    /// A named project to ask for a task.
+    Project,
+    /// Pairing with a work machine.
+    Pair,
 }
 
 /// What the scratch row says.
 pub const SCRATCH: &str = "New scratch session";
+
+/// What the row pairing with a work machine says.
+pub const PAIR: &str = "Pair with a work machine…";
 
 /// What the row telling how to clone from GitHub says.
 pub const GITHUB_HELP: &str = "Type github:owner/repo to clone from GitHub";
@@ -92,6 +99,10 @@ pub enum Choice {
     Branch(BranchOffer),
     /// A conversation to show, or resume in a new session.
     Conversation(ConversationOffer),
+    /// A named project to ask for a task.
+    Project(ProjectOffer),
+    /// [`PAIR`], which pairs with a work machine.
+    Pair,
 }
 
 impl Choice {
@@ -108,6 +119,8 @@ impl Choice {
             (Choice::Clone(a), Choice::Clone(b)) => a == b,
             (Choice::Owner(a), Choice::Owner(b)) => a == b,
             (Choice::GitHubHelp, Choice::GitHubHelp) => true,
+            (Choice::Pair, Choice::Pair) => true,
+            (Choice::Project(a), Choice::Project(b)) => a.id == b.id,
             (Choice::Worktree(a), Choice::Worktree(b)) => {
                 a.environment == b.environment && a.path == b.path
             }
@@ -160,6 +173,43 @@ pub struct Candidate {
     pub environment: EnvironmentId,
     pub path: PathBuf,
     pub source: Source,
+}
+
+/// A named project, kept by the host of `environment`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProjectOffer {
+    pub environment: EnvironmentId,
+    pub id: String,
+    pub name: String,
+}
+
+/// The named projects that are not archived for `query`, ranked by their
+/// names and cut at `cap`; none for a query that names a state.
+pub fn project_rows(
+    environment: &EnvironmentId,
+    projects: &[tsumugi_model::project::Project],
+    query: &str,
+    cap: usize,
+) -> Vec<Choice> {
+    if Narrowing::new(query).states.is_some() {
+        return Vec::new();
+    }
+    let query = Query::new(query);
+    best(
+        projects.iter().filter(|p| !p.archived).filter_map(|p| {
+            query.rank_named(&p.name, &p.name).map(|rank| {
+                (
+                    rank,
+                    Choice::Project(ProjectOffer {
+                        environment: environment.clone(),
+                        id: p.id.clone(),
+                        name: p.name.clone(),
+                    }),
+                )
+            })
+        }),
+        cap,
+    )
 }
 
 /// A repository typed that the host of `environment` can clone.
@@ -545,6 +595,26 @@ pub fn labelled_lines(
                         place: None,
                         badge: String::new(),
                         mark: Mark::Help,
+                    },
+                ),
+                Choice::Pair => (
+                    None,
+                    Line {
+                        heading: None,
+                        name: PAIR.into(),
+                        place: None,
+                        badge: String::new(),
+                        mark: Mark::Pair,
+                    },
+                ),
+                Choice::Project(p) => (
+                    Some("Projects"),
+                    Line {
+                        heading: None,
+                        name: p.name.clone(),
+                        place: None,
+                        badge: "project".into(),
+                        mark: Mark::Project,
                     },
                 ),
                 Choice::Worktree(w) => (

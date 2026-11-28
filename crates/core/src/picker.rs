@@ -181,12 +181,10 @@ pub fn go_rows(picker: &GoPicker, home: &Path, hosts: &Hosts, tree: &TreeView) -
     let aim = picker.aim();
     let query = aim.query;
     let directories = aim.sources.contains(&PickerSource::Directories);
-    // A picker opened to do something in a directory does it in the
-    // environment it was opened in, so it offers none of another: a local
-    // environment beside the window's own lists the same paths, and the
-    // window's own would come first.
+    // A shell or a Neovim opens on the machine the picker was opened on;
+    // going to a session or adding a repository may be done on any.
     let offering = |environment: &EnvironmentId| {
-        !picker.purpose.directories_only() || *environment == picker.environment
+        matches!(picker.purpose, Purpose::Go | Purpose::Add) || *environment == picker.environment
     };
     let hosts_offering = || {
         hosts
@@ -226,6 +224,11 @@ pub fn go_rows(picker: &GoPicker, home: &Path, hosts: &Hosts, tree: &TreeView) -
                 rows.extend(session_rows(&offers, query, cap));
             }
             PickerSource::Directories => {
+                if picker.purpose == Purpose::Go {
+                    let own = &hosts.environment;
+                    let projects = tree::listed_projects(hosts.own().work.as_ref());
+                    rows.extend(choices::project_rows(own, projects, query, cap));
+                }
                 let mut found = Vec::new();
                 for (environment, _) in hosts_offering() {
                     let offered = picker.offered.get(environment).cloned().unwrap_or_default();
@@ -278,21 +281,21 @@ pub fn go_rows(picker: &GoPicker, home: &Path, hosts: &Hosts, tree: &TreeView) -
         }
         _ => true,
     };
-    match picker.purpose.directories_only() {
-        false => rows,
-        true => rows
+    match picker.purpose {
+        Purpose::Go => rows,
+        purpose => rows
             .into_iter()
             .filter(|c| !matches!(c, Choice::Scratch | Choice::Session(_)) && within(c))
+            .chain((purpose == Purpose::Add).then_some(Choice::Pair))
             .collect(),
     }
 }
 
-/// The rows of [`go_rows`] as drawn: with more than one environment shown,
-/// each session and directory names the environment it is in.
+/// The rows of [`go_rows`] as drawn: each session and directory of a work
+/// machine names the machine it is on.
 pub fn go_lines(picker: &GoPicker, home: &Path, hosts: &Hosts, tree: &TreeView) -> Vec<Line> {
-    let several = hosts.each().nth(1).is_some();
     labelled_lines(&go_rows(picker, home, hosts, tree), home, |environment| {
-        several.then(|| hosts.name(environment))
+        (*environment != hosts.environment).then(|| hosts.name(environment))
     })
 }
 
@@ -650,6 +653,21 @@ pub(crate) fn choose(state: &mut ViewState, at: usize) -> Vec<Effect> {
         }
         Some(Choice::Owner(owner)) => query(&mut state.picker, GitHubTyped::owner_query(&owner)),
         Some(Choice::GitHubHelp) => query(&mut state.picker, GitHubTyped::PREFIX.to_string()),
+        Some(Choice::Project(p)) => {
+            let effects = step(state, Msg::PickerClose);
+            state.overlays.new_task = Some(crate::overlay::NewTask {
+                environment: p.environment,
+                project: p.id,
+                start: true,
+            });
+            effects
+        }
+        Some(Choice::Pair) => {
+            let mut effects = step(state, Msg::PickerClose);
+            effects.extend(step(state, Msg::AddingOpen));
+            state.overlays.adding_then_pick = true;
+            effects
+        }
         None => Vec::new(),
     }
 }
@@ -870,6 +888,8 @@ fn under_cursor(state: &ViewState) -> Option<(EnvironmentId, PathBuf)> {
         Choice::Clone(_)
         | Choice::Owner(_)
         | Choice::GitHubHelp
+        | Choice::Pair
+        | Choice::Project(_)
         | Choice::NewWorktree(_)
         | Choice::Resource(_)
         | Choice::File(_)

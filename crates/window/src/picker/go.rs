@@ -81,7 +81,7 @@ pub(super) fn Go(picker: GoPicker) -> Element {
                                         kind: if matches!(line.mark, Mark::Directory | Mark::Clone | Mark::File) { "mono" } else { "" },
                                         selected: i == picker.list.cursor,
                                         onclick: move |_| app.dispatch(Msg::PickerChoose(i)),
-                                        PlaceMark { icon: match line.mark { Mark::Scratch => Icon::Notes, Mark::Session => Icon::Message, Mark::Directory => Icon::Folder, Mark::Clone => Icon::FolderDown, Mark::Owner => Icon::BrandGithub, Mark::Help => Icon::InfoCircle, Mark::Worktree => Icon::GitBranch, Mark::NewWorktree => Icon::FolderPlus, Mark::Resource => Icon::Link, Mark::File => Icon::File, Mark::Action => Icon::Keyboard, Mark::Branch => Icon::GitBranch, Mark::Conversation => Icon::Search } }
+                                        PlaceMark { icon: match line.mark { Mark::Scratch => Icon::Notes, Mark::Session => Icon::Message, Mark::Directory => Icon::Folder, Mark::Clone => Icon::FolderDown, Mark::Owner => Icon::BrandGithub, Mark::Help => Icon::InfoCircle, Mark::Worktree => Icon::GitBranch, Mark::NewWorktree => Icon::FolderPlus, Mark::Resource => Icon::Link, Mark::File => Icon::File, Mark::Action => Icon::Keyboard, Mark::Branch => Icon::GitBranch, Mark::Conversation => Icon::Search, Mark::Project => Icon::LayoutDashboard, Mark::Pair => Icon::Server } }
                                         span { class: "list-row-name",
                                             {marked(&query, &line.name)}
                                             if let Some(place) = &line.place {

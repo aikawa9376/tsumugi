@@ -529,6 +529,7 @@ pub fn update(state: &mut ViewState, msg: Msg) -> Vec<Effect> {
         }
         Msg::AddingOpen => overlay::adding(state, true),
         Msg::AddingClose => overlay::adding(state, false),
+        Msg::AddingPaired => overlay::paired(state),
         Msg::Confirm(ask) => overlay::ask(state, *ask),
         Msg::ConfirmStop { selection } => overlay::ask_stop(state, selection),
         Msg::ConfirmAnswer(yes) => overlay::answer(state, yes),

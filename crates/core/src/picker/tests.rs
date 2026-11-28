@@ -392,8 +392,8 @@ fn adding() -> Scenario {
 }
 
 #[test]
-fn the_picker_adding_to_the_tree_lists_only_directories() {
-    assert_eq!(names(&adding()), ["/r/a"]);
+fn the_picker_adding_a_repository_lists_only_directories_and_pairing() {
+    assert_eq!(names(&adding()), ["/r/a", PAIR]);
     assert_eq!(picker(&adding()).purpose, Purpose::Add);
 }
 
@@ -555,7 +555,7 @@ fn with_one_environment_the_rows_name_no_environment() {
 }
 
 #[test]
-fn with_several_environments_the_picker_offers_each_one_s_places_labelled_by_it() {
+fn with_a_work_machine_the_picker_offers_its_places_marked_with_it_and_this_computer_s_unmarked() {
     let run = picking_in_two()
         .tell(offers(&["/h"], &[], &[]))
         .tell_from(there(), offers(&["/t"], &[], &[]));
@@ -569,12 +569,160 @@ fn with_several_environments_the_picker_offers_each_one_s_places_labelled_by_it(
             .1
             .clone()
     };
-    assert_eq!(place_of("/h"), Some("This environment".into()));
+    assert_eq!(place_of("/h"), None);
     assert_eq!(place_of("/t"), Some("There".into()));
-    assert_eq!(place_of("/r/a"), Some("This environment".into()));
+    assert_eq!(place_of("/r/a"), None);
     assert_eq!(place_of("/r/b"), Some("There".into()));
     assert!(place_of("b-name").is_some_and(|p| p.starts_with("There · ")));
-    assert!(place_of("a-name").is_some_and(|p| p.starts_with("This environment · ")));
+    assert!(place_of("a-name").is_some_and(|p| !p.contains(" · ")));
+}
+
+/// [`picking`] with the projects `p1`, named EC and holding `/r`, and `p2`,
+/// archived, kept by this computer's host.
+fn picking_with_projects() -> Scenario {
+    Scenario::new()
+        .send(Msg::Opened {
+            environment: here(),
+            home: HOME.into(),
+        })
+        .event(listing([session("a")]).with(|work| {
+            work.tree.projects = vec![
+                tsumugi_model::testing::project("p1", "EC")
+                    .repo("/r")
+                    .build(),
+                tsumugi_model::testing::project("p2", "Old")
+                    .archived()
+                    .build(),
+            ]
+        }))
+        .send(Msg::PickerOpen)
+}
+
+#[test]
+fn the_picker_lists_the_named_projects_between_the_sessions_and_the_directories() {
+    let run = picking_with_projects().tell(offers(&["/h"], &[], &[]));
+    let names = names(&run);
+    let at = |name: &str| {
+        names
+            .iter()
+            .position(|n| n == name)
+            .unwrap_or_else(|| panic!("{name} is not offered: {names:?}"))
+    };
+    assert!(at("a-name") < at("EC"));
+    assert!(at("EC") < at("/h"));
+    assert!(
+        !names.iter().any(|n| n == "Old"),
+        "an archived project is not offered"
+    );
+}
+
+#[test]
+fn choosing_a_named_project_opens_its_new_task() {
+    let run = picking_with_projects();
+    let at = names(&run)
+        .iter()
+        .position(|n| n == "EC")
+        .expect("EC is offered");
+    let run = run.send(Msg::PickerChoose(at));
+    assert_eq!(run.state().picker.open, None);
+    assert_eq!(
+        run.state().overlays.new_task,
+        Some(crate::overlay::NewTask {
+            environment: here(),
+            project: "p1".into(),
+            start: true,
+        })
+    );
+}
+
+#[test]
+fn the_picker_adding_a_repository_lists_the_directories_of_every_machine_reached() {
+    let run = picking_in_two()
+        .send(Msg::PickerClose)
+        .send(Msg::PickerAddOpen)
+        .tell(offers(&["/h"], &[], &[]))
+        .tell_from(there(), offers(&["/t"], &[], &[]));
+    let lines = lines_of(&run);
+    assert!(lines.contains(&("/h".into(), None)), "{lines:?}");
+    assert!(
+        lines.contains(&("/t".into(), Some("There".into()))),
+        "{lines:?}"
+    );
+    assert!(
+        !lines.iter().any(|(name, _)| name.ends_with("-name")),
+        "no session: {lines:?}"
+    );
+}
+
+#[test]
+fn a_directory_of_a_work_machine_chosen_to_add_is_added_on_that_machine() {
+    let run = picking_in_two()
+        .send(Msg::PickerClose)
+        .send(Msg::PickerAddOpen)
+        .tell_from(there(), offers(&["/t"], &[], &[]));
+    let at = lines_of(&run)
+        .iter()
+        .position(|(name, _)| name == "/t")
+        .expect("/t is offered");
+    let run = run.send(Msg::PickerChoose(at));
+    assert!(
+        run.last_effects().iter().any(|e| matches!(
+            e,
+            Effect::Host { environment, request: Request::KeepWorkspace { dir, .. } }
+                if *environment == there() && dir == &PathBuf::from("/t")
+        )),
+        "{:?}",
+        run.last_effects()
+    );
+}
+
+#[test]
+fn the_picker_adding_a_repository_ends_with_pairing_with_a_work_machine() {
+    let run = picking()
+        .send(Msg::PickerClose)
+        .send(Msg::PickerAddOpen)
+        .tell(offers(&["/h"], &[], &[]));
+    let names = names(&run);
+    assert_eq!(names.last().map(String::as_str), Some(PAIR), "{names:?}");
+    let run = run.send(Msg::PickerChoose(names.len() - 1));
+    assert_eq!(run.state().picker.open, None);
+    assert!(run.state().overlays.adding);
+}
+
+#[test]
+fn pairing_from_the_picker_adding_a_repository_opens_it_again_once_paired() {
+    let run = adding().tell(offers(&["/h"], &[], &[]));
+    let pair = names(&run).len() - 1;
+    let paired = run.send(Msg::PickerChoose(pair)).send(Msg::AddingPaired);
+    assert!(!paired.state().overlays.adding);
+    assert_eq!(picker(&paired).purpose, Purpose::Add);
+    let given_up = adding()
+        .tell(offers(&["/h"], &[], &[]))
+        .send(Msg::PickerChoose(pair))
+        .send(Msg::AddingClose)
+        .send(Msg::AddingOpen)
+        .send(Msg::AddingPaired);
+    assert_eq!(
+        given_up.state().picker.open,
+        None,
+        "the pairing given up asks no more"
+    );
+}
+
+#[test]
+fn pairing_from_anywhere_else_opens_no_picker_once_paired() {
+    let run = picking()
+        .send(Msg::PickerClose)
+        .send(Msg::AddingOpen)
+        .send(Msg::AddingPaired);
+    assert!(!run.state().overlays.adding);
+    assert_eq!(run.state().picker.open, None);
+}
+
+#[test]
+fn the_picker_going_to_a_session_offers_no_pairing() {
+    let run = picking().tell(offers(&["/h"], &[], &[]));
+    assert!(!names(&run).iter().any(|n| n == PAIR));
 }
 
 #[test]
@@ -644,42 +792,6 @@ fn picking_from_there() -> Scenario {
         .send(Msg::ShowSession(there(), "b".into()))
         .send(Msg::Focus(Area::Console));
     run.send(Msg::PickerOpen)
-}
-
-#[test]
-fn adding_to_the_tree_offers_only_the_directories_of_the_environment_it_was_opened_in() {
-    let both = ["/w/repo"];
-    let run = picking_from_there()
-        .send(Msg::PickerClose)
-        .send(Msg::PickerAddOpen)
-        .tell(offers(&both, &both, &[]))
-        .tell_from(there(), offers(&both, &both, &[]));
-    let rows = {
-        let view = &run.state().picker;
-        go_rows(
-            picker(&run),
-            &view.home,
-            &run.state().hosts,
-            &run.state().tree,
-        )
-    };
-    assert!(!rows.is_empty());
-    for row in &rows {
-        assert!(
-            matches!(row, Choice::Directory(c) if c.environment == there()),
-            "{row:?}"
-        );
-    }
-    let run = run.send(key("Enter"));
-    assert!(
-        run.last_effects().iter().any(|e| matches!(
-            e,
-            Effect::Host { environment, request: Request::KeepWorkspace { .. } }
-                if *environment == there()
-        )),
-        "{:?}",
-        run.last_effects()
-    );
 }
 
 #[test]
@@ -923,7 +1035,7 @@ fn the_picker_adding_to_the_tree_clones_a_repository_to_keep_it() {
             },
         })
         .send(Msg::PickerQuery("github.com/o/r".into()));
-    assert_eq!(names(&run), ["github.com/o/r"]);
+    assert_eq!(names(&run), ["github.com/o/r", PAIR]);
     let run = run.send(key("Enter"));
     assert_eq!(cloning(&run), Some(("github.com/o/r".into(), Then::Keep)));
 }
