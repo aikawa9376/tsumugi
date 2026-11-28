@@ -2472,7 +2472,18 @@ fn a_new_session_asked_on_a_project_or_its_tasks_asks_for_a_task_instead() {
             "{row:?}"
         );
         assert!(!matches!(active(&asked), Some(Tab::Draft { .. })));
-        let closed = asked.send(Msg::NewTaskClose);
+        assert_eq!(
+            crate::overlay::holder(asked.state()),
+            Some(crate::overlay::Holder::NewTask),
+            "the sheet is drawn over the console and holds the keys"
+        );
+        let escaped = asked.send(Msg::HeldKey(tsumugi_model::Key::new("Escape")));
+        assert_eq!(escaped.state().overlays.new_task, None);
+        let closed = listed_with([session("a")])
+            .send(Msg::TreeSelect(Some(row.clone())))
+            .send(Msg::Focus(Area::Sidebar))
+            .send(Msg::Window(Action::SessionNew))
+            .send(Msg::NewTaskClose);
         assert_eq!(closed.state().overlays.new_task, None);
     }
 }
@@ -2488,7 +2499,11 @@ fn the_project_sheet_changes_the_project_selected_and_makes_one_elsewhere() {
         let opened = listed_with([session("a")])
             .send(Msg::TreeSelect(Some(row.clone())))
             .send(Msg::Focus(Area::Sidebar))
-            .send(Msg::Window(Action::ProjectOpen));
+            .send(Msg::Perform {
+                action: Action::ProjectOpen,
+                key: None,
+                probe: Box::default(),
+            });
         assert_eq!(
             opened.state().overlays.project_sheet,
             Some(crate::overlay::ProjectSheet {
@@ -2497,7 +2512,22 @@ fn the_project_sheet_changes_the_project_selected_and_makes_one_elsewhere() {
             }),
             "{row:?}"
         );
-        let closed = opened.send(Msg::ProjectSheetClose);
+        assert_eq!(
+            crate::overlay::holder(opened.state()),
+            Some(crate::overlay::Holder::ProjectSheet),
+            "the sheet is drawn over the console and holds the keys"
+        );
+        let escaped = opened.send(Msg::HeldKey(tsumugi_model::Key::new("Escape")));
+        assert_eq!(escaped.state().overlays.project_sheet, None);
+        let closed = listed_with([session("a")])
+            .send(Msg::TreeSelect(Some(row.clone())))
+            .send(Msg::Focus(Area::Sidebar))
+            .send(Msg::Perform {
+                action: Action::ProjectOpen,
+                key: None,
+                probe: Box::default(),
+            })
+            .send(Msg::ProjectSheetClose);
         assert_eq!(closed.state().overlays.project_sheet, None);
     }
 }

@@ -165,6 +165,8 @@ pub fn menu_entries(menu: &Menu, hosts: &Hosts) -> Vec<MenuEntry> {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Holder {
     LocalIssues,
+    NewTask,
+    ProjectSheet,
     Resources,
     Menu,
     KeysHelp,
@@ -192,6 +194,8 @@ pub fn holding(overlays: &Overlays, picker: &PickerView, chrome: &Chrome) -> Vec
         (overlays.cleanup.is_some(), Holder::Cleanup),
         (overlays.adding, Holder::Adding),
         (overlays.local_issues.is_some(), Holder::LocalIssues),
+        (overlays.new_task.is_some(), Holder::NewTask),
+        (overlays.project_sheet.is_some(), Holder::ProjectSheet),
         (overlays.resources.is_some(), Holder::Resources),
         (overlays.confirm.is_some(), Holder::Confirm),
         (overlays.lightbox.is_some(), Holder::Lightbox),
@@ -235,6 +239,8 @@ pub fn holds_menu_bar(held: &[Holder]) -> bool {
                 | Holder::Cleanup
                 | Holder::Adding
                 | Holder::LocalIssues
+                | Holder::NewTask
+                | Holder::ProjectSheet
                 | Holder::Resources
                 | Holder::Confirm
                 | Holder::Lightbox
@@ -258,6 +264,8 @@ pub fn contexts_of(holder: Holder) -> &'static [Context] {
         | Holder::Cleanup
         | Holder::Adding
         | Holder::LocalIssues
+        | Holder::NewTask
+        | Holder::ProjectSheet
         | Holder::Resources
         | Holder::Capture => &[Context::Overlay],
     }
@@ -320,6 +328,20 @@ pub(crate) fn press(state: &mut ViewState, key: Key) -> Vec<Effect> {
         Holder::LocalIssues => match action {
             Some(Action::OverlayClose) => {
                 state.overlays.local_issues = None;
+                Vec::new()
+            }
+            _ => Vec::new(),
+        },
+        Holder::NewTask => match action {
+            Some(Action::OverlayClose) => {
+                state.overlays.new_task = None;
+                Vec::new()
+            }
+            _ => Vec::new(),
+        },
+        Holder::ProjectSheet => match action {
+            Some(Action::OverlayClose) => {
+                state.overlays.project_sheet = None;
                 Vec::new()
             }
             _ => Vec::new(),
