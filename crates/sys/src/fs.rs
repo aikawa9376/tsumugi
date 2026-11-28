@@ -201,8 +201,11 @@ pub fn create_whole(
 ) -> std::io::Result<()> {
     let path = path.as_ref();
     let staged = staged(path, bytes.as_ref(), mode)?;
-    std::fs::hard_link(staged.path(), path)?;
-    drop(staged);
+    // Android's app sandbox forbids hard links. tempfile uses a no-replace
+    // rename there when the filesystem supports it.
+    staged
+        .persist_noclobber(path)
+        .map_err(|error| error.error)?;
     sync_dir(parent(path))
 }
 
