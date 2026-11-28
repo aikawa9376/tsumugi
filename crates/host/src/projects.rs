@@ -348,7 +348,7 @@ mod tests {
             Some("/data/projects/p1/tasks/t1")
         );
         let port: u64 = value("TSUMUGI_TASK_PORT_BASE").unwrap().parse().unwrap();
-        assert!((20_000..60_000).contains(&port) && port % 100 == 0);
+        assert!((20_000..60_000).contains(&port) && port.is_multiple_of(100));
         let again = task_environment(root, Path::new("/data/projects/p1/tasks/t1/web"));
         assert_eq!(told[2], again[2], "the same task, the same ports");
         let other = task_environment(root, Path::new("/data/projects/p1/tasks/t2/api"));
