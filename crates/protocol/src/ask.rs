@@ -112,6 +112,35 @@ pub enum Ask {
     DropResource {
         id: String,
     },
+    /// Keep a new project of `id`, named `name`, with no repository yet.
+    CreateProject {
+        id: String,
+        name: String,
+        description: String,
+    },
+    /// Name and describe the project of `id` anew.
+    EditProject {
+        id: String,
+        name: String,
+        description: String,
+    },
+    /// Add the repository holding `dir` to the project of `id`, as `alias`
+    /// or by its directory's name.
+    AddProjectRepository {
+        id: String,
+        dir: std::path::PathBuf,
+        alias: Option<String>,
+    },
+    /// Take the repository known as `alias` out of the project of `id`.
+    RemoveProjectRepository {
+        id: String,
+        alias: String,
+    },
+    /// Archive the project of `id`, or bring it back.
+    ArchiveProject {
+        id: String,
+        archived: bool,
+    },
     /// Sync the main checkouts with the worktrees of the task of `id`, or,
     /// with `on` false, bring them back where they were.
     SyncTask {

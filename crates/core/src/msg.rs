@@ -45,6 +45,8 @@ pub enum Msg {
     LocalIssuesClose,
     /// The new task's request was sent or put away.
     NewTaskClose,
+    /// The project's sheet was put away.
+    ProjectSheetClose,
     /// Put the sheet of resources away.
     ResourcesClose,
     /// The window opened, with the home directory the paths it draws

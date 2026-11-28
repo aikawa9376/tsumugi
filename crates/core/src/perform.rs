@@ -803,6 +803,31 @@ pub(crate) fn perform(
             }
             _ => Vec::new(),
         },
+        Action::ProjectOpen => {
+            let selected = cur.filter(|_| on_list);
+            let environment = selected.as_ref().map_or_else(
+                || crate::content::focused_environment(state),
+                |row| row.environment().clone(),
+            );
+            let project = match selected.as_ref().map(Item::own) {
+                Some(
+                    Item::Project(_, id) | Item::ProjectPart(_, id, _) | Item::Member(_, id, _),
+                ) => Some(id.clone()),
+                Some(Item::Task(_, task)) => {
+                    crate::tree::listed_issues(state.hosts.work(&environment))
+                        .iter()
+                        .find(|i| &i.id == task)
+                        .and_then(|i| i.project.clone())
+                }
+                _ => None,
+            };
+            state.overlays.menu = None;
+            state.overlays.project_sheet = Some(crate::overlay::ProjectSheet {
+                environment,
+                project,
+            });
+            Vec::new()
+        }
         Action::TaskSync => match cur.filter(|_| on_list) {
             Some(Item::Task(environment, id)) => {
                 let on = !crate::tree::listed_syncs(state.hosts.work(&environment))

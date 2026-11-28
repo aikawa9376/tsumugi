@@ -90,8 +90,13 @@ runs nothing.
 The script runs in a command terminal called Setup in the new worktree, which
 shows its output and stays until stopped. It is told where it runs in
 `TSUMUGI_ROOT_PATH`, the primary checkout, `TSUMUGI_WORKTREE_PATH` and
-`TSUMUGI_WORKSPACE_NAME`, the worktree's directory name. It stops at its first
-failing command.
+`TSUMUGI_WORKSPACE_NAME`, the worktree's directory name. In a worktree of a
+[task](projects.md), it is told the task too, so the servers, databases and
+containers it names are kept apart from other tasks': `TSUMUGI_TASK_ID`,
+`TSUMUGI_TASK_FOLDER`, and `TSUMUGI_TASK_PORT_BASE`, the first of a hundred
+ports chosen from the task's id, the same for every worktree of the task and
+every run, and seldom the same for two tasks. It stops at its first failing
+command.
 
 With `wait_for_setup` the agent, or the draft for one, starts only once the
 script ended well. A script that fails stops there: the worktree and what the

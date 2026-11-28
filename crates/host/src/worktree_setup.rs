@@ -146,6 +146,15 @@ pub fn read(dir: &Path) -> Result<Project, String> {
 
 /// What a setup script is told, beside the environment of every terminal.
 pub fn environment(primary: &Path, worktree: &Path) -> Vec<(String, String)> {
+    let mut told = paths(primary, worktree);
+    told.extend(crate::projects::task_environment(
+        &crate::projects::projects_root(),
+        worktree,
+    ));
+    told
+}
+
+fn paths(primary: &Path, worktree: &Path) -> Vec<(String, String)> {
     vec![
         (
             "TSUMUGI_ROOT_PATH".into(),

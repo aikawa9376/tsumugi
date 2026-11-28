@@ -202,6 +202,11 @@ fn facts(work: Option<&WorkSnapshot>) -> &TreeWork {
     work.map_or(&NONE, |w| &w.tree)
 }
 
+/// The local issues, tasks among them.
+pub fn listed_issues(work: Option<&WorkSnapshot>) -> &[tsumugi_model::LocalIssue] {
+    &facts(work).local_issues
+}
+
 /// The main checkouts kept at a task's worktrees.
 pub fn listed_syncs(work: Option<&WorkSnapshot>) -> &[tsumugi_model::project::Sync] {
     &facts(work).syncs

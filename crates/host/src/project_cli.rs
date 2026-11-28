@@ -156,9 +156,15 @@ async fn carry_out(watched: &Watched, what: What, cwd: &Path) -> Result<Shown, E
         What::Show(selector) => {
             Shown::One(with_store(&root(), move |store| store.project_named(&selector)).await?)
         }
-        What::Create { name, description } => {
-            Shown::One(projects::create(watched, name, description.unwrap_or_default()).await?)
-        }
+        What::Create { name, description } => Shown::One(
+            projects::create(
+                watched,
+                tsumugi_model::SessionId::new().to_string(),
+                name,
+                description.unwrap_or_default(),
+            )
+            .await?,
+        ),
         What::Edit {
             project,
             name,

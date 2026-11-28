@@ -18,23 +18,62 @@ pub(crate) async fn publish(watched: &Watched) -> Result<(), String> {
     Ok(())
 }
 
+/// The folder the work host keeps the projects' tasks in.
+pub(crate) fn projects_root() -> PathBuf {
+    crate::paths::data_dir().join("projects")
+}
+
+/// What a script set up in a task's worktree at `worktree` is told of the
+/// task, so the servers, databases and containers it names can be told apart
+/// from other tasks': its id, its folder, and the first of a hundred ports
+/// chosen from its id. Nothing for a worktree of no task.
+pub(crate) fn task_environment(root: &Path, worktree: &Path) -> Vec<(String, String)> {
+    let Ok(below) = worktree.strip_prefix(root) else {
+        return Vec::new();
+    };
+    let parts: Vec<_> = below.components().collect();
+    let [project, tasks, task, ..] = parts.as_slice() else {
+        return Vec::new();
+    };
+    if tasks.as_os_str() != "tasks" {
+        return Vec::new();
+    }
+    let task = task.as_os_str().to_string_lossy().into_owned();
+    let folder = root.join(project).join("tasks").join(&task);
+    // FNV-1a, so the port stays the same from one run to the next.
+    let hash = task.bytes().fold(0xcbf2_9ce4_8422_2325_u64, |hash, byte| {
+        (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
+    });
+    let port = 20_000 + (hash % 400) * 100;
+    vec![
+        ("TSUMUGI_TASK_ID".into(), task),
+        (
+            "TSUMUGI_TASK_FOLDER".into(),
+            folder.to_string_lossy().into_owned(),
+        ),
+        ("TSUMUGI_TASK_PORT_BASE".into(), port.to_string()),
+    ]
+}
+
 /// The folder the work host keeps for the task `task` of the project
 /// `project`: where its leader runs and its worktrees are made.
 pub(crate) fn task_folder(project: &str, task: &str) -> PathBuf {
-    crate::paths::data_dir()
-        .join("projects")
-        .join(project)
-        .join("tasks")
-        .join(task)
+    projects_root().join(project).join("tasks").join(task)
 }
 
-/// Keep a new project named `name`.
+/// Keep a new project of `id` named `name`.
 pub(crate) async fn create(
     watched: &Watched,
+    id: String,
     name: String,
     description: String,
 ) -> crate::delegation::Result<Project> {
-    let id = tsumugi_model::SessionId::new().to_string();
+    if id.parse::<tsumugi_model::SessionId>().is_err() {
+        return Err(Error::new(
+            Code::Invalid,
+            "A project needs an id Tsumugi made",
+        ));
+    }
     let made = with_store(&root(), move |store| {
         store.create_project(&id, &name, &description)
     })
@@ -269,6 +308,26 @@ pub(crate) fn leader_prompt(project: &Project, task: &tsumugi_model::LocalIssue)
 mod tests {
     use super::*;
     use tsumugi_model::project::Member;
+
+    #[test]
+    fn a_task_s_worktree_s_setup_is_told_its_task_and_ports_of_its_own() {
+        let root = Path::new("/data/projects");
+        let told = task_environment(root, Path::new("/data/projects/p1/tasks/t1/api"));
+        let value = |name: &str| told.iter().find(|(n, _)| n == name).map(|(_, v)| v.clone());
+        assert_eq!(value("TSUMUGI_TASK_ID").as_deref(), Some("t1"));
+        assert_eq!(
+            value("TSUMUGI_TASK_FOLDER").as_deref(),
+            Some("/data/projects/p1/tasks/t1")
+        );
+        let port: u64 = value("TSUMUGI_TASK_PORT_BASE").unwrap().parse().unwrap();
+        assert!((20_000..60_000).contains(&port) && port % 100 == 0);
+        let again = task_environment(root, Path::new("/data/projects/p1/tasks/t1/web"));
+        assert_eq!(told[2], again[2], "the same task, the same ports");
+        let other = task_environment(root, Path::new("/data/projects/p1/tasks/t2/api"));
+        assert_ne!(told[0], other[0]);
+        assert!(task_environment(root, Path::new("/src/api-wt/fix")).is_empty());
+        assert!(task_environment(root, Path::new("/data/projects/p1/other/t1")).is_empty());
+    }
 
     #[test]
     fn a_task_s_leader_is_told_the_repositories_how_to_add_one_to_the_task_and_the_request() {

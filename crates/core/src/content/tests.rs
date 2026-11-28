@@ -2476,3 +2476,28 @@ fn a_new_session_asked_on_a_project_or_its_tasks_asks_for_a_task_instead() {
         assert_eq!(closed.state().overlays.new_task, None);
     }
 }
+
+#[test]
+fn the_project_sheet_changes_the_project_selected_and_makes_one_elsewhere() {
+    let cases = [
+        (Item::Project(here(), "p1".into()), Some("p1")),
+        (Item::Member(here(), "p1".into(), "api".into()), Some("p1")),
+        (Item::Session(here(), "a".into()), None),
+    ];
+    for (row, project) in cases {
+        let opened = listed_with([session("a")])
+            .send(Msg::TreeSelect(Some(row.clone())))
+            .send(Msg::Focus(Area::Sidebar))
+            .send(Msg::Window(Action::ProjectOpen));
+        assert_eq!(
+            opened.state().overlays.project_sheet,
+            Some(crate::overlay::ProjectSheet {
+                environment: here(),
+                project: project.map(Into::into),
+            }),
+            "{row:?}"
+        );
+        let closed = opened.send(Msg::ProjectSheetClose);
+        assert_eq!(closed.state().overlays.project_sheet, None);
+    }
+}
