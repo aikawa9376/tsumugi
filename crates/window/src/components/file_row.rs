@@ -2,8 +2,9 @@ use std::path::Path;
 
 use dioxus::prelude::*;
 
-use super::{FileGlyph, ListRow};
+use super::{FileGlyph, ListRow, PlaceMark};
 use crate::file_icons;
+use crate::icons::Icon;
 
 /// How far a file tree's rows step in for each level.
 pub const FILE_INDENT: usize = 14;
@@ -61,6 +62,7 @@ pub fn FileRow(
     depth: usize,
     look: FileLook,
     #[props(default)] open: bool,
+    #[props(default)] disclosure: Option<Icon>,
     #[props(default)] label: Option<String>,
     #[props(default)] selected: bool,
     #[props(default)] title: Option<String>,
@@ -95,6 +97,7 @@ pub fn FileRow(
                     oncontextmenu.call(e);
                 }
             },
+            if let Some(icon) = disclosure { PlaceMark { icon } }
             FileGlyph { glyph: icon.glyph, style: colour }
             span { class: "list-row-name", "{name}" }
             {children}

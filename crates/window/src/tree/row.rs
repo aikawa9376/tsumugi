@@ -28,6 +28,27 @@ use crate::nav::{self, Item};
 use crate::rename::{Place as RenamePlace, SessionName};
 use crate::shell::overlays::menu_opener;
 
+fn disclosure(item: &Item, open: bool) -> Option<Icon> {
+    let foldable = match item {
+        Item::Task(..)
+        | Item::ProjectPart(..)
+        | Item::Across(..)
+        | Item::Heading(..)
+        | Item::GitHub(..) => true,
+        Item::InTask(_, own) => matches!(
+            own.as_ref(),
+            Item::Worktree(..) | Item::Heading(..) | Item::File { dir: true, .. }
+        ),
+        Item::InProject(_, own) => return disclosure(own, open),
+        _ => false,
+    };
+    foldable.then_some(if open {
+        Icon::ChevronDown
+    } else {
+        Icon::ChevronRight
+    })
+}
+
 /// What the worktree at `path` says of how its work stands.
 fn checkpoint_at<'a>(
     work: Option<&'a tsumugi_protocol::WorkSnapshot>,
@@ -283,6 +304,7 @@ pub(crate) fn TreeRow(item: Item, context: RowContext, on: RowEvents) -> Element
                 depth: view.depth(&it),
                 look,
                 open,
+                disclosure: disclosure(&it, open),
                 selected: is_sel,
                 title: row_tip(&it).to_owned(),
                 onclick: move |_| on.onopen.call(here.clone()),
@@ -615,7 +637,7 @@ pub(crate) fn TreeRow(item: Item, context: RowContext, on: RowEvents) -> Element
         Item::Terminal(_, id) => Some(runs_of(terminals, *id)),
         _ => None,
     };
-    let place_icon = match &it {
+    let place_icon = disclosure(&it, open).or_else(|| match &own {
         Item::Browser(..) => Some(Icon::World),
         Item::Resource(_, _, id) => Some(
             match keeper
@@ -632,10 +654,8 @@ pub(crate) fn TreeRow(item: Item, context: RowContext, on: RowEvents) -> Element
         Item::Workspace(_, _) if !open => Some(Icon::Folder),
         Item::Workspace(_, _) => Some(Icon::FolderOpen),
         Item::Worktree(_, _) => Some(Icon::GitBranch),
-        Item::Across(..) | Item::Heading(..) | Item::GitHub(..) if open => Some(Icon::ChevronDown),
-        Item::Across(..) | Item::Heading(..) | Item::GitHub(..) => Some(Icon::ChevronRight),
         _ => None,
-    };
+    });
     // What the console shows stands out wherever the selection is.
     let kind = match &own {
         Item::Browser(environment, worktree, id)
@@ -1004,6 +1024,40 @@ mod tests {
 
     use super::*;
     use crate::shell::status_bar::mode_tip;
+
+    #[test]
+    fn task_folders_and_their_foldable_rows_show_their_open_state() {
+        let env = EnvironmentId::unbound();
+        let wrap = |row| Item::InTask("t".into(), Box::new(row));
+        let rows = [
+            Item::Task(env.clone(), "t".into()),
+            wrap(Item::Worktree(env.clone(), "/t/r".into())),
+            wrap(Item::Heading(
+                env.clone(),
+                "/t/r".into(),
+                nav::Heading::Files,
+            )),
+            wrap(Item::Heading(
+                env.clone(),
+                "/t/r".into(),
+                nav::Heading::Sessions,
+            )),
+            wrap(Item::File {
+                environment: env.clone(),
+                worktree: "/t/r".into(),
+                path: "/t/r/src".into(),
+                dir: true,
+            }),
+        ];
+        for row in rows {
+            assert_eq!(disclosure(&row, false), Some(Icon::ChevronRight));
+            assert_eq!(disclosure(&row, true), Some(Icon::ChevronDown));
+        }
+        assert_eq!(
+            disclosure(&wrap(Item::Session(env, "s".into())), false),
+            None
+        );
+    }
 
     #[test]
     fn a_project_counts_the_work_of_its_repositories() {
