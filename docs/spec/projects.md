@@ -140,9 +140,10 @@ Under a project are four headings, each folding apart:
 - **Tasks**: its tasks once started, each with its leader, what runs in
   its folder, and each worktree made inside it with what runs there and
   its files;
-- **Repositories**: each of its repositories, listed as a workspace is, with
-  what runs in its main checkout and in the worktrees made outside tasks,
-  its own issues and resources; one on a work machine is marked with it;
+- **Repositories**: each of its repositories by its main checkout, with its
+  branch, what runs there, its own issues and resources, followed by each
+  of its worktrees made outside tasks with what runs there; one on a work
+  machine is marked with it;
 - **Resources**: the project's own resources;
 - **Issues**: its tasks saved and not started.
 
@@ -203,7 +204,7 @@ again until it is removed from the tree.
 - a row under a task stands for what it lists
 - a task's worktree holds its files
 - a task's folder is named by the task's title
-- a repository lists its own worktrees and main checkout beside a task's
+- a project's repository stands for its main checkout and lists its worktrees beside it
 - a repository whose main checkout alone runs beside a task shows it straight under it
 - a task of an archived project leaves its worktrees in their repository
 - an archived project is not listed and its repositories are listed as projects of their own

@@ -402,6 +402,21 @@ pub(crate) fn TreeRow(item: Item, context: RowContext, on: RowEvents) -> Element
                 .workspace_of(root)
                 .map(|w| w.name.clone())
                 .unwrap_or_else(|| short(root));
+            // As the rows list it: a project lists a repository's other
+            // worktrees beside it, each a workspace of its own named by its
+            // branch.
+            let listed = view
+                .narrowed(it.environment())
+                .workspaces
+                .iter()
+                .find(|w| &w.root == root);
+            let branch = listed.and_then(|w| w.branch.clone());
+            let beside = listed.is_some_and(nav::taken_apart);
+            let name = match (beside, &branch) {
+                (true, Some(branch)) => format!("{name} · {branch}"),
+                (true, None) => format!("{name} · {}", short(root)),
+                (false, _) => name,
+            };
             // Under a named project, a repository says the task it shows,
             // or else how many of the project's tasks are at work on it.
             let under = match view.project_of(&it) {
@@ -422,6 +437,7 @@ pub(crate) fn TreeRow(item: Item, context: RowContext, on: RowEvents) -> Element
             let shows = synced.and_then(|s| tasks.iter().find(|i| i.id == s.task));
             let meta = match (under, member, shows) {
                 (_, _, Some(task)) => format!("shows {}", task.title),
+                // A repository stands for its main checkout, by its branch.
                 (Some(project), Some(member), None) => {
                     let working = tasks
                         .iter()
@@ -429,11 +445,17 @@ pub(crate) fn TreeRow(item: Item, context: RowContext, on: RowEvents) -> Element
                         .filter(|i| i.state.is_active())
                         .filter(|i| i.members.iter().any(|m| m.alias == member.alias))
                         .count();
-                    match working {
-                        0 => String::new(),
-                        1 => "1 task".into(),
-                        n => format!("{n} tasks"),
-                    }
+                    let working = match working {
+                        0 => None,
+                        1 => Some("1 task".to_owned()),
+                        n => Some(format!("{n} tasks")),
+                    };
+                    let head = branch.clone();
+                    [head, working]
+                        .into_iter()
+                        .flatten()
+                        .collect::<Vec<_>>()
+                        .join(" · ")
                 }
                 _ => String::new(),
             };

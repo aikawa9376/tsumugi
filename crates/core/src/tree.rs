@@ -424,8 +424,11 @@ fn reveal(
             true,
         );
     }
+    // A worktree a project lists beside its repository is a workspace row
+    // of its own.
     for container in [
         Item::Workspace(environment.clone(), root.to_path_buf()),
+        Item::Workspace(environment.clone(), path.to_path_buf()),
         Item::Worktree(environment.clone(), path.to_path_buf()),
         Item::Heading(environment.clone(), path.to_path_buf(), heading),
     ] {
@@ -548,7 +551,8 @@ pub(crate) fn build(view: &mut TreeView, hosts: &Hosts, pages: &[(EnvironmentId,
         .map(|task| task.dir.clone())
         .collect();
     // A task's worktrees are listed under its task alone; they are the
-    // keeper's, as the tasks are.
+    // keeper's, as the tasks are. A project's repository stands for its
+    // main checkout, its other worktrees listed beside it.
     let apart = |environment: &EnvironmentId, tree: &Tree| {
         let none: &[PathBuf] = &[];
         let dirs = if environment == keeper {
@@ -556,7 +560,15 @@ pub(crate) fn build(view: &mut TreeView, hosts: &Hosts, pages: &[(EnvironmentId,
         } else {
             none
         };
-        nav::apart_from_tasks(tree, dirs)
+        let repositories: Vec<PathBuf> = own
+            .projects
+            .iter()
+            .filter(|p| !p.archived)
+            .flat_map(|p| p.repositories.iter())
+            .filter(|m| m.is_in(environment, keeper))
+            .map(|m| m.path.clone())
+            .collect();
+        nav::apart(tree, dirs, &repositories)
     };
     for (environment, host) in hosts.each() {
         view.folds.rest(
