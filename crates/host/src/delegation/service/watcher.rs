@@ -265,6 +265,11 @@ impl Watcher {
                 .is_some_and(|known| adapter.conversation_matches_title(title, known))
         {
             self.resolved.remove(&record.id);
+            let conversation = record
+                .conversation
+                .clone()
+                .expect("matched known conversation");
+            Self::publish_conversation(context, record, native, &conversation).await?;
             return Ok(true);
         }
         let id = record.id;
@@ -274,12 +279,15 @@ impl Watcher {
             .filter(|(asked, _)| asked == title)
             .map(|(_, conversation)| conversation);
         if let Some(conversation) = adapter.conversation_title(title).or(resolved) {
-            let learned = conversation.clone();
-            context
-                .call(move |store| store.learn_conversation(id, &learned))
-                .await?;
-            record.conversation = Some(conversation);
+            Self::publish_conversation(context, record, native, &conversation).await?;
             return Ok(true);
+        }
+        if record.agent == Agent::Codex
+            && !adapter.conversation_title_needs_lookup(title)
+            && let Some(conversation) = record.conversation.clone()
+        {
+            Self::publish_conversation(context, record, native, &conversation).await?;
+            return Ok(false);
         }
         let discovering = record.conversation.is_none();
         if (discovering || adapter.conversation_title_needs_lookup(title))
@@ -328,6 +336,35 @@ impl Watcher {
             });
         }
         Ok(false)
+    }
+
+    /// Keeps the delegation record and the terminal's visible identity in
+    /// step once a conversation has been confirmed by a title or rollout.
+    async fn publish_conversation(
+        context: &Context,
+        record: &mut Session,
+        native: &tsumugi_term::Session,
+        conversation: &str,
+    ) -> Result<()> {
+        if record.conversation.as_deref() != Some(conversation) {
+            let (id, learned) = (record.id, conversation.to_owned());
+            context
+                .call(move |store| store.learn_conversation(id, &learned))
+                .await?;
+            record.conversation = Some(conversation.to_owned());
+        }
+        if crate::sessions::conversation_of(native).as_deref() != Some(conversation) {
+            context
+                .daemon
+                .tag(
+                    native.id,
+                    crate::sessions::conversation_tags(conversation),
+                    tags::holding(&native.tags, crate::sessions::CONVERSATION),
+                )
+                .await
+                .map_err(Error::storage)?;
+        }
+        Ok(())
     }
 
     /// Hands a Codex session its oldest waiting message through Codex's own queue.
