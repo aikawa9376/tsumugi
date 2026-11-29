@@ -148,7 +148,8 @@ Under a project are four headings, each folding apart:
 - **Resources**: the project's own resources;
 - **Issues**: its tasks saved and not started.
 
-A task's folder is not listed again as a directory of its own, and a
+A task's folder is not listed again as a directory of its own, nor is one
+a deleted task left behind, and a
 worktree made in it is not listed in its repository's workspace: the
 repository shows its main checkout, with its files and what runs there,
 whether or not the task is synced into it. Where the window names a task's
@@ -200,6 +201,7 @@ again until it is removed from the tree.
 - adding to the tree from a named project adds a repository to it
 - a directory outside git added from a project is listed as a project of its own
 - a task's folder and its worktrees are listed under the task alone
+- a folder left by a deleted task is listed as no project
 - a task's worktree is not the repository's even while synced
 - a session in a task's worktree is revealed under its task
 - a row under a task stands for what it lists

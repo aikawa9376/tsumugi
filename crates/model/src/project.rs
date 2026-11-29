@@ -204,8 +204,10 @@ pub fn alias_for(path: &Path) -> String {
 /// The workspaces of `tree`, of `environment`, that no project of
 /// `projects` not archived names, in the tree's order: each is listed as a
 /// project of its own. The workspaces in a task's folder, of `tasks`, are
-/// listed under the task instead. `keeper` is the environment whose work
-/// host keeps the projects.
+/// listed under the task instead, and those in the tasks' folder of a
+/// project not archived are listed nowhere, so a task deleted leaves no
+/// folder of its own at the top. `keeper` is the environment whose work host
+/// keeps the projects.
 pub fn unnamed(
     tree: &crate::Tree,
     environment: &crate::EnvironmentId,
@@ -220,10 +222,18 @@ pub fn unnamed(
                 .any(|m| m.path == root && m.is_in(environment, keeper))
         })
     };
+    let tasks_kept = |root: &Path| {
+        environment == keeper
+            && projects.iter().filter(|p| !p.archived).any(|p| {
+                !p.folder.as_os_str().is_empty() && root.starts_with(p.folder.join("tasks"))
+            })
+    };
     tree.workspaces
         .iter()
         .map(|ws| &ws.root)
-        .filter(|root| !named(root) && !tasks.iter().any(|dir| root.starts_with(dir)))
+        .filter(|root| {
+            !named(root) && !tasks.iter().any(|dir| root.starts_with(dir)) && !tasks_kept(root)
+        })
         .cloned()
         .collect()
 }
@@ -397,6 +407,33 @@ mod tests {
                 .found("/tasks/t1", None)
                 .build();
             assert!(unnamed(&t, &here(), &here(), &[], &[PathBuf::from("/tasks/t1")]).is_empty());
+        }
+
+        #[test]
+        fn a_folder_left_by_a_deleted_task_is_listed_as_no_project() {
+            let t = tree()
+                .session(session("lead").cwd("/data/p1/tasks/gone"))
+                .session(session("work").cwd("/data/p1/tasks/gone/api"))
+                .session(session("old").cwd("/data/p2/tasks/old"))
+                .found("/data/p1/tasks/gone", None)
+                .checkout(
+                    "/data/p1/tasks/gone/api",
+                    "/data/p1/tasks/gone/api",
+                    "tsumugi/gone",
+                )
+                .found("/data/p2/tasks/old", None)
+                .build();
+            let projects = [
+                project("p1", "EC").folder("/data/p1").build(),
+                project("p2", "Old").folder("/data/p2").archived().build(),
+            ];
+            assert_eq!(
+                unnamed(&t, &here(), &here(), &projects, &[]),
+                [PathBuf::from("/data/p2/tasks/old")],
+                "an archived project's tasks leave their folders listed"
+            );
+            let there = EnvironmentId::new("there");
+            assert_eq!(unnamed(&t, &there, &here(), &projects, &[]).len(), 3);
         }
     }
 }
