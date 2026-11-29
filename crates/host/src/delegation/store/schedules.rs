@@ -557,19 +557,6 @@ impl Store {
         transaction.commit()?;
         Ok(settled)
     }
-
-    /// The profile a queued issue is to be worked with; none for the default.
-    pub fn local_issue_profile(&self, id: &str) -> Result<Option<String>> {
-        Ok(self
-            .connection
-            .query_row(
-                "SELECT profile FROM schedule_issues WHERE issue = ?1",
-                [id],
-                |r| r.get(0),
-            )
-            .optional()?
-            .flatten())
-    }
 }
 
 fn schedule_row(row: &Row<'_>) -> rusqlite::Result<(Schedule, u64)> {
@@ -808,7 +795,11 @@ mod tests {
             ("Triage", "Triage new issues")
         );
         assert_eq!(
-            store.local_issue_profile(&issue.id).unwrap().as_deref(),
+            store
+                .local_issue_launch(&issue.id)
+                .unwrap()
+                .profile
+                .as_deref(),
             Some("work")
         );
         // The directory's queue then takes it as any other issue.

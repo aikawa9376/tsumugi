@@ -41,6 +41,10 @@ impl Work {
         &self.0.tree
     }
 
+    pub(crate) fn profile_models(&self) -> &[tsumugi_model::ProfileModels] {
+        &self.0.profile_models
+    }
+
     /// The work with `change` made; whether that changed it.
     fn apply(&mut self, change: Change) -> bool {
         self.0.apply(change)
@@ -53,6 +57,7 @@ impl Work {
         Work(WorkSnapshot {
             seq: self.0.seq,
             agents: self.0.agents.clone(),
+            profile_models: self.0.profile_models.clone(),
             details: DetailsWork {
                 sessions: BTreeMap::new(),
                 repositories: BTreeMap::new(),
@@ -711,6 +716,7 @@ fn common(change: &Change) -> bool {
                 | DetailsChange::UsageUnavailable { .. }
                 | DetailsChange::System { .. },
         ) | Change::Config(_)
+            | Change::ProfileModels(_)
     )
 }
 
@@ -764,8 +770,7 @@ fn in_sight(change: &Change, sight: &Sight) -> bool {
         Change::Prompt(PromptChange::Commands { read }) => {
             sight.commands.as_ref().is_some_and(|s| read.is_for(s))
         }
-        Change::Config(_) => true,
-        Change::Console(_) => true,
+        Change::Config(_) | Change::Console(_) | Change::ProfileModels(_) => true,
     }
 }
 

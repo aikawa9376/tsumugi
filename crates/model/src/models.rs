@@ -35,6 +35,13 @@ pub struct ProfileModels {
     pub models: Option<Vec<ProviderModel>>,
 }
 
+impl ProfileModels {
+    /// Check the model against the provider's answer, when it has one.
+    pub fn check(&self, model: &str) -> Result<(), String> {
+        check_model(&self.profile, Some(model), self.models.as_deref())
+    }
+}
+
 /// A profile as the catalog asks of it: what it is, and what its provider
 /// is asked through, which, when it changes, makes the list asked before
 /// another's.
@@ -71,8 +78,14 @@ impl ModelCatalog {
     /// Takes in the profiles the settings hold now, `default` being the one a
     /// task that names none starts from. A profile asked through anything
     /// other than before is a new generation with no list yet; the others
-    /// keep theirs; one no longer held is forgotten.
-    pub fn configure(&mut self, profiles: Vec<Asked>, default: ProfileId) {
+    /// keep theirs; one no longer held is forgotten. Returns whether the
+    /// configuration changed.
+    pub fn configure(&mut self, profiles: Vec<Asked>, default: ProfileId) -> bool {
+        if self.default.as_ref() == Some(&default)
+            && self.entries.iter().map(|e| &e.asked).eq(profiles.iter())
+        {
+            return false;
+        }
         let mut entries = Vec::with_capacity(profiles.len());
         for asked in profiles {
             let kept = self
@@ -94,6 +107,7 @@ impl ModelCatalog {
         }
         self.entries = entries;
         self.default = Some(default);
+        true
     }
 
     /// Each profile to ask, with the generation its answer is to be learned
@@ -136,29 +150,37 @@ impl ModelCatalog {
     /// variant of the listed model before it.
     pub fn check(&self, profile: &ProfileId, model: Option<&str>) -> Result<(), String> {
         let entry = self.entries.iter().find(|e| &e.asked.profile == profile);
-        let (Some(model), Some(list)) = (model, entry.and_then(|e| e.models.as_ref())) else {
-            return Ok(());
-        };
-        let model = model.trim();
-        let base = match model.strip_suffix(']').and_then(|m| m.rsplit_once('[')) {
-            Some((base, _)) if !base.is_empty() => base,
-            _ => model,
-        };
-        if list
-            .iter()
-            .any(|m| m.id == base || m.resolved.as_deref() == Some(base))
-        {
-            return Ok(());
-        }
-        let listed = list
-            .iter()
-            .map(|m| m.id.as_str())
-            .collect::<Vec<_>>()
-            .join(", ");
-        Err(format!(
-            "profile `{profile}` does not list the model `{model}`; choose one of: {listed}"
-        ))
+        check_model(profile, model, entry.and_then(|e| e.models.as_deref()))
     }
+}
+
+fn check_model(
+    profile: &ProfileId,
+    model: Option<&str>,
+    list: Option<&[ProviderModel]>,
+) -> Result<(), String> {
+    let (Some(model), Some(list)) = (model, list) else {
+        return Ok(());
+    };
+    let model = model.trim();
+    let base = match model.strip_suffix(']').and_then(|m| m.rsplit_once('[')) {
+        Some((base, _)) if !base.is_empty() => base,
+        _ => model,
+    };
+    if list
+        .iter()
+        .any(|m| m.id == base || m.resolved.as_deref() == Some(base))
+    {
+        return Ok(());
+    }
+    let listed = list
+        .iter()
+        .map(|m| m.id.as_str())
+        .collect::<Vec<_>>()
+        .join(", ");
+    Err(format!(
+        "profile `{profile}` does not list the model `{model}`; choose one of: {listed}"
+    ))
 }
 
 #[cfg(test)]

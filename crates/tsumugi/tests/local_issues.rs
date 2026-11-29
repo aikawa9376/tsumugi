@@ -11,8 +11,8 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 
 use support::isolated::{Hosts, isolated};
-use tsumugi_model::{LocalIssue, LocalIssueState, NewLocalIssue, SessionId};
-use tsumugi_protocol::{Answer, Ask, Event, Request, SPOKEN, decode, encode};
+use tsumugi_model::{LocalIssue, LocalIssueState, NewLocalIssue, SessionId, TryAs};
+use tsumugi_protocol::{Answer, Ask, Event, Request, SPOKEN, WorkSnapshot, decode, encode};
 
 fn link(root: &Path) -> std::io::BufReader<UnixStream> {
     let stream = UnixStream::connect(root.join("work.sock")).unwrap();
@@ -71,15 +71,7 @@ fn waiting_for(
 ) -> Vec<LocalIssue> {
     let deadline = Instant::now() + Duration::from_secs(20);
     loop {
-        reader
-            .get_mut()
-            .write_all(encode(&Request::Snapshot).as_bytes())
-            .unwrap();
-        let issues = loop {
-            if let Event::Snapshot(work) = event(reader) {
-                break work.tree.local_issues;
-            }
-        };
+        let issues = snapshot(reader).tree.local_issues;
         if ready(&issues) {
             return issues;
         }
@@ -88,6 +80,149 @@ fn waiting_for(
             "issues did not progress: {issues:?}"
         );
         std::thread::sleep(Duration::from_millis(25));
+    }
+}
+
+fn snapshot(reader: &mut std::io::BufReader<UnixStream>) -> WorkSnapshot {
+    reader
+        .get_mut()
+        .write_all(encode(&Request::Snapshot).as_bytes())
+        .unwrap();
+    loop {
+        if let Event::Snapshot(work) = event(reader) {
+            return *work;
+        }
+    }
+}
+
+#[test]
+fn a_project_task_starts_its_read_only_leader_with_the_chosen_profile_and_model() {
+    let hosts = Hosts::new();
+    let root = hosts.0.path();
+    let agent = root.join("agent.sh");
+    std::fs::write(
+        &agent,
+        r#"profile=$1
+runs=$2
+shift 2
+case " $* " in
+  ' app-server ')
+    read -r request
+    printf '{"id":"tsumugi-init","result":{}}\n'
+    read -r request
+    read -r request
+    case "$request" in
+      *model/list*) printf '{"id":"tsumugi-query","result":{"data":[{"id":"%s-model","displayName":"Test model"}]}}\n' "$profile" ;;
+      *config/read*) printf '{"id":"tsumugi-query","result":{"config":{}}}\n' ;;
+      *) printf '{"id":"tsumugi-query","result":{}}\n' ;;
+    esac
+    ;;
+  *' --no-alt-screen '*)
+    printf '%s\n' "$@" > "$runs/$profile.args"
+    mv "$runs/$profile.args" "$runs/$profile"
+    exec sleep 600
+    ;;
+  *) printf '[]\n' ;;
+esac
+"#,
+    )
+    .unwrap();
+    let config = root.join("config/tsumugi");
+    std::fs::create_dir_all(&config).unwrap();
+    let profile = |id: &str| {
+        format!(
+            "[[profiles]]\nid = \"{id}\"\nagent = \"codex\"\n[profiles.codex]\nmodel = \"{id}-configured\"\n[profiles.launch]\ncommand = [\"/bin/sh\", \"{}\", \"{id}\", \"{}\"]\nvia_shell = false\n",
+            agent.display(),
+            root.display(),
+        )
+    };
+    std::fs::write(
+        config.join("settings.toml"),
+        format!(
+            "profile = \"usual\"\n{}{}",
+            profile("usual"),
+            profile("review")
+        ),
+    )
+    .unwrap();
+    hosts.run(&["terminal", "list", "--json"]);
+    let mut window = link(root);
+    let deadline = Instant::now() + Duration::from_secs(20);
+    let catalog = loop {
+        let catalog = snapshot(&mut window).profile_models;
+        if catalog
+            .iter()
+            .any(|p| p.profile.as_str() == "review" && p.models.is_some())
+        {
+            break catalog;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "no models from the work host: {catalog:?}"
+        );
+        std::thread::sleep(Duration::from_millis(25));
+    };
+    assert!(
+        catalog
+            .iter()
+            .any(|p| p.default && p.profile.as_str() == "usual")
+    );
+    let project = SessionId::new().to_string();
+    assert_eq!(
+        ask(
+            &mut window,
+            Ask::CreateProject {
+                id: project.clone(),
+                name: "Example".into(),
+                description: String::new(),
+            }
+        ),
+        Answer::Done
+    );
+    let task = |title: &str| NewLocalIssue {
+        id: SessionId::new().to_string(),
+        dir: Default::default(),
+        title: title.into(),
+        body: "Read the project.".into(),
+        project: Some(project.clone()),
+    };
+    let selected = task("Review");
+    assert!(matches!(
+        ask(&mut window, Ask::StartTask {
+            issue: selected.clone(),
+            launch: TryAs::parse("review:usual-model").unwrap(),
+        }),
+        Answer::Failed { text } if text.contains("does not list the model")
+    ));
+    assert_eq!(
+        ask(
+            &mut window,
+            Ask::StartTask {
+                issue: selected,
+                launch: TryAs::parse("review:review-model").unwrap(),
+            }
+        ),
+        Answer::Done
+    );
+    let saved = task("Saved");
+    assert_eq!(
+        ask(&mut window, Ask::CreateLocalIssue(saved.clone())),
+        Answer::Done
+    );
+    let issues = waiting_for(&mut window, |issues| {
+        issues.len() == 2 && root.join("review").exists()
+    });
+    assert_eq!(issues[1].state, LocalIssueState::Open);
+    assert!(!root.join("usual").exists());
+    assert_eq!(
+        ask(&mut window, Ask::StartLocalIssue { id: saved.id }),
+        Answer::Done
+    );
+    waiting_for(&mut window, |_| root.join("usual").exists());
+    for (profile, model) in [("review", "review-model"), ("usual", "usual-configured")] {
+        let args = std::fs::read_to_string(root.join(profile)).unwrap();
+        assert!(args.contains(&format!("--model\n{model}\n")), "{args}");
+        assert!(args.contains("--sandbox\nread-only\n"), "{args}");
     }
 }
 
