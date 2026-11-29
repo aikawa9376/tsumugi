@@ -345,7 +345,14 @@ fn a_task_at_work(synced: bool) -> Scenario {
             .listed(
                 listed()
                     .session(session("work").cwd("/tasks/t1/r"))
+                    .session(session("lead").cwd("/tasks/t1"))
+                    .session(session("other").cwd("/tasks/t1/other"))
                     .terminal(shell(7, "/tasks/t1/r"))
+                    .found("/tasks/t1", None)
+                    .found(
+                        "/tasks/t1/other",
+                        Some(worktree("/tasks/t1/other", "/other", "branch")),
+                    )
                     .found(
                         "/tasks/t1/r",
                         Some(worktree("/tasks/t1/r", "/r", "tsumugi/t1")),
@@ -353,6 +360,51 @@ fn a_task_at_work(synced: bool) -> Scenario {
                     .found("/r", Some(worktree("/r", "/r", "main"))),
             ),
     )
+}
+
+#[test]
+fn clicking_one_task_worktree_folds_it_without_affecting_its_sibling_or_folder() {
+    let wrap = |item| Item::InTask("t1".into(), Box::new(item));
+    let first = wrap(Item::Worktree(here(), "/tasks/t1/r".into()));
+    let second = wrap(Item::Worktree(here(), "/tasks/t1/other".into()));
+    let run = a_task_at_work(false)
+        .send(Msg::RowClicked(first.clone()))
+        .send(Msg::RowClicked(second.clone()));
+    let rows = run.state().tree.rows();
+    assert!(rows.contains(&wrap(Item::Session(here(), "lead".into()))));
+    assert!(rows.contains(&wrap(Item::Session(here(), "work".into()))));
+    assert!(rows.contains(&wrap(Item::Terminal(here(), 7))));
+    assert!(rows.contains(&wrap(Item::Session(here(), "other".into()))));
+    let folded = run.send(Msg::RowClicked(first.clone()));
+    let rows = folded.state().tree.rows();
+    assert!(!rows.contains(&wrap(Item::Session(here(), "work".into()))));
+    assert!(!rows.contains(&wrap(Item::Terminal(here(), 7))));
+    assert!(!rows.contains(&wrap(Item::Heading(
+        here(),
+        "/tasks/t1/r".into(),
+        crate::tree::nav::Heading::Sessions,
+    ))));
+    assert!(!rows.contains(&wrap(Item::Heading(
+        here(),
+        "/tasks/t1/r".into(),
+        crate::tree::nav::Heading::Terminals,
+    ))));
+    assert!(!rows.contains(&wrap(Item::Heading(
+        here(),
+        "/tasks/t1/r".into(),
+        crate::tree::nav::Heading::Files
+    ))));
+    assert!(rows.contains(&wrap(Item::Session(here(), "lead".into()))));
+    assert!(rows.contains(&wrap(Item::Session(here(), "other".into()))));
+    assert!(folded.state().tree.folds.is_open(&second));
+    let reopened = folded.send(Msg::RowClicked(first));
+    assert!(
+        reopened
+            .state()
+            .tree
+            .rows()
+            .contains(&wrap(Item::Session(here(), "work".into())))
+    );
 }
 
 #[test]
