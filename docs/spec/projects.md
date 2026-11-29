@@ -148,7 +148,10 @@ Under a project are four headings, each folding apart:
 A task's folder is not listed again as a directory of its own, and a
 worktree made in it is not listed in its repository's workspace: the
 repository shows its main checkout, with its files and what runs there,
-whether or not the task is synced into it. A repository's row says how many
+whether or not the task is synced into it. Where the window names a task's
+folder or a place in it, as the header, a window's strip and a session's
+details do, it names it by the task's title rather than the folder's.
+A repository's row says how many
 of the project's tasks are at work on it, since they may change the same
 files; Tsumugi neither merges nor stops one for another.
 
@@ -196,6 +199,8 @@ again until it is removed from the tree.
 - a task's folder and its worktrees are listed under the task alone
 - a task's worktree is not the repository's even while synced
 - a session in a task's worktree is revealed under its task
+- a row under a task stands for what it lists
+- a task's folder is named by the task's title
 - a repository lists its own worktrees and main checkout beside a task's
 - a repository whose main checkout alone runs beside a task shows it straight under it
 - a task of an archived project leaves its worktrees in their repository

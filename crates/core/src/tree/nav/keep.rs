@@ -22,7 +22,7 @@ pub fn row_kept(
     if list.contains(selected) {
         return None;
     }
-    if let Some(row) = rows_of_same(selected).find(|row| list.contains(row)) {
+    if let Some(row) = rows_of_same(selected).find_map(|row| listed_as(list, &row)) {
         return Some(row);
     }
     row_of(list, tree, selected.environment(), shown, place)
@@ -125,7 +125,15 @@ pub fn row_of(
     if let Some(ws) = tree.workspace_of(&place.worktree) {
         rows.push(Item::Workspace(environment.clone(), ws.root.clone()));
     }
-    rows.into_iter().find(|item| list.contains(item))
+    rows.into_iter().find_map(|item| listed_as(list, &item))
+}
+
+/// The row of `list` that is `item`, or that lists it under a task: a
+/// task's worktrees and what runs in them have no row of their own.
+fn listed_as(list: &[Item], item: &Item) -> Option<Item> {
+    list.iter()
+        .find(|row| *row == item || matches!(row, Item::InTask(_, own) if **own == *item))
+        .cloned()
 }
 
 /// The headings the rows of what `shown` shows sit under: its repository's,

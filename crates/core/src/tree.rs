@@ -933,14 +933,37 @@ pub fn github_title(work: Option<&WorkSnapshot>, tab: &Tab) -> Option<String> {
     }
 }
 
-/// Where the focused window is, while it shows something.
-pub fn crumbs(showing: &Showing, work: Option<&WorkSnapshot>) -> Option<Crumbs> {
+/// How `path` is named to the user when it is in the folder of one of
+/// `tasks`: by the task's title, then the rest of the path below its
+/// folder. The folder itself is named by the task's id, which says nothing
+/// of the task at a glance.
+pub fn task_named(path: &Path, tasks: &[tsumugi_model::LocalIssue]) -> Option<String> {
+    let task = tasks
+        .iter()
+        .filter(|t| !t.dir.as_os_str().is_empty() && path.starts_with(&t.dir))
+        .max_by_key(|t| t.dir.components().count())?;
+    let rest = path.strip_prefix(&task.dir).ok()?;
+    Some(if rest.as_os_str().is_empty() {
+        task.title.clone()
+    } else {
+        format!("{}/{}", task.title, rest.display())
+    })
+}
+
+/// Where the focused window is, while it shows something, a task's folder
+/// named by the task of `tasks`.
+pub fn crumbs(
+    showing: &Showing,
+    work: Option<&WorkSnapshot>,
+    tasks: &[tsumugi_model::LocalIssue],
+) -> Option<Crumbs> {
     let tab = showing.tab.as_ref()?;
     let place = showing.place.as_ref()?;
     let tree = listed(work);
-    let workspace = tree
-        .workspace_of(&place.worktree)
-        .map(|w| (w.name.clone(), w.scratch));
+    let workspace = tree.workspace_of(&place.worktree).map(|w| {
+        let name = task_named(&w.root, tasks).unwrap_or_else(|| w.name.clone());
+        (name, w.scratch)
+    });
     let target = match tab {
         Tab::Browser { .. } => "Browser".into(),
         Tab::Session(_, id) => nav::find(tree, id)

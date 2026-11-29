@@ -125,7 +125,7 @@ fn WindowStrip(id: WindowId, strip: Strip) -> Element {
             Spacer {}
             if let Some(w) = &strip.worktree {
                 span { class: "win-where", title: "{short(w)}",
-                    "{w.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| short(w))}"
+                    "{super::where_named(w, tsumugi_core::tree::listed_issues(app.hosts.read().own().work.as_ref()))}"
                 }
             }
             IconButton {

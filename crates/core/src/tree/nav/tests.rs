@@ -2208,3 +2208,9 @@ fn a_project_whose_name_matches_the_filter_keeps_all_it_holds() {
     let narrowed = narrowed_with_projects(&tree, "zzz", &[], &projects, &here(), &here());
     assert!(narrowed.workspaces.is_empty());
 }
+
+#[test]
+fn a_row_under_a_task_stands_for_what_it_lists() {
+    let row = Item::InTask("t1".into(), Box::new(session("work")));
+    assert_eq!(stands_for(&row, &[]), [Tab::Session(here(), "work".into())]);
+}

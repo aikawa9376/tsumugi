@@ -203,7 +203,7 @@ pub(super) fn TabsBar(
             // path, and here it would crowd the tabs out.
             if let Some(p) = &current {
                 span { class: "tabs-where", title: "{short(&p.worktree)}",
-                    "{p.worktree.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| short(&p.worktree))}"
+                    "{super::where_named(&p.worktree, tsumugi_core::tree::listed_issues(app.hosts.read().own().work.as_ref()))}"
                 }
             }
             for tab in tabs {

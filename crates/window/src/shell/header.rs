@@ -24,7 +24,18 @@ pub(crate) fn Header(ontoggle: EventHandler<Side>) -> Element {
         (
             environment.clone(),
             hosts.name(&environment),
-            tree::crumbs(&showing, work),
+            tree::crumbs(
+                &showing,
+                work,
+                tree::listed_issues(hosts.own().work.as_ref()),
+            )
+            .map(|c| {
+                let tasks = tree::listed_issues(hosts.own().work.as_ref());
+                let path = tree::task_named(&c.worktree, tasks).unwrap_or_else(|| {
+                    tsumugi_core::picker::short(&c.worktree, &crate::paths::home())
+                });
+                (c, path)
+            }),
             view.waiting().len(),
             hosts
                 .each()
@@ -63,13 +74,13 @@ pub(crate) fn Header(ontoggle: EventHandler<Side>) -> Element {
                     if cfg!(target_os = "linux") { dioxus::desktop::window().toggle_maximized(); }
                 },
                 span { class: "header-crumbs-item header-crumbs-environment", IconView { icon: kind.icon(), size: 14 } "{name}" }
-                if let Some(c) = &crumbs {
+                if let Some((c, path)) = &crumbs {
                     span { class: "header-crumbs-sep", IconView { icon: Icon::ChevronRight, size: 12 } }
                     if let Some((name, scratch)) = &c.workspace {
                         span { class: "header-crumbs-item", IconView { icon: if *scratch { Icon::Notes } else { Icon::Folder }, size: 14 } "{name}" }
                         span { class: "header-crumbs-sep", IconView { icon: Icon::ChevronRight, size: 12 } }
                     }
-                    span { class: "header-crumbs-item header-crumbs-path", IconView { icon: Icon::GitBranch, size: 14 } "{tsumugi_core::picker::short(&c.worktree, &crate::paths::home())}" }
+                    span { class: "header-crumbs-item header-crumbs-path", IconView { icon: Icon::GitBranch, size: 14 } "{path}" }
                     span { class: "header-crumbs-sep", IconView { icon: Icon::ChevronRight, size: 12 } }
                     span { "{c.target}" }
                 }

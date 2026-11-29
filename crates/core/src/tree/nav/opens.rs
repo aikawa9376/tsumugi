@@ -138,7 +138,9 @@ pub fn stands_for(item: &Item, terminals: &[TerminalSession]) -> Vec<Tab> {
             worktree: worktree.clone(),
             id: *id,
         }],
-        Item::Gathered(own) => stands_for(own, terminals),
+        Item::Gathered(own) | Item::InTask(_, own) | Item::InProject(_, own) => {
+            stands_for(own, terminals)
+        }
         Item::Waiting(environment, id) | Item::Session(environment, id) => {
             vec![Tab::Session(environment.clone(), id.clone())]
         }

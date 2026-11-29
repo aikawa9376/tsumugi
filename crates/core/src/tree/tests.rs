@@ -679,7 +679,7 @@ fn a_pull_request_s_tab_is_named_by_its_title_where_the_window_shows_it() {
             take_keys: true,
         });
     let showing = run.state().content.showing();
-    let crumbs = crumbs(&showing, run.state().hosts.work(&here())).unwrap();
+    let crumbs = crumbs(&showing, run.state().hosts.work(&here()), &[]).unwrap();
     assert_eq!(crumbs.target, "Fix it");
 }
 
@@ -714,6 +714,29 @@ fn the_status_line_says_why_the_sessions_cannot_be_listed_while_they_cannot() {
 }
 
 #[test]
+fn a_task_s_folder_is_named_by_the_task_s_title() {
+    let task = tsumugi_model::LocalIssue {
+        members: Vec::new(),
+        id: "29cf7517".into(),
+        dir: "/tasks/29cf7517".into(),
+        title: "Members".into(),
+        body: String::new(),
+        state: tsumugi_model::LocalIssueState::Running,
+        record: None,
+        session: None,
+        error: None,
+        schedule: None,
+        attempts: Vec::new(),
+        project: Some("p1".into()),
+    };
+    let tasks = [task];
+    let named = |path: &str| task_named(Path::new(path), &tasks);
+    assert_eq!(named("/tasks/29cf7517").as_deref(), Some("Members"));
+    assert_eq!(named("/tasks/29cf7517/api").as_deref(), Some("Members/api"));
+    assert_eq!(named("/r"), None);
+}
+
+#[test]
 fn the_header_names_where_the_focused_window_is() {
     let run = Scenario::new()
         .event(listing([session("a").cwd("/r")]))
@@ -721,6 +744,7 @@ fn the_header_names_where_the_focused_window_is() {
     let got = crumbs(
         &run.state().content.showing(),
         run.state().hosts.own().work.as_ref(),
+        &[],
     );
     assert_eq!(
         got,
@@ -734,7 +758,8 @@ fn the_header_names_where_the_focused_window_is() {
     assert_eq!(
         crumbs(
             &nothing.state().content.showing(),
-            nothing.state().hosts.own().work.as_ref()
+            nothing.state().hosts.own().work.as_ref(),
+            &[]
         ),
         None
     );

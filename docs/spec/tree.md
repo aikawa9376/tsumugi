@@ -172,8 +172,8 @@ overwritten. What is made is selected once it is listed.
 
 A row of a session, a shell or a Neovim shows the numbers of the content's tabs
 it is shown in, and the row of what the focused window shows stands out.
-Moving the cursor to one of these rows shows its tab while the keys stay in
-Tree. A file already open in a tab follows the cursor too; moving through
+Moving the cursor to one of these rows, wherever it is listed, under a task
+too, shows its tab while the keys stay in Tree. A file already open in a tab follows the cursor too; moving through
 files does not start an editor.
 
 A session opened by another session is listed where the directory it runs

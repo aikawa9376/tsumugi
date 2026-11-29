@@ -49,7 +49,7 @@ pub struct Fact {
 
 impl Fact {
     /// A fact drawn as plain text.
-    fn plain(label: &'static str, value: String) -> Fact {
+    pub(crate) fn plain(label: &'static str, value: String) -> Fact {
         Fact {
             label,
             value,
