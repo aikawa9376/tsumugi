@@ -51,6 +51,21 @@ impl Summary {
 /// The caller supplies the full tree for an environment, the filtered tree
 /// for rows under it. Folds do not affect the work counted here.
 pub(super) fn summarize(tree: &Tree, marks: &Completions, row: &Item) -> Option<Summary> {
+    let folder = match row {
+        Item::InTask(_, own) => match own.as_ref() {
+            Item::Heading(_, path, _)
+                if !tree
+                    .workspaces
+                    .iter()
+                    .any(|ws| ws.git && ws.worktrees.iter().any(|w| w.worktree.path == *path)) =>
+            {
+                Some(path.as_path())
+            }
+            _ => None,
+        },
+        _ => None,
+    };
+    let row = row.own();
     let heading = match row {
         Item::Project(..) | Item::Workspace(..) | Item::Worktree(..) => None,
         Item::Across(_, _, heading) | Item::Heading(_, _, heading)
@@ -67,7 +82,11 @@ pub(super) fn summarize(tree: &Tree, marks: &Completions, row: &Item) -> Option<
             continue;
         }
         for worktree in &workspace.worktrees {
-            if matches!(row, Item::Worktree(_, path) | Item::Heading(_, path, _) if *path != worktree.worktree.path)
+            if let Some(folder) = folder {
+                if workspace.git || !worktree.worktree.path.starts_with(folder) {
+                    continue;
+                }
+            } else if matches!(row, Item::Worktree(_, path) | Item::Heading(_, path, _) if *path != worktree.worktree.path)
             {
                 continue;
             }
@@ -159,6 +178,32 @@ mod tests {
 
     fn environment() -> EnvironmentId {
         EnvironmentId::unbound()
+    }
+
+    #[test]
+    fn a_task_folder_heading_counts_its_subfolders_but_not_its_worktrees() {
+        let tree = tree()
+            .found("/task", None)
+            .found("/task/sub", None)
+            .checkout("/task/repo", "/repo", "branch")
+            .session(session("one").cwd("/task"))
+            .session(session("two").cwd("/task/sub"))
+            .session(session("three").cwd("/task/repo"))
+            .build();
+        let row = Item::InTask(
+            "t".into(),
+            Box::new(Item::Heading(
+                environment(),
+                "/task".into(),
+                Heading::Sessions,
+            )),
+        );
+        assert_eq!(
+            summarize(&tree, &Completions::default(), &row)
+                .unwrap()
+                .sessions,
+            2
+        );
     }
 
     #[test]

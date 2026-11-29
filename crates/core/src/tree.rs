@@ -317,7 +317,7 @@ pub(crate) fn reveal_session(
         view,
         environment,
         projects,
-        &workspace.root,
+        (&workspace.root, workspace.git),
         &path,
         Heading::Sessions,
         Item::Session(environment.clone(), id.to_owned()),
@@ -334,7 +334,7 @@ pub(crate) fn reveal_terminal(
     projects: &[tsumugi_model::project::Project],
     id: u128,
 ) -> bool {
-    let Some((workspace, worktree, _)) = tree.terminal(id) else {
+    let Some((workspace, worktree, terminal)) = tree.terminal(id) else {
         return false;
     };
     let path = worktree.worktree.path.clone();
@@ -342,9 +342,9 @@ pub(crate) fn reveal_terminal(
         view,
         environment,
         projects,
-        &workspace.root,
+        (&workspace.root, workspace.git),
         &path,
-        Heading::Terminals,
+        nav::listed_under(terminal).unwrap_or(Heading::Terminals),
         Item::Terminal(environment.clone(), id),
     );
     true
@@ -358,7 +358,7 @@ fn reveal(
     view: &mut TreeView,
     environment: &EnvironmentId,
     projects: &[tsumugi_model::project::Project],
-    root: &Path,
+    (root, git): (&Path, bool),
     path: &Path,
     heading: Heading,
     row: Item,
@@ -370,7 +370,7 @@ fn reveal(
         .iter()
         .find(|(_, _, dir)| *environment == keeper && path.starts_with(dir))
         .cloned();
-    if let Some((task, project, _)) = task {
+    if let Some((task, project, dir)) = task {
         for container in [
             Item::Project(keeper.clone(), project.clone()),
             Item::ProjectPart(keeper.clone(), project, nav::ProjectPart::Tasks),
@@ -378,6 +378,17 @@ fn reveal(
         ] {
             view.folds.set(&container, true);
         }
+        if git {
+            view.folds.set(
+                &Item::Worktree(environment.clone(), path.to_path_buf()),
+                true,
+            );
+        }
+        let heading_path = if git { path.to_path_buf() } else { dir };
+        view.folds.set(
+            &Item::Heading(environment.clone(), heading_path, heading),
+            true,
+        );
         view.filter.clear();
         view.selected = Some(Item::InTask(task, Box::new(row)));
         return;

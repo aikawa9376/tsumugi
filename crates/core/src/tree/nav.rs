@@ -20,6 +20,7 @@ pub use cycle::*;
 pub use keep::*;
 pub use opens::*;
 pub use query::*;
+pub(crate) use rows::listed_under;
 pub use rows::*;
 
 /// A row of the tree, by the environment it belongs to and its own identity

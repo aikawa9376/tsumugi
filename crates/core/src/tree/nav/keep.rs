@@ -122,6 +122,18 @@ pub fn row_of(
     };
     rows.extend(heading_of(tree, shown).into_iter().flatten());
     rows.push(Item::Worktree(environment.clone(), place.worktree.clone()));
+    if tree.workspace_of(&place.worktree).is_some_and(|ws| !ws.git) {
+        let kind = heading_of(tree, shown).map(|headings| match headings[1] {
+            Item::Heading(_, _, heading) => heading,
+            _ => unreachable!(),
+        });
+        if let Some(row) = list.iter().find(|row| matches!(row,
+            Item::InTask(_, own) if matches!(own.as_ref(), Item::Heading(env, path, heading)
+                if env == environment && place.worktree.starts_with(path) && Some(*heading) == kind)
+        )) {
+            rows.push(row.clone());
+        }
+    }
     if let Some(ws) = tree.workspace_of(&place.worktree) {
         rows.push(Item::Workspace(environment.clone(), ws.root.clone()));
     }
@@ -147,6 +159,15 @@ fn heading_of(tree: &Tree, shown: Option<&Tab>) -> Option<[Item; 2]> {
         Tab::Terminal(environment, id) => {
             let (ws, w, t) = tree.terminal(*id)?;
             (environment, ws, w, listed_under(t)?)
+        }
+        Tab::Browser {
+            environment,
+            worktree,
+            ..
+        } => {
+            let ws = tree.workspace_of(worktree)?;
+            let w = ws.worktrees.iter().find(|w| w.worktree.path == *worktree)?;
+            (environment, ws, w, Heading::Browser)
         }
         _ => return None,
     };

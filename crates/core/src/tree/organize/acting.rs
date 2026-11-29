@@ -345,7 +345,20 @@ fn a_task_at_work(synced: bool) -> Scenario {
             .listed(
                 listed()
                     .session(session("work").cwd("/tasks/t1/r"))
+                    .session(session("lead").cwd("/tasks/t1"))
+                    .session(session("sub").cwd("/tasks/t1/notes"))
+                    .session(session("other").cwd("/tasks/t1/other"))
                     .terminal(shell(7, "/tasks/t1/r"))
+                    .terminal(tsumugi_model::TerminalSession {
+                        program: tsumugi_model::TerminalProgram::Neovim,
+                        ..shell(8, "/tasks/t1/r")
+                    })
+                    .found("/tasks/t1", None)
+                    .found("/tasks/t1/notes", None)
+                    .found(
+                        "/tasks/t1/other",
+                        Some(worktree("/tasks/t1/other", "/other", "branch")),
+                    )
                     .found(
                         "/tasks/t1/r",
                         Some(worktree("/tasks/t1/r", "/r", "tsumugi/t1")),
@@ -356,9 +369,60 @@ fn a_task_at_work(synced: bool) -> Scenario {
 }
 
 #[test]
+fn clicking_one_task_worktree_folds_it_without_affecting_its_sibling_or_folder() {
+    let wrap = |item| Item::InTask("t1".into(), Box::new(item));
+    let first = wrap(Item::Worktree(here(), "/tasks/t1/r".into()));
+    let second = wrap(Item::Worktree(here(), "/tasks/t1/other".into()));
+    let run = a_task_at_work(false)
+        .send(Msg::RowClicked(first.clone()))
+        .send(Msg::RowClicked(second.clone()));
+    let rows = run.state().tree.rows();
+    assert!(rows.contains(&wrap(Item::Session(here(), "lead".into()))));
+    assert!(rows.contains(&wrap(Item::Session(here(), "work".into()))));
+    assert!(rows.contains(&wrap(Item::Terminal(here(), 7))));
+    assert!(rows.contains(&wrap(Item::Session(here(), "other".into()))));
+    let folded = run.send(Msg::RowClicked(first.clone()));
+    let rows = folded.state().tree.rows();
+    assert!(!rows.contains(&wrap(Item::Session(here(), "work".into()))));
+    assert!(!rows.contains(&wrap(Item::Terminal(here(), 7))));
+    assert!(!rows.contains(&wrap(Item::Heading(
+        here(),
+        "/tasks/t1/r".into(),
+        crate::tree::nav::Heading::Sessions,
+    ))));
+    assert!(!rows.contains(&wrap(Item::Heading(
+        here(),
+        "/tasks/t1/r".into(),
+        crate::tree::nav::Heading::Terminals,
+    ))));
+    assert!(!rows.contains(&wrap(Item::Heading(
+        here(),
+        "/tasks/t1/r".into(),
+        crate::tree::nav::Heading::Files
+    ))));
+    assert!(rows.contains(&wrap(Item::Session(here(), "lead".into()))));
+    assert!(rows.contains(&wrap(Item::Session(here(), "other".into()))));
+    assert!(folded.state().tree.folds.is_open(&second));
+    let reopened = folded.send(Msg::RowClicked(first));
+    assert!(
+        reopened
+            .state()
+            .tree
+            .rows()
+            .contains(&wrap(Item::Session(here(), "work".into())))
+    );
+}
+
+#[test]
 fn a_task_s_worktree_is_not_the_repository_s_even_while_synced() {
     for synced in [false, true] {
-        let run = a_task_at_work(synced);
+        let run = a_task_at_work(synced).send(Msg::TreeFold {
+            row: Item::InTask(
+                "t1".into(),
+                Box::new(Item::Worktree(here(), "/tasks/t1/r".into())),
+            ),
+            open: true,
+        });
         let view = &run.state().tree;
         let r = view
             .narrowed(&here())
@@ -386,4 +450,88 @@ fn a_session_in_a_task_s_worktree_is_revealed_under_its_task() {
     let want = Item::InTask("t1".into(), Box::new(Item::Session(here(), "work".into())));
     assert_eq!(run.state().tree.selected, Some(want.clone()));
     assert!(run.state().tree.rows().contains(&want));
+}
+
+#[test]
+fn revealing_task_work_opens_only_its_ancestors() {
+    let wrap = |item| Item::InTask("t1".into(), Box::new(item));
+    let heading = |path: &str| {
+        wrap(Item::Heading(
+            here(),
+            path.into(),
+            crate::tree::nav::Heading::Sessions,
+        ))
+    };
+    let folder = heading("/tasks/t1");
+    let first = wrap(Item::Worktree(here(), "/tasks/t1/r".into()));
+    let second = wrap(Item::Worktree(here(), "/tasks/t1/other".into()));
+    let sibling_heading = heading("/tasks/t1/other");
+    let run = a_task_at_work(false)
+        .send(Msg::TreeFold {
+            row: folder.clone(),
+            open: false,
+        })
+        .send(Msg::TreeFold {
+            row: sibling_heading.clone(),
+            open: false,
+        })
+        .send(show(session_tab("work")))
+        .send(Msg::TreeSelect(None))
+        .send(perform(Action::TreeRevealCurrent));
+    assert!(run.state().tree.folds.is_open(&first));
+    assert!(!run.state().tree.folds.is_open(&folder));
+    assert!(!run.state().tree.folds.is_open(&sibling_heading));
+    assert!(!run.state().tree.folds.is_open(&second));
+    assert!(
+        run.state()
+            .tree
+            .rows()
+            .contains(&wrap(Item::Session(here(), "work".into())))
+    );
+    let run = run
+        .send(Msg::TreeFold {
+            row: first.clone(),
+            open: false,
+        })
+        .send(show(session_tab("sub")))
+        .send(Msg::TreeSelect(None))
+        .send(perform(Action::TreeRevealCurrent));
+    assert!(run.state().tree.folds.is_open(&folder));
+    assert!(!run.state().tree.folds.is_open(&first));
+    assert!(!run.state().tree.folds.is_open(&second));
+    assert!(!run.state().tree.folds.is_open(&sibling_heading));
+    assert!(
+        run.state()
+            .tree
+            .rows()
+            .contains(&wrap(Item::Session(here(), "sub".into())))
+    );
+}
+
+#[test]
+fn revealing_a_task_neovim_opens_its_heading_without_opening_terminals() {
+    let wrap = |item| Item::InTask("t1".into(), Box::new(item));
+    let heading = |kind| wrap(Item::Heading(here(), "/tasks/t1/r".into(), kind));
+    let nvim = heading(crate::tree::nav::Heading::Neovim);
+    let terminals = heading(crate::tree::nav::Heading::Terminals);
+    let run = a_task_at_work(false)
+        .send(Msg::TreeFold {
+            row: nvim.clone(),
+            open: false,
+        })
+        .send(Msg::TreeFold {
+            row: terminals.clone(),
+            open: false,
+        })
+        .send(show(crate::content::Tab::Terminal(here(), 8)))
+        .send(Msg::TreeSelect(None))
+        .send(perform(Action::TreeRevealCurrent));
+    assert!(run.state().tree.folds.is_open(&nvim));
+    assert!(!run.state().tree.folds.is_open(&terminals));
+    assert!(
+        run.state()
+            .tree
+            .rows()
+            .contains(&wrap(Item::Terminal(here(), 8)))
+    );
 }
