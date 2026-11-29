@@ -46,7 +46,9 @@ pub(super) fn SessionHead(live_input_ms: Option<u64>, now_ms: u64) -> Element {
     };
     let stats = stats(&details, work).unwrap_or_default();
     let machine = (!hosts.is_local(&environment)).then(|| hosts.name(&environment));
-    let place = shown_place(&details, work, machine);
+    // The home of a work machine is not this computer's.
+    let home = machine.is_none().then(crate::paths::home);
+    let place = shown_place(&details, work, machine, home.as_deref());
     let facts = head_facts(
         &s,
         &stats,
