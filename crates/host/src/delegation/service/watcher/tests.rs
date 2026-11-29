@@ -43,7 +43,9 @@ async fn a_session_tagged_with_no_conversation_keeps_the_recorded_one() {
 #[tokio::test]
 async fn a_changed_codex_title_updates_the_record_used_by_the_next_delivery() {
     let next = "123e4567-e89b-12d3-a456-426614174001";
-    let (_dir, context, mut record, native) = conversation_watch(&format!("Codex · {next}"));
+    let (_dir, mut context, mut record, mut native) =
+        conversation_watch(&format!("Codex · {next}"));
+    let _native_dir = terminal_fixture(&mut context, &mut native).await;
     assert!(
         Watcher::default()
             .follow_conversation(&context, &mut record, &native)
@@ -54,10 +56,73 @@ async fn a_changed_codex_title_updates_the_record_used_by_the_next_delivery() {
 }
 
 #[tokio::test]
+async fn a_resolved_codex_rollout_is_published_as_the_terminal_session_identity() {
+    let (_dir, mut context, mut record, mut native) = conversation_watch("codex | project");
+    let _native_dir = terminal_fixture(&mut context, &mut native).await;
+    let terminal = native.id;
+    native.title = Some(format!(
+        "Codex · {}",
+        record.conversation.as_deref().unwrap()
+    ));
+    let daemon = context.daemon.clone();
+    let known = record.conversation.clone().unwrap();
+    let mut watcher = Watcher::default();
+    assert!(
+        watcher
+            .follow_conversation(&context, &mut record, &native)
+            .await
+            .unwrap()
+    );
+    let tagged = daemon
+        .sessions()
+        .await
+        .unwrap()
+        .into_iter()
+        .find(|session| session.id == terminal)
+        .unwrap();
+    let Some(crate::sessions::Kept::Agent(visible)) =
+        crate::sessions::read_any_environment(&tagged)
+    else {
+        panic!("the terminal session should remain an agent session");
+    };
+    assert_eq!(visible.session_id, known);
+    let resolved = "323e4567-e89b-12d3-a456-426614174000";
+    native = daemon
+        .sessions()
+        .await
+        .unwrap()
+        .into_iter()
+        .find(|session| session.id == terminal)
+        .unwrap();
+    native.title = Some("codex | project".into());
+    watcher
+        .resolved
+        .insert(record.id, (native.title.clone().unwrap(), resolved.into()));
+    assert!(
+        watcher
+            .follow_conversation(&context, &mut record, &native)
+            .await
+            .unwrap()
+    );
+    let listed = daemon.sessions().await.unwrap();
+    let tagged = listed
+        .iter()
+        .find(|session| session.id == terminal)
+        .unwrap();
+    let Some(crate::sessions::Kept::Agent(visible)) = crate::sessions::read_any_environment(tagged)
+    else {
+        panic!("the terminal session should remain an agent session");
+    };
+    assert_eq!(visible.session_id, resolved);
+    daemon.end(terminal).await.unwrap();
+}
+
+#[tokio::test]
 async fn codex_delivery_waits_for_the_current_title_and_discards_an_old_lookup() {
     let next = "123e4567-e89b-12d3-a457-426614174001";
     let title = format!("codex | {}...", &next[..29]);
-    let (_dir, context, mut record, mut native) = conversation_watch(&title);
+    let (_dir, mut context, mut record, mut native) = conversation_watch(&title);
+    let _native_dir = terminal_fixture(&mut context, &mut native).await;
     let mut watcher = Watcher::default();
     // Keep the test independent of an installed provider.
     watcher.looking.insert(record.id);
@@ -108,6 +173,64 @@ async fn codex_delivery_waits_for_the_current_title_and_discards_an_old_lookup()
             .await
             .unwrap()
     );
+}
+
+async fn terminal_fixture(
+    context: &mut Context,
+    native: &mut tsumugi_term::Session,
+) -> tempfile::TempDir {
+    use std::time::Duration;
+    use tsumugi_term::{Daemon, Spawn};
+
+    let dir = tempfile::Builder::new()
+        .prefix("tsumugi-watcher-")
+        .tempdir_in("/var/tmp")
+        .unwrap();
+    tsumugi_sys::fs::set_mode(dir.path(), 0o700).unwrap();
+    let socket = dir.path().join("daemon.sock");
+    let serving = socket.clone();
+    tokio::spawn(async move {
+        Daemon::serve(&serving, Duration::from_millis(20), |_| {})
+            .await
+            .unwrap()
+    });
+    let daemon = Daemon::new(socket);
+    for _ in 0..100 {
+        if daemon.sessions().await.is_ok() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    let id = daemon
+        .spawn(Spawn {
+            program: "/bin/sh".into(),
+            args: vec!["-c".into(), "read answer".into()],
+            cwd: "/var/tmp".into(),
+            env: Vec::new(),
+            tags: crate::sessions::agent_tags(
+                Agent::Codex,
+                "review",
+                std::path::Path::new("/var/tmp"),
+                "",
+                &Default::default(),
+                1,
+            ),
+            cols: 80,
+            rows: 24,
+        })
+        .await
+        .unwrap();
+    let title = native.title.clone();
+    *native = daemon
+        .sessions()
+        .await
+        .unwrap()
+        .into_iter()
+        .find(|session| session.id == id)
+        .unwrap();
+    native.title = title;
+    context.daemon = daemon;
+    dir
 }
 
 fn claude_screen(name: &str) -> Vec<String> {

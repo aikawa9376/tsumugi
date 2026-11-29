@@ -32,7 +32,7 @@ const LAST_INPUT: &str = "tsumugi.last-input";
 const PERMISSIONS: &str = "tsumugi.permissions";
 /// The conversation a session holds. The tag keeps its original spelling
 /// so sessions started by earlier versions still carry their conversation.
-const CONVERSATION: &str = "tsumugi.claude";
+pub(crate) const CONVERSATION: &str = "tsumugi.claude";
 /// The process Claude Code runs in, learned from its listing while the
 /// session still holds the conversation it was started with.
 const PID: &str = "tsumugi.pid";
