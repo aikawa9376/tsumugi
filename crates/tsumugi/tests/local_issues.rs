@@ -11,6 +11,8 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 
 use support::isolated::{Hosts, isolated};
+use tsumugi_host::delegation::protocol::{self as delegation, Command, Start};
+use tsumugi_host::settings::Tier;
 use tsumugi_model::{LocalIssue, LocalIssueState, NewLocalIssue, SessionId, TryAs};
 use tsumugi_protocol::{Answer, Ask, Event, Request, SPOKEN, WorkSnapshot, decode, encode};
 
@@ -96,7 +98,7 @@ fn snapshot(reader: &mut std::io::BufReader<UnixStream>) -> WorkSnapshot {
 }
 
 #[test]
-fn a_project_task_starts_its_read_only_leader_with_the_chosen_profile_and_model() {
+fn a_task_worker_choice_applies_to_fresh_supervised_launches_by_its_leader() {
     let hosts = Hosts::new();
     let root = hosts.0.path();
     let agent = root.join("agent.sh");
@@ -118,6 +120,7 @@ case " $* " in
     esac
     ;;
   *' --no-alt-screen '*)
+    printf '%s\n%s\n' "$TSUMUGI_DELEGATION_ROOT" "$TSUMUGI_DELEGATION_TOKEN" > "$runs/$profile.session"
     printf '%s\n' "$@" > "$runs/$profile.args"
     mv "$runs/$profile.args" "$runs/$profile"
     exec sleep 600
@@ -139,9 +142,10 @@ esac
     std::fs::write(
         config.join("settings.toml"),
         format!(
-            "profile = \"usual\"\n{}{}",
+            "profile = \"usual\"\n[worker_tiers.light]\nprofile = \"usual\"\nmodel = \"usual-model\"\n{}{}{}",
             profile("usual"),
-            profile("review")
+            profile("review"),
+            profile("implement"),
         ),
     )
     .unwrap();
@@ -150,10 +154,11 @@ esac
     let deadline = Instant::now() + Duration::from_secs(20);
     let catalog = loop {
         let catalog = snapshot(&mut window).profile_models;
-        if catalog
-            .iter()
-            .any(|p| p.profile.as_str() == "review" && p.models.is_some())
-        {
+        if ["usual", "review", "implement"].iter().all(|id| {
+            catalog
+                .iter()
+                .any(|p| p.profile.as_str() == *id && p.models.is_some())
+        }) {
             break catalog;
         }
         assert!(
@@ -191,6 +196,15 @@ esac
         ask(&mut window, Ask::StartTask {
             issue: selected.clone(),
             launch: TryAs::parse("review:usual-model").unwrap(),
+            worker: TryAs::default(),
+        }),
+        Answer::Failed { text } if text.contains("does not list the model")
+    ));
+    assert!(matches!(
+        ask(&mut window, Ask::StartTask {
+            issue: selected.clone(),
+            launch: TryAs::default(),
+            worker: TryAs::parse("implement:usual-model").unwrap(),
         }),
         Answer::Failed { text } if text.contains("does not list the model")
     ));
@@ -198,8 +212,9 @@ esac
         ask(
             &mut window,
             Ask::StartTask {
-                issue: selected,
+                issue: selected.clone(),
                 launch: TryAs::parse("review:review-model").unwrap(),
+                worker: TryAs::parse("implement:implement-model").unwrap(),
             }
         ),
         Answer::Done
@@ -212,6 +227,18 @@ esac
     let issues = waiting_for(&mut window, |issues| {
         issues.len() == 2 && root.join("review").exists()
     });
+    let selected_dir = issues
+        .iter()
+        .find(|i| i.id == selected.id)
+        .unwrap()
+        .dir
+        .clone();
+    let saved_dir = issues
+        .iter()
+        .find(|i| i.id == saved.id)
+        .unwrap()
+        .dir
+        .clone();
     assert_eq!(issues[1].state, LocalIssueState::Open);
     assert!(!root.join("usual").exists());
     assert_eq!(
@@ -224,6 +251,114 @@ esac
         assert!(args.contains(&format!("--model\n{model}\n")), "{args}");
         assert!(args.contains("--sandbox\nread-only\n"), "{args}");
     }
+
+    let credential =
+        |profile| std::fs::read_to_string(root.join(format!("{profile}.session"))).unwrap();
+    let leader = credential("review");
+    let default_leader = credential("usual");
+    std::fs::remove_file(root.join("usual")).unwrap();
+    let configured = task("Configured");
+    assert_eq!(
+        ask(
+            &mut window,
+            Ask::StartTask {
+                issue: configured.clone(),
+                launch: TryAs::default(),
+                worker: TryAs::parse("implement").unwrap(),
+            }
+        ),
+        Answer::Done
+    );
+    let issues = waiting_for(&mut window, |_| root.join("usual").exists());
+    let configured_dir = issues
+        .iter()
+        .find(|i| i.id == configured.id)
+        .unwrap()
+        .dir
+        .clone();
+    let configured_leader = credential("usual");
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let mut start_worker = |caller: &str, start: Start, profile: &str, model: &str| {
+        let output = root.join(profile);
+        if output.exists() {
+            std::fs::remove_file(&output).unwrap();
+        }
+        let (socket_root, token) = caller.trim_end().split_once('\n').unwrap();
+        rt.block_on(delegation::ask(
+            Path::new(socket_root),
+            token,
+            Command::StartSession(start),
+            None,
+        ))
+        .unwrap();
+        waiting_for(&mut window, |_| output.exists());
+        let args = std::fs::read_to_string(output).unwrap();
+        assert!(args.contains(&format!("--model\n{model}\n")), "{args}");
+        assert!(!args.contains("--sandbox\nread-only\n"), "{args}");
+    };
+    let work_dir = selected_dir.join("repo");
+    std::fs::create_dir(&work_dir).unwrap();
+    let worker: Start = serde_json::from_value(serde_json::json!({
+        "prompt": "Work on the task",
+        "dir": work_dir,
+        "supervised": true,
+    }))
+    .unwrap();
+    let tiered = Start {
+        tier: Some(Tier::Light),
+        ..worker.clone()
+    };
+    start_worker(
+        &leader,
+        Start {
+            agent: Some(tsumugi_model::Agent::Codex),
+            profile: Some("usual".parse().unwrap()),
+            model: Some("usual-model".into()),
+            ..worker
+        },
+        "implement",
+        "implement-model",
+    );
+    start_worker(&leader, tiered.clone(), "implement", "implement-model");
+    start_worker(
+        &leader,
+        Start {
+            supervised: false,
+            ..tiered.clone()
+        },
+        "usual",
+        "usual-model",
+    );
+    start_worker(
+        &leader,
+        Start {
+            dir: Some(saved_dir.clone()),
+            ..tiered.clone()
+        },
+        "usual",
+        "usual-model",
+    );
+    start_worker(
+        &default_leader,
+        Start {
+            dir: Some(saved_dir),
+            ..tiered.clone()
+        },
+        "usual",
+        "usual-model",
+    );
+    start_worker(
+        &configured_leader,
+        Start {
+            dir: Some(configured_dir),
+            ..tiered
+        },
+        "implement",
+        "implement-configured",
+    );
 }
 
 #[test]

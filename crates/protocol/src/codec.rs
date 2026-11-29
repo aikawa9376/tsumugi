@@ -56,9 +56,9 @@ mod tests {
     }
 
     #[test]
-    fn a_new_task_can_be_queued_with_its_leaders_profile_and_model() {
+    fn a_new_task_can_be_queued_with_its_leader_and_worker_launches() {
         use crate::Ask;
-        let wire = r#"{"type":"start_task","issue":{"id":"task","dir":"","title":"Review","body":"Read it","project":"project"},"launch":{"profile":"review","model":"example-model"}}"#;
+        let wire = r#"{"type":"start_task","issue":{"id":"task","dir":"","title":"Review","body":"Read it","project":"project"},"launch":{"profile":"review","model":"example-model"},"worker":{"profile":"implement"}}"#;
         let ask: Ask = decode(wire).unwrap();
         assert!(ask.mutates());
         assert_eq!(

@@ -1,6 +1,8 @@
 //! The work host owns issue processing independently of its connected windows.
 use tsumugi_model::profile::ProfileId;
-use tsumugi_model::{LocalIssue, LocalIssueAction, NewLocalIssue, Session, SessionId, TryAs};
+use tsumugi_model::{
+    Agent, LocalIssue, LocalIssueAction, NewLocalIssue, Session, SessionId, TryAs,
+};
 use tsumugi_protocol::{Answer, TreeChange};
 
 use crate::delegation::app::{root, with_store};
@@ -14,38 +16,62 @@ pub(crate) async fn create(watched: &Watched, issue: NewLocalIssue) -> Result<An
 pub(crate) async fn start_task(
     watched: &Watched,
     issue: NewLocalIssue,
-    mut launch: TryAs,
+    launch: TryAs,
+    worker: TryAs,
 ) -> Result<Answer, String> {
     if issue.project.is_none() {
         return Err("Choose a project for the task".into());
     }
-    if launch != TryAs::default() {
-        let settings = crate::settings::current();
-        let profile = profile_id(&launch)?;
-        let context = crate::programs::starting(&settings, None, profile.as_ref())?;
-        if let Some(model) = &mut launch.model {
-            *model = model.trim().to_owned();
-            if model.is_empty() {
-                return Err("The model is empty".into());
-            }
-            if let Some(catalog) = watched
-                .host()
-                .work()
-                .profile_models()
-                .iter()
-                .find(|p| p.profile == context.profile && p.agent == context.agent())
-            {
-                catalog.check(model)?;
-            }
-        }
-        // A chosen model belongs to one profile, even when the form showed Default.
-        launch.profile = Some(context.profile.to_string());
-    }
+    let settings = crate::settings::current();
+    let (launch, worker) = {
+        let host = watched.host();
+        let catalog = host.work().profile_models();
+        (
+            validate_launch(&settings, catalog, launch, true)?,
+            validate_launch(&settings, catalog, worker, false)?,
+        )
+    };
     let issue = prepare(issue).await?;
-    edit(watched, move |store| store.add_project_task(issue, launch)).await
+    edit(watched, move |store| {
+        store.add_project_task(issue, launch, worker)
+    })
+    .await
 }
 
-fn profile_id(launch: &TryAs) -> Result<Option<ProfileId>, String> {
+fn validate_launch(
+    settings: &crate::settings::Settings,
+    catalog: &[tsumugi_model::ProfileModels],
+    mut launch: TryAs,
+    read_only: bool,
+) -> Result<TryAs, String> {
+    if launch == TryAs::default() {
+        return Ok(launch);
+    }
+    let profile = profile_id(&launch)?;
+    let context = crate::programs::starting(settings, None, profile.as_ref())?;
+    if read_only && context.agent() == Agent::Generic {
+        return Err(
+            "Choose an agent that supports read-only permissions for the task leader".into(),
+        );
+    }
+    if let Some(model) = &mut launch.model {
+        *model = model.trim().to_owned();
+        if model.is_empty() {
+            return Err("The model is empty".into());
+        }
+        if let Some(profile) = catalog
+            .iter()
+            .find(|p| p.profile == context.profile && p.agent == context.agent())
+        {
+            profile.check(model)?;
+        }
+    }
+    // A chosen model belongs to one profile, even when the form showed Default.
+    launch.profile = Some(context.profile.to_string());
+    Ok(launch)
+}
+
+pub(crate) fn profile_id(launch: &TryAs) -> Result<Option<ProfileId>, String> {
     launch
         .profile
         .as_deref()

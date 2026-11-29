@@ -13,7 +13,7 @@ use tsumugi_model::{Agent, AgentPermissions, Exit, Rest, SessionCode, TerminalSe
 use super::{Code, Error, Message, MessageId, Readiness, Result, Session, SessionId};
 use crate::settings::Settings;
 
-const SCHEMA_VERSION: i64 = 26;
+const SCHEMA_VERSION: i64 = 27;
 
 mod attempts;
 mod checkpoints;
@@ -317,6 +317,8 @@ const MIGRATIONS: &[&str] = &[
          profile TEXT,
          model TEXT
      );",
+    "ALTER TABLE task_launches ADD COLUMN worker_profile TEXT;
+     ALTER TABLE task_launches ADD COLUMN worker_model TEXT;",
 ];
 
 /// What the window or the work host knows of a session before its program starts.

@@ -72,7 +72,9 @@ characters, however they are written, so it is decided short, and a longer
 one is refused. The request takes screenshots, files and links attached as a
 local issue's description does ([local issues](local-issues.md)). Starting
 a task saves and queues it with the agent setup and model chosen for its
-leader. Both start at Default. The models offered are those the chosen
+leader and for the supervised workers the leader starts in the task's
+folder or worktrees. Each role starts at Default and can keep its usual
+launch choices independently. The models offered are those the chosen
 setup's provider lists on the project's work host. `n` on the Issues
 heading saves it without starting it, and
 `task.start` ([keys](reference/keys.md#actions)) on an issue's row starts it. Each task is worked in a folder the

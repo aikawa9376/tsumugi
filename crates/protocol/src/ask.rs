@@ -22,10 +22,12 @@ pub enum Ask {
     StartLocalIssue {
         id: String,
     },
-    /// Save a new project task and queue its leader with the chosen launch.
+    /// Save a new project task and queue it with the chosen leader and worker launches.
     StartTask {
         issue: tsumugi_model::NewLocalIssue,
         launch: tsumugi_model::TryAs,
+        #[serde(default)]
+        worker: tsumugi_model::TryAs,
     },
     /// Start the issue of `id` as one attempt for each of `tries`, each in a
     /// worktree of its own.

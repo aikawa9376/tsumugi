@@ -1,6 +1,6 @@
 //! The environment's durable queue, beside the sessions it starts.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use rusqlite::{OptionalExtension, TransactionBehavior, params};
 use tsumugi_model::{
@@ -14,14 +14,19 @@ impl Store {
         self.add_issue(new, None)
     }
 
-    pub fn add_project_task(&mut self, new: NewLocalIssue, launch: TryAs) -> Result<()> {
+    pub fn add_project_task(
+        &mut self,
+        new: NewLocalIssue,
+        leader: TryAs,
+        worker: TryAs,
+    ) -> Result<()> {
         if new.project.is_none() {
             return Err(Error::new(Code::Invalid, "Choose a project for the task"));
         }
-        self.add_issue(new, Some(launch))
+        self.add_issue(new, Some((leader, worker)))
     }
 
-    fn add_issue(&mut self, new: NewLocalIssue, launch: Option<TryAs>) -> Result<()> {
+    fn add_issue(&mut self, new: NewLocalIssue, launches: Option<(TryAs, TryAs)>) -> Result<()> {
         if new.id.parse::<SessionId>().is_err()
             || new.title.trim().is_empty()
             || new.title.len() > 256
@@ -80,20 +85,27 @@ impl Store {
                     "This issue identity already holds a different request",
                 ));
             }
-            if let Some(launch) = &launch {
+            if let Some(launches) = &launches {
                 let kept = transaction
                     .query_row(
-                        "SELECT profile, model FROM task_launches WHERE issue = ?1",
+                        "SELECT profile, model, worker_profile, worker_model
+                         FROM task_launches WHERE issue = ?1",
                         [&new.id],
                         |row| {
-                            Ok(TryAs {
-                                profile: row.get(0)?,
-                                model: row.get(1)?,
-                            })
+                            Ok((
+                                TryAs {
+                                    profile: row.get(0)?,
+                                    model: row.get(1)?,
+                                },
+                                TryAs {
+                                    profile: row.get(2)?,
+                                    model: row.get(3)?,
+                                },
+                            ))
                         },
                     )
                     .optional()?;
-                if kept.as_ref() != Some(launch) {
+                if kept.as_ref() != Some(launches) {
                     return Err(Error::new(
                         Code::Invalid,
                         "This task identity already holds a different launch request",
@@ -102,7 +114,7 @@ impl Store {
             }
             return Ok(());
         }
-        let state = if launch.is_some() { "queued" } else { "open" };
+        let state = if launches.is_some() { "queued" } else { "open" };
         transaction.execute(
             "INSERT INTO local_issues (id, dir, title, body, state) VALUES (?1, ?2, ?3, ?4, ?5)",
             params![new.id, dir, new.title.trim(), new.body, state],
@@ -113,10 +125,17 @@ impl Store {
                 params![new.id, project],
             )?;
         }
-        if let Some(launch) = launch {
+        if let Some((leader, worker)) = launches {
             transaction.execute(
-                "INSERT INTO task_launches (issue, profile, model) VALUES (?1, ?2, ?3)",
-                params![new.id, launch.profile, launch.model],
+                "INSERT INTO task_launches (issue, profile, model, worker_profile, worker_model)
+                 VALUES (?1, ?2, ?3, ?4, ?5)",
+                params![
+                    new.id,
+                    leader.profile,
+                    leader.model,
+                    worker.profile,
+                    worker.model
+                ],
             )?;
         }
         transaction.commit()?;
@@ -142,6 +161,28 @@ impl Store {
             )
             .optional()?
             .unwrap_or_default())
+    }
+
+    /// The task and worker choice of the session recorded as its leader.
+    pub fn task_worker_launch(&self, leader: SessionId) -> Result<Option<(PathBuf, TryAs)>> {
+        Ok(self
+            .connection
+            .query_row(
+                "SELECT i.dir, t.worker_profile, t.worker_model FROM task_launches t
+             JOIN local_issues i ON i.id = t.issue
+             WHERE i.session = ?1 AND t.worker_profile IS NOT NULL",
+                [leader.to_string()],
+                |row| {
+                    Ok((
+                        PathBuf::from(row.get::<_, String>(0)?),
+                        TryAs {
+                            profile: row.get(1)?,
+                            model: row.get(2)?,
+                        },
+                    ))
+                },
+            )
+            .optional()?)
     }
 
     pub fn local_issues(&self) -> Result<Vec<LocalIssue>> {
@@ -645,8 +686,9 @@ mod tests {
             ..issue("/tasks/a", "Review")
         };
         let launch = TryAs::parse("review:opus").unwrap();
+        let worker = TryAs::parse("codex:gpt-5").unwrap();
         store
-            .add_project_task(task.clone(), launch.clone())
+            .add_project_task(task.clone(), launch.clone(), worker.clone())
             .unwrap();
         drop(store);
 
@@ -655,11 +697,20 @@ mod tests {
         assert_eq!(claimed[0].id, task.id);
         assert_eq!(store.local_issue_launch(&task.id).unwrap(), launch);
         store
-            .add_project_task(task.clone(), launch.clone())
+            .add_project_task(task.clone(), launch.clone(), worker.clone())
             .unwrap();
         assert!(store.claim_local_issues().unwrap().is_empty());
         let other = TryAs::parse("review:sonnet").unwrap();
-        assert!(store.add_project_task(task.clone(), other).is_err());
+        assert!(
+            store
+                .add_project_task(task.clone(), other, worker.clone())
+                .is_err()
+        );
+        assert!(
+            store
+                .add_project_task(task.clone(), launch.clone(), TryAs::default())
+                .is_err()
+        );
         store.fail_local_issue(&task.id, "Try again").unwrap();
         store.retry_local_issue(&task.id).unwrap();
         assert_eq!(store.claim_local_issues().unwrap()[0].id, task.id);

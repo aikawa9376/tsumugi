@@ -401,6 +401,7 @@ pub(crate) fn leader_prompt(
          one asked for twice is handed back as it is.\n\
          3. Have each change made in those worktrees only: start a supervised worker with `start_session`, `dir` set to the worktree's path, \
          and `wait` for its report. A worker may be given several worktrees when one change spans them.\n\
+         If the user chose a Worker profile or model for this task, the host uses that choice for these starts.\n\
          4. Read what the workers did, have the repositories' gates run where they have one, and tell the user, repository by repository, \
          what changed, on which branch, how it was tested and what is left.\n\
          Never merge, push or delete a branch unless the user says so.\n\n\

@@ -801,7 +801,7 @@ fn issue_prompt(number: u64, issue: &tsumugi_model::LocalIssue, added: &str) -> 
 pub(super) async fn start(
     context: &Context,
     caller: &Session,
-    start: protocol::Start,
+    mut start: protocol::Start,
 ) -> Result<Value> {
     let prompt = start.prompt.trim().to_owned();
     if prompt.is_empty() && start.resume.is_none() && start.issue.is_none() {
@@ -816,6 +816,23 @@ pub(super) async fn start(
     }
     if !start.attempts.is_empty() {
         return start_attempts(context, caller, &settings, start).await;
+    }
+    if start.supervised && start.resume.is_none() && start.issue.is_none() {
+        let leader = caller.id;
+        if let Some((task_dir, worker)) = context
+            .call(move |store| store.task_worker_launch(leader))
+            .await?
+            && let Ok(dir) =
+                tsumugi_sys::fs::canonicalize(start.dir.as_deref().unwrap_or(&caller.cwd))
+            && dir.starts_with(task_dir)
+        {
+            start.dir = Some(dir);
+            start.agent = None;
+            start.profile = crate::local_issues::profile_id(&worker)
+                .map_err(|error| Error::new(Code::Invalid, error))?;
+            start.model = worker.model;
+            start.tier = None;
+        }
     }
     let tier = start.tier;
     let start = with_tier(&settings, start)?;
