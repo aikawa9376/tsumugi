@@ -46,9 +46,10 @@ work as a leader does.
 
 - Two tasks changing the same repository do so on different branches in
   different worktrees, and neither sees the other's uncommitted work.
-- A task can exist before, and without, any worktree, and keeps its worktrees
-  when it is stopped, finished or archived; deleting them is a separate step
-  that tells what is lost.
+- A task can exist before, and without, any worktree. Its worktrees are
+  Tsumugi's to clear away once the task ends, as any worktree with nothing to
+  lose is; one holding work that would be lost stays until the user deletes
+  it knowingly.
 - Only an agent Tsumugi can start read-only can lead a task.
 - A change one agent must make across two repositories at once needs a worker
   given both worktrees.

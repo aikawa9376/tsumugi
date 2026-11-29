@@ -60,8 +60,11 @@ impl Candidate {
 }
 
 /// What keeps a worktree standing as `standing`, with a session or terminal
-/// in it or not.
-pub fn reasons(standing: &WorktreeStanding, in_use: bool) -> Vec<Why> {
+/// in it or not. A commit no remote has is lost only when the main checkout
+/// does not hold it either; that the main checkout holds it is trusted only
+/// while `main_on_branch`, since a main checkout synced with a task is
+/// detached at that task's own commits.
+pub fn reasons(standing: &WorktreeStanding, in_use: bool, main_on_branch: bool) -> Vec<Why> {
     let mut kept = Vec::new();
     if standing.main {
         kept.push(Why::Main);
@@ -75,7 +78,7 @@ pub fn reasons(standing: &WorktreeStanding, in_use: bool) -> Vec<Why> {
     if standing.changed > 0 {
         kept.push(Why::Changed(standing.changed));
     }
-    if standing.unpushed > 0 {
+    if standing.unpushed > 0 && (standing.unmerged > 0 || !main_on_branch) {
         kept.push(Why::Unpushed(standing.unpushed));
     }
     if standing.unmerged > 0 {
@@ -88,22 +91,33 @@ pub fn reasons(standing: &WorktreeStanding, in_use: bool) -> Vec<Why> {
 }
 
 /// The worktrees of the repository holding `at`, each with what keeps it.
-/// `busy` are the directories sessions and terminals work in, and `skip`
-/// the worktrees that are not the user's to list, such as the gate's own.
-pub async fn scan(at: &Path, busy: &[PathBuf], skip: &Path) -> Result<Vec<Candidate>, String> {
+/// `busy` are the directories sessions and terminals work in, `held` the
+/// folders whose worktrees are in use whatever runs in them, as the folder
+/// of a task at work is, and `skip` the worktrees that are not the user's to
+/// list, such as the gate's own.
+pub async fn scan(
+    at: &Path,
+    busy: &[PathBuf],
+    held: &[PathBuf],
+    skip: &Path,
+) -> Result<Vec<Candidate>, String> {
+    let all = tsumugi_vcs::worktree::all(at).await?;
+    // The first worktree git lists is the main checkout.
+    let main_on_branch = all.first().is_some_and(|main| main.branch.is_some());
     let mut found = Vec::new();
-    for entry in tsumugi_vcs::worktree::all(at).await? {
+    for entry in all {
         if entry.path.starts_with(skip) {
             continue;
         }
         let standing = tsumugi_vcs::worktree::standing(&entry.path).await?;
-        let in_use = busy.iter().any(|dir| dir.starts_with(&entry.path));
+        let in_use = busy.iter().any(|dir| dir.starts_with(&entry.path))
+            || held.iter().any(|folder| entry.path.starts_with(folder));
         let path = entry.path.clone();
         let bytes = crate::environment::spawn_blocking(move || crate::governor::size_of(&path))
             .await
             .unwrap_or(0);
         found.push(Candidate {
-            kept: reasons(&standing, in_use),
+            kept: reasons(&standing, in_use, main_on_branch),
             path: entry.path,
             branch: entry.branch,
             bytes,
@@ -189,8 +203,18 @@ pub async fn sweep(candidates: &[Candidate], branches: bool) -> Vec<Removed> {
     } else {
         BranchFate::Keep
     };
+    sweep_as(candidates, |_| fate).await
+}
+
+/// Removes the candidates that can go as [`sweep`] does, each with its branch
+/// as `fate` says of it.
+pub async fn sweep_as(
+    candidates: &[Candidate],
+    fate: impl Fn(&Candidate) -> BranchFate,
+) -> Vec<Removed> {
     let mut done = Vec::new();
     for candidate in candidates.iter().filter(|c| c.removable()) {
+        let fate = fate(candidate);
         let result = tsumugi_vcs::worktree::delete(&candidate.path, false, fate).await;
         done.push(match result {
             Ok(removed) => Removed {
@@ -261,7 +285,7 @@ pub async fn ask(
     let busy = busy_directories(daemon)
         .await
         .map_err(|error| Error::new(Code::Storage, error))?;
-    let found = scan(dir, &busy, &crate::gate::folder())
+    let found = scan(dir, &busy, &[], &crate::gate::folder())
         .await
         .map_err(|error| Error::new(Code::Invalid, error))?;
     let swept = if remove {
@@ -276,6 +300,8 @@ pub async fn ask(
     }
     Ok(told)
 }
+
+pub(crate) mod tasks;
 
 #[cfg(test)]
 mod tests;

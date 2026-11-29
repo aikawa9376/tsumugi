@@ -148,6 +148,7 @@ async fn remove_unused(busy: &[PathBuf], path: &Path) -> Removal {
     let kept = crate::cleanup::reasons(
         &standing,
         busy.iter().any(|working| working.starts_with(&dir)),
+        true,
     );
     // What a merge brings in is not lost by deleting it, so only what a
     // cleanup would keep for other reasons keeps it.

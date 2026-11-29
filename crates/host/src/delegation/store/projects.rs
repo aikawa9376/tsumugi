@@ -314,6 +314,16 @@ impl Store {
             .map_err(Into::into)
     }
 
+    /// Forget the worktree of `alias` for the task `issue`, once it is gone,
+    /// so asking for it again makes it anew.
+    pub fn forget_task_member(&mut self, issue: &str, alias: &str) -> Result<()> {
+        self.connection.execute(
+            "DELETE FROM task_members WHERE issue = ?1 AND alias = ?2",
+            params![issue, alias],
+        )?;
+        Ok(())
+    }
+
     /// The worktrees of the task `issue`, in the order they were claimed.
     pub fn task_members(&self, issue: &str) -> Result<Vec<TaskMember>> {
         let mut query = self.connection.prepare(
@@ -412,6 +422,27 @@ mod tests {
         );
         let (_, issue) = store.local_issue_named(&id).unwrap();
         assert_eq!(issue.members, [made]);
+    }
+
+    #[test]
+    fn a_task_s_worktree_forgotten_once_it_is_gone_is_made_anew() {
+        let (_dir, mut store) = store();
+        let id = task(&mut store);
+        let at = Path::new("/tasks/t1/api");
+        store
+            .claim_task_member(&id, "api", at, "tsumugi/x")
+            .unwrap();
+        store.settle_task_member(&id, "api", Ok("abc")).unwrap();
+
+        store.forget_task_member(&id, "api").unwrap();
+
+        assert!(store.task_members(&id).unwrap().is_empty());
+        assert!(matches!(
+            store
+                .claim_task_member(&id, "api", at, "tsumugi/x")
+                .unwrap(),
+            Claim::Make(_)
+        ));
     }
 
     #[test]
