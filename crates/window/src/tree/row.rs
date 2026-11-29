@@ -238,12 +238,13 @@ pub(crate) fn TreeRow(item: Item, context: RowContext, on: RowEvents) -> Element
     // A project's work can be on several machines, so no row stands back
     // for being of another environment than the one shown.
     let elsewhere = false;
+    // A task's files are listed under it, wrapped as its rows are.
     if let Item::File {
         environment,
         worktree,
         path,
         dir,
-    } = &it
+    } = &own
     {
         // Hidden or ignored files stand back, as fern draws them.
         let back = files::is_hidden(path)
@@ -254,7 +255,7 @@ pub(crate) fn TreeRow(item: Item, context: RowContext, on: RowEvents) -> Element
             dir: *dir,
             back,
             shown: !*dir && shows_file(shows.as_ref(), terminals, path),
-            editing: nav::edited(&it, terminals),
+            editing: nav::edited(&own, terminals),
             elsewhere,
         };
         let status = marks

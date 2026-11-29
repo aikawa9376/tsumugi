@@ -172,6 +172,9 @@ impl Item {
             Item::InProject(project, own) => {
                 return own.fold_key().map(|key| format!("{project}/{key}"));
             }
+            // A task's worktree is listed under its task alone, so its rows
+            // fold as they would anywhere.
+            Item::InTask(_, own) => return own.fold_key(),
             Item::Workspace(_, root) => format!("ws:{}", root.display()),
             Item::Worktree(_, path) => format!("wt:{}", path.display()),
             Item::Across(_, root, heading) => format!("across-{heading:?}:{}", root.display()),
@@ -196,7 +199,7 @@ impl Item {
     /// for, and a worktree of a repository would repeat the rows its
     /// repository's headings list.
     fn starts_open(&self) -> bool {
-        if let Item::InProject(_, own) = self {
+        if let Item::InProject(_, own) | Item::InTask(_, own) = self {
             return own.starts_open();
         }
         !matches!(

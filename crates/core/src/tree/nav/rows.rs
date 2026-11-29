@@ -134,8 +134,9 @@ pub fn organized(
                 let open = folds.is_open(&row);
                 out.push(row, 2);
                 if open && let Some(own) = own {
-                    for item in task_rows(keeper, own.tree, task, own.pages) {
-                        out.push(item, 3);
+                    let open = |item: &Item| folds.is_open(item);
+                    for (item, level) in task_rows(own, task, &open) {
+                        out.push(item, 3 + level);
                     }
                 }
             }
@@ -296,18 +297,20 @@ fn workspace_rows(
 }
 
 /// What runs for `task`: what runs in its folder, then each worktree made
-/// in it followed by what runs there. Its worktrees are listed nowhere else
-/// ([`apart_from_tasks`]), so their shells, Neovims and pages are here too.
+/// in it followed by what runs there and its Files heading, each with how
+/// much deeper than the task's first rows it sits. Its worktrees are listed
+/// nowhere else ([`apart_from_tasks`]), so their shells, Neovims, pages and
+/// files are here too.
 fn task_rows(
-    environment: &EnvironmentId,
-    tree: &Tree,
+    source: &Source,
     task: &tsumugi_model::LocalIssue,
-    pages: &[Page],
-) -> Vec<Item> {
+    open: &dyn Fn(&Item) -> bool,
+) -> Vec<(Item, usize)> {
+    let environment = source.environment;
     let wrap = |item: Item| Item::InTask(task.id.clone(), Box::new(item));
     let mut out = Vec::new();
     let mut worktrees = Vec::new();
-    for ws in &tree.workspaces {
+    for ws in &source.tree.workspaces {
         for w in ws
             .worktrees
             .iter()
@@ -320,16 +323,39 @@ fn task_rows(
                 Heading::Browser,
             ]
             .into_iter()
-            .flat_map(|heading| under(environment, w, heading, pages))
-            .map(wrap);
-            if ws.git {
-                worktrees.push(wrap(Item::Worktree(
-                    environment.clone(),
-                    w.worktree.path.clone(),
-                )));
-                worktrees.extend(runs);
-            } else {
+            .flat_map(|heading| under(environment, w, heading, source.pages))
+            .map(|item| (wrap(item), 0));
+            if !ws.git {
                 out.extend(runs);
+                continue;
+            }
+            let row = wrap(Item::Worktree(environment.clone(), w.worktree.path.clone()));
+            let unfolded = open(&row);
+            worktrees.push((row, 0));
+            worktrees.extend(runs);
+            if !unfolded {
+                continue;
+            }
+            let root = &w.worktree.path;
+            let files = wrap(Item::Heading(
+                environment.clone(),
+                root.clone(),
+                Heading::Files,
+            ));
+            let shown = open(&files);
+            worktrees.push((files, 1));
+            if shown {
+                let mut found = Vec::new();
+                files_in(environment, root, root, open, source.read, &mut found);
+                worktrees.extend(found.into_iter().map(|item| {
+                    let deep = match &item {
+                        Item::File { path, .. } => path
+                            .strip_prefix(root)
+                            .map_or(1, |rest| rest.components().count()),
+                        _ => 1,
+                    };
+                    (wrap(item), 1 + deep)
+                }));
             }
         }
     }

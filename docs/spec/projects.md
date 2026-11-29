@@ -138,7 +138,8 @@ Every row at the top of the tree is a project ([the tree](tree.md#projects)).
 Under a project are four headings, each folding apart:
 
 - **Tasks**: its tasks once started, each with its leader, what runs in
-  its folder, and each worktree made inside it with what runs there;
+  its folder, and each worktree made inside it with what runs there and
+  its files;
 - **Repositories**: each of its repositories, listed as a workspace is, with
   what runs in its main checkout and in the worktrees made outside tasks,
   its own issues and resources; one on a work machine is marked with it;
@@ -200,6 +201,7 @@ again until it is removed from the tree.
 - a task's worktree is not the repository's even while synced
 - a session in a task's worktree is revealed under its task
 - a row under a task stands for what it lists
+- a task's worktree holds its files
 - a task's folder is named by the task's title
 - a repository lists its own worktrees and main checkout beside a task's
 - a repository whose main checkout alone runs beside a task shows it straight under it

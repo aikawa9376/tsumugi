@@ -2214,3 +2214,19 @@ fn a_row_under_a_task_stands_for_what_it_lists() {
     let row = Item::InTask("t1".into(), Box::new(session("work")));
     assert_eq!(stands_for(&row, &[]), [Tab::Session(here(), "work".into())]);
 }
+
+#[test]
+fn a_task_s_worktree_holds_its_files() {
+    let (tree, project, task) = project_and_task();
+    let in_task = |item: Item| Item::InTask("t1".into(), Box::new(item));
+    let api = format!("{TASK}/api");
+    let mut folds = Folds::default();
+    folds.set(&in_task(worktree(&api)), true);
+    let listed = organized_of(&tree, &folds, &[project], &[task]);
+    let files = in_task(files_of(&api));
+    assert!(listed.rows.contains(&files));
+    assert_eq!(
+        listed.levels[&files],
+        listed.levels[&in_task(worktree(&api))] + 1
+    );
+}
