@@ -3,10 +3,13 @@
 //! and starts its work.
 use dioxus::prelude::*;
 use tsumugi_core::attach::{Input, with_references};
+use tsumugi_core::config::Config;
 use tsumugi_core::msg::Msg;
 use tsumugi_core::overlay::NewTask;
+use tsumugi_core::profiles::{offered_as, startable};
+use tsumugi_model::profile::{AgentProfile, ProfileId};
 use tsumugi_model::project::{TASK_TITLE_CHARS, task_title};
-use tsumugi_model::{NewLocalIssue, SessionId};
+use tsumugi_model::{Agent, NewLocalIssue, ProfileModels, ProviderModel, SessionId, TryAs};
 use tsumugi_protocol::{Answer, Ask};
 
 use crate::bridge::AppCtx;
@@ -29,13 +32,14 @@ fn Sheet(asked: NewTask) -> Element {
     let id = use_signal(|| SessionId::new().to_string());
     let mut title = use_signal(String::new);
     let mut request = use_signal(String::new);
+    let leader = use_signal(LaunchPick::default);
+    let worker = use_signal(LaunchPick::default);
     let mut busy = use_signal(|| false);
     let mut error = use_signal(|| None::<String>);
     let environment = asked.environment.clone();
-    let name = app
-        .hosts
-        .read()
-        .work(&environment)
+    let hosts = app.hosts.read();
+    let work = hosts.work(&environment);
+    let name = work
         .and_then(|work| {
             work.tree
                 .projects
@@ -44,7 +48,43 @@ fn Sheet(asked: NewTask) -> Element {
                 .map(|p| p.name.clone())
         })
         .unwrap_or_default();
+    let settings = work
+        .map(|w| Config::of_work(&w.config).settings)
+        .unwrap_or_default();
+    let profiles = startable(&settings);
+    let default = settings.profile_of(settings.default_agent());
+    let catalog = work.map_or(&[][..], |w| w.profile_models.as_slice());
     let close = move || app.dispatch(Msg::NewTaskClose);
+    let field_key = move |event: Event<KeyboardData>| {
+        event.stop_propagation();
+        match crate::keys::of_field(&event) {
+            Some(key) if key.key == "Escape" => close(),
+            Some(key) if crate::attach::opens_menu(app, &key) => {
+                event.prevent_default();
+                crate::attach::open_menu(app, Input::NewTask);
+            }
+            _ => {}
+        }
+    };
+    let allowed = profiles.iter().filter(|p| p.agent() != Agent::Generic);
+    let (launch, leader_fields) = launch_fields(
+        "Leader",
+        allowed,
+        &default,
+        catalog,
+        leader,
+        busy(),
+        field_key,
+    );
+    let (worker, worker_fields) = launch_fields(
+        "Worker",
+        profiles.iter(),
+        &default,
+        catalog,
+        worker,
+        busy(),
+        field_key,
+    );
     let attached = asked.attached.clone();
     let send = move |_| {
         let Some(title) = task_title(&title()).map(str::to_owned) else {
@@ -63,34 +103,23 @@ fn Sheet(asked: NewTask) -> Element {
             project: Some(asked.project.clone()),
         };
         let environment = environment.clone();
-        let start = asked.start;
+        let ask = if asked.start {
+            Ask::StartTask {
+                issue: new,
+                launch: launch.clone(),
+                worker: worker.clone(),
+            }
+        } else {
+            Ask::CreateLocalIssue(new)
+        };
         spawn(async move {
-            let answer = match app.ask_in(&environment, Ask::CreateLocalIssue(new)).await {
-                Answer::Done if !start => Answer::Done,
-                Answer::Done => {
-                    app.ask_in(&environment, Ask::StartLocalIssue { id: id() })
-                        .await
-                }
-                other => other,
-            };
-            match answer {
+            match app.ask_in(&environment, ask).await {
                 Answer::Done => app.dispatch(Msg::NewTaskClose),
                 Answer::Failed { text } | Answer::Unconfirmed { text } => error.set(Some(text)),
                 _ => error.set(Some("The work host did not confirm the task".into())),
             }
             busy.set(false);
         });
-    };
-    let field_key = move |event: Event<KeyboardData>| {
-        event.stop_propagation();
-        match crate::keys::of_field(&event) {
-            Some(key) if key.key == "Escape" => close(),
-            Some(key) if crate::attach::opens_menu(app, &key) => {
-                event.prevent_default();
-                crate::attach::open_menu(app, Input::NewTask);
-            }
-            _ => {}
-        }
     };
     let typed = title().trim().chars().count();
     rsx! {
@@ -110,6 +139,12 @@ fn Sheet(asked: NewTask) -> Element {
                     textarea { id: "new-task-request", class: "local-issue-description", value: "{request}", disabled: busy(),
                         rows: 8, onkeydown: field_key, oninput: move |e| request.set(e.value()) }
                     crate::attach::FormAttachments { input: Input::NewTask, environment: asked.environment.clone(), paths: asked.attached.clone() }
+                    if asked.start {
+                        div { class: "new-task-roles",
+                            {leader_fields}
+                            {worker_fields}
+                        }
+                    }
                     if let Some(text) = error() { p { class: "adding-error", role: "alert", "{text}" } }
                     div { class: "local-issue-actions",
                         Button { onclick: move |_| close(), "Close" }
@@ -120,5 +155,117 @@ fn Sheet(asked: NewTask) -> Element {
                 }
             }
         }
+    }
+}
+
+#[derive(Clone, Default)]
+struct LaunchPick {
+    profile: Option<ProfileId>,
+    model: Option<(ProfileId, String)>,
+}
+
+fn launch_fields<'a>(
+    role: &str,
+    profiles: impl Iterator<Item = &'a AgentProfile> + Clone,
+    default: &AgentProfile,
+    catalog: &[ProfileModels],
+    mut pick: Signal<LaunchPick>,
+    busy: bool,
+    field_key: impl Fn(Event<KeyboardData>) + Copy + 'static,
+) -> (TryAs, Element) {
+    let picked = pick.read();
+    let chosen = profiles
+        .clone()
+        .find(|p| Some(&p.id) == picked.profile.as_ref());
+    let effective = chosen.unwrap_or(default);
+    let models = catalog
+        .iter()
+        .find(|p| p.profile == effective.id && p.agent == effective.agent())
+        .and_then(|p| p.models.as_deref())
+        .unwrap_or_default();
+    let launch = launch_selection(
+        chosen.map(|p| &p.id),
+        &effective.id,
+        picked.model.as_ref(),
+        models,
+    );
+    let chosen_profile = chosen.map(|p| p.id.as_str()).unwrap_or_default();
+    let chosen_model = launch.model.as_deref().unwrap_or_default();
+    let model_profile = effective.id.clone();
+    let model_key = format!("{}:{}", effective.id, effective.agent().label());
+    let prefix = format!("new-task-{}", role.to_ascii_lowercase());
+    let fields = rsx! {
+        div { class: "launch-form new-task-launch", role: "group", aria_labelledby: "{prefix}",
+            h3 { class: "new-task-role", id: "{prefix}", "{role}" }
+            label { r#for: "{prefix}-agent", "Agent" }
+            select { id: "{prefix}-agent", disabled: busy, onkeydown: field_key,
+                value: "{chosen_profile}",
+                onchange: move |e| pick.set(LaunchPick { profile: e.value().parse().ok(), model: None }),
+                option { value: "", selected: chosen_profile.is_empty(), "Default" }
+                for p in profiles {
+                    option { key: "{p.id}", value: "{p.id}", selected: p.id.as_str() == chosen_profile, "{offered_as(p)}" }
+                }
+            }
+            label { r#for: "{prefix}-model", "Model" }
+            select { key: "{model_key}", id: "{prefix}-model", disabled: busy, onkeydown: field_key,
+                value: "{chosen_model}",
+                onchange: move |e| {
+                    let value = e.value();
+                    pick.write().model = (!value.is_empty()).then(|| (model_profile.clone(), value));
+                },
+                option { value: "", selected: chosen_model.is_empty(), "Default" }
+                for m in models {
+                    option { key: "{m.id}", value: "{m.id}", selected: m.id == chosen_model, "{m.name}" }
+                }
+            }
+        }
+    };
+    (launch, fields)
+}
+
+fn launch_selection(
+    chosen: Option<&ProfileId>,
+    effective: &ProfileId,
+    model: Option<&(ProfileId, String)>,
+    models: &[ProviderModel],
+) -> TryAs {
+    let model = model
+        .filter(|(profile, id)| profile == effective && models.iter().any(|m| &m.id == id))
+        .map(|(_, id)| id.clone());
+    TryAs {
+        profile: chosen
+            .or(model.as_ref().map(|_| effective))
+            .map(ToString::to_string),
+        model,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn choosing_a_model_with_default_agent_keeps_the_profile_that_offered_it() {
+        let profile = "review".parse().unwrap();
+        let picked = (profile, "shared".to_owned());
+        let models = [ProviderModel {
+            id: "shared".into(),
+            name: "Shared model".into(),
+            description: String::new(),
+            resolved: None,
+        }];
+        assert_eq!(
+            launch_selection(None, &picked.0, Some(&picked), &models),
+            TryAs::parse("review:shared").unwrap(),
+        );
+        let other = "other".parse().unwrap();
+        assert_eq!(
+            launch_selection(None, &other, Some(&picked), &models),
+            TryAs::default(),
+        );
+        assert_eq!(
+            launch_selection(Some(&picked.0), &picked.0, Some(&picked), &[]),
+            TryAs::parse("review").unwrap(),
+        );
     }
 }

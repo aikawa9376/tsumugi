@@ -16,6 +16,9 @@
 .new-task-title-head { display: flex; justify-content: space-between; align-items: baseline; }
 .new-task-count { color: var(--text-2); font-size: var(--ui-font-small); font-variant-numeric: tabular-nums; }
 .new-task-count.over { color: var(--fail); }
+.launch-form.new-task-launch { margin: 0; padding: 0; border: 0; background: none; }
+.new-task-roles { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: 12px 20px; }
+.new-task-role { grid-column: 1 / -1; margin: 0; font-size: var(--ui-font-small); font-weight: 500; }
 .local-issue-description { resize: vertical; min-height: 96px; padding: 8px 10px; border: 1px solid var(--line-strong); border-radius: 6px; background: var(--raised); color: var(--text); font: inherit; outline: none; }
 .local-issue-description:focus { border-color: var(--input-focus); }
 .local-issue-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }

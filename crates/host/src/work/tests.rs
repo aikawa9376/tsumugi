@@ -590,7 +590,8 @@ fn changes(event: Option<Event>) -> Vec<DetailsChange> {
                 | Change::Place(_)
                 | Change::Prompt(_)
                 | Change::Config(_)
-                | Change::Console(_) => None,
+                | Change::Console(_)
+                | Change::ProfileModels(_) => None,
             })
             .collect(),
         _ => Vec::new(),
@@ -738,7 +739,8 @@ fn tree_changes(events: Vec<Event>) -> Vec<TreeChange> {
             | Change::Place(_)
             | Change::Prompt(_)
             | Change::Config(_)
-            | Change::Console(_) => None,
+            | Change::Console(_)
+            | Change::ProfileModels(_) => None,
         })
         .collect()
 }

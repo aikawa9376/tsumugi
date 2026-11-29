@@ -1,11 +1,85 @@
 //! The work host owns issue processing independently of its connected windows.
-use tsumugi_model::{LocalIssue, LocalIssueAction, NewLocalIssue, Session, SessionId, TryAs};
+use tsumugi_model::profile::ProfileId;
+use tsumugi_model::{
+    Agent, LocalIssue, LocalIssueAction, NewLocalIssue, Session, SessionId, TryAs,
+};
 use tsumugi_protocol::{Answer, TreeChange};
 
 use crate::delegation::app::{root, with_store};
 use crate::watch::Watched;
 
-pub(crate) async fn create(watched: &Watched, mut issue: NewLocalIssue) -> Result<Answer, String> {
+pub(crate) async fn create(watched: &Watched, issue: NewLocalIssue) -> Result<Answer, String> {
+    let issue = prepare(issue).await?;
+    edit(watched, move |store| store.add_local_issue(issue)).await
+}
+
+pub(crate) async fn start_task(
+    watched: &Watched,
+    issue: NewLocalIssue,
+    launch: TryAs,
+    worker: TryAs,
+) -> Result<Answer, String> {
+    if issue.project.is_none() {
+        return Err("Choose a project for the task".into());
+    }
+    let settings = crate::settings::current();
+    let (launch, worker) = {
+        let host = watched.host();
+        let catalog = host.work().profile_models();
+        (
+            validate_launch(&settings, catalog, launch, true)?,
+            validate_launch(&settings, catalog, worker, false)?,
+        )
+    };
+    let issue = prepare(issue).await?;
+    edit(watched, move |store| {
+        store.add_project_task(issue, launch, worker)
+    })
+    .await
+}
+
+fn validate_launch(
+    settings: &crate::settings::Settings,
+    catalog: &[tsumugi_model::ProfileModels],
+    mut launch: TryAs,
+    read_only: bool,
+) -> Result<TryAs, String> {
+    if launch == TryAs::default() {
+        return Ok(launch);
+    }
+    let profile = profile_id(&launch)?;
+    let context = crate::programs::starting(settings, None, profile.as_ref())?;
+    if read_only && context.agent() == Agent::Generic {
+        return Err(
+            "Choose an agent that supports read-only permissions for the task leader".into(),
+        );
+    }
+    if let Some(model) = &mut launch.model {
+        *model = model.trim().to_owned();
+        if model.is_empty() {
+            return Err("The model is empty".into());
+        }
+        if let Some(profile) = catalog
+            .iter()
+            .find(|p| p.profile == context.profile && p.agent == context.agent())
+        {
+            profile.check(model)?;
+        }
+    }
+    // A chosen model belongs to one profile, even when the form showed Default.
+    launch.profile = Some(context.profile.to_string());
+    Ok(launch)
+}
+
+pub(crate) fn profile_id(launch: &TryAs) -> Result<Option<ProfileId>, String> {
+    launch
+        .profile
+        .as_deref()
+        .map(|name| name.parse::<ProfileId>().map_err(|e| e.to_string()))
+        .transpose()
+}
+
+async fn prepare(mut issue: NewLocalIssue) -> Result<NewLocalIssue, String> {
     if let Some(selector) = issue.project.clone() {
         if issue.id.parse::<SessionId>().is_err() {
             return Err("A task needs an id Tsumugi made".into());
@@ -25,12 +99,7 @@ pub(crate) async fn create(watched: &Watched, mut issue: NewLocalIssue) -> Resul
         .ok()
         .filter(|dir| dir.is_dir())
         .ok_or_else(|| "Choose an existing working directory on the work machine".to_owned())?;
-    with_store(&root(), move |store| store.add_local_issue(issue))
-        .await
-        .map_err(|e| e.to_string())?;
-    publish(watched).await?;
-    watched.relist();
-    Ok(Answer::Done)
+    Ok(issue)
 }
 
 pub(crate) async fn queue(watched: &Watched, issue: NewLocalIssue) -> Result<Answer, String> {
@@ -170,17 +239,13 @@ pub(crate) async fn advance(
 
 async fn start(issue: &tsumugi_model::LocalIssue) -> Result<(), String> {
     let settings = crate::settings::current();
-    let profile = with_store(&root(), {
+    let launch = with_store(&root(), {
         let id = issue.id.clone();
-        move |store| store.local_issue_profile(&id)
+        move |store| store.local_issue_launch(&id)
     })
     .await
-    .map_err(|e| e.to_string())?
-    .map(|name| {
-        name.parse::<tsumugi_model::profile::ProfileId>()
-            .map_err(|e| e.to_string())
-    })
-    .transpose()?;
+    .map_err(|e| e.to_string())?;
+    let profile = profile_id(&launch)?;
     let context = crate::programs::starting(&settings, None, profile.as_ref())?;
     let daemon = crate::daemon::daemon();
     let listed = daemon.sessions().await.map_err(|e| e.to_string())?;
@@ -223,6 +288,7 @@ async fn start(issue: &tsumugi_model::LocalIssue) -> Result<(), String> {
         local_issue: Some(issue.id.clone()),
         agent: context.agent(),
         profile: Some(context.profile),
+        model: launch.model,
         name,
         name_given: true,
         prompt,

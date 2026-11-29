@@ -1,16 +1,32 @@
 //! The environment's durable queue, beside the sessions it starts.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use rusqlite::{OptionalExtension, TransactionBehavior, params};
 use tsumugi_model::{
-    LocalIssue, LocalIssueAction, LocalIssueState, NewLocalIssue, Session, SessionId, State,
+    LocalIssue, LocalIssueAction, LocalIssueState, NewLocalIssue, Session, SessionId, State, TryAs,
 };
 
 use super::{Code, Error, Result, Store};
 
 impl Store {
     pub fn add_local_issue(&mut self, new: NewLocalIssue) -> Result<()> {
+        self.add_issue(new, None)
+    }
+
+    pub fn add_project_task(
+        &mut self,
+        new: NewLocalIssue,
+        leader: TryAs,
+        worker: TryAs,
+    ) -> Result<()> {
+        if new.project.is_none() {
+            return Err(Error::new(Code::Invalid, "Choose a project for the task"));
+        }
+        self.add_issue(new, Some((leader, worker)))
+    }
+
+    fn add_issue(&mut self, new: NewLocalIssue, launches: Option<(TryAs, TryAs)>) -> Result<()> {
         if new.id.parse::<SessionId>().is_err()
             || new.title.trim().is_empty()
             || new.title.len() > 256
@@ -44,30 +60,64 @@ impl Store {
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
         let existing = transaction
             .query_row(
-                "SELECT dir, title, body FROM local_issues WHERE id = ?1",
+                "SELECT i.dir, i.title, i.body, t.project FROM local_issues i
+                 LEFT JOIN task_projects t ON t.issue = i.id WHERE i.id = ?1",
                 [&new.id],
                 |row| {
                     Ok((
                         row.get::<_, String>(0)?,
                         row.get::<_, String>(1)?,
                         row.get::<_, String>(2)?,
+                        row.get::<_, Option<String>>(3)?,
                     ))
                 },
             )
             .optional()?;
         let dir = new.dir.to_string_lossy();
-        if let Some((kept_dir, title, body)) = existing {
-            if kept_dir != dir || title != new.title.trim() || body != new.body {
+        if let Some((kept_dir, title, body, project)) = existing {
+            if kept_dir != dir
+                || title != new.title.trim()
+                || body != new.body
+                || project != new.project
+            {
                 return Err(Error::new(
                     Code::Invalid,
                     "This issue identity already holds a different request",
                 ));
             }
+            if let Some(launches) = &launches {
+                let kept = transaction
+                    .query_row(
+                        "SELECT t.profile, t.model, w.profile, w.model FROM task_launches t
+                         LEFT JOIN task_worker_launches w ON w.issue = t.issue WHERE t.issue = ?1",
+                        [&new.id],
+                        |row| {
+                            Ok((
+                                TryAs {
+                                    profile: row.get(0)?,
+                                    model: row.get(1)?,
+                                },
+                                TryAs {
+                                    profile: row.get(2)?,
+                                    model: row.get(3)?,
+                                },
+                            ))
+                        },
+                    )
+                    .optional()?;
+                if kept.as_ref() != Some(launches) {
+                    return Err(Error::new(
+                        Code::Invalid,
+                        "This task identity already holds a different launch request",
+                    ));
+                }
+            }
             return Ok(());
         }
+        let state = if launches.is_some() { "queued" } else { "open" };
         transaction.execute(
-            "INSERT INTO local_issues (id, dir, title, body, state) VALUES (?1, ?2, ?3, ?4, 'open')",
-            params![new.id, dir, new.title.trim(), new.body],
+            "INSERT INTO local_issues (id, dir, title, body, state) VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![new.id, dir, new.title.trim(), new.body, state],
         )?;
         if let Some(project) = &new.project {
             transaction.execute(
@@ -75,8 +125,61 @@ impl Store {
                 params![new.id, project],
             )?;
         }
+        if let Some((leader, worker)) = launches {
+            transaction.execute(
+                "INSERT INTO task_launches (issue, profile, model) VALUES (?1, ?2, ?3)",
+                params![new.id, leader.profile, leader.model],
+            )?;
+            transaction.execute(
+                "INSERT INTO task_worker_launches (issue, profile, model) VALUES (?1, ?2, ?3)",
+                params![new.id, worker.profile, worker.model],
+            )?;
+        }
         transaction.commit()?;
         Ok(())
+    }
+
+    /// How the queue starts the issue, with the scheduled profile when it
+    /// came from a schedule and the host default when neither chose one.
+    pub fn local_issue_launch(&self, id: &str) -> Result<TryAs> {
+        Ok(self
+            .connection
+            .query_row(
+                "SELECT COALESCE(t.profile, s.profile), t.model FROM local_issues i
+                 LEFT JOIN task_launches t ON t.issue = i.id
+                 LEFT JOIN schedule_issues s ON s.issue = i.id WHERE i.id = ?1",
+                [id],
+                |row| {
+                    Ok(TryAs {
+                        profile: row.get(0)?,
+                        model: row.get(1)?,
+                    })
+                },
+            )
+            .optional()?
+            .unwrap_or_default())
+    }
+
+    /// The task and worker choice of the session recorded as its leader.
+    pub fn task_worker_launch(&self, leader: SessionId) -> Result<Option<(PathBuf, TryAs)>> {
+        Ok(self
+            .connection
+            .query_row(
+                "SELECT i.dir, w.profile, w.model FROM task_worker_launches w
+                 JOIN local_issues i ON i.id = w.issue
+                 WHERE i.session = ?1 AND w.profile IS NOT NULL",
+                [leader.to_string()],
+                |row| {
+                    Ok((
+                        PathBuf::from(row.get::<_, String>(0)?),
+                        TryAs {
+                            profile: row.get(1)?,
+                            model: row.get(2)?,
+                        },
+                    ))
+                },
+            )
+            .optional()?)
     }
 
     pub fn local_issues(&self) -> Result<Vec<LocalIssue>> {
@@ -551,7 +654,7 @@ pub(super) fn followed(
 #[cfg(test)]
 mod tests {
     use super::super::*;
-    use tsumugi_model::{LocalIssueAction, LocalIssueState as State, NewLocalIssue};
+    use tsumugi_model::{LocalIssueAction, LocalIssueState as State, NewLocalIssue, TryAs};
 
     fn issue(dir: &str, title: &str) -> NewLocalIssue {
         NewLocalIssue {
@@ -570,6 +673,52 @@ mod tests {
     }
 
     #[test]
+    fn the_queue_keeps_a_tasks_launches_across_replaying_a_migration_and_retrying() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("state.sqlite3");
+        let mut store = Store::open(&path).unwrap();
+        store.create_project("p1", "EC", "").unwrap();
+        let task = NewLocalIssue {
+            project: Some("p1".into()),
+            ..issue("/tasks/a", "Review")
+        };
+        let launch = TryAs::parse("review:opus").unwrap();
+        let worker = TryAs::parse("codex:gpt-5").unwrap();
+        store
+            .add_project_task(task.clone(), launch.clone(), worker.clone())
+            .unwrap();
+        store
+            .connection
+            .pragma_update(None, "user_version", SCHEMA_VERSION - 1)
+            .unwrap();
+        drop(store);
+
+        let mut store = Store::open(&path).unwrap();
+        let claimed = store.claim_local_issues().unwrap();
+        assert_eq!(claimed[0].id, task.id);
+        assert_eq!(store.local_issue_launch(&task.id).unwrap(), launch);
+        store
+            .add_project_task(task.clone(), launch.clone(), worker.clone())
+            .unwrap();
+        assert!(store.claim_local_issues().unwrap().is_empty());
+        let other = TryAs::parse("review:sonnet").unwrap();
+        assert!(
+            store
+                .add_project_task(task.clone(), other, worker.clone())
+                .is_err()
+        );
+        assert!(
+            store
+                .add_project_task(task.clone(), launch.clone(), TryAs::default())
+                .is_err()
+        );
+        store.fail_local_issue(&task.id, "Try again").unwrap();
+        store.retry_local_issue(&task.id).unwrap();
+        assert_eq!(store.claim_local_issues().unwrap()[0].id, task.id);
+        assert_eq!(store.local_issue_launch(&task.id).unwrap(), launch);
+    }
+
+    #[test]
     fn a_task_keeps_its_project_and_an_archived_or_missing_project_takes_none() {
         let directory = tempfile::tempdir().unwrap();
         let mut store = Store::open(&directory.path().join("state.sqlite3")).unwrap();
@@ -581,6 +730,10 @@ mod tests {
         store.add_local_issue(task.clone()).unwrap();
         let (_, kept) = store.local_issue_named(&task.id).unwrap();
         assert_eq!(kept.project.as_deref(), Some("p1"));
+        assert_eq!(
+            store.local_issue_launch(&task.id).unwrap(),
+            TryAs::default()
+        );
         let missing = NewLocalIssue {
             project: Some("nope".into()),
             ..issue("/tasks/b", "Lost")

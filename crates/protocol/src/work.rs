@@ -27,6 +27,8 @@ impl Seq {
 pub struct WorkSnapshot {
     pub seq: Seq,
     pub agents: AgentsWork,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub profile_models: Vec<tsumugi_model::ProfileModels>,
     pub details: DetailsWork,
     pub tree: TreeWork,
     pub past: PastWork,
@@ -48,6 +50,7 @@ pub struct WorkPatch {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Change {
+    ProfileModels(Vec<tsumugi_model::ProfileModels>),
     Details(DetailsChange),
     Tree(TreeChange),
     Past(PastChange),
@@ -62,6 +65,7 @@ impl WorkSnapshot {
     /// The work with `change` made; whether that changed it.
     pub fn apply(&mut self, change: Change) -> bool {
         match change {
+            Change::ProfileModels(models) => set(&mut self.profile_models, models),
             Change::Details(change) => self.details.apply(change),
             Change::Tree(change) => self.tree.apply(change),
             Change::Past(change) => self.past.apply(change),

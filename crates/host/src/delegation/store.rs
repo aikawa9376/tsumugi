@@ -13,7 +13,7 @@ use tsumugi_model::{Agent, AgentPermissions, Exit, Rest, SessionCode, TerminalSe
 use super::{Code, Error, Message, MessageId, Readiness, Result, Session, SessionId};
 use crate::settings::Settings;
 
-const SCHEMA_VERSION: i64 = 25;
+const SCHEMA_VERSION: i64 = 27;
 
 mod attempts;
 mod checkpoints;
@@ -312,6 +312,16 @@ const MIGRATIONS: &[&str] = &[
          SELECT seq, project, alias, path FROM project_repositories;
      DROP TABLE project_repositories;
      ALTER TABLE project_repositories_in RENAME TO project_repositories;",
+    "CREATE TABLE IF NOT EXISTS task_launches (
+         issue TEXT PRIMARY KEY REFERENCES task_projects(issue) ON DELETE CASCADE,
+         profile TEXT,
+         model TEXT
+     );",
+    "CREATE TABLE IF NOT EXISTS task_worker_launches (
+         issue TEXT PRIMARY KEY REFERENCES task_launches(issue) ON DELETE CASCADE,
+         profile TEXT,
+         model TEXT
+     );",
 ];
 
 /// What the window or the work host knows of a session before its program starts.

@@ -74,6 +74,11 @@ async fn answer(watched: &Watched, judged: &watch::Sender<Judged>, ask: Ask) -> 
             max_workers,
         } => crate::leader::start(watched, issues, max_workers).await,
         Ask::StartLocalIssue { id } => crate::local_issues::start_saved(watched, id).await,
+        Ask::StartTask {
+            issue,
+            launch,
+            worker,
+        } => crate::local_issues::start_task(watched, issue, launch, worker).await,
         Ask::TryLocalIssue { id, tries } => crate::local_issues::try_as(watched, id, tries)
             .await
             .map(|_| Answer::Done),

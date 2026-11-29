@@ -56,6 +56,18 @@ mod tests {
     }
 
     #[test]
+    fn a_new_task_can_be_queued_with_its_leader_and_worker_launches() {
+        use crate::Ask;
+        let wire = r#"{"type":"start_task","issue":{"id":"task","dir":"","title":"Review","body":"Read it","project":"project"},"launch":{"profile":"review","model":"example-model"},"worker":{"profile":"implement"}}"#;
+        let ask: Ask = decode(wire).unwrap();
+        assert!(ask.mutates());
+        assert_eq!(
+            serde_json::to_value(ask).unwrap(),
+            serde_json::from_str::<serde_json::Value>(wire).unwrap()
+        );
+    }
+
+    #[test]
     fn a_conversation_is_previewed_by_asking_and_a_fork_is_a_start_that_says_so() {
         use crate::{Answer, Ask, SessionStart};
         let past = tsumugi_model::Past {
@@ -938,6 +950,7 @@ mod tests {
         round_trips(Event::from(snapshot().seq(7)));
         round_trips(Event::Snapshot(Box::new(WorkSnapshot {
             seq: Seq(7),
+            profile_models: Vec::new(),
             agents: AgentsWork {
                 agents: vec![AgentFacts {
                     agent: tsumugi_model::Agent::Codex,
