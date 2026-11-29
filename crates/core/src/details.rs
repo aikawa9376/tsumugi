@@ -2367,6 +2367,16 @@ mod tests {
         );
         let labels: Vec<_> = got.iter().map(|g| g.label.as_str()).collect();
         assert_eq!(labels, ["Session", "Week", "Week · Fable", "monthly all"]);
+        let kinds: Vec<_> = got.iter().map(|g| g.kind).collect();
+        assert_eq!(
+            kinds,
+            [
+                GaugeKind::Session,
+                GaugeKind::Week,
+                GaugeKind::Other,
+                GaugeKind::Other,
+            ]
+        );
     }
 
     #[test]

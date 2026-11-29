@@ -4,15 +4,26 @@ use std::path::Path;
 use std::time::Duration;
 
 fn limits(result: &Value) -> Option<Vec<Limit>> {
-    let buckets: Vec<(Option<&str>, &Value)> = match result["rateLimitsByLimitId"].as_object() {
+    let buckets: Vec<(Option<&str>, bool, &Value)> = match result["rateLimitsByLimitId"].as_object()
+    {
         Some(map) if !map.is_empty() => map
             .iter()
-            .map(|(id, bucket)| (Some(bucket["limitName"].as_str().unwrap_or(id)), bucket))
+            .map(|(id, bucket)| {
+                (
+                    Some(bucket["limitName"].as_str().unwrap_or(id)),
+                    id == "codex",
+                    bucket,
+                )
+            })
             .collect(),
-        _ => vec![(None, result.get("rateLimits").filter(|v| v.is_object())?)],
+        _ => vec![(
+            None,
+            false,
+            result.get("rateLimits").filter(|v| v.is_object())?,
+        )],
     };
     let mut found = Vec::new();
-    for (name, bucket) in buckets {
+    for (name, shared_codex, bucket) in buckets {
         for key in ["primary", "secondary"] {
             let v = &bucket[key];
             if v.is_null() {
@@ -24,8 +35,10 @@ fn limits(result: &Value) -> Option<Vec<Limit>> {
             else {
                 continue;
             };
-            let window = match (v["windowDurationMins"].as_u64(), name) {
-                (Some(10080), None) => Window::Week,
+            let duration = v["windowDurationMins"].as_u64();
+            let window = match (duration, name) {
+                (Some(300), _) if name.is_none() || shared_codex => Window::Session,
+                (Some(10080), _) if name.is_none() || shared_codex => Window::Week,
                 (Some(10080), Some(name)) => Window::WeekOf(name.into()),
                 (duration, name) => {
                     let span = match duration {
@@ -81,7 +94,7 @@ mod tests {
             got,
             [
                 Limit {
-                    window: Window::Other("5 h".into()),
+                    window: Window::Session,
                     percent: 23.0,
                     resets_ms: Some(1_792_500_000_000),
                     severity: Severity::Normal
@@ -111,6 +124,34 @@ mod tests {
         assert_eq!(got[1].window, Window::Other("1 h · Other model".into()));
         assert_eq!(got[0].severity, Severity::Warning);
         assert_eq!(got[0].resets_ms, None);
+    }
+
+    #[test]
+    fn shared_codex_limits_are_session_and_week_while_model_buckets_stay_named() {
+        let bucket = |name: &str, primary: u64, secondary: u64| {
+            json!({"limitName": name,
+                "primary": {"usedPercent": 20, "windowDurationMins": primary},
+                "secondary": {"usedPercent": 30, "windowDurationMins": secondary}})
+        };
+        let got = limits(&json!({
+            "rateLimits": bucket("Codex", 300, 10080),
+            "rateLimitsByLimitId": {
+                "codex": bucket("Codex", 300, 10080),
+                "codex_spark": bucket("Codex Spark", 300, 10080)
+            }
+        }))
+        .unwrap();
+        assert_eq!(
+            got.iter()
+                .map(|limit| limit.window.clone())
+                .collect::<Vec<_>>(),
+            [
+                Window::Session,
+                Window::Week,
+                Window::Other("5 h · Codex Spark".into()),
+                Window::WeekOf("Codex Spark".into()),
+            ]
+        );
     }
 
     #[test]

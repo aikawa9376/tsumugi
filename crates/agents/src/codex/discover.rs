@@ -73,9 +73,10 @@ fn began(path: &Path, cwd: &Path) -> Option<(String, u64)> {
     if meta["cwd"].as_str().map(Path::new) != Some(cwd) {
         return None;
     }
-    if meta["source"]
-        .as_str()
-        .is_some_and(|s| s != "cli" && s != "vscode")
+    if meta["source"].get("subagent").is_some()
+        || meta["source"]
+            .as_str()
+            .is_some_and(|s| s != "cli" && s != "vscode")
     {
         return None;
     }
@@ -132,5 +133,36 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         write(root.path(), A, "/src", "2026-11-20T10:00:03.000Z", "exec");
         assert_eq!(find(root.path(), Path::new("/src"), T0, &[]), None);
+    }
+
+    #[test]
+    fn a_subagent_rollout_is_not_discovered_as_the_session_conversation() {
+        let root = tempfile::tempdir().unwrap();
+        let folder = root.path().join("sessions/2026/11/20");
+        std::fs::create_dir_all(&folder).unwrap();
+        let meta = json!({"type":"session_meta","payload":{
+            "id":A,"cwd":"/src","timestamp":"2026-11-20T10:00:03.000Z",
+            "source":{"subagent":{"thread_spawned_from_id":B}}
+        }});
+        std::fs::write(
+            folder.join(format!("rollout-2026-11-20T10-00-00-{A}.jsonl")),
+            format!("{meta}\n"),
+        )
+        .unwrap();
+        assert_eq!(find(root.path(), Path::new("/src"), T0, &[]), None);
+    }
+
+    #[test]
+    fn an_older_rollout_without_a_source_is_still_discovered() {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("rollout.jsonl");
+        let meta = json!({"type":"session_meta","payload":{
+            "id":A,"cwd":"/src","timestamp":"2026-11-20T10:00:03.000Z"
+        }});
+        std::fs::write(&path, format!("{meta}\n")).unwrap();
+        assert_eq!(
+            began(&path, Path::new("/src")),
+            Some((A.into(), T0 + 3_000))
+        );
     }
 }
