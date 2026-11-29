@@ -635,7 +635,7 @@ fn files_in(
 
 /// The heading `terminal` is listed under. A Neovim started on a file is
 /// represented by that file's own row instead.
-pub(super) fn listed_under(terminal: &TerminalSession) -> Option<Heading> {
+pub(crate) fn listed_under(terminal: &TerminalSession) -> Option<Heading> {
     match terminal.program {
         TerminalProgram::Neovim if terminal.file.is_some() => None,
         TerminalProgram::Neovim => Some(Heading::Neovim),

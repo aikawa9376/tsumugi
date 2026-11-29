@@ -334,7 +334,7 @@ pub(crate) fn reveal_terminal(
     projects: &[tsumugi_model::project::Project],
     id: u128,
 ) -> bool {
-    let Some((workspace, worktree, _)) = tree.terminal(id) else {
+    let Some((workspace, worktree, terminal)) = tree.terminal(id) else {
         return false;
     };
     let path = worktree.worktree.path.clone();
@@ -344,7 +344,7 @@ pub(crate) fn reveal_terminal(
         projects,
         (&workspace.root, workspace.git),
         &path,
-        Heading::Terminals,
+        nav::listed_under(terminal).unwrap_or(Heading::Terminals),
         Item::Terminal(environment.clone(), id),
     );
     true

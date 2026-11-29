@@ -349,6 +349,10 @@ fn a_task_at_work(synced: bool) -> Scenario {
                     .session(session("sub").cwd("/tasks/t1/notes"))
                     .session(session("other").cwd("/tasks/t1/other"))
                     .terminal(shell(7, "/tasks/t1/r"))
+                    .terminal(tsumugi_model::TerminalSession {
+                        program: tsumugi_model::TerminalProgram::Neovim,
+                        ..shell(8, "/tasks/t1/r")
+                    })
                     .found("/tasks/t1", None)
                     .found("/tasks/t1/notes", None)
                     .found(
@@ -501,5 +505,33 @@ fn revealing_task_work_opens_only_its_ancestors() {
             .tree
             .rows()
             .contains(&wrap(Item::Session(here(), "sub".into())))
+    );
+}
+
+#[test]
+fn revealing_a_task_neovim_opens_its_heading_without_opening_terminals() {
+    let wrap = |item| Item::InTask("t1".into(), Box::new(item));
+    let heading = |kind| wrap(Item::Heading(here(), "/tasks/t1/r".into(), kind));
+    let nvim = heading(crate::tree::nav::Heading::Neovim);
+    let terminals = heading(crate::tree::nav::Heading::Terminals);
+    let run = a_task_at_work(false)
+        .send(Msg::TreeFold {
+            row: nvim.clone(),
+            open: false,
+        })
+        .send(Msg::TreeFold {
+            row: terminals.clone(),
+            open: false,
+        })
+        .send(show(crate::content::Tab::Terminal(here(), 8)))
+        .send(Msg::TreeSelect(None))
+        .send(perform(Action::TreeRevealCurrent));
+    assert!(run.state().tree.folds.is_open(&nvim));
+    assert!(!run.state().tree.folds.is_open(&terminals));
+    assert!(
+        run.state()
+            .tree
+            .rows()
+            .contains(&wrap(Item::Terminal(here(), 8)))
     );
 }
