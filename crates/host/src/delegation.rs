@@ -9,6 +9,7 @@ use tsumugi_model::Agent;
 pub use tsumugi_model::{MessageId, SessionId};
 
 pub mod app;
+pub(crate) mod awaiting;
 pub mod bridge;
 pub mod launch;
 pub mod protocol;

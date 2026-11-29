@@ -279,6 +279,9 @@ pub enum State {
     /// Its turn ended, and work it started, as subagents or shells, still
     /// runs behind it and brings it back once it ends.
     Background,
+    /// Waiting in Tsumugi's `wait` for a message, as a leader waits for its
+    /// workers' reports, with nothing else of its own at work.
+    Awaiting,
     #[default]
     Idle,
     Done,
@@ -298,6 +301,7 @@ impl State {
             State::Starting => "starting",
             State::Working => "working",
             State::Background => "background",
+            State::Awaiting => "awaiting",
             State::Idle => "idle",
             State::Done => "done",
             State::Failed => "failed",

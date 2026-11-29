@@ -420,7 +420,13 @@ activity and requests for approval or input, read by the agent's
 for approval or input on its screen wins over a report that it is working.
 Work it started, such as subagents or shells, still running after a report
 that its turn ended, as its screen or its transcript tells, shows it as in the
-background, not done, until that work ends. A session Tsumugi started shows as starting until its program reports a state or
+background, not done, until that work ends. A session waiting in Tsumugi's
+`wait` for a message ([opening sessions](opening-sessions.md)), as a leader
+waits for its workers' reports, shows as awaiting rather than working or in
+the background, in its turn or after the wait was moved behind it: it is
+neither busy nor waiting on you, and shows as working again once the wait
+answers. A question to you on its screen still wins. A session Tsumugi
+started shows as starting until its program reports a state or
 its screen supplies one.
 
 A working session whose screen turns idle with no sign of its own that the

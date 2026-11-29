@@ -58,7 +58,7 @@ impl Counts {
             State::Working => self.working += 1,
             State::Background => self.background += 1,
             State::Waiting(_) => self.waiting += 1,
-            State::Idle => self.idle += 1,
+            State::Idle | State::Awaiting => self.idle += 1,
             State::Done => self.done += 1,
             State::Failed => self.failed += 1,
         }

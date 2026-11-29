@@ -39,7 +39,8 @@ impl Standing {
     fn of(state: &State) -> Option<Self> {
         match state {
             State::Starting => None,
-            State::Working | State::Background => Some(Self::Working),
+            // One waiting in `wait` has not stopped: a message brings it back.
+            State::Working | State::Background | State::Awaiting => Some(Self::Working),
             State::Idle | State::Done => Some(Self::TurnEnded),
             State::Waiting(wait) => Some(Self::Waiting(wait.to_string())),
             State::Failed => Some(Self::Failed),

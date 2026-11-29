@@ -332,6 +332,10 @@ pub async fn read_sessions(
                     // What the program said went with the report set aside.
                     c.status_message = None;
                 }
+                c.state = crate::delegation::awaiting::standing(
+                    std::mem::take(&mut c.state),
+                    crate::delegation::awaiting::waits(s.id),
+                );
                 // Named as the settings it started with call its profile,
                 // which the settings now may hold no more.
                 if let Ok(context) = crate::programs::of_session(&c).await {
