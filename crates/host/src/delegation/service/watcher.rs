@@ -282,6 +282,13 @@ impl Watcher {
             Self::publish_conversation(context, record, native, &conversation).await?;
             return Ok(true);
         }
+        if record.agent == Agent::Codex
+            && !adapter.conversation_title_needs_lookup(title)
+            && let Some(conversation) = record.conversation.clone()
+        {
+            Self::publish_conversation(context, record, native, &conversation).await?;
+            return Ok(false);
+        }
         let discovering = record.conversation.is_none();
         if (discovering || adapter.conversation_title_needs_lookup(title))
             && self.looking.insert(id)

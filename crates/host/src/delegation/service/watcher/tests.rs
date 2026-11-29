@@ -41,13 +41,28 @@ async fn a_session_tagged_with_no_conversation_keeps_the_recorded_one() {
 }
 
 #[tokio::test]
-async fn a_changed_codex_title_updates_the_record_used_by_the_next_delivery() {
-    let next = "123e4567-e89b-12d3-a456-426614174001";
-    let (_dir, mut context, mut record, mut native) =
-        conversation_watch(&format!("Codex · {next}"));
+#[cfg_attr(windows, ignore = "runs its terminal's program with /bin/sh")]
+async fn a_shortened_codex_title_keeps_its_lookup_path_for_a_conversation_switch() {
+    let next = "123e4567-e89b-12d3-a457-426614174001";
+    let title = "codex | 123e4567-e89b-12d3-a457-42661...";
+    let (_dir, mut context, mut record, mut native) = conversation_watch("codex | project");
     let _native_dir = terminal_fixture(&mut context, &mut native).await;
+    native.title = Some(title.into());
+    let mut watcher = Watcher::default();
+
     assert!(
-        Watcher::default()
+        !watcher
+            .follow_conversation(&context, &mut record, &native)
+            .await
+            .unwrap()
+    );
+    assert!(watcher.looking.contains(&record.id));
+
+    watcher
+        .resolved
+        .insert(record.id, (title.into(), next.into()));
+    assert!(
+        watcher
             .follow_conversation(&context, &mut record, &native)
             .await
             .unwrap()
@@ -56,6 +71,39 @@ async fn a_changed_codex_title_updates_the_record_used_by_the_next_delivery() {
 }
 
 #[tokio::test]
+#[cfg_attr(windows, ignore = "runs its terminal's program with /bin/sh")]
+async fn a_recorded_codex_conversation_is_backfilled_for_a_project_only_title() {
+    let (_dir, mut context, mut record, mut native) = conversation_watch("codex | project");
+    let _native_dir = terminal_fixture(&mut context, &mut native).await;
+    let terminal = native.id;
+    let daemon = context.daemon.clone();
+    let known = record.conversation.clone().unwrap();
+
+    assert!(
+        !Watcher::default()
+            .follow_conversation(&context, &mut record, &native)
+            .await
+            .unwrap()
+    );
+
+    let tagged = daemon
+        .sessions()
+        .await
+        .unwrap()
+        .into_iter()
+        .find(|session| session.id == terminal)
+        .unwrap();
+    let Some(crate::sessions::Kept::Agent(visible)) =
+        crate::sessions::read_any_environment(&tagged)
+    else {
+        panic!("the terminal session should remain an agent session");
+    };
+    assert_eq!(visible.session_id, known);
+    daemon.end(terminal).await.unwrap();
+}
+
+#[tokio::test]
+#[cfg_attr(windows, ignore = "runs its terminal's program with /bin/sh")]
 async fn a_resolved_codex_rollout_is_published_as_the_terminal_session_identity() {
     let (_dir, mut context, mut record, mut native) = conversation_watch("codex | project");
     let _native_dir = terminal_fixture(&mut context, &mut native).await;
@@ -184,7 +232,7 @@ async fn terminal_fixture(
 
     let dir = tempfile::Builder::new()
         .prefix("tsumugi-watcher-")
-        .tempdir_in("/var/tmp")
+        .tempdir_in(tsumugi_sys::local::temp_dir())
         .unwrap();
     tsumugi_sys::fs::set_mode(dir.path(), 0o700).unwrap();
     let socket = dir.path().join("daemon.sock");
@@ -205,12 +253,12 @@ async fn terminal_fixture(
         .spawn(Spawn {
             program: "/bin/sh".into(),
             args: vec!["-c".into(), "read answer".into()],
-            cwd: "/var/tmp".into(),
+            cwd: dir.path().to_path_buf(),
             env: Vec::new(),
             tags: crate::sessions::agent_tags(
                 Agent::Codex,
                 "review",
-                std::path::Path::new("/var/tmp"),
+                dir.path(),
                 "",
                 &Default::default(),
                 1,
