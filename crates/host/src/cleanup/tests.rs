@@ -51,8 +51,8 @@ fn a_worktree_is_kept_for_each_thing_it_would_lose() {
         branch: Some("work".into()),
         ..Default::default()
     };
-    assert_eq!(reasons(&clean, false), []);
-    assert_eq!(reasons(&clean, true), [Why::InUse]);
+    assert_eq!(reasons(&clean, false, true), []);
+    assert_eq!(reasons(&clean, true, true), [Why::InUse]);
     let busy = WorktreeStanding {
         changed: 2,
         unpushed: 1,
@@ -61,7 +61,7 @@ fn a_worktree_is_kept_for_each_thing_it_would_lose() {
         ..clean.clone()
     };
     assert_eq!(
-        reasons(&busy, false),
+        reasons(&busy, false, true),
         [
             Why::Locked,
             Why::Changed(2),
@@ -70,12 +70,31 @@ fn a_worktree_is_kept_for_each_thing_it_would_lose() {
         ]
     );
     let detached = WorktreeStanding::default();
-    assert_eq!(reasons(&detached, false), [Why::Detached]);
+    assert_eq!(reasons(&detached, false, true), [Why::Detached]);
     let main = WorktreeStanding {
         main: true,
         ..Default::default()
     };
-    assert_eq!(reasons(&main, false), [Why::Main]);
+    assert_eq!(reasons(&main, false, true), [Why::Main]);
+}
+
+#[test]
+fn commits_no_remote_has_are_lost_only_when_the_main_checkout_lacks_them_too() {
+    let merged = WorktreeStanding {
+        branch: Some("work".into()),
+        unpushed: 2,
+        ..Default::default()
+    };
+    assert_eq!(reasons(&merged, false, true), []);
+    assert_eq!(reasons(&merged, false, false), [Why::Unpushed(2)]);
+    let open = WorktreeStanding {
+        unmerged: 2,
+        ..merged
+    };
+    assert_eq!(
+        reasons(&open, false, true),
+        [Why::Unpushed(2), Why::Unmerged(2)]
+    );
 }
 
 #[tokio::test]
@@ -84,7 +103,7 @@ async fn a_worktree_with_nothing_to_lose_and_no_session_can_go_and_the_main_chec
     let primary = repository(dir.path());
     let done = worktree(&primary, "done").await;
 
-    let found = scan(&primary, &[], &nowhere()).await.unwrap();
+    let found = scan(&primary, &[], &[], &nowhere()).await.unwrap();
 
     assert!(candidate(&found, &done).removable());
     assert_eq!(candidate(&found, &primary).kept, [Why::Main]);
@@ -103,7 +122,7 @@ async fn changes_unmerged_commits_or_a_session_keep_a_worktree() {
     git(&ahead, &["commit", "-q", "-m", "work"]);
     let working = worktree(&primary, "working").await;
 
-    let found = scan(&primary, &[working.join("src")], &nowhere())
+    let found = scan(&primary, &[working.join("src")], &[], &nowhere())
         .await
         .unwrap();
 
@@ -123,7 +142,7 @@ async fn a_merged_branch_is_a_candidate_once_the_main_checkout_holds_its_commits
     let branch = git(&done, &["branch", "--show-current"]);
     git(&primary, &["merge", "-q", "--ff-only", &branch]);
 
-    let found = scan(&primary, &[], &nowhere()).await.unwrap();
+    let found = scan(&primary, &[], &[], &nowhere()).await.unwrap();
 
     assert!(candidate(&found, &done).removable());
 }
@@ -137,7 +156,7 @@ async fn the_worktrees_under_the_skipped_folder_are_not_listed() {
         .await
         .unwrap();
 
-    let found = scan(&primary, &[], &gate).await.unwrap();
+    let found = scan(&primary, &[], &[], &gate).await.unwrap();
 
     assert_eq!(found.len(), 1);
 }
@@ -149,7 +168,7 @@ async fn sweeping_removes_only_what_can_go_and_keeps_every_branch_unless_told() 
     let done = worktree(&primary, "done").await;
     let dirty = worktree(&primary, "dirty").await;
     std::fs::write(dirty.join("new.txt"), "x").unwrap();
-    let found = scan(&primary, &[], &nowhere()).await.unwrap();
+    let found = scan(&primary, &[], &[], &nowhere()).await.unwrap();
 
     let swept = sweep(&found, false).await;
 
@@ -166,7 +185,7 @@ async fn a_merged_branch_goes_with_its_worktree_when_the_user_asked_for_branches
     let dir = tempfile::tempdir().unwrap();
     let primary = repository(dir.path());
     let done = worktree(&primary, "done").await;
-    let found = scan(&primary, &[], &nowhere()).await.unwrap();
+    let found = scan(&primary, &[], &[], &nowhere()).await.unwrap();
 
     let swept = sweep(&found, true).await;
 
@@ -180,7 +199,7 @@ async fn a_worktree_changed_after_the_scan_is_refused_by_git_and_kept() {
     let dir = tempfile::tempdir().unwrap();
     let primary = repository(dir.path());
     let done = worktree(&primary, "done").await;
-    let found = scan(&primary, &[], &nowhere()).await.unwrap();
+    let found = scan(&primary, &[], &[], &nowhere()).await.unwrap();
     std::fs::write(done.join("late.txt"), "late").unwrap();
 
     let swept = sweep(&found, true).await;
@@ -196,7 +215,7 @@ async fn the_answer_lists_what_stays_with_why_and_never_the_main_checkout() {
     let done = worktree(&primary, "done").await;
     let dirty = worktree(&primary, "dirty").await;
     std::fs::write(dirty.join("new.txt"), "x").unwrap();
-    let found = scan(&primary, &[], &nowhere()).await.unwrap();
+    let found = scan(&primary, &[], &[], &nowhere()).await.unwrap();
 
     let told = told(&found, None);
 

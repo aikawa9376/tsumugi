@@ -388,6 +388,12 @@ impl ProjectBuilder {
         self
     }
 
+    /// The folder the work host keeps for it.
+    pub fn folder(mut self, folder: impl Into<std::path::PathBuf>) -> Self {
+        self.0.folder = folder.into();
+        self
+    }
+
     pub fn build(self) -> crate::project::Project {
         self.0
     }

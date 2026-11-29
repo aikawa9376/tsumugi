@@ -110,8 +110,19 @@ can write. A task whose leader's program exited says what its screen last
 showed.
 
 Two tasks that change the same repository do so on different branches in
-different worktrees. Stopping, finishing or archiving a task deletes none of
-its worktrees.
+different worktrees.
+
+When a task's leader ends, whether the task finished, failed or was stopped,
+the work host clears away its worktrees, with their branches, and every
+other worktree of those repositories that is done with, as a
+[cleanup](resource-limits.md#clearing-away-worktrees) does. A worktree whose
+work would be lost stays, and the work host's log says why; one a session
+or terminal still works in is weighed again once nothing does. The worktrees
+of a task at work are never cleared away for another's ending, and archiving
+a project clears away nothing. A worktree cleared away is made anew from the
+repository's current commit if the task's leader, started again, asks for its
+repository again. The task's folder stays, so its leader can be started
+again in it.
 
 ## Checking a task in the main checkouts
 
@@ -148,7 +159,8 @@ Under a project are four headings, each folding apart:
 - **Resources**: the project's own resources;
 - **Issues**: its tasks saved and not started.
 
-A task's folder is not listed again as a directory of its own, and a
+A task's folder is not listed again as a directory of its own, nor is one
+a deleted task left behind, and a
 worktree made in it is not listed in its repository's workspace: the
 repository shows its main checkout, with its files and what runs there,
 whether or not the task is synced into it. Where the window names a task's
@@ -193,6 +205,14 @@ again until it is removed from the tree.
 - a task saved and not started is listed under Issues and started under Tasks
 - stopping a task asks first and then ends what runs in its folder and worktrees
 - a task is deleted only once nothing works on it
+- a task ends when its leader stops being at work
+- an ended task's merged worktree goes with its branch and is forgotten
+- an ended task's work that would be lost stays and says why
+- an ended task's worktree a session works in is weighed again later
+- the other worktrees done with go too but not those of a task at work
+- work merged into the main checkout goes though no remote has it
+- work a main checkout holds only while detached is not taken as merged
+- a task's worktree forgotten once it is gone is made anew
 - a failed task follows a leader started again in its folder
 - a read-only session names the sandbox programs missing from its path
 - trusting a folder marks it and keeps the rest of Claude Code's state
@@ -200,6 +220,7 @@ again until it is removed from the tree.
 - adding to the tree from a named project adds a repository to it
 - a directory outside git added from a project is listed as a project of its own
 - a task's folder and its worktrees are listed under the task alone
+- a folder left by a deleted task is listed as no project
 - a task's worktree is not the repository's even while synced
 - a session in a task's worktree is revealed under its task
 - a row under a task stands for what it lists

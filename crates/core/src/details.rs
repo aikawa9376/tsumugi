@@ -116,6 +116,8 @@ pub struct Place {
     pub standing: Option<tsumugi_model::repository::Standing>,
     /// The base it is compared with, when it is named.
     pub base: Option<String>,
+    /// The directory the session runs in, as drawn ([`directory_drawn`]).
+    pub directory: Option<String>,
     /// The work machine it runs on, none on this computer.
     pub machine: Option<String>,
     /// The name of the session that opened it.
@@ -194,6 +196,9 @@ fn place_facts(place: &Place) -> Vec<Fact> {
     if let Some(checkout) = checkout {
         out.push(Fact::plain("Checkout", checkout));
     }
+    if let Some(directory) = &place.directory {
+        out.push(Fact::plain("Directory", directory.clone()));
+    }
     if git && let Some(standing) = &place.standing {
         out.push(Fact::plain(
             "Base",
@@ -207,6 +212,16 @@ fn place_facts(place: &Place) -> Vec<Fact> {
         out.push(Fact::plain("Opened by", opener.clone()));
     }
     out
+}
+
+/// The directory `cwd` as the overview draws it: with `home` written as `~`
+/// where it is known, as it is on this computer, and in full on a work
+/// machine, whose home this computer does not know.
+pub fn directory_drawn(cwd: &Path, home: Option<&Path>) -> String {
+    match home {
+        Some(home) => tsumugi_model::paths::tilde(cwd, home),
+        None => cwd.display().to_string(),
+    }
 }
 
 /// How `standing` reads against `base`, named when known.
@@ -2167,6 +2182,36 @@ mod tests {
         assert_eq!(labels(&got), ["State", "Git", "Branch", "Checkout"]);
         assert_eq!(got[1].value, "rebase in progress");
         assert_eq!(got[1].tone, Some("wait"));
+    }
+
+    #[test]
+    fn the_head_says_the_directory_the_session_runs_in_after_its_checkout() {
+        let place = Place {
+            directory: Some("~/src/demo/crates/core".into()),
+            machine: Some("build-box".into()),
+            ..worktree_of_demo("fix-x")
+        };
+        assert_eq!(
+            head(&place)[1..4],
+            [
+                ("Branch", "fix-x".to_string()),
+                ("Checkout", "worktree of demo".to_string()),
+                ("Directory", "~/src/demo/crates/core".to_string()),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_directory_is_drawn_with_home_as_a_tilde_only_where_home_is_known() {
+        let cwd = Path::new("/home/me/src/demo");
+        let home = Path::new("/home/me");
+        assert_eq!(directory_drawn(cwd, Some(home)), "~/src/demo");
+        assert_eq!(directory_drawn(home, Some(home)), "~");
+        assert_eq!(directory_drawn(cwd, None), "/home/me/src/demo");
+        assert_eq!(
+            directory_drawn(Path::new("/srv/demo"), Some(home)),
+            "/srv/demo"
+        );
     }
 
     #[test]

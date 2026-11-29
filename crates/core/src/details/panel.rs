@@ -3,7 +3,7 @@
 //! whole, and what the panel asks the work host to read.
 
 use std::collections::{HashMap, HashSet};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use tsumugi_model::config::UsageSettings;
 use tsumugi_model::links::{Kind as LinkKind, Link, Links};
@@ -595,11 +595,12 @@ pub fn branch(
 }
 
 /// Where the session shown runs, as last read, on the work machine called
-/// `machine`, none for this computer.
+/// `machine`, none for this computer, its directory drawn with `home`.
 pub fn shown_place(
     details: &Details,
     work: Option<&WorkSnapshot>,
     machine: Option<String>,
+    home: Option<&Path>,
 ) -> super::Place {
     use super::{Checkout, Place};
     let tree = crate::tree::listed(work);
@@ -639,6 +640,7 @@ pub fn shown_place(
         operation: read.as_ref().and_then(|b| b.operation),
         standing,
         base: read.and_then(|b| b.comparison.base),
+        directory: shown.map(|s| super::directory_drawn(&s.cwd, home)),
         machine,
         opener,
     }

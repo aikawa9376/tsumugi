@@ -137,12 +137,15 @@ pub(crate) async fn advance(
     sessions: &[Session],
 ) -> Result<Vec<std::path::PathBuf>, String> {
     let sessions = sessions.to_vec();
-    let claimed = with_store(&root(), move |store| {
+    let (before, after, claimed) = with_store(&root(), move |store| {
+        let before = store.local_issues()?;
         store.follow_local_issues(&sessions)?;
-        store.claim_local_issues()
+        let after = store.local_issues()?;
+        Ok((before, after, store.claim_local_issues()?))
     })
     .await
     .map_err(|e| e.to_string())?;
+    crate::cleanup::tasks::follow(&before, &after);
     publish(watched).await?;
     for issue in claimed {
         if let Err(error) = start(&issue).await {

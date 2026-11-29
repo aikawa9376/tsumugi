@@ -45,7 +45,8 @@ window or such a row is described.
   time stays with the running session when the window closes. It then says
   where the session runs: the branch checked out, whether that is the
   repository's main checkout, another worktree of it, a directory outside
-  git or the scratch directory, how the branch stands against its base, a
+  git or the scratch directory, the directory it runs in, with your home
+  written as `~` on this computer, how the branch stands against its base, a
   merge, rebase, cherry-pick or revert Git has not finished there, the work
   machine when it is not this computer, and the session that opened it.
 - **change** — the change the worktree is on: its description's first line
