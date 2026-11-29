@@ -317,8 +317,11 @@ const MIGRATIONS: &[&str] = &[
          profile TEXT,
          model TEXT
      );",
-    "ALTER TABLE task_launches ADD COLUMN worker_profile TEXT;
-     ALTER TABLE task_launches ADD COLUMN worker_model TEXT;",
+    "CREATE TABLE IF NOT EXISTS task_worker_launches (
+         issue TEXT PRIMARY KEY REFERENCES task_launches(issue) ON DELETE CASCADE,
+         profile TEXT,
+         model TEXT
+     );",
 ];
 
 /// What the window or the work host knows of a session before its program starts.

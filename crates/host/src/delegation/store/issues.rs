@@ -88,8 +88,8 @@ impl Store {
             if let Some(launches) = &launches {
                 let kept = transaction
                     .query_row(
-                        "SELECT profile, model, worker_profile, worker_model
-                         FROM task_launches WHERE issue = ?1",
+                        "SELECT t.profile, t.model, w.profile, w.model FROM task_launches t
+                         LEFT JOIN task_worker_launches w ON w.issue = t.issue WHERE t.issue = ?1",
                         [&new.id],
                         |row| {
                             Ok((
@@ -127,15 +127,12 @@ impl Store {
         }
         if let Some((leader, worker)) = launches {
             transaction.execute(
-                "INSERT INTO task_launches (issue, profile, model, worker_profile, worker_model)
-                 VALUES (?1, ?2, ?3, ?4, ?5)",
-                params![
-                    new.id,
-                    leader.profile,
-                    leader.model,
-                    worker.profile,
-                    worker.model
-                ],
+                "INSERT INTO task_launches (issue, profile, model) VALUES (?1, ?2, ?3)",
+                params![new.id, leader.profile, leader.model],
+            )?;
+            transaction.execute(
+                "INSERT INTO task_worker_launches (issue, profile, model) VALUES (?1, ?2, ?3)",
+                params![new.id, worker.profile, worker.model],
             )?;
         }
         transaction.commit()?;
@@ -168,9 +165,9 @@ impl Store {
         Ok(self
             .connection
             .query_row(
-                "SELECT i.dir, t.worker_profile, t.worker_model FROM task_launches t
-             JOIN local_issues i ON i.id = t.issue
-             WHERE i.session = ?1 AND t.worker_profile IS NOT NULL",
+                "SELECT i.dir, w.profile, w.model FROM task_worker_launches w
+                 JOIN local_issues i ON i.id = w.issue
+                 WHERE i.session = ?1 AND w.profile IS NOT NULL",
                 [leader.to_string()],
                 |row| {
                     Ok((
@@ -676,7 +673,7 @@ mod tests {
     }
 
     #[test]
-    fn the_queue_keeps_a_tasks_launch_across_reopening_the_database_and_retrying() {
+    fn the_queue_keeps_a_tasks_launches_across_replaying_a_migration_and_retrying() {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("state.sqlite3");
         let mut store = Store::open(&path).unwrap();
@@ -689,6 +686,10 @@ mod tests {
         let worker = TryAs::parse("codex:gpt-5").unwrap();
         store
             .add_project_task(task.clone(), launch.clone(), worker.clone())
+            .unwrap();
+        store
+            .connection
+            .pragma_update(None, "user_version", SCHEMA_VERSION - 1)
             .unwrap();
         drop(store);
 
