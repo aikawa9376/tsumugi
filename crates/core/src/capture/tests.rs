@@ -145,8 +145,8 @@ fn letting_go_of_a_drag_keeps_its_part_of_the_screen_shown() {
     assert!(stage(&run).is_none());
     assert!(matches!(
         &asks(&run)[..],
-        [Effect::KeepCapture { dir, screen: 0, part: [10, 20, 100, 50], .. }]
-            if dir.to_str() == Some("/w")
+        [Effect::KeepCapture { keeping: super::Keeping::Resource(place), screen: 0, part: [10, 20, 100, 50] }]
+            if place.worktree.to_str() == Some("/w")
     ));
 }
 

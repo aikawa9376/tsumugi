@@ -5,6 +5,7 @@
 
 mod appearance;
 mod asks;
+mod attachments;
 mod attempts;
 pub mod awake;
 mod browser;

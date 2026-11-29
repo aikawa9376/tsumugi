@@ -201,6 +201,18 @@ pub enum Ask {
     KeepImageFile {
         path: PathBuf,
     },
+    /// Keep an image attached to a task's request or an issue's
+    /// description, of `mime`, its bytes in base64, for as long as the work
+    /// host keeps its data.
+    KeepAttachment {
+        mime: String,
+        data: String,
+    },
+    /// Keep a copy of the image file at `path`, as
+    /// [`Ask::KeepAttachment`] keeps one.
+    KeepAttachmentFile {
+        path: PathBuf,
+    },
     /// Make `path`, a directory when `dir` or else an empty file, with the
     /// directories it passes through; one already there is left as it is.
     MakeEntry {

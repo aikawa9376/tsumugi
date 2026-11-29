@@ -89,9 +89,15 @@ pub fn picker(keymap: &Keymap, open: &Picking) -> Vec<Hint> {
                 Purpose::Add => "add",
                 Purpose::Shell => "shell",
                 Purpose::Neovim => "Neovim",
+                Purpose::Attach(_) => "attach",
             };
-            let mut there = own(&[("Ctrl+s", "shell"), ("Ctrl+e", "Neovim")]);
-            if !adding {
+            // A file to attach opens nothing where it is.
+            let attaching = matches!(p.purpose, Purpose::Attach(_));
+            let mut there = match attaching {
+                true => Vec::new(),
+                false => own(&[("Ctrl+s", "shell"), ("Ctrl+e", "Neovim")]),
+            };
+            if !adding && !attaching {
                 there.push(Hint::new("Ctrl+t", "add to tree"));
             }
             let there = there.into_iter().map(Some);

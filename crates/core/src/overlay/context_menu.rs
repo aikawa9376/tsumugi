@@ -42,6 +42,8 @@ pub enum Target {
     Code,
     /// The lines of a diff tab, where its cursor is.
     Lines(Tab),
+    /// The `+` of what is written: what it takes attached.
+    Attach(crate::attach::Input),
 }
 
 /// Where the environment of a menu's heading works, as far as its menu
@@ -311,6 +313,14 @@ pub fn entries(
         Target::Panel => resources.to_vec(),
         Target::Code => diffs.into_iter().chain(resources).collect(),
         Target::Lines(_) => vec![offer(Action::DiffNeovim)],
+        Target::Attach(_) => [
+            Action::AttachScreenshot,
+            Action::AttachScreenshotLater,
+            Action::AttachFile,
+            Action::AttachLink,
+        ]
+        .map(offer)
+        .to_vec(),
     }
 }
 

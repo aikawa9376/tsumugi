@@ -69,7 +69,8 @@ project's row or its Tasks heading opens New Task, which takes a title
 and the request, as a local issue does, but no directory. The title names
 the task wherever it is shown, its leader among them; it is at most ten
 characters, however they are written, so it is decided short, and a longer
-one is refused. Starting it saves the task and starts
+one is refused. The request takes screenshots, files and links attached as a
+local issue's description does ([local issues](local-issues.md)). Starting it saves the task and starts
 it at once; `n` on the Issues heading saves it without starting it, and
 `task.start` ([keys](reference/keys.md#actions)) on an issue's row starts it. Each task is worked in a folder the
 work host keeps for it alone, so the tasks of one project never wait for each

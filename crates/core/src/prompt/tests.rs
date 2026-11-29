@@ -579,6 +579,52 @@ mod sending {
             assert_eq!(start.text, prompt, "{text:?}");
         }
     }
+
+    #[test]
+    fn files_and_links_attached_are_named_below_the_text_and_only_images_go_as_images() {
+        let attached = |tab: Tab| Taken {
+            images: vec![
+                "/shot.png".into(),
+                "/docs/plan.md".into(),
+                "https://example.com/a.png".into(),
+            ],
+            ..written(tab, "look")
+        };
+        let session = session_tab("a");
+        let run = sending(State::Idle, session.clone())
+            .send(Msg::PromptTaken(Box::new(attached(session))));
+        assert!(
+            sends(&run).contains(&Effect::Host {
+                environment: here(),
+                request: Request::Compose {
+                    asked: 1,
+                    agent: Agent::Claude,
+                    text: "look\n\n/docs/plan.md\nhttps://example.com/a.png".into(),
+                    images: vec!["/shot.png".into()],
+                },
+            }),
+            "{:?}",
+            run.last_effects()
+        );
+        // Put back, they are attached again, the text as it was written.
+        let failed = run.send(Msg::PromptWent(false));
+        assert!(matches!(
+            failed.last_effects(),
+            [Effect::PromptRestore { text, images, .. }] if text == "look" && images.len() == 3
+        ));
+        let draft = Tab::draft(here(), "/r/a");
+        let started =
+            sending(State::Idle, draft.clone()).send(Msg::PromptTaken(Box::new(attached(draft))));
+        let started = sends(&started);
+        let Some(Effect::StartDraft(start)) = started.last() else {
+            panic!("{started:?}");
+        };
+        assert_eq!(
+            start.text,
+            "look\n\n/docs/plan.md\nhttps://example.com/a.png"
+        );
+        assert_eq!(start.taken.pictures(), [PathBuf::from("/shot.png")]);
+    }
 }
 
 #[test]

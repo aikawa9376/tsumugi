@@ -3,6 +3,7 @@
 pub use tsumugi_core::actions;
 mod adding;
 mod alerts;
+mod attach;
 mod bridge;
 mod browser;
 mod build;

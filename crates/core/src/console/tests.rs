@@ -725,15 +725,16 @@ fn image_files_dropped_for_a_session_are_kept_for_its_prompt_as_a_pasted_image_i
     let dropped = |paths: &[&str]| Msg::FilesDropped(paths.iter().map(Into::into).collect());
     let run = window().send(dropped(&["/a.PNG", "/notes.txt", "/b.jpeg", "/c"]));
     assert_eq!(run.state().content.focus, Area::Prompt);
-    assert_eq!(
-        run.last_effects().last(),
-        Some(&Effect::KeepImageFiles(vec![
-            "/a.PNG".into(),
-            "/b.jpeg".into()
-        ]))
+    assert!(
+        run.last_effects().ends_with(&[
+            Effect::KeepImageFiles(vec!["/a.PNG".into(), "/b.jpeg".into()]),
+            // The other files are attached as they are, to be named.
+            Effect::PromptAttach(vec!["/notes.txt".into(), "/c".into()]),
+        ]),
+        "{:?}",
+        run.last_effects()
     );
     for (why, run) in [
-        ("no image", window().send(dropped(&["/notes.txt"]))),
         (
             "passing every key",
             window().send_all([Msg::ConsolePassEveryKey, dropped(&["/a.png"])]),

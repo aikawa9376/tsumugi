@@ -1,0 +1,304 @@
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use crate::actions::Action;
+use crate::capture::Keeping;
+use crate::content::Area;
+use crate::effect::Effect;
+use crate::msg::Msg;
+use crate::overlay::context_menu::{Reach, Target, entries};
+use crate::overlay::{Holder, NewTask, holder};
+use crate::scenario::Scenario;
+use crate::testing::{here, session, session_tab, show};
+
+use super::*;
+
+fn perform(run: Scenario, action: Action) -> Scenario {
+    run.send(Msg::Perform {
+        action,
+        key: None,
+        probe: Box::default(),
+    })
+}
+
+fn asks(run: &Scenario) -> Vec<Effect> {
+    run.last_effects()
+        .iter()
+        .filter(|e| !matches!(e, Effect::Host { .. }))
+        .cloned()
+        .collect()
+}
+
+/// The New Task form open on project `p1`.
+fn new_task() -> Scenario {
+    Scenario::new().with_state(|state| {
+        state.overlays.new_task = Some(NewTask {
+            environment: here(),
+            project: "p1".into(),
+            start: true,
+            attached: Vec::new(),
+        })
+    })
+}
+
+/// A session shown with the prompt focused.
+fn prompt() -> Scenario {
+    Scenario::new()
+        .event(crate::testing::listing([session("a")]))
+        .send(show(session_tab("a")))
+        .send(Msg::Focus(Area::Prompt))
+}
+
+fn attached(run: &Scenario) -> Vec<PathBuf> {
+    super::attached(run.state(), Input::NewTask).to_vec()
+}
+
+#[test]
+fn an_address_is_told_from_a_file_and_only_image_files_go_as_images() {
+    assert!(is_address(Path::new("https://example.com/a.png")));
+    assert!(is_address(Path::new("http://localhost:3000")));
+    assert!(!is_address(Path::new("/notes/https.md")));
+    assert!(is_picture(Path::new("/shots/a.PNG")));
+    assert!(!is_picture(Path::new("https://example.com/a.png")));
+    assert!(!is_picture(Path::new("/docs/plan.md")));
+}
+
+#[test]
+fn references_are_named_each_on_a_line_below_the_text() {
+    let refs = [
+        PathBuf::from("/docs/plan.md"),
+        PathBuf::from("https://example.com/issue/1"),
+    ];
+    assert_eq!(
+        with_references("fix it\n\n", &refs),
+        "fix it\n\n/docs/plan.md\nhttps://example.com/issue/1"
+    );
+    assert_eq!(with_references("", &refs[..1]), "/docs/plan.md");
+    assert_eq!(with_references("as it is\n", &[]), "as it is\n");
+}
+
+#[test]
+fn a_link_typed_is_taken_trimmed_and_nothing_typed_attaches_nothing() {
+    assert_eq!(
+        typed_link("  https://example.com \n"),
+        Some(PathBuf::from("https://example.com"))
+    );
+    assert_eq!(typed_link("   "), None);
+}
+
+#[test]
+fn the_attach_menu_offers_screenshots_a_file_and_a_link() {
+    let offered: Vec<Action> = entries(&Target::Attach(Input::Prompt), None, Reach::Here)
+        .into_iter()
+        .map(|(action, _)| action)
+        .collect();
+    assert_eq!(
+        offered,
+        [
+            Action::AttachScreenshot,
+            Action::AttachScreenshotLater,
+            Action::AttachFile,
+            Action::AttachLink,
+        ]
+    );
+}
+
+#[test]
+fn the_attach_actions_are_for_a_form_open_before_the_prompt() {
+    assert_eq!(asking(new_task().state()), Some(Input::NewTask));
+    assert_eq!(asking(prompt().state()), Some(Input::Prompt));
+    let issues = Scenario::new().with_state(|state| {
+        state.overlays.local_issues = Some(crate::overlay::LocalIssues {
+            place: crate::tree::Place::at(&here(), "/w"),
+            selected: None,
+            leader: false,
+            attached: Vec::new(),
+        })
+    });
+    assert_eq!(asking(issues.state()), Some(Input::LocalIssue));
+}
+
+#[test]
+fn the_menu_opens_at_the_button_of_the_input_asking() {
+    assert_eq!(
+        asks(&perform(prompt(), Action::AttachMenu)),
+        [Effect::OpenAttachMenu(Input::Prompt)]
+    );
+    assert_eq!(
+        asks(&perform(new_task(), Action::AttachMenu)),
+        [Effect::OpenAttachMenu(Input::NewTask)]
+    );
+}
+
+#[test]
+fn a_screenshot_for_a_form_needs_no_worktree_and_is_kept_for_the_form() {
+    let run = perform(new_task(), Action::AttachScreenshot);
+    assert!(matches!(
+        asks(&run)[..],
+        [Effect::CaptureScreen { delay }] if delay == Duration::ZERO
+    ));
+    let choosing = run.send(Msg::CaptureTaken(vec![[800, 600]]));
+    // The stills hold the keys over the form.
+    assert_eq!(holder(choosing.state()), Some(Holder::Capture));
+    let kept = choosing.send(Msg::CaptureDrag {
+        from: [10.0, 10.0],
+        to: [110.0, 60.0],
+        done: true,
+    });
+    assert_eq!(
+        asks(&kept),
+        [Effect::KeepCapture {
+            keeping: Keeping::Attachment(Input::NewTask),
+            screen: 0,
+            part: [10, 10, 100, 50],
+        }]
+    );
+}
+
+#[test]
+fn a_screenshot_later_for_the_prompt_waits_the_seconds_the_settings_give() {
+    let run = perform(prompt(), Action::AttachScreenshotLater);
+    assert!(matches!(
+        asks(&run)[..],
+        [Effect::CaptureScreen { delay }] if delay == Duration::from_secs(5)
+    ));
+    let kept = run
+        .send(Msg::CaptureTaken(vec![[800, 600]]))
+        .send(Msg::HeldKey(tsumugi_model::Key::new("Enter")));
+    assert!(matches!(
+        asks(&kept)[..],
+        [Effect::KeepCapture {
+            keeping: Keeping::Attachment(Input::Prompt),
+            ..
+        }]
+    ));
+}
+
+#[test]
+fn what_is_attached_to_a_form_is_kept_once_in_order_and_removed_on_request() {
+    let run = new_task()
+        .send(Msg::Attach {
+            into: Input::NewTask,
+            paths: vec!["/a.png".into(), "/plan.md".into()],
+        })
+        .send(Msg::Attach {
+            into: Input::NewTask,
+            paths: vec!["/a.png".into(), "https://example.com".into()],
+        });
+    assert_eq!(
+        attached(&run),
+        [
+            PathBuf::from("/a.png"),
+            PathBuf::from("/plan.md"),
+            PathBuf::from("https://example.com"),
+        ]
+    );
+    let run = run.send(Msg::Detach {
+        from: Input::NewTask,
+        path: "/plan.md".into(),
+    });
+    assert_eq!(
+        attached(&run),
+        [
+            PathBuf::from("/a.png"),
+            PathBuf::from("https://example.com")
+        ]
+    );
+    let run = run.send(Msg::AttachClear(Input::NewTask));
+    assert!(attached(&run).is_empty());
+}
+
+#[test]
+fn what_is_attached_to_the_prompt_goes_to_the_window_s_prompt() {
+    let run = prompt().send(Msg::Attach {
+        into: Input::Prompt,
+        paths: vec!["/plan.md".into()],
+    });
+    assert_eq!(asks(&run), [Effect::PromptAttach(vec!["/plan.md".into()])]);
+}
+
+#[test]
+fn what_is_attached_to_a_form_closed_since_is_let_go() {
+    let run = Scenario::new().send(Msg::Attach {
+        into: Input::NewTask,
+        paths: vec!["/a.png".into()],
+    });
+    assert!(asks(&run).is_empty());
+}
+
+#[test]
+fn the_link_field_opens_for_the_input_asking_and_closes_once_it_attaches() {
+    let run = perform(new_task(), Action::AttachLink);
+    assert_eq!(run.state().overlays.linking, Some(Input::NewTask));
+    assert_eq!(holder(run.state()), Some(Holder::Linking));
+    let run = run.send(Msg::Attach {
+        into: Input::NewTask,
+        paths: vec!["https://example.com".into()],
+    });
+    assert_eq!(run.state().overlays.linking, None);
+    assert_eq!(attached(&run), [PathBuf::from("https://example.com")]);
+    let closed = perform(new_task(), Action::AttachLink).send(Msg::LinkClose);
+    assert_eq!(closed.state().overlays.linking, None);
+}
+
+#[test]
+fn a_file_is_picked_among_the_files_of_the_worktree_shown() {
+    let run = perform(new_task(), Action::AttachFile);
+    let Some(crate::picker::Picking::Go(picker)) = &run.state().picker.open else {
+        panic!("no picker open");
+    };
+    assert_eq!(
+        picker.purpose,
+        crate::picker::Purpose::Attach(Input::NewTask)
+    );
+    assert_eq!(
+        picker.aim().sources,
+        [
+            crate::settings::PickerSource::Files,
+            crate::settings::PickerSource::Resources
+        ]
+    );
+}
+
+#[test]
+fn an_image_pasted_or_dropped_on_a_form_is_kept_for_the_form() {
+    let run = new_task().send(Msg::ImagePasted {
+        mime: "image/png".into(),
+        data: "AAAA".into(),
+    });
+    assert_eq!(
+        asks(&run),
+        [Effect::KeepAttachment {
+            into: Input::NewTask,
+            mime: "image/png".into(),
+            data: "AAAA".into(),
+        }]
+    );
+    let dropped = new_task().send(Msg::FilesDropped(vec![
+        "/shot.png".into(),
+        "/plan.md".into(),
+    ]));
+    assert_eq!(
+        asks(&dropped),
+        [Effect::KeepAttachmentFiles {
+            into: Input::NewTask,
+            paths: vec!["/shot.png".into()],
+        }]
+    );
+    assert_eq!(attached(&dropped), [PathBuf::from("/plan.md")]);
+}
+
+#[test]
+fn a_file_other_than_an_image_dropped_on_the_prompt_is_attached_as_it_is() {
+    let run = prompt().send(Msg::FilesDropped(vec![
+        "/shot.png".into(),
+        "/plan.md".into(),
+    ]));
+    assert_eq!(
+        asks(&run),
+        [
+            Effect::KeepImageFiles(vec!["/shot.png".into()]),
+            Effect::PromptAttach(vec!["/plan.md".into()]),
+        ]
+    );
+}

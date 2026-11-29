@@ -237,8 +237,8 @@ impl Ui {
                         tsumugi_protocol::Ask::SubmitPrompt {
                             session,
                             agent: taken.agent,
-                            text: taken.text,
-                            images: taken.images,
+                            text: taken.sent_text(),
+                            images: taken.pictures(),
                             wait: None,
                         },
                         context.clone(),

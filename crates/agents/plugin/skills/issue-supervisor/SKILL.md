@@ -34,7 +34,7 @@ implement the issues yourself, and you never push or merge past your discretion.
   (docs under `docs/site/content/docs`, UI under `src/renderer/src/components`).
 - The repository's `AGENTS.md` rules apply to every session you start: test
   first, ADRs and specs written as `docs/adr/README.md` and
-  `docs/spec/README.md` say, Scoped Commits, the gate before "done".
+  `docs/spec/README.md` say, Scoped Commits, the full check before "done".
 - Record your plan with `timeline_tasks`, one task per issue, and keep it
   current: the user follows it.
 
@@ -54,10 +54,12 @@ implement the issues yourself, and you never push or merge past your discretion.
 - Keep at most as many workers at work as your prompt allows; the user's
   limits (`max_sessions`, build jobs) hold besides, and a start that has to
   wait for room says how many run. Do not open more to get around that.
-- Workers run narrow tests only. The full check runs once, centrally: a
-  worker commits and calls `request_gate`, which runs the user's gate command
-  one run at a time on the work host. Never run the full check from several
-  sessions at once.
+- Workers run narrow tests only. The full check runs once, centrally: where
+  the user set a gate command for the repository, a worker commits and calls
+  `request_gate`, which runs it one run at a time on the work host; where none
+  is set, do not mention the gate at all, and run the full check yourself once
+  on the integrated branch. Never run the full check from several sessions at
+  once.
 - Delete a worktree as soon as its branch is done and merged; `cleanup_worktrees`
   lists the ones with nothing to lose and, asked to, removes only those.
 
@@ -78,7 +80,8 @@ the user's:
 2. The Orca direction above and the clone's path.
 3. The repository's rules: tests first, ADR and spec rules, Scoped Commits,
    commit when done, no work-in-progress commit as the last state.
-4. The machine rules: narrow tests only, `request_gate` for the full check.
+4. The machine rules: narrow tests only, and `request_gate` for the full
+   check only where a gate command is set.
 5. "Do not touch the main checkout"; other workers edit the same files, so
    conflicts are expected at integration.
 6. What to report: it calls `report_done` once with the outcome, a summary,
@@ -98,7 +101,8 @@ Tell the user which sessions you opened and why, in one short report.
 
 ## 5. Integrate
 
-- A worker's branch is done when it has commits that `request_gate` passed.
+- A worker's branch is done when its commits passed `request_gate`, or, with
+  no gate set, once the full check passes on the integrated branch.
   Check with `git log --oneline main..<branch>` and `git status --short` in
   its worktree.
 - Merge with `merge_worktree` (or `tsumugi worktree merge`), never with

@@ -163,6 +163,11 @@ pub enum Action {
     PromptWrite,
     PromptSend,
     PromptImages,
+    AttachMenu,
+    AttachScreenshot,
+    AttachScreenshotLater,
+    AttachFile,
+    AttachLink,
     PromptTakeSuggestion,
     HistoryPrev,
     HistoryNext,
@@ -697,6 +702,19 @@ pub static ACTIONS: &[ActionSpec] = &[
     S::new(A::PromptWrite, "prompt.write", "give the prompt the keys, and the key pressed with them").says("Write in the prompt"),
     S::new(A::PromptSend, "prompt.send", "send what the prompt holds").bar("Send Prompt", Icon::Send),
     S::new(A::PromptImages, "prompt.images", "select an attached image").bar("Select Attached Image", Icon::Photo),
+    S::new(A::AttachMenu, "attach.menu", "open the `+` menu of the New Task or Local Issues form open, or else of the prompt, which attaches a screenshot, a file or a link to what is written there ([prompt](prompt.md#attaching-screenshots-files-and-links))").bar("Attach…", Icon::Paperclip),
+    S::new(A::AttachScreenshot, "attach.screenshot", "capture the screen now, as `resource.capture` does, and attach the part dragged over to the form open or else to the prompt ([prompt](prompt.md#attaching-screenshots-files-and-links))")
+        .icon(Icon::Camera)
+        .row("Screenshot now", Go),
+    S::new(A::AttachScreenshotLater, "attach.screenshot_later", "capture the screen as `attach.screenshot` does, once the seconds of the `details.capture_delay_seconds` setting have gone by ([prompt](prompt.md#attaching-screenshots-files-and-links))")
+        .icon(Icon::Clock)
+        .row("Screenshot in a few seconds", Go),
+    S::new(A::AttachFile, "attach.file", "open the picker on the files of the worktree shown and the project's resources, and attach the one chosen to the form open or else to the prompt ([prompt](prompt.md#attaching-screenshots-files-and-links))")
+        .icon(Icon::FileText)
+        .row("File…", Start),
+    S::new(A::AttachLink, "attach.link", "open a field that takes an address or a path, and attach what is typed there to the form open or else to the prompt ([prompt](prompt.md#attaching-screenshots-files-and-links))")
+        .icon(Icon::Link)
+        .row("Link or path…", Start),
     S::new(A::PromptTakeSuggestion, "prompt.take_suggestion", "on an empty prompt, send the key pressed to the session and then bring the session's input into the prompt, so a prompt Claude Code suggests is taken to edit; an agent whose input cannot be taken back gets the key alone. On a prompt holding text or images, the key, Tab when none, is typed into Neovim").says("Take the suggested prompt"),
     S::new(A::HistoryPrev, "prompt.history_prev", "put the prompt sent before the one shown in the prompt, to change and send again: those Claude Code recalls with its Up arrow where the focused window's session works").says("Previous prompt"),
     S::new(A::HistoryNext, "prompt.history_next", "put the prompt sent after the one shown in the prompt, as `prompt.history_prev` does").says("Next prompt"),
@@ -1139,6 +1157,11 @@ mod tests {
             PromptWrite,
             PromptSend,
             PromptImages,
+            AttachMenu,
+            AttachScreenshot,
+            AttachScreenshotLater,
+            AttachFile,
+            AttachLink,
             PromptTakeSuggestion,
             HistoryPrev,
             HistoryNext,

@@ -8,6 +8,15 @@ its Start button queues it for work. Queuing authorizes the machine's
 default agent profile to start a session and work on that request with its
 normal permissions.
 
+The description takes attachments from the form's `+`, as the prompt does
+([attaching](prompt.md#attaching-screenshots-files-and-links)), and an image
+pasted or files dropped while the form is open are attached too. A
+screenshot or an image is kept on the work machine for as long as its work
+host keeps its data, since the issue may be started long after it is saved.
+Saving names every attachment, its path or its address, on a line of its own
+below the description, which is how the session that works on the issue is
+given them.
+
 Agents can save local issues from a conversation, including research findings
 and follow-up work. These issues also wait for the user to start them.
 

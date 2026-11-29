@@ -562,6 +562,21 @@ pub enum Msg {
         target: Target,
         action: Action,
     },
+    /// `paths` attached to `into`: screenshots and files kept for it, files
+    /// chosen, links typed.
+    Attach {
+        into: crate::attach::Input,
+        paths: Vec<PathBuf>,
+    },
+    /// `path` taken away from what is attached to `from`.
+    Detach {
+        from: crate::attach::Input,
+        path: PathBuf,
+    },
+    /// What is attached to a form let go, once the form is saved.
+    AttachClear(crate::attach::Input),
+    /// The field taking a link or a path is put away, attaching nothing.
+    LinkClose,
     /// The screens asked for were captured, each a still of this size in
     /// pixels.
     CaptureTaken(Vec<[u32; 2]>),

@@ -84,12 +84,14 @@ fn App() -> Element {
             DaemonBanner {}
             InterruptedBanner {}
             Footer {}
-            Picker {}
-            ContextMenu {}
             KeysHelp {}
             crate::adding::AddingSheet {}
             crate::local_issues::LocalIssues {}
             crate::new_task::NewTaskSheet {}
+            // Over the forms: it picks a file to attach to one.
+            Picker {}
+            crate::attach::LinkField {}
+            ContextMenu {}
             crate::project_sheet::ProjectSheet {}
             super::composer::ComposerDialog {}
             super::cleanup::CleanupDialog {}

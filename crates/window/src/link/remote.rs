@@ -157,7 +157,7 @@ impl Sender {
                 | Request::ReadAgain
                 | Request::Call { .. }
         );
-        let unsupported = matches!(&request, Request::Ask { ask, .. } if matches!(ask.as_ref(), Ask::Apply { .. } | Ask::RestartTerminalHost | Ask::OpenLogin { .. } | Ask::KeepImageFile { .. }));
+        let unsupported = matches!(&request, Request::Ask { ask, .. } if matches!(ask.as_ref(), Ask::Apply { .. } | Ask::RestartTerminalHost | Ask::OpenLogin { .. } | Ask::KeepImageFile { .. } | Ask::KeepAttachmentFile { .. }));
         let reason = if unsupported {
             Some("This operation is unavailable from a remote window")
         } else if changes::needs_prompt(&request) && prompt.is_none() {

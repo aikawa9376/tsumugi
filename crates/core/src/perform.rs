@@ -316,6 +316,14 @@ pub(crate) fn perform(
         }
         Action::PromptTakeSuggestion => Vec::new(),
         Action::PromptImages => step(state, Msg::ImagesChoose),
+        Action::AttachMenu => crate::attach::menu(state),
+        Action::AttachScreenshot => crate::attach::screenshot(state, std::time::Duration::ZERO),
+        Action::AttachScreenshotLater => {
+            let delay = state.details.shown.settings.capture_delay();
+            crate::attach::screenshot(state, delay)
+        }
+        Action::AttachFile => crate::attach::file(state),
+        Action::AttachLink => crate::attach::link(state),
         Action::HistoryPrev | Action::HistoryNext => {
             let agent = content::agent_of(state, thing.as_ref());
             let back = action == Action::HistoryPrev;

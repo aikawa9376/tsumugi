@@ -15,7 +15,7 @@ use tsumugi_nvim::{Embedded, UiState};
 use tsumugi_protocol::{Answer, Ask};
 use tsumugi_term::{Daemon, Palette, Pane};
 
-use crate::components::{EmptyState, Hint, IconButton, KeyHint, Spacer};
+use crate::components::{EmptyState, Hint, KeyHint, Spacer};
 use crate::content::Tab;
 use crate::icons::{Icon, IconView};
 use crate::style::use_cell_height;
@@ -436,7 +436,8 @@ pub fn Composer(
     let mut thumbs = use_signal(HashMap::<std::path::PathBuf, Option<Arc<str>>>::new);
     use_effect(use_reactive((&images,), move |(images,)| {
         for path in images {
-            if thumbs.peek().contains_key(&path) {
+            // Files and links are drawn as chips; only images are drawn small.
+            if thumbs.peek().contains_key(&path) || !tsumugi_core::attach::is_picture(&path) {
                 continue;
             }
             // Attached where the prompt shown goes, and drawn from there.
@@ -552,39 +553,21 @@ pub fn Composer(
                 div {
                     class: "prompt-attachments",
                     role: "group",
-                    aria_label: "Attached images",
+                    aria_label: "Attachments",
                     for (path, preview) in previews.iter() {
-                        div {
+                        crate::attach::Attachment {
                             key: "{path.display()}",
-                            class: if selected_image.as_ref() == Some(path) { "prompt-attachment selected" } else { "prompt-attachment" },
-                            title: "{path.file_name().unwrap_or_default().to_string_lossy()} — arrows move; Delete removes; Esc returns",
-                            onmousedown: { let path = path.clone(); move |e: Event<MouseData>| {
-                                e.stop_propagation();
-                                e.prevent_default();
-                                onselectimage.call(path.clone());
-                            } },
-                            match preview {
-                                Some(Some(preview)) => rsx! {
-                                    img { src: "{preview}", alt: "Attached image: {path.file_name().unwrap_or_default().to_string_lossy()}" }
-                                },
-                                Some(None) => rsx! {
-                                    span { class: "attachment-missing", "Image unavailable" }
-                                },
-                                None => rsx! {},
-                            }
-                            IconButton {
-                                icon: Icon::X,
-                                place: "attachment-remove",
-                                aria_label: "Remove attached image {path.file_name().unwrap_or_default().to_string_lossy()}",
-                                title: "Remove image",
-                                onmousedown: move |e: Event<MouseData>| e.stop_propagation(),
-                                onclick: { let path = path.clone(); move |e: Event<MouseData>| { e.stop_propagation(); onremoveimage.call(path.clone()); } },
-                            }
+                            path: path.clone(),
+                            thumb: preview.clone(),
+                            selected: selected_image.as_ref() == Some(path),
+                            onselect: move |path| onselectimage.call(path),
+                            onremove: move |path| onremoveimage.call(path),
                         }
                     }
                 }
             }
             div { class: "prompt-foot",
+                crate::attach::AttachButton { input: tsumugi_core::attach::Input::Prompt }
                 if shell {
                     span {
                         class: "prompt-shell",
@@ -601,7 +584,7 @@ pub fn Composer(
                     if selected_image.is_some() {
                         Hint { "← → select · Delete remove · Esc return" }
                     } else if let Some(k) = image_keys {
-                        KeyHint { keys: k, does: "images" }
+                        KeyHint { keys: k, does: "attachments" }
                     }
                 }
                 if answering {

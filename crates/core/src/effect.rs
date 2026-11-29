@@ -68,14 +68,31 @@ pub enum Effect {
     /// [`crate::msg::Msg::CaptureTaken`], or why nothing was with
     /// [`crate::msg::Msg::CaptureFailed`].
     CaptureScreen { delay: std::time::Duration },
-    /// Ask the work host of `environment` to keep `part` of the still of
-    /// screen `screen`, its left, top, width and height in pixels, among the
-    /// resources of the project holding `dir`, and let the stills go.
+    /// Keep `part` of the still of screen `screen`, its left, top, width and
+    /// height in pixels, as `keeping` says, and let the stills go.
     KeepCapture {
-        environment: EnvironmentId,
-        dir: PathBuf,
+        keeping: crate::capture::Keeping,
         screen: usize,
         part: [u32; 4],
+    },
+    /// Open the `+` menu of `0` at its button, telling where with
+    /// [`crate::msg::Msg::MenuOpen`].
+    OpenAttachMenu(crate::attach::Input),
+    /// Attach these to the prompt shown, as a pasted image is once kept.
+    PromptAttach(Vec<PathBuf>),
+    /// Ask the work host of the form `into` to keep the image pasted, of
+    /// `mime`, its bytes in base64, where it keeps attachments for good, and
+    /// attach the copy with [`crate::msg::Msg::Attach`].
+    KeepAttachment {
+        into: crate::attach::Input,
+        mime: String,
+        data: String,
+    },
+    /// Ask the work host of the form `into` to keep a copy of each of these
+    /// image files, in this order, as [`Effect::KeepAttachment`] keeps one.
+    KeepAttachmentFiles {
+        into: crate::attach::Input,
+        paths: Vec<PathBuf>,
     },
     /// Let the stills of the screens captured go, keeping none.
     DropCapture,

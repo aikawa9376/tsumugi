@@ -1,6 +1,6 @@
-//! Capturing the screen for a project's resources: the screens are taken
-//! after the delay asked for, then a part of one of them is chosen on a still
-//! of it and kept.
+//! Capturing the screen for a project's resources or for what is written:
+//! the screens are taken after the delay asked for, then a part of one of
+//! them is chosen on a still of it and kept.
 
 use std::time::Duration;
 
@@ -14,11 +14,20 @@ use crate::tree::Place;
 /// no part.
 const LEAST_DRAG: u32 = 2;
 
-/// A capture under way, for the project of the worktree it was asked from.
+/// A capture under way, and what the part chosen is kept for.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Capture {
-    pub place: Place,
+    pub keeping: Keeping,
     pub stage: Stage,
+}
+
+/// What the part of the screen chosen is kept for.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Keeping {
+    /// Among the resources of the project of the worktree at this place.
+    Resource(Place),
+    /// Attached to what is written there.
+    Attachment(crate::attach::Input),
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -44,20 +53,26 @@ impl Capture {
 /// Take the screens after `delay`, for the project of the worktree the
 /// details panel shows.
 pub(crate) fn start(state: &mut ViewState, delay: Duration) -> Vec<Effect> {
-    if state.overlays.capture.is_some() {
-        return vec![Effect::Notice(
-            "A capture of the screen is being taken already".into(),
-        )];
-    }
     let shown = &state.details.shown;
     let Some(worktree) = shown.worktree.clone() else {
         return vec![Effect::Notice(
             "Show a worktree to keep a capture in its project".into(),
         )];
     };
+    let place = Place::at(&shown.environment, worktree);
+    start_for(state, delay, Keeping::Resource(place))
+}
+
+/// Take the screens after `delay`, the part chosen kept as `keeping` says.
+pub(crate) fn start_for(state: &mut ViewState, delay: Duration, keeping: Keeping) -> Vec<Effect> {
+    if state.overlays.capture.is_some() {
+        return vec![Effect::Notice(
+            "A capture of the screen is being taken already".into(),
+        )];
+    }
     state.overlays.menu = None;
     state.overlays.capture = Some(Capture {
-        place: Place::at(&shown.environment, worktree),
+        keeping,
         stage: Stage::Taking,
     });
     vec![Effect::CaptureScreen { delay }]
@@ -157,7 +172,7 @@ fn next(state: &mut ViewState, delta: isize) -> Vec<Effect> {
 /// Keep the part marked of the screen shown, or the whole of it.
 fn keep(state: &mut ViewState) -> Vec<Effect> {
     let Some(Capture {
-        place,
+        keeping,
         stage: Stage::Choosing {
             screens,
             shown,
@@ -169,8 +184,7 @@ fn keep(state: &mut ViewState) -> Vec<Effect> {
     };
     let [width, height] = screens[shown];
     vec![Effect::KeepCapture {
-        environment: place.environment,
-        dir: place.worktree,
+        keeping,
         screen: shown,
         part: part.unwrap_or([0, 0, width, height]),
     }]

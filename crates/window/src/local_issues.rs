@@ -1,5 +1,6 @@
 //! The environment's issue queue and the request to put on it.
 use dioxus::prelude::*;
+use tsumugi_core::attach::{Input, with_references};
 use tsumugi_core::msg::Msg;
 use tsumugi_core::settings::{Discretion, Settings, Tier};
 use tsumugi_core::tree::Place;
@@ -74,13 +75,18 @@ pub(crate) fn LocalIssues() -> Element {
     let sheet = app.overlays.read().local_issues.clone();
     rsx! {
         if let Some(sheet) = sheet {
-            IssueSheet { key: "{sheet.place.environment}:{sheet.place.worktree.display()}:{sheet.selected:?}:{sheet.leader}", place: sheet.place, selected: sheet.selected, leader: sheet.leader }
+            IssueSheet { key: "{sheet.place.environment}:{sheet.place.worktree.display()}:{sheet.selected:?}:{sheet.leader}", place: sheet.place, selected: sheet.selected, leader: sheet.leader, attached: sheet.attached }
         }
     }
 }
 
 #[component]
-fn IssueSheet(place: Place, selected: Option<String>, leader: bool) -> Element {
+fn IssueSheet(
+    place: Place,
+    selected: Option<String>,
+    leader: bool,
+    attached: Vec<std::path::PathBuf>,
+) -> Element {
     let app = use_context::<AppCtx>();
     let mut id = use_signal(|| SessionId::new().to_string());
     let mut dir = use_signal(|| place.worktree.to_string_lossy().into_owned());
@@ -123,6 +129,7 @@ fn IssueSheet(place: Place, selected: Option<String>, leader: bool) -> Element {
                         id.set(SessionId::new().to_string());
                         title.set(String::new());
                         body.set(String::new());
+                        app.dispatch(Msg::AttachClear(Input::LocalIssue));
                     }
                 }
                 Answer::Failed { text } | Answer::Unconfirmed { text } => error.set(Some(text)),
@@ -143,8 +150,13 @@ fn IssueSheet(place: Place, selected: Option<String>, leader: bool) -> Element {
     }
     let field_key = move |event: Event<KeyboardData>| {
         event.stop_propagation();
-        if crate::keys::of_field(&event).is_some_and(|key| key.key == "Escape") {
-            close();
+        match crate::keys::of_field(&event) {
+            Some(key) if key.key == "Escape" => close(),
+            Some(key) if crate::attach::opens_menu(app, &key) => {
+                event.prevent_default();
+                crate::attach::open_menu(app, Input::LocalIssue);
+            }
+            _ => {}
         }
     };
     rsx! {
@@ -176,12 +188,13 @@ fn IssueSheet(place: Place, selected: Option<String>, leader: bool) -> Element {
                     label { r#for: "local-issue-body", "Description" }
                     textarea { id: "local-issue-body", class: "local-issue-description", value: "{body}", disabled: busy(),
                         rows: 5, onkeydown: field_key, oninput: move |e| body.set(e.value()) }
+                    crate::attach::FormAttachments { input: Input::LocalIssue, environment: place.environment.clone(), paths: attached.clone() }
                     if let Some(text) = error() { p { class: "adding-error", role: "alert", "{text}" } }
                     div { class: "local-issue-actions",
                         Button { onclick: move |_| close(), "Close" }
                         Button { kind: "primary", disabled: busy() || title().trim().is_empty() || dir().trim().is_empty(),
                             onclick: move |_| mutate.call(Ask::CreateLocalIssue(NewLocalIssue {
-                                id: id(), dir: dir().into(), title: title(), body: body(), project: None,
+                                id: id(), dir: dir().into(), title: title(), body: with_references(&body(), &attached), project: None,
                             })),
                             if busy() { "Saving…" } else { "Save issue" }
                         }

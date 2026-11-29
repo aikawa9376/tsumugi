@@ -199,6 +199,12 @@ async fn answer(watched: &Watched, judged: &watch::Sender<Judged>, ask: Ask) -> 
         }
         Ask::KeepImage { mime, data } => keep_image(&mime, &data),
         Ask::KeepImageFile { path } => blocking(move || keep_image_file(&path)).await,
+        Ask::KeepAttachment { mime, data } => {
+            blocking(move || crate::attachments::keep(&mime, &data)).await
+        }
+        Ask::KeepAttachmentFile { path } => {
+            blocking(move || crate::attachments::keep_file(&path)).await
+        }
         Ask::MakeEntry { path, dir } => {
             let made = blocking(move || crate::making::make(&path, dir)).await;
             // The listing shows what was made without waiting on the disk's watch.

@@ -257,6 +257,11 @@ impl Ui {
                     }
                 });
             }
+            Effect::PromptAttach(paths) => {
+                for path in paths {
+                    let _ = prompts.send(Op::Attach(path));
+                }
+            }
             Effect::PromptClose(to) => {
                 let _ = prompts.send(Op::Close(to));
             }
