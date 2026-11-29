@@ -361,6 +361,8 @@ fn claude_code_reaches_tsumugi_through_its_mcp_server_loaded_as_a_channel() {
         "{}",
         told[1]
     );
+    assert!(told[1].contains("ordinary command tools"));
+    assert!(told[1].contains("user needs to see or interact"));
 }
 
 #[test]
@@ -380,6 +382,15 @@ fn codex_reaches_tsumugi_through_its_mcp_server_and_keeps_its_own_instructions()
         .unwrap();
     assert!(instructions.contains("Be terse."), "{instructions}");
     assert!(instructions.contains("start_session"), "{instructions}");
+    assert!(
+        instructions.contains("ordinary command tools"),
+        "{instructions}"
+    );
+    assert!(instructions.contains("short tests"), "{instructions}");
+    assert!(
+        instructions.contains("user needs to see or interact"),
+        "{instructions}"
+    );
     assert!(
         instructions.contains("/bin/tsumugi terminal start"),
         "{instructions}"

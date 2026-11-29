@@ -85,11 +85,12 @@ wait for answers or take locks.
 
 ## Probes and helper programs
 
-Run a program you want to try or keep beside you in an Tsumugi terminal, which
-opens in a tab of the user's window, never in tmux or a hidden background
-process; `--background` keeps it to the tree. Type
-into it with keys written as Tsumugi's keys file writes them, read its screen,
-and stop it when you are done:
+Use ordinary command tools for one-off reads, git checks and short tests. Run a
+program that needs ongoing interaction or that the user needs to see or
+interact with in a Tsumugi terminal, which opens in a tab of the user's window,
+never in tmux or a hidden background process; `--background` keeps it to the
+tree. Type into it with keys written as Tsumugi's keys file writes them, read
+its screen, and stop it when you are done:
 
 ```sh
 @TSUMUGI@ terminal start --program command --dir <dir> --json -- <program> [args...]
