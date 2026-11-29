@@ -329,53 +329,65 @@ fn task_rows(
     let wrap = |item: Item| Item::InTask(task.id.clone(), Box::new(item));
     let mut out = Vec::new();
     let mut worktrees = Vec::new();
+    let mut folder = Vec::new();
     for ws in &source.tree.workspaces {
         for w in ws
             .worktrees
             .iter()
             .filter(|w| w.worktree.path.starts_with(&task.dir))
         {
-            let runs = [
-                Heading::Sessions,
-                Heading::Terminals,
-                Heading::Neovim,
-                Heading::Browser,
-            ]
-            .into_iter()
-            .flat_map(|heading| under(environment, w, heading, source.pages))
-            .map(|item| (wrap(item), 0));
             if !ws.git {
-                out.extend(runs);
+                folder.push(w);
                 continue;
             }
             let row = wrap(Item::Worktree(environment.clone(), w.worktree.path.clone()));
             let unfolded = open(&row);
             worktrees.push((row, 0));
-            worktrees.extend(runs);
             if !unfolded {
                 continue;
             }
             let root = &w.worktree.path;
-            let files = wrap(Item::Heading(
-                environment.clone(),
-                root.clone(),
-                Heading::Files,
-            ));
-            let shown = open(&files);
-            worktrees.push((files, 1));
-            if shown {
-                let mut found = Vec::new();
-                files_in(environment, root, root, open, source.read, &mut found);
-                worktrees.extend(found.into_iter().map(|item| {
-                    let deep = match &item {
-                        Item::File { path, .. } => path
-                            .strip_prefix(root)
-                            .map_or(1, |rest| rest.components().count()),
-                        _ => 1,
-                    };
-                    (wrap(item), 1 + deep)
-                }));
-            }
+            let is_open = |item: &Item| open(&wrap(item.clone()));
+            worktrees.extend(
+                headed(environment, w, &is_open, source.read, source.pages)
+                    .into_iter()
+                    .map(|item| {
+                        let level = match &item {
+                            Item::Heading(..) => 1,
+                            Item::File { path, .. } => {
+                                1 + path
+                                    .strip_prefix(root)
+                                    .map_or(1, |rest| rest.components().count())
+                            }
+                            _ => 2,
+                        };
+                        (wrap(item), level)
+                    }),
+            );
+        }
+    }
+    for heading in [
+        Heading::Sessions,
+        Heading::Terminals,
+        Heading::Neovim,
+        Heading::Browser,
+    ] {
+        let rows: Vec<_> = folder
+            .iter()
+            .flat_map(|w| under(environment, w, heading, source.pages))
+            .collect();
+        if rows.is_empty() {
+            continue;
+        }
+        let row = wrap(Item::Heading(
+            environment.clone(),
+            task.dir.clone(),
+            heading,
+        ));
+        let shown = open(&row);
+        out.push((row, 0));
+        if shown {
+            out.extend(rows.into_iter().map(|item| (wrap(item), 1)));
         }
     }
     out.extend(worktrees);

@@ -1839,6 +1839,16 @@ fn organized_of(
     projects: &[tsumugi_model::project::Project],
     issues: &[tsumugi_model::LocalIssue],
 ) -> Organized {
+    organized_with_pages(tree, folds, projects, issues, &[])
+}
+
+fn organized_with_pages(
+    tree: &Tree,
+    folds: &Folds,
+    projects: &[tsumugi_model::project::Project],
+    issues: &[tsumugi_model::LocalIssue],
+    pages: &[Page],
+) -> Organized {
     let read = |_: &Path| Vec::new();
     let github = BTreeMap::new();
     let hidden = BTreeSet::new();
@@ -1858,10 +1868,61 @@ fn organized_of(
         read: &read,
         github: &github,
         issues,
-        pages: &[],
+        pages,
         hidden: &hidden,
     };
     organized(&[source], &here(), projects, &[], folds)
+}
+
+#[test]
+fn a_task_groups_each_kind_in_the_folder_and_its_worktree() {
+    let (_, project, task) = project_and_task();
+    let api = format!("{TASK}/api");
+    let sub = format!("{TASK}/sub");
+    let mut editor = testing::shell(2, &sub);
+    editor.program = TerminalProgram::Neovim;
+    let mut work_editor = testing::shell(4, &api);
+    work_editor.program = TerminalProgram::Neovim;
+    let tree = repositories()
+        .checkout(&api, "/api", "branch")
+        .found(&sub, None)
+        .terminal(testing::shell(1, &sub))
+        .terminal(editor)
+        .terminal(testing::shell(3, &api))
+        .terminal(work_editor)
+        .build();
+    let pages = [
+        Page {
+            worktree: sub.clone().into(),
+            id: BrowserId::new(),
+        },
+        Page {
+            worktree: api.clone().into(),
+            id: BrowserId::new(),
+        },
+    ];
+    let wrap = |item: Item| Item::InTask("t1".into(), Box::new(item));
+    let mut folds = Folds::default();
+    folds.set(&wrap(worktree(&api)), true);
+    let listed = organized_with_pages(&tree, &folds, &[project], &[task], &pages);
+    for (root, worktree, id, editor, page) in [
+        (TASK, sub.as_str(), 1, 2, &pages[0]),
+        (api.as_str(), api.as_str(), 3, 4, &pages[1]),
+    ] {
+        for (kind, row) in [
+            (Heading::Terminals, Item::Terminal(here(), id)),
+            (Heading::Neovim, Item::Terminal(here(), editor)),
+            (
+                Heading::Browser,
+                Item::Browser(here(), worktree.into(), page.id),
+            ),
+        ] {
+            assert_eq!(
+                parent(&listed.rows, |i| listed.levels[i], &wrap(row)),
+                Some(wrap(Item::Heading(here(), root.into(), kind)))
+            );
+        }
+    }
 }
 
 fn project_rows_of(
@@ -1906,16 +1967,16 @@ fn a_project_lists_its_tasks_and_its_repositories_with_what_each_runs() {
         project("p1"),
         part("p1", ProjectPart::Tasks),
         Item::Task(here(), "t1".into()),
+        in_task(sessions_of(TASK)),
         in_task(session("lead")),
         in_task(worktree(&format!("{TASK}/api"))),
-        in_task(session("work")),
         part("p1", ProjectPart::Repositories),
         ws("/api"),
     ];
     assert_eq!(rows[..head.len()], head);
     let depth = |item: &Item| listed.levels[item];
     let depths: Vec<usize> = head.iter().map(depth).collect();
-    assert_eq!(depths, [0, 1, 2, 3, 3, 3, 1, 2]);
+    assert_eq!(depths, [0, 1, 2, 3, 4, 3, 1, 2]);
     assert_eq!(parent(rows, depth, &head[3]), Some(head[2].clone()));
     assert_eq!(
         parent(rows, depth, &ws("/web")),
@@ -2181,7 +2242,7 @@ fn a_task_s_folder_and_its_worktrees_are_listed_under_the_task_alone() {
     let api = format!("{TASK}/api");
     assert!(!rows.contains(&ws(TASK)));
     assert!(rows.contains(&in_task(worktree(&api))));
-    assert!(rows.contains(&in_task(session("work"))));
+    assert!(!rows.contains(&in_task(session("work"))));
     assert!(!rows.contains(&worktree(&api)), "not in its repository");
     assert!(!rows.contains(&session("work")));
     assert!(!rows.contains(&gathered_session("work")));
@@ -2299,5 +2360,59 @@ fn a_task_s_worktree_holds_its_files() {
     assert_eq!(
         listed.levels[&files],
         listed.levels[&in_task(worktree(&api))] + 1
+    );
+}
+
+#[test]
+fn a_task_groups_folder_work_and_hides_worktree_contents_until_opened() {
+    let (_, project, task) = project_and_task();
+    let api = format!("{TASK}/api");
+    let sub = format!("{TASK}/notes");
+    let tree = repositories()
+        .checkout(&api, "/api", "tsumugi/t1")
+        .found(TASK, None)
+        .found(&sub, None)
+        .session(testing::session("lead").cwd(TASK))
+        .session(testing::session("notes").cwd(&sub))
+        .session(testing::session("work").cwd(&api))
+        .build();
+    let wrap = |item: Item| Item::InTask("t1".into(), Box::new(item));
+    let heading = wrap(sessions_of(TASK));
+    let worktree = wrap(worktree(&api));
+    let listed = organized_of(
+        &tree,
+        &Folds::default(),
+        std::slice::from_ref(&project),
+        std::slice::from_ref(&task),
+    );
+    assert_eq!(listed.rows.iter().filter(|row| **row == heading).count(), 1);
+    assert_eq!(
+        parent(&listed.rows, |i| listed.levels[i], &wrap(session("notes"))),
+        Some(heading.clone())
+    );
+    assert!(!listed.rows.contains(&wrap(session("work"))));
+    let mut folds = Folds::default();
+    folds.set(&worktree, true);
+    folds.set(&heading, false);
+    let listed = organized_of(&tree, &folds, &[project], &[task]);
+    assert!(!listed.rows.contains(&wrap(session("lead"))));
+    assert_eq!(
+        row_of(
+            &listed.rows,
+            &tree,
+            &here(),
+            Some(&Tab::Session(here(), "notes".into())),
+            &at(&sub)
+        ),
+        Some(heading)
+    );
+    let work_heading = wrap(sessions_of(&api));
+    assert_eq!(
+        parent(&listed.rows, |i| listed.levels[i], &work_heading),
+        Some(worktree)
+    );
+    assert_eq!(
+        parent(&listed.rows, |i| listed.levels[i], &wrap(session("work"))),
+        Some(work_heading)
     );
 }

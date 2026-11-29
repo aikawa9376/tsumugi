@@ -313,7 +313,7 @@ pub(crate) fn TreeRow(item: Item, context: RowContext, on: RowEvents) -> Element
         _ => summarize(
             view.narrowed(it.environment()),
             &context.completions.read(),
-            &own,
+            &it,
         ),
     };
     let has_summary = summary.as_ref().is_some_and(|s| !s.is_empty());

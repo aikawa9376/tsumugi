@@ -32,6 +32,9 @@ else. Each other worktree of it is listed beside it, as a row of its own
 named by its branch, with its own files and what runs in it. A worktree
 made in a task's folder, and what runs in it, is listed under its task
 alone, even while the task is synced into the repository's main checkout.
+The task groups work in its folder by kind; each of its worktrees holds its
+own files and groups the work running there by kind. These groups and
+worktrees fold like those of a repository.
 What no project names is listed as a project of its own, by the repository or
 directory it runs in. A repository taken out of its last project is listed as
 a project of its own again while it is kept in the tree

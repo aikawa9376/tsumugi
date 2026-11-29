@@ -370,11 +370,14 @@ fn reveal(
         .iter()
         .find(|(_, _, dir)| *environment == keeper && path.starts_with(dir))
         .cloned();
-    if let Some((task, project, _)) = task {
+    if let Some((task, project, dir)) = task {
         for container in [
             Item::Project(keeper.clone(), project.clone()),
             Item::ProjectPart(keeper.clone(), project, nav::ProjectPart::Tasks),
             Item::Task(keeper.clone(), task.clone()),
+            Item::Worktree(environment.clone(), path.to_path_buf()),
+            Item::Heading(environment.clone(), path.to_path_buf(), heading),
+            Item::Heading(environment.clone(), dir, heading),
         ] {
             view.folds.set(&container, true);
         }

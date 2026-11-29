@@ -358,7 +358,13 @@ fn a_task_at_work(synced: bool) -> Scenario {
 #[test]
 fn a_task_s_worktree_is_not_the_repository_s_even_while_synced() {
     for synced in [false, true] {
-        let run = a_task_at_work(synced);
+        let run = a_task_at_work(synced).send(Msg::TreeFold {
+            row: Item::InTask(
+                "t1".into(),
+                Box::new(Item::Worktree(here(), "/tasks/t1/r".into())),
+            ),
+            open: true,
+        });
         let view = &run.state().tree;
         let r = view
             .narrowed(&here())
