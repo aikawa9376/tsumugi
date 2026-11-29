@@ -71,6 +71,10 @@ pub struct TaskMember {
     /// Why it could not be made or set up, until it is tried again.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
+    /// Why it stayed when the task ended, as work that would be lost; none
+    /// while the task works or once nothing keeps it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kept: Option<String>,
 }
 
 /// A main checkout kept at a task's worktree of its repository, so what the

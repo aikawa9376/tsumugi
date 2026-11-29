@@ -44,6 +44,35 @@ pub struct LocalIssue {
     pub members: Vec<crate::project::TaskMember>,
 }
 
+impl LocalIssue {
+    /// The task's own worktrees that stayed when it ended, each with why:
+    /// an orphan's, which the user is to deal with. None while it works.
+    pub fn orphaned(&self) -> Vec<(&crate::project::TaskMember, &str)> {
+        if self.state.is_active() {
+            return Vec::new();
+        }
+        self.members
+            .iter()
+            .filter_map(|m| m.kept.as_deref().map(|why| (m, why)))
+            .collect()
+    }
+
+    /// Whether it ended with worktrees of its own left behind.
+    pub fn is_orphan(&self) -> bool {
+        !self.orphaned().is_empty()
+    }
+
+    /// How it stands as a word: its state's, or `orphan` once it ended with
+    /// worktrees of its own left behind.
+    pub fn standing(&self) -> &'static str {
+        if self.is_orphan() {
+            "orphan"
+        } else {
+            self.state.word()
+        }
+    }
+}
+
 /// One way to try an issue: the profile to start, its default when none is
 /// named, and the model, the profile's own when none is named.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, schemars::JsonSchema)]
@@ -254,6 +283,59 @@ mod tests {
                 "{attempts:?}"
             );
         }
+    }
+
+    fn task(state: LocalIssueState, kept: &[Option<&str>]) -> LocalIssue {
+        LocalIssue {
+            id: "t".into(),
+            dir: "/tasks/t".into(),
+            title: "t".into(),
+            body: String::new(),
+            state,
+            record: None,
+            session: None,
+            error: None,
+            schedule: None,
+            attempts: Vec::new(),
+            project: Some("p".into()),
+            members: kept
+                .iter()
+                .enumerate()
+                .map(|(n, why)| crate::project::TaskMember {
+                    alias: format!("r{n}"),
+                    path: format!("/tasks/t/r{n}").into(),
+                    branch: format!("tsumugi/r{n}"),
+                    base: String::new(),
+                    ready: true,
+                    error: None,
+                    kept: why.map(Into::into),
+                })
+                .collect(),
+        }
+    }
+
+    #[test]
+    fn an_ended_task_with_a_worktree_left_behind_is_an_orphan() {
+        use LocalIssueState::*;
+        let cases: &[(LocalIssueState, &[Option<&str>], &str)] = &[
+            (Done, &[None, Some("2 changed files")], "orphan"),
+            (Failed, &[Some("1 unmerged commit")], "orphan"),
+            (Cancelled, &[Some("1 unmerged commit")], "orphan"),
+            (Done, &[None, None], "done"),
+            (Done, &[], "done"),
+            (Running, &[Some("2 changed files")], "running"),
+            (Waiting, &[Some("2 changed files")], "waiting"),
+        ];
+        for (state, kept, want) in cases {
+            assert_eq!(task(*state, kept).standing(), *want, "{state:?} {kept:?}");
+        }
+        let orphan = task(Done, &[None, Some("2 changed files")]);
+        let left: Vec<_> = orphan
+            .orphaned()
+            .into_iter()
+            .map(|(m, why)| (m.alias.as_str(), why))
+            .collect();
+        assert_eq!(left, [("r1", "2 changed files")]);
     }
 
     #[test]

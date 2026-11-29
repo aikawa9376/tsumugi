@@ -13,7 +13,7 @@ use tsumugi_model::{Agent, AgentPermissions, Exit, Rest, SessionCode, TerminalSe
 use super::{Code, Error, Message, MessageId, Readiness, Result, Session, SessionId};
 use crate::settings::Settings;
 
-const SCHEMA_VERSION: i64 = 25;
+const SCHEMA_VERSION: i64 = 26;
 
 mod attempts;
 mod checkpoints;
@@ -312,6 +312,25 @@ const MIGRATIONS: &[&str] = &[
          SELECT seq, project, alias, path FROM project_repositories;
      DROP TABLE project_repositories;
      ALTER TABLE project_repositories_in RENAME TO project_repositories;",
+    // Why a task's worktree stayed when the task ended. The table is made
+    // anew rather than altered, so the step can run on a database that has
+    // the column already.
+    "CREATE TABLE task_members_kept (
+         seq INTEGER PRIMARY KEY AUTOINCREMENT,
+         issue TEXT NOT NULL REFERENCES local_issues(id) ON DELETE CASCADE,
+         alias TEXT NOT NULL,
+         path TEXT NOT NULL,
+         branch TEXT NOT NULL,
+         base TEXT NOT NULL DEFAULT '',
+         ready INTEGER NOT NULL DEFAULT 0,
+         error TEXT,
+         kept TEXT,
+         UNIQUE (issue, alias)
+     );
+     INSERT INTO task_members_kept (seq, issue, alias, path, branch, base, ready, error)
+         SELECT seq, issue, alias, path, branch, base, ready, error FROM task_members;
+     DROP TABLE task_members;
+     ALTER TABLE task_members_kept RENAME TO task_members;",
 ];
 
 /// What the window or the work host knows of a session before its program starts.

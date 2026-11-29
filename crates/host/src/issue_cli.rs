@@ -352,7 +352,7 @@ impl Shown {
 fn line(number: u64, issue: &LocalIssue) -> String {
     format!(
         "#{number}  {:<9}  {}  {}",
-        issue.state.word(),
+        issue.standing(),
         issue.dir.display(),
         issue.title
     )
@@ -362,7 +362,7 @@ fn detail(number: u64, issue: &LocalIssue) -> String {
     let mut text = format!(
         "#{number} {}\nstate: {}\ndir: {}\nid: {}",
         issue.title,
-        issue.state.word(),
+        issue.standing(),
         issue.dir.display(),
         issue.id
     );
@@ -371,6 +371,13 @@ fn detail(number: u64, issue: &LocalIssue) -> String {
     }
     if let Some(error) = &issue.error {
         text.push_str(&format!("\nerror: {error}"));
+    }
+    for (member, why) in issue.orphaned() {
+        text.push_str(&format!(
+            "\nleft behind: {}  {}  ({why})",
+            member.alias,
+            member.path.display()
+        ));
     }
     for attempt in &issue.attempts {
         text.push_str(&format!(
@@ -555,6 +562,30 @@ mod tests {
             Shown::Changed(LocalIssueAction::Delete, 3, saved(LocalIssueState::Closed))
                 .render(false),
             "#3 deleted  Fix it"
+        );
+    }
+
+    #[test]
+    fn a_task_that_left_a_worktree_behind_is_listed_as_an_orphan_with_why() {
+        let mut task = saved(LocalIssueState::Done);
+        task.members.push(tsumugi_model::project::TaskMember {
+            alias: "api".into(),
+            path: "/tasks/t/api".into(),
+            branch: "tsumugi/t".into(),
+            base: String::new(),
+            ready: true,
+            error: None,
+            kept: Some("2 changed files".into()),
+        });
+        assert_eq!(
+            Shown::Issues(vec![(3, task.clone())]).render(false),
+            "#3  orphan     /project  Fix it"
+        );
+        let shown = Shown::One(3, task).render(false);
+        assert!(shown.contains("state: orphan"), "{shown}");
+        assert!(
+            shown.contains("left behind: api  /tasks/t/api  (2 changed files)"),
+            "{shown}"
         );
     }
 

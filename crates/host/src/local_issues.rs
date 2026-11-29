@@ -140,6 +140,9 @@ pub(crate) async fn advance(
     let (before, after, claimed) = with_store(&root(), move |store| {
         let before = store.local_issues()?;
         store.follow_local_issues(&sessions)?;
+        for (id, alias) in crate::cleanup::tasks::gone(&store.local_issues()?) {
+            store.forget_task_member(&id, &alias)?;
+        }
         let after = store.local_issues()?;
         Ok((before, after, store.claim_local_issues()?))
     })

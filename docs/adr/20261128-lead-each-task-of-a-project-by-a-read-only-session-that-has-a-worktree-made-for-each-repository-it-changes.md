@@ -49,7 +49,8 @@ work as a leader does.
 - A task can exist before, and without, any worktree. Its worktrees are
   Tsumugi's to clear away once the task ends, as any worktree with nothing to
   lose is; one holding work that would be lost stays until the user deletes
-  it knowingly.
+  it knowingly, and until then its task stands as an orphan, saying which
+  worktree stayed and why.
 - Only an agent Tsumugi can start read-only can lead a task.
 - A change one agent must make across two repositories at once needs a worker
   given both worktrees.
