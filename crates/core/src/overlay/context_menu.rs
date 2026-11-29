@@ -248,7 +248,10 @@ pub fn entries(
                 .chain(here)
                 .collect()
         }
-        Target::Row(Item::GitHubFailed(..) | Item::LocalIssue(..)) => here.into_iter().collect(),
+        Target::Row(Item::LocalIssue(..)) => std::iter::once((Action::CursorGo, "Open"))
+            .chain(here)
+            .collect(),
+        Target::Row(Item::GitHubFailed(..)) => here.into_iter().collect(),
         Target::Row(Item::Project(..)) => here
             .into_iter()
             .chain([

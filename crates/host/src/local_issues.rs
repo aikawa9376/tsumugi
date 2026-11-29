@@ -135,6 +135,35 @@ pub(crate) async fn delete(watched: &Watched, id: String) -> Result<Answer, Stri
     edit(watched, move |store| store.delete_local_issue(&id)).await
 }
 
+pub(crate) async fn edit_saved(
+    watched: &Watched,
+    id: String,
+    title: Option<String>,
+    body: Option<String>,
+) -> Result<Answer, String> {
+    edit(watched, move |store| {
+        store.edit_local_issue(&id, title, body).map(|_| ())
+    })
+    .await
+}
+
+pub(crate) async fn edit_named(
+    watched: &Watched,
+    selector: String,
+    title: Option<String>,
+    body: Option<String>,
+) -> crate::delegation::Result<(u64, LocalIssue)> {
+    let done = with_store(&root(), move |store| {
+        store.edit_local_issue(&selector, title, body)
+    })
+    .await?;
+    publish(watched)
+        .await
+        .map_err(crate::delegation::Error::storage)?;
+    watched.relist();
+    Ok(done)
+}
+
 /// Do `action` to the issue `selector` names, which the windows then show.
 pub(crate) async fn act(
     watched: &Watched,

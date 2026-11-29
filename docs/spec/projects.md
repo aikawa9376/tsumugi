@@ -83,6 +83,8 @@ other's directory. From the command line, `tsumugi issue create --project
 <project>` saves a task under the same rule for its title, and `tsumugi issue list --project <project>` lists a
 project's tasks.
 
+Opening a saved issue shows its request and offers editing before it starts.
+
 `task.stop` on a task's row ends, after asking, what runs for it: its leader
 and the sessions and terminals of its folder and its worktrees, which stay.
 `task.delete` deletes a task once nothing works on it; while it works it is

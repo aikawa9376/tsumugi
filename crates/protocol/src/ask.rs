@@ -19,6 +19,11 @@ pub enum Ask {
         result: crate::BrowserResult,
     },
     CreateLocalIssue(tsumugi_model::NewLocalIssue),
+    EditLocalIssue {
+        id: String,
+        title: Option<String>,
+        body: Option<String>,
+    },
     StartLocalIssue {
         id: String,
     },
