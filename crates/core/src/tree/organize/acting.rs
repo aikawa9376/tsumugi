@@ -346,9 +346,11 @@ fn a_task_at_work(synced: bool) -> Scenario {
                 listed()
                     .session(session("work").cwd("/tasks/t1/r"))
                     .session(session("lead").cwd("/tasks/t1"))
+                    .session(session("sub").cwd("/tasks/t1/notes"))
                     .session(session("other").cwd("/tasks/t1/other"))
                     .terminal(shell(7, "/tasks/t1/r"))
                     .found("/tasks/t1", None)
+                    .found("/tasks/t1/notes", None)
                     .found(
                         "/tasks/t1/other",
                         Some(worktree("/tasks/t1/other", "/other", "branch")),
@@ -444,4 +446,60 @@ fn a_session_in_a_task_s_worktree_is_revealed_under_its_task() {
     let want = Item::InTask("t1".into(), Box::new(Item::Session(here(), "work".into())));
     assert_eq!(run.state().tree.selected, Some(want.clone()));
     assert!(run.state().tree.rows().contains(&want));
+}
+
+#[test]
+fn revealing_task_work_opens_only_its_ancestors() {
+    let wrap = |item| Item::InTask("t1".into(), Box::new(item));
+    let heading = |path: &str| {
+        wrap(Item::Heading(
+            here(),
+            path.into(),
+            crate::tree::nav::Heading::Sessions,
+        ))
+    };
+    let folder = heading("/tasks/t1");
+    let first = wrap(Item::Worktree(here(), "/tasks/t1/r".into()));
+    let second = wrap(Item::Worktree(here(), "/tasks/t1/other".into()));
+    let sibling_heading = heading("/tasks/t1/other");
+    let run = a_task_at_work(false)
+        .send(Msg::TreeFold {
+            row: folder.clone(),
+            open: false,
+        })
+        .send(Msg::TreeFold {
+            row: sibling_heading.clone(),
+            open: false,
+        })
+        .send(show(session_tab("work")))
+        .send(Msg::TreeSelect(None))
+        .send(perform(Action::TreeRevealCurrent));
+    assert!(run.state().tree.folds.is_open(&first));
+    assert!(!run.state().tree.folds.is_open(&folder));
+    assert!(!run.state().tree.folds.is_open(&sibling_heading));
+    assert!(!run.state().tree.folds.is_open(&second));
+    assert!(
+        run.state()
+            .tree
+            .rows()
+            .contains(&wrap(Item::Session(here(), "work".into())))
+    );
+    let run = run
+        .send(Msg::TreeFold {
+            row: first.clone(),
+            open: false,
+        })
+        .send(show(session_tab("sub")))
+        .send(Msg::TreeSelect(None))
+        .send(perform(Action::TreeRevealCurrent));
+    assert!(run.state().tree.folds.is_open(&folder));
+    assert!(!run.state().tree.folds.is_open(&first));
+    assert!(!run.state().tree.folds.is_open(&second));
+    assert!(!run.state().tree.folds.is_open(&sibling_heading));
+    assert!(
+        run.state()
+            .tree
+            .rows()
+            .contains(&wrap(Item::Session(here(), "sub".into())))
+    );
 }

@@ -317,7 +317,7 @@ pub(crate) fn reveal_session(
         view,
         environment,
         projects,
-        &workspace.root,
+        (&workspace.root, workspace.git),
         &path,
         Heading::Sessions,
         Item::Session(environment.clone(), id.to_owned()),
@@ -342,7 +342,7 @@ pub(crate) fn reveal_terminal(
         view,
         environment,
         projects,
-        &workspace.root,
+        (&workspace.root, workspace.git),
         &path,
         Heading::Terminals,
         Item::Terminal(environment.clone(), id),
@@ -358,7 +358,7 @@ fn reveal(
     view: &mut TreeView,
     environment: &EnvironmentId,
     projects: &[tsumugi_model::project::Project],
-    root: &Path,
+    (root, git): (&Path, bool),
     path: &Path,
     heading: Heading,
     row: Item,
@@ -375,12 +375,20 @@ fn reveal(
             Item::Project(keeper.clone(), project.clone()),
             Item::ProjectPart(keeper.clone(), project, nav::ProjectPart::Tasks),
             Item::Task(keeper.clone(), task.clone()),
-            Item::Worktree(environment.clone(), path.to_path_buf()),
-            Item::Heading(environment.clone(), path.to_path_buf(), heading),
-            Item::Heading(environment.clone(), dir, heading),
         ] {
             view.folds.set(&container, true);
         }
+        if git {
+            view.folds.set(
+                &Item::Worktree(environment.clone(), path.to_path_buf()),
+                true,
+            );
+        }
+        let heading_path = if git { path.to_path_buf() } else { dir };
+        view.folds.set(
+            &Item::Heading(environment.clone(), heading_path, heading),
+            true,
+        );
         view.filter.clear();
         view.selected = Some(Item::InTask(task, Box::new(row)));
         return;
