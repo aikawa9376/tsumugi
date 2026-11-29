@@ -1,12 +1,12 @@
-//! Capturing the screens of the window's machine for a project's resources:
-//! the stills taken, shown to choose a part of, and the part kept.
+//! Capturing the screens of the window's machine for a project's resources
+//! or for what is written: the stills taken, shown to choose a part of, and
+//! the part kept.
 
 use std::cell::RefCell;
-use std::path::PathBuf;
 use std::time::Duration;
 
+use tsumugi_core::capture::Keeping;
 use tsumugi_core::msg::Msg;
-use tsumugi_model::EnvironmentId;
 
 use crate::bridge::AppCtx;
 
@@ -85,15 +85,9 @@ pub(crate) fn drop_stills() {
     STILLS.with(|stills| stills.borrow_mut().clear());
 }
 
-/// Keep `part` of the still of screen `screen` among the resources of the
-/// project holding `dir`, and let the stills go.
-pub(crate) fn keep(
-    app: AppCtx,
-    environment: EnvironmentId,
-    dir: PathBuf,
-    screen: usize,
-    part: [u32; 4],
-) {
+/// Keep `part` of the still of screen `screen` as `keeping` says, and let
+/// the stills go.
+pub(crate) fn keep(app: AppCtx, keeping: Keeping, screen: usize, part: [u32; 4]) {
     let image = STILLS.with(|stills| {
         let mut stills = stills.borrow_mut();
         let image = (screen < stills.len()).then(|| stills.swap_remove(screen).image);
@@ -117,12 +111,20 @@ pub(crate) fn keep(
             }
         };
         use base64::Engine;
+        let data = base64::engine::general_purpose::STANDARD.encode(png);
+        let place = match keeping {
+            Keeping::Resource(place) => place,
+            Keeping::Attachment(input) => {
+                crate::attach::keep(app, input, "image/png".into(), data);
+                return;
+            }
+        };
         let answer = app
             .ask_in(
-                &environment,
+                &place.environment,
                 tsumugi_protocol::Ask::KeepScreenshot {
-                    dir,
-                    data: base64::engine::general_purpose::STANDARD.encode(png),
+                    dir: place.worktree,
+                    data,
                     label: Some("Capture of the screen".into()),
                     note: None,
                 },

@@ -49,6 +49,33 @@ pub struct Taken {
     pub typing: Vec<Typing>,
 }
 
+impl Taken {
+    /// The images attached, which the agent is given as images.
+    pub fn pictures(&self) -> Vec<PathBuf> {
+        self.images
+            .iter()
+            .filter(|p| crate::attach::is_picture(p))
+            .cloned()
+            .collect()
+    }
+
+    /// What else is attached: files and links, named in the text sent.
+    pub fn references(&self) -> Vec<PathBuf> {
+        self.images
+            .iter()
+            .filter(|p| !crate::attach::is_picture(p))
+            .cloned()
+            .collect()
+    }
+
+    /// `text` as it is sent, with the files and links attached named below
+    /// it. The text written is kept as it is, so a prompt put back holds
+    /// them as attachments again rather than in what is written.
+    pub fn sent_text(&self) -> String {
+        crate::attach::with_references(&self.text, &self.references())
+    }
+}
+
 /// Send what is written, unless a prompt is on its way already or the
 /// focused window shows no prompt.
 pub(crate) fn send(state: &mut ViewState) -> Vec<Effect> {
@@ -116,8 +143,8 @@ pub(crate) fn taken(state: &mut ViewState, taken: Taken) -> Vec<Effect> {
     let request = Request::Compose {
         asked,
         agent: taken.agent,
-        text: taken.text.clone(),
-        images: taken.images.clone(),
+        text: taken.sent_text(),
+        images: taken.pictures(),
     };
     let environment = state.hosts.environment_of(taken.tab.as_ref()).clone();
     state.prompt.sending = Some(Sending::Composing { asked, taken });
@@ -222,6 +249,7 @@ fn go(state: &mut ViewState, taken: Taken) -> Vec<Effect> {
         ),
         Some(draft @ Tab::Draft { .. }) => {
             let (given, text) = named(&taken.text);
+            let text = crate::attach::with_references(&text, &taken.references());
             let name_given = given.is_some();
             let label = given.unwrap_or_else(|| label_from(&text));
             let listed = tree::listed(state.hosts.work(draft.environment()));

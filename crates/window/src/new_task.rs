@@ -2,6 +2,7 @@
 //! issue is asked, with no directory: the work host keeps the task's folder
 //! and starts its work.
 use dioxus::prelude::*;
+use tsumugi_core::attach::{Input, with_references};
 use tsumugi_core::msg::Msg;
 use tsumugi_core::overlay::NewTask;
 use tsumugi_model::project::{TASK_TITLE_CHARS, task_title};
@@ -44,6 +45,7 @@ fn Sheet(asked: NewTask) -> Element {
         })
         .unwrap_or_default();
     let close = move || app.dispatch(Msg::NewTaskClose);
+    let attached = asked.attached.clone();
     let send = move |_| {
         let Some(title) = task_title(&title()).map(str::to_owned) else {
             return;
@@ -57,7 +59,7 @@ fn Sheet(asked: NewTask) -> Element {
             id: id(),
             dir: Default::default(),
             title,
-            body: request(),
+            body: with_references(&request(), &attached),
             project: Some(asked.project.clone()),
         };
         let environment = environment.clone();
@@ -81,8 +83,13 @@ fn Sheet(asked: NewTask) -> Element {
     };
     let field_key = move |event: Event<KeyboardData>| {
         event.stop_propagation();
-        if crate::keys::of_field(&event).is_some_and(|key| key.key == "Escape") {
-            close();
+        match crate::keys::of_field(&event) {
+            Some(key) if key.key == "Escape" => close(),
+            Some(key) if crate::attach::opens_menu(app, &key) => {
+                event.prevent_default();
+                crate::attach::open_menu(app, Input::NewTask);
+            }
+            _ => {}
         }
     };
     let typed = title().trim().chars().count();
@@ -102,6 +109,7 @@ fn Sheet(asked: NewTask) -> Element {
                     label { r#for: "new-task-request", "Request" }
                     textarea { id: "new-task-request", class: "local-issue-description", value: "{request}", disabled: busy(),
                         rows: 8, onkeydown: field_key, oninput: move |e| request.set(e.value()) }
+                    crate::attach::FormAttachments { input: Input::NewTask, environment: asked.environment.clone(), paths: asked.attached.clone() }
                     if let Some(text) = error() { p { class: "adding-error", role: "alert", "{text}" } }
                     div { class: "local-issue-actions",
                         Button { onclick: move |_| close(), "Close" }

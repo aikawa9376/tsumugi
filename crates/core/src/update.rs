@@ -493,6 +493,13 @@ pub fn update(state: &mut ViewState, msg: Msg) -> Vec<Effect> {
         ),
         Msg::MenuClose => overlay::close_menu(state),
         Msg::MenuRun { target, action } => overlay::run_menu(state, target, action),
+        Msg::Attach { into, paths } => crate::attach::add(state, into, paths),
+        Msg::Detach { from, path } => crate::attach::remove(state, from, &path),
+        Msg::AttachClear(input) => crate::attach::clear(state, input),
+        Msg::LinkClose => {
+            state.overlays.linking = None;
+            Vec::new()
+        }
         Msg::CaptureTaken(screens) => crate::capture::taken(state, screens),
         Msg::CaptureFailed(text) => crate::capture::failed(state, text),
         Msg::CaptureCancel => {

@@ -60,6 +60,8 @@ pub struct Overlays {
     pub local_issues: Option<LocalIssues>,
     /// A new task being asked of a project.
     pub new_task: Option<NewTask>,
+    /// The field taking a link or a path to attach is open, for this input.
+    pub linking: Option<crate::attach::Input>,
     /// A project being made, or the one being changed.
     pub project_sheet: Option<ProjectSheet>,
     /// The sheet that takes a resource to keep, or one to describe anew.
@@ -97,6 +99,8 @@ pub struct NewTask {
     pub project: String,
     /// Whether the task starts once saved, or waits under Issues.
     pub start: bool,
+    /// What is attached to its request, named in it once it is saved.
+    pub attached: Vec<std::path::PathBuf>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -105,6 +109,9 @@ pub struct LocalIssues {
     pub selected: Option<String>,
     /// The sheet is open to hand issues to a leader, rather than to list them.
     pub leader: bool,
+    /// What is attached to the new issue's description, named in it once
+    /// it is saved.
+    pub attached: Vec<std::path::PathBuf>,
 }
 
 /// The sheet of the resources a project keeps, opened on the place whose
@@ -189,16 +196,24 @@ pub enum Holder {
     Lightbox,
     Capture,
     Switcher,
+    /// The field taking a link or a path to attach.
+    Linking,
 }
 
 /// Every overlay open, the one that takes a key first.
 pub fn holding(overlays: &Overlays, picker: &PickerView, chrome: &Chrome) -> Vec<Holder> {
     [
         (overlays.menu.is_some(), Holder::Menu),
+        // The stills cover the window, a form asking for them too.
+        (
+            overlays.capture.as_ref().is_some_and(|c| c.choosing()),
+            Holder::Capture,
+        ),
         (chrome.keys_help.is_some(), Holder::KeysHelp),
         (picker.open.is_some(), Holder::Picker),
         (overlays.rename.is_some(), Holder::Rename),
         (overlays.naming.is_some(), Holder::Naming),
+        (overlays.linking.is_some(), Holder::Linking),
         (overlays.composer.is_some(), Holder::Composer),
         (overlays.cleanup.is_some(), Holder::Cleanup),
         (overlays.adding, Holder::Adding),
@@ -208,10 +223,6 @@ pub fn holding(overlays: &Overlays, picker: &PickerView, chrome: &Chrome) -> Vec
         (overlays.resources.is_some(), Holder::Resources),
         (overlays.confirm.is_some(), Holder::Confirm),
         (overlays.lightbox.is_some(), Holder::Lightbox),
-        (
-            overlays.capture.as_ref().is_some_and(|c| c.choosing()),
-            Holder::Capture,
-        ),
         (overlays.switcher.is_some(), Holder::Switcher),
     ]
     .into_iter()
@@ -255,6 +266,7 @@ pub fn holds_menu_bar(held: &[Holder]) -> bool {
                 | Holder::Lightbox
                 | Holder::Capture
                 | Holder::Switcher
+                | Holder::Linking
         )
     })
 }
@@ -265,7 +277,7 @@ pub fn contexts_of(holder: Holder) -> &'static [Context] {
         Holder::Confirm => &[Context::Confirm, Context::Overlay],
         Holder::Lightbox => &[Context::Lightbox],
         Holder::Switcher => &[Context::Overlay, Context::Global],
-        Holder::Rename | Holder::Naming => &[],
+        Holder::Rename | Holder::Naming | Holder::Linking => &[],
         Holder::Menu
         | Holder::KeysHelp
         | Holder::Picker
@@ -339,6 +351,7 @@ pub(crate) fn press(state: &mut ViewState, key: Key) -> Vec<Effect> {
                 state.overlays.local_issues = None;
                 Vec::new()
             }
+            Some(Action::AttachMenu) => crate::attach::menu(state),
             _ => Vec::new(),
         },
         Holder::NewTask => match action {
@@ -346,6 +359,7 @@ pub(crate) fn press(state: &mut ViewState, key: Key) -> Vec<Effect> {
                 state.overlays.new_task = None;
                 Vec::new()
             }
+            Some(Action::AttachMenu) => crate::attach::menu(state),
             _ => Vec::new(),
         },
         Holder::ProjectSheet => match action {
@@ -364,7 +378,7 @@ pub(crate) fn press(state: &mut ViewState, key: Key) -> Vec<Effect> {
             _ => Vec::new(),
         },
         // Renaming, the keys are its field's; none act behind it.
-        Holder::Rename | Holder::Naming => Vec::new(),
+        Holder::Rename | Holder::Naming | Holder::Linking => Vec::new(),
     }
 }
 
@@ -447,6 +461,11 @@ pub(crate) fn run_menu(state: &mut ViewState, target: Target, action: Action) ->
         | Target::Change { at } => (Msg::DetailsSelect(at), Area::Details),
         Target::Panel | Target::Code => (Msg::Focus(Area::Details), Area::Details),
         Target::Lines(tab) => (Msg::TabReveal(tab), Area::Console),
+        // What it attaches to is the input asking, which the menu leaves be.
+        Target::Attach(_) => {
+            effects.push(Effect::Perform(action));
+            return effects;
+        }
     };
     effects.extend(step(state, at));
     effects.extend(step(state, Msg::Focus(area)));

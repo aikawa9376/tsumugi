@@ -33,13 +33,16 @@ pub enum Purpose {
     Shell,
     /// Open Neovim in the directory; only directories are offered.
     Neovim,
+    /// Attach the file to what is written; only the files of the worktree
+    /// shown and the project's resources are offered.
+    Attach(crate::attach::Input),
 }
 
 impl Purpose {
     /// Whether the picker offers only the directories of the environment it
     /// was opened in: it is opened to do something in one of them.
     pub fn directories_only(self) -> bool {
-        self != Purpose::Go
+        matches!(self, Purpose::Add | Purpose::Shell | Purpose::Neovim)
     }
 }
 
@@ -93,9 +96,10 @@ impl GoPicker {
     /// searched and what is searched for. A picker opened to do something in
     /// a directory offers only directories, whatever the scopes say.
     pub fn aim(&self) -> Aim<'_> {
-        match self.purpose.directories_only() {
-            true => scopes::directories_only(&self.list.query),
-            false => scopes::resolve(&self.scopes, self.scope, &self.list.query),
+        match self.purpose {
+            Purpose::Attach(_) => scopes::attachable(&self.list.query),
+            _ if self.purpose.directories_only() => scopes::directories_only(&self.list.query),
+            _ => scopes::resolve(&self.scopes, self.scope, &self.list.query),
         }
     }
 
@@ -108,7 +112,7 @@ impl GoPicker {
     /// Go to the scope `at`; the cursor goes back to the first row, and what
     /// is typed stays, less the prefix that would put the picker back.
     pub fn set_scope(&mut self, at: usize) {
-        if self.purpose.directories_only() || at >= self.scopes.len() {
+        if self.purpose != Purpose::Go || at >= self.scopes.len() {
             return;
         }
         self.list.query = self.aim().query.to_string();

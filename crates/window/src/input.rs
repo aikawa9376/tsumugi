@@ -380,7 +380,8 @@ async fn paste(app: AppCtx, field: bool) {
             document::eval(&format!("window.tsumugiInput?.insert?.({text});"));
         }
         Clip::Text(text) => app.dispatch(Msg::Text { text, pasted: true }),
-        Clip::Image { .. } if field => {}
+        // A form's field takes an image as an attachment of the form.
+        Clip::Image { .. } if field && !form_open(app) => {}
         Clip::Image { mime, bytes } => {
             use base64::Engine;
             let data = base64::engine::general_purpose::STANDARD.encode(bytes);
@@ -391,6 +392,17 @@ async fn paste(app: AppCtx, field: bool) {
 
 #[cfg(target_os = "linux")]
 use tsumugi_sys::desktop::Clip;
+
+/// Whether a form that takes attachments is open over the window.
+#[cfg(target_os = "linux")]
+fn form_open(app: AppCtx) -> bool {
+    let overlays = app.overlays.peek();
+    overlays.new_task.is_some()
+        || overlays
+            .local_issues
+            .as_ref()
+            .is_some_and(|l| l.selected.is_none() && !l.leader)
+}
 
 #[cfg(target_os = "linux")]
 async fn read_clipboard() -> std::io::Result<Option<Clip>> {

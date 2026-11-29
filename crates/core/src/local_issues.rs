@@ -20,6 +20,7 @@ fn show(state: &mut ViewState, leader: bool) -> Vec<Effect> {
         place,
         selected: None,
         leader,
+        attached: Vec::new(),
     });
     Vec::new()
 }

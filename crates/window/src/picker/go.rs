@@ -37,6 +37,7 @@ pub(super) fn Go(picker: GoPicker) -> Element {
         Purpose::Add => "Add a directory to the tree",
         Purpose::Shell => "Open a shell in a directory",
         Purpose::Neovim => "Open Neovim in a directory",
+        Purpose::Attach(_) => "Attach a file of the worktree or a resource",
     };
     rsx! {
         Dialog { kind: "picker-dialog", onclose: move |_| app.dispatch(Msg::PickerClose), title: "{title}",

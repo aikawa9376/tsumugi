@@ -283,6 +283,10 @@ pub fn go_rows(picker: &GoPicker, home: &Path, hosts: &Hosts, tree: &TreeView) -
     };
     match picker.purpose {
         Purpose::Go => rows,
+        Purpose::Attach(_) => rows
+            .into_iter()
+            .filter(|c| matches!(c, Choice::File(_) | Choice::Resource(_)))
+            .collect(),
         purpose => rows
             .into_iter()
             .filter(|c| !matches!(c, Choice::Scratch | Choice::Session(_)) && within(c))
@@ -617,6 +621,14 @@ pub(crate) fn choose(state: &mut ViewState, at: usize) -> Vec<Effect> {
             }
             effects
         }
+        Some(Choice::Resource(r)) if let Some(into) = attaching(state) => {
+            close(&mut state.picker);
+            crate::attach::add(state, into, vec![PathBuf::from(&r.resource.target)])
+        }
+        Some(Choice::File(f)) if let Some(into) = attaching(state) => {
+            close(&mut state.picker);
+            crate::attach::add(state, into, vec![f.absolute()])
+        }
         Some(Choice::Resource(r)) => {
             close(&mut state.picker);
             vec![open_resource(&r)]
@@ -659,6 +671,7 @@ pub(crate) fn choose(state: &mut ViewState, at: usize) -> Vec<Effect> {
                 environment: p.environment,
                 project: p.id,
                 start: true,
+                attached: Vec::new(),
             });
             effects
         }
@@ -669,6 +682,17 @@ pub(crate) fn choose(state: &mut ViewState, at: usize) -> Vec<Effect> {
             effects
         }
         None => Vec::new(),
+    }
+}
+
+/// What the picker open attaches the file chosen to, when it was opened to.
+fn attaching(state: &ViewState) -> Option<crate::attach::Input> {
+    match &state.picker.open {
+        Some(Picking::Go(p)) => match p.purpose {
+            Purpose::Attach(into) => Some(into),
+            _ => None,
+        },
+        _ => None,
     }
 }
 
@@ -841,6 +865,7 @@ impl Then {
             Purpose::Add => Then::Keep,
             Purpose::Shell => Then::Shell,
             Purpose::Neovim => Then::Neovim,
+            Purpose::Attach(_) => Then::Start,
         }
     }
 

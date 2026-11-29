@@ -35,7 +35,10 @@ You keep a resource from the details panel as well as by asking an agent:
   picture is a file on the work machine, which nothing removes, and the
   resource points at it. It needs the system to let Tsumugi capture the
   screen: on macOS, the screen recording permission; on Wayland, a desktop
-  portal that takes screenshots, or grim.
+  portal that takes screenshots, or grim. The same capture attaches a
+  screenshot to what is written
+  ([prompt](prompt.md#attaching-screenshots-files-and-links)); its still holds
+  the keys over a form open.
 - **Edit label and note…** and **Remove from resources** are on a pinned row's
   right-click menu. Removing leaves what the resource points at as it is.
 

@@ -62,6 +62,7 @@ pub(crate) fn ContextMenu() -> Element {
         | Target::Panel
         | Target::Code => &[Context::Details, Context::Tree, Context::Global],
         Target::Lines(_) => &[Context::Viewer, Context::Console, Context::Global],
+        Target::Attach(_) => &[Context::Prompt, Context::Overlay, Context::Global],
     };
     let entries: Vec<(MenuEntry, Option<String>)> = listed
         .into_iter()

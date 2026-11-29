@@ -520,6 +520,7 @@ fn label(request: &tsumugi_protocol::Request) -> String {
             Ask::KeepDrafts(_) => "Save drafts".into(),
             Ask::ConsumeDraft { .. } => "Finish a sent draft".into(),
             Ask::KeepImage { .. } => "Upload an image".into(),
+            Ask::KeepAttachment { .. } => "Keep an attachment".into(),
             Ask::MakeEntry { path, dir: true } => format!("Make directory: {}", path.display()),
             Ask::MakeEntry { path, .. } => format!("Make file: {}", path.display()),
             Ask::KeepResource { target, .. } => format!("Keep resource: {target}"),

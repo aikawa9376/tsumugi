@@ -2453,6 +2453,7 @@ fn a_new_session_asked_on_a_project_or_its_tasks_asks_for_a_task_instead() {
                 environment: here(),
                 project: "p1".into(),
                 start: true,
+                attached: Vec::new(),
             }),
             "{row:?}"
         );
@@ -2489,6 +2490,7 @@ fn a_new_issue_asked_on_a_project_s_issues_is_saved_without_starting() {
             environment: here(),
             project: "p1".into(),
             start: false,
+            attached: Vec::new(),
         })
     );
 }

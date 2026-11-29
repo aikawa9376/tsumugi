@@ -390,6 +390,13 @@ mod tests {
             id: "t".into(),
             on: true,
         });
+        round_trips(Ask::KeepAttachment {
+            mime: "image/png".into(),
+            data: "iVBORw0KGgo=".into(),
+        });
+        round_trips(Ask::KeepAttachmentFile {
+            path: "/shots/a.png".into(),
+        });
         round_trips(Ask::KeepScreenshot {
             dir: "/project".into(),
             data: "iVBORw0KGgo=".into(),

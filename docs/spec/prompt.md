@@ -93,7 +93,8 @@ a session's console has the keys, it is attached all the same and the prompt
 takes the keys, as it does for text, so Ctrl+Enter sends it.
 Image files dragged onto the focused window's console or prompt are attached
 as pasted images are, a copy of each in the order dropped, wherever a
-pasted image would be; other files dropped there are left alone. Attachments
+pasted image would be; other files dropped there are attached as files
+([attaching](#attaching-screenshots-files-and-links)). Attachments
 show previews and can be selected and removed with the mouse or keyboard.
 While images are attached, the text area fits its actual screen lines, up to
 the configured maximum, without reserving the minimum text rows. Attachments
@@ -114,6 +115,23 @@ can be sent without text. A shell command cannot carry images.
 PNG, JPEG, GIF and WebP images are accepted; another kind is refused with a
 notice. A video is not taken. A saved image is kept for a week after it is
 attached, so an older attachment may need to be attached again.
+
+## Attaching screenshots, files and links
+
+The prompt's `+` (`attach.menu`, [keys](reference/keys.md#actions)) offers
+to attach a screenshot, now or after a few seconds, a file, or a link. A
+screenshot is captured as a resource's is ([resources](resources.md)), and
+the part chosen is attached as a pasted image is. A file is chosen in the
+picker, among the files of the worktree shown and the project's resources;
+a link, or a path the picker does not offer, is typed into a field of its
+own. The New Task and Local Issues forms have the same `+`, and the same
+keys open it from their fields.
+
+A file that is not an image, and a link, are shown beside the images and
+removed as they are. They are never written into the Neovim buffer: at
+sending, each is named on a line of its own below the text, for the agent to
+open itself. A prompt put back after a failed send holds them as
+attachments again.
 
 Where the console's program has the text instead, as in a shell or while
 Claude Code is answered from the prompt or passed every key, the program is

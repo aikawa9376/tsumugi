@@ -551,6 +551,9 @@ pub(crate) fn text(state: &mut ViewState, text: String, pasted: bool) -> Vec<Eff
 /// hands on an image paste, for it to read the image off the clipboard
 /// itself.
 pub(crate) fn image(state: &mut ViewState, mime: String, data: String) -> Vec<Effect> {
+    if crate::attach::asking(state).is_some_and(|i| i != crate::attach::Input::Prompt) {
+        return crate::attach::pasted(state, mime, data).unwrap_or_default();
+    }
     state.console.escaped_from = None;
     state.console.pending.clear();
     state.console.repeat = None;
@@ -573,21 +576,29 @@ pub(crate) fn image(state: &mut ViewState, mime: String, data: String) -> Vec<Ef
 }
 
 /// Files dropped: the images among them kept for the prompt, as a pasted
-/// image is. A program in the console gets nothing: it has no clipboard to
+/// image is, the other files attached as they are; on a form open, kept for
+/// it instead. A program in the console gets nothing: it has no clipboard to
 /// read them off.
 pub(crate) fn dropped(state: &mut ViewState, paths: Vec<PathBuf>) -> Vec<Effect> {
+    if let Some(effects) = crate::attach::dropped(state, &paths) {
+        return effects;
+    }
     state.console.escaped_from = None;
-    let images: Vec<PathBuf> = paths
+    let (images, files): (Vec<PathBuf>, Vec<PathBuf>) = paths
         .into_iter()
-        .filter(|path| crate::prompt::images::is_image(path))
-        .collect();
-    if images.is_empty() || text_goes(state) != Typed::Prompt {
+        .partition(|path| crate::attach::is_picture(path));
+    if (images.is_empty() && files.is_empty()) || text_goes(state) != Typed::Prompt {
         return Vec::new();
     }
     state.console.pending.clear();
     state.console.repeat = None;
     let mut effects = step(state, Msg::Focus(Area::Prompt));
-    effects.push(Effect::KeepImageFiles(images));
+    if !images.is_empty() {
+        effects.push(Effect::KeepImageFiles(images));
+    }
+    if !files.is_empty() {
+        effects.push(Effect::PromptAttach(files));
+    }
     effects
 }
 

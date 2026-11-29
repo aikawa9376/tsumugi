@@ -319,6 +319,7 @@
 [prompt]
 "Escape Escape" = "tree.focus"
 "Mod+i" = "prompt.images"
+"Mod+u" = "attach.menu"
 "F1" = "keys.help"
 
 [viewer]
@@ -454,6 +455,7 @@
 
 [overlay]
 "Escape" = "overlay.close"
+"Mod+u" = "attach.menu"
 "Ctrl+c" = "overlay.close"
 "q" = "overlay.close"
 "Ctrl+n" = "overlay.down"

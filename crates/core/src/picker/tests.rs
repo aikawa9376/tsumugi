@@ -631,6 +631,7 @@ fn choosing_a_named_project_opens_its_new_task() {
             environment: here(),
             project: "p1".into(),
             start: true,
+            attached: Vec::new(),
         })
     );
 }

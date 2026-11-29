@@ -1422,11 +1422,17 @@ impl AppCtx {
             }
             Effect::CaptureScreen { delay } => crate::screen_capture::take(*self, delay),
             Effect::KeepCapture {
-                environment,
-                dir,
+                keeping,
                 screen,
                 part,
-            } => crate::screen_capture::keep(*self, environment, dir, screen, part),
+            } => crate::screen_capture::keep(*self, keeping, screen, part),
+            Effect::OpenAttachMenu(input) => crate::attach::open_menu(*self, input),
+            Effect::KeepAttachment { into, mime, data } => {
+                crate::attach::keep(*self, into, mime, data)
+            }
+            Effect::KeepAttachmentFiles { into, paths } => {
+                crate::attach::keep_files(*self, into, paths)
+            }
             Effect::DropCapture => crate::screen_capture::drop_stills(),
             Effect::SyncTask {
                 environment,
@@ -1592,6 +1598,7 @@ impl AppCtx {
             | Effect::PromptText { .. }
             | Effect::KeepImage { .. }
             | Effect::KeepImageFiles(_)
+            | Effect::PromptAttach(_)
             | Effect::AskInput(_)
             | Effect::PromptRecall { .. }
             | Effect::RemoveImage(_)

@@ -25,6 +25,15 @@ pub fn directories_only(query: &str) -> Aim<'_> {
     }
 }
 
+/// Files and resources alone, for what is attached to what is written.
+pub fn attachable(query: &str) -> Aim<'_> {
+    Aim {
+        scope: 0,
+        sources: &[PickerSource::Files, PickerSource::Resources],
+        query,
+    }
+}
+
 /// The scope `query` is searched in: that whose prefix it starts with, the
 /// longest of those that do, else the scope stepped to.
 pub fn resolve<'a>(scopes: &'a [PickerScope], stepped: usize, query: &'a str) -> Aim<'a> {

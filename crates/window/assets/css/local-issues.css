@@ -36,3 +36,12 @@
 .local-issue-attempt-head { display: flex; align-items: baseline; gap: 8px; }
 .local-issue-attempt-name { flex: 1; overflow-wrap: anywhere; }
 .local-issue-attempt-head .local-issue-state { float: none; margin-left: 0; }
+/* A form's attachments: the `+` as an empty tile, then what is attached. */
+.form-attachments { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 4px 0 2px; }
+.form-attachments .prompt-attachment { flex: 0 0 76px; height: 60px; }
+.form-attachments .attach-button { width: 60px; height: 60px; border: 1px dashed var(--line-strong); border-radius: 6px; background: transparent; }
+.form-attachments .attach-button:hover, .form-attachments .attach-button:focus-visible { border-color: var(--run); }
+.form-attachments-hint { color: var(--text-3); font-size: var(--ui-font-small); }
+.dialog.attach-link-dialog { width: 480px; }
+.attach-link-field { margin: 0; border-color: var(--line-strong); }
+.attach-link-field:focus-within { border-color: var(--input-focus); }

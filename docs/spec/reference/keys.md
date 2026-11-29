@@ -161,6 +161,11 @@ changes them ([keys](../keys.md)).
 | `prompt.write` |  | give the prompt the keys, and the key pressed with them | `tree`: `i`, `a`<br>`agents`: `i`, `a`<br>`console`: `i`, `a`, `I`, `A`, `o`, `O`<br>`conversation`: `i`, `a`, `I`, `A`, `o`, `O` |
 | `prompt.send` | Send Prompt | send what the prompt holds |  |
 | `prompt.images` | Select Attached Image | select an attached image | `prompt`: `Mod+i` |
+| `attach.menu` | Attach… | open the `+` menu of the New Task or Local Issues form open, or else of the prompt, which attaches a screenshot, a file or a link to what is written there ([prompt](../prompt.md#attaching-screenshots-files-and-links)) | `prompt`: `Mod+u`<br>`overlay`: `Mod+u` |
+| `attach.screenshot` |  | capture the screen now, as `resource.capture` does, and attach the part dragged over to the form open or else to the prompt ([prompt](../prompt.md#attaching-screenshots-files-and-links)) |  |
+| `attach.screenshot_later` |  | capture the screen as `attach.screenshot` does, once the seconds of the `details.capture_delay_seconds` setting have gone by ([prompt](../prompt.md#attaching-screenshots-files-and-links)) |  |
+| `attach.file` |  | open the picker on the files of the worktree shown and the project's resources, and attach the one chosen to the form open or else to the prompt ([prompt](../prompt.md#attaching-screenshots-files-and-links)) |  |
+| `attach.link` |  | open a field that takes an address or a path, and attach what is typed there to the form open or else to the prompt ([prompt](../prompt.md#attaching-screenshots-files-and-links)) |  |
 | `prompt.take_suggestion` |  | on an empty prompt, send the key pressed to the session and then bring the session's input into the prompt, so a prompt Claude Code suggests is taken to edit; an agent whose input cannot be taken back gets the key alone. On a prompt holding text or images, the key, Tab when none, is typed into Neovim |  |
 | `prompt.history_prev` |  | put the prompt sent before the one shown in the prompt, to change and send again: those Claude Code recalls with its Up arrow where the focused window's session works | `console`: `ArrowUp`, `Ctrl+p` |
 | `prompt.history_next` |  | put the prompt sent after the one shown in the prompt, as `prompt.history_prev` does | `console`: `ArrowDown`, `Ctrl+n` |
@@ -620,6 +625,7 @@ changes them ([keys](../keys.md)).
 [prompt]
 "Escape Escape" = "tree.focus"
 "Mod+i" = "prompt.images"
+"Mod+u" = "attach.menu"
 "F1" = "keys.help"
 
 [viewer]
@@ -755,6 +761,7 @@ changes them ([keys](../keys.md)).
 
 [overlay]
 "Escape" = "overlay.close"
+"Mod+u" = "attach.menu"
 "Ctrl+c" = "overlay.close"
 "q" = "overlay.close"
 "Ctrl+n" = "overlay.down"

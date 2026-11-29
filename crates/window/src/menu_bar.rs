@@ -91,6 +91,7 @@ pub fn sections() -> Vec<Section> {
                 Separator,
                 Run(Action::PromptSend),
                 Run(Action::PromptImages),
+                Run(Action::AttachMenu),
                 Separator,
                 Run(Action::ShellOpen),
                 Run(Action::NeovimOpen),

@@ -416,7 +416,7 @@ impl Ui {
                 model: options.model,
                 permissions: options.permissions,
                 prompt: text,
-                images: taken.images.clone(),
+                images: taken.pictures(),
                 resume: None,
                 fork: false,
                 home: None,

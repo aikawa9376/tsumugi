@@ -195,6 +195,7 @@ pub(crate) fn act(state: &mut ViewState, action: Action) -> Vec<Effect> {
                 environment,
                 project,
                 start: true,
+                attached: Vec::new(),
             });
             Vec::new()
         }
@@ -207,6 +208,7 @@ pub(crate) fn act(state: &mut ViewState, action: Action) -> Vec<Effect> {
                 environment,
                 project,
                 start: false,
+                attached: Vec::new(),
             });
             Vec::new()
         }
@@ -587,6 +589,7 @@ pub(crate) fn open_row(
                 place,
                 selected: Some(id),
                 leader: false,
+                attached: Vec::new(),
             });
             return Vec::new();
         }
