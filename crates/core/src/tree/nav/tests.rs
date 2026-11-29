@@ -1965,13 +1965,68 @@ fn a_task_saved_and_not_started_is_listed_under_issues_and_started_under_session
     saved.id = "t2".into();
     saved.dir = "/data/projects/p1/tasks/t2".into();
     saved.state = tsumugi_model::LocalIssueState::Open;
+    let row = Item::LocalIssue(here(), saved.dir.clone(), saved.id.clone());
     let rows = project_rows_of(&tree, &Folds::default(), &[project_], &[started, saved]);
     let at = |item: &Item| rows.iter().position(|row| row == item).unwrap();
     let t1 = at(&Item::Task(here(), "t1".into()));
-    let t2 = at(&Item::Task(here(), "t2".into()));
+    let t2 = at(&row);
     assert!(at(&part("p1", ProjectPart::Tasks)) < t1);
     assert!(t1 < at(&part("p1", ProjectPart::Repositories)));
     assert_eq!(t2, at(&part("p1", ProjectPart::Issues)) + 1);
+    assert_eq!(
+        opens(&row, &tree, &[], true),
+        Opens::LocalIssue(
+            Place::at(&here(), "/data/projects/p1/tasks/t2"),
+            "t2".into()
+        )
+    );
+}
+
+#[test]
+fn project_issues_use_the_keepers_issues_and_open_on_that_machine() {
+    let (tree, project, mut task) = project_and_task();
+    let remote = EnvironmentId::new("remote");
+    task.state = tsumugi_model::LocalIssueState::Open;
+    let mut other = task.clone();
+    other.id = "other".into();
+    other.project = Some("another".into());
+    let remote_issues = [task.clone(), other];
+    let local_issues = [task.clone()];
+    let read = |_: &Path| Vec::new();
+    let github = BTreeMap::new();
+    let hidden = BTreeSet::new();
+    let source = |environment, issues| Source {
+        environment,
+        tree: &tree,
+        read: &read,
+        github: &github,
+        issues,
+        pages: &[],
+        hidden: &hidden,
+    };
+    let local = here();
+    let rows = organized(
+        &[
+            source(&local, &local_issues),
+            source(&remote, &remote_issues),
+        ],
+        &remote,
+        &[project],
+        &[],
+        &Folds::default(),
+    )
+    .rows;
+    let row = Item::LocalIssue(remote.clone(), task.dir.clone(), task.id.clone());
+    assert!(rows.contains(&row));
+    assert!(
+        !rows
+            .iter()
+            .any(|item| matches!(item, Item::LocalIssue(_, _, id) if id == "other"))
+    );
+    assert_eq!(
+        opens(&row, &tree, &[], false),
+        Opens::LocalIssue(Place::at(&remote, task.dir), task.id)
+    );
 }
 
 #[test]

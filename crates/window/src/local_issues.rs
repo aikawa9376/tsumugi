@@ -217,6 +217,15 @@ fn IssueRow(
     mutate: EventHandler<Ask>,
 ) -> Element {
     let app = use_context::<AppCtx>();
+    let mut editing = use_signal(|| false);
+    let mut edit_title = use_signal(|| issue.title.clone());
+    let mut edit_body = use_signal(|| issue.body.clone());
+    let mut edit_busy = use_signal(|| false);
+    let mut edit_error = use_signal(|| None::<String>);
+    let edit_id = issue.id.clone();
+    let edit_environment = environment.clone();
+    let original_title = issue.title.clone();
+    let original_body = issue.body.clone();
     let state = issue.state.word();
     let cancel_id = issue.id.clone();
     let retry_id = issue.id.clone();
@@ -226,12 +235,40 @@ fn IssueRow(
     let delete_id = issue.id.clone();
     rsx! {
         div { class: "local-issue",
+            if editing() {
+                div { class: "local-issue-form",
+                    label { "Title" }
+                    input { class: "adding-input", value: "{edit_title}", disabled: edit_busy(),
+                        onkeydown: move |e| e.stop_propagation(), oninput: move |e| edit_title.set(e.value()) }
+                    label { "Description" }
+                    textarea { class: "local-issue-description", value: "{edit_body}", rows: 5, disabled: edit_busy(),
+                        onkeydown: move |e| e.stop_propagation(), oninput: move |e| edit_body.set(e.value()) }
+                    if let Some(text) = edit_error() { p { class: "adding-error", role: "alert", "{text}" } }
+                    div { class: "local-issue-actions",
+                        Button { disabled: edit_busy(), onclick: move |_| { editing.set(false); edit_error.set(None); }, "Cancel" }
+                        Button { kind: "primary", disabled: edit_busy() || edit_title().trim().is_empty(), onclick: move |_| {
+                            edit_busy.set(true);
+                            edit_error.set(None);
+                            let answer = app.ask_in(&edit_environment, Ask::EditLocalIssue { id: edit_id.clone(), title: Some(edit_title()), body: Some(edit_body()) });
+                            spawn(async move {
+                                match answer.await {
+                                    Answer::Done => editing.set(false),
+                                    Answer::Failed { text } | Answer::Unconfirmed { text } => edit_error.set(Some(text)),
+                                    _ => edit_error.set(Some("The work host did not confirm the issue change".into())),
+                                }
+                                edit_busy.set(false);
+                            });
+                        }, "Save" }
+                    }
+                }
+            } else {
             details { open: true,
                 summary {
                     span { class: "local-issue-title", "{issue.title}" }
                     span { class: "local-issue-state {state}", "{state}" }
                 }
                 p { class: "local-issue-request", "{issue.body}" }
+            }
             }
             div { class: "local-issue-directory",
                 "{issue.dir.display()}"
@@ -241,10 +278,14 @@ fn IssueRow(
             if !issue.attempts.is_empty() {
                 attempts::Attempts { environment: environment.clone(), issue: issue.clone() }
             }
-            if matches!(issue.state, LocalIssueState::Open | LocalIssueState::Failed | LocalIssueState::Cancelled) {
+            if !editing() && matches!(issue.state, LocalIssueState::Open | LocalIssueState::Failed | LocalIssueState::Cancelled) {
                 attempts::TryForm { issue: issue.id.clone(), busy, mutate }
             }
+            if !editing() {
             div { class: "local-issue-actions",
+                if issue.state == LocalIssueState::Open {
+                    Button { disabled: busy, onclick: move |_| { edit_title.set(original_title.clone()); edit_body.set(original_body.clone()); editing.set(true); }, "Edit" }
+                }
                 if let Some(session) = issue.session {
                     Button { onclick: move |_| {
                         app.dispatch(Msg::LocalIssuesClose);
@@ -270,6 +311,7 @@ fn IssueRow(
                 if issue.state.can_delete() {
                     Button { kind: "danger", disabled: busy, onclick: move |_| mutate.call(Ask::DeleteLocalIssue { id: delete_id.clone() }), "Delete issue" }
                 }
+            }
             }
         }
     }

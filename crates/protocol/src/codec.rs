@@ -307,6 +307,11 @@ mod tests {
         assert!(ask.mutates());
         round_trips(ask);
         round_trips(Ask::CreateLocalIssue(new.clone()));
+        round_trips(Ask::EditLocalIssue {
+            id: new.id.clone(),
+            title: Some("New".into()),
+            body: None,
+        });
         round_trips(Ask::StartLocalIssue { id: new.id.clone() });
         round_trips(Ask::TryLocalIssue {
             id: new.id.clone(),

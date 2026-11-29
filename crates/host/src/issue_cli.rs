@@ -10,7 +10,7 @@ use crate::command::Output;
 use crate::delegation::{Code, Error};
 use crate::watch::Watched;
 
-const USAGE: &str = "usage: tsumugi issue <list [--state <state>] [--dir <path>] [--project <project>] | show <issue> | create --title <title> [--body <text|->] [--dir <path> | --project <project>] | start <issue> [--attempt <profile>[:<model>]]... | cancel <issue> | retry <issue> | close <issue> | reopen <issue> | delete <issue> | add-repo <task> <alias> | sync <task> | unsync <task>> [--json] [--instance <name>]";
+const USAGE: &str = "usage: tsumugi issue <list [--state <state>] [--dir <path>] [--project <project>] | show <issue> | create --title <title> [--body <text|->] [--dir <path> | --project <project>] | edit <issue> [--title <title>] [--body <text|->] | start <issue> [--attempt <profile>[:<model>]]... | cancel <issue> | retry <issue> | close <issue> | reopen <issue> | delete <issue> | add-repo <task> <alias> | sync <task> | unsync <task>> [--json] [--instance <name>]";
 
 /// What `tsumugi issue` was asked.
 #[derive(Debug, PartialEq, Eq)]
@@ -27,6 +27,11 @@ enum What {
         project: Option<String>,
     },
     Show(String),
+    Edit {
+        selector: String,
+        title: Option<String>,
+        body: Option<String>,
+    },
     Create {
         title: String,
         /// `-` is the standard input.
@@ -70,13 +75,13 @@ fn parse(args: &[String]) -> Option<Asked> {
             }
             ("list" | "create", "--dir") if dir.is_none() => dir = Some(PathBuf::from(value()?)),
             ("list" | "create", "--project") if project.is_none() => project = Some(value()?),
-            ("create", "--title") if title.is_none() => title = Some(value()?),
-            ("create", "--body") if body.is_none() => body = Some(value()?),
+            ("create" | "edit", "--title") if title.is_none() => title = Some(value()?),
+            ("create" | "edit", "--body") if body.is_none() => body = Some(value()?),
             ("start", "--attempt") => tries.push(TryAs::parse(&value()?)?),
             (_, name) if name.starts_with("--") => return None,
             (
-                "show" | "start" | "cancel" | "retry" | "close" | "reopen" | "delete" | "add-repo"
-                | "sync" | "unsync",
+                "show" | "edit" | "start" | "cancel" | "retry" | "close" | "reopen" | "delete"
+                | "add-repo" | "sync" | "unsync",
                 selector_word,
             ) if selector.is_none() => {
                 selector = Some(selector_word.to_owned());
@@ -99,6 +104,11 @@ fn parse(args: &[String]) -> Option<Asked> {
             project,
         },
         "show" => What::Show(selector?),
+        "edit" if title.is_some() || body.is_some() => What::Edit {
+            selector: selector?,
+            title,
+            body,
+        },
         "add-repo" => What::AddRepo(selector?, alias?),
         "sync" => What::Sync(selector?, true),
         "unsync" => What::Sync(selector?, false),
@@ -115,7 +125,7 @@ pub fn cli(args: &[String]) -> i32 {
         return 2;
     };
     let input = match &asked.what {
-        What::Create { body, .. } if body.as_deref() == Some("-") => {
+        What::Create { body, .. } | What::Edit { body, .. } if body.as_deref() == Some("-") => {
             let mut text = String::new();
             if let Err(error) = std::io::Read::read_to_string(&mut std::io::stdin(), &mut text) {
                 eprintln!("tsumugi: cannot read the description: {error}");
@@ -212,6 +222,22 @@ async fn carry_out(
         What::Show(selector) => {
             let (number, issue) =
                 with_store(&root(), move |store| store.local_issue_named(&selector)).await?;
+            Ok(Shown::One(number, issue))
+        }
+        What::Edit {
+            selector,
+            title,
+            body,
+        } => {
+            let body = body.map(|body| {
+                if body == "-" {
+                    input.unwrap_or_default()
+                } else {
+                    body
+                }
+            });
+            let (number, issue) =
+                crate::local_issues::edit_named(watched, selector, title, body).await?;
             Ok(Shown::One(number, issue))
         }
         What::Create {
@@ -400,6 +426,19 @@ mod tests {
     fn asked(words: &[&str]) -> Option<What> {
         let args: Vec<String> = words.iter().map(|w| w.to_string()).collect();
         parse(&args).map(|asked| asked.what)
+    }
+
+    #[test]
+    fn edit_names_an_issue_and_requires_at_least_one_field() {
+        assert_eq!(
+            asked(&["edit", "3", "--title", "New", "--body", "-"]),
+            Some(What::Edit {
+                selector: "3".into(),
+                title: Some("New".into()),
+                body: Some("-".into())
+            })
+        );
+        assert_eq!(asked(&["edit", "3"]), None);
     }
 
     fn saved(state: LocalIssueState) -> LocalIssue {

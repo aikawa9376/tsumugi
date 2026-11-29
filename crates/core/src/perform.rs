@@ -867,10 +867,12 @@ pub(crate) fn perform(
             _ => Vec::new(),
         },
         Action::TaskStart => match cur.filter(|_| on_list) {
-            Some(Item::Task(environment, id)) => vec![Effect::ChangeProject {
-                environment,
-                ask: tsumugi_protocol::Ask::StartLocalIssue { id },
-            }],
+            Some(Item::Task(environment, id) | Item::LocalIssue(environment, _, id)) => {
+                vec![Effect::ChangeProject {
+                    environment,
+                    ask: tsumugi_protocol::Ask::StartLocalIssue { id },
+                }]
+            }
             _ => Vec::new(),
         },
         Action::TaskStop => match cur.filter(|_| on_list) {

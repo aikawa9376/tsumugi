@@ -47,6 +47,10 @@ A machine begins processing its saved queue when its host serves it
 again. Issues belong to that machine, so every
 window connected to it sees the same work.
 
+An open issue's title and description can be edited from its details or
+with `tsumugi issue edit <issue> [--title <title>] [--body <text|->]`.
+Saving keeps its other details; cancelling leaves the request unchanged.
+
 ## Trying an issue several ways
 
 An issue can be started as several attempts at once, to compare what
@@ -111,6 +115,7 @@ window sees the change as it does one made there.
 tsumugi issue list [--state <state>] [--dir <path>]
 tsumugi issue show <issue>
 tsumugi issue create --title <title> [--body <text|->] [--dir <path>]
+tsumugi issue edit <issue> [--title <title>] [--body <text|->]
 tsumugi issue start <issue> [--attempt <profile>]...
 tsumugi issue cancel|retry|close|reopen|delete <issue>
 ```

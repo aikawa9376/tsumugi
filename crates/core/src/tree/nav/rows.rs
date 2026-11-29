@@ -204,7 +204,10 @@ pub fn organized(
         out.push(heading, 1);
         if shown {
             for task in of_project().filter(|t| !started(t)) {
-                out.push(Item::Task(keeper.clone(), task.id.clone()), 2);
+                out.push(
+                    Item::LocalIssue(keeper.clone(), task.dir.clone(), task.id.clone()),
+                    2,
+                );
             }
         }
     }

@@ -10,6 +10,44 @@ use tsumugi_model::{
 use super::{Code, Error, Result, Store};
 
 impl Store {
+    pub fn edit_local_issue(
+        &mut self,
+        selector: &str,
+        title: Option<String>,
+        body: Option<String>,
+    ) -> Result<(u64, LocalIssue)> {
+        let (number, issue) = self.local_issue_named(selector)?;
+        if title.is_none() && body.is_none() {
+            return Err(Error::new(
+                Code::Invalid,
+                "Choose a title or description to edit",
+            ));
+        }
+        let title = title.map(|title| title.trim().to_owned());
+        if title.as_ref().is_some_and(|title| {
+            title.is_empty()
+                || title.len() > 256
+                || (issue.project.is_some() && tsumugi_model::project::task_title(title).is_none())
+        }) || body.as_ref().is_some_and(|body| body.len() > 65536)
+        {
+            return Err(Error::new(
+                Code::Invalid,
+                "The title or description is invalid",
+            ));
+        }
+        let changed = self.connection.execute(
+            "UPDATE local_issues SET title = COALESCE(?2, title), body = COALESCE(?3, body) WHERE id = ?1 AND state = 'open'",
+            params![issue.id, title, body],
+        )?;
+        if changed != 1 {
+            return Err(Error::new(
+                Code::Refused,
+                "Only an open issue can be edited",
+            ));
+        }
+        Ok((number, self.local_issue_named(&issue.id)?.1))
+    }
+
     pub fn add_local_issue(&mut self, new: NewLocalIssue) -> Result<()> {
         self.add_issue(new, None)
     }
@@ -670,6 +708,75 @@ mod tests {
         let id = new.id.clone();
         store.add_local_issue(new).unwrap();
         store.start_local_issue(&id).unwrap();
+    }
+
+    #[test]
+    fn editing_an_open_issue_preserves_other_fields_and_rejects_started_work() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut store = Store::open(&directory.path().join("state.sqlite3")).unwrap();
+        let new = issue("/tasks/a", "Before");
+        store.add_local_issue(new.clone()).unwrap();
+        let before = store.local_issue_named(&new.id).unwrap().1;
+        store
+            .edit_local_issue(&new.id, Some("After".into()), Some("New body".into()))
+            .unwrap();
+        let after = store.local_issue_named(&new.id).unwrap().1;
+        let mut expected = before;
+        expected.title = "After".into();
+        expected.body = "New body".into();
+        assert_eq!(after, expected);
+        store.start_local_issue(&new.id).unwrap();
+        assert!(
+            store
+                .edit_local_issue(&new.id, Some("Too late".into()), None)
+                .is_err()
+        );
+        assert_eq!(store.local_issue_named(&new.id).unwrap().1.title, "After");
+    }
+
+    #[test]
+    fn editing_a_project_issue_keeps_its_scope_and_launch_settings() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut store = Store::open(&directory.path().join("state.sqlite3")).unwrap();
+        store.create_project("p1", "EC", "").unwrap();
+        let task = NewLocalIssue {
+            project: Some("p1".into()),
+            ..issue("/tasks/a", "Before")
+        };
+        let leader = TryAs::parse("review:opus").unwrap();
+        let worker = TryAs::parse("codex:gpt-5").unwrap();
+        store
+            .add_project_task(task.clone(), leader.clone(), worker.clone())
+            .unwrap();
+        store
+            .connection
+            .execute(
+                "UPDATE local_issues SET state = 'open' WHERE id = ?1",
+                [&task.id],
+            )
+            .unwrap();
+        assert!(
+            store
+                .edit_local_issue(&task.id, Some("A title far too long".into()), None)
+                .is_err()
+        );
+        store
+            .edit_local_issue(&task.id, None, Some("Changed".into()))
+            .unwrap();
+        let saved = store.local_issue_named(&task.id).unwrap().1;
+        assert_eq!(saved.project.as_deref(), Some("p1"));
+        assert_eq!(saved.title, "Before");
+        assert_eq!(saved.body, "Changed");
+        assert_eq!(store.local_issue_launch(&task.id).unwrap(), leader);
+        let kept: (Option<String>, Option<String>) = store
+            .connection
+            .query_row(
+                "SELECT profile, model FROM task_worker_launches WHERE issue = ?1",
+                [&task.id],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .unwrap();
+        assert_eq!(kept, (worker.profile, worker.model));
     }
 
     #[test]

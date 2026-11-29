@@ -273,6 +273,8 @@ fn a_project_s_headings_and_tasks_offer_what_their_keys_do_there() {
             Action::ProjectOpen
         ]
     );
+    let issue = Target::Row(Item::LocalIssue(here(), "/work".into(), "t2".into()));
+    assert!(actions(issue, None).contains(&Action::CursorGo));
 }
 
 #[test]
