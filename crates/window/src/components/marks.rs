@@ -13,6 +13,7 @@ pub(crate) fn glyph(state: &State) -> Option<(&'static str, Icon, &'static str)>
         State::Starting => ("state-glyph idle", Icon::Circle),
         State::Working => ("state-glyph run", Icon::Loader),
         State::Background => ("state-glyph behind", Icon::Dots),
+        State::Awaiting => ("state-glyph idle", Icon::MessageDown),
         State::Idle => return None,
         State::Done => ("state-glyph done", Icon::Check),
         State::Failed => ("state-glyph fail", Icon::AlertTriangle),

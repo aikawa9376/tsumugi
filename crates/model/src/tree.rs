@@ -46,6 +46,10 @@ pub struct WorkspaceNode {
     pub git: bool,
     /// Whether this is the scratch root, holding every directory under it.
     pub scratch: bool,
+    /// The branch its main checkout is on, as git said of it; none outside
+    /// git, while HEAD is detached or when git was not asked.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub branch: Option<String>,
     pub worktrees: Vec<WorktreeNode>,
 }
 
@@ -71,10 +75,11 @@ impl WorktreeNode {
 
 impl WorkspaceNode {
     /// Whether the sessions sit straight under the workspace, with no
-    /// worktree row: outside git, or when only the main checkout is listed.
+    /// worktree row: outside git, or when only the main checkout is listed,
+    /// or the one worktree the workspace stands for.
     pub fn flat(&self) -> bool {
         match self.worktrees.as_slice() {
-            [only] => !self.git || only.worktree.is_main(),
+            [only] => !self.git || only.worktree.is_main() || only.worktree.path == self.root,
             _ => false,
         }
     }
@@ -209,6 +214,13 @@ pub fn build(
         ))
     });
     for ws in &mut tree.workspaces {
+        if ws.git {
+            ws.branch = found
+                .get(&ws.root)
+                .cloned()
+                .flatten()
+                .and_then(|w| w.branch);
+        }
         ws.worktrees.sort_by(|a, b| {
             (!a.worktree.is_main(), &a.worktree.path)
                 .cmp(&(!b.worktree.is_main(), &b.worktree.path))
@@ -253,6 +265,7 @@ fn worktree_node<'a>(tree: &'a mut Tree, w: &Worktree, holder: Holder) -> &'a mu
                 },
                 git: holder == Holder::Git,
                 scratch: holder == Holder::Scratch,
+                branch: None,
                 worktrees: Vec::new(),
             });
             tree.workspaces.len() - 1

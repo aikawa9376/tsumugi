@@ -552,6 +552,7 @@ fn losses(state: Option<&tsumugi_model::State>, changes: usize) -> Vec<String> {
     let mut found = Vec::new();
     match state {
         Some(State::Working | State::Background) => found.push("is working".to_owned()),
+        Some(State::Awaiting) => found.push("waits for a message".to_owned()),
         Some(State::Waiting(wait)) => found.push(format!("waits on the user ({wait})")),
         _ => {}
     }
@@ -598,6 +599,7 @@ pub(super) async fn wait(
         .min(WAITING_AT_MOST);
     let until = tokio::time::Instant::now() + limit;
     let id = caller.id;
+    let _held = crate::delegation::awaiting::hold(caller.terminal);
     loop {
         let taken = context.call(move |store| store.take_next(id)).await?;
         if let Some((message, sender)) = taken {

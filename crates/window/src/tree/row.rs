@@ -238,12 +238,13 @@ pub(crate) fn TreeRow(item: Item, context: RowContext, on: RowEvents) -> Element
     // A project's work can be on several machines, so no row stands back
     // for being of another environment than the one shown.
     let elsewhere = false;
+    // A task's files are listed under it, wrapped as its rows are.
     if let Item::File {
         environment,
         worktree,
         path,
         dir,
-    } = &it
+    } = &own
     {
         // Hidden or ignored files stand back, as fern draws them.
         let back = files::is_hidden(path)
@@ -254,7 +255,7 @@ pub(crate) fn TreeRow(item: Item, context: RowContext, on: RowEvents) -> Element
             dir: *dir,
             back,
             shown: !*dir && shows_file(shows.as_ref(), terminals, path),
-            editing: nav::edited(&it, terminals),
+            editing: nav::edited(&own, terminals),
             elsewhere,
         };
         let status = marks
@@ -401,6 +402,21 @@ pub(crate) fn TreeRow(item: Item, context: RowContext, on: RowEvents) -> Element
                 .workspace_of(root)
                 .map(|w| w.name.clone())
                 .unwrap_or_else(|| short(root));
+            // As the rows list it: a project lists a repository's other
+            // worktrees beside it, each a workspace of its own named by its
+            // branch.
+            let listed = view
+                .narrowed(it.environment())
+                .workspaces
+                .iter()
+                .find(|w| &w.root == root);
+            let branch = listed.and_then(|w| w.branch.clone());
+            let beside = listed.is_some_and(nav::taken_apart);
+            let name = match (beside, &branch) {
+                (true, Some(branch)) => format!("{name} · {branch}"),
+                (true, None) => format!("{name} · {}", short(root)),
+                (false, _) => name,
+            };
             // Under a named project, a repository says the task it shows,
             // or else how many of the project's tasks are at work on it.
             let under = match view.project_of(&it) {
@@ -421,6 +437,7 @@ pub(crate) fn TreeRow(item: Item, context: RowContext, on: RowEvents) -> Element
             let shows = synced.and_then(|s| tasks.iter().find(|i| i.id == s.task));
             let meta = match (under, member, shows) {
                 (_, _, Some(task)) => format!("shows {}", task.title),
+                // A repository stands for its main checkout, by its branch.
                 (Some(project), Some(member), None) => {
                     let working = tasks
                         .iter()
@@ -428,11 +445,17 @@ pub(crate) fn TreeRow(item: Item, context: RowContext, on: RowEvents) -> Element
                         .filter(|i| i.state.is_active())
                         .filter(|i| i.members.iter().any(|m| m.alias == member.alias))
                         .count();
-                    match working {
-                        0 => String::new(),
-                        1 => "1 task".into(),
-                        n => format!("{n} tasks"),
-                    }
+                    let working = match working {
+                        0 => None,
+                        1 => Some("1 task".to_owned()),
+                        n => Some(format!("{n} tasks")),
+                    };
+                    let head = branch.clone();
+                    [head, working]
+                        .into_iter()
+                        .flatten()
+                        .collect::<Vec<_>>()
+                        .join(" · ")
                 }
                 _ => String::new(),
             };
@@ -655,7 +678,10 @@ pub(crate) fn TreeRow(item: Item, context: RowContext, on: RowEvents) -> Element
                 .worktrees()
                 .find(|w| &w.worktree.path == path)
                 .is_some_and(|w| w.sessions.iter().any(|s| marks.unread(s))),
-            Item::Workspace(_, root) => t
+            // As the rows list it: a task's worktrees are not the
+            // repository's.
+            Item::Workspace(environment, root) => view
+                .narrowed(environment)
                 .workspace_of(root)
                 .is_some_and(|w| w.sessions().any(|s| marks.unread(s))),
             _ => false,

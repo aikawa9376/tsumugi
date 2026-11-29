@@ -25,8 +25,13 @@ project names offers making a project of it.
 
 A repository of a named project is listed under its Repositories heading
 whether anything runs there or not, and a repository in two projects is
-listed under both, with what runs in it under each. A worktree made in a
-task's folder is listed under its task and in its repository's workspace.
+listed under both, with what runs in it under each. Its row stands for its
+main checkout: it names the branch checked out there, and lists that
+checkout's files and what runs in it straight under it, counting nothing
+else. Each other worktree of it is listed beside it, as a row of its own
+named by its branch, with its own files and what runs in it. A worktree
+made in a task's folder, and what runs in it, is listed under its task
+alone, even while the task is synced into the repository's main checkout.
 What no project names is listed as a project of its own, by the repository or
 directory it runs in. A repository taken out of its last project is listed as
 a project of its own again while it is kept in the tree
@@ -41,13 +46,17 @@ the machine cannot be reached, the mark says so, with how old its work is.
 A **workspace** is where sessions and the shells you open in Tsumugi run,
 listed under a project:
 
-- a repository of the project, holding every session and shell that runs in
-  any of its worktrees or in a directory below one;
+- a repository of the project, holding every session and shell that runs
+  in its main checkout, and each of its other worktrees not a task's,
+  beside it ([projects](#projects));
+- as a project of its own, a repository no project names, holding every
+  session and shell that runs in any of its worktrees or in a directory
+  below one;
 - Scratch, a project of its own, holding every session and shell that runs
   in the scratch folder or below it ([scratch sessions](#scratch-sessions)),
   listed after the other projects;
-- as a project of its own, any other git repository, or otherwise the
-  directory a session or a shell runs in.
+- as a project of its own, otherwise the directory outside git a session
+  or a shell runs in.
 
 Inside a git workspace, each worktree where something runs has a row of its
 own; a worktree where only shells or Neovim run is listed for them. A
@@ -78,7 +87,7 @@ The browser pages opened in a worktree are listed under its Browser heading
 ([browsing](content.md#browsing)), each by the site it shows. They are not
 counted among what runs.
 
-A workspace with worktree rows lists, above them, its own Sessions,
+A workspace no project names that has worktree rows lists, above them, its own Sessions,
 Terminals and Neovim: every session and terminal of all its worktrees, so
 what runs in the repository is seen without opening each worktree. The
 worktree rows start folded, each still holding its own Files, Sessions,
@@ -92,16 +101,18 @@ EC Platform                  ← a named project
 │       ├── lead-oauth
 │       └── api              ← the task's worktree of api
 ├── Repositories
-│   ├── api                  ← a repository of the project, sessions in two worktrees
-│   │   ├── Sessions         ← every session of every worktree of api
-│   │   │   ├── auth-revamp
+│   ├── api  main            ← a repository: its main checkout, on main
+│   │   ├── Files
+│   │   ├── Sessions         ← what runs in the main checkout alone
 │   │   │   └── implement
 │   │   ├── Terminals
 │   │   │   └── $ dev-server
 │   │   ├── Pull Requests    ← what is open on GitHub, folded until opened
-│   │   ├── Issues
-│   │   ├── main             ← a worktree, folded until opened
-│   │   └── feat/oauth
+│   │   └── Issues
+│   ├── api · feat/oauth     ← another worktree of api, beside it
+│   │   ├── Files
+│   │   └── Sessions
+│   │       └── auth-revamp
 │   └── web  ⌂ work-mac      ← on another machine; nothing runs here: folded
 ├── Resources
 │   └── design.md
@@ -170,8 +181,8 @@ overwritten. What is made is selected once it is listed.
 
 A row of a session, a shell or a Neovim shows the numbers of the content's tabs
 it is shown in, and the row of what the focused window shows stands out.
-Moving the cursor to one of these rows shows its tab while the keys stay in
-Tree. A file already open in a tab follows the cursor too; moving through
+Moving the cursor to one of these rows, wherever it is listed, under a task
+too, shows its tab while the keys stay in Tree. A file already open in a tab follows the cursor too; moving through
 files does not start an editor.
 
 A session opened by another session is listed where the directory it runs

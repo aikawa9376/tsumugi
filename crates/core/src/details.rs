@@ -49,7 +49,7 @@ pub struct Fact {
 
 impl Fact {
     /// A fact drawn as plain text.
-    fn plain(label: &'static str, value: String) -> Fact {
+    pub(crate) fn plain(label: &'static str, value: String) -> Fact {
         Fact {
             label,
             value,
@@ -76,6 +76,7 @@ pub fn overview_facts(
         other @ (State::Working | State::Background) => (other.word().into(), "run"),
         State::Done => ("done".into(), "done"),
         State::Failed => ("failed".into(), "fail"),
+        State::Awaiting => ("waiting for a message".into(), "idle"),
         other @ (State::Starting | State::Idle) => (other.word().into(), "idle"),
     };
     // What a program says while it works or once it is done tends to be its

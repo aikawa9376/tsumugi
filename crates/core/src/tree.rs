@@ -90,6 +90,9 @@ struct Built {
     levels: std::collections::HashMap<Item, usize>,
     /// The environment whose work host keeps the projects.
     keeper: EnvironmentId,
+    /// The tasks the rows list, each by its id, its project's and its
+    /// folder: what runs in the folder is listed under the task alone.
+    tasks: Vec<(String, String, PathBuf)>,
     /// The worktrees whose files the rows list, by their environment.
     marked: BTreeSet<(EnvironmentId, PathBuf)>,
     /// The directories whose entries the rows list, by their environment.
@@ -348,8 +351,9 @@ pub(crate) fn reveal_terminal(
 }
 
 /// Unfold the way to `row`, under `heading` of the worktree at `path` of the
-/// workspace at `root`, and select it: under the project the cursor is in
-/// when that one lists the workspace, or else under the first that does.
+/// workspace at `root`, and select it: under its task when `path` is in a
+/// task's folder, else under the project the cursor is in when that one
+/// lists the workspace, or else under the first that does.
 fn reveal(
     view: &mut TreeView,
     environment: &EnvironmentId,
@@ -360,6 +364,24 @@ fn reveal(
     row: Item,
 ) {
     let keeper = view.built.keeper.clone();
+    let task = view
+        .built
+        .tasks
+        .iter()
+        .find(|(_, _, dir)| *environment == keeper && path.starts_with(dir))
+        .cloned();
+    if let Some((task, project, _)) = task {
+        for container in [
+            Item::Project(keeper.clone(), project.clone()),
+            Item::ProjectPart(keeper.clone(), project, nav::ProjectPart::Tasks),
+            Item::Task(keeper.clone(), task.clone()),
+        ] {
+            view.folds.set(&container, true);
+        }
+        view.filter.clear();
+        view.selected = Some(Item::InTask(task, Box::new(row)));
+        return;
+    }
     let listing: Vec<&str> = projects
         .iter()
         .filter(|p| {
@@ -402,8 +424,11 @@ fn reveal(
             true,
         );
     }
+    // A worktree a project lists beside its repository is a workspace row
+    // of its own.
     for container in [
         Item::Workspace(environment.clone(), root.to_path_buf()),
+        Item::Workspace(environment.clone(), path.to_path_buf()),
         Item::Worktree(environment.clone(), path.to_path_buf()),
         Item::Heading(environment.clone(), path.to_path_buf(), heading),
     ] {
@@ -519,9 +544,37 @@ type Read<'a> = dyn Fn(&Path) -> Vec<Entry> + 'a;
 /// the sessions waiting on the user in all of them. A directory's entries
 /// come from what its environment's host listed of it.
 pub(crate) fn build(view: &mut TreeView, hosts: &Hosts, pages: &[(EnvironmentId, nav::Page)]) {
+    let keeper = &hosts.environment;
+    let own = facts(hosts.own().work.as_ref());
+    let task_dirs: Vec<PathBuf> = nav::listed_tasks(&own.local_issues, &own.projects)
+        .into_iter()
+        .map(|task| task.dir.clone())
+        .collect();
+    // A task's worktrees are listed under its task alone; they are the
+    // keeper's, as the tasks are. A project's repository stands for its
+    // main checkout, its other worktrees listed beside it.
+    let apart = |environment: &EnvironmentId, tree: &Tree| {
+        let none: &[PathBuf] = &[];
+        let dirs = if environment == keeper {
+            &task_dirs[..]
+        } else {
+            none
+        };
+        let repositories: Vec<PathBuf> = own
+            .projects
+            .iter()
+            .filter(|p| !p.archived)
+            .flat_map(|p| p.repositories.iter())
+            .filter(|m| m.is_in(environment, keeper))
+            .map(|m| m.path.clone())
+            .collect();
+        nav::apart(tree, dirs, &repositories)
+    };
     for (environment, host) in hosts.each() {
-        view.folds
-            .rest(environment, facts(host.work.as_ref()).tree());
+        view.folds.rest(
+            environment,
+            &apart(environment, facts(host.work.as_ref()).tree()),
+        );
     }
     let from = (
         hosts
@@ -543,14 +596,17 @@ pub(crate) fn build(view: &mut TreeView, hosts: &Hosts, pages: &[(EnvironmentId,
     view.built.waiting.clear();
     view.built.narrowed_waiting.clear();
     let asked = RefCell::new(BTreeSet::new());
-    let keeper = &hosts.environment;
     view.built.keeper = keeper.clone();
+    view.built.tasks = nav::listed_tasks(&own.local_issues, &own.projects)
+        .into_iter()
+        .filter_map(|t| Some((t.id.clone(), t.project.clone()?, t.dir.clone())))
+        .collect();
     let projects = &facts(hosts.own().work.as_ref()).projects;
     let mut hidden = BTreeMap::new();
     for (environment, host) in hosts.each() {
         let facts = facts(host.work.as_ref());
         let mut narrowed = nav::narrowed_with_projects(
-            facts.tree(),
+            &apart(environment, facts.tree()),
             &view.filter,
             &facts.checkpoints,
             projects,
@@ -889,14 +945,37 @@ pub fn github_title(work: Option<&WorkSnapshot>, tab: &Tab) -> Option<String> {
     }
 }
 
-/// Where the focused window is, while it shows something.
-pub fn crumbs(showing: &Showing, work: Option<&WorkSnapshot>) -> Option<Crumbs> {
+/// How `path` is named to the user when it is in the folder of one of
+/// `tasks`: by the task's title, then the rest of the path below its
+/// folder. The folder itself is named by the task's id, which says nothing
+/// of the task at a glance.
+pub fn task_named(path: &Path, tasks: &[tsumugi_model::LocalIssue]) -> Option<String> {
+    let task = tasks
+        .iter()
+        .filter(|t| !t.dir.as_os_str().is_empty() && path.starts_with(&t.dir))
+        .max_by_key(|t| t.dir.components().count())?;
+    let rest = path.strip_prefix(&task.dir).ok()?;
+    Some(if rest.as_os_str().is_empty() {
+        task.title.clone()
+    } else {
+        format!("{}/{}", task.title, rest.display())
+    })
+}
+
+/// Where the focused window is, while it shows something, a task's folder
+/// named by the task of `tasks`.
+pub fn crumbs(
+    showing: &Showing,
+    work: Option<&WorkSnapshot>,
+    tasks: &[tsumugi_model::LocalIssue],
+) -> Option<Crumbs> {
     let tab = showing.tab.as_ref()?;
     let place = showing.place.as_ref()?;
     let tree = listed(work);
-    let workspace = tree
-        .workspace_of(&place.worktree)
-        .map(|w| (w.name.clone(), w.scratch));
+    let workspace = tree.workspace_of(&place.worktree).map(|w| {
+        let name = task_named(&w.root, tasks).unwrap_or_else(|| w.name.clone());
+        (name, w.scratch)
+    });
     let target = match tab {
         Tab::Browser { .. } => "Browser".into(),
         Tab::Session(_, id) => nav::find(tree, id)

@@ -53,7 +53,7 @@ pub fn lane_of(state: &State, unread: bool, quiet_ms: u64) -> Lane {
         State::Waiting(_) | State::Failed => Lane::NeedsYou,
         State::Starting | State::Working | State::Background => Lane::Working,
         State::Done if unread || quiet_ms < IDLE_AFTER_MS => Lane::Done,
-        State::Done | State::Idle => Lane::Idle,
+        State::Done | State::Idle | State::Awaiting => Lane::Idle,
     }
 }
 

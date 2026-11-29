@@ -102,8 +102,9 @@ pub(super) fn summarize(tree: &Tree, marks: &Completions, row: &Item) -> Option<
         State::Working => 2,
         State::Done => 3,
         State::Background => 4,
-        State::Starting => 5,
-        State::Idle => 6,
+        State::Awaiting => 5,
+        State::Starting => 6,
+        State::Idle => 7,
     });
     Some(summary)
 }

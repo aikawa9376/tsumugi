@@ -304,7 +304,22 @@ fn details_about(state: &mut ViewState, _: &mut Vec<Effect>) {
             let workspace = worktree
                 .and_then(|w| tree::listed(work).workspace_of(w))
                 .map(|w| w.root.as_path());
-            details::about_facts(s, &stats, &state.config.settings, workspace, worktree)
+            let mut facts =
+                details::about_facts(s, &stats, &state.config.settings, workspace, worktree);
+            let tasks = tree::listed_issues(state.hosts.own().work.as_ref());
+            let task = worktree.and_then(|w| {
+                tasks
+                    .iter()
+                    .find(|t| !t.dir.as_os_str().is_empty() && w.starts_with(&t.dir))
+            });
+            if let Some(task) = task {
+                let at = facts
+                    .iter()
+                    .position(|f| f.label == "Workspace")
+                    .unwrap_or(facts.len());
+                facts.insert(at, details::Fact::plain("Task", task.title.clone()));
+            }
+            facts
         })
         .unwrap_or_default();
     if state.details.shown.about != about {

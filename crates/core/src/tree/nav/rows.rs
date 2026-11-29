@@ -108,16 +108,7 @@ pub fn organized(
     let own = sources.iter().find(|p| p.environment == keeper);
     let listed: Vec<&tsumugi_model::project::Project> =
         projects.iter().filter(|p| !p.archived).collect();
-    let tasks: Vec<&tsumugi_model::LocalIssue> = own.map_or_else(Vec::new, |own| {
-        own.issues
-            .iter()
-            .filter(|i| {
-                i.project
-                    .as_deref()
-                    .is_some_and(|id| listed.iter().any(|p| p.id == id))
-            })
-            .collect()
-    });
+    let tasks = own.map_or_else(Vec::new, |own| listed_tasks(own.issues, projects));
     let mut seen = BTreeSet::new();
     for project in &listed {
         let row = Item::Project(keeper.clone(), project.id.clone());
@@ -143,8 +134,9 @@ pub fn organized(
                 let open = folds.is_open(&row);
                 out.push(row, 2);
                 if open && let Some(own) = own {
-                    for item in task_rows(keeper, own.tree, task) {
-                        out.push(item, 3);
+                    let open = |item: &Item| folds.is_open(item);
+                    for (item, level) in task_rows(own, task, &open) {
+                        out.push(item, 3 + level);
                     }
                 }
             }
@@ -164,26 +156,35 @@ pub fn organized(
             else {
                 continue;
             };
-            // Kept as seen while folded, so the repository's row in a later
-            // project stays the one folded apart from it.
-            let first = seen.insert((source.environment.clone(), ws.root.clone()));
-            if !shown {
-                continue;
-            }
-            let rows = if first {
-                let open = |item: &Item| folds.is_open(item);
-                workspace_rows(source, ws, &open)
-            } else {
-                let again = |item: Item| Item::InProject(project.id.clone(), Box::new(item));
-                let open = |item: &Item| folds.is_open(&again(item.clone()));
-                workspace_rows(source, ws, &open)
-                    .into_iter()
-                    .map(again)
-                    .collect()
-            };
-            for item in rows {
-                let level = depth(source.tree, &item) + 2;
-                out.push(item, level);
+            // The repository's other worktrees, a task's aside, are listed
+            // beside it, each as a workspace of its own.
+            let beside = source.tree.workspaces.iter().filter(|w| {
+                taken_apart(w)
+                    && w.worktrees[0].worktree.repo == member.path
+                    && !tasks.iter().any(|t| w.root.starts_with(&t.dir))
+            });
+            for ws in std::iter::once(ws).chain(beside) {
+                // Kept as seen while folded, so the repository's row in a
+                // later project stays the one folded apart from it.
+                let first = seen.insert((source.environment.clone(), ws.root.clone()));
+                if !shown {
+                    continue;
+                }
+                let rows = if first {
+                    let open = |item: &Item| folds.is_open(item);
+                    workspace_rows(source, ws, &open)
+                } else {
+                    let again = |item: Item| Item::InProject(project.id.clone(), Box::new(item));
+                    let open = |item: &Item| folds.is_open(&again(item.clone()));
+                    workspace_rows(source, ws, &open)
+                        .into_iter()
+                        .map(again)
+                        .collect()
+                };
+                for item in rows {
+                    let level = depth(source.tree, &item) + 2;
+                    out.push(item, level);
+                }
             }
         }
         let heading = part(ProjectPart::Resources);
@@ -223,7 +224,12 @@ pub fn organized(
             projects,
             in_tasks,
         ) {
-            if let Some(ws) = source.tree.workspaces.iter().find(|ws| ws.root == root) {
+            if let Some(ws) = source
+                .tree
+                .workspaces
+                .iter()
+                .find(|ws| ws.root == root && !taken_apart(ws))
+            {
                 unnamed.push((source, ws));
             }
         }
@@ -261,7 +267,9 @@ fn workspace_rows(
         for w in &ws.worktrees {
             out.extend(headed(environment, w, open, read, pages));
         }
-        if ws.git || !local.is_empty() {
+        // What is open on GitHub is the repository's, listed under its own
+        // row rather than its worktrees'.
+        if (ws.git && !taken_apart(ws)) || !local.is_empty() {
             out.extend(on_github(environment, &ws.root, github, open, &local));
         }
         return out;
@@ -304,39 +312,148 @@ fn workspace_rows(
     out
 }
 
-/// What runs for `task`: the sessions of its folder, then each worktree made
-/// in it followed by the sessions that run there.
+/// What runs for `task`: what runs in its folder, then each worktree made
+/// in it followed by what runs there and its Files heading, each with how
+/// much deeper than the task's first rows it sits. Its worktrees are listed
+/// nowhere else ([`apart`]), so their shells, Neovims, pages and
+/// files are here too.
 fn task_rows(
-    environment: &EnvironmentId,
-    tree: &Tree,
+    source: &Source,
     task: &tsumugi_model::LocalIssue,
-) -> Vec<Item> {
+    open: &dyn Fn(&Item) -> bool,
+) -> Vec<(Item, usize)> {
+    let environment = source.environment;
     let wrap = |item: Item| Item::InTask(task.id.clone(), Box::new(item));
     let mut out = Vec::new();
     let mut worktrees = Vec::new();
-    for ws in &tree.workspaces {
+    for ws in &source.tree.workspaces {
         for w in ws
             .worktrees
             .iter()
             .filter(|w| w.worktree.path.starts_with(&task.dir))
         {
-            let sessions = w
-                .sessions
-                .iter()
-                .map(|s| wrap(Item::Session(environment.clone(), s.id.clone())));
-            if ws.git {
-                worktrees.push(wrap(Item::Worktree(
-                    environment.clone(),
-                    w.worktree.path.clone(),
-                )));
-                worktrees.extend(sessions);
-            } else {
-                out.extend(sessions);
+            let runs = [
+                Heading::Sessions,
+                Heading::Terminals,
+                Heading::Neovim,
+                Heading::Browser,
+            ]
+            .into_iter()
+            .flat_map(|heading| under(environment, w, heading, source.pages))
+            .map(|item| (wrap(item), 0));
+            if !ws.git {
+                out.extend(runs);
+                continue;
+            }
+            let row = wrap(Item::Worktree(environment.clone(), w.worktree.path.clone()));
+            let unfolded = open(&row);
+            worktrees.push((row, 0));
+            worktrees.extend(runs);
+            if !unfolded {
+                continue;
+            }
+            let root = &w.worktree.path;
+            let files = wrap(Item::Heading(
+                environment.clone(),
+                root.clone(),
+                Heading::Files,
+            ));
+            let shown = open(&files);
+            worktrees.push((files, 1));
+            if shown {
+                let mut found = Vec::new();
+                files_in(environment, root, root, open, source.read, &mut found);
+                worktrees.extend(found.into_iter().map(|item| {
+                    let deep = match &item {
+                        Item::File { path, .. } => path
+                            .strip_prefix(root)
+                            .map_or(1, |rest| rest.components().count()),
+                        _ => 1,
+                    };
+                    (wrap(item), 1 + deep)
+                }));
             }
         }
     }
     out.extend(worktrees);
     out
+}
+
+/// The tasks of `issues` the tree lists: those of a project of `projects`
+/// not archived.
+pub fn listed_tasks<'a>(
+    issues: &'a [tsumugi_model::LocalIssue],
+    projects: &[tsumugi_model::project::Project],
+) -> Vec<&'a tsumugi_model::LocalIssue> {
+    issues
+        .iter()
+        .filter(|i| {
+            i.project
+                .as_deref()
+                .is_some_and(|id| projects.iter().any(|p| !p.archived && p.id == id))
+        })
+        .collect()
+}
+
+/// `tree` with worktrees taken out of their repository's workspace, each to
+/// stand as a workspace of its own at its path: every worktree made in one
+/// of the folders `tasks` stand for, which only its task lists, and every
+/// worktree but the main checkout of the repositories at `repositories`,
+/// which a project lists beside its repository. Such a repository's
+/// workspace then holds its main checkout alone, one with nothing running
+/// in it where nothing does, so it still shows that checkout's branch and
+/// files.
+///
+/// The worktree is moved rather than dropped so that what is looked up of a
+/// session, a terminal or a worktree by its path still finds it.
+pub fn apart(tree: &Tree, tasks: &[PathBuf], repositories: &[PathBuf]) -> Tree {
+    let in_task = |path: &Path| tasks.iter().any(|dir| path.starts_with(dir));
+    let mut out = tree.clone();
+    let mut apart = Vec::new();
+    for ws in out
+        .workspaces
+        .iter_mut()
+        .filter(|ws| ws.git && !ws.scratch && !in_task(&ws.root))
+    {
+        let named = repositories.contains(&ws.root);
+        let (taken, kept): (Vec<_>, Vec<_>) = std::mem::take(&mut ws.worktrees)
+            .into_iter()
+            .partition(|w| in_task(&w.worktree.path) || (named && !w.worktree.is_main()));
+        if taken.is_empty() {
+            ws.worktrees = kept;
+            continue;
+        }
+        ws.worktrees = if kept.is_empty() {
+            vec![WorktreeNode {
+                worktree: tsumugi_model::Worktree {
+                    path: ws.root.clone(),
+                    repo: ws.root.clone(),
+                    branch: ws.branch.clone(),
+                },
+                sessions: Vec::new(),
+                terminals: Vec::new(),
+            }]
+        } else {
+            kept
+        };
+        apart.extend(taken.into_iter().map(|w| tsumugi_model::WorkspaceNode {
+            root: w.worktree.path.clone(),
+            name: ws.name.clone(),
+            git: true,
+            scratch: false,
+            branch: w.worktree.branch.clone(),
+            worktrees: vec![w],
+        }));
+    }
+    out.workspaces.extend(apart);
+    out
+}
+
+/// Whether `ws` is a worktree [`apart`] took out of its repository's
+/// workspace, and so is listed by its task or beside its repository rather
+/// than as a project of its own.
+pub fn taken_apart(ws: &tsumugi_model::WorkspaceNode) -> bool {
+    matches!(ws.worktrees.as_slice(), [only] if !only.worktree.is_main() && only.worktree.path == ws.root)
 }
 
 /// `rows`, with a row for each worktree being made under the row of the

@@ -517,8 +517,12 @@ pub(super) fn followed(
     left: Left,
 ) -> (LocalIssueState, Option<&'static str>, bool) {
     let found = record.and_then(|id| sessions.iter().find(|s| s.delegation == Some(id)));
-    let working =
-        found.is_some_and(|session| matches!(session.state, State::Working | State::Background));
+    let working = found.is_some_and(|session| {
+        matches!(
+            session.state,
+            State::Working | State::Background | State::Awaiting
+        )
+    });
     let state = match found.map(|s| &s.state) {
         Some(State::Done) => LocalIssueState::Done,
         Some(State::Idle) if worked => LocalIssueState::Done,
