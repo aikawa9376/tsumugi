@@ -90,6 +90,9 @@ struct Built {
     levels: std::collections::HashMap<Item, usize>,
     /// The environment whose work host keeps the projects.
     keeper: EnvironmentId,
+    /// The tasks the rows list, each by its id, its project's and its
+    /// folder: what runs in the folder is listed under the task alone.
+    tasks: Vec<(String, String, PathBuf)>,
     /// The worktrees whose files the rows list, by their environment.
     marked: BTreeSet<(EnvironmentId, PathBuf)>,
     /// The directories whose entries the rows list, by their environment.
@@ -348,8 +351,9 @@ pub(crate) fn reveal_terminal(
 }
 
 /// Unfold the way to `row`, under `heading` of the worktree at `path` of the
-/// workspace at `root`, and select it: under the project the cursor is in
-/// when that one lists the workspace, or else under the first that does.
+/// workspace at `root`, and select it: under its task when `path` is in a
+/// task's folder, else under the project the cursor is in when that one
+/// lists the workspace, or else under the first that does.
 fn reveal(
     view: &mut TreeView,
     environment: &EnvironmentId,
@@ -360,6 +364,24 @@ fn reveal(
     row: Item,
 ) {
     let keeper = view.built.keeper.clone();
+    let task = view
+        .built
+        .tasks
+        .iter()
+        .find(|(_, _, dir)| *environment == keeper && path.starts_with(dir))
+        .cloned();
+    if let Some((task, project, _)) = task {
+        for container in [
+            Item::Project(keeper.clone(), project.clone()),
+            Item::ProjectPart(keeper.clone(), project, nav::ProjectPart::Tasks),
+            Item::Task(keeper.clone(), task.clone()),
+        ] {
+            view.folds.set(&container, true);
+        }
+        view.filter.clear();
+        view.selected = Some(Item::InTask(task, Box::new(row)));
+        return;
+    }
     let listing: Vec<&str> = projects
         .iter()
         .filter(|p| {
@@ -519,9 +541,28 @@ type Read<'a> = dyn Fn(&Path) -> Vec<Entry> + 'a;
 /// the sessions waiting on the user in all of them. A directory's entries
 /// come from what its environment's host listed of it.
 pub(crate) fn build(view: &mut TreeView, hosts: &Hosts, pages: &[(EnvironmentId, nav::Page)]) {
+    let keeper = &hosts.environment;
+    let own = facts(hosts.own().work.as_ref());
+    let task_dirs: Vec<PathBuf> = nav::listed_tasks(&own.local_issues, &own.projects)
+        .into_iter()
+        .map(|task| task.dir.clone())
+        .collect();
+    // A task's worktrees are listed under its task alone; they are the
+    // keeper's, as the tasks are.
+    let apart = |environment: &EnvironmentId, tree: &Tree| {
+        let none: &[PathBuf] = &[];
+        let dirs = if environment == keeper {
+            &task_dirs[..]
+        } else {
+            none
+        };
+        nav::apart_from_tasks(tree, dirs)
+    };
     for (environment, host) in hosts.each() {
-        view.folds
-            .rest(environment, facts(host.work.as_ref()).tree());
+        view.folds.rest(
+            environment,
+            &apart(environment, facts(host.work.as_ref()).tree()),
+        );
     }
     let from = (
         hosts
@@ -543,14 +584,17 @@ pub(crate) fn build(view: &mut TreeView, hosts: &Hosts, pages: &[(EnvironmentId,
     view.built.waiting.clear();
     view.built.narrowed_waiting.clear();
     let asked = RefCell::new(BTreeSet::new());
-    let keeper = &hosts.environment;
     view.built.keeper = keeper.clone();
+    view.built.tasks = nav::listed_tasks(&own.local_issues, &own.projects)
+        .into_iter()
+        .filter_map(|t| Some((t.id.clone(), t.project.clone()?, t.dir.clone())))
+        .collect();
     let projects = &facts(hosts.own().work.as_ref()).projects;
     let mut hidden = BTreeMap::new();
     for (environment, host) in hosts.each() {
         let facts = facts(host.work.as_ref());
         let mut narrowed = nav::narrowed_with_projects(
-            facts.tree(),
+            &apart(environment, facts.tree()),
             &view.filter,
             &facts.checkpoints,
             projects,

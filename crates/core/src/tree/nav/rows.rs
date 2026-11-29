@@ -108,16 +108,7 @@ pub fn organized(
     let own = sources.iter().find(|p| p.environment == keeper);
     let listed: Vec<&tsumugi_model::project::Project> =
         projects.iter().filter(|p| !p.archived).collect();
-    let tasks: Vec<&tsumugi_model::LocalIssue> = own.map_or_else(Vec::new, |own| {
-        own.issues
-            .iter()
-            .filter(|i| {
-                i.project
-                    .as_deref()
-                    .is_some_and(|id| listed.iter().any(|p| p.id == id))
-            })
-            .collect()
-    });
+    let tasks = own.map_or_else(Vec::new, |own| listed_tasks(own.issues, projects));
     let mut seen = BTreeSet::new();
     for project in &listed {
         let row = Item::Project(keeper.clone(), project.id.clone());
@@ -143,7 +134,7 @@ pub fn organized(
                 let open = folds.is_open(&row);
                 out.push(row, 2);
                 if open && let Some(own) = own {
-                    for item in task_rows(keeper, own.tree, task) {
+                    for item in task_rows(keeper, own.tree, task, own.pages) {
                         out.push(item, 3);
                     }
                 }
@@ -304,12 +295,14 @@ fn workspace_rows(
     out
 }
 
-/// What runs for `task`: the sessions of its folder, then each worktree made
-/// in it followed by the sessions that run there.
+/// What runs for `task`: what runs in its folder, then each worktree made
+/// in it followed by what runs there. Its worktrees are listed nowhere else
+/// ([`apart_from_tasks`]), so their shells, Neovims and pages are here too.
 fn task_rows(
     environment: &EnvironmentId,
     tree: &Tree,
     task: &tsumugi_model::LocalIssue,
+    pages: &[Page],
 ) -> Vec<Item> {
     let wrap = |item: Item| Item::InTask(task.id.clone(), Box::new(item));
     let mut out = Vec::new();
@@ -320,22 +313,93 @@ fn task_rows(
             .iter()
             .filter(|w| w.worktree.path.starts_with(&task.dir))
         {
-            let sessions = w
-                .sessions
-                .iter()
-                .map(|s| wrap(Item::Session(environment.clone(), s.id.clone())));
+            let runs = [
+                Heading::Sessions,
+                Heading::Terminals,
+                Heading::Neovim,
+                Heading::Browser,
+            ]
+            .into_iter()
+            .flat_map(|heading| under(environment, w, heading, pages))
+            .map(wrap);
             if ws.git {
                 worktrees.push(wrap(Item::Worktree(
                     environment.clone(),
                     w.worktree.path.clone(),
                 )));
-                worktrees.extend(sessions);
+                worktrees.extend(runs);
             } else {
-                out.extend(sessions);
+                out.extend(runs);
             }
         }
     }
     out.extend(worktrees);
+    out
+}
+
+/// The tasks of `issues` the tree lists: those of a project of `projects`
+/// not archived.
+pub fn listed_tasks<'a>(
+    issues: &'a [tsumugi_model::LocalIssue],
+    projects: &[tsumugi_model::project::Project],
+) -> Vec<&'a tsumugi_model::LocalIssue> {
+    issues
+        .iter()
+        .filter(|i| {
+            i.project
+                .as_deref()
+                .is_some_and(|id| projects.iter().any(|p| !p.archived && p.id == id))
+        })
+        .collect()
+}
+
+/// `tree` with each worktree made in one of the folders `tasks` stand for
+/// taken out of its repository's workspace, which then holds only the
+/// repository's own checkouts. Each stands as a workspace of its own at its
+/// path, which no project names, so only its task lists it. A repository
+/// left with none keeps its main checkout, with nothing running in it, so
+/// it still shows that checkout's files.
+///
+/// The worktree is moved rather than dropped so that what is looked up of a
+/// session, a terminal or a worktree by its path still finds it.
+pub fn apart_from_tasks(tree: &Tree, tasks: &[PathBuf]) -> Tree {
+    let in_task = |path: &Path| tasks.iter().any(|dir| path.starts_with(dir));
+    let mut out = tree.clone();
+    let mut apart = Vec::new();
+    for ws in out
+        .workspaces
+        .iter_mut()
+        .filter(|ws| ws.git && !ws.scratch && !in_task(&ws.root))
+    {
+        let (taken, kept): (Vec<_>, Vec<_>) = std::mem::take(&mut ws.worktrees)
+            .into_iter()
+            .partition(|w| in_task(&w.worktree.path));
+        if taken.is_empty() {
+            ws.worktrees = kept;
+            continue;
+        }
+        ws.worktrees = if kept.is_empty() {
+            vec![WorktreeNode {
+                worktree: tsumugi_model::Worktree {
+                    path: ws.root.clone(),
+                    repo: ws.root.clone(),
+                    branch: None,
+                },
+                sessions: Vec::new(),
+                terminals: Vec::new(),
+            }]
+        } else {
+            kept
+        };
+        apart.extend(taken.into_iter().map(|w| tsumugi_model::WorkspaceNode {
+            root: w.worktree.path.clone(),
+            name: ws.name.clone(),
+            git: true,
+            scratch: false,
+            worktrees: vec![w],
+        }));
+    }
+    out.workspaces.extend(apart);
     out
 }
 

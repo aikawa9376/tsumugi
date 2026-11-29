@@ -1842,6 +1842,11 @@ fn organized_of(
     let read = |_: &Path| Vec::new();
     let github = BTreeMap::new();
     let hidden = BTreeSet::new();
+    let dirs: Vec<PathBuf> = listed_tasks(issues, projects)
+        .into_iter()
+        .map(|task| task.dir.clone())
+        .collect();
+    let tree = &apart_from_tasks(tree, &dirs);
     let source = Source {
         environment: &here(),
         tree,
@@ -2109,13 +2114,68 @@ fn a_repository_in_two_projects_is_listed_under_both_with_what_runs_in_it() {
 }
 
 #[test]
-fn a_task_s_folder_is_not_listed_again_as_a_directory_but_its_worktrees_stay_in_their_repository() {
+fn a_task_s_folder_and_its_worktrees_are_listed_under_the_task_alone() {
     let (tree, project, task) = project_and_task();
     let rows = project_rows_of(&tree, &Folds::default(), &[project], &[task]);
+    let in_task = |item: Item| Item::InTask("t1".into(), Box::new(item));
+    let api = format!("{TASK}/api");
     assert!(!rows.contains(&ws(TASK)));
-    assert!(rows.contains(&ws("/api")));
-    assert!(rows.contains(&worktree(&format!("{TASK}/api"))));
+    assert!(rows.contains(&in_task(worktree(&api))));
+    assert!(rows.contains(&in_task(session("work"))));
+    assert!(!rows.contains(&worktree(&api)), "not in its repository");
+    assert!(!rows.contains(&session("work")));
+    assert!(!rows.contains(&gathered_session("work")));
+    let at = rows.iter().position(|row| row == &ws("/api")).unwrap();
+    assert_eq!(
+        rows[at + 1],
+        files_of("/api"),
+        "the repository shows its own checkout's files"
+    );
     assert!(rows.contains(&ws("/web")));
+}
+
+#[test]
+fn a_repository_lists_its_own_worktrees_and_main_checkout_beside_a_task_s() {
+    let (_, project, task) = project_and_task();
+    let tree = repositories()
+        .checkout(&format!("{TASK}/api"), "/api", "tsumugi/t1")
+        .session(testing::session("main").cwd("/api"))
+        .session(testing::session("mine").cwd(OAUTH))
+        .session(testing::session("work").cwd(format!("{TASK}/api")))
+        .build();
+    let rows = project_rows_of(&tree, &Folds::default(), &[project], &[task]);
+    assert!(rows.contains(&worktree("/api")));
+    assert!(rows.contains(&worktree(OAUTH)));
+    assert!(rows.contains(&gathered_session("main")));
+    assert!(rows.contains(&gathered_session("mine")));
+    assert!(!rows.contains(&worktree(&format!("{TASK}/api"))));
+    assert!(!rows.contains(&gathered_session("work")));
+}
+
+#[test]
+fn a_repository_whose_main_checkout_alone_runs_beside_a_task_shows_it_straight_under_it() {
+    let (_, project, task) = project_and_task();
+    let tree = repositories()
+        .checkout(&format!("{TASK}/api"), "/api", "tsumugi/t1")
+        .session(testing::session("main").cwd("/api"))
+        .session(testing::session("work").cwd(format!("{TASK}/api")))
+        .build();
+    let apart = apart_from_tasks(&tree, &[TASK.into()]);
+    let api = apart.workspace_of(Path::new("/api")).unwrap();
+    assert!(api.flat());
+    assert_eq!(api.worktrees[0].worktree.branch.as_deref(), Some("main"));
+    let rows = project_rows_of(&tree, &Folds::default(), &[project], &[task]);
+    assert!(!rows.contains(&worktree("/api")));
+    assert!(rows.contains(&session("main")));
+    assert!(!rows.contains(&session("work")));
+}
+
+#[test]
+fn a_task_of_an_archived_project_leaves_its_worktrees_in_their_repository() {
+    let (tree, mut project, task) = project_and_task();
+    project.archived = true;
+    let rows = project_rows_of(&tree, &Folds::default(), &[project], &[task]);
+    assert!(rows.contains(&worktree(&format!("{TASK}/api"))));
 }
 
 #[test]

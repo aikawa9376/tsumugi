@@ -299,3 +299,91 @@ fn with_nothing_shown_there_is_nothing_to_reveal_and_it_says_so() {
             .is_some_and(|l| l.contains("Nothing"))
     );
 }
+
+/// `/r` a repository of the project `p1`, whose task `t1` works in its
+/// worktree `/tasks/t1/r`, synced into `/r` when `synced` says so.
+fn a_task_at_work(synced: bool) -> Scenario {
+    let task = tsumugi_model::LocalIssue {
+        members: Vec::new(),
+        id: "t1".into(),
+        dir: "/tasks/t1".into(),
+        title: "Members".into(),
+        body: String::new(),
+        state: tsumugi_model::LocalIssueState::Running,
+        record: None,
+        session: None,
+        error: None,
+        schedule: None,
+        attempts: Vec::new(),
+        project: Some("p1".into()),
+    };
+    let sync = tsumugi_model::project::Sync {
+        repository: "/r".into(),
+        task: "t1".into(),
+        alias: "r".into(),
+        worktree: "/tasks/t1/r".into(),
+        before: tsumugi_model::project::SyncBefore {
+            branch: Some("main".into()),
+            head: "abc".into(),
+        },
+        tree: None,
+        error: None,
+    };
+    Scenario::new().event(
+        snapshot()
+            .with(|work| {
+                work.tree.projects = vec![
+                    tsumugi_model::testing::project("p1", "EC")
+                        .repo("/r")
+                        .build(),
+                ];
+                work.tree.local_issues = vec![task];
+                if synced {
+                    work.tree.syncs = vec![sync];
+                }
+            })
+            .listed(
+                listed()
+                    .session(session("work").cwd("/tasks/t1/r"))
+                    .terminal(shell(7, "/tasks/t1/r"))
+                    .found(
+                        "/tasks/t1/r",
+                        Some(worktree("/tasks/t1/r", "/r", "tsumugi/t1")),
+                    )
+                    .found("/r", Some(worktree("/r", "/r", "main"))),
+            ),
+    )
+}
+
+#[test]
+fn a_task_s_worktree_is_not_the_repository_s_even_while_synced() {
+    for synced in [false, true] {
+        let run = a_task_at_work(synced);
+        let view = &run.state().tree;
+        let r = view
+            .narrowed(&here())
+            .workspace_of(std::path::Path::new("/r"))
+            .unwrap();
+        assert!(r.flat(), "synced: {synced}");
+        assert_eq!(r.worktrees[0].worktree.path, std::path::Path::new("/r"));
+        assert!(r.sessions().next().is_none(), "synced: {synced}");
+        assert!(r.worktrees[0].terminals.is_empty(), "synced: {synced}");
+        let in_task = |item: Item| Item::InTask("t1".into(), Box::new(item));
+        let rows = view.rows();
+        assert!(rows.contains(&in_task(Item::Session(here(), "work".into()))));
+        assert!(rows.contains(&in_task(Item::Terminal(here(), 7))));
+        assert!(!rows.contains(&Item::Session(here(), "work".into())));
+        assert!(!rows.iter().any(|row| matches!(row, Item::Gathered(_))));
+    }
+}
+
+#[test]
+fn a_session_in_a_task_s_worktree_is_revealed_under_its_task() {
+    let run = a_task_at_work(false)
+        .send(show(session_tab("work")))
+        .send(Msg::TreeSelect(None))
+        .send(perform(Action::TreeRevealCurrent));
+    let want = Item::InTask("t1".into(), Box::new(Item::Session(here(), "work".into())));
+    assert_eq!(run.state().tree.selected, Some(want.clone()));
+    assert!(run.state().tree.rows().contains(&want));
+}

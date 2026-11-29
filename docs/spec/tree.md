@@ -25,8 +25,10 @@ project names offers making a project of it.
 
 A repository of a named project is listed under its Repositories heading
 whether anything runs there or not, and a repository in two projects is
-listed under both, with what runs in it under each. A worktree made in a
-task's folder is listed under its task and in its repository's workspace.
+listed under both, with what runs in it under each. It shows its own
+checkouts: a worktree made in a task's folder, and what runs in it, is
+listed under its task alone, even while the task is synced into the
+repository's main checkout.
 What no project names is listed as a project of its own, by the repository or
 directory it runs in. A repository taken out of its last project is listed as
 a project of its own again while it is kept in the tree

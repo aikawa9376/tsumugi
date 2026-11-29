@@ -137,19 +137,20 @@ while it lasts, and the repository's row names the task it shows.
 Every row at the top of the tree is a project ([the tree](tree.md#projects)).
 Under a project are four headings, each folding apart:
 
-- **Tasks**: its tasks once started, each with its leader, the sessions
-  that run in its folder, and each worktree made inside it with the sessions
-  running there;
+- **Tasks**: its tasks once started, each with its leader, what runs in
+  its folder, and each worktree made inside it with what runs there;
 - **Repositories**: each of its repositories, listed as a workspace is, with
-  what runs in it, its own issues and resources; one on a work machine
-  is marked with it;
+  what runs in its main checkout and in the worktrees made outside tasks,
+  its own issues and resources; one on a work machine is marked with it;
 - **Resources**: the project's own resources;
 - **Issues**: its tasks saved and not started.
 
-A task's folder is not listed again as a directory of its own; a worktree
-made in it is still listed in its repository's workspace too. A repository's
-row says how many of the project's tasks are at work on it, since they may
-change the same files; Tsumugi neither merges nor stops one for another.
+A task's folder is not listed again as a directory of its own, and a
+worktree made in it is not listed in its repository's workspace: the
+repository shows its main checkout, with its files and what runs there,
+whether or not the task is synced into it. A repository's row says how many
+of the project's tasks are at work on it, since they may change the same
+files; Tsumugi neither merges nor stops one for another.
 
 A repository or directory that something runs in, or that was added to the
 tree, and that no project names is listed as a project of its own, named
@@ -192,7 +193,12 @@ again until it is removed from the tree.
 - a work whose program exited says what its screen last showed
 - adding to the tree from a named project adds a repository to it
 - a directory outside git added from a project is listed as a project of its own
-- a task's folder is not listed again as a directory but its worktrees stay in their repository
+- a task's folder and its worktrees are listed under the task alone
+- a task's worktree is not the repository's even while synced
+- a session in a task's worktree is revealed under its task
+- a repository lists its own worktrees and main checkout beside a task's
+- a repository whose main checkout alone runs beside a task shows it straight under it
+- a task of an archived project leaves its worktrees in their repository
 - an archived project is not listed and its repositories are listed as projects of their own
 - a project without tasks is still listed
 - a new session asked on a project or its tasks asks for a task instead

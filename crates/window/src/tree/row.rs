@@ -655,7 +655,10 @@ pub(crate) fn TreeRow(item: Item, context: RowContext, on: RowEvents) -> Element
                 .worktrees()
                 .find(|w| &w.worktree.path == path)
                 .is_some_and(|w| w.sessions.iter().any(|s| marks.unread(s))),
-            Item::Workspace(_, root) => t
+            // As the rows list it: a task's worktrees are not the
+            // repository's.
+            Item::Workspace(environment, root) => view
+                .narrowed(environment)
                 .workspace_of(root)
                 .is_some_and(|w| w.sessions().any(|s| marks.unread(s))),
             _ => false,
