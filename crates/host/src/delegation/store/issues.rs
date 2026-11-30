@@ -666,11 +666,15 @@ fn restarted_leader(issue: &LocalIssue, sessions: &[Session]) -> Option<SessionI
     {
         return None;
     }
-    sessions
-        .iter()
-        .filter(|s| s.cwd == issue.dir && !matches!(s.state, State::Done | State::Failed))
-        .filter_map(|s| s.delegation)
+    let active = || {
+        sessions
+            .iter()
+            .filter(|s| s.cwd == issue.dir && !matches!(s.state, State::Done | State::Failed))
+            .filter_map(|s| s.delegation)
+    };
+    active()
         .find(|id| issue.record != Some(*id))
+        .or_else(|| active().find(|id| issue.record == Some(*id)))
 }
 
 /// How a session's record says it left, for one the listing does not show.
@@ -1264,6 +1268,20 @@ mod tests {
         assert_eq!(followed.state, State::Running);
         assert_eq!(followed.record, again.delegation);
         assert!(followed.error.is_none());
+        let mut same_leader = again;
+        same_leader.state = tsumugi_model::State::Failed;
+        store
+            .follow_local_issues(std::slice::from_ref(&same_leader))
+            .unwrap();
+        assert_eq!(
+            store.local_issue_named(&task.id).unwrap().1.state,
+            State::Failed
+        );
+        same_leader.state = tsumugi_model::State::Working;
+        store.follow_local_issues(&[same_leader]).unwrap();
+        let (_, resumed) = store.local_issue_named(&task.id).unwrap();
+        assert_eq!(resumed.state, State::Running);
+        assert!(resumed.error.is_none());
         let stray = leader(&mut store, plain.dir.clone(), tsumugi_model::State::Working);
         store.follow_local_issues(&[stray]).unwrap();
         assert_eq!(

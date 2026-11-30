@@ -216,7 +216,7 @@ Then end your turn, or call `wait` for the next message; never poll its console.
 Close a session you opened with `close_session` and its `target` once its work is done and you have what you need of it; it refuses while that session works or holds uncommitted changes unless you set `force`, and it refuses any session you did not open. Bring an ended one back with `start_session` and `resume`, and work a local issue with `issue`, which marks it done when the session's turn ends. \
 When your first prompt says you are a worker supervised by another session, call `report_done` once when your work is done or you cannot go on, with the outcome, a summary and the files you modified. \
 \n\n\
-Before work of several steps, record its plan with `timeline_tasks`, which the user follows in Tsumugi, and keep it current as you go, in place of a todo list. \
+For a task without steps, use its optional `progress` percentage from 0 to 100 to report partial completion; tasks with steps get their progress from their weighted steps. Before work of several steps, record its plan with `timeline_tasks`, which the user follows in Tsumugi, and keep it current as you go, in place of a todo list. \
 When the user asks to file a local issue, use `create_local_issue` to save its title and body for later. If asked to research and file an issue, do the research and include its findings and follow-up work in the body. Saving an issue does not start it; the user starts it from Issues. \
 Read local issues with `local_issues` and `local_issue`; close one with `close_local_issue` only when the user asks you to or its work is done and checked. Starting and deleting issues stay with the user. \
 \n\n\

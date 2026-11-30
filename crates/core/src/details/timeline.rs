@@ -46,12 +46,7 @@ impl Bar {
 
 /// What a status is called beside a tree or a task.
 pub fn status_label(status: Status) -> &'static str {
-    match status {
-        Status::Pending => "Not started",
-        Status::InProgress => "In progress",
-        Status::Completed => "Completed",
-        Status::Blocked => "Blocked",
-    }
+    status.word()
 }
 
 /// The tone a status is drawn in, as a session's state is.
@@ -245,6 +240,7 @@ mod tests {
             title: id.to_uppercase(),
             weight: None,
             status: Some(status),
+            progress: None,
             description: None,
             note: None,
         }
@@ -283,6 +279,13 @@ mod tests {
             .percent(),
             "100.00%"
         );
+    }
+
+    #[test]
+    fn timeline_status_labels_match_the_agent_tool_words() {
+        for status in Status::ALL {
+            assert_eq!(status_label(status), status.word());
+        }
     }
 
     #[test]
@@ -368,6 +371,7 @@ mod tests {
             ops: vec![Op::Update {
                 id: "a".into(),
                 status: Some(Status::InProgress),
+                progress: None,
                 title: None,
                 weight: None,
                 description: None,
@@ -383,5 +387,27 @@ mod tests {
             [2_000, 1_000]
         );
         assert_eq!(task_detail(&t, "ghost"), None);
+    }
+
+    #[test]
+    fn a_leaf_percentage_reaches_tree_rows_task_detail_and_history() {
+        let ops: Vec<Op> = serde_json::from_value(serde_json::json!([
+            {"op":"add", "id":"goal", "title":"GOAL"},
+            {"op":"add", "id":"leaf", "parent":"goal", "title":"LEAF", "status":"in_progress", "progress":37}
+        ])).unwrap();
+        let t = timeline(ops);
+        let entries = timeline_entries(&t, &HashSet::new(), usize::MAX);
+        let Entry::Tree(card) = &entries[0] else {
+            panic!("no tree card")
+        };
+        assert_eq!(card.bar.percent(), "37.00%");
+        let Entry::Task(row) = &entries[1] else {
+            panic!("no task row")
+        };
+        assert_eq!(row.bar.percent(), "37.00%");
+        assert_eq!(row.bar.parts()[1], (Status::InProgress, 63.0));
+        let detail = task_detail(&t, "leaf").unwrap();
+        assert_eq!(detail.bar.percent(), "37.00%");
+        assert_eq!(detail.history[0].after, 0.37);
     }
 }

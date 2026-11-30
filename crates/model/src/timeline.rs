@@ -53,6 +53,9 @@ pub struct Task {
     pub parent: Option<String>,
     pub title: String,
     pub status: Status,
+    /// The completed share of a task without steps, from 0 to 100.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub progress: Option<f64>,
     /// How large it is beside its siblings.
     pub weight: f64,
     /// What it will do.
@@ -77,6 +80,9 @@ pub enum Op {
         /// `pending` when omitted.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         status: Option<Status>,
+        /// Its completed share, from 0 to 100; omitted when unknown.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        progress: Option<f64>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         description: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -87,6 +93,9 @@ pub enum Op {
         id: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         status: Option<Status>,
+        /// Its completed share, from 0 to 100; omitted when unknown.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        progress: Option<f64>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         title: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -256,6 +265,7 @@ impl Timeline {
                 title,
                 weight,
                 status,
+                progress,
                 description,
                 note,
             } => {
@@ -272,6 +282,7 @@ impl Timeline {
                     parent: parent.clone(),
                     title: title.clone(),
                     status: status.unwrap_or_default(),
+                    progress: sane_progress(*progress)?,
                     weight: sane_weight(*weight)?.unwrap_or(1.0),
                     description: description.clone(),
                     note: note.clone(),
@@ -280,6 +291,7 @@ impl Timeline {
             }
             Op::Update {
                 status,
+                progress,
                 title,
                 weight,
                 description,
@@ -288,11 +300,15 @@ impl Timeline {
             } => {
                 let index = at.ok_or("no such task")?;
                 let weight = sane_weight(*weight)?;
+                let progress = sane_progress(*progress)?;
                 let before = self.shares_of(op.id()).completed;
                 let task = &mut self.tasks[index];
                 let from = task.status;
                 if let Some(status) = status {
                     task.status = *status;
+                }
+                if progress.is_some() {
+                    task.progress = progress;
                 }
                 if let Some(title) = title {
                     task.title = title.clone();
@@ -373,8 +389,11 @@ impl Timeline {
         let Some(task) = self.task(id) else {
             return Shares::default();
         };
-        if task.status == Status::Completed || !self.has_children(id) {
-            return Shares::whole(task.status);
+        if task.status == Status::Completed {
+            return Shares::whole(Status::Completed);
+        }
+        if !self.has_children(id) {
+            return shares_of_leaf(task);
         }
         let mut shares = Shares::default();
         self.split(id, 1.0, &mut shares);
@@ -391,7 +410,9 @@ impl Timeline {
             if task.status != Status::Completed && self.has_children(&task.id) {
                 self.split(&task.id, part, into);
             } else {
-                into.add(task.status, part);
+                for status in Status::ALL {
+                    into.add(status, part * shares_of_leaf(task).of(status));
+                }
             }
         }
     }
@@ -529,12 +550,13 @@ impl Timeline {
             ));
             for row in self.rows(&top.id) {
                 lines.push(format!(
-                    "{}- {} {}: {} (w={}){}",
+                    "{}- {} {}: {} (w={}) — {} completed{}",
                     "  ".repeat(row.depth + 1),
                     row.task.status.mark(),
                     row.task.id,
                     row.task.title,
                     row.task.weight,
+                    percent(row.shares.completed),
                     row.task
                         .note
                         .as_deref()
@@ -560,6 +582,25 @@ fn sane_weight(weight: Option<f64>) -> Result<Option<f64>, String> {
     }
 }
 
+fn sane_progress(progress: Option<f64>) -> Result<Option<f64>, String> {
+    match progress {
+        Some(p) if !p.is_finite() || !(0.0..=100.0).contains(&p) => {
+            Err(format!("progress {p} is not a percentage from 0 to 100"))
+        }
+        _ => Ok(progress),
+    }
+}
+
+fn shares_of_leaf(task: &Task) -> Shares {
+    let Some(progress) = task.progress else {
+        return Shares::whole(task.status);
+    };
+    let mut shares = Shares::default();
+    shares.add(Status::Completed, progress / 100.0);
+    shares.add(task.status, 1.0 - progress / 100.0);
+    shares
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -569,6 +610,7 @@ mod tests {
         let note = |id: &str, note: Option<&str>| Op::Update {
             id: id.into(),
             status: None,
+            progress: None,
             title: None,
             weight: None,
             description: None,
@@ -603,6 +645,7 @@ mod tests {
             title: id.to_uppercase(),
             weight: Some(weight),
             status: None,
+            progress: None,
             description: None,
             note: None,
         }
@@ -612,6 +655,7 @@ mod tests {
         Op::Update {
             id: id.into(),
             status: Some(status),
+            progress: None,
             title: None,
             weight: None,
             description: None,
@@ -695,6 +739,75 @@ mod tests {
     }
 
     #[test]
+    fn a_leaf_progress_is_a_completed_share_of_its_work() {
+        let ops: Vec<Op> = serde_json::from_value(serde_json::json!([
+            {"op":"add", "id":"goal", "title":"Goal"},
+            {"op":"add", "id":"small", "parent":"goal", "title":"Small", "weight":1, "status":"in_progress", "progress":25},
+            {"op":"add", "id":"large", "parent":"goal", "title":"Large", "weight":3, "status":"in_progress", "progress":75}
+        ])).unwrap();
+        let timeline = timeline(ops);
+        let shares = timeline.shares_of("goal");
+        assert!(close(shares.completed, 0.625));
+        assert!(close(shares.in_progress, 0.375));
+        assert!(close(timeline.shares_of("small").completed, 0.25));
+    }
+
+    #[test]
+    fn progress_updates_revise_the_parent_and_old_operations_default_to_no_progress() {
+        let mut timeline = Timeline::replay(&[at(
+            1,
+            vec![add("goal", None, 1.0), add("leaf", Some("goal"), 1.0)],
+        )]);
+        let update: Op = serde_json::from_value(serde_json::json!({
+            "op":"update", "id":"leaf", "progress":40
+        }))
+        .unwrap();
+        assert!(timeline.apply(&at(2, vec![update])).is_empty());
+        assert!(close(timeline.shares_of("goal").completed, 0.4));
+        assert!(close(timeline.history("leaf").next().unwrap().after, 0.4));
+        assert_eq!(timeline.task("leaf").unwrap().progress, Some(40.0));
+    }
+
+    #[test]
+    fn invalid_progress_is_skipped_without_changing_the_task() {
+        for progress in [-1.0, 100.1, f64::NAN, f64::INFINITY] {
+            let mut timeline = Timeline::replay(&[at(1, vec![add("leaf", None, 1.0)])]);
+            let refused = timeline.apply(&at(
+                2,
+                vec![Op::Update {
+                    id: "leaf".into(),
+                    status: None,
+                    title: None,
+                    weight: None,
+                    description: None,
+                    note: None,
+                    progress: Some(progress),
+                }],
+            ));
+            assert_eq!(refused.len(), 1);
+            assert_eq!(timeline.task("leaf").unwrap().progress, None);
+        }
+        for progress in [-1.0, 100.1] {
+            let mut timeline = Timeline::default();
+            let refused = timeline.apply(&at(
+                1,
+                vec![Op::Add {
+                    id: "leaf".into(),
+                    parent: None,
+                    title: "Leaf".into(),
+                    status: None,
+                    progress: Some(progress),
+                    weight: None,
+                    description: None,
+                    note: None,
+                }],
+            ));
+            assert_eq!(refused.len(), 1);
+            assert!(timeline.tasks().is_empty());
+        }
+    }
+
+    #[test]
     fn a_tree_stands_by_its_leaf_tasks() {
         let cases: &[(&[Status], Status)] = &[
             (&[Status::Pending, Status::Pending], Status::Pending),
@@ -769,6 +882,7 @@ mod tests {
                 vec![Op::Update {
                     id: "a".into(),
                     status: Some(Status::Completed),
+                    progress: None,
                     title: None,
                     weight: None,
                     description: None,
@@ -889,6 +1003,7 @@ mod tests {
                 title: "A".into(),
                 weight: Some(2.0),
                 status: Some(Status::InProgress),
+                progress: None,
                 description: None,
                 note: None,
             }
@@ -911,7 +1026,7 @@ mod tests {
         ]);
         assert_eq!(
             t.text(),
-            "[ ] goal: GOAL (w=1) — in progress, 50.00% completed, 1/2 leaf tasks\n  - [x] a: A (w=1)\n  - [ ] b: B (w=1)"
+            "[ ] goal: GOAL (w=1) — in progress, 50.00% completed, 1/2 leaf tasks\n  - [x] a: A (w=1) — 100.00% completed\n  - [ ] b: B (w=1) — 0.00% completed"
         );
         assert_eq!(Timeline::default().text(), "(no tasks)");
     }

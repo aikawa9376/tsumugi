@@ -14,7 +14,7 @@ use crate::sessions::{self, Kept};
 use crate::work::Seen;
 
 /// How long what git said about a worktree is trusted before asking again.
-const WORKTREE_TTL: Duration = Duration::from_secs(15);
+const WORKTREE_TTL: Duration = Duration::from_secs(5);
 
 pub(super) async fn watch(mut watched: Watched) {
     let daemon = crate::daemon::daemon();

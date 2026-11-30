@@ -120,8 +120,12 @@ cannot act as another.
   made in order: `add` a task with its id, the task it is a step of (none for
   a new tree), a title, and optionally a weight (1 when omitted), a status
   (`pending`, `in_progress`, `completed` or `blocked`; `pending` when
-  omitted), a description and a note; `update` a task's status, title,
-  weight, description or note; `remove` a task with every step under it. A
+  omitted), an optional `progress` percentage from 0 to 100, a description
+  and a note; `update` a task's status, progress, title, weight, description
+  or note; `remove` a task with every step under it. Progress supplies the
+  completed share of a task without steps, and its remaining share keeps the
+  task's status. A task with steps gets its progress from those steps. A
+  progress outside 0–100 is skipped with that change. A
   change that cannot be made, such as one naming a task that does not exist,
   is skipped and named in the answer, and the others are made; a call none of
   whose changes can be made is refused and leaves the timeline as it was. It
