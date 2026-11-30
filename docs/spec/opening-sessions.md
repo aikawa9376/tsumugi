@@ -255,9 +255,13 @@ send, until its agent records one.
 A [scratch session](tree.md#scratch-sessions) is told besides to hand work on
 a project to a session in that project's directory and to leave it there.
 
+Sessions are told to use ordinary command tools for short, one-off work and
+Tsumugi terminals for programs that need ongoing interaction or the user's
+view or input.
+
 Where the instructions name an `tsumugi` command, such as `tsumugi terminal`
-for probes, they name the Tsumugi whose work host started the session by its
-absolute path, so a session runs it from any directory, whatever its `PATH`:
+for interactive programs, they name the Tsumugi whose work host started the
+session by its absolute path, so a session runs it from any directory, whatever its `PATH`:
 the installed app's own binary, or a development build's own when it runs an
 instance of its own.
 
