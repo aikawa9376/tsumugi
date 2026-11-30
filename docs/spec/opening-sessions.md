@@ -62,10 +62,12 @@ cannot act as another.
   [Resume Conversation](sessions.md#resuming-a-past-conversation) does: in
   the directory, from the profile and as the agent it ran, under the code it
   had, and its record is left as it was; a session that sleeps or whose program
-  exited is brought back in its place instead, as restarting it does. It is refused for a session that
-  runs, one with no conversation to resume, and one that does not exist, and
-  when it also names a directory, worktree, agent or profile; a prompt it
-  carries is sent to the resumed session as a message.
+  exited is brought back in its place instead, as restarting it does. It is
+  refused for a session that runs, one with no conversation to resume, and one
+  that does not exist, and when it also names a directory, worktree, agent or
+  profile. A prompt on an ended Claude Code session's resume is given to Claude
+  as its initial prompt; for other agents, and when a session is brought back
+  in its place, it is sent as a message.
   A start that names a **local issue** works it ([see
   below](#working-an-issue)); it starts in the issue's directory unless it
   names another. One that also lists **attempts** starts the issue as one

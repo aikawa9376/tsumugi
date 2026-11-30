@@ -1,6 +1,7 @@
 //! `tsumugi mcp`: the `tsumugi` MCP server every session Tsumugi starts carries,
 //! with Claude Code's channel notifications when asked for.
 use std::{
+    collections::HashMap,
     path::{Path, PathBuf},
     sync::Arc,
     time::Duration,
@@ -9,7 +10,7 @@ use std::{
 use serde_json::{Value, json};
 use tokio::{
     io::{AsyncBufRead, AsyncBufReadExt, AsyncWrite, AsyncWriteExt, BufReader},
-    sync::Mutex,
+    sync::{Mutex, mpsc, oneshot},
 };
 
 use super::{
@@ -474,7 +475,24 @@ where
     daemon.ask(Command::Context, None).await?;
     let mut initialized = false;
     let mut background: Option<Background> = None;
+    let mut waits: HashMap<String, oneshot::Sender<()>> = HashMap::new();
+    // A wait must not hold up later calls, but other calls keep their order
+    // and must finish even when their client disconnects.
+    let (calls, mut queued) =
+        mpsc::unbounded_channel::<(Value, std::result::Result<Command, String>, Option<String>)>();
+    let (worker_daemon, worker_output) = (daemon.clone(), output.clone());
+    crate::environment::spawn(async move {
+        while let Some((id, command, thread)) = queued.recv().await {
+            let result = tool_answer(&worker_daemon, command, thread).await;
+            let _ = send(
+                &worker_output,
+                json!({"jsonrpc": "2.0", "id": id, "result": result}),
+            )
+            .await;
+        }
+    });
     loop {
+        waits.retain(|_, cancel| !cancel.is_closed());
         let bytes = tokio::select! {
             frame = async {
                 if input.fill_buf().await.map_err(Error::storage)?.is_empty() {
@@ -499,6 +517,12 @@ where
             continue;
         };
         let method = request["method"].as_str().unwrap_or_default();
+        if method == "notifications/cancelled" {
+            if let Some(id) = request["params"].get("requestId") {
+                waits.remove(&id.to_string());
+            }
+            continue;
+        }
         if method == "notifications/initialized" {
             if channel && background.is_none() {
                 let (output, daemon) = (output.clone(), daemon.clone());
@@ -542,25 +566,32 @@ where
                 let params = &request["params"];
                 let name = params["name"].as_str().unwrap_or_default();
                 let thread = params["_meta"]["threadId"].as_str().map(String::from);
-                let answer = match command(name, params["arguments"].clone()) {
-                    Ok(command) => daemon
-                        .ask(command, thread)
-                        .await
-                        .map_err(|error| error.to_string()),
-                    Err(error) => Err(error),
-                };
-                match answer {
-                    // A text answer is handed over as it reads, not as JSON.
-                    Ok(Value::String(text)) => {
-                        json!({"isError": false, "content": [{"type": "text", "text": text}]})
-                    }
-                    Ok(value) => {
-                        json!({"isError": false, "content": [{"type": "text", "text": value.to_string()}]})
-                    }
-                    Err(error) => {
-                        json!({"isError": true, "content": [{"type": "text", "text": error}]})
-                    }
+                let command = command(name, params["arguments"].clone());
+                let is_wait = matches!(&command, Ok(Command::Wait(_)));
+                if is_wait {
+                    let (cancel, cancelled) = oneshot::channel::<()>();
+                    waits.insert(id.to_string(), cancel);
+                    let (daemon, output) = (daemon.clone(), output.clone());
+                    crate::environment::spawn(async move {
+                        // Once the answer exists, cancellation cannot interrupt
+                        // a partially written JSON frame.
+                        let result = {
+                            tokio::select! {
+                                biased;
+                                _ = cancelled => return,
+                                result = tool_answer(&daemon, command, thread) => result,
+                            }
+                        };
+                        let _ = send(
+                            &output,
+                            json!({"jsonrpc": "2.0", "id": id, "result": result}),
+                        )
+                        .await;
+                    });
+                } else {
+                    calls.send((id, command, thread)).map_err(Error::storage)?;
                 }
+                continue;
             }
             _ => {
                 rpc_error(&output, id, -32601, "Method not found").await?;
@@ -572,6 +603,29 @@ where
             json!({"jsonrpc": "2.0", "id": id, "result": result}),
         )
         .await?;
+    }
+}
+
+async fn tool_answer(
+    daemon: &impl Daemon,
+    command: std::result::Result<Command, String>,
+    thread: Option<String>,
+) -> Value {
+    let answer = match command {
+        Ok(command) => daemon
+            .ask(command, thread)
+            .await
+            .map_err(|error| error.to_string()),
+        Err(error) => Err(error),
+    };
+    match answer {
+        Ok(Value::String(text)) => {
+            json!({"isError": false, "content": [{"type": "text", "text": text}]})
+        }
+        Ok(value) => {
+            json!({"isError": false, "content": [{"type": "text", "text": value.to_string()}]})
+        }
+        Err(error) => json!({"isError": true, "content": [{"type": "text", "text": error}]}),
     }
 }
 
@@ -830,6 +884,7 @@ mod tests {
         waiting: Arc<Plain<Vec<Value>>>,
         /// How many asks fail more, as while the work host is being replaced.
         away: Arc<Plain<usize>>,
+        block_wait: bool,
     }
 
     impl Fake {
@@ -838,6 +893,7 @@ mod tests {
                 asked: Arc::default(),
                 waiting: Arc::default(),
                 away: Arc::default(),
+                block_wait: false,
             }
         }
     }
@@ -858,6 +914,7 @@ mod tests {
             }
             Ok(match command {
                 Command::Context => json!({"opened_by": null}),
+                Command::Wait(_) if self.block_wait => std::future::pending().await,
                 Command::Next => self.waiting.lock().unwrap().pop().unwrap_or(Value::Null),
                 Command::Send(send) => json!({"sent_to": send.to}),
                 Command::Prompted { cleared } => json!({"note": format!("cleared={cleared}")}),
@@ -1041,6 +1098,287 @@ mod tests {
         json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params})
     }
 
+    #[tokio::test]
+    async fn a_wait_does_not_block_later_calls_and_can_be_cancelled() {
+        let mut daemon = Fake::new();
+        daemon.block_wait = true;
+        let out = exchange(daemon, false, &[
+            rpc(1, "initialize", json!({})),
+            rpc(2, "tools/call", json!({"name":"wait", "arguments":{}})),
+            rpc(3, "tools/call", json!({"name":"sessions", "arguments":{}})),
+            json!({"jsonrpc":"2.0", "method":"notifications/cancelled", "params":{"requestId":2}}),
+            rpc(4, "ping", json!({})),
+        ], Duration::from_millis(100)).await;
+        assert!(out.iter().any(|v| v["id"] == 3), "{out:?}");
+        assert!(out.iter().any(|v| v["id"] == 4), "{out:?}");
+        assert!(!out.iter().any(|v| v["id"] == 2), "{out:?}");
+    }
+
+    #[tokio::test]
+    async fn cancellation_drops_a_wait_that_has_already_started() {
+        #[derive(Clone)]
+        struct Waiting(Arc<tokio::sync::Notify>, Arc<tokio::sync::Notify>);
+        struct Dropped(Arc<tokio::sync::Notify>);
+        impl Drop for Dropped {
+            fn drop(&mut self) {
+                self.0.notify_one();
+            }
+        }
+        impl Daemon for Waiting {
+            async fn ask(&self, command: Command, _: Option<String>) -> Result<Value> {
+                if matches!(command, Command::Wait(_)) {
+                    let _dropped = Dropped(self.1.clone());
+                    self.0.notify_one();
+                    std::future::pending().await
+                } else {
+                    Ok(Value::Null)
+                }
+            }
+        }
+        let started = Arc::new(tokio::sync::Notify::new());
+        let dropped = Arc::new(tokio::sync::Notify::new());
+        let (mut input, served) = tokio::io::duplex(4096);
+        let (_output, write) = tokio::io::duplex(4096);
+        let running = tokio::spawn(run(
+            BufReader::new(served),
+            write,
+            Waiting(started.clone(), dropped.clone()),
+            false,
+        ));
+        input
+            .write_all(
+                format!(
+                    "{}\n{}\n",
+                    rpc(1, "initialize", json!({})),
+                    rpc(2, "tools/call", json!({"name":"wait", "arguments":{}}))
+                )
+                .as_bytes(),
+            )
+            .await
+            .unwrap();
+        tokio::time::timeout(Duration::from_secs(2), started.notified())
+            .await
+            .unwrap();
+        input.write_all(format!("{}\n", json!({"jsonrpc":"2.0", "method":"notifications/cancelled", "params":{"requestId":2}})).as_bytes()).await.unwrap();
+        tokio::time::timeout(Duration::from_secs(2), dropped.notified())
+            .await
+            .unwrap();
+        drop(input);
+        running.await.unwrap().unwrap();
+    }
+
+    #[tokio::test]
+    async fn cancelling_after_a_wait_response_starts_does_not_corrupt_the_frame() {
+        #[derive(Clone)]
+        struct Large;
+        impl Daemon for Large {
+            async fn ask(&self, command: Command, _: Option<String>) -> Result<Value> {
+                Ok(if matches!(command, Command::Wait(_)) {
+                    Value::String("x".repeat(4096))
+                } else {
+                    Value::Null
+                })
+            }
+        }
+        let (mut input, served) = tokio::io::duplex(4096);
+        let (output, write) = tokio::io::duplex(128);
+        let running = tokio::spawn(run(BufReader::new(served), write, Large, false));
+        let mut output = BufReader::new(output);
+        let mut line = String::new();
+        input
+            .write_all(format!("{}\n", rpc(1, "initialize", json!({}))).as_bytes())
+            .await
+            .unwrap();
+        output.read_line(&mut line).await.unwrap();
+        input
+            .write_all(
+                format!(
+                    "{}\n",
+                    rpc(2, "tools/call", json!({"name":"wait", "arguments":{}}))
+                )
+                .as_bytes(),
+            )
+            .await
+            .unwrap();
+        tokio::time::timeout(Duration::from_secs(2), output.fill_buf())
+            .await
+            .unwrap()
+            .unwrap();
+        input.write_all(format!("{}\n{}\n", json!({"jsonrpc":"2.0", "method":"notifications/cancelled", "params":{"requestId":2}}), rpc(3, "ping", json!({}))).as_bytes()).await.unwrap();
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        line.clear();
+        tokio::time::timeout(Duration::from_secs(2), output.read_line(&mut line))
+            .await
+            .unwrap()
+            .unwrap();
+        let response: Value = serde_json::from_str(&line).unwrap();
+        assert_eq!(response["id"], 2);
+        assert_eq!(
+            response["result"]["content"][0]["text"]
+                .as_str()
+                .unwrap()
+                .len(),
+            4096
+        );
+        line.clear();
+        tokio::time::timeout(Duration::from_secs(2), output.read_line(&mut line))
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(serde_json::from_str::<Value>(&line).unwrap()["id"], 3);
+        drop(input);
+        running.await.unwrap().unwrap();
+    }
+
+    #[tokio::test]
+    async fn non_wait_calls_reach_the_daemon_in_order() {
+        #[derive(Clone)]
+        struct Ordered(
+            Arc<tokio::sync::Notify>,
+            Arc<tokio::sync::Notify>,
+            Arc<tokio::sync::Notify>,
+        );
+        impl Daemon for Ordered {
+            async fn ask(&self, command: Command, _: Option<String>) -> Result<Value> {
+                match command {
+                    Command::StartSession(_) => {
+                        self.0.notify_one();
+                        self.1.notified().await;
+                    }
+                    Command::Close(_) => self.2.notify_one(),
+                    _ => {}
+                }
+                Ok(Value::Null)
+            }
+        }
+        let started = Arc::new(tokio::sync::Notify::new());
+        let finish = Arc::new(tokio::sync::Notify::new());
+        let closed = Arc::new(tokio::sync::Notify::new());
+        let (mut input, served) = tokio::io::duplex(4096);
+        let (_output, write) = tokio::io::duplex(4096);
+        let running = tokio::spawn(run(
+            BufReader::new(served),
+            write,
+            Ordered(started.clone(), finish.clone(), closed.clone()),
+            false,
+        ));
+        input
+            .write_all(
+                format!(
+                    "{}\n{}\n",
+                    rpc(1, "initialize", json!({})),
+                    rpc(
+                        2,
+                        "tools/call",
+                        json!({"name":"start_session", "arguments":{"prompt":"work"}})
+                    )
+                )
+                .as_bytes(),
+            )
+            .await
+            .unwrap();
+        tokio::time::timeout(Duration::from_secs(2), started.notified())
+            .await
+            .unwrap();
+        input
+            .write_all(
+                format!(
+                    "{}\n",
+                    rpc(
+                        3,
+                        "tools/call",
+                        json!({"name":"close_session", "arguments":{}})
+                    )
+                )
+                .as_bytes(),
+            )
+            .await
+            .unwrap();
+        assert!(
+            tokio::time::timeout(Duration::from_millis(100), closed.notified())
+                .await
+                .is_err()
+        );
+        finish.notify_one();
+        tokio::time::timeout(Duration::from_secs(2), closed.notified())
+            .await
+            .unwrap();
+        drop(input);
+        running.await.unwrap().unwrap();
+    }
+
+    #[tokio::test]
+    async fn cancelling_a_mutating_call_does_not_interrupt_it() {
+        #[derive(Clone)]
+        struct Starting(Arc<tokio::sync::Notify>, Arc<tokio::sync::Notify>);
+        impl Daemon for Starting {
+            async fn ask(&self, command: Command, _: Option<String>) -> Result<Value> {
+                if matches!(command, Command::StartSession(_)) {
+                    self.0.notify_one();
+                    self.1.notified().await;
+                }
+                Ok(Value::Null)
+            }
+        }
+        let started = Arc::new(tokio::sync::Notify::new());
+        let finish = Arc::new(tokio::sync::Notify::new());
+        let (mut input, served) = tokio::io::duplex(4096);
+        let (output, write) = tokio::io::duplex(4096);
+        let running = tokio::spawn(run(
+            BufReader::new(served),
+            write,
+            Starting(started.clone(), finish.clone()),
+            false,
+        ));
+        input
+            .write_all(
+                format!(
+                    "{}\n{}\n",
+                    rpc(1, "initialize", json!({})),
+                    rpc(
+                        2,
+                        "tools/call",
+                        json!({"name":"start_session", "arguments":{"prompt":"work"}})
+                    )
+                )
+                .as_bytes(),
+            )
+            .await
+            .unwrap();
+        tokio::time::timeout(Duration::from_secs(2), started.notified())
+            .await
+            .unwrap();
+        input.write_all(format!("{}\n{}\n", json!({"jsonrpc":"2.0", "method":"notifications/cancelled", "params":{"requestId":2}}), rpc(3, "ping", json!({}))).as_bytes()).await.unwrap();
+        let mut output = BufReader::new(output);
+        let mut line = String::new();
+        loop {
+            line.clear();
+            tokio::time::timeout(Duration::from_secs(2), output.read_line(&mut line))
+                .await
+                .unwrap()
+                .unwrap();
+            let value: Value = serde_json::from_str(&line).unwrap();
+            if value["id"] == 3 {
+                break;
+            }
+        }
+        finish.notify_one();
+        loop {
+            line.clear();
+            tokio::time::timeout(Duration::from_secs(2), output.read_line(&mut line))
+                .await
+                .unwrap()
+                .unwrap();
+            let value: Value = serde_json::from_str(&line).unwrap();
+            if value["id"] == 2 {
+                assert_eq!(value["result"]["isError"], false);
+                break;
+            }
+        }
+        drop(input);
+        running.await.unwrap().unwrap();
+    }
+
     fn names(listed: &Value) -> Vec<String> {
         listed["result"]["tools"]
             .as_array()
@@ -1210,13 +1548,15 @@ mod tests {
             Duration::from_millis(100),
         )
         .await;
-        assert_eq!(out[1]["result"]["isError"], false);
-        assert_eq!(out[2]["result"]["isError"], false);
-        assert_eq!(out[3]["result"]["isError"], true);
-        assert_eq!(
-            *daemon.asked.lock().unwrap(),
-            ["context", "report_done", "wait"]
-        );
+        for (id, is_error) in [(2, false), (3, false), (4, true)] {
+            assert_eq!(
+                out.iter().find(|v| v["id"] == id).unwrap()["result"]["isError"],
+                is_error
+            );
+        }
+        let asked = daemon.asked.lock().unwrap();
+        assert!(asked.contains(&"report_done".to_owned()));
+        assert!(asked.contains(&"wait".to_owned()));
     }
 
     #[tokio::test]
@@ -1259,10 +1599,16 @@ mod tests {
             Duration::from_millis(100),
         )
         .await;
-        assert_eq!(out[1]["result"]["isError"], false);
-        assert_eq!(out[2]["result"]["isError"], true);
+        assert_eq!(
+            out.iter().find(|v| v["id"] == 2).unwrap()["result"]["isError"],
+            false
+        );
+        assert_eq!(
+            out.iter().find(|v| v["id"] == 3).unwrap()["result"]["isError"],
+            true
+        );
         assert_eq!(*daemon.asked.lock().unwrap(), ["context", "close"]);
-        let close = out[3]["result"]["tools"]
+        let close = out.iter().find(|v| v["id"] == 4).unwrap()["result"]["tools"]
             .as_array()
             .unwrap()
             .iter()

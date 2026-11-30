@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use serde_json::Value;
-use tokio::io::BufReader;
+use tokio::io::{AsyncRead, AsyncReadExt, BufReader};
 use tsumugi_model::timeline::Timeline;
 use tsumugi_model::{Agent, LocalIssueAction, SessionId};
 
@@ -34,9 +34,20 @@ pub(super) async fn serve(listener: tsumugi_sys::local::Listener, context: Conte
 
 async fn reply(stream: tsumugi_sys::local::Stream, context: Context) -> Result<()> {
     let (read, mut write) = tokio::io::split(stream);
-    let frame = protocol::read_frame(&mut BufReader::new(read)).await?;
+    let mut read = BufReader::new(read);
+    let frame = protocol::read_frame(&mut read).await?;
     let result = match serde_json::from_slice::<Request>(&frame) {
-        Ok(request) if request.version == VERSION => dispatch(&context, request).await,
+        Ok(request) if request.version == VERSION => {
+            if matches!(&request.command, Command::Wait(_)) {
+                let Some(result) = until_disconnected(&mut read, dispatch(&context, request)).await
+                else {
+                    return Ok(());
+                };
+                result
+            } else {
+                dispatch(&context, request).await
+            }
+        }
         Ok(_) => Err(Error::new(Code::Invalid, "unsupported protocol version")),
         Err(error) => Err(Error::new(
             Code::Invalid,
@@ -51,6 +62,19 @@ async fn reply(stream: tsumugi_sys::local::Stream, context: Context) -> Result<(
         },
     )
     .await
+}
+
+async fn until_disconnected<R, F>(read: &mut R, future: F) -> Option<Result<Value>>
+where
+    R: AsyncRead + Unpin,
+    F: std::future::Future<Output = Result<Value>>,
+{
+    let mut byte = [0; 1];
+    tokio::select! {
+        biased;
+        _ = read.read(&mut byte) => None,
+        result = future => Some(result),
+    }
 }
 
 async fn dispatch(context: &Context, request: Request) -> Result<Value> {
