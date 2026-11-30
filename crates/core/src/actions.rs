@@ -140,6 +140,7 @@ pub enum Action {
     WorktreeStatusCompleted,
     WorktreeStatusClear,
     WorkspacePin,
+    TreeMenu,
     TreeSort,
     TreeHideSleeping,
     TreeHideIdle,
@@ -668,6 +669,7 @@ pub static ACTIONS: &[ActionSpec] = &[
     S::new(A::WorkspacePin, "workspace.pin", "pin the workspace or worktree selected in the tree to the top of the tree or of its workspace, or unpin it; what is pinned is never left out by the hide filters and stays pinned across runs ([details](tree.md#arranging-the-tree))")
         .icon(Icon::Highlight)
         .row("Pin or unpin", End),
+    S::new(A::TreeMenu, "tree.menu", "open the selected tree row's right-click menu").says("Open row menu"),
     S::new(A::TreeSort, "tree.sort", "step the order of a workspace's worktrees below the pinned ones: as the work host lists them, by activity, the worktree a session was written to or started in last first, and by name ([details](tree.md#arranging-the-tree))")
         .icon(Icon::ArrowsExchange)
         .row("Sort worktrees", End),
@@ -1134,6 +1136,7 @@ mod tests {
             WorktreeStatusCompleted,
             WorktreeStatusClear,
             WorkspacePin,
+            TreeMenu,
             TreeSort,
             TreeHideSleeping,
             TreeHideIdle,

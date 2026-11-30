@@ -75,6 +75,8 @@ pub enum Effect {
         screen: usize,
         part: [u32; 4],
     },
+    /// Open the right-click menu beside the selected tree row.
+    OpenTreeMenu(crate::tree::nav::Item),
     /// Open the `+` menu of `0` at its button, telling where with
     /// [`crate::msg::Msg::MenuOpen`].
     OpenAttachMenu(crate::attach::Input),

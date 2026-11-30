@@ -1426,6 +1426,7 @@ impl AppCtx {
                 screen,
                 part,
             } => crate::screen_capture::keep(*self, keeping, screen, part),
+            Effect::OpenTreeMenu(row) => crate::shell::overlays::open_tree_menu(*self, row),
             Effect::OpenAttachMenu(input) => crate::attach::open_menu(*self, input),
             Effect::KeepAttachment { into, mime, data } => {
                 crate::attach::keep(*self, into, mime, data)

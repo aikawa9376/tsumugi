@@ -138,6 +138,7 @@
 "R" = "session.rename"
 "U" = "session.mark_unread"
 "Ctrl+r" = "session.restart"
+"m" = "tree.menu"
 "M" = "notifications.mute"
 "y" = "cursor.copy"
 "g x" = "cursor.browse"

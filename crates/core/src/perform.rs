@@ -912,6 +912,13 @@ pub(crate) fn perform(
             Some(row) => crate::tree::pin(state, &row),
             None => Vec::new(),
         },
+        Action::TreeMenu => {
+            if area == Area::Sidebar && state.sidebar.panel == crate::sidebar::Panel::Tree {
+                cur.into_iter().map(Effect::OpenTreeMenu).collect()
+            } else {
+                Vec::new()
+            }
+        }
         Action::TreeSort => crate::tree::sort_worktrees(state),
         Action::TreeHideSleeping => {
             crate::tree::hide_worktrees(state, crate::tree::Filter::Sleeping)

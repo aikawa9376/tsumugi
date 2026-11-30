@@ -675,6 +675,15 @@ fn the_filer_moves_as_fern_does() {
 }
 
 #[test]
+fn m_opens_the_selected_tree_rows_context_menu() {
+    let map = Keymap::defaults();
+    let Step::Run(action) = step(&map, &[Context::Tree, Context::Global], &[], "m") else {
+        panic!("m must run the tree row's menu action");
+    };
+    assert_eq!(action.to_string(), "tree.menu");
+}
+
+#[test]
 fn in_the_tree_the_key_says_where_the_row_opens() {
     let map = Keymap::defaults();
     let tree = [Context::Tree, Context::Global];

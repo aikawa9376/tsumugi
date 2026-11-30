@@ -25,7 +25,8 @@ The entries follow the file as it changes.
 ## With the mouse
 
 What the keys do to a row of the tree or a tab of the content is also offered by
-right-clicking it, each entry with the keys bound to it. A tab closes with its
+right-clicking it, each entry with the keys bound to it. In the tree, the same
+menu can be opened from the keyboard for the selected row. A tab closes with its
 `×`, a window takes the keys when clicked, a border between windows is dragged
 to resize them, a workspace's or worktree's row starts a session there with its `+`, and
 the buttons beside the tree's filter list every worktree and start a session.

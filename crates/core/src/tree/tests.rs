@@ -30,6 +30,26 @@ fn sights(run: &Scenario) -> Vec<TreeSight> {
 }
 
 #[test]
+fn the_tree_menu_is_requested_for_the_row_under_the_cursor() {
+    use crate::content::Area;
+    let row = Item::Workspace(here(), "/r".into());
+    let run = Scenario::new()
+        .event(listing([session("a").cwd("/r")]))
+        .send(Msg::Focus(Area::Sidebar))
+        .send(Msg::TreeSelect(Some(row.clone())))
+        .send(perform(Action::TreeMenu));
+    assert_eq!(run.last_effects(), &[Effect::OpenTreeMenu(row)]);
+    let away = run
+        .send(Msg::Focus(Area::Details))
+        .send(perform(Action::TreeMenu));
+    assert!(away.last_effects().is_empty());
+    let empty = Scenario::new()
+        .send(Msg::Focus(Area::Sidebar))
+        .send(perform(Action::TreeMenu));
+    assert!(empty.last_effects().is_empty());
+}
+
+#[test]
 fn leaving_the_sidebar_or_opening_a_menu_stops_typing_into_the_filter() {
     use crate::content::Area;
     use crate::overlay::context_menu::Target;

@@ -122,19 +122,38 @@ pub(crate) fn menu_opener(app: AppCtx, target: Target) -> EventHandler<MouseEven
         // The menu is of what was clicked, not of what holds it.
         e.stop_propagation();
         let at = e.client_coordinates();
-        let reach = match &target {
-            Target::Row(Item::Project(environment, _)) => {
-                crate::connection::reach_of(&app, environment)
-            }
-            _ => Reach::Here,
-        };
-        app.dispatch(Msg::MenuOpen {
-            x: at.x,
-            y: at.y,
-            target: target.clone(),
-            reach,
-        });
+        open_at(app, target.clone(), at.x, at.y);
     })
+}
+
+/// Open the same menu a right click would open, just below the row's label.
+pub(crate) fn open_tree_menu(app: AppCtx, row: Item) {
+    spawn(async move {
+        let mut query = document::eval(
+            "const row = document.querySelector('#sidebar-tree .list-row.selected');
+             row?.scrollIntoView({block: 'nearest'});
+             const rect = (row?.querySelector('.list-row-name') ?? row)?.getBoundingClientRect();
+             dioxus.send(rect ? [rect.left, rect.bottom] : null);",
+        );
+        if let Ok(Some([x, y])) = query.recv::<Option<[f64; 2]>>().await {
+            open_at(app, Target::Row(row), x, y);
+        }
+    });
+}
+
+fn open_at(app: AppCtx, target: Target, x: f64, y: f64) {
+    let reach = match &target {
+        Target::Row(Item::Project(environment, _)) => {
+            crate::connection::reach_of(&app, environment)
+        }
+        _ => Reach::Here,
+    };
+    app.dispatch(Msg::MenuOpen {
+        x,
+        y,
+        target,
+        reach,
+    });
 }
 
 /// Where a menu opened at `x`, `y` is drawn: there, or moved back by as

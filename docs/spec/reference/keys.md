@@ -137,6 +137,7 @@ changes them ([keys](../keys.md)).
 | `worktree.status_completed` |  | mark the worktree selected in the tree as completed ([details](../tree.md#saying-how-a-worktrees-work-stands)) |  |
 | `worktree.status_clear` |  | take the status off the worktree selected in the tree, leaving its comment ([details](../tree.md#saying-how-a-worktrees-work-stands)) |  |
 | `workspace.pin` |  | pin the workspace or worktree selected in the tree to the top of the tree or of its workspace, or unpin it; what is pinned is never left out by the hide filters and stays pinned across runs ([details](../tree.md#arranging-the-tree)) | `tree`: `p` |
+| `tree.menu` |  | open the selected tree row's right-click menu | `tree`: `m` |
 | `tree.sort` |  | step the order of a workspace's worktrees below the pinned ones: as the work host lists them, by activity, the worktree a session was written to or started in last first, and by name ([details](../tree.md#arranging-the-tree)) | `tree`: `S` |
 | `tree.hide_sleeping` |  | leave the worktrees whose sessions all sleep out of the tree, or show them again; their sessions stay listed under their workspace ([details](../tree.md#arranging-the-tree)) | `tree`: `g h s` |
 | `tree.hide_idle` |  | leave the worktrees where no session works, waits or starts and no terminal runs out of the tree, or show them again; their sessions stay listed under their workspace ([details](../tree.md#arranging-the-tree)) | `tree`: `g h i` |
@@ -444,6 +445,7 @@ changes them ([keys](../keys.md)).
 "R" = "session.rename"
 "U" = "session.mark_unread"
 "Ctrl+r" = "session.restart"
+"m" = "tree.menu"
 "M" = "notifications.mute"
 "y" = "cursor.copy"
 "g x" = "cursor.browse"
