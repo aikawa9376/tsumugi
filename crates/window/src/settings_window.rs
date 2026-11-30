@@ -10,6 +10,7 @@ use dioxus::desktop::{
 };
 use dioxus::prelude::*;
 use tsumugi_core::agent_pages::{self, AgentPage};
+use tsumugi_core::host::Hosts;
 use tsumugi_model::EnvironmentId;
 use tsumugi_model::config::{Launch, format_command, format_env, parse_command, parse_env};
 use tsumugi_model::paths::tilde;
@@ -60,7 +61,7 @@ pub(crate) struct Edited {
 /// when it is not open, or opening it again when it is open on another
 /// environment's; what it saves is asked of that environment's work host
 /// through `link`.
-pub(crate) fn open(agents: AgentsWork, link: Link, edited: Edited) {
+pub(crate) fn open(agents: AgentsWork, hosts: Signal<Hosts>, link: Link, edited: Edited) {
     if let Some(w) = OPEN.with(|o| o.borrow().upgrade()) {
         if EDITING.with(|e| e.borrow().as_ref() == Some(&edited.environment)) {
             w.window.set_visible(true);
@@ -88,7 +89,7 @@ pub(crate) fn open(agents: AgentsWork, link: Link, edited: Edited) {
                 .with_min_inner_size(LogicalSize::new(640.0 * scale, 420.0 * scale)),
         );
     let _ = window().new_window(
-        VirtualDom::new_with_props(SettingsWindow, SettingsWindowProps { agents })
+        VirtualDom::new_with_props(SettingsWindow, SettingsWindowProps { agents, hosts })
             .with_root_context(link)
             .with_root_context(edited),
         cfg,
@@ -233,7 +234,7 @@ const KEYS_STARTER: &str =
 
 /// The settings, `agents` being what the work host tells of each agent.
 #[component]
-fn SettingsWindow(agents: AgentsWork) -> Element {
+fn SettingsWindow(agents: AgentsWork, hosts: Signal<Hosts>) -> Element {
     use_hook(|| {
         let me = window();
         OPEN.with(|o| *o.borrow_mut() = Rc::downgrade(&me));
@@ -313,6 +314,11 @@ fn SettingsWindow(agents: AgentsWork) -> Element {
         });
     };
     let page = agent_pages::shown(&now.read(), chosen.read().as_ref());
+    let catalog = hosts
+        .read()
+        .work(&edited.environment)
+        .map(|work| work.profile_models.clone())
+        .unwrap_or_default();
     // One scrolling pane shows every page, so it would keep the last one's
     // place.
     use_effect(move || {
@@ -396,7 +402,7 @@ fn SettingsWindow(agents: AgentsWork) -> Element {
                             }
                         },
                         Pane::Programs => rsx! { ProgramsPane { now: now(), change } },
-                        Pane::Leader => rsx! { leader::LeaderPane { now: now(), change } },
+                        Pane::Leader => rsx! { leader::LeaderPane { now: now(), catalog: catalog.clone(), change } },
                         Pane::Keys => rsx! { KeysPane {} },
                         Pane::Serving => rsx! { crate::serving_pane::ServingPane {} },
                         Pane::Machines => rsx! { machines::MachinesPane {} },
