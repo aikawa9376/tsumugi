@@ -107,6 +107,12 @@ impl Follow for Transcript {
     }
 
     fn take(&mut self, entry: &Value) {
+        if entry["type"] == "model_change" {
+            if let Some(model) = entry["modelId"].as_str().filter(|m| !m.is_empty()) {
+                self.stats.model = Some(model.into());
+            }
+            return;
+        }
         if entry["type"] != "message" {
             return;
         }
@@ -248,6 +254,23 @@ mod tests {
                 cached: 4
             })
         );
+    }
+
+    #[test]
+    fn model_change_entries_update_overview_stats_before_the_next_reply() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut reader, path) = reader(dir.path(), dir.path(), "model-change");
+        append(
+            &path,
+            &format!(
+                "{}\n{}",
+                json!({"type":"model_change", "id":"change", "parentId":null,
+                    "timestamp":"2026-10-24T10:01:00.000Z", "provider":"openai", "modelId":"gpt-4o"}),
+                entry(json!({"role":"user", "content":"continue"}))
+            ),
+        );
+        reader.read();
+        assert_eq!(reader.stats().model.as_deref(), Some("gpt-4o"));
     }
 
     #[test]

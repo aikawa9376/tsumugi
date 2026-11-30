@@ -144,6 +144,7 @@ pub(super) fn TaskView(
     back_keys: String,
     on_back: EventHandler<()>,
 ) -> Element {
+    let status = detail.status;
     let task = detail.task;
     rsx! {
         Breadcrumbs {
@@ -154,7 +155,7 @@ pub(super) fn TaskView(
         div { class: "details-block",
             div { class: "timeline-task-head",
                 span { class: "details-label timeline-task-title", "{task.title}" }
-                Chip { status: task.status }
+                Chip { status }
             }
             if let Some(description) = &task.description {
                 div { class: "message-text", "{description}" }

@@ -2863,6 +2863,74 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn the_overview_branch_follows_host_reads_without_reselecting_the_session() {
+        use tsumugi_model::repository::{Branch, Comparison, Head};
+        let branch_read = |name: &str| DetailsChange::Repository {
+            worktree: "/w".into(),
+            read: RepositoryRead {
+                spot: Spot::Branch,
+                listing: Ok(Read::Branch(Box::new(Branch {
+                    head: Head::Branch(name.into()),
+                    operation: None,
+                    chosen: None,
+                    comparison: Comparison {
+                        status: tsumugi_model::repository::Compared::Ready,
+                        base: None,
+                        merge_base: None,
+                        ahead: 0,
+                        behind: 0,
+                        added: 0,
+                        removed: 0,
+                        files: Vec::new(),
+                    },
+                }))),
+                revision: None,
+            },
+        };
+        let run = scenario()
+            .event(work(DetailsWork::default()))
+            .send(shown(Some("a"), Some("/w")))
+            .event(patch(2).change(branch_read("first")))
+            .event(patch(3).change(branch_read("second")));
+        let place = shown_place(
+            &run.state().details,
+            run.state().hosts.own().work.as_ref(),
+            None,
+            None,
+        );
+        assert_eq!(place.head, Some(Head::Branch("second".into())));
+        let detached = run.event(patch(4).change(DetailsChange::Repository {
+            worktree: "/w".into(),
+            read: RepositoryRead {
+                spot: Spot::Branch,
+                listing: Ok(Read::Branch(Box::new(Branch {
+                    head: Head::Detached("abc123".into()),
+                    operation: None,
+                    chosen: None,
+                    comparison: Comparison {
+                        status: tsumugi_model::repository::Compared::Ready,
+                        base: None,
+                        merge_base: None,
+                        ahead: 0,
+                        behind: 0,
+                        added: 0,
+                        removed: 0,
+                        files: Vec::new(),
+                    },
+                }))),
+                revision: None,
+            },
+        }));
+        let place = shown_place(
+            &detached.state().details,
+            detached.state().hosts.own().work.as_ref(),
+            None,
+            None,
+        );
+        assert_eq!(place.head, Some(Head::Detached("abc123".into())));
+    }
+
+    #[test]
     fn the_agents_and_resources_sheets_are_read_from_the_conversation_and_not_the_worktree() {
         for sheet in [AGENTS, RESOURCES] {
             let run = scenario().send_all([shown(Some("a"), Some("/w")), Msg::DetailsTab(sheet)]);

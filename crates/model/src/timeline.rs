@@ -222,6 +222,8 @@ impl Tree {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Row {
     pub task: Task,
+    /// Its status as shown after accounting for recorded progress and steps.
+    pub status: Status,
     /// How deep it is below the top: 0 for a step of the top.
     pub depth: usize,
     pub shares: Shares,
@@ -302,8 +304,8 @@ impl Timeline {
                 let weight = sane_weight(*weight)?;
                 let progress = sane_progress(*progress)?;
                 let before = self.shares_of(op.id()).completed;
+                let from = self.status_of(op.id()).unwrap_or(self.tasks[index].status);
                 let task = &mut self.tasks[index];
-                let from = task.status;
                 if let Some(status) = status {
                     task.status = *status;
                 }
@@ -333,12 +335,13 @@ impl Timeline {
             }
         };
         let task = &self.tasks[index];
+        let to = self.status_of(&task.id).unwrap_or(task.status);
         self.revisions.push(Revision {
             at_ms,
             task: task.id.clone(),
             title: task.title.clone(),
             from,
-            to: task.status,
+            to,
             description: description.clone(),
             note: note.clone(),
             weight: task.weight,
@@ -400,6 +403,38 @@ impl Timeline {
         shares
     }
 
+    /// The status shown for a task after accounting for its progress and
+    /// steps, without changing the status recorded in the journal.
+    pub fn status_of(&self, id: &str) -> Option<Status> {
+        let task = self.task(id)?;
+        if task.status == Status::Completed || !self.has_children(id) {
+            return Some(Self::effective_status(task));
+        }
+        let shares = self.shares_of(id);
+        Some(if shares.completed >= 1.0 {
+            Status::Completed
+        } else if shares.blocked > 0.0 {
+            Status::Blocked
+        } else if shares.in_progress > 0.0 || shares.completed > 0.0 {
+            Status::InProgress
+        } else {
+            Status::Pending
+        })
+    }
+
+    /// The status implied by a leaf's recorded progress, without changing
+    /// the status kept in the journal. Partial progress starts pending work;
+    /// full progress completes it, while blocked work remains blocked.
+    fn effective_status(task: &Task) -> Status {
+        match task.progress {
+            Some(progress) if progress >= 100.0 => Status::Completed,
+            Some(progress) if progress > 0.0 && task.status == Status::Pending => {
+                Status::InProgress
+            }
+            _ => task.status,
+        }
+    }
+
     fn split(&self, parent: &str, share: f64, into: &mut Shares) {
         let total: f64 = self.children(Some(parent)).map(|t| t.weight).sum();
         if total <= 0.0 {
@@ -435,13 +470,20 @@ impl Timeline {
         let leaves = self.leaves(&top.id);
         let done = leaves
             .iter()
-            .filter(|t| t.status == Status::Completed)
+            .filter(|t| Self::effective_status(t) == Status::Completed)
             .count();
         let status = if top.status == Status::Completed || done == leaves.len() {
             Status::Completed
-        } else if leaves.iter().any(|t| t.status == Status::Blocked) {
+        } else if leaves
+            .iter()
+            .any(|t| Self::effective_status(t) == Status::Blocked)
+        {
             Status::Blocked
-        } else if done > 0 || leaves.iter().any(|t| t.status == Status::InProgress) {
+        } else if done > 0
+            || leaves
+                .iter()
+                .any(|t| Self::effective_status(t) == Status::InProgress)
+        {
             Status::InProgress
         } else {
             Status::Pending
@@ -471,8 +513,14 @@ impl Timeline {
             .tasks
             .iter()
             .rev()
-            .find(|t| t.status == Status::InProgress && !self.has_children(&t.id))
-            .or_else(|| self.tasks.iter().find(|t| t.status == Status::InProgress));
+            .find(|t| {
+                self.status_of(&t.id) == Some(Status::InProgress) && !self.has_children(&t.id)
+            })
+            .or_else(|| {
+                self.tasks
+                    .iter()
+                    .find(|t| self.status_of(&t.id) == Some(Status::InProgress))
+            });
         match working {
             Some(task) => Some(self.top_of(task)),
             None => self.children(None).last(),
@@ -491,16 +539,17 @@ impl Timeline {
     /// added among those as deep.
     pub fn working(&self, top: &str) -> Option<&Task> {
         let rows = self.rows(top);
-        let deepest = rows
-            .iter()
-            .filter(|r| r.task.status == Status::InProgress)
-            .fold(None::<&Row>, |best, r| match best {
-                Some(b) if b.depth > r.depth => Some(b),
-                _ => Some(r),
-            });
-        deepest
-            .and_then(|r| self.task(&r.task.id))
-            .or_else(|| self.task(top).filter(|t| t.status == Status::InProgress))
+        let deepest =
+            rows.iter()
+                .filter(|r| r.status == Status::InProgress)
+                .fold(None::<&Row>, |best, r| match best {
+                    Some(b) if b.depth > r.depth => Some(b),
+                    _ => Some(r),
+                });
+        deepest.and_then(|r| self.task(&r.task.id)).or_else(|| {
+            self.task(top)
+                .filter(|t| self.status_of(&t.id) == Some(Status::InProgress))
+        })
     }
 
     /// The tasks below `top`, each before its own steps.
@@ -514,6 +563,7 @@ impl Timeline {
         for task in self.children(Some(parent)) {
             rows.push(Row {
                 task: task.clone(),
+                status: self.status_of(&task.id).unwrap_or(task.status),
                 depth,
                 shares: self.shares_of(&task.id),
             });
@@ -536,7 +586,7 @@ impl Timeline {
             let tree = self.tree(top);
             lines.push(format!(
                 "{} {}: {} (w={}) — {}, {} completed, {}/{} leaf tasks{}",
-                top.status.mark(),
+                tree.status.mark(),
                 top.id,
                 top.title,
                 top.weight,
@@ -552,7 +602,7 @@ impl Timeline {
                 lines.push(format!(
                     "{}- {} {}: {} (w={}) — {} completed{}",
                     "  ".repeat(row.depth + 1),
-                    row.task.status.mark(),
+                    row.status.mark(),
                     row.task.id,
                     row.task.title,
                     row.task.weight,
@@ -597,7 +647,12 @@ fn shares_of_leaf(task: &Task) -> Shares {
     };
     let mut shares = Shares::default();
     shares.add(Status::Completed, progress / 100.0);
-    shares.add(task.status, 1.0 - progress / 100.0);
+    let remaining = if progress > 0.0 && task.status == Status::Pending {
+        Status::InProgress
+    } else {
+        task.status
+    };
+    shares.add(remaining, 1.0 - progress / 100.0);
     shares
 }
 
@@ -766,6 +821,94 @@ mod tests {
         assert!(close(timeline.shares_of("goal").completed, 0.4));
         assert!(close(timeline.history("leaf").next().unwrap().after, 0.4));
         assert_eq!(timeline.task("leaf").unwrap().progress, Some(40.0));
+        assert_eq!(
+            timeline.history("leaf").next().unwrap().to,
+            Status::InProgress
+        );
+    }
+
+    #[test]
+    fn progress_alone_changes_the_effective_status_of_tasks_and_trees() {
+        let mut timeline = Timeline::replay(&[at(
+            1,
+            vec![add("goal", None, 1.0), add("leaf", Some("goal"), 1.0)],
+        )]);
+        let progress = |progress| Op::Update {
+            id: "leaf".into(),
+            status: None,
+            progress: Some(progress),
+            title: None,
+            weight: None,
+            description: None,
+            note: None,
+        };
+
+        assert!(timeline.apply(&at(2, vec![progress(40.0)])).is_empty());
+        assert_eq!(timeline.trees()[0].status, Status::InProgress);
+        assert!(close(timeline.trees()[0].shares.completed, 0.4));
+        assert!(close(timeline.trees()[0].shares.in_progress, 0.6));
+        assert_eq!(timeline.trees()[0].shares.pending, 0.0);
+        assert!(timeline.apply(&at(3, vec![progress(100.0)])).is_empty());
+        assert_eq!(timeline.trees()[0].status, Status::Completed);
+        assert_eq!(timeline.trees()[0].leaves_done, 1);
+    }
+
+    #[test]
+    fn progress_only_work_is_the_current_task_and_tree() {
+        let mut timeline = Timeline::replay(&[at(
+            1,
+            vec![
+                add("older", None, 1.0),
+                add("newer", None, 1.0),
+                add("step", Some("older"), 1.0),
+            ],
+        )]);
+        let update: Op = serde_json::from_value(serde_json::json!({
+            "op":"update", "id":"step", "progress":25
+        }))
+        .unwrap();
+        assert!(timeline.apply(&at(2, vec![update])).is_empty());
+        assert_eq!(
+            timeline.current().map(|task| task.id.as_str()),
+            Some("older")
+        );
+        assert_eq!(
+            timeline.working("older").map(|task| task.id.as_str()),
+            Some("step")
+        );
+    }
+
+    #[test]
+    fn partial_progress_does_not_clear_a_blocked_task_status() {
+        let mut blocked = add("leaf", None, 1.0);
+        if let Op::Add { status, .. } = &mut blocked {
+            *status = Some(Status::Blocked);
+        }
+        let mut timeline = Timeline::replay(&[at(1, vec![blocked])]);
+        let update: Op = serde_json::from_value(serde_json::json!({
+            "op":"update", "id":"leaf", "progress":40
+        }))
+        .unwrap();
+        assert!(timeline.apply(&at(2, vec![update])).is_empty());
+        assert_eq!(timeline.trees()[0].status, Status::Blocked);
+        assert!(close(timeline.trees()[0].shares.completed, 0.4));
+    }
+
+    #[test]
+    fn timeline_text_reports_the_effective_status_and_partial_share() {
+        let mut timeline = Timeline::replay(&[at(
+            1,
+            vec![add("goal", None, 1.0), add("leaf", Some("goal"), 1.0)],
+        )]);
+        let update: Op = serde_json::from_value(serde_json::json!({
+            "op":"update", "id":"leaf", "progress":40
+        }))
+        .unwrap();
+        assert!(timeline.apply(&at(2, vec![update])).is_empty());
+        assert_eq!(
+            timeline.text(),
+            "[>] goal: GOAL (w=1) — in progress, 40.00% completed, 0/1 leaf tasks\n  - [>] leaf: LEAF (w=1) — 40.00% completed"
+        );
     }
 
     #[test]
@@ -1026,7 +1169,7 @@ mod tests {
         ]);
         assert_eq!(
             t.text(),
-            "[ ] goal: GOAL (w=1) — in progress, 50.00% completed, 1/2 leaf tasks\n  - [x] a: A (w=1) — 100.00% completed\n  - [ ] b: B (w=1) — 0.00% completed"
+            "[>] goal: GOAL (w=1) — in progress, 50.00% completed, 1/2 leaf tasks\n  - [x] a: A (w=1) — 100.00% completed\n  - [ ] b: B (w=1) — 0.00% completed"
         );
         assert_eq!(Timeline::default().text(), "(no tasks)");
     }

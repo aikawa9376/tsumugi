@@ -151,7 +151,7 @@ pub fn timeline_entries(
                 timeline
                     .rows(&tree.id)
                     .into_iter()
-                    .map(|row| Entry::Task(line(&row.task, row.depth, &row.shares))),
+                    .map(|row| Entry::Task(line(&row.task, row.status, row.depth, &row.shares))),
             );
         }
     }
@@ -164,11 +164,11 @@ pub fn timeline_entries(
     entries
 }
 
-fn line(task: &Task, depth: usize, shares: &Shares) -> TaskLine {
+fn line(task: &Task, status: Status, depth: usize, shares: &Shares) -> TaskLine {
     TaskLine {
         id: task.id.clone(),
         title: task.title.clone(),
-        status: task.status,
+        status,
         depth,
         bar: Bar::of(shares),
     }
@@ -188,6 +188,7 @@ pub struct TaskDetail {
     pub task: Task,
     /// The title of the tree it is in.
     pub tree: String,
+    pub status: Status,
     pub bar: Bar,
     pub leaves_done: usize,
     pub leaves: usize,
@@ -205,10 +206,11 @@ pub fn task_detail(timeline: &Timeline, id: &str) -> Option<TaskDetail> {
     let leaves = leaves(timeline, id);
     Some(TaskDetail {
         tree: top.title.clone(),
+        status: timeline.status_of(id)?,
         bar: Bar::of(&timeline.shares_of(id)),
         leaves_done: leaves
             .iter()
-            .filter(|t| t.status == Status::Completed)
+            .filter(|t| timeline.status_of(&t.id) == Some(Status::Completed))
             .count(),
         leaves: leaves.len(),
         history: timeline.history(id).cloned().collect(),
