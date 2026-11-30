@@ -351,11 +351,14 @@ pub fn resolve(
         Some(_) if unsaved => {
             args.extend(adapter.start_args(&context, &request.name, &conversation, &request.prompt))
         }
-        Some(id) => args.extend(
-            adapter
-                .resume_args(&context, id)
-                .ok_or_else(|| format!("{} cannot resume a conversation", request.agent.label()))?,
-        ),
+        Some(id) => {
+            args.extend(adapter.resume_args(&context, id).ok_or_else(|| {
+                format!("{} cannot resume a conversation", request.agent.label())
+            })?);
+            if request.agent == Agent::Claude && !request.prompt.is_empty() {
+                args.extend(["--".into(), request.prompt.clone()]);
+            }
+        }
         None => {
             args.extend(adapter.image_args(&request.images));
             args.extend(adapter.start_args(

@@ -16,6 +16,39 @@ fn request(agent: Agent, model: Option<&str>) -> StartRequest {
     }
 }
 
+#[test]
+fn an_unsaved_claude_conversation_starts_with_its_id_and_resume_prompt() {
+    let dir = tempfile::tempdir().unwrap();
+    let id = tsumugi_model::SessionId::new().to_string();
+    let mut asked = request(Agent::Claude, None);
+    asked.cwd = dir.path().into();
+    asked.resume = Some(id.clone());
+    let launch = resolve(&Settings::default(), asked, Path::new("/tsumugi")).unwrap();
+    assert!(
+        launch
+            .spawn
+            .args
+            .windows(2)
+            .any(|w| w == ["--session-id", &id])
+    );
+    assert!(
+        launch
+            .spawn
+            .args
+            .windows(2)
+            .any(|w| w == ["--", "Review the changes"])
+    );
+    assert!(!launch.spawn.args.iter().any(|w| w == "--resume"));
+}
+
+#[test]
+fn a_codex_resume_does_not_put_the_prompt_on_its_command_line() {
+    let mut asked = request(Agent::Codex, None);
+    asked.resume = Some("thread".into());
+    let launch = resolve(&Settings::default(), asked, Path::new("/tsumugi")).unwrap();
+    assert!(!launch.spawn.args.iter().any(|w| w == "Review the changes"));
+}
+
 /// `settings` with the command agent's profile naming a program every machine
 /// has, which it needs to start at all.
 fn with_a_command(mut settings: Settings) -> Settings {

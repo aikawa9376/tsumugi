@@ -989,7 +989,7 @@ pub(super) async fn start(
         let worker = started.recorded.id;
         context.call(move |store| store.supervise(worker)).await?;
     }
-    if start.resume.is_some() && !prompt.is_empty() {
+    if start.resume.is_some() && agent != tsumugi_model::Agent::Claude && !prompt.is_empty() {
         let (opener, resumed) = (caller.id, started.recorded.id);
         context
             .call(move |store| store.send(opener, resumed, &prompt))
@@ -1084,7 +1084,11 @@ async fn launch(
     let mut request = match &resumed {
         Some(old) => {
             let name = crate::starting::name_for(Some(&old.name), &old.name, &listed);
-            resumed_request(old, name)
+            let mut request = resumed_request(old, name);
+            if old.agent == tsumugi_model::Agent::Claude {
+                request.prompt = start.prompt.trim().to_owned();
+            }
+            request
         }
         None => {
             let prompt = start.prompt.trim();

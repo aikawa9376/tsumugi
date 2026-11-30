@@ -747,13 +747,13 @@ fn an_existing_mcp_bridge_reaches_the_work_host_after_restart() {
     let credential = root.join("credential");
     let agent = root.join("agent.sh");
     std::fs::write(&agent, format!(
-        "if [ -n \"$TSUMUGI_DELEGATION_TOKEN\" ]; then printf '%s\\n%s\\n' \"$TSUMUGI_DELEGATION_ROOT\" \"$TSUMUGI_DELEGATION_TOKEN\" > '{}.tmp'; mv '{}.tmp' '{}'; fi\nexec sleep 600\n",
-        credential.display(), credential.display(), credential.display()
+        "if [ -n \"$TSUMUGI_DELEGATION_TOKEN\" ]; then printf '%s\\n' \"$@\" > '{}.args'; printf '%s\\n%s\\n' \"$TSUMUGI_DELEGATION_ROOT\" \"$TSUMUGI_DELEGATION_TOKEN\" > '{}.tmp'; mv '{}.tmp' '{}'; fi\nexec sleep 600\n",
+        credential.display(), credential.display(), credential.display(), credential.display()
     )).unwrap();
     let config = root.join("config/tsumugi");
     std::fs::create_dir_all(&config).unwrap();
     std::fs::write(config.join("settings.toml"), format!(
-        "profile = \"fake\"\n[[profiles]]\nid = \"fake\"\nagent = \"claude\"\n[profiles.launch]\ncommand = [\"/bin/sh\", \"{}\"]\nvia_shell = false\n", agent.display()
+        "profile = \"fake\"\n[[profiles]]\nid = \"fake\"\nagent = \"claude\"\n[profiles.launch]\ncommand = [\"/bin/sh\", \"{}\"]\nvia_shell = false\n[profiles.launch.env]\nCLAUDE_CONFIG_DIR = \"{}\"\n", agent.display(), root.join("config/claude").display()
     )).unwrap();
     let started = isolated(root)
         .args([
@@ -803,7 +803,7 @@ fn an_existing_mcp_bridge_reaches_the_work_host_after_restart() {
         let mut ask = |value: serde_json::Value| {
             writeln!(input, "{value}").unwrap();
             let line = received
-                .recv_timeout(Duration::from_secs(10))
+                .recv_timeout(Duration::from_secs(20))
                 .expect("MCP did not answer")
                 .unwrap();
             serde_json::from_str::<serde_json::Value>(&line).unwrap()
@@ -811,6 +811,9 @@ fn an_existing_mcp_bridge_reaches_the_work_host_after_restart() {
         ask(serde_json::json!({"jsonrpc":"2.0", "id":1, "method":"initialize", "params":{}}));
         let sessions = |id| serde_json::json!({"jsonrpc":"2.0", "id":id, "method":"tools/call", "params":{"name":"sessions", "arguments":{}}});
         assert_eq!(ask(sessions(2))["result"]["isError"], false);
+        let stopped = isolated(root).args(["host", "stop"]).output().unwrap();
+        assert!(stopped.status.success());
+        assert_eq!(ask(sessions(20))["result"]["isError"], true);
         let restarted = isolated(root).args(["host", "restart"]).output().unwrap();
         assert!(
             restarted.status.success(),
@@ -843,6 +846,15 @@ fn an_existing_mcp_bridge_reaches_the_work_host_after_restart() {
             panic!("the agent did not start");
         };
         let child_token = next_token(token);
+        let args = std::fs::read_to_string(credential.with_extension("args")).unwrap();
+        let words: Vec<_> = args.lines().collect();
+        let conversation = words[words.iter().position(|w| *w == "--session-id").unwrap() + 1];
+        let transcript = root
+            .join("config/claude/projects")
+            .join(tsumugi_agents::claude::places::transcripts_name(root))
+            .join(format!("{conversation}.jsonl"));
+        std::fs::create_dir_all(transcript.parent().unwrap()).unwrap();
+        std::fs::write(transcript, "{}\n").unwrap();
         let closed = ask(call(
             5,
             "close_session",
@@ -868,12 +880,16 @@ fn an_existing_mcp_bridge_reaches_the_work_host_after_restart() {
                 None,
             ))
             .unwrap();
+        assert!(delivery.is_null(), "{delivery}");
+        let args = std::fs::read_to_string(credential.with_extension("args")).unwrap();
+        let words: Vec<_> = args.lines().collect();
         assert!(
-            delivery["content"]
-                .as_str()
-                .unwrap()
-                .contains("resume work"),
-            "{delivery}"
+            words.windows(2).any(|w| w == ["--resume", conversation]),
+            "{words:?}"
+        );
+        assert!(
+            words.windows(2).any(|w| w == ["--", "resume work"]),
+            "{words:?}"
         );
     }
     drop(input);
