@@ -738,6 +738,150 @@ fn runs_of(runs: &Path, at_least: usize) -> Vec<String> {
 }
 
 #[test]
+fn an_existing_mcp_bridge_reaches_the_work_host_after_restart() {
+    use std::io::{BufRead, BufReader, Write};
+    use std::process::Stdio;
+
+    let hosts = Hosts::new();
+    let root = hosts.0.path();
+    let credential = root.join("credential");
+    let agent = root.join("agent.sh");
+    std::fs::write(&agent, format!(
+        "if [ -n \"$TSUMUGI_DELEGATION_TOKEN\" ]; then printf '%s\\n%s\\n' \"$TSUMUGI_DELEGATION_ROOT\" \"$TSUMUGI_DELEGATION_TOKEN\" > '{}.tmp'; mv '{}.tmp' '{}'; fi\nexec sleep 600\n",
+        credential.display(), credential.display(), credential.display()
+    )).unwrap();
+    let config = root.join("config/tsumugi");
+    std::fs::create_dir_all(&config).unwrap();
+    std::fs::write(config.join("settings.toml"), format!(
+        "profile = \"fake\"\n[[profiles]]\nid = \"fake\"\nagent = \"claude\"\n[profiles.launch]\ncommand = [\"/bin/sh\", \"{}\"]\nvia_shell = false\n", agent.display()
+    )).unwrap();
+    let started = isolated(root)
+        .args([
+            "session",
+            "start",
+            "--dir",
+            root.to_str().unwrap(),
+            "--",
+            "go",
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        started.status.success(),
+        "{}",
+        String::from_utf8_lossy(&started.stderr)
+    );
+    for _ in 0..200 {
+        if credential.exists() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(25));
+    }
+    let credentials = std::fs::read_to_string(&credential).unwrap();
+    let (delegation_root, token) = credentials.trim_end().split_once('\n').unwrap();
+    let mut mcp = Service(
+        isolated(root)
+            .arg("mcp")
+            .env("TSUMUGI_DELEGATION_ROOT", delegation_root)
+            .env("TSUMUGI_DELEGATION_TOKEN", token)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap(),
+    );
+    let mut input = mcp.0.stdin.take().unwrap();
+    let (lines, received) = std::sync::mpsc::channel();
+    let output = mcp.0.stdout.take().unwrap();
+    let reader = std::thread::spawn(move || {
+        for line in BufReader::new(output).lines() {
+            if lines.send(line).is_err() {
+                break;
+            }
+        }
+    });
+    {
+        let mut ask = |value: serde_json::Value| {
+            writeln!(input, "{value}").unwrap();
+            let line = received
+                .recv_timeout(Duration::from_secs(10))
+                .expect("MCP did not answer")
+                .unwrap();
+            serde_json::from_str::<serde_json::Value>(&line).unwrap()
+        };
+        ask(serde_json::json!({"jsonrpc":"2.0", "id":1, "method":"initialize", "params":{}}));
+        let sessions = |id| serde_json::json!({"jsonrpc":"2.0", "id":id, "method":"tools/call", "params":{"name":"sessions", "arguments":{}}});
+        assert_eq!(ask(sessions(2))["result"]["isError"], false);
+        let restarted = isolated(root).args(["host", "restart"]).output().unwrap();
+        assert!(
+            restarted.status.success(),
+            "{}",
+            String::from_utf8_lossy(&restarted.stderr)
+        );
+        assert_eq!(ask(sessions(3))["result"]["isError"], false);
+        let call = |id, name, args| serde_json::json!({"jsonrpc":"2.0", "id":id, "method":"tools/call", "params":{"name":name, "arguments":args}});
+        let started = ask(call(
+            4,
+            "start_session",
+            serde_json::json!({"prompt":"first", "supervised":true}),
+        ));
+        assert_eq!(started["result"]["isError"], false, "{started}");
+        let child: serde_json::Value =
+            serde_json::from_str(started["result"]["content"][0]["text"].as_str().unwrap())
+                .unwrap();
+        let code = child["code"].as_str().unwrap();
+        let next_token = |previous: &str| {
+            for _ in 0..200 {
+                if let Ok(text) = std::fs::read_to_string(&credential)
+                    && let Some((_, found)) = text.trim_end().split_once('\n')
+                    && !found.is_empty()
+                    && found != previous
+                {
+                    return found.to_owned();
+                }
+                std::thread::sleep(Duration::from_millis(25));
+            }
+            panic!("the agent did not start");
+        };
+        let child_token = next_token(token);
+        let closed = ask(call(
+            5,
+            "close_session",
+            serde_json::json!({"target":code, "force":true}),
+        ));
+        assert_eq!(closed["result"]["isError"], false, "{closed}");
+        let resumed = ask(call(
+            6,
+            "start_session",
+            serde_json::json!({"resume":code, "prompt":"resume work", "supervised":true}),
+        ));
+        assert_eq!(resumed["result"]["isError"], false, "{resumed}");
+        let resumed_token = next_token(&child_token);
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let delivery = runtime
+            .block_on(tsumugi_host::delegation::protocol::ask(
+                Path::new(delegation_root),
+                &resumed_token,
+                tsumugi_host::delegation::protocol::Command::Next,
+                None,
+            ))
+            .unwrap();
+        assert!(
+            delivery["content"]
+                .as_str()
+                .unwrap()
+                .contains("resume work"),
+            "{delivery}"
+        );
+    }
+    drop(input);
+    assert!(mcp.0.wait().unwrap().success());
+    reader.join().unwrap();
+}
+
+#[test]
 #[cfg_attr(windows, ignore = "fakes the agent with a shell script")]
 fn a_session_the_terminal_host_took_with_it_comes_back_resuming_its_conversation() {
     let hosts = Hosts::new();
