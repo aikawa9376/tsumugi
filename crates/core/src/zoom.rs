@@ -39,7 +39,7 @@ pub fn automatic(width: u32, height: u32, system_scale: f64) -> f64 {
     match width.min(height) {
         4320.. => 3.0,
         2880.. => 2.0,
-        2160.. => 1.5,
+        2160.. => 1.4,
         1440.. => 1.25,
         _ => 1.0,
     }
@@ -73,10 +73,10 @@ mod tests {
             (2560, 1439, 1.0),
             (2560, 1440, 1.25),
             (3840, 2159, 1.25),
-            (3840, 2160, 1.5),
-            (2160, 3840, 1.5),
+            (3840, 2160, 1.4),
+            (2160, 3840, 1.4),
             (5120, 1440, 1.25),
-            (5120, 2879, 1.5),
+            (5120, 2879, 1.4),
             (5120, 2880, 2.0),
             (7680, 4319, 2.0),
             (7680, 4320, 3.0),
@@ -98,9 +98,9 @@ mod tests {
 
     #[test]
     fn display_changes_recompute_from_the_user_adjustment_without_compounding() {
-        assert_eq!(for_display(1.25, true, 3840, 2160, 1.0), 1.875);
+        assert_eq!(for_display(1.25, true, 3840, 2160, 1.0), 1.75);
         assert_eq!(for_display(1.25, true, 1920, 1080, 1.0), 1.25);
-        assert_eq!(for_display(1.25, true, 3840, 2160, 1.0), 1.875);
+        assert_eq!(for_display(1.25, true, 3840, 2160, 1.0), 1.75);
         assert_eq!(for_display(1.25, false, 3840, 2160, 1.0), 1.25);
         assert_eq!(for_display(1.25, true, 3840, 2160, 2.0), 1.25);
     }
