@@ -1,6 +1,7 @@
 //! `tsumugi mcp`: the `tsumugi` MCP server every session Tsumugi starts carries,
 //! with Claude Code's channel notifications when asked for.
 use std::{
+    collections::HashMap,
     path::{Path, PathBuf},
     sync::Arc,
     time::Duration,
@@ -474,7 +475,9 @@ where
     daemon.ask(Command::Context, None).await?;
     let mut initialized = false;
     let mut background: Option<Background> = None;
+    let mut waits: HashMap<String, Background> = HashMap::new();
     loop {
+        waits.retain(|_, task| !task.0.is_finished());
         let bytes = tokio::select! {
             frame = async {
                 if input.fill_buf().await.map_err(Error::storage)?.is_empty() {
@@ -499,6 +502,12 @@ where
             continue;
         };
         let method = request["method"].as_str().unwrap_or_default();
+        if method == "notifications/cancelled" {
+            if let Some(id) = request["params"].get("requestId") {
+                waits.remove(&id.to_string());
+            }
+            continue;
+        }
         if method == "notifications/initialized" {
             if channel && background.is_none() {
                 let (output, daemon) = (output.clone(), daemon.clone());
@@ -542,25 +551,39 @@ where
                 let params = &request["params"];
                 let name = params["name"].as_str().unwrap_or_default();
                 let thread = params["_meta"]["threadId"].as_str().map(String::from);
-                let answer = match command(name, params["arguments"].clone()) {
-                    Ok(command) => daemon
-                        .ask(command, thread)
-                        .await
-                        .map_err(|error| error.to_string()),
-                    Err(error) => Err(error),
-                };
-                match answer {
-                    // A text answer is handed over as it reads, not as JSON.
-                    Ok(Value::String(text)) => {
-                        json!({"isError": false, "content": [{"type": "text", "text": text}]})
-                    }
-                    Ok(value) => {
-                        json!({"isError": false, "content": [{"type": "text", "text": value.to_string()}]})
-                    }
-                    Err(error) => {
-                        json!({"isError": true, "content": [{"type": "text", "text": error}]})
-                    }
+                let command = command(name, params["arguments"].clone());
+                let is_wait = matches!(&command, Ok(Command::Wait(_)));
+                let (daemon, output, response_id) = (daemon.clone(), output.clone(), id.clone());
+                let task = crate::environment::spawn(async move {
+                    let answer = match command {
+                        Ok(command) => daemon
+                            .ask(command, thread)
+                            .await
+                            .map_err(|error| error.to_string()),
+                        Err(error) => Err(error),
+                    };
+                    let result = match answer {
+                        // A text answer is handed over as it reads, not as JSON.
+                        Ok(Value::String(text)) => {
+                            json!({"isError": false, "content": [{"type": "text", "text": text}]})
+                        }
+                        Ok(value) => {
+                            json!({"isError": false, "content": [{"type": "text", "text": value.to_string()}]})
+                        }
+                        Err(error) => {
+                            json!({"isError": true, "content": [{"type": "text", "text": error}]})
+                        }
+                    };
+                    send(
+                        &output,
+                        json!({"jsonrpc": "2.0", "id": response_id, "result": result}),
+                    )
+                    .await
+                });
+                if is_wait {
+                    waits.insert(id.to_string(), Background(task));
                 }
+                continue;
             }
             _ => {
                 rpc_error(&output, id, -32601, "Method not found").await?;
@@ -858,6 +881,7 @@ mod tests {
             }
             Ok(match command {
                 Command::Context => json!({"opened_by": null}),
+                Command::Wait(_) => std::future::pending().await,
                 Command::Next => self.waiting.lock().unwrap().pop().unwrap_or(Value::Null),
                 Command::Send(send) => json!({"sent_to": send.to}),
                 Command::Prompted { cleared } => json!({"note": format!("cleared={cleared}")}),
@@ -1039,6 +1063,20 @@ mod tests {
 
     fn rpc(id: u64, method: &str, params: Value) -> Value {
         json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params})
+    }
+
+    #[tokio::test]
+    async fn a_wait_does_not_block_later_calls_and_can_be_cancelled() {
+        let out = exchange(Fake::new(), false, &[
+            rpc(1, "initialize", json!({})),
+            rpc(2, "tools/call", json!({"name":"wait", "arguments":{}})),
+            rpc(3, "tools/call", json!({"name":"sessions", "arguments":{}})),
+            json!({"jsonrpc":"2.0", "method":"notifications/cancelled", "params":{"requestId":2}}),
+            rpc(4, "ping", json!({})),
+        ], Duration::from_millis(100)).await;
+        assert!(out.iter().any(|v| v["id"] == 3), "{out:?}");
+        assert!(out.iter().any(|v| v["id"] == 4), "{out:?}");
+        assert!(!out.iter().any(|v| v["id"] == 2), "{out:?}");
     }
 
     fn names(listed: &Value) -> Vec<String> {

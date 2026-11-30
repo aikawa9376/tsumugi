@@ -2,6 +2,70 @@ use super::*;
 use crate::settings::Settings;
 use crate::testing::{message, record};
 
+#[tokio::test]
+async fn a_disconnected_wait_leaves_later_messages_for_the_next_wait() {
+    let (_dir, context, caller, _) = super::super::fixtures::conversation_watch("lead");
+    let (client, server) = tokio::io::duplex(64);
+    let (mut read, _write) = tokio::io::split(server);
+    let (ctx, session) = (context.clone(), caller.clone());
+    let waiting = tokio::spawn(async move {
+        until_disconnected(
+            &mut read,
+            super::super::commands::wait(
+                &ctx,
+                &session,
+                protocol::Wait {
+                    timeout_seconds: Some(20),
+                },
+            ),
+        )
+        .await
+    });
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    drop(client);
+    tokio::time::timeout(std::time::Duration::from_secs(2), waiting)
+        .await
+        .unwrap()
+        .unwrap();
+    let id = caller.id;
+    context
+        .call(move |store| {
+            let (sender, _) = store.register(crate::delegation::store::NewSession {
+                parent: None,
+                agent: Agent::Claude,
+                profile: tsumugi_model::profile::ProfileId::builtin(Agent::Claude),
+                home: None,
+                name: "sender".into(),
+                cwd: "/repo".into(),
+                launch: Settings::default(),
+                model: None,
+                permissions: Default::default(),
+                started_ms: 1,
+                name_given: false,
+                code: None,
+            })?;
+            store.send(sender, id, "after disconnect")
+        })
+        .await
+        .unwrap();
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    let found = super::super::commands::wait(
+        &context,
+        &caller,
+        protocol::Wait {
+            timeout_seconds: Some(0),
+        },
+    )
+    .await
+    .unwrap();
+    assert!(
+        found["message"]["content"]
+            .as_str()
+            .unwrap()
+            .contains("after disconnect")
+    );
+}
+
 #[test]
 fn a_message_names_its_sender_by_its_code_and_where_it_works() {
     let sender = record("review").build();
