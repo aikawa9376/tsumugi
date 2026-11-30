@@ -25,7 +25,9 @@ release checks, workspace tests with the pinned Neovim, and the headless build
 on the current platform. On macOS it also checks the generated licenses.
 Pushes and pull requests do not run CI; run the gate on each relevant platform
 when the change needs that coverage. For Android or mobile changes, also run
-`./gradlew testDebugUnitTest assembleDebug` in `android/`. For a Neovim pin
+`./gradlew testDebugUnitTest assembleDebug` in `android/`. Android builds also
+require Go 1.27.4 or later on `PATH` for the pinned Tailcat bridge, alongside
+the Android SDK, NDK, Java 21, Rust Android targets and `cargo-ndk`. For a Neovim pin
 update, run the gate with the new pin. The release workflow builds packages.
 
 The gate builds the version without the desktop runtime in its

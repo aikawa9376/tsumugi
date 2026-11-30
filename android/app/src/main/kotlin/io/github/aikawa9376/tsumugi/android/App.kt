@@ -83,9 +83,10 @@ fun App(model: WorkModel) {
         MachineDialog(
             machine = machine,
             phoneKey = screen.phoneKey,
-            onSave = { name, address ->
+            onSave = { name, address, tailcat ->
                 model.rename(machine.key, name)
                 model.readdress(machine.key, address)
+                model.setTailcat(machine.key, tailcat)
                 editing = null
             },
             onForget = {
@@ -175,7 +176,7 @@ private fun PairScreen(
                         OutlinedTextField(
                             value = address,
                             onValueChange = { address = it },
-                            label = { Text("Work machine address") },
+                            label = { Text("Work machine or Tailcat address") },
                             placeholder = { Text("work-box.local or 100.64.0.7:47130") },
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth(),
@@ -210,7 +211,7 @@ private fun PairScreen(
                             TextButton(onClick = {
                                 automatic = false
                                 manual = true
-                            }) { Text("Enter address") }
+                            }) { Text("Enter address or Tailcat") }
                         }
                     }
                     if (canCancel) TextButton(onClick = cancel) { Text("Cancel") }
@@ -406,12 +407,13 @@ private fun Note(text: String, error: Boolean) {
 private fun MachineDialog(
     machine: MachineEntry,
     phoneKey: String,
-    onSave: (String, String) -> Unit,
+    onSave: (String, String, String) -> Unit,
     onForget: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     var name by remember { mutableStateOf(machine.name) }
     var address by remember { mutableStateOf(machine.address) }
+    var tailcat by remember { mutableStateOf("") }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Work machine") },
@@ -419,6 +421,7 @@ private fun MachineDialog(
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Name") }, singleLine = true)
                 OutlinedTextField(value = address, onValueChange = { address = it }, label = { Text("Address") }, singleLine = true)
+                OutlinedTextField(value = tailcat, onValueChange = { tailcat = it }, label = { Text("Add or update Tailcat address") }, singleLine = true)
                 Text("Its key", style = MaterialTheme.typography.labelMedium)
                 SelectionContainer { Text(machine.key, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall) }
                 Text("This phone's key", style = MaterialTheme.typography.labelMedium)
@@ -429,7 +432,7 @@ private fun MachineDialog(
                 )
             }
         },
-        confirmButton = { TextButton(onClick = { onSave(name, address) }) { Text("Save") } },
+        confirmButton = { TextButton(onClick = { onSave(name, address, tailcat) }) { Text("Save") } },
         dismissButton = {
             Row {
                 TextButton(onClick = onForget) { Text("Forget") }

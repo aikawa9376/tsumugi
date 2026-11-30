@@ -14,7 +14,10 @@ import io.github.aikawa9376.tsumugi.core.Phone
 import io.github.aikawa9376.tsumugi.core.PhoneException
 import io.github.aikawa9376.tsumugi.core.ReplyOutcome
 import io.github.aikawa9376.tsumugi.core.Standing
+import io.github.aikawa9376.tsumugi.core.Tailcat
 import io.github.aikawa9376.tsumugi.core.Task
+import com.sun.jna.Library
+import com.sun.jna.Native
 import io.github.aikawa9376.tsumugi.core.WaitEntry
 import io.github.aikawa9376.tsumugi.core.WorkListener
 import kotlinx.coroutines.Dispatchers
@@ -50,8 +53,18 @@ data class Screen(
 
 fun WaitEntry.key() = WaitKey(session, wait.toLong())
 
+interface TailcatLibrary : Library {
+    fun TailcatStart(address: String): Int
+    fun TailcatStop(port: Int)
+}
+
 class WorkModel(application: Application) : AndroidViewModel(application) {
-    private val phone = Phone(application.filesDir.resolve("tsumugi").path)
+    private val nativeTailcat = Native.load("tailcat", TailcatLibrary::class.java)
+    private val tailcat = object : Tailcat {
+        override fun start(address: String): UShort = nativeTailcat.TailcatStart(address).toUShort()
+        override fun stop(port: UShort) = nativeTailcat.TailcatStop(port.toInt())
+    }
+    private val phone = Phone(application.filesDir.resolve("tsumugi").path, tailcat)
     private val multicast = object : Multicast {
         private val lock = application.getSystemService(WifiManager::class.java)
             ?.createMulticastLock("tsumugi.discovery")
@@ -201,9 +214,16 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
 
     fun readdress(key: String, address: String) {
         val previous = state.value.machines.firstOrNull { it.key == key }?.address
+        if (address.isBlank()) return
         change { phone.readdress(key, address) }
         val current = state.value.machines.firstOrNull { it.key == key }?.address
         if (state.value.selected == key && previous != current) start()
+    }
+
+    fun setTailcat(key: String, address: String) {
+        if (address.isBlank()) return
+        change { phone.setTailcat(key, address) }
+        if (state.value.selected == key) start()
     }
 
     fun rename(key: String, name: String) = change { phone.rename(key, name) }

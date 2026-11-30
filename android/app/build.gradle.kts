@@ -55,6 +55,16 @@ android {
     }
 }
 
+val tailcatBuild = tasks.register<Exec>("tailcatBuild") {
+    description = "Builds the private Tailcat bridge for each ABI."
+    workingDir = rootDir.resolve("tailcat")
+    val ndk = androidComponents.sdkComponents.ndkDirectory
+    doFirst {
+        commandLine(listOf("sh", "build.sh", ndk.get().asFile.path, rustLibs.get().asFile.path) + abis)
+    }
+    outputs.upToDateWhen { false }
+}
+
 val cargoBuild = tasks.register<Exec>("cargoBuild") {
     description = "Builds the Rust core for each ABI the app carries."
     workingDir = repository
@@ -87,7 +97,7 @@ val uniffiBindings = tasks.register<Exec>("uniffiBindings") {
 }
 
 tasks.named("preBuild") {
-    dependsOn(uniffiBindings)
+    dependsOn(uniffiBindings, tailcatBuild)
 }
 
 dependencies {

@@ -10,7 +10,7 @@ use tsumugi_net::Fingerprint;
 /// out.
 pub const GATEWAY_PORT: u16 = 47130;
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Machine {
     /// Its key, the whole of what it is: a new address reaches the same
     /// machine, another key never does.
@@ -18,6 +18,19 @@ pub struct Machine {
     pub name: String,
     /// Where its gateway is reached, as `host:port`.
     pub address: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tailcat: Option<String>,
+}
+
+impl std::fmt::Debug for Machine {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Machine")
+            .field("key", &self.key)
+            .field("name", &self.name)
+            .field("address", &self.address)
+            .field("tailcat", &self.tailcat.as_ref().map(|_| "[redacted]"))
+            .finish()
+    }
 }
 
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
@@ -102,7 +115,16 @@ impl Machines {
     pub fn keep(&self, machine: Machine) -> Result<(), MachinesError> {
         let mut machines = self.list()?;
         match machines.iter_mut().find(|m| m.key == machine.key) {
-            Some(kept) => *kept = machine,
+            Some(kept) => {
+                let mut machine = machine;
+                if machine.address.is_empty() {
+                    machine.address.clone_from(&kept.address);
+                }
+                if machine.tailcat.is_none() {
+                    machine.tailcat.clone_from(&kept.tailcat);
+                }
+                *kept = machine;
+            }
             None => machines.push(machine),
         }
         self.write(&machines)
@@ -112,6 +134,17 @@ impl Machines {
     pub fn readdress(&self, key: &Fingerprint, typed: &str) -> Result<Machine, MachinesError> {
         let address = address(typed)?;
         self.change(key, |m| m.address = address)
+    }
+
+    pub fn set_tailcat(&self, key: &Fingerprint, typed: &str) -> Result<Machine, MachinesError> {
+        let typed = typed.trim();
+        if !typed.is_empty() && (!typed.starts_with("tc") || typed.chars().any(char::is_whitespace))
+        {
+            return Err(MachinesError::Address);
+        }
+        self.change(key, |m| {
+            m.tailcat = (!typed.is_empty()).then(|| typed.to_string())
+        })
     }
 
     pub fn rename(&self, key: &Fingerprint, name: &str) -> Result<Machine, MachinesError> {
@@ -169,6 +202,7 @@ mod tests {
             key: key(byte),
             name: name.into(),
             address: "work-box.local:47130".into(),
+            tailcat: None,
         }
     }
 
@@ -192,6 +226,34 @@ mod tests {
         for (typed, want) in cases {
             assert_eq!(address(typed), want.map(String::from), "{typed:?}");
         }
+    }
+
+    #[test]
+    fn tailcat_address_is_kept_separately_and_never_in_debug_output() {
+        let dir = tempfile::tempdir().unwrap();
+        let machines = Machines::new(dir.path());
+        machines.keep(machine(1, "work")).unwrap();
+        machines.set_tailcat(&key(1), "tcSecret").unwrap();
+        let kept = machines.get(&key(1)).unwrap();
+        assert_eq!(kept.address, "work-box.local:47130");
+        assert_eq!(kept.tailcat.as_deref(), Some("tcSecret"));
+        assert!(!format!("{kept:?}").contains("tcSecret"));
+    }
+
+    #[test]
+    fn pairing_by_either_route_preserves_the_other_for_the_same_key() {
+        let dir = tempfile::tempdir().unwrap();
+        let machines = Machines::new(dir.path());
+        machines.keep(machine(1, "work")).unwrap();
+        let mut via_tailcat = machine(1, "work");
+        via_tailcat.address.clear();
+        via_tailcat.tailcat = Some("tcSecret".into());
+        machines.keep(via_tailcat).unwrap();
+        machines.keep(machine(1, "work")).unwrap();
+        let kept = machines.get(&key(1)).unwrap();
+        assert_eq!(kept.address, "work-box.local:47130");
+        assert_eq!(kept.tailcat.as_deref(), Some("tcSecret"));
+        assert_eq!(machines.list().unwrap().len(), 1);
     }
 
     #[test]

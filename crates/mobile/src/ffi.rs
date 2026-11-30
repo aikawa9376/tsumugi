@@ -2,8 +2,9 @@
 //! phone with its key and its machines, pairing, watching a machine's waits
 //! and replying to one.
 
+use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, Weak};
 use std::time::Duration;
 
 use tsumugi_model::Agent;
@@ -67,6 +68,41 @@ fn addresses(found: &tsumugi_net::Found) -> impl Iterator<Item = std::net::Socke
         .iter()
         .copied()
         .filter(|address| !address.ip().is_loopback() && !address.ip().is_unspecified())
+}
+
+fn is_tailcat(address: &str) -> bool {
+    address.starts_with("tc") && address.len() > 64 && !address.contains(':')
+}
+
+/// A private local bridge to a Tailcat address. Zero means invalid or unavailable.
+#[uniffi::export(with_foreign)]
+pub trait Tailcat: Send + Sync {
+    fn start(&self, address: String) -> u16;
+    fn stop(&self, port: u16);
+}
+
+struct SelectedRoute {
+    remote: Remote,
+    _bridge: Option<Arc<Route>>,
+}
+
+struct Route {
+    bridge: Arc<dyn Tailcat>,
+    port: u16,
+}
+impl Route {
+    fn new(bridge: Arc<dyn Tailcat>, address: &str) -> Option<Arc<Self>> {
+        let port = bridge.start(address.to_string());
+        (port != 0).then(|| Arc::new(Self { bridge, port }))
+    }
+    fn address(&self) -> String {
+        format!("127.0.0.1:{}", self.port)
+    }
+}
+impl Drop for Route {
+    fn drop(&mut self) {
+        self.bridge.stop(self.port);
+    }
 }
 
 /// Android Wi-Fi can filter multicast packets until an app requests them.
@@ -205,6 +241,8 @@ pub struct Phone {
     machines: Arc<Mutex<Machines>>,
     runtime: tokio::runtime::Runtime,
     replies: Mutex<Replies>,
+    tailcat: Arc<dyn Tailcat>,
+    routes: Arc<Mutex<HashMap<Fingerprint, Weak<SelectedRoute>>>>,
 }
 
 /// A task the phone runs, ended when stopped or let go.
@@ -235,7 +273,7 @@ impl Phone {
     /// The phone whose key and machines are kept in `dir`, the app's own
     /// files.
     #[uniffi::constructor]
-    pub fn new(dir: String) -> Result<Arc<Self>, PhoneError> {
+    pub fn new(dir: String, tailcat: Arc<dyn Tailcat>) -> Result<Arc<Self>, PhoneError> {
         let dir = PathBuf::from(dir);
         std::fs::create_dir_all(&dir).map_err(failed)?;
         let identity = Identity::load_or_create(dir.join("client.key")).map_err(failed)?;
@@ -249,6 +287,8 @@ impl Phone {
             machines: Arc::new(Mutex::new(Machines::new(&dir))),
             runtime,
             replies: Mutex::default(),
+            tailcat,
+            routes: Arc::default(),
         }))
     }
 
@@ -292,10 +332,24 @@ impl Phone {
         machine_name: Option<String>,
         listener: Arc<dyn PairListener>,
     ) -> Result<Arc<Task>, PhoneError> {
-        let address = machines::address(&address).map_err(failed)?;
+        let typed = address.trim();
+        let tailcat_address = is_tailcat(typed).then(|| typed.to_string());
+        let route = if let Some(secret) = &tailcat_address {
+            Some(
+                Route::new(self.tailcat.clone(), secret)
+                    .ok_or_else(|| failed("invalid Tailcat address"))?,
+            )
+        } else {
+            None
+        };
+        let address = match &route {
+            Some(route) => route.address(),
+            None => machines::address(typed).map_err(failed)?,
+        };
         let identity = self.identity.clone();
         let kept = self.machines.clone();
         let task = self.runtime.spawn(async move {
+            let _route = route;
             let step = |step: Step| {
                 listener.step(match step {
                     Step::NotAccepting => PairStep::NotAccepting,
@@ -309,8 +363,19 @@ impl Phone {
                         key: server,
                         name: machine_name
                             .filter(|name| !name.trim().is_empty())
-                            .unwrap_or_else(|| host(&address).to_string()),
-                        address,
+                            .unwrap_or_else(|| {
+                                if tailcat_address.is_some() {
+                                    "Work machine".to_string()
+                                } else {
+                                    host(&address).to_string()
+                                }
+                            }),
+                        address: if tailcat_address.is_some() {
+                            String::new()
+                        } else {
+                            address
+                        },
+                        tailcat: tailcat_address,
                     };
                     let result = kept.lock().unwrap().keep(machine.clone());
                     match result {
@@ -337,6 +402,22 @@ impl Phone {
             .readdress(&key, &address)
             .map_err(failed)?
             .into())
+    }
+
+    /// Add or replace the private Tailcat route without pairing again.
+    pub fn set_tailcat(&self, key: String, address: String) -> Result<(), PhoneError> {
+        let key = self::key(&key)?;
+        if !address.trim().is_empty() {
+            let route = Route::new(self.tailcat.clone(), address.trim())
+                .ok_or_else(|| failed("invalid Tailcat address"))?;
+            drop(route);
+        }
+        self.machines
+            .lock()
+            .unwrap()
+            .set_tailcat(&key, &address)
+            .map_err(failed)?;
+        Ok(())
     }
 
     pub fn rename(&self, key: String, name: String) -> Result<MachineEntry, PhoneError> {
@@ -367,22 +448,47 @@ impl Phone {
         listener: Arc<dyn WorkListener>,
     ) -> Result<Arc<Task>, PhoneError> {
         let key = self::key(&key)?;
-        let mut remote = self.remote(&key)?;
+        let machine = self.machines.lock().unwrap().get(&key).map_err(failed)?;
+        let mut remote = Remote::new(self.identity.clone(), key, machine.address.clone());
+        let tailcat = self.tailcat.clone();
+        let routes = self.routes.clone();
         let identity = self.identity.clone();
         let kept = self.machines.clone();
         let task = self.runtime.spawn(async move {
             let mut backoff = Duration::from_secs(1);
+            let mut route: Option<Arc<Route>> = None;
             loop {
                 listener.standing(Standing::Connecting);
+                let selected = Arc::new(SelectedRoute {
+                    remote: remote.clone(),
+                    _bridge: route.clone(),
+                });
+                routes
+                    .lock()
+                    .unwrap()
+                    .insert(key, Arc::downgrade(&selected));
                 let mut live = false;
-                let mut error = link::watch(&remote, |waits| {
-                    if !live {
-                        live = true;
-                        listener.standing(Standing::Live);
+                let mut error = if remote.address().is_empty() {
+                    LinkError::Lost("No local address".into())
+                } else {
+                    link::watch(&remote, |waits| {
+                        if !live {
+                            live = true;
+                            listener.standing(Standing::Live);
+                        }
+                        listener.waits(waits.into_iter().map(WaitEntry::from).collect());
+                    })
+                    .await
+                };
+                {
+                    let mut routes = routes.lock().unwrap();
+                    if routes
+                        .get(&key)
+                        .is_some_and(|current| current.ptr_eq(&Arc::downgrade(&selected)))
+                    {
+                        routes.remove(&key);
                     }
-                    listener.waits(waits.into_iter().map(WaitEntry::from).collect());
-                })
-                .await;
+                }
                 if matches!(error, LinkError::Lost(_) | LinkError::OtherMachine) {
                     match recover(&identity, key, remote.address(), multicast.as_ref()).await {
                         Ok(Some(found)) => {
@@ -394,6 +500,7 @@ impl Phone {
                             );
                             match saved {
                                 Ok(true) => {
+                                    route = None;
                                     remote = found;
                                     backoff = Duration::from_secs(1);
                                     tokio::time::sleep(backoff).await;
@@ -406,6 +513,21 @@ impl Phone {
                         Ok(None) => {}
                         Err(failure) => error = failure,
                     }
+                }
+                if matches!(error, LinkError::Lost(_) | LinkError::OtherMachine) && route.is_none()
+                {
+                    if let Some(secret) = &machine.tailcat {
+                        if let Some(next) = Route::new(tailcat.clone(), secret) {
+                            remote = Remote::new(identity.clone(), key, next.address());
+                            route = Some(next);
+                            continue;
+                        }
+                    }
+                }
+                if route.is_some() && error.passing() {
+                    // Retry the direct route first on every reconnect.
+                    route = None;
+                    remote = Remote::new(identity.clone(), key, machine.address.clone());
                 }
                 if !error.passing() {
                     listener.standing(Standing::Refused {
@@ -440,10 +562,20 @@ impl Phone {
         text: String,
     ) -> ReplyOutcome {
         let not_sent = |why: String| ReplyOutcome::NotSent { why };
-        let remote = match self::key(&key).and_then(|key| self.remote(&key)) {
-            Ok(remote) => remote,
+        let parsed = match self::key(&key) {
+            Ok(key) => key,
             Err(error) => return not_sent(error.to_string()),
         };
+        let selected = self
+            .routes
+            .lock()
+            .unwrap()
+            .get(&parsed)
+            .and_then(Weak::upgrade);
+        let Some(selected) = selected else {
+            return not_sent("the work machine is not connected".into());
+        };
+        let remote = &selected.remote;
         let Some(agent) = Agent::parse(&agent) else {
             return not_sent(format!("no agent is called {agent}"));
         };
@@ -457,20 +589,9 @@ impl Phone {
         }
         let outcome = self
             .runtime
-            .block_on(link::reply(&remote, &session, agent, wait, &text));
+            .block_on(link::reply(remote, &session, agent, wait, &text));
         self.replies.lock().unwrap().end(&session, wait, &outcome);
         outcome.into()
-    }
-}
-
-impl Phone {
-    fn remote(&self, key: &Fingerprint) -> Result<Remote, PhoneError> {
-        let machine = self.machines.lock().unwrap().get(key).map_err(failed)?;
-        Ok(Remote::new(
-            self.identity.clone(),
-            machine.key,
-            machine.address,
-        ))
     }
 }
 
@@ -532,6 +653,34 @@ mod tests {
     use super::*;
 
     #[test]
+    fn ordinary_hostnames_starting_with_tc_remain_local_addresses() {
+        assert!(!is_tailcat("tc-work.local:47130"));
+        assert!(!is_tailcat("tc-work"));
+        assert!(is_tailcat(&format!("tc{}", "a".repeat(80))));
+    }
+
+    #[test]
+    fn a_tailcat_route_lives_until_the_last_reply_releases_it() {
+        struct Bridge(Mutex<Vec<u16>>);
+        impl Tailcat for Bridge {
+            fn start(&self, _: String) -> u16 {
+                1234
+            }
+            fn stop(&self, port: u16) {
+                self.0.lock().unwrap().push(port);
+            }
+        }
+        let bridge = Arc::new(Bridge(Mutex::new(Vec::new())));
+        let watching = Route::new(bridge.clone(), "tcSecret").unwrap();
+        let replying = watching.clone();
+        assert_eq!(watching.address(), "127.0.0.1:1234");
+        drop(watching);
+        assert!(bridge.0.lock().unwrap().is_empty());
+        drop(replying);
+        assert_eq!(*bridge.0.lock().unwrap(), vec![1234]);
+    }
+
+    #[test]
     fn an_announcement_supplies_a_name_and_a_non_loopback_address() {
         let mut found = tsumugi_net::Found {
             name: "Work PC".into(),
@@ -565,6 +714,7 @@ mod tests {
                 key,
                 name: "Work PC".into(),
                 address: original.into(),
+                tailcat: None,
             })
             .unwrap();
         assert!(keep_recovered_address(&machines, &key, original, "new.local:47130").unwrap());
