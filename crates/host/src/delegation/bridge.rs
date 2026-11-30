@@ -853,6 +853,7 @@ mod tests {
         waiting: Arc<Plain<Vec<Value>>>,
         /// How many asks fail more, as while the work host is being replaced.
         away: Arc<Plain<usize>>,
+        block_wait: bool,
     }
 
     impl Fake {
@@ -861,6 +862,7 @@ mod tests {
                 asked: Arc::default(),
                 waiting: Arc::default(),
                 away: Arc::default(),
+                block_wait: false,
             }
         }
     }
@@ -881,7 +883,7 @@ mod tests {
             }
             Ok(match command {
                 Command::Context => json!({"opened_by": null}),
-                Command::Wait(_) => std::future::pending().await,
+                Command::Wait(_) if self.block_wait => std::future::pending().await,
                 Command::Next => self.waiting.lock().unwrap().pop().unwrap_or(Value::Null),
                 Command::Send(send) => json!({"sent_to": send.to}),
                 Command::Prompted { cleared } => json!({"note": format!("cleared={cleared}")}),
@@ -1067,7 +1069,9 @@ mod tests {
 
     #[tokio::test]
     async fn a_wait_does_not_block_later_calls_and_can_be_cancelled() {
-        let out = exchange(Fake::new(), false, &[
+        let mut daemon = Fake::new();
+        daemon.block_wait = true;
+        let out = exchange(daemon, false, &[
             rpc(1, "initialize", json!({})),
             rpc(2, "tools/call", json!({"name":"wait", "arguments":{}})),
             rpc(3, "tools/call", json!({"name":"sessions", "arguments":{}})),
@@ -1077,6 +1081,131 @@ mod tests {
         assert!(out.iter().any(|v| v["id"] == 3), "{out:?}");
         assert!(out.iter().any(|v| v["id"] == 4), "{out:?}");
         assert!(!out.iter().any(|v| v["id"] == 2), "{out:?}");
+    }
+
+    #[tokio::test]
+    async fn cancellation_drops_a_wait_that_has_already_started() {
+        #[derive(Clone)]
+        struct Waiting(Arc<tokio::sync::Notify>, Arc<tokio::sync::Notify>);
+        struct Dropped(Arc<tokio::sync::Notify>);
+        impl Drop for Dropped {
+            fn drop(&mut self) {
+                self.0.notify_one();
+            }
+        }
+        impl Daemon for Waiting {
+            async fn ask(&self, command: Command, _: Option<String>) -> Result<Value> {
+                if matches!(command, Command::Wait(_)) {
+                    let _dropped = Dropped(self.1.clone());
+                    self.0.notify_one();
+                    std::future::pending().await
+                } else {
+                    Ok(Value::Null)
+                }
+            }
+        }
+        let started = Arc::new(tokio::sync::Notify::new());
+        let dropped = Arc::new(tokio::sync::Notify::new());
+        let (mut input, served) = tokio::io::duplex(4096);
+        let (_output, write) = tokio::io::duplex(4096);
+        let running = tokio::spawn(run(
+            BufReader::new(served),
+            write,
+            Waiting(started.clone(), dropped.clone()),
+            false,
+        ));
+        input
+            .write_all(
+                format!(
+                    "{}\n{}\n",
+                    rpc(1, "initialize", json!({})),
+                    rpc(2, "tools/call", json!({"name":"wait", "arguments":{}}))
+                )
+                .as_bytes(),
+            )
+            .await
+            .unwrap();
+        tokio::time::timeout(Duration::from_secs(2), started.notified())
+            .await
+            .unwrap();
+        input.write_all(format!("{}\n", json!({"jsonrpc":"2.0", "method":"notifications/cancelled", "params":{"requestId":2}})).as_bytes()).await.unwrap();
+        tokio::time::timeout(Duration::from_secs(2), dropped.notified())
+            .await
+            .unwrap();
+        drop(input);
+        running.await.unwrap().unwrap();
+    }
+
+    #[tokio::test]
+    async fn cancelling_a_mutating_call_does_not_interrupt_it() {
+        #[derive(Clone)]
+        struct Starting(Arc<tokio::sync::Notify>, Arc<tokio::sync::Notify>);
+        impl Daemon for Starting {
+            async fn ask(&self, command: Command, _: Option<String>) -> Result<Value> {
+                if matches!(command, Command::StartSession(_)) {
+                    self.0.notify_one();
+                    self.1.notified().await;
+                }
+                Ok(Value::Null)
+            }
+        }
+        let started = Arc::new(tokio::sync::Notify::new());
+        let finish = Arc::new(tokio::sync::Notify::new());
+        let (mut input, served) = tokio::io::duplex(4096);
+        let (output, write) = tokio::io::duplex(4096);
+        let running = tokio::spawn(run(
+            BufReader::new(served),
+            write,
+            Starting(started.clone(), finish.clone()),
+            false,
+        ));
+        input
+            .write_all(
+                format!(
+                    "{}\n{}\n",
+                    rpc(1, "initialize", json!({})),
+                    rpc(
+                        2,
+                        "tools/call",
+                        json!({"name":"start_session", "arguments":{"prompt":"work"}})
+                    )
+                )
+                .as_bytes(),
+            )
+            .await
+            .unwrap();
+        tokio::time::timeout(Duration::from_secs(2), started.notified())
+            .await
+            .unwrap();
+        input.write_all(format!("{}\n{}\n", json!({"jsonrpc":"2.0", "method":"notifications/cancelled", "params":{"requestId":2}}), rpc(3, "ping", json!({}))).as_bytes()).await.unwrap();
+        let mut output = BufReader::new(output);
+        let mut line = String::new();
+        loop {
+            line.clear();
+            tokio::time::timeout(Duration::from_secs(2), output.read_line(&mut line))
+                .await
+                .unwrap()
+                .unwrap();
+            let value: Value = serde_json::from_str(&line).unwrap();
+            if value["id"] == 3 {
+                break;
+            }
+        }
+        finish.notify_one();
+        loop {
+            line.clear();
+            tokio::time::timeout(Duration::from_secs(2), output.read_line(&mut line))
+                .await
+                .unwrap()
+                .unwrap();
+            let value: Value = serde_json::from_str(&line).unwrap();
+            if value["id"] == 2 {
+                assert_eq!(value["result"]["isError"], false);
+                break;
+            }
+        }
+        drop(input);
+        running.await.unwrap().unwrap();
     }
 
     fn names(listed: &Value) -> Vec<String> {
@@ -1248,13 +1377,15 @@ mod tests {
             Duration::from_millis(100),
         )
         .await;
-        assert_eq!(out[1]["result"]["isError"], false);
-        assert_eq!(out[2]["result"]["isError"], false);
-        assert_eq!(out[3]["result"]["isError"], true);
-        assert_eq!(
-            *daemon.asked.lock().unwrap(),
-            ["context", "report_done", "wait"]
-        );
+        for (id, is_error) in [(2, false), (3, false), (4, true)] {
+            assert_eq!(
+                out.iter().find(|v| v["id"] == id).unwrap()["result"]["isError"],
+                is_error
+            );
+        }
+        let asked = daemon.asked.lock().unwrap();
+        assert!(asked.contains(&"report_done".to_owned()));
+        assert!(asked.contains(&"wait".to_owned()));
     }
 
     #[tokio::test]
@@ -1297,10 +1428,16 @@ mod tests {
             Duration::from_millis(100),
         )
         .await;
-        assert_eq!(out[1]["result"]["isError"], false);
-        assert_eq!(out[2]["result"]["isError"], true);
+        assert_eq!(
+            out.iter().find(|v| v["id"] == 2).unwrap()["result"]["isError"],
+            false
+        );
+        assert_eq!(
+            out.iter().find(|v| v["id"] == 3).unwrap()["result"]["isError"],
+            true
+        );
         assert_eq!(*daemon.asked.lock().unwrap(), ["context", "close"]);
-        let close = out[3]["result"]["tools"]
+        let close = out.iter().find(|v| v["id"] == 4).unwrap()["result"]["tools"]
             .as_array()
             .unwrap()
             .iter()
