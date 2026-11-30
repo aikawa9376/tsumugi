@@ -97,7 +97,6 @@ impl GoPicker {
     /// a directory offers only directories, whatever the scopes say.
     pub fn aim(&self) -> Aim<'_> {
         match self.purpose {
-            Purpose::Attach(_) => scopes::attachable(&self.list.query),
             _ if self.purpose.directories_only() => scopes::directories_only(&self.list.query),
             _ => scopes::resolve(&self.scopes, self.scope, &self.list.query),
         }
@@ -112,7 +111,7 @@ impl GoPicker {
     /// Go to the scope `at`; the cursor goes back to the first row, and what
     /// is typed stays, less the prefix that would put the picker back.
     pub fn set_scope(&mut self, at: usize) {
-        if self.purpose != Purpose::Go || at >= self.scopes.len() {
+        if self.purpose.directories_only() || at >= self.scopes.len() {
             return;
         }
         self.list.query = self.aim().query.to_string();

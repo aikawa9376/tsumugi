@@ -22,62 +22,64 @@ fn tried_label(tried: &TryAs) -> String {
 /// The attempts to start `issue` as, two of the first profile to begin
 /// with, each with the profile and model chosen.
 #[component]
-pub(super) fn TryForm(issue: String, busy: bool, mutate: EventHandler<Ask>) -> Element {
+pub(super) fn TryForm(
+    environment: EnvironmentId,
+    issue: String,
+    busy: bool,
+    mutate: EventHandler<Ask>,
+) -> Element {
     let app = use_context::<AppCtx>();
-    let profiles: Vec<(String, String)> = app
-        .config
-        .read()
-        .settings
-        .profiles
-        .iter()
-        .map(|p| {
-            let id = p.id.to_string();
-            let name = if p.name.is_empty() {
-                id.clone()
-            } else {
-                format!("{} ({id})", p.name)
-            };
-            (id, name)
+    let hosts = app.hosts.read();
+    let work = hosts.work(&environment);
+    let settings = work
+        .map(|w| tsumugi_core::config::Config::of_work(&w.config).settings)
+        .unwrap_or_default();
+    let profiles = tsumugi_core::profiles::startable(&settings);
+    let default = settings.profile_of(settings.default_agent());
+    let catalog = work.map_or(&[][..], |w| w.profile_models.as_slice());
+    let mut tries = use_signal(|| vec![crate::new_task::LaunchPick::default(); 2]);
+    let choices: Vec<_> = tries()
+        .into_iter()
+        .enumerate()
+        .map(|(at, pick)| {
+            crate::new_task::launch_fields(
+                (
+                    &format!("Attempt {}", at + 1),
+                    &format!("issue-{issue}-attempt-{at}"),
+                ),
+                profiles.iter(),
+                &default,
+                catalog,
+                (
+                    pick,
+                    EventHandler::new(move |pick| {
+                        let mut now = tries();
+                        now[at] = pick;
+                        tries.set(now);
+                    }),
+                ),
+                busy,
+                move |e: Event<KeyboardData>| {
+                    e.stop_propagation();
+                    if crate::keys::of_field(&e).is_some_and(|key| key.key == "Escape") {
+                        app.dispatch(Msg::LocalIssuesClose);
+                    }
+                },
+            )
         })
         .collect();
-    let mut tries = use_signal({
-        let first = profiles.first().map(|(id, _)| id.clone());
-        move || {
-            let tried = TryAs {
-                profile: first,
-                model: None,
-            };
-            vec![tried.clone(), tried]
-        }
-    });
+    let selections: Vec<TryAs> = choices
+        .iter()
+        .map(|(selection, _)| selection.clone())
+        .collect();
     let count = tries().len();
     rsx! {
         details { class: "local-issue-try-form",
             summary { "Try several ways" }
             p { class: "adding-note", "Each attempt is a session in a worktree of its own, all made from the directory's current commit." }
-            for (at, tried) in tries().into_iter().enumerate() {
+            for (at, (_, fields)) in choices.into_iter().enumerate() {
                 div { key: "{at}", class: "local-issue-try",
-                    select { aria_label: "Profile of attempt {at + 1}", disabled: busy,
-                        onchange: move |e| {
-                            let mut now = tries();
-                            now[at].profile = Some(e.value());
-                            tries.set(now);
-                        },
-                        for (id, name) in profiles.clone() {
-                            option { value: "{id}", selected: tried.profile.as_deref() == Some(id.as_str()), "{name}" }
-                        }
-                    }
-                    input { class: "adding-input", aria_label: "Model of attempt {at + 1}",
-                        placeholder: "the profile's own model",
-                        value: "{tried.model.clone().unwrap_or_default()}", disabled: busy,
-                        onkeydown: move |e| e.stop_propagation(),
-                        oninput: move |e| {
-                            let mut now = tries();
-                            let typed = e.value();
-                            now[at].model = Some(typed.trim().to_owned()).filter(|m| !m.is_empty());
-                            tries.set(now);
-                        }
-                    }
+                    {fields}
                     if count > 1 {
                         button { r#type: "button", class: "icon-button", title: "Remove attempt {at + 1}",
                             aria_label: "Remove attempt {at + 1}", disabled: busy,
@@ -98,7 +100,7 @@ pub(super) fn TryForm(issue: String, busy: bool, mutate: EventHandler<Ask>) -> E
                     tries.set(now);
                 }, "Add attempt" }
                 Button { kind: "primary", disabled: busy,
-                    onclick: move |_| mutate.call(Ask::TryLocalIssue { id: issue.clone(), tries: tries() }),
+                    onclick: move |_| mutate.call(Ask::TryLocalIssue { id: issue.clone(), tries: selections.clone() }),
                     "▸ Start {count} attempts"
                 }
             }

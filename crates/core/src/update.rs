@@ -71,6 +71,9 @@ pub fn update(state: &mut ViewState, msg: Msg) -> Vec<Effect> {
             state.overlays.local_issues = None;
             Vec::new()
         }
+        Msg::LocalIssueShow(environment, id) => {
+            crate::local_issues::show_issue(state, environment, id)
+        }
         Msg::NewTaskClose => {
             state.overlays.new_task = None;
             Vec::new()

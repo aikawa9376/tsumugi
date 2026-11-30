@@ -43,6 +43,7 @@ pub enum Msg {
     /// The board's search field took the keys, or gave them back.
     BoardSearching(bool),
     LocalIssuesClose,
+    LocalIssueShow(EnvironmentId, String),
     /// The new task's request was sent or put away.
     NewTaskClose,
     /// The project's sheet was put away.

@@ -13,7 +13,7 @@ use tsumugi_model::{Agent, AgentPermissions, Exit, Rest, SessionCode, TerminalSe
 use super::{Code, Error, Message, MessageId, Readiness, Result, Session, SessionId};
 use crate::settings::Settings;
 
-const SCHEMA_VERSION: i64 = 27;
+const SCHEMA_VERSION: i64 = 28;
 
 mod attempts;
 mod checkpoints;
@@ -319,6 +319,11 @@ const MIGRATIONS: &[&str] = &[
      );",
     "CREATE TABLE IF NOT EXISTS task_worker_launches (
          issue TEXT PRIMARY KEY REFERENCES task_launches(issue) ON DELETE CASCADE,
+         profile TEXT,
+         model TEXT
+     );",
+    "CREATE TABLE IF NOT EXISTS issue_launches (
+         issue TEXT PRIMARY KEY REFERENCES local_issues(id) ON DELETE CASCADE,
          profile TEXT,
          model TEXT
      );",

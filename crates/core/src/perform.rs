@@ -868,10 +868,7 @@ pub(crate) fn perform(
         },
         Action::TaskStart => match cur.filter(|_| on_list) {
             Some(Item::Task(environment, id) | Item::LocalIssue(environment, _, id)) => {
-                vec![Effect::ChangeProject {
-                    environment,
-                    ask: tsumugi_protocol::Ask::StartLocalIssue { id },
-                }]
+                crate::local_issues::show_issue(state, environment, id)
             }
             _ => Vec::new(),
         },

@@ -609,6 +609,15 @@ impl PickerScope {
         }
     }
 
+    /// The sources offered when attaching to an input.
+    pub fn attachable() -> Vec<Self> {
+        use PickerSource::*;
+        vec![
+            Self::of("Files", ";", &[Files]),
+            Self::of("Resources", "*", &[Resources]),
+        ]
+    }
+
     /// The scopes the picker starts with: going to a session or a directory,
     /// then each other source on its own, then the project's worktrees,
     /// resources and files together.

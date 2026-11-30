@@ -19,15 +19,11 @@ mod resume;
 pub(crate) fn Picker() -> Element {
     let app = use_context::<AppCtx>();
     let open = app.picker.read().open.clone();
-    // The row the cursor is on is kept in view, after it is drawn: the
-    // list's, and the file tree's, whose cursor is not the list's.
+    // Keep the selected row and scope in view after they are drawn.
     let cursor = use_memo(move || app.picker.read().open.clone());
     use_effect(move || {
         let _ = cursor();
-        document::eval(
-            "requestAnimationFrame(() => document.querySelectorAll('.dialog.picker-dialog .list-row.selected')
-               .forEach((r) => r.scrollIntoView({ block: 'nearest' })));",
-        );
+        document::eval(include_str!("../assets/js/picker-scroll.js"));
     });
     rsx! {
         if let Some(open) = open {

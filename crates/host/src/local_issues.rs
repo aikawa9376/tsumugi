@@ -112,6 +112,34 @@ pub(crate) async fn start_saved(watched: &Watched, id: String) -> Result<Answer,
     edit(watched, move |store| store.start_local_issue(&id)).await
 }
 
+pub(crate) async fn start_saved_as(
+    watched: &Watched,
+    id: String,
+    retry: bool,
+    launch: TryAs,
+    worker: TryAs,
+) -> Result<Answer, String> {
+    let project = with_store(&root(), {
+        let id = id.clone();
+        move |store| Ok(store.local_issue_named(&id)?.1.project.is_some())
+    })
+    .await
+    .map_err(|e| e.to_string())?;
+    let settings = crate::settings::current();
+    let (launch, worker) = {
+        let host = watched.host();
+        let catalog = host.work().profile_models();
+        (
+            validate_launch(&settings, catalog, launch, project)?,
+            validate_launch(&settings, catalog, worker, false)?,
+        )
+    };
+    edit(watched, move |store| {
+        store.start_local_issue_as(&id, retry, launch, worker)
+    })
+    .await
+}
+
 pub(crate) async fn change(watched: &Watched, id: String, retry: bool) -> Result<Answer, String> {
     edit(watched, move |store| {
         if retry {

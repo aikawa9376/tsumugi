@@ -15,14 +15,15 @@ mod attempts;
 
 #[component]
 pub(crate) fn StartIssue(environment: tsumugi_model::EnvironmentId, issue: LocalIssue) -> Element {
-    let ask = match issue.state {
-        LocalIssueState::Open => Ask::StartLocalIssue { id: issue.id },
-        LocalIssueState::Failed | LocalIssueState::Cancelled => {
-            Ask::RetryLocalIssue { id: issue.id }
-        }
-        _ => return rsx! {},
-    };
-    rsx! { IssueAction { environment, ask, title: "Start local issue", "▸" } }
+    if !matches!(
+        issue.state,
+        LocalIssueState::Open | LocalIssueState::Failed | LocalIssueState::Cancelled
+    ) {
+        return rsx! {};
+    }
+    let app = use_context::<AppCtx>();
+    rsx! { button { r#type: "button", class: "icon-button local-issue-action", title: "Start local issue", aria_label: "Start local issue",
+    onmousedown: move |e| e.prevent_default(), onclick: move |e| { e.stop_propagation(); app.dispatch(Msg::LocalIssueShow(environment.clone(), issue.id.clone())); }, "▸" } }
 }
 
 #[component]
@@ -163,7 +164,7 @@ fn IssueSheet(
         Dialog { kind: "local-issues-dialog", title: "Local Issues · {name}", escapes: true, onclose: move |_| close(),
             div { class: "local-issues-body",
                 if selected.is_none() {
-                    p { class: "adding-note", "Save issues for later, then press ▸ to start with this environment's default agent, or try one several ways, each in a worktree of its own. One issue runs at a time in each working directory." }
+                    p { class: "adding-note", "Save issues for later, then choose an agent and model to start, or try one several ways, each in a worktree of its own. One issue runs at a time in each working directory." }
                 }
                 div { class: "local-issues-list",
                     if issues.is_empty() { p { class: "adding-note", "No local issues yet." } }
@@ -228,8 +229,6 @@ fn IssueRow(
     let original_body = issue.body.clone();
     let state = issue.state.word();
     let cancel_id = issue.id.clone();
-    let retry_id = issue.id.clone();
-    let start_id = issue.id.clone();
     let close_id = issue.id.clone();
     let reopen_id = issue.id.clone();
     let delete_id = issue.id.clone();
@@ -279,7 +278,8 @@ fn IssueRow(
                 attempts::Attempts { environment: environment.clone(), issue: issue.clone() }
             }
             if !editing() && matches!(issue.state, LocalIssueState::Open | LocalIssueState::Failed | LocalIssueState::Cancelled) {
-                attempts::TryForm { issue: issue.id.clone(), busy, mutate }
+                StartForm { environment: environment.clone(), issue: issue.clone(), busy, mutate }
+                attempts::TryForm { environment: environment.clone(), issue: issue.id.clone(), busy, mutate }
             }
             if !editing() {
             div { class: "local-issue-actions",
@@ -292,15 +292,8 @@ fn IssueRow(
                         app.dispatch(Msg::ShowSession(environment.clone(), session.clone()));
                     }, "Open session" }
                 }
-                if issue.state == LocalIssueState::Open {
-                    Button { title: "Start issue", aria_label: "Start issue", disabled: busy,
-                        onclick: move |_| mutate.call(Ask::StartLocalIssue { id: start_id.clone() }), "▸ Start" }
-                }
                 if matches!(issue.state, LocalIssueState::Open | LocalIssueState::Queued) {
                     Button { disabled: busy, onclick: move |_| mutate.call(Ask::CancelLocalIssue { id: cancel_id.clone() }), "Cancel" }
-                }
-                if matches!(issue.state, LocalIssueState::Failed | LocalIssueState::Cancelled) {
-                    Button { disabled: busy, onclick: move |_| mutate.call(Ask::RetryLocalIssue { id: retry_id.clone() }), "Retry" }
                 }
                 if issue.state.can_close() {
                     Button { disabled: busy, onclick: move |_| mutate.call(Ask::CloseLocalIssue { id: close_id.clone() }), "Close issue" }
@@ -312,6 +305,71 @@ fn IssueRow(
                     Button { kind: "danger", disabled: busy, onclick: move |_| mutate.call(Ask::DeleteLocalIssue { id: delete_id.clone() }), "Delete issue" }
                 }
             }
+            }
+        }
+    }
+}
+
+#[component]
+fn StartForm(
+    environment: tsumugi_model::EnvironmentId,
+    issue: LocalIssue,
+    busy: bool,
+    mutate: EventHandler<Ask>,
+) -> Element {
+    let app = use_context::<AppCtx>();
+    let mut launch_pick = use_signal(crate::new_task::LaunchPick::default);
+    let mut worker_pick = use_signal(crate::new_task::LaunchPick::default);
+    let hosts = app.hosts.read();
+    let work = hosts.work(&environment);
+    let settings = work
+        .map(|w| tsumugi_core::config::Config::of_work(&w.config).settings)
+        .unwrap_or_default();
+    let profiles = tsumugi_core::profiles::startable(&settings);
+    let default = settings.profile_of(settings.default_agent());
+    let catalog = work.map_or(&[][..], |w| w.profile_models.as_slice());
+    let project = issue.project.is_some();
+    let field_key = move |e: Event<KeyboardData>| {
+        e.stop_propagation();
+        if crate::keys::of_field(&e).is_some_and(|key| key.key == "Escape") {
+            app.dispatch(Msg::LocalIssuesClose);
+        }
+    };
+    let (launch, fields) = crate::new_task::launch_fields(
+        (
+            if project { "Leader" } else { "Issue" },
+            &format!("issue-{}-launch", issue.id),
+        ),
+        profiles
+            .iter()
+            .filter(|p| !project || p.agent() != tsumugi_model::Agent::Generic),
+        &default,
+        catalog,
+        (
+            launch_pick(),
+            EventHandler::new(move |p| launch_pick.set(p)),
+        ),
+        busy,
+        field_key,
+    );
+    let (worker, worker_fields) = crate::new_task::launch_fields(
+        ("Worker", &format!("issue-{}-worker", issue.id)),
+        profiles.iter(),
+        &default,
+        catalog,
+        (
+            worker_pick(),
+            EventHandler::new(move |p| worker_pick.set(p)),
+        ),
+        busy,
+        field_key,
+    );
+    let retry = issue.state != LocalIssueState::Open;
+    rsx! {
+        div { class: "new-task-roles", {fields} if project { {worker_fields} } }
+        div { class: "local-issue-actions",
+            Button { kind: "primary", disabled: busy, onclick: move |_| mutate.call(Ask::StartLocalIssueAs { id: issue.id.clone(), retry, launch: launch.clone(), worker: worker.clone() }),
+                if retry { "Retry" } else { "▸ Start" }
             }
         }
     }

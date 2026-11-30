@@ -57,6 +57,7 @@ pub(super) fn Go(picker: GoPicker) -> Element {
                                         key: "{i}",
                                         class: if i == aim.scope { "picker-scope selected" } else { "picker-scope" },
                                         title: "{scope.prefix}",
+                                        onmousedown: move |e| e.prevent_default(),
                                         onclick: move |_| app.dispatch(Msg::PickerScope(i)),
                                         "{scope.name}"
                                     }

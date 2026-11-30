@@ -313,6 +313,12 @@ mod tests {
             body: None,
         });
         round_trips(Ask::StartLocalIssue { id: new.id.clone() });
+        round_trips(Ask::StartLocalIssueAs {
+            id: new.id.clone(),
+            retry: true,
+            launch: tsumugi_model::TryAs::parse("review:opus").unwrap(),
+            worker: tsumugi_model::TryAs::default(),
+        });
         round_trips(Ask::TryLocalIssue {
             id: new.id.clone(),
             tries: vec![
