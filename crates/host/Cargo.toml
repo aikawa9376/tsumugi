@@ -33,7 +33,7 @@ similar = { version = "3.2.1", default-features = false, features = ["std"] }
 sysinfo = { version = "0.39.6", default-features = false, features = ["system"] }
 toml.workspace = true
 thiserror.workspace = true
-tokio.workspace = true
+tokio = { workspace = true, features = ["signal"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 core-foundation.workspace = true
