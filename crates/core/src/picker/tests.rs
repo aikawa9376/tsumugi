@@ -1363,6 +1363,86 @@ fn files_of(worktree: &str, names: &[&str]) -> PickChange {
 }
 
 #[test]
+fn attachment_picker_searches_files_and_switches_to_resources_over_a_form() {
+    let run = scoped("")
+        .with_state(|state| {
+            state.overlays.new_task = Some(crate::overlay::NewTask {
+                environment: here(),
+                project: "p1".into(),
+                start: true,
+                attached: Vec::new(),
+            });
+        })
+        .send(Msg::Perform {
+            action: crate::actions::Action::AttachFile,
+            key: None,
+            probe: Box::default(),
+        });
+    assert_eq!(
+        crate::overlay::holder(run.state()),
+        Some(crate::overlay::Holder::Picker)
+    );
+    assert_eq!(
+        picker(&run)
+            .scopes
+            .iter()
+            .map(|s| s.name.as_str())
+            .collect::<Vec<_>>(),
+        ["Files", "Resources"]
+    );
+    assert_eq!(
+        asked(&run).flatten().map(|s| s.files),
+        Some(BTreeSet::from([PathBuf::from("/r/a")]))
+    );
+    let run = run
+        .tell(files_of("/r/a", &["src/picker.rs", "README.md"]))
+        .tell(resources(&[(
+            "/r",
+            "https://example.com/picker",
+            Some("picker resource"),
+        )]))
+        .send(Msg::PickerQuery("pick".into()));
+    assert_eq!(names(&run), ["picker.rs"]);
+    let run = run.send(ctrl("g"));
+    assert_eq!(names(&run), ["picker resource"]);
+    assert_eq!(picker(&run).list.query, "pick");
+    let run = run.send(Msg::PickerKey(Key::new("G").ctrl().shift()));
+    assert_eq!(names(&run), ["picker.rs"]);
+    let run = run.send(Msg::PickerScope(1));
+    assert_eq!(names(&run), ["picker resource"]);
+    let run = run.send(Msg::PickerChoose(0));
+    assert_eq!(
+        run.state().overlays.new_task.as_ref().unwrap().attached,
+        [PathBuf::from("https://example.com/picker")]
+    );
+}
+
+#[test]
+fn attachment_picker_attaches_a_searched_file_with_enter() {
+    let run = scoped("")
+        .with_state(|state| {
+            state.overlays.new_task = Some(crate::overlay::NewTask {
+                environment: here(),
+                project: "p1".into(),
+                start: true,
+                attached: Vec::new(),
+            });
+        })
+        .send(Msg::Perform {
+            action: crate::actions::Action::AttachFile,
+            key: None,
+            probe: Box::default(),
+        })
+        .tell(files_of("/r/a", &["src/picker.rs"]))
+        .send(Msg::PickerQuery("pick".into()))
+        .send(key("Enter"));
+    assert_eq!(
+        run.state().overlays.new_task.as_ref().unwrap().attached,
+        [PathBuf::from("/r/a/src/picker.rs")]
+    );
+}
+
+#[test]
 fn the_files_of_the_project_shown_are_asked_of_the_host_only_while_a_scope_searches_them() {
     let run = scoped("");
     assert_eq!(

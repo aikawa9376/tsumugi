@@ -251,13 +251,7 @@ fn a_file_is_picked_among_the_files_of_the_worktree_shown() {
         picker.purpose,
         crate::picker::Purpose::Attach(Input::NewTask)
     );
-    assert_eq!(
-        picker.aim().sources,
-        [
-            crate::settings::PickerSource::Files,
-            crate::settings::PickerSource::Resources
-        ]
-    );
+    assert_eq!(picker.aim().sources, [crate::settings::PickerSource::Files]);
 }
 
 #[test]

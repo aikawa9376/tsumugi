@@ -13,7 +13,7 @@ use crate::effect::Effect;
 use crate::host::Hosts;
 use crate::keymap::{Context, Step};
 use crate::msg::Msg;
-use crate::settings::PickerSource;
+use crate::settings::{PickerScope, PickerSource};
 use crate::state::ViewState;
 use crate::tree::Place;
 use crate::tree::nav;
@@ -340,7 +340,11 @@ pub(crate) fn open(state: &mut ViewState, purpose: Purpose) -> Vec<Effect> {
         within,
         environment,
         home: home.clone(),
-        scopes: state.config.settings.picker.scopes.clone(),
+        scopes: if matches!(purpose, Purpose::Attach(_)) {
+            PickerScope::attachable()
+        } else {
+            state.config.settings.picker.scopes.clone()
+        },
         place: state.content.place.clone(),
         ..GoPicker::new(Filer::new([home]))
     };
