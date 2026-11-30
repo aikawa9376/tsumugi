@@ -46,6 +46,8 @@ async fn work() -> Work {
     let main = root.join("api");
     std::fs::create_dir(&main).unwrap();
     git(&main, &["init", "-q", "-b", "main"]);
+    git(&main, &["config", "user.name", "Test"]);
+    git(&main, &["config", "user.email", "test@example.invalid"]);
     commit(&main, "shared.txt", "one\n");
     let feature = tsumugi_vcs::worktree::create(&main, "feature", None)
         .await
@@ -129,6 +131,8 @@ async fn merging_one_attempt_closes_the_issue_and_names_the_others_worktrees() {
     let main = root.join("api");
     std::fs::create_dir(&main).unwrap();
     git(&main, &["init", "-q", "-b", "main"]);
+    git(&main, &["config", "user.name", "Test"]);
+    git(&main, &["config", "user.email", "test@example.invalid"]);
     commit(&main, "shared.txt", "one\n");
     let base = git(&main, &["rev-parse", "HEAD"]);
     let mut worktrees = Vec::new();

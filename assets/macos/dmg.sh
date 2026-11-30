@@ -4,8 +4,7 @@
 #
 #   dmg.sh <version> <dist>
 #
-# The release runs this with the tag's version; CI runs it with a
-# placeholder, so a release is never its first run.
+# The release runs this with the tag's version.
 set -euo pipefail
 version=$1
 dist=$2

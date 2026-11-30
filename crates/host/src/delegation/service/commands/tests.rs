@@ -219,12 +219,7 @@ async fn an_agent_removes_a_resource_by_its_id_and_cannot_remove_one_twice() {
 /// A terminal host serving in `dir`, and a terminal running there.
 async fn serving(dir: &Path) -> (Daemon, u128) {
     let socket = dir.join("daemon.sock");
-    let serving = socket.clone();
-    crate::environment::spawn(async move {
-        Daemon::serve(&serving, Duration::from_millis(20), |_| {})
-            .await
-            .unwrap()
-    });
+    crate::testing::serve_terminal(socket.clone());
     let daemon = Daemon::new(socket);
     for _ in 0..100 {
         if daemon.sessions().await.is_ok() {
@@ -1400,12 +1395,7 @@ async fn serving_an_agent(dir: &Path) -> (Daemon, tempfile::TempDir) {
         .unwrap();
     tsumugi_sys::fs::set_mode(sockets.path(), 0o700).unwrap();
     let socket = sockets.path().join("agents.sock");
-    let serving = socket.clone();
-    crate::environment::spawn(async move {
-        Daemon::serve(&serving, Duration::from_millis(20), |_| {})
-            .await
-            .unwrap()
-    });
+    crate::testing::serve_terminal(socket.clone());
     let daemon = Daemon::new(socket);
     for _ in 0..100 {
         if daemon.sessions().await.is_ok() {

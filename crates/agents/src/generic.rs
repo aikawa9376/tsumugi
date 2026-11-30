@@ -226,18 +226,23 @@ mod tests {
 
     #[test]
     fn an_agent_is_installed_when_an_executable_of_its_name_lies_on_the_path() {
+        #[cfg(unix)]
         use std::os::unix::fs::PermissionsExt;
         let dir = std::env::temp_dir().join(format!("tsumugi-generic-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
-        let tool = dir.join("tool");
+        let tool = dir.join(if cfg!(windows) { "tool.exe" } else { "tool" });
         std::fs::write(&tool, "#!/bin/sh\n").unwrap();
+        #[cfg(unix)]
         std::fs::set_permissions(&tool, std::fs::Permissions::from_mode(0o755)).unwrap();
         let plain = dir.join("plain");
         std::fs::write(&plain, "text").unwrap();
-        let path = std::env::join_paths([Path::new("/nonexistent"), dir.as_path()]).unwrap();
+        let path = std::env::join_paths([dir.join("nonexistent"), dir.clone()]).unwrap();
         assert!(installed("tool", Some(&path)));
+        #[cfg(unix)]
         assert!(!installed("plain", Some(&path)), "not executable");
+        #[cfg(windows)]
+        assert!(installed("plain", Some(&path)));
         assert!(!installed("absent", Some(&path)));
         assert!(!installed("tool", None));
         assert!(!installed("", Some(&path)));

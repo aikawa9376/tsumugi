@@ -10,6 +10,45 @@ use tsumugi_model::profile::ProfileId;
 
 use crate::delegation::{Message, MessageId, Readiness, Session, SessionId};
 
+/// Run the native socket binder apart from the tests: its umask is process-wide.
+#[cfg(unix)]
+pub fn serve_terminal(socket: std::path::PathBuf) {
+    tokio::spawn(async move {
+        let mut child = tokio::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "testing::terminal_fixture", "--ignored"])
+            .env("TSUMUGI_TEST_TERMINAL_SOCKET", socket)
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .kill_on_drop(true)
+            .spawn()
+            .unwrap();
+        assert!(child.wait().await.unwrap().success());
+    });
+}
+
+#[cfg(not(unix))]
+pub fn serve_terminal(socket: std::path::PathBuf) {
+    tokio::spawn(async move {
+        tsumugi_term::Daemon::serve(&socket, std::time::Duration::from_millis(20), |_| {})
+            .await
+            .unwrap();
+    });
+}
+
+#[cfg(unix)]
+#[tokio::test]
+#[ignore = "started in a subprocess to isolate the socket binder's umask"]
+async fn terminal_fixture() {
+    let socket = std::env::var_os("TSUMUGI_TEST_TERMINAL_SOCKET").unwrap();
+    tsumugi_term::Daemon::serve(
+        std::path::Path::new(&socket),
+        std::time::Duration::from_millis(20),
+        |_| {},
+    )
+    .await
+    .unwrap();
+}
+
 /// Tsumugi's record of a running Claude Code session called `name` in
 /// `/repo`, which the user started and which is ready.
 pub fn record(name: &str) -> RecordBuilder {

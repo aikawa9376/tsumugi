@@ -14,7 +14,7 @@ pub mod github;
 pub mod integrate;
 mod picture;
 mod review;
-#[cfg(all(test, unix))]
+#[cfg(test)]
 mod testing;
 mod view;
 pub mod worktree;
@@ -203,16 +203,10 @@ mod tests {
 
     use super::*;
 
-    fn scratch(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("tsumugi-vcs-{name}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        dir
-    }
-
     #[test]
     fn only_git_metadata_identifies_a_repository() {
-        let dir = scratch("detect");
+        let scratch = crate::testing::outside_repository();
+        let dir = scratch.path();
         for d in [
             "jj/.jj",
             "jj/src",

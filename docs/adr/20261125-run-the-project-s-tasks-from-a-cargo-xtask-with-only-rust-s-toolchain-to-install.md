@@ -7,16 +7,15 @@ Status: Accepted
 The quality gate, the tests' isolation and the bundles were recipes for a
 task runner, whose tools came from a Nix development shell. Neither is on
 every machine Tsumugi is developed on, and Nix does not run on Windows, so the
-gate could not be run as written there, CI ran Windows another way, and a test
+gate could not be run as written there, Windows used another route, and a test
 of a recipe failed wherever the task runner was missing.
 
 ## Decision
 
 The project's tasks are a Rust program in the workspace, run through Cargo as
 an xtask. Developing Tsumugi needs only rustup, which reads the pinned
-toolchain, and the platform's own packages; CI installs the same and runs the
-same tasks on every platform. The tasks are tested as Rust code, by what they
-would run, rather than by running them.
+toolchain, and the platform's own packages. The tasks are tested as Rust
+code, by what they would run, rather than by running them.
 
 ## Alternatives considered
 
@@ -28,7 +27,7 @@ would run, rather than by running them.
 
 ## Consequences
 
-- The gate is one command, the same locally and in CI on every platform.
+- The gate is one command on every platform.
 - The system libraries the window links come from the platform's packages,
   not pinned by a lock file.
 - Nix remains only a way to build the package.

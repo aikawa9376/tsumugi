@@ -99,9 +99,7 @@ impl Task {
     /// What it does, and what it takes, as `cargo xtask` lists it.
     fn about(self) -> &'static str {
         match self {
-            Task::Ci => {
-                "everything CI runs on this platform, the tests in the Neovim the app carries"
-            }
+            Task::Ci => "the full platform quality gate, with the Neovim the app carries",
             Task::Fmt => "format every source",
             Task::FmtCheck => "check formatting without changing files",
             Task::Lint => "lint with every warning as an error",
@@ -174,7 +172,7 @@ fn gate(os: Os) -> Vec<Task> {
     match os {
         // A work machine runs Unix, so Windows builds no headless executable;
         // the Python checks are about the bundles, which Unix makes.
-        Os::Windows => vec![FmtCheck, Lint, StampCheck, TestNeovim, Sweep],
+        Os::Windows => vec![FmtCheck, Lint, StampCheck, TestNeovim],
         // The licences are checked where the app that ships them is built.
         Os::Macos => vec![
             FmtCheck,
@@ -185,7 +183,6 @@ fn gate(os: Os) -> Vec<Task> {
             LicensesCheck,
             TestNeovim,
             TestHeadless,
-            Sweep,
         ],
         Os::Linux => vec![
             FmtCheck,
@@ -195,7 +192,6 @@ fn gate(os: Os) -> Vec<Task> {
             BundleTest,
             TestNeovim,
             TestHeadless,
-            Sweep,
         ],
     }
 }
@@ -547,9 +543,7 @@ fn test(args: &[String], nvim: Option<&Path>) -> Result<(), String> {
     if let Some(nvim) = nvim {
         command.env("TSUMUGI_NVIM", nvim);
     }
-    let tested = run(&mut command);
-    sweep()?;
-    tested
+    run(&mut command)
 }
 
 /// The Neovim the app carries, fetched and checked against its pin.
@@ -595,15 +589,33 @@ fn build_macos() -> Result<(), String> {
         .arg(macos_app()))
 }
 
+fn with_cleanup(
+    work: impl FnOnce() -> Result<(), String>,
+    cleanup: impl FnOnce() -> Result<(), String>,
+) -> Result<(), String> {
+    let result = work();
+    match (result, cleanup()) {
+        (Ok(()), result) | (result, Ok(())) => result,
+        (Err(work), Err(cleanup)) => Err(format!("{work}; {cleanup}")),
+    }
+}
+
 fn perform(task: Task, args: &[String]) -> Result<(), String> {
+    perform_inner(task, args, false)
+}
+
+fn perform_inner(task: Task, args: &[String], in_gate: bool) -> Result<(), String> {
     match task {
-        Task::Ci => {
-            for task in gate(Os::current()) {
-                eprintln!("== {}", task.name());
-                perform(task, &[])?;
-            }
-            Ok(())
-        }
+        Task::Ci => with_cleanup(
+            || {
+                for task in gate(Os::current()) {
+                    eprintln!("== {}", task.name());
+                    perform_inner(task, &[], true)?;
+                }
+                Ok(())
+            },
+            sweep,
+        ),
         Task::Fmt => run(cargo().args(["fmt", "--all"])),
         Task::FmtCheck => run(cargo().args(["fmt", "--all", "--check"])),
         Task::Lint => run(gate_cargo().args([
@@ -614,13 +626,17 @@ fn perform(task: Task, args: &[String]) -> Result<(), String> {
             "-D",
             "warnings",
         ])),
-        Task::Test => test(args, None),
+        Task::Test => with_cleanup(|| test(args, None), sweep),
         Task::TestNeovim => {
             let nvim = match args.first() {
                 Some(nvim) => PathBuf::from(nvim),
                 None => carried_neovim()?,
             };
-            test(&[], Some(&nvim))
+            if in_gate {
+                test(&[], Some(&nvim))
+            } else {
+                with_cleanup(|| test(&[], Some(&nvim)), sweep)
+            }
         }
         Task::TestHeadless => {
             let target = headless_target(std::env::var_os("CARGO_TARGET_DIR").as_deref());

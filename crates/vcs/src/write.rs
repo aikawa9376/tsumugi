@@ -503,9 +503,15 @@ mod tests {
         assert!(ok, "git {args:?}");
     }
 
+    fn identity(dir: &Path) {
+        git_in(dir, &["config", "user.name", "Test"]);
+        git_in(dir, &["config", "user.email", "test@example.invalid"]);
+    }
+
     fn repo() -> tempfile::TempDir {
         let dir = tempfile::tempdir().unwrap();
         git_in(dir.path(), &["init", "-q"]);
+        identity(dir.path());
         dir
     }
 
@@ -971,6 +977,7 @@ mod tests {
     fn conflicting() -> tempfile::TempDir {
         let dir = tempfile::tempdir().unwrap();
         git_in(dir.path(), &["init", "-q", "-b", "main"]);
+        identity(dir.path());
         for (branch, text) in [("feature", "feature\n"), ("main", "main\n")] {
             if branch == "feature" {
                 committed(dir.path(), &[("f.txt", "base\n")]);
@@ -1157,6 +1164,7 @@ mod tests {
     fn parted() -> tempfile::TempDir {
         let dir = tempfile::tempdir().unwrap();
         git_in(dir.path(), &["init", "-q", "-b", "main"]);
+        identity(dir.path());
         committed(dir.path(), &[("f.txt", "base\n")]);
         git_in(dir.path(), &["switch", "-q", "-c", "feature"]);
         write(dir.path(), "side.txt", "side\n");

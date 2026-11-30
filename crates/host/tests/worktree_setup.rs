@@ -11,6 +11,9 @@ use tsumugi_host::{terminals, worktree_setup};
 use tsumugi_model::{SetupChoice, SetupOutcome, SetupRunPolicy};
 use tsumugi_term::Daemon;
 
+#[path = "support/daemon.rs"]
+mod daemon_fixture;
+
 async fn daemon() -> (Daemon, tempfile::TempDir) {
     let dir = tempfile::Builder::new()
         .prefix("tsumugi-setup-")
@@ -18,12 +21,7 @@ async fn daemon() -> (Daemon, tempfile::TempDir) {
         .unwrap();
     tsumugi_sys::fs::set_mode(dir.path(), 0o700).unwrap();
     let socket = dir.path().join("daemon.sock");
-    let serving = socket.clone();
-    tokio::spawn(async move {
-        Daemon::serve(&serving, Duration::from_millis(20), |_| {})
-            .await
-            .unwrap()
-    });
+    daemon_fixture::serve_process(socket.clone());
     let daemon = Daemon::new(socket);
     for _ in 0..100 {
         if daemon.sessions().await.is_ok() {

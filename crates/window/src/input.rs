@@ -394,7 +394,6 @@ async fn paste(app: AppCtx, field: bool) {
 use tsumugi_sys::desktop::Clip;
 
 /// Whether a form that takes attachments is open over the window.
-#[cfg(target_os = "linux")]
 fn form_open(app: AppCtx) -> bool {
     let overlays = app.overlays.peek();
     overlays.new_task.is_some()

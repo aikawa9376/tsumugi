@@ -698,7 +698,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_directory_outside_version_control_gets_no_worktree() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = crate::testing::outside_repository();
 
         let refused = create(dir.path(), "anything", None).await.unwrap_err();
 

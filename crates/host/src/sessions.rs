@@ -350,12 +350,28 @@ mod tests {
     fn a_conversation_resumed_runs_its_agent_s_resume_and_keeps_its_id() {
         use crate::execution::{StartRequest, resolve};
         let id = "019f7a4b-fee9-74d3-9977-5bc9bb134d11";
+        let state = tempfile::tempdir().unwrap();
+        let transcript = state
+            .path()
+            .join("projects/-repo")
+            .join(format!("{id}.jsonl"));
+        std::fs::create_dir_all(transcript.parent().unwrap()).unwrap();
+        std::fs::write(transcript, "{}\n").unwrap();
+        let mut settings = crate::settings::Settings::default();
+        settings
+            .profile_of_mut(tsumugi_model::Agent::Claude)
+            .launch
+            .env
+            .insert(
+                "CLAUDE_CONFIG_DIR".into(),
+                state.path().to_string_lossy().into_owned(),
+            );
         for (agent, resume) in [
             (tsumugi_model::Agent::Claude, ["--resume", id]),
             (tsumugi_model::Agent::Codex, ["resume", id]),
         ] {
             let launch = resolve(
-                &crate::settings::Settings::default(),
+                &settings,
                 StartRequest {
                     agent,
                     cwd: "/repo".into(),
