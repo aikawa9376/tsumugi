@@ -160,6 +160,16 @@ network, on every interface at port 47130 unless `--listen` names an address.
 It starts the hosts when none runs but never stops or replaces one, and it keeps serving across a
 replaced work host.
 
+`tsumugi remote tailcat` serves this instance through Tailcat while the
+command runs, displaying its address and a QR code. It requires Tailcat
+v0.8.0 on PATH and keeps a private, stable Tailcat identity per instance.
+It uses an already running gateway without changing its settings; otherwise it
+starts and announces a gateway for the lifetime of the command. Its hosts
+continue running when the command ends. `--pair` also opens the usual
+short-lived pairing window and asks for the client's code in the same terminal.
+Pairing is not opened without that option. Keep the displayed Tailcat address
+private, and use it in the Android app to connect from the internet or LAN.
+
 To pair, run `tsumugi connect pair <address>` on the client. On the work
 machine, run `tsumugi remote pair` and type the code the client shows once its
 request appears. The client then keeps the work machine.
