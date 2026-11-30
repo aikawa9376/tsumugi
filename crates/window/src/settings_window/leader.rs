@@ -7,7 +7,7 @@ use tsumugi_model::profile::{AgentProfile, ProfileId};
 use tsumugi_model::{ProfileModels, ProviderModel};
 
 use super::{Change, set_number};
-use crate::components::{NumberField, SettingGroup, SettingRow, TextField, Toggle};
+use crate::components::{NumberField, Select, SettingGroup, SettingRow, TextField, Toggle};
 use crate::settings::Settings;
 
 /// The tier as the settings hold it with `edit` made of it; a tier left with
@@ -34,36 +34,25 @@ fn held(settings: &Settings, tier: Tier) -> Option<&WorkerTier> {
     settings.worker_tiers.resolve(tier).ok()
 }
 
-fn profile_choices(
-    profiles: &[AgentProfile],
-    selected: Option<&ProfileId>,
-) -> Vec<(String, String)> {
-    let mut choices = vec![(String::new(), "Default".into())];
-    choices.extend(profiles.iter().map(|profile| {
-        (
-            profile.id.to_string(),
-            tsumugi_core::profiles::offered_as(profile),
-        )
-    }));
-    if let Some(selected) = selected
-        && !profiles.iter().any(|profile| &profile.id == selected)
-    {
-        choices.push((selected.to_string(), selected.to_string()));
-    }
-    choices
+fn profile_choices(profiles: &[AgentProfile]) -> Vec<(String, String)> {
+    std::iter::once((String::new(), "Default".into()))
+        .chain(profiles.iter().map(|profile| {
+            (
+                profile.id.to_string(),
+                tsumugi_core::profiles::offered_as(profile),
+            )
+        }))
+        .collect()
 }
 
-fn model_choices(models: &[ProviderModel], selected: &str) -> Vec<ProviderModel> {
-    let mut choices = models.to_vec();
-    if !selected.is_empty() && !models.iter().any(|model| model.id == selected) {
-        choices.push(ProviderModel {
-            id: selected.into(),
-            name: selected.into(),
-            description: String::new(),
-            resolved: None,
-        });
-    }
-    choices
+fn model_choices(models: &[ProviderModel]) -> Vec<(String, String)> {
+    std::iter::once((String::new(), "Default".into()))
+        .chain(
+            models
+                .iter()
+                .map(|model| (model.id.clone(), model.name.clone())),
+        )
+        .collect()
 }
 
 fn catalog_models<'a>(
@@ -106,10 +95,7 @@ pub(super) fn LeaderPane(
         .map(ToString::to_string)
         .unwrap_or_default();
     let effective_leader_profile = leader_profile.as_ref().unwrap_or(&default).clone();
-    let leader_models = model_choices(
-        catalog_models(&catalog, &profiles, &effective_leader_profile),
-        &now.leader.model,
-    );
+    let leader_models = catalog_models(&catalog, &profiles, &effective_leader_profile);
     rsx! {
         SettingGroup { title: "Language",
             SettingRow { label: "Language", hint: "What a leader says to you, such as ja or en; empty for the language of the environment's locale. What you do not read stays English.",
@@ -125,33 +111,28 @@ pub(super) fn LeaderPane(
         }
         SettingGroup { title: "Leader",
             SettingRow { label: "Profile", hint: "The profile the leader's own session starts from, by id; empty for the profile new sessions start from.",
-                select {
-                    aria_label: "Leader profile",
+                Select {
+                    label: "Leader profile",
                     value: "{leader_profile_value}",
-                    onchange: move |event| {
-                        let profile = event.value().parse().ok();
+                    choices: profile_choices(&profiles),
+                    onchange: move |value: String| {
+                        let profile = value.parse().ok();
                         change(Box::new(move |s: &mut Settings| {
                             s.leader.profile = profile;
                             s.leader.model.clear();
                         }));
-                    },
-                    for (id, label) in profile_choices(&profiles, leader_profile.as_ref()) {
-                        option { key: "{id}", value: "{id}", selected: id == leader_profile_value, "{label}" }
                     }
                 }
             }
             SettingRow { label: "Model", hint: "The model the leader's own session starts; empty for its agent's default.",
-                select {
-                    aria_label: "Leader model",
+                Select {
+                    label: "Leader model",
                     value: "{now.leader.model}",
+                    choices: model_choices(leader_models),
                     onchange: move |event| {
-                        let model = event.value();
+                        let model = event;
                         change(Box::new(move |s: &mut Settings| s.leader.model = model));
                     },
-                    option { value: "", selected: now.leader.model.is_empty(), "Default" }
-                    for model in leader_models {
-                        option { key: "{model.id}", value: "{model.id}", selected: model.id == now.leader.model, "{model.name}" }
-                    }
                 }
             }
             SettingRow { label: "Workers at once", hint: "The most workers a leader keeps at work.",
@@ -209,10 +190,7 @@ fn WorkerTierRow(
         .map(ToString::to_string)
         .unwrap_or_default();
     let effective_profile = current.profile.as_ref().unwrap_or(&default).clone();
-    let models = model_choices(
-        catalog_models(&catalog, &profiles, &effective_profile),
-        &current.model,
-    );
+    let models = catalog_models(&catalog, &profiles, &effective_profile);
     rsx! {
         SettingRow {
             label: tier.name().to_string(),
@@ -221,33 +199,27 @@ fn WorkerTierRow(
                 Tier::Standard => "Tasks of ordinary size.",
                 Tier::Heavy => "Large or hard tasks.",
             }.to_string(),
-            select {
-                value: "{profile_value}",
-                aria_label: format!("{} profile", tier.name()),
-                onchange: move |event| {
-                    let profile = event.value().parse().ok();
+            Select {
+                label: format!("{} profile", tier.name()),
+                value: profile_value,
+                choices: profile_choices(&profiles),
+                onchange: move |value: String| {
+                    let profile = value.parse().ok();
                     change(Box::new(move |s: &mut Settings| {
                         let next = edited_tier_profile(tier_mut(s, tier).as_ref(), profile);
                         *tier_mut(s, tier) = next;
                     }));
-                },
-                for (id, label) in profile_choices(&profiles, current.profile.as_ref()) {
-                    option { key: "{id}", value: "{id}", selected: id == profile_value, "{label}" }
                 }
             }
-            select {
-                value: "{current.model}",
-                aria_label: format!("{} model", tier.name()),
-                onchange: move |event| {
-                    let value = event.value();
+            Select {
+                label: format!("{} model", tier.name()),
+                value: current.model.clone(),
+                choices: model_choices(models),
+                onchange: move |value| {
                     change(Box::new(move |s: &mut Settings| {
                         let next = edited_tier(tier_mut(s, tier).as_ref(), |t| t.model = value);
                         *tier_mut(s, tier) = next;
                     }));
-                },
-                option { value: "", selected: current.model.is_empty(), "Default" }
-                for model in models {
-                    option { key: "{model.id}", value: "{model.id}", selected: model.id == current.model, "{model.name}" }
                 }
             }
         }
@@ -278,27 +250,6 @@ mod tests {
     }
 
     #[test]
-    fn profile_choices_keep_a_saved_profile_missing_from_the_candidates() {
-        let profile: tsumugi_model::profile::ProfileId = "removed-profile".parse().unwrap();
-        let choices = profile_choices(&[], Some(&profile));
-        assert_eq!(
-            choices,
-            [
-                (String::new(), "Default".into()),
-                ("removed-profile".into(), "removed-profile".into())
-            ]
-        );
-    }
-
-    #[test]
-    fn model_choices_keep_a_saved_model_missing_from_the_catalog() {
-        let choices = model_choices(&[], "custom-model");
-        assert_eq!(choices.len(), 1);
-        assert_eq!(choices[0].id, "custom-model");
-        assert_eq!(choices[0].name, "custom-model");
-    }
-
-    #[test]
     fn changing_a_tier_profile_clears_its_old_model() {
         let old: tsumugi_model::profile::ProfileId = "old".parse().unwrap();
         let new: tsumugi_model::profile::ProfileId = "new".parse().unwrap();
@@ -313,5 +264,54 @@ mod tests {
                 model: String::new()
             })
         );
+    }
+
+    #[test]
+    fn model_choices_start_with_default_and_use_catalog_names() {
+        let model = ProviderModel {
+            id: "sonnet".into(),
+            name: "Claude Sonnet".into(),
+            description: String::new(),
+            resolved: None,
+        };
+        assert_eq!(
+            model_choices(&[model]),
+            [
+                (String::new(), "Default".into()),
+                ("sonnet".into(), "Claude Sonnet".into())
+            ]
+        );
+    }
+
+    #[test]
+    fn catalog_models_match_both_profile_and_agent() {
+        let profile = AgentProfile::builtin(tsumugi_model::Agent::Codex);
+        let stale = ProfileModels {
+            profile: profile.id.clone(),
+            agent: tsumugi_model::Agent::Claude,
+            home: None,
+            default: false,
+            models: Some(vec![ProviderModel {
+                id: "stale".into(),
+                name: "Stale".into(),
+                description: String::new(),
+                resolved: None,
+            }]),
+        };
+        let current = ProfileModels {
+            profile: profile.id.clone(),
+            agent: tsumugi_model::Agent::Codex,
+            home: None,
+            default: false,
+            models: Some(vec![ProviderModel {
+                id: "current".into(),
+                name: "Current".into(),
+                description: String::new(),
+                resolved: None,
+            }]),
+        };
+        let catalog = [stale, current];
+        let models = catalog_models(&catalog, &[profile.clone()], &profile.id);
+        assert_eq!(models[0].id, "current");
     }
 }
