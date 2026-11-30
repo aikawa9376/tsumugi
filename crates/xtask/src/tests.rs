@@ -14,7 +14,6 @@ fn each_platform_s_gate_runs_its_own_checks() {
         BundleTest,
         TestNeovim,
         TestHeadless,
-        Sweep,
     ];
     // (platform, what its gate runs)
     let cases: [(Os, &[Task]); 3] = [
@@ -30,17 +29,42 @@ fn each_platform_s_gate_runs_its_own_checks() {
                 LicensesCheck,
                 TestNeovim,
                 TestHeadless,
-                Sweep,
             ],
         ),
         // A work machine runs Unix, so Windows builds no headless executable.
-        (
-            Os::Windows,
-            &[FmtCheck, Lint, StampCheck, TestNeovim, Sweep],
-        ),
+        (Os::Windows, &[FmtCheck, Lint, StampCheck, TestNeovim]),
     ];
     for (os, want) in cases {
         assert_eq!(gate(os), want, "{os:?}");
+    }
+}
+
+#[test]
+fn cleanup_runs_once_after_success_or_failure_and_preserves_errors() {
+    use std::cell::Cell;
+    for (work, clean, expected) in [
+        (Ok(()), Ok(()), Ok(())),
+        (Err("test failed"), Ok(()), Err("test failed")),
+        (Ok(()), Err("sweep failed"), Err("sweep failed")),
+        (
+            Err("test failed"),
+            Err("sweep failed"),
+            Err("test failed; sweep failed"),
+        ),
+    ] {
+        let calls = Cell::new(0);
+        let result = with_cleanup(
+            || work.map_err(str::to_owned),
+            || {
+                calls.set(calls.get() + 1);
+                clean.map_err(str::to_owned)
+            },
+        );
+        assert_eq!(calls.get(), 1);
+        assert_eq!(
+            result.as_ref().map_err(String::as_str),
+            expected.as_ref().map_err(|e| *e)
+        );
     }
 }
 

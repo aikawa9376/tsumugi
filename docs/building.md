@@ -19,7 +19,8 @@ For a focused, isolated test run, pass Cargo test arguments, for example
 These use `TSUMUGI_NVIM` when set, otherwise the bundled Neovim if present,
 then `nvim` on `PATH`.
 
-Run `cargo xtask ci` before submitting a change; it runs formatting, Clippy,
+Verify each change with checks appropriate to its scope. Run `cargo xtask ci`
+for cross-cutting changes and before a release; it runs formatting, Clippy,
 release checks, workspace tests with the pinned Neovim, and the headless build
 on the current platform. On macOS it also checks the generated licenses.
 Pushes and pull requests do not run CI; run the gate on each relevant platform
@@ -31,11 +32,10 @@ The gate builds the version without the desktop runtime in its
 own target directory, so `target/debug/tsumugi` stays the desktop build.
 `cargo xtask run` runs it.
 
-Cargo keeps every build it made of a crate. The full gate ends with
-`cargo xtask sweep`, which keeps the newest builds of each and takes the rest
-away. The gate disables incremental compilation unless `CARGO_INCREMENTAL`
-is set; focused test runs use Cargo's normal incremental setting. Run
-`cargo xtask sweep` separately when the target directory needs cleaning.
+Cargo keeps every build it made of a crate. Tests and the full gate end with a
+sweep, even when a check fails, keeping the newest builds of each and taking
+the rest away. Their builds disable incremental compilation unless
+`CARGO_INCREMENTAL` is set. Run `cargo xtask sweep` separately when needed.
 
 ## Packaging
 
