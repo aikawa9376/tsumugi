@@ -10,7 +10,7 @@ use std::{
 use serde_json::{Value, json};
 use tokio::{
     io::{AsyncBufRead, AsyncBufReadExt, AsyncWrite, AsyncWriteExt, BufReader},
-    sync::Mutex,
+    sync::{Mutex, mpsc, oneshot},
 };
 
 use super::{
@@ -475,9 +475,24 @@ where
     daemon.ask(Command::Context, None).await?;
     let mut initialized = false;
     let mut background: Option<Background> = None;
-    let mut waits: HashMap<String, Background> = HashMap::new();
+    let mut waits: HashMap<String, oneshot::Sender<()>> = HashMap::new();
+    // A wait must not hold up later calls, but other calls keep their order
+    // and must finish even when their client disconnects.
+    let (calls, mut queued) =
+        mpsc::unbounded_channel::<(Value, std::result::Result<Command, String>, Option<String>)>();
+    let (worker_daemon, worker_output) = (daemon.clone(), output.clone());
+    crate::environment::spawn(async move {
+        while let Some((id, command, thread)) = queued.recv().await {
+            let result = tool_answer(&worker_daemon, command, thread).await;
+            let _ = send(
+                &worker_output,
+                json!({"jsonrpc": "2.0", "id": id, "result": result}),
+            )
+            .await;
+        }
+    });
     loop {
-        waits.retain(|_, task| !task.0.is_finished());
+        waits.retain(|_, cancel| !cancel.is_closed());
         let bytes = tokio::select! {
             frame = async {
                 if input.fill_buf().await.map_err(Error::storage)?.is_empty() {
@@ -553,35 +568,28 @@ where
                 let thread = params["_meta"]["threadId"].as_str().map(String::from);
                 let command = command(name, params["arguments"].clone());
                 let is_wait = matches!(&command, Ok(Command::Wait(_)));
-                let (daemon, output, response_id) = (daemon.clone(), output.clone(), id.clone());
-                let task = crate::environment::spawn(async move {
-                    let answer = match command {
-                        Ok(command) => daemon
-                            .ask(command, thread)
-                            .await
-                            .map_err(|error| error.to_string()),
-                        Err(error) => Err(error),
-                    };
-                    let result = match answer {
-                        // A text answer is handed over as it reads, not as JSON.
-                        Ok(Value::String(text)) => {
-                            json!({"isError": false, "content": [{"type": "text", "text": text}]})
-                        }
-                        Ok(value) => {
-                            json!({"isError": false, "content": [{"type": "text", "text": value.to_string()}]})
-                        }
-                        Err(error) => {
-                            json!({"isError": true, "content": [{"type": "text", "text": error}]})
-                        }
-                    };
-                    send(
-                        &output,
-                        json!({"jsonrpc": "2.0", "id": response_id, "result": result}),
-                    )
-                    .await
-                });
                 if is_wait {
-                    waits.insert(id.to_string(), Background(task));
+                    let (cancel, cancelled) = oneshot::channel::<()>();
+                    waits.insert(id.to_string(), cancel);
+                    let (daemon, output) = (daemon.clone(), output.clone());
+                    crate::environment::spawn(async move {
+                        // Once the answer exists, cancellation cannot interrupt
+                        // a partially written JSON frame.
+                        let result = {
+                            tokio::select! {
+                                biased;
+                                _ = cancelled => return,
+                                result = tool_answer(&daemon, command, thread) => result,
+                            }
+                        };
+                        let _ = send(
+                            &output,
+                            json!({"jsonrpc": "2.0", "id": id, "result": result}),
+                        )
+                        .await;
+                    });
+                } else {
+                    calls.send((id, command, thread)).map_err(Error::storage)?;
                 }
                 continue;
             }
@@ -595,6 +603,29 @@ where
             json!({"jsonrpc": "2.0", "id": id, "result": result}),
         )
         .await?;
+    }
+}
+
+async fn tool_answer(
+    daemon: &impl Daemon,
+    command: std::result::Result<Command, String>,
+    thread: Option<String>,
+) -> Value {
+    let answer = match command {
+        Ok(command) => daemon
+            .ask(command, thread)
+            .await
+            .map_err(|error| error.to_string()),
+        Err(error) => Err(error),
+    };
+    match answer {
+        Ok(Value::String(text)) => {
+            json!({"isError": false, "content": [{"type": "text", "text": text}]})
+        }
+        Ok(value) => {
+            json!({"isError": false, "content": [{"type": "text", "text": value.to_string()}]})
+        }
+        Err(error) => json!({"isError": true, "content": [{"type": "text", "text": error}]}),
     }
 }
 
@@ -1130,6 +1161,146 @@ mod tests {
             .unwrap();
         input.write_all(format!("{}\n", json!({"jsonrpc":"2.0", "method":"notifications/cancelled", "params":{"requestId":2}})).as_bytes()).await.unwrap();
         tokio::time::timeout(Duration::from_secs(2), dropped.notified())
+            .await
+            .unwrap();
+        drop(input);
+        running.await.unwrap().unwrap();
+    }
+
+    #[tokio::test]
+    async fn cancelling_after_a_wait_response_starts_does_not_corrupt_the_frame() {
+        #[derive(Clone)]
+        struct Large;
+        impl Daemon for Large {
+            async fn ask(&self, command: Command, _: Option<String>) -> Result<Value> {
+                Ok(if matches!(command, Command::Wait(_)) {
+                    Value::String("x".repeat(4096))
+                } else {
+                    Value::Null
+                })
+            }
+        }
+        let (mut input, served) = tokio::io::duplex(4096);
+        let (output, write) = tokio::io::duplex(128);
+        let running = tokio::spawn(run(BufReader::new(served), write, Large, false));
+        let mut output = BufReader::new(output);
+        let mut line = String::new();
+        input
+            .write_all(format!("{}\n", rpc(1, "initialize", json!({}))).as_bytes())
+            .await
+            .unwrap();
+        output.read_line(&mut line).await.unwrap();
+        input
+            .write_all(
+                format!(
+                    "{}\n",
+                    rpc(2, "tools/call", json!({"name":"wait", "arguments":{}}))
+                )
+                .as_bytes(),
+            )
+            .await
+            .unwrap();
+        tokio::time::timeout(Duration::from_secs(2), output.fill_buf())
+            .await
+            .unwrap()
+            .unwrap();
+        input.write_all(format!("{}\n{}\n", json!({"jsonrpc":"2.0", "method":"notifications/cancelled", "params":{"requestId":2}}), rpc(3, "ping", json!({}))).as_bytes()).await.unwrap();
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        line.clear();
+        tokio::time::timeout(Duration::from_secs(2), output.read_line(&mut line))
+            .await
+            .unwrap()
+            .unwrap();
+        let response: Value = serde_json::from_str(&line).unwrap();
+        assert_eq!(response["id"], 2);
+        assert_eq!(
+            response["result"]["content"][0]["text"]
+                .as_str()
+                .unwrap()
+                .len(),
+            4096
+        );
+        line.clear();
+        tokio::time::timeout(Duration::from_secs(2), output.read_line(&mut line))
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(serde_json::from_str::<Value>(&line).unwrap()["id"], 3);
+        drop(input);
+        running.await.unwrap().unwrap();
+    }
+
+    #[tokio::test]
+    async fn non_wait_calls_reach_the_daemon_in_order() {
+        #[derive(Clone)]
+        struct Ordered(
+            Arc<tokio::sync::Notify>,
+            Arc<tokio::sync::Notify>,
+            Arc<tokio::sync::Notify>,
+        );
+        impl Daemon for Ordered {
+            async fn ask(&self, command: Command, _: Option<String>) -> Result<Value> {
+                match command {
+                    Command::StartSession(_) => {
+                        self.0.notify_one();
+                        self.1.notified().await;
+                    }
+                    Command::Close(_) => self.2.notify_one(),
+                    _ => {}
+                }
+                Ok(Value::Null)
+            }
+        }
+        let started = Arc::new(tokio::sync::Notify::new());
+        let finish = Arc::new(tokio::sync::Notify::new());
+        let closed = Arc::new(tokio::sync::Notify::new());
+        let (mut input, served) = tokio::io::duplex(4096);
+        let (_output, write) = tokio::io::duplex(4096);
+        let running = tokio::spawn(run(
+            BufReader::new(served),
+            write,
+            Ordered(started.clone(), finish.clone(), closed.clone()),
+            false,
+        ));
+        input
+            .write_all(
+                format!(
+                    "{}\n{}\n",
+                    rpc(1, "initialize", json!({})),
+                    rpc(
+                        2,
+                        "tools/call",
+                        json!({"name":"start_session", "arguments":{"prompt":"work"}})
+                    )
+                )
+                .as_bytes(),
+            )
+            .await
+            .unwrap();
+        tokio::time::timeout(Duration::from_secs(2), started.notified())
+            .await
+            .unwrap();
+        input
+            .write_all(
+                format!(
+                    "{}\n",
+                    rpc(
+                        3,
+                        "tools/call",
+                        json!({"name":"close_session", "arguments":{}})
+                    )
+                )
+                .as_bytes(),
+            )
+            .await
+            .unwrap();
+        assert!(
+            tokio::time::timeout(Duration::from_millis(100), closed.notified())
+                .await
+                .is_err()
+        );
+        finish.notify_one();
+        tokio::time::timeout(Duration::from_secs(2), closed.notified())
             .await
             .unwrap();
         drop(input);
