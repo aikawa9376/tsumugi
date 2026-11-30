@@ -77,7 +77,8 @@ folder or worktrees. Each role starts at Default and can keep its usual
 launch choices independently. The models offered are those the chosen
 setup's provider lists on the project's work host. `n` on the Issues
 heading saves it without starting it, and
-`task.start` ([keys](reference/keys.md#actions)) on an issue's row starts it. Each task is worked in a folder the
+`task.start` ([keys](reference/keys.md#actions)) on an issue's row offers the
+same leader and worker choices before starting it. Each task is worked in a folder the
 work host keeps for it alone, so the tasks of one project never wait for each
 other's directory. From the command line, `tsumugi issue create --project
 <project>` saves a task under the same rule for its title, and `tsumugi issue list --project <project>` lists a

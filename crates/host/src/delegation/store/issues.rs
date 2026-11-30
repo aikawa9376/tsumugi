@@ -183,7 +183,9 @@ impl Store {
         Ok(self
             .connection
             .query_row(
-                "SELECT COALESCE(t.profile, s.profile), t.model FROM local_issues i
+                "SELECT CASE WHEN g.issue IS NOT NULL THEN g.profile ELSE COALESCE(t.profile, s.profile) END,
+                        CASE WHEN g.issue IS NOT NULL THEN g.model ELSE t.model END FROM local_issues i
+                 LEFT JOIN issue_launches g ON g.issue = i.id
                  LEFT JOIN task_launches t ON t.issue = i.id
                  LEFT JOIN schedule_issues s ON s.issue = i.id WHERE i.id = ?1",
                 [id],
@@ -424,6 +426,45 @@ impl Store {
     pub fn retry_local_issue(&mut self, id: &str) -> Result<()> {
         self.change_local_issue(id, "queued", "state IN ('failed', 'cancelled')")?;
         self.forget_attempts(id)
+    }
+
+    pub fn start_local_issue_as(
+        &mut self,
+        id: &str,
+        retry: bool,
+        launch: TryAs,
+        worker: TryAs,
+    ) -> Result<()> {
+        let tx = self.connection.transaction()?;
+        let allowed = if retry {
+            "state IN ('failed', 'cancelled')"
+        } else {
+            "state = 'open'"
+        };
+        let changed = tx.execute(
+            &format!("UPDATE local_issues SET state = 'queued', session = NULL, error = NULL, worked = 0 WHERE id = ?1 AND {allowed}"),
+            [id],
+        )?;
+        if changed != 1 {
+            return Err(Error::new(
+                Code::Refused,
+                "The issue cannot be changed in its current state",
+            ));
+        }
+        tx.execute("DELETE FROM issue_attempts WHERE issue = ?1", [id])?;
+        let project: bool = tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM task_projects WHERE issue = ?1)",
+            [id],
+            |row| row.get(0),
+        )?;
+        if project {
+            tx.execute("INSERT INTO task_launches (issue, profile, model) VALUES (?1, ?2, ?3) ON CONFLICT(issue) DO UPDATE SET profile = excluded.profile, model = excluded.model", params![id, launch.profile, launch.model])?;
+            tx.execute("INSERT INTO task_worker_launches (issue, profile, model) VALUES (?1, ?2, ?3) ON CONFLICT(issue) DO UPDATE SET profile = excluded.profile, model = excluded.model", params![id, worker.profile, worker.model])?;
+        } else {
+            tx.execute("INSERT INTO issue_launches (issue, profile, model) VALUES (?1, ?2, ?3) ON CONFLICT(issue) DO UPDATE SET profile = excluded.profile, model = excluded.model", params![id, launch.profile, launch.model])?;
+        }
+        tx.commit()?;
+        Ok(())
     }
 
     /// Let go of the attempts of an issue now worked where it is; their
@@ -732,6 +773,55 @@ mod tests {
                 .is_err()
         );
         assert_eq!(store.local_issue_named(&new.id).unwrap().1.title, "After");
+    }
+
+    #[test]
+    fn selecting_launches_when_starting_and_retrying_a_saved_issue_is_atomic() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut store = Store::open(&directory.path().join("state.sqlite3")).unwrap();
+        let saved = issue("/work", "Review");
+        store.add_local_issue(saved.clone()).unwrap();
+        let launch = TryAs::parse("review:opus").unwrap();
+        let worker = TryAs::parse("codex:gpt-5").unwrap();
+        store
+            .start_local_issue_as(&saved.id, false, launch.clone(), worker.clone())
+            .unwrap();
+        assert_eq!(store.local_issue_launch(&saved.id).unwrap(), launch);
+        assert!(
+            store
+                .start_local_issue_as(&saved.id, false, TryAs::default(), TryAs::default())
+                .is_err()
+        );
+        assert_eq!(store.local_issue_launch(&saved.id).unwrap(), launch);
+        store.fail_local_issue(&saved.id, "failed").unwrap();
+        store
+            .start_local_issue_as(&saved.id, true, TryAs::default(), worker)
+            .unwrap();
+        assert_eq!(
+            store.local_issue_launch(&saved.id).unwrap(),
+            TryAs::default()
+        );
+        store.create_project("p1", "EC", "").unwrap();
+        let task = NewLocalIssue {
+            project: Some("p1".into()),
+            ..issue("/task", "Task")
+        };
+        store.add_local_issue(task.clone()).unwrap();
+        let leader = TryAs::parse("review:opus").unwrap();
+        let worker = TryAs::parse("codex:gpt-5").unwrap();
+        store
+            .start_local_issue_as(&task.id, false, leader.clone(), worker.clone())
+            .unwrap();
+        assert_eq!(store.local_issue_launch(&task.id).unwrap(), leader);
+        let kept: (Option<String>, Option<String>) = store
+            .connection
+            .query_row(
+                "SELECT profile, model FROM task_worker_launches WHERE issue = ?1",
+                [&task.id],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .unwrap();
+        assert_eq!(kept, (worker.profile, worker.model));
     }
 
     #[test]

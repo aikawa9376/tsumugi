@@ -27,6 +27,13 @@ pub enum Ask {
     StartLocalIssue {
         id: String,
     },
+    /// Queue a saved issue with the choices made in the window.
+    StartLocalIssueAs {
+        id: String,
+        retry: bool,
+        launch: tsumugi_model::TryAs,
+        worker: tsumugi_model::TryAs,
+    },
     /// Save a new project task and queue it with the chosen leader and worker launches.
     StartTask {
         issue: tsumugi_model::NewLocalIssue,

@@ -13,6 +13,28 @@ pub(crate) fn open_for_leader(state: &mut ViewState) -> Vec<Effect> {
     show(state, true)
 }
 
+pub(crate) fn show_issue(
+    state: &mut ViewState,
+    environment: tsumugi_model::EnvironmentId,
+    id: String,
+) -> Vec<Effect> {
+    let Some(issue) = state
+        .hosts
+        .work(&environment)
+        .and_then(|work| work.tree.local_issues.iter().find(|issue| issue.id == id))
+    else {
+        return Vec::new();
+    };
+    state.overlays.menu = None;
+    state.overlays.local_issues = Some(crate::overlay::LocalIssues {
+        place: Place::at(&environment, issue.dir.clone()),
+        selected: Some(id),
+        leader: false,
+        attached: Vec::new(),
+    });
+    Vec::new()
+}
+
 fn show(state: &mut ViewState, leader: bool) -> Vec<Effect> {
     let place = chosen_place(state);
     state.overlays.menu = None;

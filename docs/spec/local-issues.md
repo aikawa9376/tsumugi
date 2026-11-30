@@ -4,9 +4,9 @@ Local issues keep work to do on a machine, without a GitHub account.
 Open Local Issues from a `+` menu, choose the working directory, and write a
 title and a description. Local issues also appear in the workspace's Issues
 list alongside GitHub issues, marked as local. Saving an issue leaves it open;
-its Start button queues it for work. Queuing authorizes the machine's
-default agent profile to start a session and work on that request with its
-normal permissions.
+its Start button offers an agent profile and a model from that profile's
+provider on the work machine, each initially Default, then queues it for
+work with normal permissions. Retry offers the same choice.
 
 The description takes attachments from the form's `+`, as the prompt does
 ([attaching](prompt.md#attaching-screenshots-files-and-links)), and an image
@@ -56,7 +56,8 @@ Saving keeps its other details; cancelling leaves the request unchanged.
 An issue can be started as several attempts at once, to compare what
 different agents, or the same agent twice, make of it. The issue offers to
 choose the attempts, each an agent profile and, if wanted, a model; the same
-choice can be made more than once.
+choice can be made more than once. Each choice offers the same profiles and
+provider models as a normal start, including Default.
 Each attempt is a session started for the issue in a new worktree of the
 issue's directory, all made from the directory's current commit, so every
 attempt begins from the same code and none sees another's changes. A

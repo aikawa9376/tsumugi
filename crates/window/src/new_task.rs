@@ -68,20 +68,32 @@ fn Sheet(asked: NewTask) -> Element {
     };
     let allowed = profiles.iter().filter(|p| p.agent() != Agent::Generic);
     let (launch, leader_fields) = launch_fields(
-        "Leader",
+        ("Leader", "new-task-leader"),
         allowed,
         &default,
         catalog,
-        leader,
+        (
+            leader(),
+            EventHandler::new(move |value| {
+                let mut leader = leader;
+                leader.set(value);
+            }),
+        ),
         busy(),
         field_key,
     );
     let (worker, worker_fields) = launch_fields(
-        "Worker",
+        ("Worker", "new-task-worker"),
         profiles.iter(),
         &default,
         catalog,
-        worker,
+        (
+            worker(),
+            EventHandler::new(move |value| {
+                let mut worker = worker;
+                worker.set(value);
+            }),
+        ),
         busy(),
         field_key,
     );
@@ -159,21 +171,20 @@ fn Sheet(asked: NewTask) -> Element {
 }
 
 #[derive(Clone, Default)]
-struct LaunchPick {
+pub(crate) struct LaunchPick {
     profile: Option<ProfileId>,
     model: Option<(ProfileId, String)>,
 }
 
-fn launch_fields<'a>(
-    role: &str,
+pub(crate) fn launch_fields<'a>(
+    (role, prefix): (&str, &str),
     profiles: impl Iterator<Item = &'a AgentProfile> + Clone,
     default: &AgentProfile,
     catalog: &[ProfileModels],
-    mut pick: Signal<LaunchPick>,
+    (picked, onpick): (LaunchPick, EventHandler<LaunchPick>),
     busy: bool,
     field_key: impl Fn(Event<KeyboardData>) + Copy + 'static,
 ) -> (TryAs, Element) {
-    let picked = pick.read();
     let chosen = profiles
         .clone()
         .find(|p| Some(&p.id) == picked.profile.as_ref());
@@ -193,14 +204,13 @@ fn launch_fields<'a>(
     let chosen_model = launch.model.as_deref().unwrap_or_default();
     let model_profile = effective.id.clone();
     let model_key = format!("{}:{}", effective.id, effective.agent().label());
-    let prefix = format!("new-task-{}", role.to_ascii_lowercase());
     let fields = rsx! {
         div { class: "launch-form new-task-launch", role: "group", aria_labelledby: "{prefix}",
             h3 { class: "new-task-role", id: "{prefix}", "{role}" }
             label { r#for: "{prefix}-agent", "Agent" }
             select { id: "{prefix}-agent", disabled: busy, onkeydown: field_key,
                 value: "{chosen_profile}",
-                onchange: move |e| pick.set(LaunchPick { profile: e.value().parse().ok(), model: None }),
+                onchange: move |e| onpick.call(LaunchPick { profile: e.value().parse().ok(), model: None }),
                 option { value: "", selected: chosen_profile.is_empty(), "Default" }
                 for p in profiles {
                     option { key: "{p.id}", value: "{p.id}", selected: p.id.as_str() == chosen_profile, "{offered_as(p)}" }
@@ -211,7 +221,9 @@ fn launch_fields<'a>(
                 value: "{chosen_model}",
                 onchange: move |e| {
                     let value = e.value();
-                    pick.write().model = (!value.is_empty()).then(|| (model_profile.clone(), value));
+                    let mut next = picked.clone();
+                    next.model = (!value.is_empty()).then(|| (model_profile.clone(), value));
+                    onpick.call(next);
                 },
                 option { value: "", selected: chosen_model.is_empty(), "Default" }
                 for m in models {
@@ -266,6 +278,10 @@ mod tests {
         assert_eq!(
             launch_selection(Some(&picked.0), &picked.0, Some(&picked), &[]),
             TryAs::parse("review").unwrap(),
+        );
+        assert_eq!(
+            launch_selection(None, &picked.0, None, &models),
+            TryAs::default(),
         );
     }
 }
