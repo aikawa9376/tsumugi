@@ -17,6 +17,14 @@ fn scopes_remain_on_one_scrollable_line() {
 }
 
 #[test]
+fn clicking_a_scope_keeps_the_query_field_focused() {
+    let view = include_str!("../src/picker/go.rs");
+    let button = view.split("class: if i == aim.scope").nth(1).unwrap();
+    let button = button.split("onclick:").next().unwrap();
+    assert!(button.contains("onmousedown: move |e| e.prevent_default()"));
+}
+
+#[test]
 fn selected_scope_and_row_are_brought_into_view() {
     let output = std::process::Command::new("node")
         .arg(format!(
