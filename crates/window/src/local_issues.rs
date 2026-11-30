@@ -227,7 +227,12 @@ fn IssueRow(
     let edit_environment = environment.clone();
     let original_title = issue.title.clone();
     let original_body = issue.body.clone();
-    let state = issue.state.word();
+    let state = issue.standing();
+    let left: Vec<String> = issue
+        .orphaned()
+        .into_iter()
+        .map(|(member, why)| format!("{} · {} ({why})", member.alias, member.path.display()))
+        .collect();
     let cancel_id = issue.id.clone();
     let close_id = issue.id.clone();
     let reopen_id = issue.id.clone();
@@ -274,6 +279,14 @@ fn IssueRow(
                 if issue.schedule.is_some() { " · from a schedule" }
             }
             if let Some(text) = &issue.error { p { class: "adding-error", "{text}" } }
+            if !left.is_empty() {
+                div { class: "adding-error", role: "status",
+                    "Its worktrees stayed when it ended, holding work that would be lost:"
+                    for line in left {
+                        div { class: "local-issue-directory", "{line}" }
+                    }
+                }
+            }
             if !issue.attempts.is_empty() {
                 attempts::Attempts { environment: environment.clone(), issue: issue.clone() }
             }

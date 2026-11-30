@@ -47,6 +47,46 @@ pub(crate) struct Cleared {
     pub again: bool,
 }
 
+impl Cleared {
+    /// What each of `task`'s own worktrees still standing is to say of why it
+    /// stayed, by its alias: why, for one left behind with work that would be
+    /// lost, or none for one that only waits for what runs in it to end.
+    pub(crate) fn left_behind(&self, task: &LocalIssue) -> Vec<(String, Option<String>)> {
+        task.members
+            .iter()
+            .filter_map(|member| {
+                let path = canonical(&member.path);
+                if self.removed.contains(&path) {
+                    return None;
+                }
+                let why = self
+                    .kept
+                    .iter()
+                    .find(|(kept, _)| *kept == path)
+                    .filter(|(_, why)| why.as_slice() != [Why::InUse])
+                    .map(|(_, why)| why.iter().map(Why::text).collect::<Vec<_>>().join(", "));
+                Some((member.alias.clone(), why))
+            })
+            .collect()
+    }
+}
+
+/// The worktrees, by the task's id and their alias, that an ended task left
+/// behind and that are gone since, removed by the user or a cleanup: the
+/// task is no longer left with them.
+pub(crate) fn gone(issues: &[LocalIssue]) -> Vec<(String, String)> {
+    issues
+        .iter()
+        .flat_map(|issue| {
+            issue
+                .orphaned()
+                .into_iter()
+                .filter(|(member, _)| !member.path.exists())
+                .map(|(member, _)| (issue.id.clone(), member.alias.clone()))
+        })
+        .collect()
+}
+
 /// Remove the worktrees of the task `task` and the other worktrees of its
 /// repositories that are done with. `issues` are every issue as it stands,
 /// `busy` the directories sessions and terminals work in, `skip` the
@@ -219,26 +259,30 @@ async fn run(due: &[LocalIssue], issues: &[LocalIssue]) {
             let why: Vec<String> = why.iter().map(Why::text).collect();
             tracing::warn!(task = %task.id, worktree = %path.display(), why = %why.join(", "), "a task's worktree stays");
         }
+        let left = cleared.left_behind(task);
         if cleared.again {
             AGAIN_LATER
                 .lock()
                 .unwrap_or_else(|e| e.into_inner())
                 .push((task.id.clone(), Instant::now()));
         }
-        if !cleared.forgotten.is_empty() {
-            let forgotten = cleared.forgotten;
-            let root = crate::delegation::app::root();
-            if let Err(error) = crate::delegation::app::with_store(&root, move |store| {
-                for (id, alias) in &forgotten {
-                    store.forget_task_member(id, alias)?;
-                }
-                Ok(())
-            })
-            .await
-            {
-                tracing::warn!(%error, "cannot forget the worktrees cleared away");
+        let forgotten = cleared.forgotten;
+        let id = task.id.clone();
+        let root = crate::delegation::app::root();
+        if let Err(error) = crate::delegation::app::with_store(&root, move |store| {
+            for (id, alias) in &forgotten {
+                store.forget_task_member(id, alias)?;
             }
+            for (alias, why) in &left {
+                store.keep_task_member(&id, alias, why.as_deref())?;
+            }
+            Ok(())
+        })
+        .await
+        {
+            tracing::warn!(%error, "cannot record the worktrees cleared away and left behind");
         }
+        // The next listing publishes what changed.
     }
 }
 

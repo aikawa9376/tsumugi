@@ -70,6 +70,7 @@ async fn task(primary: &Path, tasks: &Path, id: &str, state: LocalIssueState) ->
         base: made.base,
         ready: true,
         error: None,
+        kept: None,
     });
     task
 }
@@ -107,6 +108,39 @@ fn a_task_ends_when_its_leader_stops_being_at_work() {
     assert_eq!(ended, ["ended", "failed"]);
 }
 
+#[test]
+fn a_worktree_left_behind_and_gone_since_leaves_its_task() {
+    let dir = tempfile::tempdir().unwrap();
+    let here = dir.path().join("here");
+    std::fs::create_dir(&here).unwrap();
+    let member = |alias: &str, path: PathBuf, kept: Option<&str>| TaskMember {
+        alias: alias.into(),
+        path,
+        branch: format!("tsumugi/{alias}"),
+        base: String::new(),
+        ready: true,
+        error: None,
+        kept: kept.map(Into::into),
+    };
+    let mut orphan = issue("orphan", dir.path(), LocalIssueState::Done, Some("p"));
+    orphan.members = vec![
+        member(
+            "removed",
+            dir.path().join("removed"),
+            Some("1 changed files"),
+        ),
+        member("standing", here.clone(), Some("1 changed files")),
+        member("not-kept", dir.path().join("gone"), None),
+    ];
+    let mut working = issue("working", dir.path(), LocalIssueState::Running, Some("p"));
+    working.members = vec![member("api", dir.path().join("gone"), Some("x"))];
+
+    assert_eq!(
+        gone(&[orphan, working]),
+        [("orphan".to_owned(), "removed".to_owned())]
+    );
+}
+
 #[tokio::test]
 async fn an_ended_task_s_merged_worktree_goes_with_its_branch_and_is_forgotten() {
     let dir = tempfile::tempdir().unwrap();
@@ -132,6 +166,7 @@ async fn an_ended_task_s_merged_worktree_goes_with_its_branch_and_is_forgotten()
     assert_eq!(cleared.removed, std::slice::from_ref(&path));
     assert_eq!(cleared.forgotten, [("t1".to_owned(), "api".to_owned())]);
     assert!(cleared.kept.is_empty());
+    assert!(cleared.left_behind(&done).is_empty());
     assert!(!path.exists());
     assert!(!git(&primary, &["branch", "--list"]).contains("tsumugi/t1"));
 }
@@ -162,6 +197,13 @@ async fn an_ended_task_s_work_that_would_be_lost_stays_and_says_why() {
     );
     assert!(!cleared.again);
     assert!(path.join("c.txt").exists());
+    assert_eq!(
+        cleared.left_behind(&done),
+        [(
+            "api".to_owned(),
+            Some("1 changed files, 1 commits not in the main checkout".to_owned())
+        )]
+    );
 }
 
 #[tokio::test]
@@ -184,6 +226,11 @@ async fn an_ended_task_s_worktree_a_session_works_in_is_weighed_again_later() {
     assert_eq!(cleared.kept, [(path.clone(), vec![Why::InUse])]);
     assert!(cleared.again);
     assert!(path.exists());
+    assert_eq!(
+        cleared.left_behind(&done),
+        [("api".to_owned(), None)],
+        "waiting on what runs in it leaves nothing behind yet"
+    );
 }
 
 #[tokio::test]

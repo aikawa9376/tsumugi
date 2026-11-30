@@ -170,6 +170,38 @@ const SYNCED: (&str, Icon, &str) = (
     "The main checkout shows this task's work",
 );
 
+/// A row's mark: its class, icon and pointer label.
+type Glyph = (&'static str, Icon, &'static str);
+
+/// The mark of a task that ended with worktrees of its own left behind.
+const ORPHAN: Glyph = (
+    "state-glyph fail",
+    Icon::AlertTriangle,
+    "It ended with worktrees of its own left behind, holding work that would be lost",
+);
+
+/// What a task's row says after its title, the mark it draws, and the tip
+/// that says which worktrees it left behind and why, for an orphan.
+fn task_look(task: &LocalIssue, synced: bool) -> (String, Option<Glyph>, Option<String>) {
+    let left = task.orphaned();
+    let tip = (!left.is_empty()).then(|| {
+        let left: Vec<String> = left
+            .iter()
+            .map(|(member, why)| format!("{} ({why})", member.alias))
+            .collect();
+        format!(
+            "Its worktrees stayed when it ended, holding work that would be lost: {}. Deleting them, or a cleanup once nothing would be lost, ends this",
+            left.join("; ")
+        )
+    });
+    let glyph = if synced {
+        Some(SYNCED)
+    } else {
+        tip.as_ref().map(|_| ORPHAN)
+    };
+    (task.standing().to_owned(), glyph, tip)
+}
+
 fn checks_glyph(standing: Standing) -> (&'static str, Icon, &'static str) {
     match standing {
         Standing::Passed => ("state-glyph done", Icon::Check, "Every check passed"),
@@ -379,6 +411,7 @@ pub(crate) fn TreeRow(item: Item, context: RowContext, on: RowEvents) -> Element
     let project = |id: &str| projects.iter().find(|p| p.id == id);
     let syncs = keeper.map_or(&[][..], |work| work.tree.syncs.as_slice());
     let tasks = keeper.map_or(&[][..], |work| work.tree.local_issues.as_slice());
+    let mut task_tip = None;
     let (kind, text, meta, glyph_class) = match &own {
         Item::Project(_, id) => (
             "head",
@@ -412,11 +445,16 @@ pub(crate) fn TreeRow(item: Item, context: RowContext, on: RowEvents) -> Element
         Item::Task(_, id) => {
             let task = tasks.iter().find(|i| &i.id == id);
             let synced = syncs.iter().any(|s| &s.task == id && s.error.is_none());
+            let (meta, glyph, tip) = task
+                .map_or((String::new(), synced.then_some(SYNCED), None), |t| {
+                    task_look(t, synced)
+                });
+            task_tip = tip;
             (
                 "local-issue-row",
                 task.map_or_else(|| id.clone(), |t| t.title.clone()),
-                task.map(|t| t.state.word().to_owned()).unwrap_or_default(),
-                synced.then_some(SYNCED),
+                meta,
+                glyph,
             )
         }
         Item::Workspace(_, root) => {
@@ -632,7 +670,7 @@ pub(crate) fn TreeRow(item: Item, context: RowContext, on: RowEvents) -> Element
     .map(usize::to_string)
     .collect::<Vec<_>>()
     .join(" ");
-    let row_title = row_tip(&it).to_owned();
+    let row_title = task_tip.unwrap_or_else(|| row_tip(&it).to_owned());
     let terminal = match &own {
         Item::Terminal(_, id) => Some(runs_of(terminals, *id)),
         _ => None,
@@ -1057,6 +1095,47 @@ mod tests {
             disclosure(&wrap(Item::Session(env, "s".into())), false),
             None
         );
+    }
+
+    #[test]
+    fn a_task_that_left_a_worktree_behind_is_marked_an_orphan_and_says_why() {
+        let member = |alias: &str, kept: Option<&str>| tsumugi_model::project::TaskMember {
+            alias: alias.into(),
+            path: format!("/tasks/t/{alias}").into(),
+            branch: format!("tsumugi/{alias}"),
+            base: String::new(),
+            ready: true,
+            error: None,
+            kept: kept.map(Into::into),
+        };
+        let task = LocalIssue {
+            id: "t".into(),
+            dir: "/tasks/t".into(),
+            title: "t".into(),
+            body: String::new(),
+            state: tsumugi_model::LocalIssueState::Done,
+            record: None,
+            session: None,
+            error: None,
+            schedule: None,
+            attempts: Vec::new(),
+            project: Some("p".into()),
+            members: vec![member("api", Some("2 changed files")), member("web", None)],
+        };
+
+        let (meta, glyph, tip) = task_look(&task, false);
+        assert_eq!(meta, "orphan");
+        assert_eq!(glyph, Some(ORPHAN));
+        let tip = tip.unwrap();
+        assert!(tip.contains("api (2 changed files)"), "{tip}");
+        assert!(!tip.contains("web"), "{tip}");
+        assert_eq!(task_look(&task, true).1, Some(SYNCED), "a sync shows first");
+
+        let done = LocalIssue {
+            members: vec![member("api", None)],
+            ..task
+        };
+        assert_eq!(task_look(&done, false), ("done".to_owned(), None, None));
     }
 
     #[test]

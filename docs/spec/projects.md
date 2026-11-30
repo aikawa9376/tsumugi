@@ -124,8 +124,13 @@ When a task's leader ends, whether the task finished, failed or was stopped,
 the work host clears away its worktrees, with their branches, and every
 other worktree of those repositories that is done with, as a
 [cleanup](resource-limits.md#clearing-away-worktrees) does. A worktree whose
-work would be lost stays, and the work host's log says why; one a session
-or terminal still works in is weighed again once nothing does. The worktrees
+work would be lost stays, and the task becomes an orphan: its row in the tree,
+the local issues and `tsumugi issue` call it `orphan` in place of how it
+ended, and say which of its worktrees stayed and why. It stays an orphan
+until those worktrees are gone, deleted by the user or by a cleanup once
+nothing would be lost, or until its leader is started again. One a session
+or terminal still works in is weighed again once nothing does, and makes no
+orphan while it waits. The worktrees
 of a task at work are never cleared away for another's ending, and archiving
 a project clears away nothing. A worktree cleared away is made anew from the
 repository's current commit if the task's leader, started again, asks for its
@@ -217,6 +222,11 @@ again until it is removed from the tree.
 - an ended task's merged worktree goes with its branch and is forgotten
 - an ended task's work that would be lost stays and says why
 - an ended task's worktree a session works in is weighed again later
+- an ended task with a worktree left behind is an orphan
+- a task's worktree left behind says why until its task works again
+- a worktree left behind and gone since leaves its task
+- a task that left a worktree behind is marked an orphan and says why
+- a task that left a worktree behind is listed as an orphan with why
 - the other worktrees done with go too but not those of a task at work
 - work merged into the main checkout goes though no remote has it
 - work a main checkout holds only while detached is not taken as merged

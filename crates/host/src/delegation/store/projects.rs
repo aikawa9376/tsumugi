@@ -244,14 +244,21 @@ impl Store {
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
         let kept = transaction
             .query_row(
-                "SELECT alias, path, branch, base, ready, error FROM task_members
+                "SELECT alias, path, branch, base, ready, error, kept FROM task_members
                  WHERE issue = ?1 AND alias = ?2",
                 params![issue, alias],
                 member,
             )
             .optional()?;
         let claim = match kept {
-            Some(kept) if kept.ready => Claim::Ready(kept),
+            Some(kept) if kept.ready => {
+                // Its task is at work again, so it is no longer left behind.
+                transaction.execute(
+                    "UPDATE task_members SET kept = NULL WHERE issue = ?1 AND alias = ?2",
+                    params![issue, alias],
+                )?;
+                Claim::Ready(TaskMember { kept: None, ..kept })
+            }
             Some(kept) if kept.error.is_none() => {
                 return Err(Error::new(
                     Code::Refused,
@@ -280,6 +287,7 @@ impl Store {
                     base: String::new(),
                     ready: false,
                     error: None,
+                    kept: None,
                 })
             }
         };
@@ -306,7 +314,7 @@ impl Store {
         )?;
         self.connection
             .query_row(
-                "SELECT alias, path, branch, base, ready, error FROM task_members
+                "SELECT alias, path, branch, base, ready, error, kept FROM task_members
                  WHERE issue = ?1 AND alias = ?2",
                 params![issue, alias],
                 member,
@@ -324,10 +332,20 @@ impl Store {
         Ok(())
     }
 
+    /// Say of the worktree of `alias` for the task `issue` why it stayed when
+    /// the task ended, or none once nothing keeps it.
+    pub fn keep_task_member(&mut self, issue: &str, alias: &str, why: Option<&str>) -> Result<()> {
+        self.connection.execute(
+            "UPDATE task_members SET kept = ?3 WHERE issue = ?1 AND alias = ?2",
+            params![issue, alias, why],
+        )?;
+        Ok(())
+    }
+
     /// The worktrees of the task `issue`, in the order they were claimed.
     pub fn task_members(&self, issue: &str) -> Result<Vec<TaskMember>> {
         let mut query = self.connection.prepare(
-            "SELECT alias, path, branch, base, ready, error FROM task_members
+            "SELECT alias, path, branch, base, ready, error, kept FROM task_members
              WHERE issue = ?1 ORDER BY seq",
         )?;
         let rows = query.query_map([issue], member)?;
@@ -344,6 +362,7 @@ fn member(row: &rusqlite::Row<'_>) -> rusqlite::Result<TaskMember> {
         base: row.get(3)?,
         ready: row.get(4)?,
         error: row.get(5)?,
+        kept: row.get(6)?,
     })
 }
 
@@ -443,6 +462,34 @@ mod tests {
                 .unwrap(),
             Claim::Make(_)
         ));
+    }
+
+    #[test]
+    fn a_task_s_worktree_left_behind_says_why_until_its_task_works_again() {
+        let (_dir, mut store) = store();
+        let id = task(&mut store);
+        let at = Path::new("/tasks/t1/api");
+        store
+            .claim_task_member(&id, "api", at, "tsumugi/x")
+            .unwrap();
+        store.settle_task_member(&id, "api", Ok("abc")).unwrap();
+
+        store
+            .keep_task_member(&id, "api", Some("2 changed files"))
+            .unwrap();
+        assert_eq!(
+            store.task_members(&id).unwrap()[0].kept.as_deref(),
+            Some("2 changed files")
+        );
+
+        let Claim::Ready(again) = store
+            .claim_task_member(&id, "api", at, "tsumugi/x")
+            .unwrap()
+        else {
+            panic!("a worktree made is handed back");
+        };
+        assert_eq!(again.kept, None);
+        assert_eq!(store.task_members(&id).unwrap()[0].kept, None);
     }
 
     #[test]

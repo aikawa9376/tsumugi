@@ -13,7 +13,7 @@ use tsumugi_model::{Agent, AgentPermissions, Exit, Rest, SessionCode, TerminalSe
 use super::{Code, Error, Message, MessageId, Readiness, Result, Session, SessionId};
 use crate::settings::Settings;
 
-const SCHEMA_VERSION: i64 = 28;
+const SCHEMA_VERSION: i64 = 29;
 
 mod attempts;
 mod checkpoints;
@@ -57,6 +57,12 @@ CREATE TABLE messages (
 );
 CREATE INDEX undelivered ON messages(recipient, delivered);
 ";
+
+const TASK_LAUNCHES: &str = "CREATE TABLE IF NOT EXISTS task_launches (
+    issue TEXT PRIMARY KEY REFERENCES task_projects(issue) ON DELETE CASCADE,
+    profile TEXT,
+    model TEXT
+);";
 
 /// What carries a database from each schema to the next, the first from 1 to 2.
 const MIGRATIONS: &[&str] = &[
@@ -312,11 +318,7 @@ const MIGRATIONS: &[&str] = &[
          SELECT seq, project, alias, path FROM project_repositories;
      DROP TABLE project_repositories;
      ALTER TABLE project_repositories_in RENAME TO project_repositories;",
-    "CREATE TABLE IF NOT EXISTS task_launches (
-         issue TEXT PRIMARY KEY REFERENCES task_projects(issue) ON DELETE CASCADE,
-         profile TEXT,
-         model TEXT
-     );",
+    TASK_LAUNCHES,
     "CREATE TABLE IF NOT EXISTS task_worker_launches (
          issue TEXT PRIMARY KEY REFERENCES task_launches(issue) ON DELETE CASCADE,
          profile TEXT,
@@ -1136,16 +1138,35 @@ fn migrate(connection: &mut Connection) -> Result<()> {
     loop {
         let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let schema: i64 = transaction.pragma_query_value(None, "user_version", |row| row.get(0))?;
-        let Some(step) = usize::try_from(schema - 1)
+        if schema == 28 {
+            migrate_orphan_worktrees(&transaction)?;
+        } else if let Some(step) = usize::try_from(schema - 1)
             .ok()
             .and_then(|at| MIGRATIONS.get(at))
-        else {
+        {
+            transaction.execute_batch(step)?;
+        } else {
             return Ok(());
-        };
-        transaction.execute_batch(step)?;
+        }
         transaction.pragma_update(None, "user_version", schema + 1)?;
         transaction.commit()?;
     }
+}
+
+fn migrate_orphan_worktrees(db: &Connection) -> Result<()> {
+    // The original orphan branch used version 26 for the kept column, which
+    // main used for task launches. Bring both layouts forward without losing
+    // the reasons or launch choices already recorded.
+    db.execute_batch(TASK_LAUNCHES)?;
+    let has_kept = db.query_row(
+        "SELECT EXISTS(SELECT 1 FROM pragma_table_info('task_members') WHERE name = 'kept')",
+        [],
+        |row| row.get::<_, bool>(0),
+    )?;
+    if !has_kept {
+        db.execute_batch("ALTER TABLE task_members ADD COLUMN kept TEXT;")?;
+    }
+    Ok(())
 }
 
 /// How many codes are drawn before giving up: with few of the codes there
@@ -1487,6 +1508,70 @@ mod tests {
             kept.profile_of(Agent::Claude).claude().unwrap().model,
             "opus"
         );
+    }
+
+    #[test]
+    fn a_database_keeps_task_members_and_launches_when_orphans_are_added() {
+        for orphan_branch in [false, true] {
+            let mut db = Connection::open_in_memory().unwrap();
+            db.pragma_update(None, "foreign_keys", true).unwrap();
+            db.execute_batch(SCHEMA).unwrap();
+            let version = if orphan_branch { 25 } else { 28 };
+            for step in &MIGRATIONS[..version - 1] {
+                db.execute_batch(step).unwrap();
+            }
+            db.execute_batch(
+                "INSERT INTO local_issues (id, dir, title, body, state)
+                     VALUES ('task', '/repo', 'Task', '', 'done');
+                 INSERT INTO task_projects (issue, project) VALUES ('task', 'project');
+                 INSERT INTO task_members (issue, alias, path, branch)
+                     VALUES ('task', 'repo', '/task/repo', 'tsumugi/task');",
+            )
+            .unwrap();
+            let expected = if orphan_branch {
+                db.execute_batch(
+                    "ALTER TABLE task_members ADD COLUMN kept TEXT;
+                     UPDATE task_members SET kept = 'unmerged work';",
+                )
+                .unwrap();
+                Some("unmerged work")
+            } else {
+                db.execute_batch(
+                    "INSERT INTO task_launches (issue, profile) VALUES ('task', 'leader');
+                     INSERT INTO task_worker_launches (issue, profile) VALUES ('task', 'worker');",
+                )
+                .unwrap();
+                None
+            };
+            db.pragma_update(None, "user_version", if orphan_branch { 26 } else { 28 })
+                .unwrap();
+
+            migrate(&mut db).unwrap();
+            let kept: Option<String> = db
+                .query_row(
+                    "SELECT kept FROM task_members WHERE alias = 'repo'",
+                    [],
+                    |row| row.get(0),
+                )
+                .unwrap();
+            assert_eq!(kept.as_deref(), expected);
+            for (table, profile) in [
+                ("task_launches", "leader"),
+                ("task_worker_launches", "worker"),
+            ] {
+                let stored: Option<String> = db
+                    .query_row(
+                        &format!("SELECT profile FROM {table} WHERE issue = 'task'"),
+                        [],
+                        |row| row.get(0),
+                    )
+                    .optional()
+                    .unwrap();
+                assert_eq!(stored.as_deref(), (!orphan_branch).then_some(profile));
+            }
+            assert!(db.prepare("SELECT profile FROM issue_launches").is_ok());
+            assert_eq!(schema(&db).unwrap(), 29);
+        }
     }
 
     #[test]
