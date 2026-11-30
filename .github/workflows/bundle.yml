@@ -1,9 +1,7 @@
 name: Bundle
 
 # Build Tsumugi.app for release and put it in the disk image a GitHub Release
-# carries (`cargo xtask bundle`). ci.yml calls it with a placeholder version so the
-# packaging is exercised before any release depends on it; release.yml calls
-# it with the tag.
+# carries (`cargo xtask bundle`). The release workflow calls it with the tag.
 
 on:
   workflow_call:
@@ -77,8 +75,6 @@ jobs:
         env:
           MACOS_SIGNING_P12: ${{ secrets.MACOS_SIGNING_P12 }}
           MACOS_SIGNING_PASSWORD: ${{ secrets.MACOS_SIGNING_PASSWORD }}
-      # The script `cargo xtask ci` also runs, so a placeholder it no longer finds
-      # fails a pull request rather than a release.
       - name: Stamp the version
         run: perl assets/release/stamp-version.pl "$VERSION"
       - name: Bundle
@@ -88,6 +84,4 @@ jobs:
           name: bundle-macos-${{ matrix.arch }}
           path: dist/*
           if-no-files-found: error
-          # A release attaches its disk image; a pull request's only needs to
-          # stay while it is reviewed.
-          retention-days: ${{ inputs.version == '0.0.0-ci' && 3 || 30 }}
+          retention-days: 30

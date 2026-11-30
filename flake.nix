@@ -80,7 +80,7 @@
             nativeBuildInputs = lib.optionals pkgs.stdenv.hostPlatform.isLinux [ pkgs.pkg-config ];
             buildInputs =
               lib.optionals pkgs.stdenv.hostPlatform.isDarwin [ pkgs.libiconv ] ++ webviewLibraries pkgs;
-            # The tests run in CI and with `cargo xtask test`.
+            # Run tests separately with `cargo xtask test`.
             doCheck = false;
           };
           tsumugi = craneLib.buildPackage (

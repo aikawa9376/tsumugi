@@ -247,8 +247,9 @@ fn the_gate_s_builds_keep_no_incremental_cache_unless_asked_to() {
 fn a_sweep_takes_away_only_the_artifacts_of_stale_units() {
     let root = Scratch::new("sweep-test").unwrap();
     let profile = root.0.join("target/debug");
-    let old = UNIX_EPOCH + std::time::Duration::from_secs(1);
-    let new = UNIX_EPOCH + std::time::Duration::from_secs(2);
+    // Directory timestamps are included too; put both file times in the future.
+    let old = SystemTime::now() + std::time::Duration::from_secs(60);
+    let new = old + std::time::Duration::from_secs(60);
     let touch = |path: &Path, at| {
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         let file = std::fs::File::create(path).unwrap();

@@ -14,15 +14,28 @@ Node.js and cargo-about as well to run the complete quality gate.
 The project's tasks are a Rust program in the workspace: `cargo xtask` lists
 them.
 
-Run `cargo xtask ci` before submitting a change; it runs the checks of the
-platform it runs on. It builds the version without the desktop runtime in its
+For a focused, isolated test run, pass Cargo test arguments, for example
+`cargo xtask test -p tsumugi-core` or `cargo xtask test -p tsumugi-host --lib NAME`.
+These use `TSUMUGI_NVIM` when set, otherwise the bundled Neovim if present,
+then `nvim` on `PATH`.
+
+Run `cargo xtask ci` before submitting a change; it runs formatting, Clippy,
+release checks, workspace tests with the pinned Neovim, and the headless build
+on the current platform. On macOS it also checks the generated licenses.
+Pushes and pull requests do not run CI; run the gate on each relevant platform
+when the change needs that coverage. For Android or mobile changes, also run
+`./gradlew testDebugUnitTest assembleDebug` in `android/`. For a Neovim pin
+update, run the gate with the new pin. The release workflow builds packages.
+
+The gate builds the version without the desktop runtime in its
 own target directory, so `target/debug/tsumugi` stays the desktop build.
 `cargo xtask run` runs it.
 
-Cargo keeps every build it made of a crate, so the tests and the gate end by
-running `cargo xtask sweep`, which keeps the newest builds of each and takes
-the rest away; their builds keep no incremental cache unless
-`CARGO_INCREMENTAL` is set.
+Cargo keeps every build it made of a crate. The full gate ends with
+`cargo xtask sweep`, which keeps the newest builds of each and takes the rest
+away. The gate disables incremental compilation unless `CARGO_INCREMENTAL`
+is set; focused test runs use Cargo's normal incremental setting. Run
+`cargo xtask sweep` separately when the target directory needs cleaning.
 
 ## Packaging
 
@@ -36,7 +49,7 @@ signature, executable startup and bundled Neovim runtime with isolated user
 state. `cargo xtask bundle VERSION` also writes the disk image. Build with
 rustup's toolchain for distribution, not inside a Nix shell: the image rejects
 executables linked to `/nix/store`.
-Both Apple Silicon and Intel packages are built natively in CI, with distinct
+Both Apple Silicon and Intel packages are built natively for releases, with distinct
 architecture names; the app is not a universal binary. Windows remains a
 source build.
 

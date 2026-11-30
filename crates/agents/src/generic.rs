@@ -225,6 +225,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(unix)]
     fn an_agent_is_installed_when_an_executable_of_its_name_lies_on_the_path() {
         use std::os::unix::fs::PermissionsExt;
         let dir = std::env::temp_dir().join(format!("tsumugi-generic-{}", std::process::id()));

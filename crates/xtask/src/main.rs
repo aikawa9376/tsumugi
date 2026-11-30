@@ -99,9 +99,7 @@ impl Task {
     /// What it does, and what it takes, as `cargo xtask` lists it.
     fn about(self) -> &'static str {
         match self {
-            Task::Ci => {
-                "everything CI runs on this platform, the tests in the Neovim the app carries"
-            }
+            Task::Ci => "the full platform quality gate, with the Neovim the app carries",
             Task::Fmt => "format every source",
             Task::FmtCheck => "check formatting without changing files",
             Task::Lint => "lint with every warning as an error",
@@ -530,7 +528,11 @@ fn python_tests(dir: &str) -> Result<(), String> {
 /// The tests, with `nvim` as the Neovim they run in when it is given.
 fn test(args: &[String], nvim: Option<&Path>) -> Result<(), String> {
     let root = Scratch::new("tests")?;
-    let mut command = gate_cargo();
+    let mut command = if args.is_empty() {
+        gate_cargo()
+    } else {
+        cargo()
+    };
     command.arg("test");
     if args.is_empty() {
         command.args(["--workspace", "--no-fail-fast"]);
@@ -547,9 +549,7 @@ fn test(args: &[String], nvim: Option<&Path>) -> Result<(), String> {
     if let Some(nvim) = nvim {
         command.env("TSUMUGI_NVIM", nvim);
     }
-    let tested = run(&mut command);
-    sweep()?;
-    tested
+    run(&mut command)
 }
 
 /// The Neovim the app carries, fetched and checked against its pin.

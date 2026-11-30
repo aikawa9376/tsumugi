@@ -107,8 +107,8 @@ the native menu bar and window controls; `F1` shows the active keys.
 
 ## Platform coverage
 
-Linux remains the primary development environment. CI runs the quality gate
-on Linux, macOS (Apple Silicon and Intel), and Windows. The release workflow
+Linux remains the primary development environment. The quality gate can run
+on Linux, macOS, and Windows. The release workflow
 packages Linux archives and both Mac disk images; Windows remains a source
 build. Desktop interaction, input methods and permissions still need testing
 on the actual OS. Agent availability, authentication and remote machines
@@ -123,13 +123,14 @@ the sessions that wait on you, sending a short reply to one whose turn ended
 
 ```sh
 cargo xtask run
+cargo xtask test -p tsumugi-core
 cargo xtask ci
 ```
 
 The [build guide](docs/building.md) lists the tools and release process.
 `cargo xtask ci` checks formatting, Clippy, workspace tests with the pinned
 Neovim and the build without the desktop runtime; `cargo xtask` lists the
-other tasks. Keep contributions small and include a
+other tasks. Pushes and pull requests do not run automated CI. Keep contributions small and include a
 regression test for behavior changes.
 
 ## License and credits

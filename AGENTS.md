@@ -33,11 +33,11 @@ An Agent Workspace for people who live in Vim: drive any coding agent in its own
 
 ## Quality gate
 
-Run `cargo xtask ci` before reporting a change as done. CI runs the same
-command on every platform; it runs the checks of the platform it runs on.
-A change to `android/` or `crates/mobile/` also passes
-`./gradlew testDebugUnitTest assembleDebug` in `android/`, which CI runs as a
-job of its own with the Android SDK and NDK.
+Run focused tests during development; see `docs/building.md` for examples.
+Run `cargo xtask ci` before reporting a change as done; it runs the checks of
+the platform it runs on. A change to `android/` or `crates/mobile/` also passes
+`./gradlew testDebugUnitTest assembleDebug` in `android/` with the Android
+SDK and NDK.
 
 ## Layout
 
