@@ -19,7 +19,7 @@ pub(super) async fn watch(mut watched: Watched) {
             }
         }
         watched.record([TreeChange::Standings { standings }]);
-        watched.wait(Duration::from_secs(10), |_| ()).await;
+        watched.wait(Duration::from_secs(3), |_| ()).await;
     }
 }
 

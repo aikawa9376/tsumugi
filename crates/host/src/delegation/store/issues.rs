@@ -666,11 +666,35 @@ fn restarted_leader(issue: &LocalIssue, sessions: &[Session]) -> Option<SessionI
     {
         return None;
     }
-    sessions
-        .iter()
-        .filter(|s| s.cwd == issue.dir && !matches!(s.state, State::Done | State::Failed))
-        .filter_map(|s| s.delegation)
-        .find(|id| issue.record != Some(*id))
+    let active = || {
+        sessions
+            .iter()
+            .filter(|s| {
+                s.cwd == issue.dir
+                    && s.rest.is_none()
+                    && !matches!(s.state, State::Done | State::Failed)
+            })
+            .filter_map(|s| s.delegation)
+    };
+    active().find(|id| issue.record != Some(*id)).or_else(|| {
+        (issue.state == LocalIssueState::Failed).then(|| {
+            sessions
+                .iter()
+                .filter(|s| {
+                    s.cwd == issue.dir
+                        && s.rest.is_none()
+                        && matches!(
+                            s.state,
+                            State::Working
+                                | State::Background
+                                | State::Awaiting
+                                | State::Waiting(_)
+                        )
+                })
+                .filter_map(|s| s.delegation)
+                .find(|id| issue.record == Some(*id))
+        })?
+    })
 }
 
 /// How a session's record says it left, for one the listing does not show.
@@ -743,6 +767,83 @@ mod tests {
             body: "Please implement this request.".into(),
             project: None,
         }
+    }
+
+    fn failed_project_task() -> tsumugi_model::LocalIssue {
+        tsumugi_model::LocalIssue {
+            id: "task".into(),
+            dir: std::env::temp_dir().join("task-leader"),
+            title: "Task".into(),
+            body: String::new(),
+            state: State::Failed,
+            record: Some(SessionId::new()),
+            session: None,
+            error: None,
+            schedule: None,
+            attempts: Vec::new(),
+            project: Some("project".into()),
+            members: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn restarting_a_failed_leader_requires_the_same_live_record_to_work_again() {
+        let issue = failed_project_task();
+        for state in [
+            tsumugi_model::State::Working,
+            tsumugi_model::State::Background,
+            tsumugi_model::State::Awaiting,
+            tsumugi_model::State::Waiting(tsumugi_model::Wait::Permission),
+        ] {
+            let session = tsumugi_model::testing::session("leader")
+                .delegation(issue.record.unwrap())
+                .cwd(issue.dir.clone())
+                .state(state)
+                .build();
+            assert_eq!(super::restarted_leader(&issue, &[session]), issue.record);
+        }
+        for session in [
+            tsumugi_model::testing::session("exited")
+                .delegation(issue.record.unwrap())
+                .cwd(issue.dir.clone())
+                .working()
+                .rest(tsumugi_model::Rest::Exited)
+                .build(),
+            tsumugi_model::testing::session("hibernated")
+                .delegation(issue.record.unwrap())
+                .cwd(issue.dir.clone())
+                .state(tsumugi_model::State::Idle)
+                .rest(tsumugi_model::Rest::Hibernated)
+                .build(),
+            tsumugi_model::testing::session("idle")
+                .delegation(issue.record.unwrap())
+                .cwd(issue.dir.clone())
+                .state(tsumugi_model::State::Idle)
+                .build(),
+        ] {
+            assert_eq!(super::restarted_leader(&issue, &[session]), None);
+        }
+    }
+
+    #[test]
+    fn restarting_a_cancelled_record_does_not_revive_it_but_a_new_leader_still_can() {
+        let mut issue = failed_project_task();
+        issue.state = State::Cancelled;
+        let old = issue.record.unwrap();
+        let cancelled = tsumugi_model::testing::session("old")
+            .delegation(old)
+            .cwd(issue.dir.clone())
+            .working()
+            .build();
+        assert_eq!(super::restarted_leader(&issue, &[cancelled]), None);
+
+        let new = SessionId::new();
+        let restarted = tsumugi_model::testing::session("new")
+            .delegation(new)
+            .cwd(issue.dir.clone())
+            .state(tsumugi_model::State::Starting)
+            .build();
+        assert_eq!(super::restarted_leader(&issue, &[restarted]), Some(new));
     }
 
     fn queue(store: &mut Store, new: NewLocalIssue) {
@@ -1264,6 +1365,20 @@ mod tests {
         assert_eq!(followed.state, State::Running);
         assert_eq!(followed.record, again.delegation);
         assert!(followed.error.is_none());
+        let mut same_leader = again;
+        same_leader.state = tsumugi_model::State::Failed;
+        store
+            .follow_local_issues(std::slice::from_ref(&same_leader))
+            .unwrap();
+        assert_eq!(
+            store.local_issue_named(&task.id).unwrap().1.state,
+            State::Failed
+        );
+        same_leader.state = tsumugi_model::State::Working;
+        store.follow_local_issues(&[same_leader]).unwrap();
+        let (_, resumed) = store.local_issue_named(&task.id).unwrap();
+        assert_eq!(resumed.state, State::Running);
+        assert!(resumed.error.is_none());
         let stray = leader(&mut store, plain.dir.clone(), tsumugi_model::State::Working);
         store.follow_local_issues(&[stray]).unwrap();
         assert_eq!(

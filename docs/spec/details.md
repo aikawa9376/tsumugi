@@ -435,10 +435,14 @@ the task's share before and after it, and the description and note it set.
 The timeline follows what the agent records while it is shown.
 
 Siblings split their parent's share of the work by their weights, so
-splitting a task into steps leaves its share as it was, and a completed task
-counts whole whatever its steps say. A tree is completed once every leaf task
-is, or its top task is; blocked while a leaf task is blocked; in progress once
-a leaf task is in progress or completed; and not started otherwise.
+splitting a task into steps leaves its share as it was. A task without steps
+may report a completed percentage; its remaining share has its status, except
+that pending work with positive partial progress is in progress. At 100% it is
+completed. A blocked task remains blocked while its completed share grows. A
+completed task counts whole whatever its steps or reported percentage say. A
+tree is completed once every leaf task is, or its top task is; blocked while a
+leaf task is blocked; in progress once a leaf task is in progress or
+completed; and not started otherwise.
 
 ## In a git repository
 

@@ -36,7 +36,9 @@ implement the issues yourself, and you never push or merge past your discretion.
   first, ADRs and specs written as `docs/adr/README.md` and
   `docs/spec/README.md` say, Scoped Commits, the full check before "done".
 - Record your plan with `timeline_tasks`, one task per issue, and keep it
-  current: the user follows it.
+  current: the user follows it. For a task without subtasks, update its
+  optional `progress` percentage (0–100) when it has measurable partial
+  completion. Tasks with subtasks get their progress from the weighted steps.
 
 ## 1. Find the work
 

@@ -71,18 +71,23 @@ pub fn overview_facts(
     if let Some(model) = &stats.model {
         out.push(Fact::plain("Model", model.clone()));
     }
-    let (state, tone) = match &s.state {
-        State::Waiting(why) => (format!("waiting · {why}"), "wait"),
-        other @ (State::Working | State::Background) => (other.word().into(), "run"),
-        State::Done => ("done".into(), "done"),
-        State::Failed => ("failed".into(), "fail"),
-        State::Awaiting => ("waiting for a message".into(), "idle"),
-        other @ (State::Starting | State::Idle) => (other.word().into(), "idle"),
+    let (state, tone) = match s.rest {
+        Some(rest) => (rest.word().to_owned(), "idle"),
+        None => match &s.state {
+            State::Waiting(_) => (s.state.word().into(), "wait"),
+            other @ (State::Working | State::Background) => (other.word().into(), "run"),
+            State::Done => ("done".into(), "done"),
+            State::Failed => ("failed".into(), "fail"),
+            State::Awaiting => (State::Awaiting.word().into(), "idle"),
+            other @ (State::Starting | State::Idle) => (other.word().into(), "idle"),
+        },
     };
     // What a program says while it works or once it is done tends to be its
     // session's name, which the details already lead with.
     let note = match (&s.state, &s.status_message) {
-        (State::Waiting(_) | State::Failed, Some(said)) => Some(said.clone()),
+        (State::Waiting(why), Some(said)) => Some(format!("{why} · {said}")),
+        (State::Waiting(why), None) => Some(why.to_string()),
+        (State::Failed, Some(said)) => Some(said.clone()),
         _ => None,
     };
     out.push(Fact {
@@ -2012,7 +2017,11 @@ mod tests {
         };
         assert_eq!(
             tone(State::Waiting(Wait::Permission)),
-            ("waiting · permission prompt".to_string(), Some("wait"))
+            ("waiting".to_string(), Some("wait"))
+        );
+        assert_eq!(
+            tone(State::Awaiting),
+            ("awaiting".to_string(), Some("idle"))
         );
         assert_eq!(
             tone(State::Starting),
@@ -2039,11 +2048,28 @@ mod tests {
         let said = Some("Bash(rm -rf build)".to_string());
         assert_eq!(
             state(State::Waiting(Wait::Permission)),
-            ("waiting · permission prompt".to_string(), said.clone())
+            (
+                "waiting".to_string(),
+                Some("permission prompt · Bash(rm -rf build)".to_string())
+            )
         );
         assert_eq!(state(State::Failed), ("failed".to_string(), said));
         assert_eq!(state(State::Working), ("working".to_string(), None));
         assert_eq!(state(State::Done), ("done".to_string(), None));
+    }
+
+    #[test]
+    fn the_overview_uses_the_same_rest_word_as_session_rows() {
+        for (rest, word) in [
+            (tsumugi_model::Rest::Exited, "exited"),
+            (tsumugi_model::Rest::Hibernated, "hibernated"),
+        ] {
+            let s = session("s").rest(rest).state(State::Idle).build();
+            let fact =
+                overview_facts(&s, &tsumugi_model::ConversationStats::default(), None, 0).remove(0);
+            assert_eq!(fact.value, word);
+            assert_eq!(fact.tone, Some("idle"));
+        }
     }
 
     #[test]

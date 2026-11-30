@@ -1094,6 +1094,21 @@ mod tests {
                     session: "s".into(),
                     conversation: ConversationRead::default(),
                 }),
+                details(DetailsChange::Timeline {
+                    session: "s".into(),
+                    entries: vec![tsumugi_model::timeline::Entry {
+                        at_ms: 1,
+                        ops: vec![tsumugi_model::timeline::Op::Update {
+                            id: "step".into(),
+                            status: None,
+                            progress: Some(25.0),
+                            title: None,
+                            weight: None,
+                            description: None,
+                            note: None,
+                        }],
+                    }],
+                }),
                 details(DetailsChange::Repository {
                     worktree: "/w".into(),
                     read: RepositoryRead {

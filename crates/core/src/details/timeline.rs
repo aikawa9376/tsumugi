@@ -46,12 +46,7 @@ impl Bar {
 
 /// What a status is called beside a tree or a task.
 pub fn status_label(status: Status) -> &'static str {
-    match status {
-        Status::Pending => "Not started",
-        Status::InProgress => "In progress",
-        Status::Completed => "Completed",
-        Status::Blocked => "Blocked",
-    }
+    status.word()
 }
 
 /// The tone a status is drawn in, as a session's state is.
@@ -156,7 +151,7 @@ pub fn timeline_entries(
                 timeline
                     .rows(&tree.id)
                     .into_iter()
-                    .map(|row| Entry::Task(line(&row.task, row.depth, &row.shares))),
+                    .map(|row| Entry::Task(line(&row.task, row.status, row.depth, &row.shares))),
             );
         }
     }
@@ -169,11 +164,11 @@ pub fn timeline_entries(
     entries
 }
 
-fn line(task: &Task, depth: usize, shares: &Shares) -> TaskLine {
+fn line(task: &Task, status: Status, depth: usize, shares: &Shares) -> TaskLine {
     TaskLine {
         id: task.id.clone(),
         title: task.title.clone(),
-        status: task.status,
+        status,
         depth,
         bar: Bar::of(shares),
     }
@@ -193,6 +188,7 @@ pub struct TaskDetail {
     pub task: Task,
     /// The title of the tree it is in.
     pub tree: String,
+    pub status: Status,
     pub bar: Bar,
     pub leaves_done: usize,
     pub leaves: usize,
@@ -210,10 +206,11 @@ pub fn task_detail(timeline: &Timeline, id: &str) -> Option<TaskDetail> {
     let leaves = leaves(timeline, id);
     Some(TaskDetail {
         tree: top.title.clone(),
+        status: timeline.status_of(id)?,
         bar: Bar::of(&timeline.shares_of(id)),
         leaves_done: leaves
             .iter()
-            .filter(|t| t.status == Status::Completed)
+            .filter(|t| timeline.status_of(&t.id) == Some(Status::Completed))
             .count(),
         leaves: leaves.len(),
         history: timeline.history(id).cloned().collect(),
@@ -245,6 +242,7 @@ mod tests {
             title: id.to_uppercase(),
             weight: None,
             status: Some(status),
+            progress: None,
             description: None,
             note: None,
         }
@@ -283,6 +281,13 @@ mod tests {
             .percent(),
             "100.00%"
         );
+    }
+
+    #[test]
+    fn timeline_status_labels_match_the_agent_tool_words() {
+        for status in Status::ALL {
+            assert_eq!(status_label(status), status.word());
+        }
     }
 
     #[test]
@@ -368,6 +373,7 @@ mod tests {
             ops: vec![Op::Update {
                 id: "a".into(),
                 status: Some(Status::InProgress),
+                progress: None,
                 title: None,
                 weight: None,
                 description: None,
@@ -383,5 +389,27 @@ mod tests {
             [2_000, 1_000]
         );
         assert_eq!(task_detail(&t, "ghost"), None);
+    }
+
+    #[test]
+    fn a_leaf_percentage_reaches_tree_rows_task_detail_and_history() {
+        let ops: Vec<Op> = serde_json::from_value(serde_json::json!([
+            {"op":"add", "id":"goal", "title":"GOAL"},
+            {"op":"add", "id":"leaf", "parent":"goal", "title":"LEAF", "status":"in_progress", "progress":37}
+        ])).unwrap();
+        let t = timeline(ops);
+        let entries = timeline_entries(&t, &HashSet::new(), usize::MAX);
+        let Entry::Tree(card) = &entries[0] else {
+            panic!("no tree card")
+        };
+        assert_eq!(card.bar.percent(), "37.00%");
+        let Entry::Task(row) = &entries[1] else {
+            panic!("no task row")
+        };
+        assert_eq!(row.bar.percent(), "37.00%");
+        assert_eq!(row.bar.parts()[1], (Status::InProgress, 63.0));
+        let detail = task_detail(&t, "leaf").unwrap();
+        assert_eq!(detail.bar.percent(), "37.00%");
+        assert_eq!(detail.history[0].after, 0.37);
     }
 }

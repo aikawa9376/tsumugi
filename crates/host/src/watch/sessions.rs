@@ -14,7 +14,7 @@ use crate::sessions::{self, Kept};
 use crate::work::Seen;
 
 /// How long what git said about a worktree is trusted before asking again.
-const WORKTREE_TTL: Duration = Duration::from_secs(15);
+const WORKTREE_TTL: Duration = Duration::from_secs(5);
 
 pub(super) async fn watch(mut watched: Watched) {
     let daemon = crate::daemon::daemon();
@@ -519,6 +519,66 @@ mod tests {
             ran.started(&t, &sessions, &[]),
             [PathBuf::from("/api")],
             "one that ended and runs again starts anew"
+        );
+    }
+
+    #[tokio::test]
+    async fn an_expired_worktree_read_follows_branch_switches_and_detached_head() {
+        use std::process::Command;
+
+        fn git(dir: &std::path::Path, args: &[&str]) {
+            let result = Command::new("git")
+                .arg("-C")
+                .arg(dir)
+                .args(args)
+                .output()
+                .unwrap();
+            assert!(
+                result.status.success(),
+                "git {args:?}: {}",
+                String::from_utf8_lossy(&result.stderr)
+            );
+        }
+
+        let repo = tempfile::tempdir().unwrap();
+        git(repo.path(), &["init", "--quiet", "--initial-branch=first"]);
+        git(repo.path(), &["config", "user.name", "Tsumugi test"]);
+        git(
+            repo.path(),
+            &["config", "user.email", "test@example.invalid"],
+        );
+        std::fs::write(repo.path().join("file"), "one").unwrap();
+        git(repo.path(), &["add", "file"]);
+        git(repo.path(), &["commit", "--quiet", "-m", "initial"]);
+
+        let sessions = [session("s").cwd(repo.path()).build()];
+        let mut cache = HashMap::new();
+        let first = inspect(&sessions, &[], &[], &mut cache).await;
+        assert_eq!(
+            first[repo.path()]
+                .as_ref()
+                .and_then(|worktree| worktree.branch.as_deref()),
+            Some("first")
+        );
+
+        git(repo.path(), &["switch", "--quiet", "-c", "next"]);
+        cache.get_mut(repo.path()).unwrap().0 = Instant::now() - WORKTREE_TTL;
+        let next = inspect(&sessions, &[], &[], &mut cache).await;
+        assert_eq!(
+            next[repo.path()]
+                .as_ref()
+                .and_then(|worktree| worktree.branch.as_deref()),
+            Some("next")
+        );
+
+        git(repo.path(), &["switch", "--quiet", "--detach"]);
+        cache.get_mut(repo.path()).unwrap().0 = Instant::now() - WORKTREE_TTL;
+        let detached = inspect(&sessions, &[], &[], &mut cache).await;
+        assert_eq!(
+            detached[repo.path()]
+                .as_ref()
+                .and_then(|worktree| worktree.branch.as_deref()),
+            None
         );
     }
 

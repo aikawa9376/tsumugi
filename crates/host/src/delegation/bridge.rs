@@ -287,7 +287,7 @@ fn tools() -> Vec<Value> {
     ]
 }
 
-const TIMELINE_TASKS: &str = "Record the plan of a goal that takes several steps as a task tree on your timeline, which the user follows in Tsumugi, and keep it current as you work. Make one top-level task per goal, titled with the goal, and put its steps under it as subtasks, split further where a step is large. Give each task a weight: its size beside its siblings. Mark a task in_progress as you start it, and completed or blocked as soon as it is; put what it will do in description, and what happened, its result or why it is blocked, in note. Use it in place of a todo list. ops are applied in order: add {id, parent?, title, weight?, status?, description?, note?}, update {id, status?, title?, weight?, description?, note?}, remove {id}.";
+const TIMELINE_TASKS: &str = "Record the plan of a goal that takes several steps as a task tree on your timeline, which the user follows in Tsumugi, and keep it current as you work. Make one top-level task per goal, titled with the goal, and put its steps under it as subtasks, split further where a step is large. Give each task a weight: its size beside its siblings. Mark a task in_progress as you start it, and completed or blocked as soon as it is; put what it will do in description, and what happened, its result or why it is blocked, in note. Use it in place of a todo list. For a task without subtasks, progress is its optional completed percentage from 0 to 100; tasks with subtasks derive progress from their weighted steps. ops are applied in order: add {id, parent?, title, weight?, status?, progress?, description?, note?}, update {id, status?, progress?, title?, weight?, description?, note?}, remove {id}.";
 
 /// What `timeline_tasks` takes, written out flat: some agents read only a
 /// part of JSON Schema, which the schema of a tagged enum steps outside.
@@ -307,6 +307,7 @@ fn timeline_schema() -> Value {
                         "title": {"type": "string", "description": "Required to add."},
                         "status": {"type": "string", "enum": ["pending", "in_progress", "completed", "blocked"]},
                         "weight": {"type": "number", "description": "Its size beside its siblings, zero or more; 1 when omitted."},
+                        "progress": {"type": "number", "minimum": 0, "maximum": 100, "description": "Its completed percentage, from 0 to 100."},
                         "description": text,
                         "note": text,
                     },
@@ -1735,19 +1736,35 @@ mod tests {
     fn timeline_operations_are_read_into_the_command_the_work_host_makes() {
         let asked = command(
             "timeline_tasks",
-            json!({"ops": [{"op": "add", "id": "a", "title": "A", "weight": 2}, {"op": "remove", "id": "b"}]}),
+            json!({"ops": [{"op": "add", "id": "a", "title": "A", "weight": 2, "progress": 12.5}, {"op": "update", "id": "a", "progress": 35}, {"op": "remove", "id": "b"}]}),
         )
         .unwrap();
         let Command::TimelineTasks(asked) = asked else {
             panic!("{asked:?}");
         };
-        assert_eq!(asked.ops.len(), 2);
+        assert_eq!(asked.ops.len(), 3);
+        assert_eq!(
+            serde_json::to_value(&asked.ops[0]).unwrap()["progress"],
+            12.5
+        );
+        assert_eq!(
+            serde_json::to_value(&asked.ops[1]).unwrap()["progress"],
+            35.0
+        );
         let refused = command(
             "timeline_tasks",
             json!({"ops": [{"op": "update", "id": "a", "parent": "b"}]}),
         )
         .unwrap_err();
         assert!(refused.contains("parent"), "{refused}");
+    }
+
+    #[test]
+    fn the_timeline_tool_schema_exposes_bounded_progress_for_add_and_update() {
+        let progress = &timeline_schema()["properties"]["ops"]["items"]["properties"]["progress"];
+        assert_eq!(progress["type"], "number");
+        assert_eq!(progress["minimum"], 0);
+        assert_eq!(progress["maximum"], 100);
     }
 
     #[tokio::test]

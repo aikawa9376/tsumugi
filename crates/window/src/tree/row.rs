@@ -196,10 +196,27 @@ fn task_look(task: &LocalIssue, synced: bool) -> (String, Option<Glyph>, Option<
     });
     let glyph = if synced {
         Some(SYNCED)
+    } else if tip.is_some() {
+        Some(ORPHAN)
     } else {
-        tip.as_ref().map(|_| ORPHAN)
+        Some(issue_glyph(task.state))
     };
     (task.standing().to_owned(), glyph, tip)
+}
+
+/// The status mark used by task and issue rows, in the session palette.
+fn issue_glyph(state: tsumugi_model::LocalIssueState) -> Glyph {
+    use tsumugi_model::LocalIssueState as State;
+    match state {
+        State::Open | State::Queued | State::Starting => {
+            ("state-glyph idle", Icon::Circle, state.word())
+        }
+        State::Running => ("state-glyph run", Icon::Loader, state.word()),
+        State::Waiting => ("state-glyph wait", Icon::Bell, state.word()),
+        State::Done => ("state-glyph done", Icon::Check, state.word()),
+        State::Failed => ("state-glyph fail", Icon::AlertTriangle, state.word()),
+        State::Closed | State::Cancelled => ("state-glyph idle", Icon::PlayerStop, state.word()),
+    }
 }
 
 fn checks_glyph(standing: Standing) -> (&'static str, Icon, &'static str) {
@@ -603,7 +620,7 @@ pub(crate) fn TreeRow(item: Item, context: RowContext, on: RowEvents) -> Element
                     || "Local".into(),
                     |issue| format!("Local · {}", issue.state.word()),
                 ),
-                None,
+                issue.map(|issue| issue_glyph(issue.state)),
             )
         }
         Item::GitHubFailed(_, root, listing) => {
@@ -1135,7 +1152,53 @@ mod tests {
             members: vec![member("api", None)],
             ..task
         };
-        assert_eq!(task_look(&done, false), ("done".to_owned(), None, None));
+        assert_eq!(
+            task_look(&done, false),
+            (
+                "done".to_owned(),
+                Some(("state-glyph done", Icon::Check, "done")),
+                None
+            )
+        );
+    }
+
+    #[test]
+    fn task_and_issue_rows_use_the_session_status_palette() {
+        use tsumugi_model::LocalIssueState as State;
+        let cases = [
+            (State::Open, "state-glyph idle", Icon::Circle),
+            (State::Queued, "state-glyph idle", Icon::Circle),
+            (State::Starting, "state-glyph idle", Icon::Circle),
+            (State::Running, "state-glyph run", Icon::Loader),
+            (State::Waiting, "state-glyph wait", Icon::Bell),
+            (State::Done, "state-glyph done", Icon::Check),
+            (State::Failed, "state-glyph fail", Icon::AlertTriangle),
+            (State::Closed, "state-glyph idle", Icon::PlayerStop),
+            (State::Cancelled, "state-glyph idle", Icon::PlayerStop),
+        ];
+        for (state, class, icon) in cases {
+            let (got, mark, _) = task_look(
+                &LocalIssue {
+                    id: "task".into(),
+                    dir: "/task".into(),
+                    title: "task".into(),
+                    body: String::new(),
+                    state,
+                    record: None,
+                    session: None,
+                    error: None,
+                    schedule: None,
+                    attempts: Vec::new(),
+                    project: Some("project".into()),
+                    members: Vec::new(),
+                },
+                false,
+            );
+            assert_eq!(got, state.word());
+            let (actual, actual_icon, _) = mark.unwrap();
+            assert_eq!(actual, class, "{state:?}");
+            assert_eq!(actual_icon, icon, "{state:?}");
+        }
     }
 
     #[test]
