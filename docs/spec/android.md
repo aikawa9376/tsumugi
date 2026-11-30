@@ -70,7 +70,8 @@ draft again.
 The app connects while it is in front and lets the connection go when it is
 not; it keeps nothing running in the background and tells you of nothing
 while closed. Each time it comes to the front, or after losing the connection,
-it takes the whole work again. While it is not connected it shows the waits it
+it takes the whole work again. The app also reconnects when Android changes
+the default network. While it is not connected it shows the waits it
 was last told and how long ago that was, and tries again.
 
 The app prefers the local address and discovery before falling back to Tailcat.
