@@ -412,9 +412,7 @@ impl Timeline {
         }
         Some(Self::aggregate_status(
             task.status == Status::Completed,
-            self.leaves(id)
-                .into_iter()
-                .map(|leaf| Self::effective_status(leaf)),
+            self.leaves(id).into_iter().map(Self::effective_status),
         ))
     }
 
