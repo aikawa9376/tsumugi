@@ -705,6 +705,7 @@ impl AppCtx {
         let link = (*self.link_of(environment)).clone();
         crate::settings_window::open(
             self.agents_of(environment),
+            self.hosts,
             link,
             crate::settings_window::Edited {
                 environment: environment.clone(),

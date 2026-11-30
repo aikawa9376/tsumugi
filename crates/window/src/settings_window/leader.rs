@@ -3,9 +3,11 @@
 
 use dioxus::prelude::*;
 use tsumugi_core::settings::{Act, Discretion, Tier, WorkerTier};
+use tsumugi_model::profile::{AgentProfile, ProfileId};
+use tsumugi_model::{ProfileModels, ProviderModel};
 
 use super::{Change, set_number};
-use crate::components::{NumberField, SettingGroup, SettingRow, TextField, Toggle};
+use crate::components::{NumberField, Select, SettingGroup, SettingRow, TextField, Toggle};
 use crate::settings::Settings;
 
 /// The tier as the settings hold it with `edit` made of it; a tier left with
@@ -32,8 +34,68 @@ fn held(settings: &Settings, tier: Tier) -> Option<&WorkerTier> {
     settings.worker_tiers.resolve(tier).ok()
 }
 
+fn profile_choices(profiles: &[AgentProfile]) -> Vec<(String, String)> {
+    std::iter::once((String::new(), "Default".into()))
+        .chain(profiles.iter().map(|profile| {
+            (
+                profile.id.to_string(),
+                tsumugi_core::profiles::offered_as(profile),
+            )
+        }))
+        .collect()
+}
+
+fn model_choices(models: &[ProviderModel]) -> Vec<(String, String)> {
+    std::iter::once((String::new(), "Default".into()))
+        .chain(
+            models
+                .iter()
+                .map(|model| (model.id.clone(), model.name.clone())),
+        )
+        .collect()
+}
+
+fn catalog_models<'a>(
+    catalog: &'a [ProfileModels],
+    profiles: &[AgentProfile],
+    profile: &ProfileId,
+) -> &'a [ProviderModel] {
+    let agent = profiles
+        .iter()
+        .find(|candidate| &candidate.id == profile)
+        .map(AgentProfile::agent);
+    catalog
+        .iter()
+        .find(|entry| &entry.profile == profile && agent.is_none_or(|agent| entry.agent == agent))
+        .and_then(|entry| entry.models.as_deref())
+        .unwrap_or_default()
+}
+
+fn edited_tier_profile(
+    tier: Option<&WorkerTier>,
+    profile: Option<ProfileId>,
+) -> Option<WorkerTier> {
+    edited_tier(tier, |tier| {
+        tier.profile = profile;
+        tier.model.clear();
+    })
+}
+
 #[component]
-pub(super) fn LeaderPane(now: Settings, change: Callback<Change>) -> Element {
+pub(super) fn LeaderPane(
+    now: Settings,
+    catalog: Vec<ProfileModels>,
+    change: Callback<Change>,
+) -> Element {
+    let profiles = tsumugi_core::profiles::startable(&now);
+    let default = now.profile_of(now.default_agent()).id.clone();
+    let leader_profile = now.leader.profile.clone();
+    let leader_profile_value = leader_profile
+        .as_ref()
+        .map(ToString::to_string)
+        .unwrap_or_default();
+    let effective_leader_profile = leader_profile.as_ref().unwrap_or(&default).clone();
+    let leader_models = catalog_models(&catalog, &profiles, &effective_leader_profile);
     rsx! {
         SettingGroup { title: "Language",
             SettingRow { label: "Language", hint: "What a leader says to you, such as ja or en; empty for the language of the environment's locale. What you do not read stays English.",
@@ -49,20 +111,26 @@ pub(super) fn LeaderPane(now: Settings, change: Callback<Change>) -> Element {
         }
         SettingGroup { title: "Leader",
             SettingRow { label: "Profile", hint: "The profile the leader's own session starts from, by id; empty for the profile new sessions start from.",
-                TextField {
-                    value: "{now.leader.profile.as_ref().map(|p| p.to_string()).unwrap_or_default()}",
-                    placeholder: "default profile",
+                Select {
+                    label: "Leader profile",
+                    value: "{leader_profile_value}",
+                    choices: profile_choices(&profiles),
                     onchange: move |value: String| {
-                        let profile = value.trim().parse().ok();
-                        change(Box::new(move |s: &mut Settings| s.leader.profile = profile));
-                    },
+                        let profile = value.parse().ok();
+                        change(Box::new(move |s: &mut Settings| {
+                            s.leader.profile = profile;
+                            s.leader.model.clear();
+                        }));
+                    }
                 }
             }
             SettingRow { label: "Model", hint: "The model the leader's own session starts; empty for its agent's default.",
-                TextField {
+                Select {
+                    label: "Leader model",
                     value: "{now.leader.model}",
-                    onchange: move |value: String| {
-                        let model = value.trim().to_string();
+                    choices: model_choices(leader_models),
+                    onchange: move |event| {
+                        let model = event;
                         change(Box::new(move |s: &mut Settings| s.leader.model = model));
                     },
                 }
@@ -77,37 +145,9 @@ pub(super) fn LeaderPane(now: Settings, change: Callback<Change>) -> Element {
         }
         SettingGroup { title: "Worker tiers",
             for tier in Tier::ALL {
-                SettingRow {
-                    key: "{tier.name()}",
-                    label: tier.name().to_string(),
-                    hint: match tier {
-                        Tier::Light => "Small tasks.",
-                        Tier::Standard => "Tasks of ordinary size.",
-                        Tier::Heavy => "Large or hard tasks.",
-                    }.to_string(),
-                    TextField {
-                        value: "{held(&now, tier).and_then(|t| t.profile.as_ref()).map(|p| p.to_string()).unwrap_or_default()}",
-                        placeholder: "profile",
-                        aria_label: format!("{} profile", tier.name()),
-                        onchange: move |value: String| {
-                            let profile = value.trim().parse().ok();
-                            change(Box::new(move |s: &mut Settings| {
-                                let next = edited_tier(tier_mut(s, tier).as_ref(), |t| t.profile = profile);
-                                *tier_mut(s, tier) = next;
-                            }));
-                        },
-                    }
-                    TextField {
-                        value: "{held(&now, tier).map(|t| t.model.clone()).unwrap_or_default()}",
-                        placeholder: "model",
-                        aria_label: format!("{} model", tier.name()),
-                        onchange: move |value: String| {
-                            change(Box::new(move |s: &mut Settings| {
-                                let next = edited_tier(tier_mut(s, tier).as_ref(), |t| t.model = value);
-                                *tier_mut(s, tier) = next;
-                            }));
-                        },
-                    }
+                WorkerTierRow {
+                    key: "{tier.name()}", tier, now: now.clone(), profiles: profiles.clone(),
+                    default: default.clone(), catalog: catalog.clone(), change,
                 }
             }
         }
@@ -128,6 +168,58 @@ pub(super) fn LeaderPane(now: Settings, change: Callback<Change>) -> Element {
                             change(Box::new(move |s: &mut Settings| s.leader.discretion.set(act, how)));
                         },
                     }
+                }
+            }
+        }
+    }
+}
+
+#[component]
+fn WorkerTierRow(
+    tier: Tier,
+    now: Settings,
+    profiles: Vec<AgentProfile>,
+    default: ProfileId,
+    catalog: Vec<ProfileModels>,
+    change: Callback<Change>,
+) -> Element {
+    let current = held(&now, tier).cloned().unwrap_or_default();
+    let profile_value = current
+        .profile
+        .as_ref()
+        .map(ToString::to_string)
+        .unwrap_or_default();
+    let effective_profile = current.profile.as_ref().unwrap_or(&default).clone();
+    let models = catalog_models(&catalog, &profiles, &effective_profile);
+    rsx! {
+        SettingRow {
+            label: tier.name().to_string(),
+            hint: match tier {
+                Tier::Light => "Small tasks.",
+                Tier::Standard => "Tasks of ordinary size.",
+                Tier::Heavy => "Large or hard tasks.",
+            }.to_string(),
+            Select {
+                label: format!("{} profile", tier.name()),
+                value: profile_value,
+                choices: profile_choices(&profiles),
+                onchange: move |value: String| {
+                    let profile = value.parse().ok();
+                    change(Box::new(move |s: &mut Settings| {
+                        let next = edited_tier_profile(tier_mut(s, tier).as_ref(), profile);
+                        *tier_mut(s, tier) = next;
+                    }));
+                }
+            }
+            Select {
+                label: format!("{} model", tier.name()),
+                value: current.model.clone(),
+                choices: model_choices(models),
+                onchange: move |value| {
+                    change(Box::new(move |s: &mut Settings| {
+                        let next = edited_tier(tier_mut(s, tier).as_ref(), |t| t.model = value);
+                        *tier_mut(s, tier) = next;
+                    }));
                 }
             }
         }
@@ -155,5 +247,71 @@ mod tests {
         assert!(settings.worker_tiers.light.is_none());
         assert_eq!(held(&settings, Tier::Heavy).unwrap().model, "opus");
         assert!(held(&settings, Tier::Light).is_none());
+    }
+
+    #[test]
+    fn changing_a_tier_profile_clears_its_old_model() {
+        let old: tsumugi_model::profile::ProfileId = "old".parse().unwrap();
+        let new: tsumugi_model::profile::ProfileId = "new".parse().unwrap();
+        let tier = WorkerTier {
+            profile: Some(old),
+            model: "custom-model".into(),
+        };
+        assert_eq!(
+            edited_tier_profile(Some(&tier), Some(new)),
+            Some(WorkerTier {
+                profile: Some("new".parse().unwrap()),
+                model: String::new()
+            })
+        );
+    }
+
+    #[test]
+    fn model_choices_start_with_default_and_use_catalog_names() {
+        let model = ProviderModel {
+            id: "sonnet".into(),
+            name: "Claude Sonnet".into(),
+            description: String::new(),
+            resolved: None,
+        };
+        assert_eq!(
+            model_choices(&[model]),
+            [
+                (String::new(), "Default".into()),
+                ("sonnet".into(), "Claude Sonnet".into())
+            ]
+        );
+    }
+
+    #[test]
+    fn catalog_models_match_both_profile_and_agent() {
+        let profile = AgentProfile::builtin(tsumugi_model::Agent::Codex);
+        let stale = ProfileModels {
+            profile: profile.id.clone(),
+            agent: tsumugi_model::Agent::Claude,
+            home: None,
+            default: false,
+            models: Some(vec![ProviderModel {
+                id: "stale".into(),
+                name: "Stale".into(),
+                description: String::new(),
+                resolved: None,
+            }]),
+        };
+        let current = ProfileModels {
+            profile: profile.id.clone(),
+            agent: tsumugi_model::Agent::Codex,
+            home: None,
+            default: false,
+            models: Some(vec![ProviderModel {
+                id: "current".into(),
+                name: "Current".into(),
+                description: String::new(),
+                resolved: None,
+            }]),
+        };
+        let catalog = [stale, current];
+        let models = catalog_models(&catalog, &[profile.clone()], &profile.id);
+        assert_eq!(models[0].id, "current");
     }
 }
