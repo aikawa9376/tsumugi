@@ -123,8 +123,9 @@ cannot act as another.
   omitted), an optional `progress` percentage from 0 to 100, a description
   and a note; `update` a task's status, progress, title, weight, description
   or note; `remove` a task with every step under it. Progress supplies the
-  completed share of a task without steps, and its remaining share keeps the
-  task's status. A task with steps gets its progress from those steps. A
+  completed share of a task without steps. Its remaining share keeps the
+  task's status, except pending work with positive partial progress is in
+  progress. A task with subtasks gets its progress from their weighted steps. A
   progress outside 0–100 is skipped with that change. A
   change that cannot be made, such as one naming a task that does not exist,
   is skipped and named in the answer, and the others are made; a call none of

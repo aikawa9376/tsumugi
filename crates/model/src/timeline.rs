@@ -407,19 +407,46 @@ impl Timeline {
     /// steps, without changing the status recorded in the journal.
     pub fn status_of(&self, id: &str) -> Option<Status> {
         let task = self.task(id)?;
-        if task.status == Status::Completed || !self.has_children(id) {
+        if !self.has_children(id) {
             return Some(Self::effective_status(task));
         }
-        let shares = self.shares_of(id);
-        Some(if shares.completed >= 1.0 {
+        Some(Self::aggregate_status(
+            task.status == Status::Completed,
+            self.leaves(id)
+                .into_iter()
+                .map(|leaf| Self::effective_status(leaf)),
+        ))
+    }
+
+    /// The status implied by leaf tasks, independent of their weights. An
+    /// explicitly completed task takes precedence over its leaves.
+    fn aggregate_status(
+        explicitly_completed: bool,
+        leaves: impl IntoIterator<Item = Status>,
+    ) -> Status {
+        if explicitly_completed {
+            return Status::Completed;
+        }
+        let mut count = 0;
+        let mut all_completed = true;
+        let mut any_blocked = false;
+        let mut any_in_progress_or_completed = false;
+        for status in leaves {
+            count += 1;
+            all_completed &= status == Status::Completed;
+            any_blocked |= status == Status::Blocked;
+            any_in_progress_or_completed |=
+                matches!(status, Status::InProgress | Status::Completed);
+        }
+        if count > 0 && all_completed {
             Status::Completed
-        } else if shares.blocked > 0.0 {
+        } else if any_blocked {
             Status::Blocked
-        } else if shares.in_progress > 0.0 || shares.completed > 0.0 {
+        } else if any_in_progress_or_completed {
             Status::InProgress
         } else {
             Status::Pending
-        })
+        }
     }
 
     /// The status implied by a leaf's recorded progress, without changing
@@ -472,22 +499,10 @@ impl Timeline {
             .iter()
             .filter(|t| Self::effective_status(t) == Status::Completed)
             .count();
-        let status = if top.status == Status::Completed || done == leaves.len() {
-            Status::Completed
-        } else if leaves
-            .iter()
-            .any(|t| Self::effective_status(t) == Status::Blocked)
-        {
-            Status::Blocked
-        } else if done > 0
-            || leaves
-                .iter()
-                .any(|t| Self::effective_status(t) == Status::InProgress)
-        {
-            Status::InProgress
-        } else {
-            Status::Pending
-        };
+        let status = Self::aggregate_status(
+            top.status == Status::Completed,
+            leaves.iter().map(|task| Self::effective_status(task)),
+        );
         let ids = self.subtree(&top.id);
         let of_tree = || self.revisions.iter().filter(|r| ids.contains(&r.task));
         Tree {
@@ -771,6 +786,34 @@ mod tests {
         ]);
         assert!(close(t.shares_of("goal").completed, 0.5));
         assert!(close(t.shares_of("a").completed, 1.0));
+    }
+
+    #[test]
+    fn a_parent_is_completed_when_all_equal_weight_leaves_are_completed() {
+        let mut ops = vec![add("goal", None, 1.0)];
+        for index in 0..6 {
+            let id = format!("step-{index}");
+            ops.push(add(&id, Some("goal"), 1.0));
+            ops.push(set(&id, Status::Completed));
+        }
+        let timeline = timeline(ops);
+
+        assert_eq!(timeline.status_of("goal"), Some(Status::Completed));
+        assert_eq!(timeline.trees()[0].status, Status::Completed);
+    }
+
+    #[test]
+    fn a_zero_weight_blocked_leaf_still_blocks_its_parent_and_tree() {
+        let timeline = timeline(vec![
+            add("goal", None, 1.0),
+            add("blocked", Some("goal"), 0.0),
+            add("pending", Some("goal"), 1.0),
+            set("blocked", Status::Blocked),
+        ]);
+
+        assert!(close(timeline.shares_of("goal").blocked, 0.0));
+        assert_eq!(timeline.status_of("goal"), Some(Status::Blocked));
+        assert_eq!(timeline.trees()[0].status, Status::Blocked);
     }
 
     #[test]
