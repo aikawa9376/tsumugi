@@ -110,8 +110,28 @@ fn the_tests_keep_only_the_variables_they_are_asked_to_run_with() {
             ("XDG_STATE_HOME", root.join("state")),
             ("XDG_CONFIG_HOME", root.join("config")),
             ("XDG_DATA_HOME", root.join("data")),
+            ("TMPDIR", root.join("tmp")),
         ]
     );
+}
+
+#[test]
+fn a_test_scratch_parent_must_not_be_inside_a_repository() {
+    let dir = Scratch::new("parent-test").unwrap();
+    let repo = dir.0.join("repo");
+    std::fs::create_dir_all(repo.join(".git")).unwrap();
+    std::fs::create_dir_all(repo.join("child")).unwrap();
+    assert!(!outside_git(&repo.join("child")));
+    assert_eq!(
+        outside_git(&dir.0),
+        dir.0.ancestors().all(|p| !p.join(".git").exists())
+    );
+}
+
+#[test]
+fn the_test_scratch_is_outside_every_repository() {
+    let root = test_scratch().unwrap();
+    assert!(outside_git(&root.0), "{}", root.0.display());
 }
 
 #[test]

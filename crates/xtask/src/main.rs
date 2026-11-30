@@ -219,6 +219,7 @@ fn test_env<'a>(
         ("XDG_STATE_HOME", "state"),
         ("XDG_CONFIG_HOME", "config"),
         ("XDG_DATA_HOME", "data"),
+        ("TMPDIR", "tmp"),
     ] {
         env.push((name.into(), Some(root.join(dir))));
     }
@@ -450,14 +451,39 @@ struct Scratch(PathBuf);
 
 impl Scratch {
     fn new(label: &str) -> Result<Scratch, String> {
+        Self::in_dir(label, &std::env::temp_dir())
+    }
+
+    fn in_dir(label: &str, parent: &Path) -> Result<Scratch, String> {
         let nanos = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .map_or(0, |d| d.as_nanos());
-        let dir =
-            std::env::temp_dir().join(format!("tsumugi-{label}.{}.{nanos}", std::process::id()));
+        let dir = parent.join(format!("tsumugi-{label}.{}.{nanos}", std::process::id()));
         std::fs::create_dir(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
         Ok(Scratch(dir))
     }
+}
+
+fn outside_git(dir: &Path) -> bool {
+    dir.ancestors()
+        .all(|ancestor| !ancestor.join(".git").exists())
+}
+
+fn test_scratch() -> Result<Scratch, String> {
+    let mut candidates = vec![std::env::temp_dir()];
+    if cfg!(unix) {
+        candidates.extend([PathBuf::from("/var/tmp"), PathBuf::from("/dev/shm")]);
+    }
+    for parent in candidates
+        .into_iter()
+        .filter_map(|p| p.canonicalize().ok())
+        .filter(|p| outside_git(p))
+    {
+        if let Ok(scratch) = Scratch::in_dir("tests", &parent) {
+            return Ok(scratch);
+        }
+    }
+    Err("no writable temporary directory outside a Git repository".into())
 }
 
 impl Drop for Scratch {
@@ -525,7 +551,8 @@ fn python_tests(dir: &str) -> Result<(), String> {
 
 /// The tests, with `nvim` as the Neovim they run in when it is given.
 fn test(args: &[String], nvim: Option<&Path>) -> Result<(), String> {
-    let root = Scratch::new("tests")?;
+    let root = test_scratch()?;
+    std::fs::create_dir(root.0.join("tmp")).map_err(|e| e.to_string())?;
     let mut command = gate_cargo();
     command.arg("test");
     if args.is_empty() {

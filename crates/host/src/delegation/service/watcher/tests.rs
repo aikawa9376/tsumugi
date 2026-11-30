@@ -236,12 +236,7 @@ async fn terminal_fixture(
         .unwrap();
     tsumugi_sys::fs::set_mode(dir.path(), 0o700).unwrap();
     let socket = dir.path().join("daemon.sock");
-    let serving = socket.clone();
-    tokio::spawn(async move {
-        Daemon::serve(&serving, Duration::from_millis(20), |_| {})
-            .await
-            .unwrap()
-    });
+    crate::testing::serve_terminal(socket.clone());
     let daemon = Daemon::new(socket);
     for _ in 0..100 {
         if daemon.sessions().await.is_ok() {

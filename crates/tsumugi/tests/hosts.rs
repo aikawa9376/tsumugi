@@ -749,8 +749,8 @@ fn a_session_the_terminal_host_took_with_it_comes_back_resuming_its_conversation
     std::fs::write(
         config.join("settings.toml"),
         format!(
-            "restore_sessions = \"always\"\nprofile = \"fake\"\n\n[[profiles]]\nid = \"fake\"\nagent = \"claude\"\n\n[profiles.launch]\ncommand = [\"/bin/sh\", \"{}\"]\nvia_shell = false\n",
-            agent.display()
+            "restore_sessions = \"always\"\nprofile = \"fake\"\n\n[[profiles]]\nid = \"fake\"\nagent = \"claude\"\n\n[profiles.launch]\ncommand = [\"/bin/sh\", \"{}\"]\nvia_shell = false\n\n[profiles.launch.env]\nCLAUDE_CONFIG_DIR = \"{}\"\n",
+            agent.display(), root.join("claude").display()
         ),
     )
     .unwrap();
@@ -781,6 +781,13 @@ fn a_session_the_terminal_host_took_with_it_comes_back_resuming_its_conversation
         .nth(1)
         .unwrap_or_else(|| panic!("no conversation in {first:?}"))
         .to_string();
+
+    let transcript = root
+        .join("claude/projects")
+        .join(tsumugi_agents::claude::places::transcripts_name(root))
+        .join(format!("{conversation}.jsonl"));
+    std::fs::create_dir_all(transcript.parent().unwrap()).unwrap();
+    std::fs::write(transcript, "{}\n").unwrap();
 
     let restarted = isolated(root).args(["daemon", "restart"]).output().unwrap();
     assert!(
