@@ -258,12 +258,9 @@ mod tests {
         edits.edits.iter().rev().find_map(|edit| match edit {
             Mutation::SetAttribute {
                 name: "value",
-                value,
+                value: dioxus::core::AttributeValue::Text(text),
                 ..
-            } => match value {
-                dioxus::core::AttributeValue::Text(text) => Some(text.clone()),
-                _ => None,
-            },
+            } => Some(text.clone()),
             _ => None,
         })
     }

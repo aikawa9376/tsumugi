@@ -948,7 +948,11 @@ mod tests {
             .unwrap();
         assert!(
             store
-                .edit_local_issue(&task.id, Some("A title far too long".into()), None)
+                .edit_local_issue(
+                    &task.id,
+                    Some("A title that is far too long to fit".into()),
+                    None
+                )
                 .is_err()
         );
         store

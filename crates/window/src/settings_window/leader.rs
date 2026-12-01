@@ -311,7 +311,7 @@ mod tests {
             }]),
         };
         let catalog = [stale, current];
-        let models = catalog_models(&catalog, &[profile.clone()], &profile.id);
+        let models = catalog_models(&catalog, std::slice::from_ref(&profile), &profile.id);
         assert_eq!(models[0].id, "current");
     }
 }
