@@ -3067,11 +3067,15 @@ pub(crate) mod tests {
     #[test]
     fn the_panel_stays_on_the_session_while_one_of_its_images_is_shown() {
         for thing in [drawn_tab(), Tab::Viewer(here(), "/w/plot.png".into())] {
-            let run = with_images().send(Msg::Show {
-                thing: thing.clone(),
-                place: None,
-                how: Some(Opening::Existing),
-            });
+            // The keys are in the panel the image is picked from, not on a row
+            // of the sidebar, which would be told of in its place.
+            let run = with_images()
+                .send(Msg::Focus(crate::content::Area::Details))
+                .send(Msg::Show {
+                    thing: thing.clone(),
+                    place: None,
+                    how: Some(Opening::Existing),
+                });
             assert_eq!(
                 run.state().details.shown.session.as_deref(),
                 Some("a"),

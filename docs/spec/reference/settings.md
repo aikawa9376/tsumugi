@@ -10,6 +10,7 @@ when the file does not name it, and what it does
 
 | Setting | Type | Default | Description |
 | --- | --- | --- | --- |
+| `agent_in_tree` | boolean | `false` | Show the name of its agent beside each session in the tree; off, the row keeps its room for the session's name. |
 | `appearance` | one of `system`, `light`, `dark` | `"system"` | Which of the two themes colours the console and the window: `system` follows macOS as it switches between light and dark, `light` and `dark` keep to one. The Settings window chooses it, and the two themes, once for every environment and writes them here. |
 | `auto_scale` | boolean | `true` | Adapt window scale to the current display. |
 | `close_successful_commands` | boolean | `true` | Close a command's tabs and splits when it finishes successfully; its output stays available from the tree. Off, its windows stay open too. |

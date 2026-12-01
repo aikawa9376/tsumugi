@@ -406,6 +406,7 @@ fn settings_written_read_back_the_same() {
         notify_done: true,
         notify_usage: false,
         usage_left: false,
+        agent_in_tree: false,
         rename_sessions: true,
         restore_sessions: RestoreSessions::Always,
         hibernate_after: 45,
@@ -1198,7 +1199,7 @@ fn a_setting_the_file_should_not_hold_is_named_with_those_it_may() {
     let error = |text: &str| Settings::parse(text).unwrap_err().to_string();
     assert_eq!(
         error("nonsense = 1\n"),
-        "unknown field `nonsense`, expected one of `profile`, `profiles`, `delegation`, `zoom`, `auto_scale`, `prompt_min_rows`, `prompt_max_rows`, `font_family`, `font_size`, `font_weight`, `appearance`, `light_theme`, `dark_theme`, `theme`, `keep_awake`, `notify_waiting`, `notify_failed`, `notify_done`, `notify_usage`, `usage_left`, `rename_sessions`, `restore_sessions`, `hibernate_after`, `tab_switch_order`, `close_successful_commands`, `shell`, `neovim`, `scratch_dir`, `picker`, `floating_terminal`, `console`, `browser`, `details`, `usage`, `panel`, `worktree_setup`, `ai_actions`, `governor`, `gate`, `language`, `leader`, `worker_tiers`\n"
+        "unknown field `nonsense`, expected one of `profile`, `profiles`, `delegation`, `zoom`, `auto_scale`, `prompt_min_rows`, `prompt_max_rows`, `font_family`, `font_size`, `font_weight`, `appearance`, `light_theme`, `dark_theme`, `theme`, `keep_awake`, `notify_waiting`, `notify_failed`, `notify_done`, `notify_usage`, `usage_left`, `agent_in_tree`, `rename_sessions`, `restore_sessions`, `hibernate_after`, `tab_switch_order`, `close_successful_commands`, `shell`, `neovim`, `scratch_dir`, `picker`, `floating_terminal`, `console`, `browser`, `details`, `usage`, `panel`, `worktree_setup`, `ai_actions`, `governor`, `gate`, `language`, `leader`, `worker_tiers`\n"
     );
     assert_eq!(
         error("[delegation]\nnonsense = 1\n"),

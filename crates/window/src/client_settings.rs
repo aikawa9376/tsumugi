@@ -30,6 +30,8 @@ pub(crate) struct Preferences {
     notify_usage: bool,
     #[serde(default = "on")]
     usage_left: bool,
+    #[serde(default)]
+    agent_in_tree: bool,
     pub(crate) console: ConsoleSettings,
     #[serde(default)]
     browser: BrowserSettings,
@@ -84,6 +86,7 @@ impl Preferences {
             notify_done: settings.notify_done,
             notify_usage: settings.notify_usage,
             usage_left: settings.usage_left,
+            agent_in_tree: settings.agent_in_tree,
             console: settings.console.clone(),
             browser: settings.browser.clone(),
             appearance: settings.appearance,
@@ -105,6 +108,7 @@ impl Preferences {
         settings.notify_done = self.notify_done;
         settings.notify_usage = self.notify_usage;
         settings.usage_left = self.usage_left;
+        settings.agent_in_tree = self.agent_in_tree;
         settings.console = self.console.clone();
         settings.browser = self.browser.clone();
         settings.panel = self.panel.clone();

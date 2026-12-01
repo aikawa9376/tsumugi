@@ -228,9 +228,12 @@ fn checks_glyph(standing: Standing) -> (&'static str, Icon, &'static str) {
 }
 
 /// The label of the agent a session's row runs, and the profile it started
-/// from as `settings` name it.
+/// from as `settings` name it. A session's row in the tree has it only when
+/// `agent_in_tree` asks: the details panel says the agent, and the row's room
+/// is kept for its name. A waiting row of the inbox always has it.
 pub(crate) fn row_badge(tree: &Tree, settings: &Settings, item: &Item) -> Option<String> {
     match item {
+        Item::Session(..) if !settings.agent_in_tree => None,
         Item::Session(_, id) | Item::Waiting(_, id) => nav::find(tree, id).map(|(_, s)| {
             settings.started_as(s.agent, &s.profile, s.home.as_deref(), &s.profile_name)
         }),
@@ -805,8 +808,11 @@ pub(crate) fn TreeRow(item: Item, context: RowContext, on: RowEvents) -> Element
         kind
     };
     let target = Target::Row(it.clone());
+    // Only a worktree has work to stand in a status: a workspace's row, for
+    // its main checkout, offers none to set or clear, so it would keep one
+    // an agent said there for good.
     let status = match &own {
-        Item::Workspace(_, path) | Item::Worktree(_, path) => checkpoint_status(work, path),
+        Item::Worktree(_, path) => checkpoint_status(work, path),
         _ => None,
     };
     // Where a session can start, a button starts one there.
@@ -1269,7 +1275,7 @@ mod tests {
     }
 
     #[test]
-    fn sidebar_session_badges_identify_the_agent_even_when_names_match() {
+    fn a_session_row_names_its_agent_only_when_the_setting_asks_and_a_waiting_row_always() {
         use tsumugi_model::Agent;
 
         let sessions = [Agent::Claude, Agent::Codex].map(|agent| {
@@ -1279,17 +1285,27 @@ mod tests {
                 .cwd("/project")
         });
         let tree = tree().sessions(sessions).build();
-        let settings = Settings::default();
+        let quiet = Settings::default();
+        let named = Settings {
+            agent_in_tree: true,
+            ..Settings::default()
+        };
+        assert!(!quiet.agent_in_tree);
         for (id, label) in [("claude", "Claude Code"), ("codex", "Codex")] {
-            let badge = |item| row_badge(&tree, &settings, &item);
-            assert_eq!(
-                badge(Item::Session(EnvironmentId::unbound(), id.into())).as_deref(),
-                Some(label)
-            );
-            assert_eq!(
-                badge(Item::Waiting(EnvironmentId::unbound(), id.into())).as_deref(),
-                Some(label)
-            );
+            let session = || Item::Session(EnvironmentId::unbound(), id.into());
+            assert_eq!(row_badge(&tree, &quiet, &session()), None);
+            assert_eq!(row_badge(&tree, &named, &session()).as_deref(), Some(label));
+            for settings in [&quiet, &named] {
+                assert_eq!(
+                    row_badge(
+                        &tree,
+                        settings,
+                        &Item::Waiting(EnvironmentId::unbound(), id.into())
+                    )
+                    .as_deref(),
+                    Some(label)
+                );
+            }
         }
         for item in [
             Item::Workspace(EnvironmentId::unbound(), "/project".into()),
@@ -1297,7 +1313,7 @@ mod tests {
             Item::Terminal(EnvironmentId::unbound(), 1),
             Item::Session(EnvironmentId::unbound(), "missing".into()),
         ] {
-            assert_eq!(row_badge(&tree, &settings, &item), None);
+            assert_eq!(row_badge(&tree, &named, &item), None);
         }
     }
 

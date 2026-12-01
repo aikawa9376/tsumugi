@@ -262,9 +262,63 @@ fn overlay_naming(state: &mut ViewState, _: &mut Vec<Effect>) {
 }
 
 /// The details panel reads by the session and the worktree the focused
-/// window shows.
+/// window shows, or, while the keys are in the sidebar and its cursor stands
+/// on a row no window shows, by that row: the worktree it is of, or nothing.
 fn details_shown(state: &mut ViewState, _: &mut Vec<Effect>) {
-    details::follow(&mut state.details, &state.content.showing());
+    let (showing, nothing_of) = details_showing(state);
+    details::follow(&mut state.details, &showing);
+    if let Some(environment) = nothing_of
+        && state.details.shown.environment != environment
+    {
+        state.details.shown.environment = environment;
+    }
+}
+
+/// What the details panel is to read by, and, when it is nothing, the
+/// environment of the row that has nothing to tell.
+fn details_showing(state: &ViewState) -> (content::Showing, Option<EnvironmentId>) {
+    use crate::tree::nav::{self, Item};
+
+    let shown = state.content.showing();
+    if state.content.focus != content::Area::Sidebar {
+        return (shown, None);
+    }
+    let Some(row) = crate::sidebar::selected(state) else {
+        return (shown, None);
+    };
+    let own = row.own();
+    let work = state.hosts.work(own.environment());
+    // What the cursor shows in a window, the window already tells.
+    let tabs = nav::stands_for(own, tree::terminals(work));
+    let leaves = |tab: &Tab| shown.tab.as_ref() == Some(tab);
+    if tabs.iter().any(leaves)
+        || matches!(
+            own,
+            Item::Session(..) | Item::Waiting(..) | Item::Terminal(..) | Item::GitHubItem(..)
+        )
+    {
+        return (shown, None);
+    }
+    let worktree = match own {
+        Item::Workspace(_, path)
+        | Item::Worktree(_, path)
+        | Item::Across(_, path, _)
+        | Item::Heading(_, path, _)
+        | Item::Browser(_, path, _)
+        | Item::GitHub(_, path, _)
+        | Item::File { worktree: path, .. } => Some(path),
+        _ => None,
+    };
+    match worktree {
+        Some(path) => (
+            content::Showing {
+                tab: None,
+                place: Some(crate::tree::Place::at(own.environment(), path.clone())),
+            },
+            None,
+        ),
+        None => (content::Showing::default(), Some(own.environment().clone())),
+    }
 }
 
 /// The details panel is open with its side panel and reads by the settings.

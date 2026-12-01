@@ -222,6 +222,60 @@ fn moving_the_tree_cursor_shows_the_session_tab_without_taking_the_keys() {
 }
 
 #[test]
+fn the_details_follow_a_cursor_that_stands_on_no_window_and_come_back_with_the_keys() {
+    use crate::content::Area;
+    use crate::details::Subject;
+
+    let run = Scenario::new()
+        .event(listing([
+            session("a").cwd("/r"),
+            session("b").cwd("/other"),
+        ]))
+        .send(show_in(session_tab("a"), "/r"))
+        .send(Msg::Focus(Area::Sidebar))
+        .send(Msg::TreeSelect(Some(Item::Session(here(), "a".into()))));
+    let shown = |run: &Scenario| {
+        let shown = &run.state().details.shown;
+        (
+            shown.session.clone(),
+            shown.worktree.clone(),
+            shown.subject(),
+        )
+    };
+    assert_eq!(
+        shown(&run),
+        (Some("a".into()), Some("/r".into()), Subject::Session)
+    );
+
+    // A workspace holds no window: the panel tells of its worktree alone.
+    let run = run.send(Msg::TreeSelect(Some(Item::Workspace(
+        here(),
+        "/other".into(),
+    ))));
+    assert_eq!(shown(&run), (None, Some("/other".into()), Subject::Session));
+
+    // A project has nothing to tell of a session or a worktree.
+    let run = run.send(Msg::TreeSelect(Some(Item::Project(here(), "p".into()))));
+    assert_eq!(shown(&run), (None, None, Subject::Environment));
+
+    // Back on a session, its window and the panel are its.
+    let run = run.send(Msg::TreeSelect(Some(Item::Session(here(), "a".into()))));
+    assert_eq!(
+        shown(&run),
+        (Some("a".into()), Some("/r".into()), Subject::Session)
+    );
+
+    // The keys leaving the sidebar leave the cursor's row behind.
+    let run = run
+        .send(Msg::TreeSelect(Some(Item::Project(here(), "p".into()))))
+        .send(Msg::Focus(Area::Console));
+    assert_eq!(
+        shown(&run),
+        (Some("a".into()), Some("/r".into()), Subject::Session)
+    );
+}
+
+#[test]
 fn entering_the_sessions_heading_shows_its_first_session_without_taking_the_keys() {
     use crate::content::Area;
 
