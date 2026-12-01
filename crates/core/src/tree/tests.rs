@@ -757,6 +757,32 @@ fn a_task_s_folder_is_named_by_the_task_s_title() {
 }
 
 #[test]
+fn a_session_started_for_an_issue_is_named_on_its_tab_by_the_issue_s_title() {
+    let issue = |id: &str, title: &str, session: Option<&str>| tsumugi_model::LocalIssue {
+        members: Vec::new(),
+        id: id.into(),
+        dir: "/r".into(),
+        title: title.into(),
+        body: String::new(),
+        state: tsumugi_model::LocalIssueState::Running,
+        record: None,
+        session: session.map(Into::into),
+        error: None,
+        schedule: None,
+        attempts: Vec::new(),
+        project: None,
+    };
+    let issues = [
+        issue("i1", "Fix the login", Some("a")),
+        issue("i2", "Not started", None),
+    ];
+    let title = |id: &str| issue_title(&issues, &session_tab(id));
+    assert_eq!(title("a").as_deref(), Some("Fix the login"));
+    assert_eq!(title("b"), None);
+    assert_eq!(issue_title(&issues, &Tab::Board(here())), None);
+}
+
+#[test]
 fn the_header_names_where_the_focused_window_is() {
     let run = Scenario::new()
         .event(listing([session("a").cwd("/r")]))

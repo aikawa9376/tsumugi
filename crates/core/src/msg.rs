@@ -43,6 +43,21 @@ pub enum Msg {
     /// The board's search field took the keys, or gave them back.
     BoardSearching(bool),
     LocalIssuesClose,
+    /// The words of the issue sheet's form as they stand, kept for when the
+    /// sheet is opened again.
+    IssueDraft {
+        id: String,
+        title: String,
+        body: String,
+    },
+    /// The words of a project's New Task form as they stand.
+    TaskDraft {
+        environment: EnvironmentId,
+        project: String,
+        id: String,
+        title: String,
+        body: String,
+    },
     LocalIssueShow(EnvironmentId, String),
     /// The new task's request was sent or put away.
     NewTaskClose,

@@ -956,6 +956,18 @@ pub fn github_title(work: Option<&WorkSnapshot>, tab: &Tab) -> Option<String> {
     }
 }
 
+/// The title of the local issue the session `tab` shows was started for, so
+/// its tab is named by what it works on rather than by the label made of it.
+pub fn issue_title(issues: &[tsumugi_model::LocalIssue], tab: &Tab) -> Option<String> {
+    let Tab::Session(_, id) = tab else {
+        return None;
+    };
+    issues
+        .iter()
+        .find(|issue| issue.session.as_deref() == Some(id.as_str()))
+        .map(|issue| issue.title.clone())
+}
+
 /// How `path` is named to the user when it is in the folder of one of
 /// `tasks`: by the task's title, then the rest of the path below its
 /// folder. The folder itself is named by the task's id, which says nothing

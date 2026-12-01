@@ -29,9 +29,19 @@ pub(crate) fn NewTaskSheet() -> Element {
 #[component]
 fn Sheet(asked: NewTask) -> Element {
     let app = use_context::<AppCtx>();
-    let id = use_signal(|| SessionId::new().to_string());
-    let mut title = use_signal(String::new);
-    let mut request = use_signal(String::new);
+    // What was left unsent when the sheet was last put away comes back.
+    let kept = app
+        .overlays
+        .peek()
+        .drafts
+        .task(&asked.environment, &asked.project);
+    let mut id = use_signal(|| {
+        kept.id
+            .clone()
+            .unwrap_or_else(|| SessionId::new().to_string())
+    });
+    let mut title = use_signal(|| kept.title.clone());
+    let mut request = use_signal(|| kept.body.clone());
     let leader = use_signal(LaunchPick::default);
     let worker = use_signal(LaunchPick::default);
     let mut busy = use_signal(|| false);
@@ -98,8 +108,21 @@ fn Sheet(asked: NewTask) -> Element {
         field_key,
     );
     let attached = asked.attached.clone();
+    let keep = {
+        let (environment, project) = (asked.environment.clone(), asked.project.clone());
+        move |title: String, request: String| {
+            app.dispatch(Msg::TaskDraft {
+                environment: environment.clone(),
+                project: project.clone(),
+                id: id(),
+                title,
+                body: request,
+            });
+        }
+    };
+    let (keep_title, keep_request) = (keep.clone(), keep.clone());
     let send = move |_| {
-        let Some(title) = task_title(&title()).map(str::to_owned) else {
+        let Some(trimmed) = task_title(&title()).map(str::to_owned) else {
             return;
         };
         if busy() {
@@ -110,11 +133,12 @@ fn Sheet(asked: NewTask) -> Element {
         let new = NewLocalIssue {
             id: id(),
             dir: Default::default(),
-            title,
+            title: trimmed,
             body: with_references(&request(), &attached),
             project: Some(asked.project.clone()),
         };
         let environment = environment.clone();
+        let keep = keep.clone();
         let ask = if asked.start {
             Ask::StartTask {
                 issue: new,
@@ -126,7 +150,15 @@ fn Sheet(asked: NewTask) -> Element {
         };
         spawn(async move {
             match app.ask_in(&environment, ask).await {
-                Answer::Done => app.dispatch(Msg::NewTaskClose),
+                Answer::Done => {
+                    // Sent: nothing is left to come back to.
+                    id.set(SessionId::new().to_string());
+                    title.set(String::new());
+                    request.set(String::new());
+                    keep(String::new(), String::new());
+                    app.dispatch(Msg::AttachClear(Input::NewTask));
+                    app.dispatch(Msg::NewTaskClose);
+                }
                 Answer::Failed { text } | Answer::Unconfirmed { text } => error.set(Some(text)),
                 _ => error.set(Some("The work host did not confirm the task".into())),
             }
@@ -146,10 +178,10 @@ fn Sheet(asked: NewTask) -> Element {
                     }
                     input { id: "new-task-title", class: "adding-input", value: "{title}", disabled: busy(),
                         onmounted: move |e| async move { let _ = e.data().set_focus(true).await; },
-                        onkeydown: field_key, oninput: move |e| title.set(e.value()) }
+                        onkeydown: field_key, oninput: move |e| { title.set(e.value()); keep_title(e.value(), request()); } }
                     label { r#for: "new-task-request", "Request" }
                     textarea { id: "new-task-request", class: "local-issue-description", value: "{request}", disabled: busy(),
-                        rows: 8, onkeydown: field_key, oninput: move |e| request.set(e.value()) }
+                        rows: 8, onkeydown: field_key, oninput: move |e| { request.set(e.value()); keep_request(title(), e.value()); } }
                     crate::attach::FormAttachments { input: Input::NewTask, environment: asked.environment.clone(), paths: asked.attached.clone() }
                     if asked.start {
                         div { class: "new-task-roles",

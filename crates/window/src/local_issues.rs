@@ -89,10 +89,23 @@ fn IssueSheet(
     attached: Vec<std::path::PathBuf>,
 ) -> Element {
     let app = use_context::<AppCtx>();
-    let mut id = use_signal(|| SessionId::new().to_string());
+    // What was left unsent when the sheet was last put away comes back.
+    let kept = app.overlays.peek().drafts.issue().clone();
+    let mut id = use_signal(|| {
+        kept.id
+            .clone()
+            .unwrap_or_else(|| SessionId::new().to_string())
+    });
     let mut dir = use_signal(|| place.worktree.to_string_lossy().into_owned());
-    let mut title = use_signal(String::new);
-    let mut body = use_signal(String::new);
+    let mut title = use_signal(|| kept.title.clone());
+    let mut body = use_signal(|| kept.body.clone());
+    let keep = move |title: String, body: String| {
+        app.dispatch(Msg::IssueDraft {
+            id: id(),
+            title,
+            body,
+        });
+    };
     let mut busy = use_signal(|| false);
     let mut error = use_signal(|| None::<String>);
     let environment = place.environment.clone();
@@ -130,6 +143,7 @@ fn IssueSheet(
                         id.set(SessionId::new().to_string());
                         title.set(String::new());
                         body.set(String::new());
+                        keep(String::new(), String::new());
                         app.dispatch(Msg::AttachClear(Input::LocalIssue));
                     }
                 }
@@ -185,10 +199,10 @@ fn IssueSheet(
                     label { r#for: "local-issue-title", "Title" }
                     input { id: "local-issue-title", class: "adding-input", value: "{title}", disabled: busy(),
                         onmounted: move |e| async move { let _ = e.data().set_focus(true).await; },
-                        onkeydown: field_key, oninput: move |e| title.set(e.value()) }
+                        onkeydown: field_key, oninput: move |e| { title.set(e.value()); keep(e.value(), body()); } }
                     label { r#for: "local-issue-body", "Description" }
                     textarea { id: "local-issue-body", class: "local-issue-description", value: "{body}", disabled: busy(),
-                        rows: 5, onkeydown: field_key, oninput: move |e| body.set(e.value()) }
+                        rows: 5, onkeydown: field_key, oninput: move |e| { body.set(e.value()); keep(title(), e.value()); } }
                     crate::attach::FormAttachments { input: Input::LocalIssue, environment: place.environment.clone(), paths: attached.clone() }
                     if let Some(text) = error() { p { class: "adding-error", role: "alert", "{text}" } }
                     div { class: "local-issue-actions",

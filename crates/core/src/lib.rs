@@ -24,6 +24,7 @@ pub mod effect;
 pub mod file_icons;
 pub mod floating;
 pub mod fonts;
+pub mod form_drafts;
 pub mod graph;
 pub mod host;
 pub mod icons;

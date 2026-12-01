@@ -190,26 +190,14 @@ pub(crate) fn act(state: &mut ViewState, action: Action) -> Vec<Effect> {
                 | Item::ProjectPart(environment, project, nav::ProjectPart::Tasks),
             ) = crate::sidebar::selected(state).filter(|_| on_list) =>
         {
-            state.overlays.menu = None;
-            state.overlays.new_task = Some(crate::overlay::NewTask {
-                environment,
-                project,
-                start: true,
-                attached: Vec::new(),
-            });
+            crate::form_drafts::open_task(state, environment, project, true);
             Vec::new()
         }
         Action::SessionNew
             if let Some(Item::ProjectPart(environment, project, nav::ProjectPart::Issues)) =
                 crate::sidebar::selected(state).filter(|_| on_list) =>
         {
-            state.overlays.menu = None;
-            state.overlays.new_task = Some(crate::overlay::NewTask {
-                environment,
-                project,
-                start: false,
-                attached: Vec::new(),
-            });
+            crate::form_drafts::open_task(state, environment, project, false);
             Vec::new()
         }
         Action::SessionNew => match place_here(state, on_list) {

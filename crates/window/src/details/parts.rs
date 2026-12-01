@@ -66,10 +66,7 @@ pub(super) fn RunView(
                     .collect::<Vec<_>>()
             })
             .collect::<Vec<_>>();
-        let usage_url = work
-            .and_then(|w| w.agents.of(agent))
-            .and_then(|facts| facts.usage_url.clone());
-        return rsx! { AgentUsage { lines, agent, usage_url } };
+        return rsx! { AgentUsage { lines } };
     }
     rsx! {
         for line in run {
@@ -213,10 +210,7 @@ pub(super) fn PartView(
                     .filter(|g| Some(g.kind) == kind)
                     .collect::<Vec<_>>(),
             ];
-            let usage_url = work
-                .and_then(|w| w.agents.of(agent))
-                .and_then(|facts| facts.usage_url.clone());
-            rsx! { AgentUsage { lines, agent, usage_url } }
+            rsx! { AgentUsage { lines } }
         }
         Component::Environment => rsx! { EnvironmentCard { environment } },
         Component::EnvironmentRetry => {

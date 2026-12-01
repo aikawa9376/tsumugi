@@ -68,6 +68,7 @@ pub(super) fn TabsBar(
                     | Tab::Diff { .. } => (None, None),
                 };
                 let name = tree_view::github_title(work, &shows)
+                    .or_else(|| tree_view::issue_title(tree_view::listed_issues(work), &shows))
                     .or_else(|| crate::browser::title(&shows))
                     .unwrap_or_else(|| thing_name(t, terms, &shows));
                 let code = thing_code(t, &shows);
