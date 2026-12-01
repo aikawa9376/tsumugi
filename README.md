@@ -116,8 +116,10 @@ require their own setup.
 
 An Android app in `android/` pairs with a work machine's gateway and shows
 the sessions that wait on you, sending a short reply to one whose turn ended
-([spec](docs/spec/android.md)). It is built with Gradle and the Android NDK
-(`./gradlew assembleDebug` in `android/`) and distributed as an APK.
+([spec](docs/spec/android.md)). Building its APK with Gradle
+(`./gradlew assembleDebug` in `android/`) requires Java 21, the Android SDK and
+NDK, Rust Android targets, `cargo-ndk`, and Go 1.27.4 or later for the bundled
+Tailcat bridge.
 
 ## Development
 
