@@ -671,12 +671,7 @@ pub(crate) fn choose(state: &mut ViewState, at: usize) -> Vec<Effect> {
         Some(Choice::GitHubHelp) => query(&mut state.picker, GitHubTyped::PREFIX.to_string()),
         Some(Choice::Project(p)) => {
             let effects = step(state, Msg::PickerClose);
-            state.overlays.new_task = Some(crate::overlay::NewTask {
-                environment: p.environment,
-                project: p.id,
-                start: true,
-                attached: Vec::new(),
-            });
+            crate::form_drafts::open_task(state, p.environment, p.id, true);
             effects
         }
         Some(Choice::Pair) => {

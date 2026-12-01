@@ -60,6 +60,8 @@ pub struct Overlays {
     pub local_issues: Option<LocalIssues>,
     /// A new task being asked of a project.
     pub new_task: Option<NewTask>,
+    /// What was typed in those two sheets, kept while they are put away.
+    pub drafts: crate::form_drafts::Drafts,
     /// The field taking a link or a path to attach is open, for this input.
     pub linking: Option<crate::attach::Input>,
     /// A project being made, or the one being changed.
@@ -348,7 +350,7 @@ pub(crate) fn press(state: &mut ViewState, key: Key) -> Vec<Effect> {
         },
         Holder::LocalIssues => match action {
             Some(Action::OverlayClose) => {
-                state.overlays.local_issues = None;
+                crate::form_drafts::put_away_issues(state);
                 Vec::new()
             }
             Some(Action::AttachMenu) => crate::attach::menu(state),
@@ -356,7 +358,7 @@ pub(crate) fn press(state: &mut ViewState, key: Key) -> Vec<Effect> {
         },
         Holder::NewTask => match action {
             Some(Action::OverlayClose) => {
-                state.overlays.new_task = None;
+                crate::form_drafts::put_away_task(state);
                 Vec::new()
             }
             Some(Action::AttachMenu) => crate::attach::menu(state),

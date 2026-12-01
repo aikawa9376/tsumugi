@@ -3,40 +3,20 @@
 
 use dioxus::prelude::*;
 use tsumugi_core::details::{Gauge, SystemGauge};
-use tsumugi_model::Agent;
 use tsumugi_model::usage::Severity;
 
-use crate::components::LinkButton;
-use crate::icons::{Icon, IconView};
+use crate::icons::IconView;
 
-/// The account's gauges, in lines of those beside each other, with a button
-/// to the agent's usage page while they include the account's limits:
-/// `usage_url` is the page where the agent's account shows its usage.
+/// The account's gauges, in lines of those beside each other. The link to
+/// the agent's usage page stays on its profile in the environment's card,
+/// where it would not take a line of its own above the gauges.
 #[component]
-pub(super) fn AgentUsage(
-    lines: Vec<Vec<Gauge>>,
-    agent: Agent,
-    usage_url: Option<String>,
-) -> Element {
+pub(super) fn AgentUsage(lines: Vec<Vec<Gauge>>) -> Element {
     let lines: Vec<Vec<Gauge>> = lines.into_iter().filter(|l| !l.is_empty()).collect();
-    let account = lines.iter().flatten().any(|g| !g.context());
     rsx! {
         if !lines.is_empty() {
             div { class: "details-usage",
                 title: "Account limits and context utilization reported by the session's agent",
-                if let Some(url) = usage_url.filter(|_| account) {
-                    div { class: "usage-header web-only",
-                        LinkButton {
-                            icon: Icon::Link,
-                            title: "Open {agent.label()} usage settings in your browser",
-                            onclick: move |ev: MouseEvent| {
-                                ev.stop_propagation();
-                                crate::bridge::open([url.clone()]);
-                            },
-                            "Web"
-                        }
-                    }
-                }
                 for (at , gauges) in lines.into_iter().enumerate() {
                     div { key: "{at}", class: "usage-gauge-line", style: "--beside:{gauges.len()}",
                         Gauges { gauges: gauges.clone() }

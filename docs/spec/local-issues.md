@@ -17,6 +17,13 @@ Saving names every attachment, its path or its address, on a line of its own
 below the description, which is how the session that works on the issue is
 given them.
 
+What is typed into the form, with what is attached, stays when the sheet is
+put away unsaved and is there when it is opened again. Saving the issue
+empties the form. New Task keeps its own words for each project in the same
+way.
+
+A session started for an issue is named on its tab by the issue's title.
+
 Agents can save local issues from a conversation, including research findings
 and follow-up work. These issues also wait for the user to start them.
 
@@ -182,3 +189,8 @@ ends, but is itself never made to wait for a request already at work there.
 - A session's attempts are refused beside a directory, worktree, base,
   agent, profile, model, tier or resume of their own.
 - An attempt discarded from its issue is asked about as deleting its row is.
+- Closing the issue sheet or New Task keeps the words and attachments typed
+  into it, for the next time it opens.
+- Saving an issue or sending a task leaves no draft behind.
+- Each project keeps its own New Task draft.
+- A session started for an issue is named on its tab by the issue's title.

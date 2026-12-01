@@ -1051,12 +1051,12 @@ mod tests {
         );
         let long = NewLocalIssue {
             project: Some("p1".into()),
-            ..issue("/tasks/d", &"会".repeat(11))
+            ..issue("/tasks/d", &"会".repeat(26))
         };
         let refused = store.add_local_issue(long).unwrap_err();
         assert_eq!(refused.code, Code::Invalid);
         assert!(
-            refused.message.contains("10 characters"),
+            refused.message.contains("25 characters"),
             "{}",
             refused.message
         );

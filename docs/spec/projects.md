@@ -67,7 +67,7 @@ listed under the project's Issues; once started it is a session of the
 project, listed under its Tasks, and stays there when it ends. `n` on a
 project's row or its Tasks heading opens New Task, which takes a title
 and the request, as a local issue does, but no directory. The title names
-the task wherever it is shown, its leader among them; it is at most ten
+the task wherever it is shown, its leader among them; it is at most twenty-five
 characters, however they are written, so it is decided short, and a longer
 one is refused. The request takes screenshots, files and links attached as a
 local issue's description does ([local issues](local-issues.md)). Starting
@@ -204,7 +204,7 @@ again until it is removed from the tree.
 - removing a repository takes out only its reference
 - an archived project is kept and takes no new repository
 - a task keeps its project and an archived or missing project takes none
-- a task's title is at most ten characters however many bytes
+- a task's title is at most twenty-five characters however many bytes
 - a project lists its tasks and its repositories with what each runs
 - a project's repositories fold under their heading
 - a project without repositories still has its heading

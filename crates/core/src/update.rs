@@ -68,14 +68,28 @@ pub fn update(state: &mut ViewState, msg: Msg) -> Vec<Effect> {
             Vec::new()
         }
         Msg::LocalIssuesClose => {
-            state.overlays.local_issues = None;
+            crate::form_drafts::put_away_issues(state);
+            Vec::new()
+        }
+        Msg::IssueDraft { id, title, body } => {
+            crate::form_drafts::type_issue(state, id, title, body);
+            Vec::new()
+        }
+        Msg::TaskDraft {
+            environment,
+            project,
+            id,
+            title,
+            body,
+        } => {
+            crate::form_drafts::type_task(state, environment, project, (id, title, body));
             Vec::new()
         }
         Msg::LocalIssueShow(environment, id) => {
             crate::local_issues::show_issue(state, environment, id)
         }
         Msg::NewTaskClose => {
-            state.overlays.new_task = None;
+            crate::form_drafts::put_away_task(state);
             Vec::new()
         }
         Msg::ProjectSheetClose => {

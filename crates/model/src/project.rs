@@ -108,7 +108,7 @@ pub struct SyncBefore {
 
 /// The most characters a task's title holds: it names the task wherever it
 /// is shown, so it is decided short, and its request says the rest.
-pub const TASK_TITLE_CHARS: usize = 10;
+pub const TASK_TITLE_CHARS: usize = 25;
 
 /// A task's title as given, trimmed, or none when it is empty or holds more
 /// than [`TASK_TITLE_CHARS`] characters, however many bytes they take.
@@ -247,13 +247,16 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_task_s_title_is_at_most_ten_characters_however_many_bytes() {
+    fn a_task_s_title_is_at_most_twenty_five_characters_however_many_bytes() {
         assert_eq!(task_title("  会員編集  "), Some("会員編集"));
-        let ten = "会".repeat(10);
-        assert_eq!(task_title(&ten), Some(ten.as_str()));
-        assert_eq!(task_title(&"会".repeat(11)), None);
-        assert_eq!(task_title("abcdefghij"), Some("abcdefghij"));
-        assert_eq!(task_title("abcdefghijk"), None);
+        let full = "会".repeat(25);
+        assert_eq!(task_title(&full), Some(full.as_str()));
+        assert_eq!(task_title(&"会".repeat(26)), None);
+        assert_eq!(
+            task_title("abcdefghijabcdefghijabcde"),
+            Some("abcdefghijabcdefghijabcde")
+        );
+        assert_eq!(task_title("abcdefghijabcdefghijabcdef"), None);
         assert_eq!(task_title(" \t"), None);
     }
 

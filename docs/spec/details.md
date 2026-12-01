@@ -404,9 +404,6 @@ A conversation whose agent records its tokens, with a model Tsumugi knows the
 prices of, shows an estimated cost beside them, marked as inferred from those
 prices; a model it does not know is not priced.
 
-A link over the limits opens the shown agent's account usage
-settings in the default browser, where available resets and account limits can be managed.
-
 ## Following what is read
 
 The components follow what is read again while they are in sight; one in no

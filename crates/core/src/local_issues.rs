@@ -37,14 +37,15 @@ pub(crate) fn show_issue(
 
 fn show(state: &mut ViewState, leader: bool) -> Vec<Effect> {
     let place = chosen_place(state);
-    state.overlays.menu = None;
-    state.overlays.local_issues = Some(crate::overlay::LocalIssues {
-        place,
-        selected: None,
-        leader,
-        attached: Vec::new(),
-    });
-    Vec::new()
+    crate::form_drafts::show_issues(
+        state,
+        crate::overlay::LocalIssues {
+            place,
+            selected: None,
+            leader,
+            attached: Vec::new(),
+        },
+    )
 }
 
 /// Where the keys are asking for something to be done: the worktree

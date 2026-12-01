@@ -13,6 +13,11 @@
 .local-issue-directory { color: var(--text-3); font: var(--ui-font-caption) var(--mono); margin: 6px 0; overflow-wrap: anywhere; }
 .local-issue-form { display: flex; flex-direction: column; gap: 8px; }
 .local-issue-form label { color: var(--text-2); font-size: var(--ui-font-small); }
+/* A form's fields stand tall enough to type in, and apart from the label of the next. */
+.local-issue-form .adding-input { height: 36px; padding: 0 12px; }
+.local-issue-form label:not(:first-child) { margin-top: 4px; }
+/* What starts an issue stands clear of the choices above it. */
+.local-issue > .new-task-roles, .local-issue > .local-issue-actions { margin-top: 12px; }
 .new-task-title-head { display: flex; justify-content: space-between; align-items: baseline; }
 .new-task-count { color: var(--text-2); font-size: var(--ui-font-small); font-variant-numeric: tabular-nums; }
 .new-task-count.over { color: var(--fail); }
