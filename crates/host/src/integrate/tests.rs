@@ -278,3 +278,58 @@ async fn a_worktree_a_session_works_in_is_not_deleted() {
     assert!(!kept.removed && kept.why.unwrap().contains("session"));
     assert!(w.feature.is_dir());
 }
+
+#[tokio::test]
+async fn a_merge_marks_the_worktree_completed_whatever_it_said_before() {
+    let w = work().await;
+    commit(&w.feature, "new.txt", "new\n");
+    let mut store = Store::open(&crate::delegation::app::database(&w.state)).unwrap();
+    store
+        .set_checkpoint(
+            &w.feature,
+            tsumugi_model::Set::To("waiting on review".into()),
+            tsumugi_model::Set::To(tsumugi_model::WorktreeStatus::InReview),
+            1,
+        )
+        .unwrap();
+    drop(store);
+
+    merge_in(&w.state, &w.feature, MainChanges::Refuse, None, false)
+        .await
+        .unwrap();
+
+    let store = Store::open(&crate::delegation::app::database(&w.state)).unwrap();
+    let said = store.checkpoints().unwrap();
+    assert_eq!(said.len(), 1);
+    assert_eq!(
+        said[0].status,
+        Some(tsumugi_model::WorktreeStatus::Completed)
+    );
+    assert_eq!(said[0].comment, "waiting on review");
+}
+
+#[tokio::test]
+async fn a_merge_that_is_refused_leaves_the_status_as_it_was() {
+    let w = work().await;
+    commit(&w.feature, "new.txt", "new\n");
+    std::fs::write(w.main.join("shared.txt"), "dirty\n").unwrap();
+    let mut store = Store::open(&crate::delegation::app::database(&w.state)).unwrap();
+    store
+        .set_checkpoint(
+            &w.feature,
+            tsumugi_model::Set::Keep,
+            tsumugi_model::Set::To(tsumugi_model::WorktreeStatus::InReview),
+            1,
+        )
+        .unwrap();
+    drop(store);
+
+    let refused = merge_in(&w.state, &w.feature, MainChanges::Refuse, None, false).await;
+
+    assert!(refused.is_err(), "{refused:?}");
+    let store = Store::open(&crate::delegation::app::database(&w.state)).unwrap();
+    assert_eq!(
+        store.checkpoints().unwrap()[0].status,
+        Some(tsumugi_model::WorktreeStatus::InReview)
+    );
+}

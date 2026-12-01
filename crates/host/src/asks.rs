@@ -301,6 +301,10 @@ async fn answer(watched: &Watched, judged: &watch::Sender<Judged>, ask: Ask) -> 
         } => {
             let merged =
                 crate::integrate::merge(&path, changes, message.as_deref(), close_issue).await;
+            if matches!(&merged, Ok(tsumugi_model::Merged::Done { .. })) {
+                // The merge marks the worktree completed.
+                let _ = crate::checkpoints::publish(watched).await;
+            }
             if matches!(
                 &merged,
                 Ok(tsumugi_model::Merged::Done {

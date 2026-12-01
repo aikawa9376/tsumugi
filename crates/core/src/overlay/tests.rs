@@ -76,7 +76,18 @@ fn opening_a_local_issue_shows_that_issue_without_starting_a_session() {
     let sheet = run.state().overlays.local_issues.as_ref().unwrap();
     assert_eq!(sheet.place, crate::tree::Place::at(&here(), "/r/a"));
     assert_eq!(sheet.selected.as_deref(), Some("research"));
-    assert!(run.last_effects().is_empty());
+    // The details panel may look at the issue's worktree; nothing else is asked.
+    assert!(
+        run.last_effects().iter().all(|effect| matches!(
+            effect,
+            Effect::Host {
+                request: tsumugi_protocol::Request::Watch(_),
+                ..
+            }
+        )),
+        "{:?}",
+        run.last_effects()
+    );
 }
 
 fn held(name: &str) -> Msg {

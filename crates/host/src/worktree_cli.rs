@@ -191,6 +191,9 @@ pub(crate) async fn carry_out(
             3,
         )),
         Merged::Done { .. } => {
+            if let Some(watched) = watched {
+                let _ = crate::checkpoints::publish(watched).await;
+            }
             let removal = if asked.remove {
                 Some(crate::integrate::remove(daemon, &path).await)
             } else {

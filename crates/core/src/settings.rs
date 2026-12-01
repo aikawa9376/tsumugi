@@ -316,6 +316,9 @@ pub struct Settings {
     pub notify_usage: bool,
     /// Show how much of each usage limit is left; off, how much is used.
     pub usage_left: bool,
+    /// Show the name of its agent beside each session in the tree; off, the
+    /// row keeps its room for the session's name.
+    pub agent_in_tree: bool,
     /// Let a session's agent name its session once it has answered the first
     /// prompt, and again when the work turns to something else; a name given
     /// by hand, above the prompt or by renaming, is kept all the same.
@@ -475,6 +478,7 @@ impl Default for Settings {
             notify_done: true,
             notify_usage: true,
             usage_left: true,
+            agent_in_tree: false,
             rename_sessions: true,
             restore_sessions: RestoreSessions::Ask,
             hibernate_after: 0,

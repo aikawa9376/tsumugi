@@ -916,6 +916,12 @@ fn WindowPane(now: Settings, change: Callback<Change>) -> Element {
                     onchange: move |on| change(Box::new(move |s: &mut Settings| s.usage_left = on)),
                 }
             }
+            SettingRow { label: "Show the agent in the tree", hint: "Each session in the tree names its agent beside its name; off, the details panel tells it.",
+                Toggle {
+                    checked: now.agent_in_tree,
+                    onchange: move |on| change(Box::new(move |s: &mut Settings| s.agent_in_tree = on)),
+                }
+            }
             SettingRow { label: "Open links in Tsumugi's browser", hint: "Web links of conversations, pull requests, issues and documents open in a page of the browser; off, in the system's browser. Pressing a link with Shift and Ctrl (Shift and Cmd on macOS) sends that one link to the system's browser.",
                 Toggle {
                     checked: now.browser.open_links_in_app,

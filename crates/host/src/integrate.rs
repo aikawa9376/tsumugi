@@ -6,7 +6,7 @@
 use std::path::{Path, PathBuf};
 
 use serde::Serialize;
-use tsumugi_model::{LinkedIssue, MainChanges, MergeStanding, Merged};
+use tsumugi_model::{LinkedIssue, MainChanges, MergeStanding, Merged, Set};
 
 use crate::delegation::app::{root, with_store};
 
@@ -75,6 +75,26 @@ pub(crate) async fn merge_in(
     else {
         return Ok(merged);
     };
+    // Work that is merged is done: left alone, its status would stay at
+    // whatever the agent last said, "in review" for good.
+    let dir = tsumugi_sys::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis() as u64);
+    with_store(state, move |store| {
+        store
+            .set_checkpoint(
+                &dir,
+                Set::Keep,
+                Set::To(tsumugi_model::WorktreeStatus::Completed),
+                now,
+            )
+            .map(|_| ())
+    })
+    .await
+    .map_err(|error| {
+        format!("{branch} was merged into {base} at {commit}, but its status is not set: {error}")
+    })?;
     let mut closed = None;
     if close_issue && let Some((number, issue)) = issue {
         let selector = number.to_string();

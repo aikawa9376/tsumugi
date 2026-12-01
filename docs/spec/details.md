@@ -11,6 +11,10 @@ that
 ([tree](tree.md)). A window showing an image a
 session's console drew is described as that session, and one showing a file
 in the worktree already described keeps the session described before.
+While the keys are in Tree or Agents, the panel follows the cursor too: on
+a row no window shows it tells of the worktree that row is in, and on one
+with no worktree, as a project, of the machine alone; once the keys leave the
+sidebar it tells of the focused window again.
 
 The panel is made of [components](#components), each one piece of what it can
 tell. They are arranged into tabs, and into a foot shown under every tab, once
