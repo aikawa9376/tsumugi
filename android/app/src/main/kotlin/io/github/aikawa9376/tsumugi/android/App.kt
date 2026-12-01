@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -37,6 +38,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -116,7 +120,7 @@ private fun PairScreen(
     onCancel: () -> Unit,
     onDone: () -> Unit,
 ) {
-    var address by rememberSaveable { mutableStateOf("") }
+    var address by remember { mutableStateOf("") }
     var manual by rememberSaveable { mutableStateOf(false) }
     var automatic by rememberSaveable { mutableStateOf(!canCancel) }
     var target by rememberSaveable { mutableStateOf<String?>(null) }
@@ -126,7 +130,7 @@ private fun PairScreen(
     val choosing = pairing == null || pairing is Pairing.Failed
 
     val beginPairing = { destination: String, name: String? ->
-        target = name ?: destination
+        target = pairingTarget(name)
         onPair(destination, name)
     }
     val chooseMachine = { destination: String, name: String? ->
@@ -135,6 +139,7 @@ private fun PairScreen(
     }
     val cancel = {
         automatic = false
+        address = ""
         onCancel()
     }
     LaunchedEffect(lifecycle, search, pairing, manual) {
@@ -179,13 +184,19 @@ private fun PairScreen(
                             label = { Text("Work machine or Tailcat address") },
                             placeholder = { Text("work-box.local or 100.64.0.7:47130") },
                             singleLine = true,
+                            visualTransformation = if (isPrivateAddress(address)) PasswordVisualTransformation() else VisualTransformation.None,
+                            keyboardOptions = KeyboardOptions(keyboardType = if (isPrivateAddress(address)) KeyboardType.Password else KeyboardType.Text),
                             modifier = Modifier.fillMaxWidth(),
                         )
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Button(onClick = { chooseMachine(address, null) }, enabled = address.isNotBlank()) {
+                            Button(onClick = {
+                                val destination = address
+                                address = ""
+                                chooseMachine(destination, null)
+                            }, enabled = address.isNotBlank()) {
                                 Text("Pair")
                             }
-                            TextButton(onClick = { manual = false }) { Text("Find work machines") }
+                            TextButton(onClick = { address = ""; manual = false }) { Text("Find work machines") }
                         }
                     } else {
                         val result = found
@@ -421,7 +432,14 @@ private fun MachineDialog(
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Name") }, singleLine = true)
                 OutlinedTextField(value = address, onValueChange = { address = it }, label = { Text("Address") }, singleLine = true)
-                OutlinedTextField(value = tailcat, onValueChange = { tailcat = it }, label = { Text("Add or update Tailcat address") }, singleLine = true)
+                OutlinedTextField(
+                    value = tailcat,
+                    onValueChange = { tailcat = it },
+                    label = { Text("Add or update Tailcat address") },
+                    singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                )
                 Text("Its key", style = MaterialTheme.typography.labelMedium)
                 SelectionContainer { Text(machine.key, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall) }
                 Text("This phone's key", style = MaterialTheme.typography.labelMedium)

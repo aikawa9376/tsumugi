@@ -194,13 +194,13 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
             }
 
             override fun failed(why: String) {
-                state.update { it.copy(pairing = Pairing.Failed(why)) }
+                state.update { it.copy(pairing = Pairing.Failed(pairingFailure(address, why))) }
             }
         }
         pairingTask = try {
             phone.pair(address, Build.MODEL ?: "Android", machineName, listener)
         } catch (error: PhoneException) {
-            state.update { it.copy(pairing = Pairing.Failed(error.message ?: "")) }
+            state.update { it.copy(pairing = Pairing.Failed(pairingFailure(address, error.message ?: ""))) }
             null
         }
     }
