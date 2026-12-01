@@ -71,7 +71,19 @@ fn addresses(found: &tsumugi_net::Found) -> impl Iterator<Item = std::net::Socke
 }
 
 fn is_tailcat(address: &str) -> bool {
-    address.starts_with("tc") && address.len() > 64 && !address.contains(':')
+    address.starts_with("tc")
+        && address.len() > 64
+        && address
+            .bytes()
+            .all(|c| c.is_ascii_alphanumeric() || c == b'-' || c == b'_')
+}
+
+fn connection_failure(why: String, via_tailcat: bool) -> String {
+    if via_tailcat {
+        "Cannot reach the work machine through Tailcat".into()
+    } else {
+        why
+    }
 }
 
 /// A private local bridge to a Tailcat address. Zero means invalid or unavailable.
@@ -383,7 +395,7 @@ impl Phone {
                         Err(error) => listener.failed(error.to_string()),
                     }
                 }
-                Err(why) => listener.failed(why),
+                Err(why) => listener.failed(connection_failure(why, _route.is_some())),
             }
         });
         Ok(Arc::new(Task {
@@ -535,9 +547,12 @@ impl Phone {
                     });
                     return;
                 }
-                listener.standing(Standing::Lost {
-                    why: error.to_string(),
-                });
+                let why = if matches!(error, LinkError::Lost(_)) {
+                    connection_failure(error.to_string(), selected._bridge.is_some())
+                } else {
+                    error.to_string()
+                };
+                listener.standing(Standing::Lost { why });
                 if live {
                     backoff = Duration::from_secs(1);
                 }
@@ -587,9 +602,19 @@ impl Phone {
                 why: held.to_string(),
             };
         }
-        let outcome = self
+        let mut outcome = self
             .runtime
             .block_on(link::reply(remote, &session, agent, wait, &text));
+        if selected._bridge.is_some() {
+            match &mut outcome {
+                Outcome::NotSent { why } | Outcome::Unknown { why }
+                    if why.contains("127.0.0.1:") =>
+                {
+                    *why = connection_failure(std::mem::take(why), true);
+                }
+                _ => {}
+            }
+        }
         self.replies.lock().unwrap().end(&session, wait, &outcome);
         outcome.into()
     }
@@ -656,7 +681,19 @@ mod tests {
     fn ordinary_hostnames_starting_with_tc_remain_local_addresses() {
         assert!(!is_tailcat("tc-work.local:47130"));
         assert!(!is_tailcat("tc-work"));
+        assert!(!is_tailcat(&format!("tc{}.local", "a".repeat(70))));
+        assert!(!is_tailcat(&format!("tc{}:47130", "a".repeat(70))));
         assert!(is_tailcat(&format!("tc{}", "a".repeat(80))));
+    }
+
+    #[test]
+    fn a_proxy_failure_does_not_expose_the_local_bridge_address() {
+        let failure = "Nothing answered at 127.0.0.1:39813".to_string();
+        assert_eq!(
+            connection_failure(failure.clone(), true),
+            "Cannot reach the work machine through Tailcat"
+        );
+        assert_eq!(connection_failure(failure.clone(), false), failure);
     }
 
     #[test]
