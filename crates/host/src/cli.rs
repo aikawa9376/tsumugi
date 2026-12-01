@@ -84,6 +84,10 @@ pub enum RemoteCommand {
         /// Whether it announces itself on the local network.
         advertise: bool,
     },
+    /// Serve the gateway over Tailcat.
+    Tailcat {
+        pair: bool,
+    },
     /// Approve a client's pairing request with the code it shows.
     Pair,
     Devices,
@@ -143,6 +147,7 @@ fn remote(args: &[String]) -> Option<Command> {
             listen: None,
             advertise: true,
         },
+        "tailcat" => RemoteCommand::Tailcat { pair: false },
         "pair" => RemoteCommand::Pair,
         "devices" => RemoteCommand::Devices,
         "enable" => RemoteCommand::Enable {
@@ -161,6 +166,7 @@ fn remote(args: &[String]) -> Option<Command> {
     while let [option, after @ ..] = rest {
         rest = after;
         match (option.as_str(), &mut operation) {
+            ("--pair", RemoteCommand::Tailcat { pair }) if !*pair => *pair = true,
             (
                 "--no-advertise",
                 RemoteCommand::Gateway { advertise, .. } | RemoteCommand::Enable { advertise, .. },
@@ -351,7 +357,7 @@ impl Command {
     }
 }
 
-pub const USAGE: &str = "usage: tsumugi [[--instance <name>] [--new-window] | --version | connect [--check | discover | pair <address> [--name <name>] | ssh <host> [--port <port>] [--remote-port <port>] [--start] [--install] [--name <name>]]| discover | pair <address> [--name <name>]] | terminal … | ports [--worktree <dir> | --all] | browser … | mcp … | editor … | session … | issue <list|show|create|start|cancel|retry|close|reopen|delete> … | gate [--dir <path>] [--wait <seconds>] | cleanup [--dir <path>] [--remove] | worktree merge [--dir <path> | --branch <name>] [--check] [--stash | --commit] [--message <text>] [--close-issue] [--remove] [--resolve] | skills <list|get|install|update> … | daemon [stop | restart] [--force] | host [stop | restart] [--force] | remote <daemon|host|info|gateway [--listen <address>] [--no-advertise]|pair|devices|revoke <fingerprint>|enable [--listen <address>] [--no-advertise]|disable> [--instance <name>]]";
+pub const USAGE: &str = "usage: tsumugi [[--instance <name>] [--new-window] | --version | connect [--check | discover | pair <address> [--name <name>] | ssh <host> [--port <port>] [--remote-port <port>] [--start] [--install] [--name <name>]]| discover | pair <address> [--name <name>]] | terminal … | ports [--worktree <dir> | --all] | browser … | mcp … | editor … | session … | issue <list|show|create|start|cancel|retry|close|reopen|delete> … | gate [--dir <path>] [--wait <seconds>] | cleanup [--dir <path>] [--remove] | worktree merge [--dir <path> | --branch <name>] [--check] [--stash | --commit] [--message <text>] [--close-issue] [--remove] [--resolve] | skills <list|get|install|update> … | daemon [stop | restart] [--force] | host [stop | restart] [--force] | remote <daemon|host|info|gateway [--listen <address>] [--no-advertise]|tailcat [--pair]|pair|devices|revoke <fingerprint>|enable [--listen <address>] [--no-advertise]|disable> [--instance <name>]]";
 
 /// The command `args` ask for; `None` for one tsumugi does not know, which
 /// must not open a window: a program that ran an older tsumugi's subcommand
@@ -774,6 +780,19 @@ mod tests {
         }
         assert_eq!(asked(&["remote", "info", "--instance", "../other"]), None);
         assert_eq!(asked(&["remote", "stop"]), None);
+    }
+
+    #[test]
+    fn tailcat_can_serve_with_pairing_requested_explicitly() {
+        let command = |pair| {
+            Some(Command::Remote {
+                operation: RemoteCommand::Tailcat { pair },
+                instance: None,
+            })
+        };
+        assert_eq!(asked(&["remote", "tailcat"]), command(false));
+        assert_eq!(asked(&["remote", "tailcat", "--pair"]), command(true));
+        assert_eq!(asked(&["remote", "tailcat", "--pair", "--pair"]), None);
     }
 
     #[test]

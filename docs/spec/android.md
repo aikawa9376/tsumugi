@@ -4,8 +4,9 @@ The Android app shows which sessions on a work machine wait on you, with the
 recent words that say why, and sends a short reply to one whose turn ended.
 It is a paired client of the machine's gateway like any other
 ([paired work machines](remote-execution.md#paired-work-machines)), reached
-directly over the local network or a VPN you already run. It needs no relay,
-no push service and no account, and it opens no port.
+directly over the local network, a VPN you already run, or Tailcat over the
+internet. Tailcat is built into the app and needs no separate VPN or account.
+The app needs no push service and opens no public port.
 
 ## Pairing
 
@@ -18,6 +19,8 @@ For a first pairing, it starts the request when it finds one machine and
 offers a choice when it finds several. It says when it found none and how to
 check that the gateway is serving and announcing. A machine can also be
 entered by name or IP address, with the gateway's port 47130 when none is given.
+The Tailcat address shown by `tsumugi remote tailcat --pair` can also be
+pasted in this field.
 
 Pairing still requires the operator to enter the app's code on the work
 machine. The app keeps asking while the gateway does not accept requests and
@@ -26,6 +29,8 @@ shows a new code after a wrong one. The app shows its own key, as
 
 A paired machine is known by its key. Its name and its address can be changed
 in the app without pairing again; another machine at its address is refused.
+A Tailcat address can be added or updated for an existing machine without
+pairing again. The app keeps that address privately because it contains a secret.
 Forgetting a machine in the app does not revoke the phone there: `tsumugi remote
 revoke` or Settings on the work machine does.
 
@@ -65,9 +70,12 @@ draft again.
 The app connects while it is in front and lets the connection go when it is
 not; it keeps nothing running in the background and tells you of nothing
 while closed. Each time it comes to the front, or after losing the connection,
-it takes the whole work again. While it is not connected it shows the waits it
+it takes the whole work again. The app also reconnects when Android changes
+the default network. While it is not connected it shows the waits it
 was last told and how long ago that was, and tries again.
 
+The app prefers the local address and discovery before falling back to Tailcat.
+Replies use the active connection route and are never retried on another route.
 If the saved address fails, the app looks for the paired key on the local
 network and can follow the machine to a new address after verifying its key.
 The app tells an unreachable machine apart from a different machine at the
@@ -80,5 +88,6 @@ updated.
 ## Building it
 
 The app lives in `android/` and is built with Gradle, which builds the Rust
-core from `crates/mobile` with the Android NDK for each ABI it carries. It is
+core from `crates/mobile` and the Tailcat bridge with Go and the Android NDK
+for each ABI it carries. It is
 distributed as an APK.

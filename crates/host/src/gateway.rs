@@ -22,6 +22,7 @@ pub struct Running {
     pub listening: Vec<std::net::SocketAddr>,
     tasks: Vec<tokio::task::JoinHandle<()>>,
     admin: PathBuf,
+    _lock: std::fs::File,
     announcing: Arc<AtomicBool>,
 }
 
@@ -45,6 +46,26 @@ pub async fn start(
     listen: &[std::net::SocketAddr],
     hosts: Arc<dyn Hosts>,
 ) -> std::io::Result<Running> {
+    let lock = std::fs::OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(files.admin.with_extension("lock"))?;
+    lock.try_lock().map_err(std::io::Error::other)?;
+    match ask_gateway(&files.admin, &Admin::Status).await {
+        Ok(_) => {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::AddrInUse,
+                "gateway already running",
+            ));
+        }
+        Err(error)
+            if matches!(
+                error.kind(),
+                std::io::ErrorKind::NotFound | std::io::ErrorKind::ConnectionRefused
+            ) => {}
+        Err(error) => return Err(error),
+    }
     let identity = Identity::load_or_create(&files.key).map_err(std::io::Error::other)?;
     let peers = Arc::new(PeerFile::open(&files.peers).map_err(std::io::Error::other)?);
     let pairing = Arc::new(Pairing::new(identity.fingerprint(), peers.clone()));
@@ -83,6 +104,7 @@ pub async fn start(
         listening,
         tasks,
         admin: files.admin.clone(),
+        _lock: lock,
         announcing,
     })
 }
@@ -143,13 +165,16 @@ pub fn cli(operation: crate::cli::RemoteCommand) -> i32 {
     use crate::cli::RemoteCommand;
     let dir = crate::remote::root();
     let done = (|| -> std::io::Result<i32> {
-        tsumugi_sys::fs::private_dir(&dir)?;
+        if !matches!(operation, RemoteCommand::Tailcat { .. }) {
+            tsumugi_sys::fs::private_dir(&dir)?;
+        }
         let files = GatewayFiles::in_dir(&dir);
         use crate::cli::block_on;
         match operation {
             RemoteCommand::Gateway { listen, advertise } => {
                 block_on(serve(&files, listen, advertise))?
             }
+            RemoteCommand::Tailcat { pair } => block_on(tailcat(&files, pair))?,
             RemoteCommand::Pair => block_on(pair(&files))?,
             RemoteCommand::Devices => devices(&files),
             RemoteCommand::Revoke(prefix) => block_on(revoke(&files, &prefix))?,
@@ -265,6 +290,222 @@ fn listen_was_default(addresses: &[std::net::SocketAddr]) -> bool {
 
 fn short(fingerprint: &Fingerprint) -> String {
     fingerprint.to_string()[..16].to_string()
+}
+
+// Only an address reported by this instance's private admin socket may be
+// forwarded; wildcard listeners are reached through their loopback address.
+fn tailcat_target(listening: &[String]) -> std::io::Result<std::net::SocketAddr> {
+    listening
+        .iter()
+        .filter_map(|s| s.parse::<std::net::SocketAddr>().ok())
+        .find(|a| a.port() != 0)
+        .map(|mut a| {
+            if a.ip().is_unspecified() {
+                a.set_ip(if a.is_ipv4() {
+                    std::net::Ipv4Addr::LOCALHOST.into()
+                } else {
+                    std::net::Ipv6Addr::LOCALHOST.into()
+                });
+            }
+            a
+        })
+        .ok_or_else(|| std::io::Error::other("the gateway reported no usable TCP listener"))
+}
+
+struct Child(std::process::Child);
+impl Drop for Child {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+#[cfg(unix)]
+fn tailcat_shutdown() -> std::io::Result<impl std::future::Future<Output = i32>> {
+    use tokio::signal::unix::{SignalKind, signal};
+    let mut interrupt = signal(SignalKind::interrupt())?;
+    let mut terminate = signal(SignalKind::terminate())?;
+    Ok(async move {
+        tokio::select! {
+            _ = interrupt.recv() => 130,
+            _ = terminate.recv() => 143,
+        }
+    })
+}
+
+#[cfg(not(unix))]
+fn tailcat_shutdown() -> std::io::Result<impl std::future::Future<Output = i32>> {
+    Ok(async {
+        let _ = tokio::signal::ctrl_c().await;
+        130
+    })
+}
+
+async fn tailcat(files: &GatewayFiles, pair_requested: bool) -> std::io::Result<i32> {
+    use std::process::{Command, Stdio};
+    let shutdown = tailcat_shutdown()?;
+    tokio::pin!(shutdown);
+    let mut version_command = tokio::process::Command::new("tailcat");
+    version_command.arg("version").kill_on_drop(true);
+    let version = tokio::select! {
+        code = &mut shutdown => return Ok(code),
+        result = version_command.output() => result,
+    }.map_err(|e| {
+        std::io::Error::other(format!("cannot run tailcat ({e}); install Tailcat v0.8.0 from https://github.com/tailscale/tailcat/releases/tag/v0.8.0 and put it on PATH"))
+    })?;
+    if !version.status.success()
+        || !String::from_utf8_lossy(&version.stdout)
+            .trim()
+            .trim_start_matches('v')
+            .eq("0.8.0")
+    {
+        return Err(std::io::Error::other(
+            "Tailcat v0.8.0 is required; install it from https://github.com/tailscale/tailcat/releases/tag/v0.8.0",
+        ));
+    }
+    tsumugi_sys::fs::private_dir(
+        files
+            .key
+            .parent()
+            .ok_or_else(|| std::io::Error::other("missing gateway directory"))?,
+    )?;
+    let _tailcat_lock = std::fs::OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(files.key.with_file_name("tailcat.lock"))?;
+    _tailcat_lock
+        .try_lock()
+        .map_err(|_| std::io::Error::other("Tailcat is already running for this instance"))?;
+    let key = files.key.with_file_name("tailcat.private.json");
+    if !key.exists() {
+        eprintln!("Creating a persistent Tailcat address; choosing a relay may take a moment.");
+        let mut genkey = tokio::process::Command::new("tailcat");
+        genkey
+            .arg("genkey")
+            .arg(format!("--key={}", key.display()))
+            .arg("--fixed-region")
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .kill_on_drop(true);
+        let status = tokio::select! {
+            code = &mut shutdown => return Ok(code),
+            result = genkey.status() => result?,
+        };
+        if !status.success() {
+            return Err(std::io::Error::other("Tailcat could not create its key"));
+        }
+    }
+    let status = ask_gateway(&files.admin, &Admin::Status).await;
+    let mut owned = None;
+    let mut announcement = None;
+    let mut hosts = None;
+    let (server, listening) = match status {
+        Ok(AdminAnswer::Status {
+            server, listening, ..
+        }) => (server, listening),
+        Ok(_) => return Err(std::io::Error::other("unexpected gateway status")),
+        Err(error)
+            if matches!(
+                error.kind(),
+                std::io::ErrorKind::NotFound | std::io::ErrorKind::ConnectionRefused
+            ) =>
+        {
+            let addresses = [(std::net::Ipv4Addr::UNSPECIFIED, DEFAULT_PORT).into()];
+            let running = start(files, &addresses, Arc::new(Discovered::default())).await?;
+            let name = format!("Tsumugi on {}", tsumugi_net::host_name());
+            match tsumugi_net::advertise(&name, running.server, &running.listening) {
+                Ok(a) => {
+                    running.announcing(true);
+                    announcement = Some(a);
+                }
+                Err(e) => eprintln!("Cannot announce the gateway on the local network: {e}"),
+            }
+            hosts = Some(tokio::spawn(keep_hosts_up()));
+            let listening = running.listening.iter().map(ToString::to_string).collect();
+            let server = running.server;
+            owned = Some(running);
+            (server, listening)
+        }
+        Err(error) => return Err(error),
+    };
+    let target = tailcat_target(&listening)?;
+    let mapping = format!("{DEFAULT_PORT}:{target}");
+    let tunnel = Child(
+        Command::new("tailcat")
+            .arg("serve")
+            .arg(format!("--key={}", key.display()))
+            .arg("--qr")
+            .arg(mapping)
+            .stdin(Stdio::null())
+            .spawn()?,
+    );
+    let pairing = if pair_requested {
+        Some(Child(
+            Command::new(std::env::current_exe()?)
+                .args(["remote", "pair", "--instance", &crate::paths::instance()])
+                .spawn()?,
+        ))
+    } else {
+        None
+    };
+    let result = monitor_tailcat(files, tunnel, pairing, server, listening, &mut shutdown).await;
+    if let Some(task) = hosts {
+        task.abort();
+    }
+    drop((announcement, owned));
+    result
+}
+
+async fn close_pairing(files: &GatewayFiles) {
+    let _ = tokio::time::timeout(
+        Duration::from_secs(1),
+        ask_gateway(&files.admin, &Admin::Close),
+    )
+    .await;
+}
+
+async fn monitor_tailcat(
+    files: &GatewayFiles,
+    mut tunnel: Child,
+    mut pairing: Option<Child>,
+    server: Fingerprint,
+    listening: Vec<String>,
+    shutdown: impl std::future::Future<Output = i32>,
+) -> std::io::Result<i32> {
+    tokio::pin!(shutdown);
+    let result = async {
+        loop {
+            if let Some(status) = tunnel.0.try_wait()? {
+                break if status.success() { Ok(0) } else {
+                    Err(std::io::Error::other(format!("Tailcat exited with {status}")))
+                };
+            }
+            if let Some(child) = &mut pairing && let Some(status) = child.0.try_wait()? {
+                if !status.success() {
+                    close_pairing(files).await;
+                    eprintln!("Pairing ended without success; run `tsumugi remote pair` to try again.");
+                }
+                pairing = None;
+            }
+            tokio::select! {
+                code = &mut shutdown => break Ok(code),
+                _ = tokio::time::sleep(Duration::from_millis(200)) => {},
+            }
+            if !matches!(tokio::time::timeout(Duration::from_secs(1), ask_gateway(&files.admin, &Admin::Status)).await,
+                Ok(Ok(AdminAnswer::Status { server: current, listening: ref addresses, .. }))
+                    if current == server && addresses == &listening)
+            {
+                break Err(std::io::Error::other("the selected gateway stopped or changed; Tailcat has been stopped"));
+            }
+        }
+    }.await;
+    drop(tunnel);
+    if pairing.is_some() {
+        drop(pairing);
+        close_pairing(files).await;
+    }
+    result
 }
 
 async fn pair(files: &GatewayFiles) -> std::io::Result<i32> {
@@ -529,6 +770,181 @@ mod tests {
             announcing(Some(false), &Ok(())),
             Some(Announcing::Again)
         ));
+    }
+
+    #[test]
+    fn tailcat_only_targets_a_reported_listener() {
+        assert_eq!(
+            tailcat_target(&["0.0.0.0:2345".into()])
+                .unwrap()
+                .to_string(),
+            "127.0.0.1:2345"
+        );
+        assert_eq!(
+            tailcat_target(&["[::]:3456".into()]).unwrap().to_string(),
+            "[::1]:3456"
+        );
+        assert_eq!(
+            tailcat_target(&["192.0.2.4:5678".into()])
+                .unwrap()
+                .to_string(),
+            "192.0.2.4:5678"
+        );
+        assert!(tailcat_target(&["invalid".into()]).is_err());
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn tailcat_handles_interrupt_and_termination_signals() {
+        const CHILD: &str = "TSUMUGI_TEST_TAILCAT_SIGNAL";
+        if let Ok(expected) = std::env::var(CHILD) {
+            let shutdown = tailcat_shutdown().unwrap();
+            println!("SIGNAL_READY");
+            assert_eq!(shutdown.await, expected.parse::<i32>().unwrap());
+            return;
+        }
+        for (signal, code) in [(libc::SIGINT, "130"), (libc::SIGTERM, "143")] {
+            let mut child = tokio::process::Command::new(std::env::current_exe().unwrap())
+                .args([
+                    "--exact",
+                    "gateway::tests::tailcat_handles_interrupt_and_termination_signals",
+                    "--nocapture",
+                ])
+                .env(CHILD, code)
+                .stdout(std::process::Stdio::piped())
+                .kill_on_drop(true)
+                .spawn()
+                .unwrap();
+            let mut lines = tokio::io::BufReader::new(child.stdout.take().unwrap()).lines();
+            tokio::time::timeout(Duration::from_secs(5), async {
+                while let Some(line) = lines.next_line().await.unwrap() {
+                    if line.contains("SIGNAL_READY") {
+                        return;
+                    }
+                }
+                panic!("child exited before installing its signal handler");
+            })
+            .await
+            .unwrap();
+            // SAFETY: this sends a signal only to the child just started above.
+            assert_eq!(
+                unsafe { libc::kill(child.id().unwrap() as libc::pid_t, signal) },
+                0
+            );
+            assert!(
+                tokio::time::timeout(Duration::from_secs(5), child.wait())
+                    .await
+                    .unwrap()
+                    .unwrap()
+                    .success()
+            );
+        }
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn interrupted_tunnel_closes_pairing_and_reaps_both_children() {
+        let (_dir, files, running) = started().await;
+        ask_gateway(&files.admin, &Admin::Open { seconds: 60 })
+            .await
+            .unwrap();
+        let tunnel = Child(
+            std::process::Command::new("sleep")
+                .arg("30")
+                .spawn()
+                .unwrap(),
+        );
+        let pairing = Child(
+            std::process::Command::new("sleep")
+                .arg("30")
+                .spawn()
+                .unwrap(),
+        );
+        let pids = [tunnel.0.id(), pairing.0.id()];
+        let listening = running.listening.iter().map(ToString::to_string).collect();
+        assert_eq!(
+            monitor_tailcat(
+                &files,
+                tunnel,
+                Some(pairing),
+                running.server,
+                listening,
+                async { 130 }
+            )
+            .await
+            .unwrap(),
+            130
+        );
+        assert!(matches!(
+            ask_gateway(&files.admin, &Admin::Status).await.unwrap(),
+            AdminAnswer::Status { open: false, .. }
+        ));
+        for pid in pids {
+            // SAFETY: signal zero only checks whether the reaped process exists.
+            assert_eq!(unsafe { libc::kill(pid as libc::pid_t, 0) }, -1);
+        }
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn failed_pairing_child_closes_pairing_while_the_tunnel_continues() {
+        let (_dir, files, running) = started().await;
+        ask_gateway(&files.admin, &Admin::Open { seconds: 60 })
+            .await
+            .unwrap();
+        let tunnel = Child(
+            std::process::Command::new("sleep")
+                .arg("30")
+                .spawn()
+                .unwrap(),
+        );
+        let pairing = Child(std::process::Command::new("false").spawn().unwrap());
+        let listening = running.listening.iter().map(ToString::to_string).collect();
+        let (stop, stopped) = tokio::sync::oneshot::channel();
+        let task = tokio::spawn({
+            let files = files.clone();
+            async move {
+                monitor_tailcat(
+                    &files,
+                    tunnel,
+                    Some(pairing),
+                    running.server,
+                    listening,
+                    async { stopped.await.unwrap() },
+                )
+                .await
+            }
+        });
+        tokio::time::timeout(Duration::from_secs(3), async {
+            loop {
+                if matches!(
+                    ask_gateway(&files.admin, &Admin::Status).await.unwrap(),
+                    AdminAnswer::Status { open: false, .. }
+                ) {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        })
+        .await
+        .unwrap();
+        assert!(!task.is_finished());
+        stop.send(143).unwrap();
+        assert_eq!(task.await.unwrap().unwrap(), 143);
+    }
+
+    #[tokio::test]
+    async fn starting_another_gateway_does_not_replace_the_running_admin_socket() {
+        let (_dir, files, running) = started().await;
+        assert!(
+            start(&files, &["127.0.0.1:0".parse().unwrap()], Arc::new(NoHosts))
+                .await
+                .is_err()
+        );
+        assert!(
+            matches!(ask_gateway(&files.admin, &Admin::Status).await.unwrap(),
+            AdminAnswer::Status { server, .. } if server == running.server)
+        );
     }
 
     #[tokio::test]

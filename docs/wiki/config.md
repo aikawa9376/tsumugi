@@ -173,16 +173,32 @@ tsumugi connect ssh <host>   # ~/.ssh/config の名前、ホスト名、user@hos
 
 つながらない環境は、最後に受け取った内容のまま残り、見出しに接続状態と情報の古さが出ます。環境の登録を外しても、セッションやファイルは消えません。
 
-## Android アプリ
+## Android app
 
-作業マシンで **あなたを待っているセッション** をスマホで確認し、短い返信を送れます。中継サーバーやアカウントは不要で、LAN か、すでに使っている VPN で直接つなぎます。
+The Android app shows sessions waiting on you and sends short replies. It can
+connect over the local network, an existing VPN, or the internet through
+Tailcat. The app includes Tailcat; it needs no separate VPN, account, or app.
 
-1. アプリで作業マシンのアドレスを入れる（ポートを省くと 47130）。
-2. アプリに出たコードを、作業マシンで入力してペアリングする（上と同じ手順）。
-3. 待っているセッションが、最後に待ち始めたものから順に、直近の言葉付きで並ぶ。
-4. ターンが終わったセッションを選び、返信を書いて送る。
+For a first connection over the internet:
 
-返信は、そのセッションがまだ同じ待ち状態のときだけ入力されます。別の場所で先に答えた場合などは拒否されます。アプリは前面にある間だけつながり、バックグラウンドでは何もしません。
+1. Install Tailcat v0.8.0 on the work machine and put it on `PATH`.
+2. Run `tsumugi remote tailcat --pair` on the work machine and leave it running.
+3. In the app, select **Enter address or Tailcat** and paste the displayed
+   Tailcat address. The address contains a secret; keep it private.
+4. Enter the code shown by the app in the work machine's terminal.
+
+For later connections, run `tsumugi remote tailcat` on the work machine. A
+machine already paired over the LAN can instead have its Tailcat address added
+in the app's machine settings without pairing again. The app prefers a direct
+LAN connection when available and falls back to Tailcat on reconnect. On
+Android versions that require local network permission, allow it before
+connecting, including when using Tailcat.
+
+For a LAN connection, the app can discover the work machine or take its name
+or IP address; the default gateway port is 47130. Pairing uses the same code
+approval. The app lists the sessions waiting on you with their recent words.
+A reply is accepted only while the session is still in the same wait. The app
+connects while in front and does not run in the background.
 
 ## 負荷の上限
 

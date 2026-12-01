@@ -254,6 +254,7 @@ pub fn cli(operation: RemoteCommand) -> i32 {
     if matches!(
         operation,
         RemoteCommand::Gateway { .. }
+            | RemoteCommand::Tailcat { .. }
             | RemoteCommand::Pair
             | RemoteCommand::Devices
             | RemoteCommand::Revoke(_)
