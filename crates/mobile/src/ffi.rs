@@ -526,15 +526,14 @@ impl Phone {
                         Err(failure) => error = failure,
                     }
                 }
-                if matches!(error, LinkError::Lost(_) | LinkError::OtherMachine) && route.is_none()
+                if matches!(error, LinkError::Lost(_) | LinkError::OtherMachine)
+                    && route.is_none()
+                    && let Some(secret) = &machine.tailcat
+                    && let Some(next) = Route::new(tailcat.clone(), secret)
                 {
-                    if let Some(secret) = &machine.tailcat {
-                        if let Some(next) = Route::new(tailcat.clone(), secret) {
-                            remote = Remote::new(identity.clone(), key, next.address());
-                            route = Some(next);
-                            continue;
-                        }
-                    }
+                    remote = Remote::new(identity.clone(), key, next.address());
+                    route = Some(next);
+                    continue;
                 }
                 if route.is_some() && error.passing() {
                     // Retry the direct route first on every reconnect.
