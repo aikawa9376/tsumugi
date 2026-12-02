@@ -21,7 +21,8 @@ its program reports it. Tsumugi adds no reports of its own. The screen and the
 transcript win over a report only where they show what the report cannot say:
 a dialog asking the user wins over a report that it is working, and work still
 running behind it wins over a report that its turn ended, showing the session
-in the background.
+in the background. A report of working that the screen has long contradicted,
+with the agent at its prompt, is taken as lost.
 
 ## Alternatives considered
 

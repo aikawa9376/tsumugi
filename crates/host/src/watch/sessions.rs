@@ -314,8 +314,19 @@ pub async fn read_sessions(
                         let seen = screen
                             .as_ref()
                             .and_then(|screen| past_report(&c.state, adapter, screen));
+                        let stuck = seen.is_none()
+                            && super::stuck::working_report_lost(
+                                s.id,
+                                &c.state,
+                                screen
+                                    .as_ref()
+                                    .and_then(|screen| adapter.screen_state(screen))
+                                    .as_ref(),
+                            );
                         match seen {
                             Some(seen) => Some(seen),
+                            // Its turn ended, and the report that says so was lost.
+                            None if stuck => Some(State::Done),
                             None if ended(&c.state) => {
                                 behind(&c.state, super::behind::running(s.id, &c).await)
                             }
@@ -350,6 +361,7 @@ pub async fn read_sessions(
     let ids: Vec<u128> = kept.iter().map(|s| s.id).collect();
     super::hold::keep_only(&ids);
     super::behind::keep_only(&ids);
+    super::stuck::keep_only(&ids);
     // Without Claude Code, or with a listing it cannot give, nothing is
     // learned; the sessions are listed all the same.
     // Each login lists the sessions running in it alone, so each is asked as

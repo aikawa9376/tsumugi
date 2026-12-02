@@ -1214,7 +1214,7 @@ async fn a_session_ends_a_session_it_opened_and_leaves_a_note_the_user_reads_in_
     let (id, caller_id) = (child.id, caller.id);
     let (ended, notes, told) = context
         .call(move |store| {
-            store.follow_workers(&[])?;
+            store.follow_workers(&[], &Default::default())?;
             Ok((
                 store.known(id)?.ended,
                 store.messages_of(id)?,
