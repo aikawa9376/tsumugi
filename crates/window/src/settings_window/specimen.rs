@@ -136,6 +136,21 @@ pub(super) fn Specimen(placed: Placed) -> Element {
                 ),
             ],
         ),
+        Component::History => links(
+            "2 conversations · Retry the login once, Fix the flaky timeout test",
+            &[
+                Link::new(
+                    Icon::Restore,
+                    "Retry the login once",
+                    "Claude Code · 2 h ago",
+                ),
+                Link::new(
+                    Icon::Restore,
+                    "Fix the flaky timeout test",
+                    "Codex · 1 day ago",
+                ),
+            ],
+        ),
         Component::Context => usage(Gauge {
             label: "Context".into(),
             used: 42,
@@ -275,6 +290,7 @@ fn folded_said(c: Component) -> String {
         Component::Links => "2 links · docs.rs, www.rfc-editor.org".into(),
         Component::Files => "3 files · login.rs, retry.rs, README.md".into(),
         Component::Prompts => "2 prompts · latest: Add a test for the second timeout".into(),
+        Component::History => "2 conversations · Retry the login once".into(),
         Component::Processes => "2 processes · cargo, node".into(),
         Component::Ports => "2 ports · 3000, 5173".into(),
         Component::Changes => "3 files changed".into(),

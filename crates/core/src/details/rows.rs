@@ -39,6 +39,9 @@ pub struct LinkRow {
     pub pinned: bool,
     /// A small copy of an image, drawn in place of the icon.
     pub thumb: Option<Arc<str>>,
+    /// The conversation a row of History is, whose ending the panel reads
+    /// and draws beneath it.
+    pub past: Option<tsumugi_model::Past>,
 }
 
 impl LinkRow {
@@ -55,8 +58,21 @@ impl LinkRow {
             file: false,
             pinned: false,
             thumb: None,
+            past: None,
         }
     }
+}
+
+/// What a conversation of History says beside its title: whether a session
+/// holds it, its agent and when it was last talked in.
+fn past_tag(row: &super::PastRow, now_ms: u64) -> String {
+    let when = tsumugi_model::time::ago(now_ms.saturating_sub(row.past.at_ms));
+    let open = if row.session.is_some() {
+        "open · "
+    } else {
+        ""
+    };
+    format!("{open}{} · {when}", row.past.agent.label())
 }
 
 /// A group of entries as drawn: its heading, at its place among the
@@ -185,6 +201,20 @@ pub fn link_sections(
                 n.tag(now_ms),
                 n.body.clone(),
             )),
+            Entry::Past(r) => Some(LinkRow {
+                past: Some(r.past.clone()),
+                ..LinkRow::plain(
+                    at,
+                    if r.session.is_some() {
+                        Icon::Message
+                    } else {
+                        Icon::Restore
+                    },
+                    r.past.title.clone(),
+                    past_tag(r, now_ms),
+                    format!("{} · {}", r.past.cwd.display(), r.past.id),
+                )
+            }),
             Entry::Prompt(p) => Some(LinkRow::plain(
                 at,
                 Icon::Message,

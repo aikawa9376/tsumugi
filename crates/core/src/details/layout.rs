@@ -66,6 +66,9 @@ pub enum Component {
     Log,
     /// The prompts sent to the session, newest first.
     Prompts,
+    /// The conversations the agents kept in the worktree, each with how it
+    /// ended, which a new session resumes.
+    History,
     /// How full the context of the shown conversation is.
     Context,
     /// The agent account's limit of the session it is in, that resets
@@ -181,6 +184,7 @@ impl Component {
         Component::Changes,
         Component::Log,
         Component::Prompts,
+        Component::History,
         Component::Context,
         Component::SessionLimit,
         Component::WeekLimit,
@@ -226,6 +230,7 @@ impl Component {
             Component::Changes => "changes",
             Component::Log => "log",
             Component::Prompts => "prompts",
+            Component::History => "history",
             Component::Context => "context",
             Component::SessionLimit => "session-limit",
             Component::WeekLimit => "week-limit",
@@ -272,6 +277,7 @@ impl Component {
             Component::Changes => "Changes",
             Component::Log => "Log",
             Component::Prompts => "Prompts",
+            Component::History => "History",
             Component::Context => "Context",
             Component::SessionLimit => "Session limit",
             Component::WeekLimit => "Weekly limit",
@@ -328,6 +334,9 @@ impl Component {
             Component::Changes => "The current change's description and its files.",
             Component::Log => "The changes that lead to the worktree, as a graph.",
             Component::Prompts => "The prompts sent to the session, newest first.",
+            Component::History => {
+                "The conversations the agents kept in the worktree, how each ended, to resume."
+            }
             Component::Context => "How full the conversation's context is.",
             Component::SessionLimit => "The account's limit that resets within hours.",
             Component::WeekLimit => "The account's limit of the week.",
@@ -384,6 +393,7 @@ impl Component {
             Component::Changes => Icon::FileDiff,
             Component::Log => Icon::GitCommit,
             Component::Prompts => Icon::Send,
+            Component::History => Icon::Restore,
             Component::Context => Icon::Notes,
             Component::SessionLimit => Icon::RotateClockwise,
             Component::WeekLimit => Icon::Refresh,
@@ -430,6 +440,7 @@ impl Component {
             | Component::Pinned => Kind::Resources,
             Component::Changes
             | Component::Log
+            | Component::History
             | Component::Github
             | Component::GithubShow
             | Component::GithubOpen
@@ -602,6 +613,7 @@ impl Component {
                 | Component::Files
                 | Component::Pinned
                 | Component::Prompts
+                | Component::History
                 | Component::Profiles
         )
     }
@@ -931,6 +943,7 @@ impl Surface {
                         p(C::Images),
                     ],
                 ),
+                DetailsTab::new("History", Icon::Restore, &[p(C::History)]),
             ],
         }
     }
@@ -1268,7 +1281,14 @@ mod tests {
             .collect();
         assert_eq!(
             titles,
-            ["Overview", "Code", "Timeline", "Conversation", "Resources"]
+            [
+                "Overview",
+                "Code",
+                "Timeline",
+                "Conversation",
+                "Resources",
+                "History"
+            ]
         );
     }
 
@@ -1386,7 +1406,7 @@ components = ["timeline"]
         s.move_tab(1, -9);
         assert_eq!(s.tabs[0].title, "Overview");
         s.move_tab(4, 3);
-        assert_eq!(s.tabs[4].title, "Resources");
+        assert_eq!(s.tabs[5].title, "Resources");
         let names = |s: &Surface| -> Vec<&str> {
             s.tabs[0]
                 .components

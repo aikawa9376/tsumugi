@@ -4,6 +4,7 @@
 pub(crate) mod changes;
 mod diff_text;
 mod github;
+mod history;
 mod log;
 mod message;
 mod overview;
