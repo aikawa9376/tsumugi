@@ -306,7 +306,14 @@ fn details_showing(state: &ViewState) -> (content::Showing, Option<EnvironmentId
         | Item::Heading(_, path, _)
         | Item::Browser(_, path, _)
         | Item::GitHub(_, path, _)
-        | Item::File { worktree: path, .. } => Some(path),
+        | Item::File { worktree: path, .. }
+        | Item::LocalIssue(_, path, _) => Some(path),
+        // A task is worked in a folder the work host keeps for it, which its
+        // leader's conversations were kept in.
+        Item::Task(_, id) => tree::listed_issues(work)
+            .iter()
+            .find(|issue| issue.id == *id)
+            .map(|issue| &issue.dir),
         _ => None,
     };
     match worktree {
@@ -563,7 +570,12 @@ pub(crate) fn sight(state: &ViewState, environment: &EnvironmentId) -> Sight {
             }
             tree
         },
-        past: state.picker.past_sight(environment),
+        // The list of conversations being picked from wins over History,
+        // which reads again once the list closes.
+        past: state
+            .picker
+            .past_sight(environment)
+            .or(shown_part.past.take()),
         pick: state.picker.sight_in(environment),
         place: state
             .content

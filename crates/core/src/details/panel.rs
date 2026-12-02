@@ -15,9 +15,9 @@ use tsumugi_protocol::{
 
 use super::{
     BranchCard, Compared, Component, DetailsLayout, DetailsTab, Drill, Entry, Fact, Gauge, Group,
-    Listing, OperationCard, Placed, Related, Shot, Source, Subject, Surface, TaskDetail, TreeCard,
-    View, about, context_gauge, file_link, gauges, grouped, newest_first, related, running,
-    task_detail, timeline_entries, tree_at,
+    Listing, OperationCard, PastRow, Placed, Related, Shot, Source, Subject, Surface, TaskDetail,
+    TreeCard, View, about, context_gauge, file_link, gauges, grouped, newest_first, related,
+    running, task_detail, timeline_entries, tree_at,
 };
 use crate::content::{Opening, Showing, Tab};
 use crate::effect::Effect;
@@ -244,6 +244,7 @@ fn group_of(component: Component) -> Option<Group> {
         Component::Changes => Group::Changed,
         Component::Log => Group::Log,
         Component::Prompts => Group::Prompts,
+        Component::History => Group::History,
         _ => return None,
     })
 }
@@ -875,6 +876,7 @@ fn used(details: &Details, entry: &Entry, how: Use) -> Vec<Effect> {
             details.shown.session.as_deref(),
         ),
         Entry::Session(r) => use_related(r, how, &details.shown.environment),
+        Entry::Past(p) => use_past(p, how, &details.shown.environment),
         Entry::Process(p) => copied(how, &p.command, "Copied the process command".into()),
         Entry::Port(p) => match how {
             Use::Open(_) => vec![Effect::OpenPort {
@@ -987,6 +989,25 @@ fn use_related(related: &Related, how: Use, environment: &EnvironmentId) -> Vec<
             text: related.name.clone(),
             done: format!("Copied {}", related.name),
         }],
+        (Use::Reveal, _) => Vec::new(),
+    }
+}
+
+/// A conversation kept resumed in a new session, or, when a session holds
+/// it, that session shown; or the line that resumes it copied.
+fn use_past(row: &PastRow, how: Use, environment: &EnvironmentId) -> Vec<Effect> {
+    match (how, &row.session) {
+        (Use::Open(_), Some(id)) => vec![Effect::ShowSession(environment.clone(), id.clone())],
+        (Use::Open(_), None) => vec![Effect::Resume {
+            environment: environment.clone(),
+            past: row.past.clone(),
+        }],
+        (Use::Copy, _) if row.past.command.is_empty() => {
+            vec![Effect::Notice(
+                "This conversation has no resume command".into(),
+            )]
+        }
+        (Use::Copy, _) => copied(how, &row.past.command, "Copied the resume command".into()),
         (Use::Reveal, _) => Vec::new(),
     }
 }
@@ -1161,6 +1182,13 @@ fn rows_of(
                 _ => Vec::new(),
             };
             return grouped(Group::Log, rows, &folded, opened, first(usize::MAX));
+        }
+        Component::History => {
+            let rows = history(details, work)
+                .into_iter()
+                .map(Entry::Past)
+                .collect();
+            return grouped(Group::History, rows, &folded, opened, first(d.links_shown));
         }
         Component::Pinned => {
             let project = details
@@ -1533,6 +1561,39 @@ pub fn opened_task(details: &Details, work: Option<&WorkSnapshot>) -> Option<Tas
     task_detail(&timeline_of(session_read(details, work)), id)
 }
 
+/// The conversations the agents kept in the worktree shown, as the host
+/// listed them for it, each with the session of the environment that holds
+/// it; none while they are not listed.
+fn history(details: &Details, work: Option<&WorkSnapshot>) -> Vec<PastRow> {
+    let Some((sight, work)) = history_sight(details).zip(work) else {
+        return Vec::new();
+    };
+    let sessions = work.tree.sessions();
+    work.past
+        .of(&sight)
+        .unwrap_or_default()
+        .iter()
+        .map(|p| {
+            let held = sessions
+                .iter()
+                .find(|s| s.agent == p.agent && s.session_id == p.id)
+                .map(|s| s.id.clone());
+            PastRow::new(p.clone(), held)
+        })
+        .collect()
+}
+
+/// Which conversations the host lists for the panel: those kept in the
+/// worktree shown, while History is in sight of what a window shows.
+pub(crate) fn history_sight(details: &Details) -> Option<tsumugi_protocol::PastSight> {
+    let shown = &details.shown;
+    (shown.open && shown.subject() == Subject::Session && shows(details, Component::History))
+        .then(|| tsumugi_protocol::PastSight {
+            dir: shown.worktree.clone(),
+        })
+        .filter(|s| s.dir.is_some())
+}
+
 /// The root of the repository whose pull requests the host keeps read for
 /// **github**, while it is in sight of what a window shows.
 pub fn pulls_wanted(details: &Details, work: Option<&WorkSnapshot>) -> Option<PathBuf> {
@@ -1631,6 +1692,7 @@ pub(crate) fn sight(details: &Details) -> Sight {
     };
     Sight {
         session: shown.session.clone(),
+        past: history_sight(details),
         details: shown.open,
         overview: reads_entries,
         repositories,
@@ -3141,6 +3203,174 @@ pub(crate) mod tests {
             keys(entries_of(&run)),
             ["Links", "https://a.dev", "Files", "/w/a.rs"]
         );
+    }
+
+    fn kept(id: &str, title: &str, at_ms: u64) -> tsumugi_model::Past {
+        tsumugi_model::Past {
+            agent: Agent::Claude,
+            id: id.into(),
+            cwd: "/w".into(),
+            title: title.into(),
+            at_ms,
+            command: format!("claude --resume {id}"),
+            ..Default::default()
+        }
+    }
+
+    const HISTORY_TAB: &str = "[[panel.session.tabs]]\ntitle = \"Mine\"\ncomponents = [\"history\", \"files\"]\n\
+         [[panel.session.tabs]]\ntitle = \"Other\"\ncomponents = [\"files\"]\n";
+
+    /// The session `a` shown in `/w` with History in the panel, where the
+    /// host listed `pasts` for the worktree.
+    fn history_in(pasts: Vec<tsumugi_model::Past>) -> Scenario {
+        let sight = tsumugi_protocol::PastSight {
+            dir: Some("/w".into()),
+        };
+        Scenario::new()
+            .event(crate::config::testing::configured(HISTORY_TAB))
+            .event(work(read("a", file_and_url())).with(|w| w.past.listed = Some((sight, pasts))))
+            .send(shown(Some("a"), Some("/w")))
+    }
+
+    fn past_rows(run: &Scenario) -> Vec<(String, Option<String>)> {
+        match entries_of(run) {
+            Some(Listing::Entries(entries)) => entries
+                .iter()
+                .filter_map(|e| match e {
+                    Entry::Past(p) => Some((p.past.id.clone(), p.session.clone())),
+                    _ => None,
+                })
+                .collect(),
+            _ => Vec::new(),
+        }
+    }
+
+    #[test]
+    fn the_conversations_kept_in_the_worktree_shown_are_listed_under_history_as_the_host_ordered_them()
+     {
+        let run = history_in(vec![kept("c2", "second", 20), kept("c1", "first", 10)]);
+        assert_eq!(
+            keys(entries_of(&run))[0],
+            "History",
+            "{:?}",
+            keys(entries_of(&run))
+        );
+        let ids: Vec<_> = past_rows(&run).into_iter().map(|(id, _)| id).collect();
+        assert_eq!(ids, ["c2", "c1"]);
+    }
+
+    #[test]
+    fn a_conversation_a_running_session_holds_says_which_session() {
+        let mut held = kept("a-conversation", "held", 30);
+        held.id = "a-conversation".into();
+        let run = history_in(vec![held, kept("c1", "gone", 10)]);
+        assert_eq!(
+            past_rows(&run),
+            [
+                ("a-conversation".to_string(), Some("a".to_string())),
+                ("c1".to_string(), None)
+            ]
+        );
+    }
+
+    #[test]
+    fn conversations_listed_for_another_directory_are_not_history() {
+        let sight = tsumugi_protocol::PastSight {
+            dir: Some("/elsewhere".into()),
+        };
+        let run = Scenario::new()
+            .event(crate::config::testing::configured(HISTORY_TAB))
+            .event(
+                work(read("a", file_and_url()))
+                    .with(|w| w.past.listed = Some((sight, vec![kept("c1", "x", 1)]))),
+            )
+            .send(shown(Some("a"), Some("/w")));
+        assert_eq!(past_rows(&run), []);
+    }
+
+    #[test]
+    fn history_asks_the_host_for_the_worktree_s_conversations_only_while_it_is_in_sight() {
+        let run = history_in(vec![]);
+        let asked = sight(&run.state().details).past;
+        assert_eq!(
+            asked,
+            Some(tsumugi_protocol::PastSight {
+                dir: Some("/w".into())
+            })
+        );
+        // What the host is told to watch is the panel's.
+        assert_eq!(run.state().hosts.own().watched.past, asked);
+        let elsewhere = run.send(Msg::DetailsTab(1));
+        assert_eq!(sight(&elsewhere.state().details).past, None);
+        assert_eq!(elsewhere.state().hosts.own().watched.past, None);
+    }
+
+    #[test]
+    fn opening_a_conversation_shows_the_session_holding_it_or_resumes_it_in_a_new_one() {
+        let held = kept("a-conversation", "held", 30);
+        let gone = kept("c1", "gone", 10);
+        let open = |keys: &[Key]| {
+            let run = history_in(vec![held.clone(), gone.clone()]);
+            local(&run.send_all(keys.iter().copied().map(Msg::DetailsKey)))
+        };
+        assert_eq!(
+            open(&[Key::Down, Key::Open]),
+            [Effect::ShowSession(here(), "a".into())]
+        );
+        assert_eq!(
+            open(&[Key::Down, Key::Down, Key::Open]),
+            [Effect::Resume {
+                environment: here(),
+                past: gone.clone()
+            }]
+        );
+        assert_eq!(
+            open(&[Key::Down, Key::Down, Key::Copy]),
+            [Effect::Copy {
+                text: "claude --resume c1".into(),
+                done: "Copied the resume command".into()
+            }]
+        );
+    }
+
+    fn issue_in(id: &str, dir: &str) -> tsumugi_model::LocalIssue {
+        tsumugi_model::LocalIssue {
+            id: id.into(),
+            dir: dir.into(),
+            title: id.into(),
+            body: String::new(),
+            state: tsumugi_model::LocalIssueState::Done,
+            record: None,
+            session: None,
+            error: None,
+            schedule: None,
+            attempts: Vec::new(),
+            project: Some("p".into()),
+            members: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn a_task_or_an_issue_selected_in_the_tree_is_described_by_the_folder_it_was_worked_in() {
+        use crate::tree::nav::Item;
+        for item in [
+            Item::Task(here(), "t1".into()),
+            Item::LocalIssue(here(), "/tasks/t1".into(), "t1".into()),
+        ] {
+            let run = Scenario::new()
+                .event(crate::config::testing::configured(HISTORY_TAB))
+                .event(
+                    work(read("a", file_and_url()))
+                        .with(|w| w.tree.local_issues = vec![issue_in("t1", "/tasks/t1")]),
+                )
+                .with_state(|s| s.tree.selected = Some(item.clone()))
+                .send(Msg::Focus(crate::content::Area::Sidebar));
+            assert_eq!(
+                run.state().details.shown.worktree.as_deref(),
+                Some(Path::new("/tasks/t1")),
+                "{item:?}"
+            );
+        }
     }
 
     pub(crate) fn resource(project: &str, target: &str) -> tsumugi_model::Resource {

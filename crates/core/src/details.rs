@@ -701,6 +701,8 @@ pub enum Group {
     /// The changes leading to the worktree.
     Log,
     Prompts,
+    /// The conversations the agents kept in the worktree shown.
+    History,
     /// The live processes the session started.
     Processes,
     /// The TCP ports the session's processes listen on.
@@ -733,6 +735,7 @@ impl Group {
             Group::Branch => "Committed on Branch",
             Group::Log => "Log",
             Group::Prompts => "Prompts",
+            Group::History => "History",
             Group::Processes => "Processes",
             Group::Ports => "Ports",
         }
@@ -775,6 +778,8 @@ pub enum Entry {
     Commit(Commit),
     /// What was said to the session in a turn, which opens it whole.
     Prompt(PromptRow),
+    /// A conversation an agent kept in the worktree, which is resumed.
+    Past(PastRow),
     /// The row standing for a group's links not shown, which shows them all.
     More {
         group: Group,
@@ -803,6 +808,7 @@ impl Entry {
                 Group::Branch => "\0branch",
                 Group::Log => "\0log",
                 Group::Prompts => "\0prompts",
+                Group::History => "\0history",
                 Group::Processes => "\0processes",
                 Group::Ports => "\0ports",
             },
@@ -823,6 +829,7 @@ impl Entry {
             Entry::Operation(_) => "\0operation",
             Entry::Commit(c) => c.id.as_str(),
             Entry::Prompt(p) => p.key.as_str(),
+            Entry::Past(p) => p.key.as_str(),
             Entry::More { group, .. } => match group {
                 Group::Sessions => "\0more sessions",
                 Group::Messages => "\0more messages",
@@ -839,6 +846,7 @@ impl Entry {
                 Group::Branch => "\0more branch",
                 Group::Log => "\0more log",
                 Group::Prompts => "\0more prompts",
+                Group::History => "\0more history",
                 Group::Processes => "\0more processes",
                 Group::Ports => "\0more ports",
             },
@@ -863,6 +871,7 @@ impl Entry {
             Entry::Compared(_) => Group::Branch,
             Entry::Commit(_) => Group::Log,
             Entry::Prompt(_) => Group::Prompts,
+            Entry::Past(_) => Group::History,
             Entry::More { group, .. } => *group,
         }
     }
@@ -1011,6 +1020,26 @@ impl Tie {
             Tie::Opened => "opened",
             Tie::Sent => "messaged",
             Tie::Received => "heard from",
+        }
+    }
+}
+
+/// A conversation an agent kept, and the session of this window that holds
+/// it, if one does.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PastRow {
+    /// Which row it is, as no other row of the panel is named.
+    pub key: String,
+    pub past: tsumugi_model::Past,
+    pub session: Option<String>,
+}
+
+impl PastRow {
+    pub fn new(past: tsumugi_model::Past, session: Option<String>) -> Self {
+        Self {
+            key: format!("\0past:{}:{}", past.agent.label(), past.id),
+            past,
+            session,
         }
     }
 }
@@ -1297,6 +1326,13 @@ pub fn said(group: Group, rows: &[Entry]) -> String {
             plural(n as u64, "session", "sessions"),
             names(&|e| match e {
                 Entry::Session(r) => Some(r.name.clone()),
+                _ => None,
+            }),
+        ),
+        Group::History => line(
+            plural(n as u64, "conversation", "conversations"),
+            names(&|e| match e {
+                Entry::Past(p) => Some(p.past.title.clone()),
                 _ => None,
             }),
         ),

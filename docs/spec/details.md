@@ -12,7 +12,8 @@ that
 session's console drew is described as that session, and one showing a file
 in the worktree already described keeps the session described before.
 While the keys are in Tree or Agents, the panel follows the cursor too: on
-a row no window shows it tells of the worktree that row is in, and on one
+a row no window shows it tells of the worktree that row is in, of a task or
+a local issue's row the folder it was worked in, and on one
 with no worktree, as a project, of the machine alone; once the keys leave the
 sidebar it tells of the focused window again.
 
@@ -29,7 +30,8 @@ As Tsumugi comes, a window's panel has the tabs Overview (the session, its
 change, the branch's pull request, the three newest trees of its timeline,
 what runs for it, the ports it listens on and About), Code (changes and log), Timeline, Conversation (prompts,
 messages, subagents and sessions) and Resources (pinned resources, files,
-links, artifacts and images), over a foot of the conversation's context, the account's limits and
+links, artifacts and images) and History (the conversations kept in the
+worktree), over a foot of the conversation's context, the account's limits and
 the machine's load. A machine's has the tabs Overview (its connection,
 its buttons and what waits for it) and Profiles, over a foot of its
 machine's meters; a pull request's or issue's has the tabs Overview (it and
@@ -122,6 +124,16 @@ window or such a row is described.
   running off the end leads to a change not listed. Opening a change lists
   the files it changed, and opening one of those shows its diff in that
   change. What can be done with a commit is [below](#log).
+- **history** — the conversations the agents kept in the worktree the panel
+  describes, the newest first, each by its title with its agent and how long
+  ago it was last talked in, and under it what the agent last said, which is
+  how it ended. A conversation a session of this machine holds says so.
+  Opening one resumes it in a new session as
+  [Resume Conversation](sessions.md#resuming-a-past-conversation) does, or
+  shows the session that holds it; copying one copies the line that resumes it
+  in a terminal. It lists what the agents kept, so it holds for conversations
+  that ran outside Tsumugi too, and a conversation whose file cannot be read
+  is listed without how it ended.
 - **context** — how full the focused session's conversation is
   ([below](#usage)).
 - **session-limit**, **week-limit** and **model-limits** — the limits of

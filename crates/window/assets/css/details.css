@@ -61,6 +61,7 @@
 .details-link-heading .icon { flex: none; color: var(--text-3); }
 .details-link-tag { flex: none; max-width: 40%; overflow: hidden; text-overflow: ellipsis; font-size: var(--ui-font-caption); color: var(--text-3); }
 .details-link-badge { flex: 0 1 auto; min-width: 0; max-width: 28%; margin-right: 0; line-height: 20px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.details-outcome { margin: -2px 8px 4px 29px; font-size: var(--ui-font-caption); color: var(--text-2); overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .details-more, .details-more .icon { color: var(--text-3); }
 .details-fact .details-facts-key { flex: none; width: 88px; overflow: hidden; text-overflow: ellipsis; font-size: var(--ui-font-small); }
 .details-fact .details-facts-value { font-size: var(--ui-font-small); overflow-wrap: normal; }

@@ -57,6 +57,20 @@ pub struct Preview {
     pub recent: Vec<Turn>,
 }
 
+impl Preview {
+    /// How the conversation ended, as one short line: the last thing the
+    /// agent said, or none when the agent said nothing in the turns kept.
+    pub fn outcome(&self) -> Option<String> {
+        let last = self
+            .recent
+            .iter()
+            .rev()
+            .find(|t| t.speaker == Speaker::Agent)?;
+        let line: String = title_of(&last.text).chars().take(OUTCOME_CHARS).collect();
+        (!line.is_empty()).then_some(line)
+    }
+}
+
 /// A conversation found holding the words searched for: the first turn that
 /// holds them, cut around them, and how many of its turns do.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -65,6 +79,9 @@ pub struct Found {
     pub turn: Turn,
     pub turns: usize,
 }
+
+/// The most an outcome keeps of what the agent last said, in characters.
+const OUTCOME_CHARS: usize = 140;
 
 /// The most a title keeps of what it is made from, in characters.
 const TITLE_CHARS: usize = 200;
@@ -102,6 +119,44 @@ mod tests {
         assert_eq!(title_of("  fix\n\tthe  login \n"), "fix the login");
         let long = "あ".repeat(300);
         assert_eq!(title_of(&long).chars().count(), 200);
+    }
+
+    fn turn(speaker: Speaker, text: &str) -> Turn {
+        Turn {
+            speaker,
+            text: text.into(),
+        }
+    }
+
+    #[test]
+    fn a_conversation_ended_as_its_agent_last_said_on_one_line() {
+        let preview = Preview {
+            first: "fix it".into(),
+            recent: vec![
+                turn(Speaker::Agent, "looking"),
+                turn(Speaker::User, "ok?"),
+                turn(Speaker::Agent, "Done.\n\nThe login\tis fixed."),
+                turn(Speaker::User, "thanks"),
+            ],
+        };
+        assert_eq!(
+            preview.outcome().as_deref(),
+            Some("Done. The login is fixed.")
+        );
+    }
+
+    #[test]
+    fn an_outcome_is_cut_short_and_none_without_the_agent_having_spoken() {
+        let long = Preview {
+            recent: vec![turn(Speaker::Agent, &"あ".repeat(300))],
+            ..Default::default()
+        };
+        assert_eq!(long.outcome().unwrap().chars().count(), 140);
+        let silent = Preview {
+            recent: vec![turn(Speaker::User, "hello"), turn(Speaker::Agent, "  ")],
+            ..Default::default()
+        };
+        assert_eq!(silent.outcome(), None);
     }
 
     #[test]

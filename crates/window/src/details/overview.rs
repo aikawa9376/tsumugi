@@ -8,6 +8,7 @@ use dioxus::prelude::*;
 use tsumugi_core::msg::Msg;
 use tsumugi_model::{Process, Session};
 
+use super::history::Outcome;
 use super::message::{MessageView, PromptView};
 use super::process::ProcessView;
 use super::subagent::SubagentView;
@@ -244,8 +245,10 @@ pub(super) fn GroupedRows(
                             (false, true) => "details-link details-image",
                             (false, false) => "details-link",
                         };
+                        let past = r.past.clone();
                         rsx! {
-                            ListRow { key: "{r.target}",
+                            Fragment { key: "{r.target}",
+                            ListRow {
                                 kind,
                                 selected: selected == Some(at),
                                 title: "{r.target}",
@@ -294,6 +297,10 @@ pub(super) fn GroupedRows(
                                         IconView { icon: Icon::X, size: 12 }
                                     }
                                 }
+                            }
+                            if let Some(past) = past {
+                                Outcome { past }
+                            }
                             }
                         }
                     }
