@@ -1774,6 +1774,27 @@ fn a_file_a_document_links_to_opens_by_its_kind_in_the_worktree_it_is_in() {
 }
 
 #[test]
+fn a_memo_opens_in_neovim_to_be_written_in_where_any_other_markdown_file_opens_in_its_viewer() {
+    let run = || listed_with([session("a").cwd("/r/a")]).send(show(session_tab("a")));
+    let document = run().send(Msg::OpenFile(here(), "/r/a/docs/a.md".into()));
+    assert_eq!(
+        active(&document),
+        Some(Tab::Viewer(here(), "/r/a/docs/a.md".into()))
+    );
+    let memo = run().send(Msg::OpenFile(here(), "/data/memos/7.memo.md".into()));
+    assert_eq!(
+        memo.last_effects(),
+        [Effect::StartTerminal(TerminalAsk {
+            place: place("/data/memos").unwrap(),
+            runs: TerminalProgram::Neovim,
+            file: Some("/data/memos/7.memo.md".into()),
+            opening: Opening::Existing,
+            focus: true,
+        })]
+    );
+}
+
+#[test]
 fn a_file_opened_in_a_tab_or_a_split_opens_there_by_its_kind() {
     let run = || listed_with([session("a").cwd("/r/a")]).send(show(session_tab("a")));
     let picture = run().send(Msg::OpenFileIn(

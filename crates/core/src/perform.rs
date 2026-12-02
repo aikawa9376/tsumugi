@@ -681,7 +681,15 @@ pub(crate) fn perform(
                     Item::Project(environment, id) | Item::ProjectPart(environment, id, _),
                 ) = cur.clone() =>
         {
-            crate::resources::add_to_project(state, &environment, &id)
+            crate::resources::add_to_project(state, &environment, &id, false)
+        }
+        Action::MemoAdd
+            if on_list
+                && let Some(
+                    Item::Project(environment, id) | Item::ProjectPart(environment, id, _),
+                ) = cur.clone() =>
+        {
+            crate::resources::add_to_project(state, &environment, &id, true)
         }
         Action::ResourceRemove
             if on_list && let Some(Item::Resource(environment, _, id)) = cur.clone() =>
@@ -689,6 +697,7 @@ pub(crate) fn perform(
             vec![Effect::DropResource { environment, id }]
         }
         Action::ResourceAdd => crate::resources::add(state),
+        Action::MemoAdd => crate::resources::add_memo(state),
         Action::ResourceEdit => crate::resources::edit(state),
         Action::ResourceRemove => crate::resources::remove(state),
         Action::ResourceKeep => crate::resources::keep(state),

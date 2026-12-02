@@ -42,6 +42,21 @@ You keep a resource from the details panel as well as by asking an agent:
 - **Edit label and note…** and **Remove from resources** are on a pinned row's
   right-click menu. Removing leaves what the resource points at as it is.
 
+## Memos
+
+A memo is a light Markdown note of the project, kept as a file on the work
+machine and listed among its resources, so it follows the project to every
+worktree, window and session.
+
+**New memo…** (`memo.add`, from the panel's right-click menu, a project's row
+in the tree, the menu bar or its key) asks for a title, makes the memo and
+opens it in Neovim to write in. Opening a memo again, from the panel, the tree
+or the picker, opens it in Neovim as well, where any other Markdown file opens
+in its viewer. Its title is its label, which **Edit label and note…** changes.
+
+Unlike any other resource, removing a memo deletes its file; it is not asked
+twice. A file the user keeps as a resource is never deleted by removing it.
+
 Opening a pinned row shows it in the content, where it opens in the tab shown,
 a new tab or a split as the keys say. A path opens as a row of the file tree
 does: in its viewer, or in Neovim. A web address opens a page of the browser
@@ -65,5 +80,8 @@ serve that:
   the caller's directory. A session does it only when you ask it to. Keeping
   a target the project keeps already does not make another: it keeps the
   label and note you did not give again.
+
+Each resource `resources` lists says whether it is a memo; an agent reads a
+memo from its path, and edits it only when you ask it to.
 
 A path that no longer exists stays listed and is reported missing.

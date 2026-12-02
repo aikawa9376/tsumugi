@@ -124,6 +124,9 @@ pub struct ResourceSheet {
     /// The resource whose label and note are being changed; none while a new
     /// one is typed.
     pub editing: Option<tsumugi_model::Resource>,
+    /// Whether the sheet takes a new memo's title instead of a path or an
+    /// address.
+    pub memo: bool,
 }
 
 /// A menu a right click opened, where it was clicked and on what.

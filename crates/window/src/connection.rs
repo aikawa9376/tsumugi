@@ -524,6 +524,7 @@ fn label(request: &tsumugi_protocol::Request) -> String {
             Ask::MakeEntry { path, dir: true } => format!("Make directory: {}", path.display()),
             Ask::MakeEntry { path, .. } => format!("Make file: {}", path.display()),
             Ask::KeepResource { target, .. } => format!("Keep resource: {target}"),
+            Ask::KeepMemo { title, .. } => format!("Make memo: {title}"),
             Ask::KeepScreenshot { .. } => "Keep a screenshot".into(),
             Ask::DescribeResource { .. } => "Describe a resource".into(),
             Ask::DropResource { .. } => "Keep a resource no more".into(),

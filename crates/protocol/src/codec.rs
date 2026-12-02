@@ -382,6 +382,11 @@ mod tests {
             label: Some("設計".into()),
             note: None,
         });
+        round_trips(Ask::KeepMemo {
+            dir: "/project".into(),
+            title: "リリース手順".into(),
+            note: Some("first\nsecond".into()),
+        });
         round_trips(Ask::DescribeResource {
             id: "r".into(),
             label: None,

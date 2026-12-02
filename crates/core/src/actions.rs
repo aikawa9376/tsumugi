@@ -110,6 +110,7 @@ pub enum Action {
     LocalIssuesLeader,
     SavedCommands,
     ResourceAdd,
+    MemoAdd,
     ResourceEdit,
     ResourceRemove,
     ResourceKeep,
@@ -579,10 +580,13 @@ pub static ACTIONS: &[ActionSpec] = &[
     S::new(A::ResourceAdd, "resource.add", "open the sheet that keeps a path or an address, with a label and a note, in the project of what the details panel shows, to open from its Resources tab ([details](resources.md#keeping-and-opening-them))")
         .bar("Add Resource…", Icon::FilePlus)
         .row("Add resource…", Start),
+    S::new(A::MemoAdd, "memo.add", "open the sheet that takes a title and makes a new Markdown memo of it, kept in the project of what the details panel shows among its resources and opened in Neovim to write in ([details](resources.md#memos))")
+        .bar("New Memo…", Icon::FilePlus)
+        .row("New memo…", Start),
     S::new(A::ResourceEdit, "resource.edit", "open the sheet on the pinned resource the details panel's cursor is on, to change its label and note ([details](resources.md#keeping-and-opening-them))")
         .icon(Icon::Pencil)
         .row("Edit label and note…", Go),
-    S::new(A::ResourceRemove, "resource.remove", "stop keeping the pinned resource the details panel's cursor is on, which leaves what it points at as it is ([details](resources.md#keeping-and-opening-them))")
+    S::new(A::ResourceRemove, "resource.remove", "stop keeping the pinned resource the details panel's cursor is on, which leaves what it points at as it is, except that a memo's file goes with it ([details](resources.md#keeping-and-opening-them))")
         .icon(Icon::Trash)
         .row("Remove from resources", End),
     S::new(A::ResourceKeep, "resource.keep", "keep the address, file or image the details panel's cursor is on in the project's resources, unless it keeps it already ([details](resources.md#keeping-and-opening-them))")
@@ -1106,6 +1110,7 @@ mod tests {
             LocalIssuesLeader,
             SavedCommands,
             ResourceAdd,
+            MemoAdd,
             ResourceEdit,
             ResourceRemove,
             ResourceKeep,

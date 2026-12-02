@@ -1,7 +1,7 @@
 //! The resources each project keeps, told to every window as the sessions
 //! are read, so what a session keeps through its tools shows without asking,
 //! and what a window asks to keep, change or drop.
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use tsumugi_model::{NewResource, Reach, SessionId};
 use tsumugi_protocol::{Answer, TreeChange};
@@ -31,6 +31,62 @@ pub(crate) async fn keep(
         .map_err(|e| e.to_string())?;
     publish(watched).await?;
     Ok(Answer::Done)
+}
+
+/// Make a Markdown file for a new memo called `title` and keep it in the
+/// project holding `dir`. The answer names the file, which the window opens
+/// to write in.
+pub(crate) async fn keep_memo(
+    watched: &Watched,
+    dir: &Path,
+    title: &str,
+    note: Option<String>,
+) -> Result<Answer, String> {
+    let data = crate::paths::data_dir();
+    let new = new_memo(dir, title, note, &data).await?;
+    let path = PathBuf::from(&new.target);
+    with_store(&root(), move |store| store.add_resource(new))
+        .await
+        .map_err(|e| e.to_string())?;
+    publish(watched).await?;
+    Ok(Answer::Kept { path })
+}
+
+/// The memo `title` of the project holding `dir`, already a file under `data`
+/// that opens with its title as the heading.
+async fn new_memo(
+    dir: &Path,
+    title: &str,
+    note: Option<String>,
+    data: &Path,
+) -> Result<NewResource, String> {
+    let title = title.trim();
+    if title.is_empty() {
+        return Err("A memo needs a title".to_owned());
+    }
+    let mut new = new_resource(dir, "memo", Some(title.to_owned()), note).await?;
+    let path = tsumugi_model::memo_path(data, &new.id);
+    {
+        let (path, text) = (path.clone(), format!("# {title}\n\n"));
+        crate::environment::spawn_blocking(move || {
+            std::fs::create_dir_all(path.parent().unwrap_or(Path::new("/")))?;
+            std::fs::write(&path, text)
+        })
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| e.to_string())?;
+    }
+    new.target = path.to_string_lossy().into_owned();
+    Ok(new)
+}
+
+/// Remove the file of the memo kept at `target` when it is one under `data`;
+/// any other target is left as it is.
+pub(crate) fn forget_memo_file(data: &Path, target: &str) {
+    let path = Path::new(target);
+    if tsumugi_model::is_memo_path(path) && path.parent() == Some(&tsumugi_model::memo_dir(data)) {
+        let _ = std::fs::remove_file(path);
+    }
 }
 
 /// Keep the PNG `data` as a file of its own and as a resource of the
@@ -74,11 +130,22 @@ pub(crate) async fn describe(
     Ok(Answer::Done)
 }
 
-/// Keep the resource of `id` no more.
+/// Keep the resource of `id` no more; a memo's file goes with it.
 pub(crate) async fn drop(watched: &Watched, id: String) -> Result<Answer, String> {
-    with_store(&root(), move |store| store.remove_resource(&id))
-        .await
-        .map_err(|e| e.to_string())?;
+    let removed = with_store(&root(), move |store| {
+        let target = store
+            .resources(None)?
+            .into_iter()
+            .find(|resource| resource.id == id)
+            .map(|resource| resource.target);
+        store.remove_resource(&id)?;
+        Ok(target)
+    })
+    .await
+    .map_err(|e| e.to_string())?;
+    if let Some(target) = removed {
+        forget_memo_file(&crate::paths::data_dir(), &target);
+    }
     publish(watched).await?;
     Ok(Answer::Done)
 }
@@ -162,6 +229,52 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
 
         assert!(save_screenshot(dir.path(), "not base64 !!").is_err());
+    }
+
+    #[tokio::test]
+    async fn a_memo_is_a_file_of_its_title_in_the_data_directory_kept_as_a_resource() {
+        let dir = tempfile::tempdir().unwrap();
+        let data = tempfile::tempdir().unwrap();
+
+        let new = new_memo(dir.path(), " Release plan ", None, data.path())
+            .await
+            .unwrap();
+
+        let path = PathBuf::from(&new.target);
+        assert!(tsumugi_model::is_memo_path(&path));
+        assert_eq!(
+            path.parent(),
+            Some(tsumugi_model::memo_dir(data.path()).as_path())
+        );
+        assert_eq!(
+            std::fs::read_to_string(&path).unwrap(),
+            "# Release plan\n\n"
+        );
+        assert_eq!(new.label.as_deref(), Some("Release plan"));
+    }
+
+    #[tokio::test]
+    async fn a_memo_without_a_title_is_refused_and_leaves_no_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let data = tempfile::tempdir().unwrap();
+
+        assert!(new_memo(dir.path(), "  ", None, data.path()).await.is_err());
+        assert!(!tsumugi_model::memo_dir(data.path()).exists());
+    }
+
+    #[tokio::test]
+    async fn dropping_a_memo_removes_its_file_and_no_other_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let data = tempfile::tempdir().unwrap();
+        let memo = new_memo(dir.path(), "A", None, data.path()).await.unwrap();
+        let outside = dir.path().join("b.memo.md");
+        std::fs::write(&outside, "kept").unwrap();
+
+        forget_memo_file(data.path(), &memo.target);
+        forget_memo_file(data.path(), &outside.to_string_lossy());
+
+        assert!(!Path::new(&memo.target).exists());
+        assert!(outside.exists());
     }
 
     #[tokio::test]

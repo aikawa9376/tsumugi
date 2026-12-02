@@ -117,6 +117,7 @@ pub fn entries(
     let diffs = [Action::DetailsNeovim, Action::DetailsOpenDiff].map(offer);
     let resources = [
         Action::ResourceAdd,
+        Action::MemoAdd,
         Action::ResourceCapture,
         Action::ResourceCaptureLater,
     ]
@@ -142,7 +143,12 @@ pub fn entries(
             offer(Action::ProjectOpen),
         ],
         Target::Row(Item::ProjectPart(_, _, ProjectPart::Resources)) => {
-            vec![fold, offer(Action::ResourceAdd), offer(Action::ProjectOpen)]
+            vec![
+                fold,
+                offer(Action::ResourceAdd),
+                offer(Action::MemoAdd),
+                offer(Action::ProjectOpen),
+            ]
         }
         Target::Row(Item::Resource(..)) => {
             vec![(Action::CursorGo, "Open"), offer(Action::ResourceRemove)]

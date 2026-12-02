@@ -116,6 +116,9 @@ async fn answer(watched: &Watched, judged: &watch::Sender<Judged>, ask: Ask) -> 
             label,
             note,
         } => crate::resources::keep(watched, &dir, &target, label, note).await,
+        Ask::KeepMemo { dir, title, note } => {
+            crate::resources::keep_memo(watched, &dir, &title, note).await
+        }
         Ask::KeepScreenshot {
             dir,
             data,

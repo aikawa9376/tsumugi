@@ -88,6 +88,7 @@ fn the_panel_itself_offers_to_keep_a_resource() {
         actions(Target::Panel, None),
         [
             Action::ResourceAdd,
+            Action::MemoAdd,
             Action::ResourceCapture,
             Action::ResourceCaptureLater
         ]
@@ -295,7 +296,12 @@ fn a_project_s_resource_opens_and_is_removed_and_its_heading_keeps_one() {
             )),
             None
         ),
-        [Action::CursorGo, Action::ResourceAdd, Action::ProjectOpen]
+        [
+            Action::CursorGo,
+            Action::ResourceAdd,
+            Action::MemoAdd,
+            Action::ProjectOpen
+        ]
     );
 }
 
@@ -525,6 +531,7 @@ fn the_panel_on_a_repository_opens_the_diff_where_the_cursor_is_and_keeps_resour
             Action::DetailsNeovim,
             Action::DetailsOpenDiff,
             Action::ResourceAdd,
+            Action::MemoAdd,
             Action::ResourceCapture,
             Action::ResourceCaptureLater
         ]

@@ -95,6 +95,45 @@ async fn an_agent_keeps_a_resource_in_its_project_and_finds_it_by_loose_words() 
 }
 
 #[tokio::test]
+async fn a_memo_is_listed_among_the_resources_as_one_to_read_and_write_by_its_path() {
+    let (dir, context, caller, _) = conversation_watch("resources");
+    let memo = dir.path().join("a.memo.md");
+    std::fs::write(&memo, "# Plan\n").unwrap();
+    for target in [
+        memo.to_string_lossy().into_owned(),
+        "https://example.com/".into(),
+    ] {
+        add_resource(
+            &context,
+            &caller,
+            protocol::AddResource {
+                target,
+                label: None,
+                note: None,
+                dir: None,
+            },
+        )
+        .await
+        .unwrap();
+    }
+
+    let found = resources(
+        &context,
+        &caller,
+        protocol::Resources {
+            query: None,
+            dir: None,
+        },
+    )
+    .await
+    .unwrap();
+
+    let kept = found["resources"].as_array().unwrap();
+    assert_eq!(kept[0]["memo"], true);
+    assert_eq!(kept[1]["memo"], false);
+}
+
+#[tokio::test]
 async fn a_resource_whose_file_is_gone_is_still_listed_and_said_to_be_missing() {
     let (_dir, context, caller, _) = conversation_watch("resources");
     add_resource(

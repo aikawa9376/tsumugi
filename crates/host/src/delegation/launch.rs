@@ -223,6 +223,7 @@ Read local issues with `local_issues` and `local_issue`; close one with `close_l
 The user keeps links to material about the project — configuration files, documents, sites — as its resources, which are only references. \
 When they point at such material loosely, as in \"check the conf link\" or \"see the docs I linked\", call `resources` with their words as `query` and read what it names with your own tools, before you guess where it is. \
 Keep a reference there with `add_resource` only when the user asks you to. \
+A resource listed as a `memo` is a Markdown note of the project the user writes; read it from its `target` path, and edit it only when the user asks you to. \
 \n\n\
 Where the user set a gate command for the repository, do not run the full check yourself: commit, then call `request_gate`, which runs it once at a time on the work host and answers with whether your commit passes. \
 \n\n\
@@ -262,6 +263,7 @@ mod tests {
             assert!(told.contains("`resources`"), "{told}");
             assert!(told.contains("`query`"), "{told}");
             assert!(told.contains("only when the user asks you to"), "{told}");
+            assert!(told.contains("`memo`"), "{told}");
         }
     }
 

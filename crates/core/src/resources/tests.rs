@@ -48,6 +48,20 @@ fn adding_opens_the_sheet_on_the_project_the_panel_shows() {
 }
 
 #[test]
+fn a_new_memo_opens_the_sheet_for_a_title_on_the_project_the_panel_shows() {
+    let run = perform(
+        pinned_in(PINNED_TAB, vec![resource("/w", "/etc/a.conf")]),
+        Action::MemoAdd,
+    );
+
+    let sheet = run.state().overlays.resources.as_ref().unwrap();
+    assert_eq!(sheet.place, Place::at(&here(), "/w"));
+    assert!(sheet.memo);
+    assert_eq!(sheet.editing, None);
+    assert_eq!(holder(run.state()), Some(Holder::Resources));
+}
+
+#[test]
 fn adding_with_nothing_shown_says_so_and_opens_nothing() {
     let run = perform(
         Scenario::new().send(Msg::Focus(Area::Details)),

@@ -10,7 +10,13 @@ use crate::tree::Place;
 /// Open the sheet that takes a resource for the project of what the panel
 /// shows.
 pub(crate) fn add(state: &mut ViewState) -> Vec<Effect> {
-    open(state, None)
+    open(state, None, false)
+}
+
+/// Open the sheet that takes the title of a new memo for the project of what
+/// the panel shows.
+pub(crate) fn add_memo(state: &mut ViewState) -> Vec<Effect> {
+    open(state, None, true)
 }
 
 /// Open the sheet that takes a resource for the project of `id`, which the
@@ -19,6 +25,7 @@ pub(crate) fn add_to_project(
     state: &mut ViewState,
     environment: &tsumugi_model::EnvironmentId,
     id: &str,
+    memo: bool,
 ) -> Vec<Effect> {
     let folder = crate::tree::listed_projects(state.hosts.work(environment))
         .iter()
@@ -34,6 +41,7 @@ pub(crate) fn add_to_project(
     state.overlays.resources = Some(ResourceSheet {
         place: Place::at(environment, folder),
         editing: None,
+        memo,
     });
     Vec::new()
 }
@@ -41,7 +49,7 @@ pub(crate) fn add_to_project(
 /// Open the sheet on the pinned resource the panel's cursor is on.
 pub(crate) fn edit(state: &mut ViewState) -> Vec<Effect> {
     match chosen(state) {
-        Some(Entry::Pinned(resource)) => open(state, Some(resource)),
+        Some(Entry::Pinned(resource)) => open(state, Some(resource), false),
         _ => Vec::new(),
     }
 }
@@ -107,7 +115,11 @@ fn kept_in(state: &ViewState) -> impl Iterator<Item = &tsumugi_model::Resource> 
         .filter(move |resource| Some(&resource.project) == project.as_ref())
 }
 
-fn open(state: &mut ViewState, editing: Option<tsumugi_model::Resource>) -> Vec<Effect> {
+fn open(
+    state: &mut ViewState,
+    editing: Option<tsumugi_model::Resource>,
+    memo: bool,
+) -> Vec<Effect> {
     let shown = &state.details.shown;
     let Some(worktree) = shown.worktree.clone() else {
         return vec![Effect::Notice(
@@ -118,6 +130,7 @@ fn open(state: &mut ViewState, editing: Option<tsumugi_model::Resource>) -> Vec<
     state.overlays.resources = Some(ResourceSheet {
         place: Place::at(&shown.environment, worktree),
         editing,
+        memo,
     });
     Vec::new()
 }
