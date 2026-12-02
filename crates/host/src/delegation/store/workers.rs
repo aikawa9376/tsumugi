@@ -1,5 +1,7 @@
 //! The sessions a session opened to supervise, and what they tell it: a
 //! report of their own, or that they stopped without making one.
+use std::collections::HashSet;
+
 use rusqlite::{OptionalExtension, TransactionBehavior, params};
 use tsumugi_model::{Rest, Session as Shown, SessionId, State};
 
@@ -18,7 +20,14 @@ const ENDED: &str = "ended";
 #[derive(Debug, PartialEq, Eq)]
 enum Standing {
     Working,
-    TurnEnded,
+    /// The turn ended and nothing but work it started runs on; shown so only
+    /// once it has run on for a while.
+    Lingering,
+    /// The turn ended; whether its agent reported it done, which tells that a
+    /// turn was made even when its work was never seen.
+    TurnEnded {
+        done: bool,
+    },
     Waiting(String),
     Failed,
     Ended,
@@ -28,37 +37,51 @@ impl Standing {
     fn key(&self) -> &'static str {
         match self {
             Self::Working => "working",
-            Self::TurnEnded => "turn_ended",
+            Self::Lingering => "lingering",
+            Self::TurnEnded { .. } => "turn_ended",
             Self::Waiting(_) => "waiting",
             Self::Failed => "failed",
             Self::Ended => ENDED,
         }
     }
 
-    /// How the tree shows a worker; none while it only starts.
-    fn of(state: &State) -> Option<Self> {
+    /// How the tree shows a worker, `lingering` when it has stood in the
+    /// background for a while; none while it only starts.
+    fn of(state: &State, lingering: bool) -> Option<Self> {
         match state {
             State::Starting => None,
+            State::Background if lingering => Some(Self::Lingering),
             // One waiting in `wait` has not stopped: a message brings it back.
             State::Working | State::Background | State::Awaiting => Some(Self::Working),
-            State::Idle | State::Done => Some(Self::TurnEnded),
+            State::Idle => Some(Self::TurnEnded { done: false }),
+            State::Done => Some(Self::TurnEnded { done: true }),
             State::Waiting(wait) => Some(Self::Waiting(wait.to_string())),
             State::Failed => Some(Self::Failed),
         }
     }
 
     /// What its opener is told on moving to this from `was`, if anything: a
-    /// turn that ends is told only after the worker worked, and a worker
-    /// that still works behind its turn has not stopped.
+    /// turn that ends is told only after the worker worked, or when its
+    /// agent says it is done, and a worker that still works behind its turn
+    /// has not stopped until that has gone on for a while.
     fn told(&self, was: &str) -> Option<String> {
         let body = match self {
             Self::Working => return None,
-            Self::TurnEnded if matches!(was, "working" | "waiting") => {
+            Self::TurnEnded { done }
+                if matches!(was, "working" | "waiting") || *done && was.is_empty() =>
+            {
                 "worker_stopped\nevent: turn_ended\nThe worker's turn ended and it made no report. \
                  It may be waiting for a next prompt: read its console, or ask it."
                     .to_owned()
             }
-            Self::TurnEnded => return None,
+            Self::TurnEnded { .. } => return None,
+            Self::Lingering if matches!(was, "working" | "waiting") => {
+                "worker_stopped\nevent: turn_ended\nThe worker's turn ended and it made no report, \
+                 but work it started (a background shell or a subagent) still runs behind it, \
+                 so it may stay busy for long. Read its console, or ask it."
+                    .to_owned()
+            }
+            Self::Lingering => return None,
             Self::Waiting(wait) => format!(
                 "worker_stopped\nevent: waiting\nThe worker waits on the user ({wait}). \
                  It cannot go on until the user answers in its console."
@@ -176,7 +199,14 @@ impl Store {
     /// tells its opener once of each stop: the turn ending after work, a
     /// dialog holding it, a failure, or its session ending. What was told is
     /// recorded in the same step as the message, so none is told twice.
-    pub fn follow_workers(&mut self, shown: &[Shown]) -> Result<()> {
+    ///
+    /// `lingering` are the workers that have stood in the background so long
+    /// that their turn is told as ended.
+    pub fn follow_workers(
+        &mut self,
+        shown: &[Shown],
+        lingering: &HashSet<SessionId>,
+    ) -> Result<()> {
         let transaction = self
             .connection
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -203,7 +233,7 @@ impl Store {
                 shown
                     .iter()
                     .find(|shown| shown.delegation == Some(worker))
-                    .and_then(|shown| Standing::of(&shown.state))
+                    .and_then(|shown| Standing::of(&shown.state, lingering.contains(&worker)))
             };
             let Some(standing) = standing.filter(|standing| standing.key() != was) else {
                 continue;
@@ -340,7 +370,13 @@ mod tests {
     }
 
     fn follow(store: &mut Store, worker: SessionId, state: State) {
-        store.follow_workers(&shown(worker, state)).unwrap();
+        store
+            .follow_workers(&shown(worker, state), &none())
+            .unwrap();
+    }
+
+    fn none() -> std::collections::HashSet<SessionId> {
+        std::collections::HashSet::new()
     }
 
     #[test]
@@ -455,6 +491,49 @@ mod tests {
     }
 
     #[test]
+    fn a_worker_first_seen_with_its_turn_done_is_reported_though_its_work_was_missed() {
+        let (_dir, mut store) = store();
+        let (supervisor, worker) = supervised(&mut store);
+
+        follow(&mut store, worker, State::Starting);
+        follow(&mut store, worker, State::Done);
+        follow(&mut store, worker, State::Idle);
+
+        let told = told(&mut store, supervisor);
+        assert_eq!(told.len(), 1, "{told:?}");
+        assert!(told[0].starts_with("worker_stopped\nevent: turn_ended\n"));
+    }
+
+    #[test]
+    fn a_worker_whose_background_work_outlasts_its_turn_is_reported_once_it_lingers() {
+        let (_dir, mut store) = store();
+        let (supervisor, worker) = supervised(&mut store);
+        let lingering = std::collections::HashSet::from([worker]);
+
+        follow(&mut store, worker, State::Working);
+        follow(&mut store, worker, State::Background);
+        assert!(told(&mut store, supervisor).is_empty());
+
+        for _ in 0..2 {
+            store
+                .follow_workers(&shown(worker, State::Background), &lingering)
+                .unwrap();
+        }
+        let told_now = told(&mut store, supervisor);
+        assert_eq!(told_now.len(), 1, "{told_now:?}");
+        assert!(told_now[0].contains("event: turn_ended"), "{told_now:?}");
+        assert!(told_now[0].contains("still runs"), "{told_now:?}");
+
+        // Its work ending afterwards is not a second stop of the same turn.
+        follow(&mut store, worker, State::Done);
+        assert!(told(&mut store, supervisor).is_empty());
+
+        follow(&mut store, worker, State::Working);
+        follow(&mut store, worker, State::Done);
+        assert_eq!(told(&mut store, supervisor).len(), 1);
+    }
+
+    #[test]
     fn a_worker_that_works_behind_its_turn_is_not_reported() {
         let (_dir, mut store) = store();
         let (supervisor, worker) = supervised(&mut store);
@@ -502,14 +581,14 @@ mod tests {
         follow(&mut store, worker, State::Working);
         store.hibernate(worker).unwrap();
 
-        store.follow_workers(&[]).unwrap();
+        store.follow_workers(&[], &none()).unwrap();
         assert!(told(&mut store, supervisor).is_empty());
 
         let woken = register(&mut store, Some(supervisor), "worker");
         store.brought_back(worker, woken).unwrap();
         follow(&mut store, woken, State::Working);
         store.end(woken).unwrap();
-        store.follow_workers(&[]).unwrap();
+        store.follow_workers(&[], &none()).unwrap();
 
         let told = told(&mut store, supervisor);
         assert_eq!(told.len(), 1, "{told:?}");
@@ -527,8 +606,8 @@ mod tests {
         store.end(worker).unwrap();
 
         // The tree no longer shows it.
-        store.follow_workers(&[]).unwrap();
-        store.follow_workers(&[]).unwrap();
+        store.follow_workers(&[], &none()).unwrap();
+        store.follow_workers(&[], &none()).unwrap();
 
         let told = told(&mut store, supervisor);
         assert_eq!(told.len(), 1);
@@ -548,7 +627,7 @@ mod tests {
         follow(&mut store, worker, State::Done);
         follow(&mut store, worker, State::Waiting(Wait::Input));
         store.end(worker).unwrap();
-        store.follow_workers(&[]).unwrap();
+        store.follow_workers(&[], &none()).unwrap();
 
         assert_eq!(told(&mut store, supervisor).len(), 1);
     }
@@ -562,7 +641,7 @@ mod tests {
         follow(&mut store, opened, State::Working);
         follow(&mut store, opened, State::Done);
         store.end(opened).unwrap();
-        store.follow_workers(&[]).unwrap();
+        store.follow_workers(&[], &none()).unwrap();
 
         assert!(told(&mut store, opener).is_empty());
     }
@@ -575,7 +654,7 @@ mod tests {
 
         store.release_worker(worker).unwrap();
         store.end(worker).unwrap();
-        store.follow_workers(&[]).unwrap();
+        store.follow_workers(&[], &none()).unwrap();
 
         assert!(told(&mut store, supervisor).is_empty());
     }

@@ -1,6 +1,9 @@
 //! The window's and the command line's side of delegation: recording the
 //! sessions the user starts, which the work host then serves like any other.
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
+use std::sync::{LazyLock, Mutex};
+use std::time::{Duration, Instant};
 
 use tsumugi_model::{Agent, SessionId};
 
@@ -122,11 +125,49 @@ async fn record(
     })
 }
 
+/// How long a worker whose turn ended may stand with work behind it before
+/// its supervisor is told the turn ended: a shell it left running, or a
+/// subagent that never ends, would otherwise keep it busy for good.
+const LINGER: Duration = Duration::from_secs(180);
+
+/// When each worker last began to stand in the background, by its record.
+static BACKGROUND: LazyLock<Mutex<HashMap<SessionId, Instant>>> = LazyLock::new(Default::default);
+
+/// The workers among `sessions` that have stood in the background, without
+/// a break, for `after` as of `now`, noted in `since`; one that stands
+/// elsewhere is forgotten.
+fn lingering(
+    since: &mut HashMap<SessionId, Instant>,
+    sessions: &[tsumugi_model::Session],
+    now: Instant,
+    after: Duration,
+) -> HashSet<SessionId> {
+    let behind: HashSet<SessionId> = sessions
+        .iter()
+        .filter(|s| s.state == tsumugi_model::State::Background)
+        .filter_map(|s| s.delegation)
+        .collect();
+    since.retain(|worker, _| behind.contains(worker));
+    behind
+        .into_iter()
+        .filter(|worker| now.duration_since(*since.entry(*worker).or_insert(now)) >= after)
+        .collect()
+}
+
 /// Tells the sessions that supervise workers how the workers stand, as the
 /// tree shows them.
 pub async fn follow_workers(sessions: &[tsumugi_model::Session]) -> Result<()> {
+    let lingering = lingering(
+        &mut BACKGROUND.lock().unwrap_or_else(|e| e.into_inner()),
+        sessions,
+        Instant::now(),
+        LINGER,
+    );
     let sessions = sessions.to_vec();
-    with_store(&root(), move |store| store.follow_workers(&sessions)).await
+    with_store(&root(), move |store| {
+        store.follow_workers(&sessions, &lingering)
+    })
+    .await
 }
 
 /// Records that the user ended `id`.
@@ -326,6 +367,31 @@ mod tests {
     /// A message delivered from `from` to `to`.
     fn message(from: SessionId, to: SessionId) -> Message {
         crate::testing::message(from, to).delivered().build()
+    }
+
+    #[test]
+    fn a_worker_is_lingering_once_it_has_stood_in_the_background_without_a_break() {
+        let worker = SessionId::new();
+        let mut shown = tsumugi_model::testing::session("a").build();
+        shown.delegation = Some(worker);
+        shown.state = tsumugi_model::State::Background;
+        let (mut since, start) = (HashMap::new(), Instant::now());
+        let after = Duration::from_secs(60);
+        let at = |s| start + Duration::from_secs(s);
+
+        let held =
+            |since: &mut HashMap<_, _>, sessions: &[_], s| lingering(since, sessions, at(s), after);
+        assert!(held(&mut since, &[shown.clone()], 0).is_empty());
+        assert!(held(&mut since, &[shown.clone()], 59).is_empty());
+        assert!(held(&mut since, &[shown.clone()], 60).contains(&worker));
+
+        shown.state = tsumugi_model::State::Working;
+        assert!(held(&mut since, &[shown.clone()], 90).is_empty());
+        shown.state = tsumugi_model::State::Background;
+        assert!(
+            held(&mut since, &[shown], 100).is_empty(),
+            "a break starts the time anew"
+        );
     }
 
     #[test]

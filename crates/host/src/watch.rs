@@ -37,6 +37,7 @@ mod repository;
 mod search;
 pub(crate) mod sessions;
 mod standings;
+mod stuck;
 mod system;
 mod timeline;
 mod usage;

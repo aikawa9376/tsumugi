@@ -213,9 +213,12 @@ than a message does: you still read and steer the worker, and what it reports
 is information the supervisor weighs.
 
 A supervisor is told once, as a message, each time its worker stops without a
-report: its turn ended after work, it waits on a dialog, its agent reported a
-failure, or its session ended, which reaches it as a failure. A worker that
-has reported is not reported on again. The message reaches the supervisor
+report: its turn ended after work, or its agent reported the turn done, it
+waits on a dialog, its agent reported a failure, or its session ended, which
+reaches it as a failure. A worker whose turn ended but that has work running
+behind it, such as a shell or a subagent, is told too once that work has gone
+on for minutes, so a work that never ends does not keep its supervisor from
+hearing of it. A worker that has reported is not reported on again. The message reaches the supervisor
 through its agent's way of hearing from outside, so a supervisor can end its
 turn and be woken by its workers, or `wait` for them within a turn.
 

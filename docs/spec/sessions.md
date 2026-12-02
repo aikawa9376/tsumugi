@@ -417,7 +417,10 @@ status, or what it reported was lost as its terminal was reset, its screen
 supplies the state instead: its visible
 activity and requests for approval or input, read by the agent's
 [screen rules](screen-rules.md), which a set of your own may replace. A request
-for approval or input on its screen wins over a report that it is working.
+for approval or input on its screen wins over a report that it is working. A
+report that it is working that its screen has contradicted for good, by showing
+the agent at its prompt for some seconds without a break, is taken as lost, and
+the session shows as done.
 Work it started, such as subagents or shells, still running after a report
 that its turn ended, as its screen or its transcript tells, shows it as in the
 background, not done, until that work ends. A session waiting in Tsumugi's
