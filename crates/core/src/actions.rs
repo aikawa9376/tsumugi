@@ -581,7 +581,7 @@ pub static ACTIONS: &[ActionSpec] = &[
         .bar("Add Resource…", Icon::FilePlus)
         .row("Add resource…", Start),
     S::new(A::MemoAdd, "memo.add", "open the sheet that takes a title and makes a new Markdown memo of it, kept in the project of what the details panel shows among its resources and opened in Neovim to write in ([details](resources.md#memos))")
-        .bar("New Memo…", Icon::FilePlus)
+        .bar("New Memo…", Icon::FilePencil)
         .row("New memo…", Start),
     S::new(A::ResourceEdit, "resource.edit", "open the sheet on the pinned resource the details panel's cursor is on, to change its label and note ([details](resources.md#keeping-and-opening-them))")
         .icon(Icon::Pencil)
