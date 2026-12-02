@@ -985,6 +985,9 @@ fn BrowserView(
         "Select another element, or send the annotations."
     };
     let picking = inspecting() || grabbing();
+    // Moving through the tree shows each browser it passes; the address only
+    // takes the keys when the browser is where the user went, not passed by.
+    let take_keys = app.content.peek().focus != tsumugi_core::content::Area::Sidebar;
     let (add_environment, add_worktree) = (environment.clone(), worktree.clone());
     rsx! {
         div { class: "browser",
@@ -1013,7 +1016,7 @@ fn BrowserView(
                 }
                 InlineField {
                     class: "browser-address", aria_label: "Web address", placeholder: "Enter a URL, e.g. localhost:3000", value: typed(),
-                    focus: true, contained: true,
+                    focus: take_keys, contained: true,
                     oninput: move |value: String| {
                         retention::type_into(id, Some(value.clone()));
                         typed.set(value);
