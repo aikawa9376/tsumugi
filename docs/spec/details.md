@@ -105,7 +105,7 @@ window or such a row is described.
   window shows, as its resources ([resources](resources.md)), in the order
   they were kept, each by its title and its note or where it points. Opening
   one shows it in the content, and a path can be revealed or copied like a
-  file. Resources can be kept, edited and removed from here
+  file. Resources, memos among them, can be kept, edited and removed from here
   ([resources](resources.md#keeping-and-opening-them)). It lists nothing where
   the project keeps none; its right-click menu still offers to add one.
 - **prompts** — what was said to the session in its turns, newest first, for

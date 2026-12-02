@@ -85,6 +85,7 @@ pub fn sections() -> Vec<Section> {
                 Run(Action::LocalIssues),
                 Run(Action::SavedCommands),
                 Run(Action::ResourceAdd),
+                Run(Action::MemoAdd),
                 Run(Action::SessionResume),
                 Run(Action::SessionBringBack),
                 Run(Action::NoticesOpen),

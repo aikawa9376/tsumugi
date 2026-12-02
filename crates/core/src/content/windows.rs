@@ -461,7 +461,13 @@ pub(crate) fn open_file(
         dir: false,
     };
     let local = state.hosts.is_local(&environment);
-    let opens = nav::opens(&item, listed, tree::terminals(work), local);
+    let opens = match &item {
+        // A memo is for writing in: Neovim, not the Markdown viewer.
+        Item::File { path, worktree, .. } if tsumugi_model::is_memo_path(path) => {
+            nav::Opens::Edit(worktree.clone(), path.clone())
+        }
+        _ => nav::opens(&item, listed, tree::terminals(work), local),
+    };
     let content = &mut state.content;
     match opens {
         nav::Opens::Shows(thing, place) => {

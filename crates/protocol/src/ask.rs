@@ -113,6 +113,14 @@ pub enum Ask {
         label: Option<String>,
         note: Option<String>,
     },
+    /// Make a new memo called `title`, a Markdown file the work host keeps,
+    /// and keep it as a resource of the project holding `dir`. Answered
+    /// with the file's path.
+    KeepMemo {
+        dir: PathBuf,
+        title: String,
+        note: Option<String>,
+    },
     /// Keep the PNG `data`, in base64, as a file on the work machine and
     /// keep that file as a resource of the project holding `dir`.
     KeepScreenshot {

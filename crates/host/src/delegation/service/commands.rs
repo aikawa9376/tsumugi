@@ -211,6 +211,7 @@ pub(super) async fn resources(
                 "target": resource.target,
                 "kind": resource.reach(),
                 "note": resource.note,
+                "memo": resource.is_memo(),
                 "exists": path.then(|| std::path::Path::new(&resource.target).exists()),
             })
         })
@@ -249,9 +250,21 @@ pub(super) async fn remove_resource(
     context: &Context,
     asked: protocol::RemoveResource,
 ) -> Result<Value> {
-    context
-        .call(move |store| store.remove_resource(&asked.id))
+    let target = context
+        .call(move |store| {
+            let target = store
+                .resources(None)?
+                .into_iter()
+                .find(|resource| resource.id == asked.id)
+                .map(|resource| resource.target);
+            store.remove_resource(&asked.id)?;
+            Ok(target)
+        })
         .await?;
+    // A memo's file is the project's own data, which goes with it.
+    if let Some(target) = target {
+        crate::resources::forget_memo_file(&crate::paths::data_dir(), &target);
+    }
     answer(serde_json::json!({"removed": true}))
 }
 

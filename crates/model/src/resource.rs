@@ -36,6 +36,27 @@ impl Reach {
     }
 }
 
+/// What a memo's file name ends in; the work host keeps each memo as a file
+/// of it, so a memo is told from any other Markdown file by its name alone.
+pub const MEMO_SUFFIX: &str = ".memo.md";
+
+/// The folder of `data` the work host keeps memos in.
+pub fn memo_dir(data: &std::path::Path) -> PathBuf {
+    data.join("memos")
+}
+
+/// Where the memo of `id` is kept under the work host's `data` directory.
+pub fn memo_path(data: &std::path::Path, id: &str) -> PathBuf {
+    memo_dir(data).join(format!("{id}{MEMO_SUFFIX}"))
+}
+
+/// Whether `path` is named as a memo is.
+pub fn is_memo_path(path: &std::path::Path) -> bool {
+    path.file_name()
+        .and_then(|name| name.to_str())
+        .is_some_and(|name| name.len() > MEMO_SUFFIX.len() && name.ends_with(MEMO_SUFFIX))
+}
+
 /// A resource to keep.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct NewResource {
@@ -86,6 +107,11 @@ impl Resource {
                 .trim_end_matches('/')
                 .to_owned(),
         }
+    }
+
+    /// Whether the resource is a memo: a Markdown file the work host keeps.
+    pub fn is_memo(&self) -> bool {
+        self.reach() == Reach::Path && is_memo_path(std::path::Path::new(&self.target))
     }
 
     /// Whether every word of `query` appears, in any case, in the resource's
@@ -159,6 +185,23 @@ mod tests {
             label: None,
             note: None,
         }
+    }
+
+    #[test]
+    fn a_memo_is_a_path_that_ends_in_the_memo_suffix() {
+        assert!(resource("/d/memos/a.memo.md", None, None).is_memo());
+        assert!(is_memo_path(std::path::Path::new("/d/memos/a.memo.md")));
+        assert!(!resource("/d/notes/a.md", None, None).is_memo());
+        assert!(!resource("https://example.com/a.memo.md", None, None).is_memo());
+    }
+
+    #[test]
+    fn a_memo_is_named_by_its_id_in_a_folder_of_memos() {
+        assert_eq!(
+            memo_path(std::path::Path::new("/d"), "abc"),
+            std::path::Path::new("/d/memos/abc.memo.md")
+        );
+        assert!(is_memo_path(&memo_path(std::path::Path::new("/d"), "abc")));
     }
 
     #[test]

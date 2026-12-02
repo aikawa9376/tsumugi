@@ -23,13 +23,14 @@ pub(crate) fn ResourceSheet() -> Element {
                 key: "{sheet.place.environment}:{sheet.place.worktree.display()}:{editing_key}",
                 place: sheet.place,
                 editing: sheet.editing,
+                memo: sheet.memo,
             }
         }
     }
 }
 
 #[component]
-fn Form(place: Place, editing: Option<tsumugi_model::Resource>) -> Element {
+fn Form(place: Place, editing: Option<tsumugi_model::Resource>, memo: bool) -> Element {
     let app = use_context::<AppCtx>();
     let mut target = use_signal(|| {
         editing
@@ -68,6 +69,11 @@ fn Form(place: Place, editing: Option<tsumugi_model::Resource>) -> Element {
                     label: said(label()),
                     note: said(note()),
                 },
+                None if memo => Ask::KeepMemo {
+                    dir: dir.clone(),
+                    title: label(),
+                    note: said(note()),
+                },
                 None => Ask::KeepResource {
                     dir: dir.clone(),
                     target: target(),
@@ -78,9 +84,15 @@ fn Form(place: Place, editing: Option<tsumugi_model::Resource>) -> Element {
             busy.set(true);
             error.set(None);
             let answer = app.ask_in(&environment, ask);
+            let opened_in = environment.clone();
             spawn(async move {
                 match answer.await {
                     Answer::Done => app.dispatch(Msg::ResourcesClose),
+                    // A new memo is opened at once, to write in.
+                    Answer::Kept { path } => {
+                        app.dispatch(Msg::ResourcesClose);
+                        app.dispatch(Msg::OpenFile(opened_in, path));
+                    }
                     Answer::Failed { text } | Answer::Unconfirmed { text } => error.set(Some(text)),
                     _ => error.set(Some("The work host did not confirm the resource".into())),
                 }
@@ -89,10 +101,10 @@ fn Form(place: Place, editing: Option<tsumugi_model::Resource>) -> Element {
         }
     });
     let is_editing = editing.is_some();
-    let (title, action) = if is_editing {
-        ("Edit resource", "Save")
-    } else {
-        ("Add resource", "Keep")
+    let (title, action) = match (is_editing, memo) {
+        (true, _) => ("Edit resource", "Save"),
+        (false, true) => ("New memo", "Make"),
+        (false, false) => ("Add resource", "Keep"),
     };
     let hint = if place.worktree.as_os_str().is_empty() {
         String::new()
@@ -120,11 +132,18 @@ fn Form(place: Place, editing: Option<tsumugi_model::Resource>) -> Element {
     rsx! {
         Dialog { kind: "resource-dialog", title: "{title} · {name}", escapes: true, onclose: move |_| close(),
             div { class: "resource-form",
-                p { class: "adding-note",
-                    "Keep a path or an address of this project, such as a design document, a configuration file or a site. Only the reference is kept; open it from the panel's Resources. {hint}"
+                if memo {
+                    p { class: "adding-note",
+                        "A memo is a Markdown file of this project, kept among its resources. It opens in Neovim to write in."
+                    }
+                } else {
+                    p { class: "adding-note",
+                        "Keep a path or an address of this project, such as a design document, a configuration file or a site. Only the reference is kept; open it from the panel's Resources. {hint}"
+                    }
+                    label { r#for: "resource-target", "Path or address" }
                 }
-                label { r#for: "resource-target", "Path or address" }
-                if is_editing {
+                if memo {
+                } else if is_editing {
                     input { id: "resource-target", class: "adding-input", value: "{target}", disabled: true }
                 } else {
                     input { id: "resource-target", class: "adding-input", value: "{target}", disabled: busy(),
@@ -133,8 +152,9 @@ fn Form(place: Place, editing: Option<tsumugi_model::Resource>) -> Element {
                         onkeydown: field_key,
                         oninput: move |e| target.set(e.value()) }
                 }
-                label { r#for: "resource-label", "Label (optional)" }
+                label { r#for: "resource-label", if memo { "Title" } else { "Label (optional)" } }
                 input { id: "resource-label", class: "adding-input", value: "{label}", disabled: busy(),
+                    onmounted: move |e| async move { if memo { let _ = e.data().set_focus(true).await; } },
                     onkeydown: field_key, oninput: move |e| label.set(e.value()) }
                 label { r#for: "resource-note", "Note (optional)" }
                 textarea { id: "resource-note", class: "resource-note", value: "{note}", disabled: busy(),
@@ -142,7 +162,8 @@ fn Form(place: Place, editing: Option<tsumugi_model::Resource>) -> Element {
                 if let Some(text) = error() { p { class: "adding-error", role: "alert", "{text}" } }
                 div { class: "resource-actions",
                     Button { onclick: move |_| close(), "Cancel" }
-                    Button { kind: "primary", disabled: busy() || target().trim().is_empty(),
+                    Button { kind: "primary",
+                        disabled: busy() || if memo { label().trim().is_empty() } else { target().trim().is_empty() },
                         onclick: move |_| save(()),
                         if busy() { "Saving…" } else { "{action}" }
                     }

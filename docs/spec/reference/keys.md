@@ -107,8 +107,9 @@ changes them ([keys](../keys.md)).
 | `local_issues.leader` |  | hand the open local issues of this machine to a leader session that carries them through itself within the discretion you set, after confirming the issues, its workers, their models and what it may decide ([details](../leader-mode.md)) |  |
 | `saved_commands.open` | Saved Commands… | open the commands the project keeps, to search them, run one in the selected worktree after confirming it, and add, edit or delete one ([details](../saved-commands.md)) | `tree`: `c` |
 | `resource.add` | Add Resource… | open the sheet that keeps a path or an address, with a label and a note, in the project of what the details panel shows, to open from its Resources tab ([details](../resources.md#keeping-and-opening-them)) | `details`: `a` |
+| `memo.add` | New Memo… | open the sheet that takes a title and makes a new Markdown memo of it, kept in the project of what the details panel shows among its resources and opened in Neovim to write in ([details](../resources.md#memos)) | `details`: `n` |
 | `resource.edit` |  | open the sheet on the pinned resource the details panel's cursor is on, to change its label and note ([details](../resources.md#keeping-and-opening-them)) | `details`: `e` |
-| `resource.remove` |  | stop keeping the pinned resource the details panel's cursor is on, which leaves what it points at as it is ([details](../resources.md#keeping-and-opening-them)) | `details`: `D` |
+| `resource.remove` |  | stop keeping the pinned resource the details panel's cursor is on, which leaves what it points at as it is, except that a memo's file goes with it ([details](../resources.md#keeping-and-opening-them)) | `details`: `D` |
 | `resource.keep` |  | keep the address, file or image the details panel's cursor is on in the project's resources, unless it keeps it already ([details](../resources.md#keeping-and-opening-them)) | `details`: `p` |
 | `resource.capture` |  | capture the screen now, Tsumugi's window and other applications alike, then keep the part of it dragged over among the project's resources ([details](../resources.md#keeping-and-opening-them)) |  |
 | `resource.capture_later` |  | capture the screen as `resource.capture` does, once the seconds of the `details.capture_delay_seconds` setting have gone by ([details](../resources.md#keeping-and-opening-them)) |  |
@@ -546,6 +547,7 @@ changes them ([keys](../keys.md)).
 "Escape" = "cursor.fold"
 "y" = "cursor.copy"
 "a" = "resource.add"
+"n" = "memo.add"
 "e" = "resource.edit"
 "D" = "resource.remove"
 "p" = "resource.keep"

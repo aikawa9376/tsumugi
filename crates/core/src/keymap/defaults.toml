@@ -239,6 +239,7 @@
 "Escape" = "cursor.fold"
 "y" = "cursor.copy"
 "a" = "resource.add"
+"n" = "memo.add"
 "e" = "resource.edit"
 "D" = "resource.remove"
 "p" = "resource.keep"

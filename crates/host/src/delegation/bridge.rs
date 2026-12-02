@@ -111,7 +111,7 @@ fn tools() -> Vec<Value> {
         ),
         tool(
             "resources",
-            "List the paths and addresses the user keeps in this project as its resources: the configuration, documents and sites they linked for the work. Only references are kept, never copies; read a path with your own tools and fetch an address as you would any. Call it, with the words the user used as `query`, when they point at something loosely — \"check the conf link\", \"see the docs I linked\" — or when you need material about the project that code does not hold. Call it without `query` to see them all.",
+            "List the paths and addresses the user keeps in this project as its resources: the configuration, documents and sites they linked for the work. Only references are kept, never copies; read a path with your own tools and fetch an address as you would any. Call it, with the words the user used as `query`, when they point at something loosely — \"check the conf link\", \"see the docs I linked\" — or when you need material about the project that code does not hold. Call it without `query` to see them all. One listed as a `memo` is a Markdown note the user writes in the project: read it at its `target`.",
             schemars::schema_for!(super::protocol::Resources),
         ),
         tool(
@@ -121,7 +121,7 @@ fn tools() -> Vec<Value> {
         ),
         tool(
             "remove_resource",
-            "Stop keeping a resource of this project, by the id `resources` lists. Do it only when the user asks you to.",
+            "Stop keeping a resource of this project, by the id `resources` lists; a memo's file is deleted with it. Do it only when the user asks you to.",
             schemars::schema_for!(super::protocol::RemoveResource),
         ),
         tool(
