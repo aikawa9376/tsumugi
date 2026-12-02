@@ -1,0 +1,65 @@
+# Android から Tailcat で Tsumugi を使う
+
+Tailcat を使うと、外出先の Android 端末から、作業マシンで回答を待っている
+Tsumugi のセッションを見て、短いメッセージを返せます。
+
+## ペアリング済みなら
+
+1. セッションが動いている**作業マシン**の端末で次を実行し、そのまま開いておきます。
+
+   ```sh
+   tsumugi remote tailcat
+   ```
+
+2. Android で Tsumugi を開き、画面上部のマシン名から接続先を選びます。
+   アプリを前面に出している間、回答待ちの一覧が更新されます。
+
+ペアリング情報は保存されています。外からつなぐ日は、上のコマンドを起動すれば
+同じアドレスで接続できます。端末で `Ctrl+C` を押すと Tailcat 経由の接続が
+終わり、作業中のセッションは作業マシンで動き続けます。
+
+作業マシンでは、コマンドを実行する端末の `PATH` に Tailcat v0.8.0 が必要です。
+`tailcat version` で確認でき、見つからなければ OS と CPU に合う配布ファイルを
+展開して `tailcat` を `PATH` にあるディレクトリに置きます。
+Android 側の Tailcat は Tsumugi アプリに組み込まれています。
+[Tailcat v0.8.0 の配布ページ](https://github.com/tailscale/tailcat/releases/tag/v0.8.0)
+
+## 「No session waits on you.」が出るとき
+
+選んだ作業マシンにつながっていて、**あなたの回答を待っているセッションが
+いまはゼロ件**という意味です。エージェントが作業中なら、ターンが終わって
+デスクトップの表示が `done` になるまで待ちます。起動したばかりで未入力の
+セッションや、休止・終了したセッションも一覧の対象外です。
+
+1. 作業マシンの Tsumugi で Codex などに「接続確認とだけ答えて」と送ります。
+2. エージェントが答え終わり、セッションが `done` になったら、次の指示を
+   送らずに Android アプリを前面に出します。同じ作業マシンを選んでいれば、
+   一覧にそのセッションが現れます。
+3. 一覧の **Reply** に次の指示を書いて **Send** を押すと、そのセッションに届きます。
+   質問や権限確認で `waiting` になったセッションには **Answer at a window**
+   と表示されるので、作業マシンの Tsumugi ウィンドウで答えます。
+
+## それでも見つからないとき
+
+| Android の表示・状況 | 確認すること |
+| --- | --- |
+| `done` になっても `No session waits on you.` が続く | 画面上部で正しいマシンを選びます。作業マシンで複数の Tsumugi インスタンスを使っている場合は、Tailcat をセッションがあるインスタンスで起動します。既定以外を使うなら `tsumugi remote tailcat --instance <名前>` のように指定します。 |
+| `Connecting…` や `Cannot reach the work machine through Tailcat` が出る | 作業マシンで `tsumugi remote tailcat` が動き続けているか、Android にそのアドレスが保存されているかを確認します。 |
+| 同じ Wi-Fi ではつながる | アプリは LAN を優先します。Tailcat 経由で確認するには、作業マシンはそのままにして、Android だけをモバイル回線やスマホのテザリングなど別のネットワークに切り替えます。 |
+
+## Tailcat アドレスを登録する
+
+**LAN でペアリング済みの場合**は、作業マシンで
+`tsumugi remote tailcat` を起動します。Android の画面上部のマシン名から
+**Edit …** を開き、表示された Tailcat アドレスを
+**Add or update Tailcat address** に貼り付けて **Save** を押します。
+
+**初回ペアリングの場合**は、作業マシンで `tsumugi remote tailcat --pair`
+を起動します。Android で **Enter address or Tailcat** を選び、表示された
+Tailcat アドレスを貼り付けます。Android に表示されたペアリングコードを
+作業マシンの端末に入力します。
+
+Tailcat アドレスと、それを表す QR コードには接続用の秘密が含まれます。
+自分の端末への入力に使い、チャットやスクリーンショットでの共有は避けてください。
+
+[Android アプリの仕様](../spec/android.md) ／ [リモート接続の仕様](../spec/remote-execution.md#paired-work-machines)
