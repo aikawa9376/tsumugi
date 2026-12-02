@@ -93,6 +93,7 @@ impl Store {
                 "This project is archived and takes no new task",
             ));
         }
+        let after = self.followed_ids(None, &new.after)?;
         let transaction = self
             .connection
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -154,9 +155,22 @@ impl Store {
         }
         let state = if launches.is_some() { "queued" } else { "open" };
         transaction.execute(
-            "INSERT INTO local_issues (id, dir, title, body, state) VALUES (?1, ?2, ?3, ?4, ?5)",
-            params![new.id, dir, new.title.trim(), new.body, state],
+            "INSERT INTO local_issues (id, dir, title, body, state, priority) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            params![
+                new.id,
+                dir,
+                new.title.trim(),
+                new.body,
+                state,
+                new.priority.rank()
+            ],
         )?;
+        for followed in &after {
+            transaction.execute(
+                "INSERT INTO issue_after (issue, after) VALUES (?1, ?2)",
+                params![new.id, followed],
+            )?;
+        }
         if let Some(project) = &new.project {
             transaction.execute(
                 "INSERT INTO task_projects (issue, project) VALUES (?1, ?2)",
@@ -234,7 +248,7 @@ impl Store {
     /// which a deletion never hands on to another issue.
     pub fn numbered_local_issues(&self) -> Result<Vec<(u64, LocalIssue)>> {
         let mut query = self.connection.prepare(
-            "SELECT i.id, i.dir, i.title, i.body, i.state, i.session, s.terminal, i.error, i.seq, o.schedule, t.project
+            "SELECT i.id, i.dir, i.title, i.body, i.state, i.session, s.terminal, i.error, i.seq, o.schedule, t.project, i.priority
              FROM local_issues i LEFT JOIN sessions s ON s.id = i.session
              LEFT JOIN task_projects t ON t.issue = i.id
              LEFT JOIN schedule_issues o ON o.issue = i.id ORDER BY i.seq",
@@ -262,11 +276,21 @@ impl Store {
                 schedule: row.get(9)?,
                 attempts: Vec::new(),
                 project: row.get(10)?,
+                priority: tsumugi_model::Priority::from_rank(row.get(11)?).ok_or_else(|| {
+                    rusqlite::Error::FromSqlConversionFailure(
+                        11,
+                        rusqlite::types::Type::Integer,
+                        "an unknown priority".into(),
+                    )
+                })?,
+                after: Vec::new(),
             };
             Ok((row.get::<_, i64>(8)?.unsigned_abs(), issue))
         })?;
         let mut issues = rows.collect::<std::result::Result<Vec<_>, _>>()?;
+        let mut followed = self.followed_by_all()?;
         for (_, issue) in &mut issues {
+            issue.after = followed.remove(&issue.id).unwrap_or_default();
             issue.attempts = self.attempts_of(&issue.id)?;
             issue.members = self.task_members(&issue.id)?;
         }
@@ -341,14 +365,28 @@ impl Store {
             .connection
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
         let ids: Vec<String> = {
-            let mut query = transaction.prepare(
+            // An issue is held back while one it follows is not finished,
+            // and one held back does not hold up those behind it.
+            let held = |issue: &str| {
+                format!(
+                    "EXISTS (SELECT 1 FROM issue_after a JOIN local_issues followed ON followed.id = a.after
+                         WHERE a.issue = {issue}.id AND followed.state NOT IN ('done', 'closed'))"
+                )
+            };
+            let mut query = transaction.prepare(&format!(
                 "SELECT i.id FROM local_issues i WHERE i.state = 'queued'
                  AND NOT EXISTS (SELECT 1 FROM local_issues active WHERE active.dir = i.dir
                      AND active.state IN ('starting', 'running', 'waiting')
                      AND NOT EXISTS (SELECT 1 FROM issue_attempts a WHERE a.issue = active.id))
                  AND NOT EXISTS (SELECT 1 FROM local_issues earlier WHERE earlier.dir = i.dir
-                     AND earlier.state = 'queued' AND earlier.seq < i.seq) ORDER BY i.seq",
-            )?;
+                     AND earlier.state = 'queued'
+                     AND (earlier.priority, earlier.seq) < (i.priority, i.seq)
+                     AND NOT {earlier_held})
+                 AND NOT {held}
+                 ORDER BY i.priority, i.seq",
+                held = held("i"),
+                earlier_held = held("earlier"),
+            ))?;
             query
                 .query_map([], |r| r.get(0))?
                 .collect::<std::result::Result<_, _>>()?
@@ -766,6 +804,8 @@ mod tests {
             title: title.into(),
             body: "Please implement this request.".into(),
             project: None,
+            priority: Default::default(),
+            after: Vec::new(),
         }
     }
 
@@ -783,6 +823,8 @@ mod tests {
             attempts: Vec::new(),
             project: Some("project".into()),
             members: Vec::new(),
+            priority: Default::default(),
+            after: Vec::new(),
         }
     }
 

@@ -37,6 +37,8 @@ fn issue(id: &str, dir: &Path, state: LocalIssueState, project: Option<&str>) ->
         attempts: Vec::new(),
         project: project.map(Into::into),
         members: Vec::new(),
+        priority: Default::default(),
+        after: Vec::new(),
     }
 }
 

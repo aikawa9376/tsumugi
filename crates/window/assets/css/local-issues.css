@@ -9,6 +9,9 @@
 .local-issue-state.waiting { color: var(--wait); }
 .local-issue-state.done { color: var(--done); }
 .local-issue-state.failed, .local-issue-state.orphan { color: var(--fail); }
+.local-issue-priority { float: right; margin-left: 12px; font-size: var(--ui-font-caption); color: var(--text-3); }
+.local-issue-priority.high { color: var(--fail); }
+.local-issue-priority-select { width: auto; min-width: 150px; margin-right: auto; }
 .local-issue-request { white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
 .local-issue-directory { color: var(--text-3); font: var(--ui-font-caption) var(--mono); margin: 6px 0; overflow-wrap: anywhere; }
 .local-issue-form { display: flex; flex-direction: column; gap: 8px; }

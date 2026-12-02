@@ -39,6 +39,20 @@ not a human review. A session lost with the terminal host, or whose program
 exits on its own, fails its issue. A failed issue retains its request and
 error and can be retried explicitly. Queued issues can be cancelled.
 
+## Priority and order
+
+An issue has a priority, high, normal or low, normal unless chosen. It is set
+when the issue is saved and can be changed at any time from the Issues window
+or the command line, and the Issues list puts higher priorities first, keeping
+the order of saving within one. The queue starts a higher priority before a
+lower one in the same directory.
+
+An issue can follow other issues, named from the command line or by an agent;
+the Issues window shows them but does not change them. The queue does not start it until each is
+done or closed, and the Issues list names the ones it is still waiting for.
+Starting it by hand, or working it from a session, is not held back. Changing
+a priority or what an issue follows never starts work.
+
 A schedule can queue issues on a timetable ([schedules](schedules.md)); an issue it queued is an ordinary issue that says which schedule made it.
 
 Closing an issue preserves its request so it can be reopened later.
@@ -123,7 +137,9 @@ window sees the change as it does one made there.
 tsumugi issue list [--state <state>] [--dir <path>]
 tsumugi issue show <issue>
 tsumugi issue create --title <title> [--body <text|->] [--dir <path>]
+                     [--priority <high|normal|low>] [--after <issue>]...
 tsumugi issue edit <issue> [--title <title>] [--body <text|->]
+                   [--priority <high|normal|low>] [--after <issue>|none]...
 tsumugi issue start <issue> [--attempt <profile>]...
 tsumugi issue cancel|retry|close|reopen|delete <issue>
 ```
@@ -146,7 +162,10 @@ not understood exits 2.
 ## From an agent
 
 Each session's agent can list and read local issues, and close, reopen and
-cancel them, as well as save them. Reopening and cancelling never start work.
+cancel them, as well as save them, with a priority and the issues they
+follow, and change those. An agent that works through the issues in turn
+reads them in the order the list gives: by priority, skipping those that
+wait on others. Reopening and cancelling never start work.
 Starting, retrying and deleting are for the user, from the Issues window or
 the command line.
 
@@ -173,6 +192,16 @@ ends, but is itself never made to wait for a request already at work there.
 
 ## Tests
 
+- A priority is read back from its word, and sorts high first.
+- An issue saved without a priority is normal and follows nothing.
+- The queue starts a higher priority before a lower one, and the earlier of
+  equal priorities first.
+- The queue holds an issue until the issues it follows are done or closed,
+  and one held back does not hold up the issues behind it.
+- An issue cannot follow itself, a missing issue or an issue that follows it.
+- Deleting an issue frees the issues that followed it.
+- The Issues list orders by priority and names what an issue waits for.
+- A database from before priorities reads every issue as normal.
 - Attempts are made from one commit and start without waiting for the
   directory's queue.
 - An attempt whose worktree cannot be made fails while the others start.

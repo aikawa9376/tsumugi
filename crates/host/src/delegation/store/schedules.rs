@@ -1392,6 +1392,8 @@ mod tests {
             dir: std::env::temp_dir(),
             title: "Kept".into(),
             body: "Body".into(),
+            priority: Default::default(),
+            after: Vec::new(),
         };
         store.add_local_issue(issue).unwrap();
         drop(store);

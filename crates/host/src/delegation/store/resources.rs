@@ -238,6 +238,8 @@ mod tests {
                 dir: std::env::temp_dir(),
                 title: "Kept".into(),
                 body: "body".into(),
+                priority: Default::default(),
+                after: Vec::new(),
             })
             .unwrap();
         drop(store);

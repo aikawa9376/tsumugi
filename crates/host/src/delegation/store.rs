@@ -13,11 +13,12 @@ use tsumugi_model::{Agent, AgentPermissions, Exit, Rest, SessionCode, TerminalSe
 use super::{Code, Error, Message, MessageId, Readiness, Result, Session, SessionId};
 use crate::settings::Settings;
 
-const SCHEMA_VERSION: i64 = 29;
+const SCHEMA_VERSION: i64 = 30;
 
 mod attempts;
 mod checkpoints;
 mod issues;
+mod order;
 mod projects;
 pub use projects::Claim;
 mod resources;
@@ -1140,6 +1141,8 @@ fn migrate(connection: &mut Connection) -> Result<()> {
         let schema: i64 = transaction.pragma_query_value(None, "user_version", |row| row.get(0))?;
         if schema == 28 {
             migrate_orphan_worktrees(&transaction)?;
+        } else if schema == 29 {
+            migrate_priorities(&transaction)?;
         } else if let Some(step) = usize::try_from(schema - 1)
             .ok()
             .and_then(|at| MIGRATIONS.get(at))
@@ -1151,6 +1154,31 @@ fn migrate(connection: &mut Connection) -> Result<()> {
         transaction.pragma_update(None, "user_version", schema + 1)?;
         transaction.commit()?;
     }
+}
+
+/// An issue's priority is kept as its place in the order, 0 the first, so
+/// that the queue sorts by it, and what it follows is a table of its own,
+/// which forgets an issue that is deleted. Both are made only when missing,
+/// since a database brought back to an older version replays this step.
+fn migrate_priorities(db: &Connection) -> Result<()> {
+    let has_priority = db.query_row(
+        "SELECT EXISTS(SELECT 1 FROM pragma_table_info('local_issues') WHERE name = 'priority')",
+        [],
+        |row| row.get::<_, bool>(0),
+    )?;
+    if !has_priority {
+        db.execute_batch(
+            "ALTER TABLE local_issues ADD COLUMN priority INTEGER NOT NULL DEFAULT 1;",
+        )?;
+    }
+    db.execute_batch(
+        "CREATE TABLE IF NOT EXISTS issue_after (
+             issue TEXT NOT NULL REFERENCES local_issues(id) ON DELETE CASCADE,
+             after TEXT NOT NULL REFERENCES local_issues(id) ON DELETE CASCADE,
+             PRIMARY KEY (issue, after)
+         );",
+    )?;
+    Ok(())
 }
 
 fn migrate_orphan_worktrees(db: &Connection) -> Result<()> {
@@ -1570,7 +1598,16 @@ mod tests {
                 assert_eq!(stored.as_deref(), (!orphan_branch).then_some(profile));
             }
             assert!(db.prepare("SELECT profile FROM issue_launches").is_ok());
-            assert_eq!(schema(&db).unwrap(), 29);
+            let priority: i64 = db
+                .query_row(
+                    "SELECT priority FROM local_issues WHERE id = 'task'",
+                    [],
+                    |row| row.get(0),
+                )
+                .unwrap();
+            assert_eq!(priority, tsumugi_model::Priority::Normal.rank());
+            assert!(db.prepare("SELECT issue, after FROM issue_after").is_ok());
+            assert_eq!(schema(&db).unwrap(), 30);
         }
     }
 

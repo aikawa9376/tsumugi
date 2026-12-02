@@ -15,6 +15,11 @@ pub struct NewLocalIssue {
     /// directory alone.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub project: Option<String>,
+    #[serde(default, skip_serializing_if = "Priority::is_normal")]
+    pub priority: Priority,
+    /// The issues it follows, each by its number or the start of its id.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub after: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -42,9 +47,79 @@ pub struct LocalIssue {
     /// changes.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub members: Vec<crate::project::TaskMember>,
+    #[serde(default, skip_serializing_if = "Priority::is_normal")]
+    pub priority: Priority,
+    /// The issues it follows, by id: it is to be worked once each is done
+    /// or closed.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub after: Vec<String>,
+}
+
+/// How soon an issue is to be worked beside the others of its machine.
+/// Declared from the first to the last, so that sorting puts the first up.
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    PartialOrd,
+    Ord,
+    Hash,
+    Default,
+    Serialize,
+    Deserialize,
+    schemars::JsonSchema,
+)]
+#[serde(rename_all = "snake_case")]
+pub enum Priority {
+    High,
+    #[default]
+    Normal,
+    Low,
+}
+
+impl Priority {
+    pub const ALL: [Self; 3] = [Self::High, Self::Normal, Self::Low];
+
+    pub fn word(self) -> &'static str {
+        match self {
+            Self::High => "high",
+            Self::Normal => "normal",
+            Self::Low => "low",
+        }
+    }
+
+    pub fn parse(word: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|p| p.word() == word)
+    }
+
+    /// Its place in the order, the database's way of keeping it: 0 is first.
+    pub fn rank(self) -> i64 {
+        self as i64
+    }
+
+    pub fn from_rank(rank: i64) -> Option<Self> {
+        Self::ALL.into_iter().find(|p| p.rank() == rank)
+    }
+
+    pub fn is_normal(&self) -> bool {
+        *self == Self::Normal
+    }
 }
 
 impl LocalIssue {
+    /// The issues it follows that are not finished, of `all`: what a person
+    /// or an agent has yet to wait for. An issue it follows that is gone no
+    /// longer holds it back.
+    pub fn waiting_on<'a>(&self, all: &'a [LocalIssue]) -> Vec<&'a LocalIssue> {
+        self.after
+            .iter()
+            .filter_map(|id| all.iter().find(|issue| issue.id == *id))
+            .filter(|issue| !issue.state.is_finished())
+            .collect()
+    }
+
     /// The task's own worktrees that stayed when it ended, each with why:
     /// an orphan's, which the user is to deal with. None while it works.
     pub fn orphaned(&self) -> Vec<(&crate::project::TaskMember, &str)> {
@@ -222,6 +297,12 @@ impl LocalIssueState {
         !self.is_active()
     }
 
+    /// Whether its work is over for those that follow it: done by its
+    /// agent or closed by a person.
+    pub fn is_finished(self) -> bool {
+        matches!(self, Self::Done | Self::Closed)
+    }
+
     /// Whether a session is at work on it, or about to be.
     pub fn is_active(self) -> bool {
         matches!(self, Self::Starting | Self::Running | Self::Waiting)
@@ -285,6 +366,58 @@ mod tests {
         }
     }
 
+    fn issue(id: &str, state: LocalIssueState, after: &[&str]) -> LocalIssue {
+        LocalIssue {
+            id: id.into(),
+            after: after.iter().map(|id| (*id).into()).collect(),
+            project: None,
+            members: Vec::new(),
+            ..task(state, &[])
+        }
+    }
+
+    #[test]
+    fn a_priority_is_read_back_from_its_word_and_sorts_high_first() {
+        for priority in Priority::ALL {
+            assert_eq!(Priority::parse(priority.word()), Some(priority));
+            assert_eq!(Priority::from_rank(priority.rank()), Some(priority));
+        }
+        assert_eq!(Priority::parse("High"), None);
+        assert_eq!(Priority::default(), Priority::Normal);
+        let mut all = [Priority::Low, Priority::High, Priority::Normal];
+        all.sort();
+        assert_eq!(all, Priority::ALL);
+        assert_eq!(Priority::High.rank(), 0);
+    }
+
+    #[test]
+    fn an_issue_waits_on_the_issues_it_follows_that_are_not_finished() {
+        use LocalIssueState::*;
+        let all = [
+            issue("a", Done, &[]),
+            issue("b", Closed, &[]),
+            issue("c", Running, &[]),
+            issue("d", Failed, &[]),
+            issue("e", Open, &["a", "b", "c", "d", "gone"]),
+        ];
+        let waiting: Vec<_> = all[4]
+            .waiting_on(&all)
+            .iter()
+            .map(|i| i.id.as_str())
+            .collect();
+        assert_eq!(waiting, ["c", "d"]);
+        assert!(all[0].waiting_on(&all).is_empty());
+    }
+
+    #[test]
+    fn an_issue_without_priority_or_followed_issues_is_read_as_normal_and_free() {
+        let mut json = serde_json::to_value(issue("a", LocalIssueState::Open, &[])).unwrap();
+        assert!(json.get("priority").is_none() && json.get("after").is_none());
+        json["priority"] = "low".into();
+        let read: LocalIssue = serde_json::from_value(json).unwrap();
+        assert_eq!(read.priority, Priority::Low);
+    }
+
     fn task(state: LocalIssueState, kept: &[Option<&str>]) -> LocalIssue {
         LocalIssue {
             id: "t".into(),
@@ -298,6 +431,8 @@ mod tests {
             schedule: None,
             attempts: Vec::new(),
             project: Some("p".into()),
+            priority: Priority::Normal,
+            after: Vec::new(),
             members: kept
                 .iter()
                 .enumerate()

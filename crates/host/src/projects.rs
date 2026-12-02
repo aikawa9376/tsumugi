@@ -529,6 +529,8 @@ mod tests {
             attempts: Vec::new(),
             project: Some("p1".into()),
             members: Vec::new(),
+            priority: Default::default(),
+            after: Vec::new(),
         };
         let resource = tsumugi_model::Resource {
             id: "r1".into(),

@@ -45,7 +45,11 @@ implement the issues yourself, and you never push or merge past your discretion.
 - `local_issues` lists the issues, `local_issue` reads one. Dump each chosen
   issue's text to a file in your scratch folder and point its session at the
   file, so first prompts stay short.
-- Order: P1 before P2 before P3; respect "depends on" lines; do not start two
+- Order: `local_issues` already lists them by `priority` (high, normal, low),
+  the earlier saved first within one; skip an issue whose `waiting_on` is not
+  empty, since the issues it follows are not finished. Use `order_local_issue`
+  to set a priority or `after` when the user asks for an order. Respect any
+  "depends on" lines an old issue still carries in its text; do not start two
   issues that edit the same files at once. Files that many issues touch (an
   actions table, key defaults, a wire protocol, a codec) are the usual clash.
 - An issue marked research-only needs the user's OK first unless your

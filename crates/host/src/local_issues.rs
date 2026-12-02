@@ -175,6 +175,20 @@ pub(crate) async fn edit_saved(
     .await
 }
 
+pub(crate) async fn order_saved(
+    watched: &Watched,
+    id: String,
+    priority: Option<tsumugi_model::Priority>,
+    after: Option<Vec<String>>,
+) -> Result<Answer, String> {
+    edit(watched, move |store| {
+        store
+            .set_local_issue_order(&id, priority, after)
+            .map(|_| ())
+    })
+    .await
+}
+
 pub(crate) async fn edit_named(
     watched: &Watched,
     selector: String,
@@ -183,6 +197,25 @@ pub(crate) async fn edit_named(
 ) -> crate::delegation::Result<(u64, LocalIssue)> {
     let done = with_store(&root(), move |store| {
         store.edit_local_issue(&selector, title, body)
+    })
+    .await?;
+    publish(watched)
+        .await
+        .map_err(crate::delegation::Error::storage)?;
+    watched.relist();
+    Ok(done)
+}
+
+/// Change the priority of the issue `selector` names, or the issues it
+/// follows, which the windows then show.
+pub(crate) async fn order_named(
+    watched: &Watched,
+    selector: String,
+    priority: Option<tsumugi_model::Priority>,
+    after: Option<Vec<String>>,
+) -> crate::delegation::Result<(u64, LocalIssue)> {
+    let done = with_store(&root(), move |store| {
+        store.set_local_issue_order(&selector, priority, after)
     })
     .await?;
     publish(watched)
@@ -210,9 +243,32 @@ pub(crate) async fn act(
     Ok(done)
 }
 
-/// What an issue says of itself to a command or an agent.
-pub(crate) fn view(number: u64, issue: &LocalIssue) -> serde_json::Value {
+/// The numbers of the issues of `all` among `ids`, in the order of `ids`.
+fn numbers_of(
+    ids: impl IntoIterator<Item = impl AsRef<str>>,
+    all: &[(u64, LocalIssue)],
+) -> Vec<u64> {
+    ids.into_iter()
+        .filter_map(|id| all.iter().find(|(_, i)| i.id == id.as_ref()))
+        .map(|(number, _)| *number)
+        .collect()
+}
+
+/// What an issue says of itself to a command or an agent, with the numbers
+/// of the issues it follows and of those it still waits for, among `all`.
+pub(crate) fn view(
+    number: u64,
+    issue: &LocalIssue,
+    all: &[(u64, LocalIssue)],
+) -> serde_json::Value {
+    let unfinished = issue.after.iter().filter(|id| {
+        all.iter()
+            .any(|(_, i)| i.id == **id && !i.state.is_finished())
+    });
     serde_json::json!({
+        "priority": issue.priority,
+        "after": numbers_of(&issue.after, all),
+        "waiting_on": numbers_of(unfinished, all),
         "number": number,
         "id": issue.id,
         "dir": issue.dir,

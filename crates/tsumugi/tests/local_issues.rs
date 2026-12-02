@@ -190,6 +190,8 @@ esac
         title: title.into(),
         body: "Read the project.".into(),
         project: Some(project.clone()),
+        priority: Default::default(),
+        after: Vec::new(),
     };
     let selected = task("Review");
     assert!(matches!(
@@ -398,6 +400,8 @@ fn saved_issues_wait_for_start_then_run_in_order_and_survive_a_work_host_restart
             title: title.into(),
             body: "Do the requested work.".into(),
             project: None,
+            priority: Default::default(),
+            after: Vec::new(),
         };
         ids.push(issue.id.clone());
         assert_eq!(
@@ -586,6 +590,57 @@ fn the_issue_command_changes_the_queue_the_running_work_host_owns() {
     waiting_for(&mut window, |issues| issues.is_empty());
     let usage = isolated(root).args(["issue", "close"]).output().unwrap();
     assert_eq!(usage.status.code(), Some(2));
+}
+
+#[test]
+fn the_issue_command_orders_issues_by_priority_and_names_what_one_waits_for() {
+    let hosts = Hosts::new();
+    let root = hosts.0.path();
+    hosts.run(&["terminal", "list", "--json"]);
+    let dir = root.to_str().unwrap();
+    for title in ["first", "second"] {
+        hosts.run(&["issue", "create", "--title", title, "--dir", dir, "--json"]);
+    }
+    let low = hosts.run(&[
+        "issue",
+        "create",
+        "--title",
+        "last",
+        "--dir",
+        dir,
+        "--priority",
+        "low",
+        "--after",
+        "1",
+        "--json",
+    ]);
+    assert_eq!(low["result"]["issue"]["priority"], "low");
+    assert_eq!(low["result"]["issue"]["waiting_on"], serde_json::json!([1]));
+
+    let high = hosts.run(&["issue", "edit", "2", "--priority", "high", "--json"]);
+    assert_eq!(high["result"]["issue"]["priority"], "high");
+    let listed = hosts.run(&["issue", "list", "--json"]);
+    let numbers: Vec<_> = listed["result"]["issues"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|issue| issue["number"].as_u64().unwrap())
+        .collect();
+    assert_eq!(numbers, [2, 1, 3]);
+
+    hosts.run(&["issue", "close", "1", "--json"]);
+    let shown = hosts.run(&["issue", "show", "3", "--json"]);
+    assert_eq!(
+        shown["result"]["issue"]["waiting_on"],
+        serde_json::json!([])
+    );
+    let looped = isolated(root)
+        .args(["issue", "edit", "1", "--after", "3", "--json"])
+        .output()
+        .unwrap();
+    assert_eq!(looped.status.code(), Some(1));
+    let freed = hosts.run(&["issue", "edit", "3", "--after", "none", "--json"]);
+    assert_eq!(freed["result"]["issue"]["after"], serde_json::json!([]));
 }
 
 #[test]

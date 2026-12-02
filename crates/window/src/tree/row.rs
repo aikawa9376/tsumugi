@@ -204,6 +204,24 @@ fn task_look(task: &LocalIssue, synced: bool) -> (String, Option<Glyph>, Option<
     (task.standing().to_owned(), glyph, tip)
 }
 
+/// What a local issue's row says after its title: that it is local, how it
+/// stands, a priority that is not normal, and the issues it still waits for.
+fn local_meta(issue: &LocalIssue, all: &[LocalIssue]) -> String {
+    let mut meta = format!("Local · {}", issue.state.word());
+    if !issue.priority.is_normal() {
+        meta.push_str(&format!(" · {}", issue.priority.word()));
+    }
+    let waiting: Vec<&str> = issue
+        .waiting_on(all)
+        .iter()
+        .map(|followed| followed.title.as_str())
+        .collect();
+    if !waiting.is_empty() {
+        meta.push_str(&format!(" · after {}", waiting.join(", ")));
+    }
+    meta
+}
+
 /// The status mark used by task and issue rows, in the session palette.
 fn issue_glyph(state: tsumugi_model::LocalIssueState) -> Glyph {
     use tsumugi_model::LocalIssueState as State;
@@ -621,7 +639,7 @@ pub(crate) fn TreeRow(item: Item, context: RowContext, on: RowEvents) -> Element
                 issue.map_or_else(|| id.clone(), |issue| issue.title.clone()),
                 issue.map_or_else(
                     || "Local".into(),
-                    |issue| format!("Local · {}", issue.state.word()),
+                    |issue| local_meta(issue, &work.map_or(&[][..], |w| &w.tree.local_issues)),
                 ),
                 issue.map(|issue| issue_glyph(issue.state)),
             )
@@ -1121,6 +1139,39 @@ mod tests {
     }
 
     #[test]
+    fn a_local_issue_row_names_a_priority_that_is_not_normal_and_what_it_waits_for() {
+        let issue = |id: &str, state, priority, after: &[&str]| LocalIssue {
+            id: id.into(),
+            dir: "/p".into(),
+            title: format!("Title of {id}"),
+            body: String::new(),
+            state,
+            record: None,
+            session: None,
+            error: None,
+            schedule: None,
+            attempts: Vec::new(),
+            project: None,
+            members: Vec::new(),
+            priority,
+            after: after.iter().map(|id| (*id).into()).collect(),
+        };
+        use tsumugi_model::{LocalIssueState as State, Priority};
+        let all = [
+            issue("a", State::Running, Priority::Normal, &[]),
+            issue("b", State::Done, Priority::Normal, &[]),
+            issue("c", State::Open, Priority::Low, &["a", "b"]),
+            issue("d", State::Open, Priority::High, &[]),
+        ];
+        assert_eq!(local_meta(&all[0], &all), "Local · running");
+        assert_eq!(
+            local_meta(&all[2], &all),
+            "Local · open · low · after Title of a"
+        );
+        assert_eq!(local_meta(&all[3], &all), "Local · open · high");
+    }
+
+    #[test]
     fn a_task_that_left_a_worktree_behind_is_marked_an_orphan_and_says_why() {
         let member = |alias: &str, kept: Option<&str>| tsumugi_model::project::TaskMember {
             alias: alias.into(),
@@ -1144,6 +1195,8 @@ mod tests {
             attempts: Vec::new(),
             project: Some("p".into()),
             members: vec![member("api", Some("2 changed files")), member("web", None)],
+            priority: Default::default(),
+            after: Vec::new(),
         };
 
         let (meta, glyph, tip) = task_look(&task, false);
@@ -1197,6 +1250,8 @@ mod tests {
                     attempts: Vec::new(),
                     project: Some("project".into()),
                     members: Vec::new(),
+                    priority: Default::default(),
+                    after: Vec::new(),
                 },
                 false,
             );

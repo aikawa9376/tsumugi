@@ -4,7 +4,7 @@ use tsumugi_core::attach::{Input, with_references};
 use tsumugi_core::msg::Msg;
 use tsumugi_core::settings::{Discretion, Settings, Tier};
 use tsumugi_core::tree::Place;
-use tsumugi_model::{LocalIssue, LocalIssueState, NewLocalIssue, SessionId};
+use tsumugi_model::{LocalIssue, LocalIssueState, NewLocalIssue, Priority, SessionId};
 use tsumugi_protocol::{Answer, Ask};
 
 use crate::bridge::AppCtx;
@@ -99,6 +99,7 @@ fn IssueSheet(
     let mut dir = use_signal(|| place.worktree.to_string_lossy().into_owned());
     let mut title = use_signal(|| kept.title.clone());
     let mut body = use_signal(|| kept.body.clone());
+    let mut priority = use_signal(Priority::default);
     let keep = move |title: String, body: String| {
         app.dispatch(Msg::IssueDraft {
             id: id(),
@@ -109,12 +110,21 @@ fn IssueSheet(
     let mut busy = use_signal(|| false);
     let mut error = use_signal(|| None::<String>);
     let environment = place.environment.clone();
-    let issues = app
+    let mut issues = app
         .hosts
         .read()
         .work(&environment)
         .map(|work| work.tree.local_issues.clone())
         .unwrap_or_default();
+    // Higher priorities first; the sort keeps the order of saving within one.
+    issues.sort_by_key(|issue| issue.priority);
+    let titles_of = |issue: &LocalIssue| -> Vec<String> {
+        issue
+            .waiting_on(&issues)
+            .iter()
+            .map(|followed| followed.title.clone())
+            .collect()
+    };
     let schedules = app
         .hosts
         .read()
@@ -143,6 +153,7 @@ fn IssueSheet(
                         id.set(SessionId::new().to_string());
                         title.set(String::new());
                         body.set(String::new());
+                        priority.set(Priority::default());
                         keep(String::new(), String::new());
                         app.dispatch(Msg::AttachClear(Input::LocalIssue));
                     }
@@ -182,9 +193,9 @@ fn IssueSheet(
                 }
                 div { class: "local-issues-list",
                     if issues.is_empty() { p { class: "adding-note", "No local issues yet." } }
-                    for issue in issues {
+                    for issue in issues.clone() {
                         if selected.as_ref().is_none_or(|id| *id == issue.id) {
-                            IssueRow { key: "{issue.id}", environment: place.environment.clone(), issue, busy: busy(), mutate }
+                            IssueRow { key: "{issue.id}", environment: place.environment.clone(), waiting: titles_of(&issue), issue, busy: busy(), mutate }
                         }
                     }
                 }
@@ -203,6 +214,9 @@ fn IssueSheet(
                     label { r#for: "local-issue-body", "Description" }
                     textarea { id: "local-issue-body", class: "local-issue-description", value: "{body}", disabled: busy(),
                         rows: 5, onkeydown: field_key, oninput: move |e| { body.set(e.value()); keep(title(), e.value()); } }
+                    label { r#for: "local-issue-priority", "Priority" }
+                    PrioritySelect { id: "local-issue-priority", current: priority(), disabled: busy(),
+                        onkeydown: field_key, onpick: move |picked| priority.set(picked) }
                     crate::attach::FormAttachments { input: Input::LocalIssue, environment: place.environment.clone(), paths: attached.clone() }
                     if let Some(text) = error() { p { class: "adding-error", role: "alert", "{text}" } }
                     div { class: "local-issue-actions",
@@ -210,6 +224,8 @@ fn IssueSheet(
                         Button { kind: "primary", disabled: busy() || title().trim().is_empty() || dir().trim().is_empty(),
                             onclick: move |_| mutate.call(Ask::CreateLocalIssue(NewLocalIssue {
                                 id: id(), dir: dir().into(), title: title(), body: with_references(&body(), &attached), project: None,
+                                priority: priority(),
+                                after: Vec::new(),
                             })),
                             if busy() { "Saving…" } else { "Save issue" }
                         }
@@ -224,10 +240,40 @@ fn IssueSheet(
     }
 }
 
+fn priority_label(priority: Priority) -> &'static str {
+    match priority {
+        Priority::High => "High priority",
+        Priority::Normal => "Normal priority",
+        Priority::Low => "Low priority",
+    }
+}
+
+/// The choice of an issue's priority.
+#[component]
+fn PrioritySelect(
+    id: String,
+    current: Priority,
+    disabled: bool,
+    onkeydown: EventHandler<Event<KeyboardData>>,
+    onpick: EventHandler<Priority>,
+) -> Element {
+    rsx! {
+        select { id: "{id}", class: "adding-input local-issue-priority-select", aria_label: "Priority", disabled,
+            onkeydown: move |e| onkeydown.call(e),
+            onchange: move |e| if let Some(picked) = Priority::parse(&e.value()) { onpick.call(picked) },
+            for priority in Priority::ALL {
+                option { value: "{priority.word()}", selected: priority == current, "{priority_label(priority)}" }
+            }
+        }
+    }
+}
+
 #[component]
 fn IssueRow(
     environment: tsumugi_model::EnvironmentId,
     issue: LocalIssue,
+    /// The titles of the issues it follows that are not finished.
+    waiting: Vec<String>,
     busy: bool,
     mutate: EventHandler<Ask>,
 ) -> Element {
@@ -247,6 +293,7 @@ fn IssueRow(
         .into_iter()
         .map(|(member, why)| format!("{} · {} ({why})", member.alias, member.path.display()))
         .collect();
+    let priority_id = issue.id.clone();
     let cancel_id = issue.id.clone();
     let close_id = issue.id.clone();
     let reopen_id = issue.id.clone();
@@ -284,6 +331,9 @@ fn IssueRow(
                 summary {
                     span { class: "local-issue-title", "{issue.title}" }
                     span { class: "local-issue-state {state}", "{state}" }
+                    if !issue.priority.is_normal() {
+                        span { class: "local-issue-priority {issue.priority.word()}", "{priority_label(issue.priority)}" }
+                    }
                 }
                 p { class: "local-issue-request", "{issue.body}" }
             }
@@ -291,6 +341,9 @@ fn IssueRow(
             div { class: "local-issue-directory",
                 "{issue.dir.display()}"
                 if issue.schedule.is_some() { " · from a schedule" }
+            }
+            if !waiting.is_empty() {
+                div { class: "local-issue-directory", "Waits for: {waiting.join(\", \")}" }
             }
             if let Some(text) = &issue.error { p { class: "adding-error", "{text}" } }
             if !left.is_empty() {
@@ -310,6 +363,9 @@ fn IssueRow(
             }
             if !editing() {
             div { class: "local-issue-actions",
+                PrioritySelect { id: "issue-{issue.id}-priority", current: issue.priority, disabled: busy,
+                    onkeydown: |e: Event<KeyboardData>| e.stop_propagation(),
+                    onpick: move |picked| mutate.call(Ask::OrderLocalIssue { id: priority_id.clone(), priority: Some(picked), after: None }) }
                 if issue.state == LocalIssueState::Open {
                     Button { disabled: busy, onclick: move |_| { edit_title.set(original_title.clone()); edit_body.set(original_body.clone()); editing.set(true); }, "Edit" }
                 }

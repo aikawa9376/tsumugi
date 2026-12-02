@@ -4,13 +4,15 @@
 use std::path::{Path, PathBuf};
 
 use serde_json::json;
-use tsumugi_model::{LocalIssue, LocalIssueAction, LocalIssueState, NewLocalIssue, TryAs};
+use tsumugi_model::{
+    LocalIssue, LocalIssueAction, LocalIssueState, NewLocalIssue, Priority, TryAs,
+};
 
 use crate::command::Output;
 use crate::delegation::{Code, Error};
 use crate::watch::Watched;
 
-const USAGE: &str = "usage: tsumugi issue <list [--state <state>] [--dir <path>] [--project <project>] | show <issue> | create --title <title> [--body <text|->] [--dir <path> | --project <project>] | edit <issue> [--title <title>] [--body <text|->] | start <issue> [--attempt <profile>[:<model>]]... | cancel <issue> | retry <issue> | close <issue> | reopen <issue> | delete <issue> | add-repo <task> <alias> | sync <task> | unsync <task>> [--json] [--instance <name>]";
+const USAGE: &str = "usage: tsumugi issue <list [--state <state>] [--dir <path>] [--project <project>] | show <issue> | create --title <title> [--body <text|->] [--dir <path> | --project <project>] [--priority <high|normal|low>] [--after <issue>]... | edit <issue> [--title <title>] [--body <text|->] [--priority <high|normal|low>] [--after <issue>|none]... | start <issue> [--attempt <profile>[:<model>]]... | cancel <issue> | retry <issue> | close <issue> | reopen <issue> | delete <issue> | add-repo <task> <alias> | sync <task> | unsync <task>> [--json] [--instance <name>]";
 
 /// What `tsumugi issue` was asked.
 #[derive(Debug, PartialEq, Eq)]
@@ -31,6 +33,9 @@ enum What {
         selector: String,
         title: Option<String>,
         body: Option<String>,
+        priority: Option<Priority>,
+        /// The issues it follows from now on; empty for `none`.
+        after: Option<Vec<String>>,
     },
     Create {
         title: String,
@@ -40,6 +45,8 @@ enum What {
         /// The project it is a task of, which keeps the folder it is worked
         /// in, so a directory is not named with it.
         project: Option<String>,
+        priority: Option<Priority>,
+        after: Vec<String>,
     },
     Act(LocalIssueAction, String),
     /// Start the issue as one attempt for each of these.
@@ -58,6 +65,8 @@ fn parse(args: &[String]) -> Option<Asked> {
     let mut project = None;
     let mut tries = Vec::new();
     let mut alias = None;
+    let mut priority = None;
+    let mut follows: Vec<String> = Vec::new();
     while let Some((word, after)) = rest.split_first() {
         rest = after;
         let mut value = || {
@@ -77,6 +86,10 @@ fn parse(args: &[String]) -> Option<Asked> {
             ("list" | "create", "--project") if project.is_none() => project = Some(value()?),
             ("create" | "edit", "--title") if title.is_none() => title = Some(value()?),
             ("create" | "edit", "--body") if body.is_none() => body = Some(value()?),
+            ("create" | "edit", "--priority") if priority.is_none() => {
+                priority = Some(Priority::parse(&value()?)?);
+            }
+            ("create" | "edit", "--after") => follows.push(value()?),
             ("start", "--attempt") => tries.push(TryAs::parse(&value()?)?),
             (_, name) if name.starts_with("--") => return None,
             (
@@ -102,13 +115,26 @@ fn parse(args: &[String]) -> Option<Asked> {
             body,
             dir,
             project,
+            priority,
+            after: follows,
         },
         "show" => What::Show(selector?),
-        "edit" if title.is_some() || body.is_some() => What::Edit {
-            selector: selector?,
-            title,
-            body,
-        },
+        "edit"
+            if title.is_some() || body.is_some() || priority.is_some() || !follows.is_empty() =>
+        {
+            What::Edit {
+                selector: selector?,
+                title,
+                body,
+                priority,
+                // `none` frees the issue of what it followed.
+                after: match follows.as_slice() {
+                    [] => None,
+                    [none] if none == "none" => Some(Vec::new()),
+                    _ => Some(follows),
+                },
+            }
+        }
         "add-repo" => What::AddRepo(selector?, alias?),
         "sync" => What::Sync(selector?, true),
         "unsync" => What::Sync(selector?, false),
@@ -159,7 +185,16 @@ pub(crate) async fn run(
     let json = asked.json;
     match carry_out(watched, asked.what, cwd, input).await {
         Ok(shown) => Output {
-            wrote: Ok(shown.render(json)),
+            // What a line says of the issues it follows is read after the
+            // change, as the list is.
+            wrote: Ok(shown.render(
+                json,
+                &crate::delegation::app::with_store(&crate::delegation::app::root(), |store| {
+                    store.numbered_local_issues()
+                })
+                .await
+                .unwrap_or_default(),
+            )),
             code: 0,
             effects_possible,
         },
@@ -211,13 +246,16 @@ async fn carry_out(
                 Ok((store.numbered_local_issues()?, project))
             })
             .await?;
-            Ok(Shown::Issues(
-                all.into_iter()
-                    .filter(|(_, issue)| state.is_none_or(|state| issue.state == state))
-                    .filter(|(_, issue)| dir.as_ref().is_none_or(|dir| issue.dir.starts_with(dir)))
-                    .filter(|(_, issue)| project.is_none() || issue.project == project)
-                    .collect(),
-            ))
+            let mut listed: Vec<_> = all
+                .into_iter()
+                .filter(|(_, issue)| state.is_none_or(|state| issue.state == state))
+                .filter(|(_, issue)| dir.as_ref().is_none_or(|dir| issue.dir.starts_with(dir)))
+                .filter(|(_, issue)| project.is_none() || issue.project == project)
+                .collect();
+            // The order they are to be worked in; the sort keeps the order of
+            // saving within one priority.
+            listed.sort_by_key(|(_, issue)| issue.priority);
+            Ok(Shown::Issues(listed))
         }
         What::Show(selector) => {
             let (number, issue) =
@@ -228,6 +266,8 @@ async fn carry_out(
             selector,
             title,
             body,
+            priority,
+            after,
         } => {
             let body = body.map(|body| {
                 if body == "-" {
@@ -236,8 +276,18 @@ async fn carry_out(
                     body
                 }
             });
-            let (number, issue) =
-                crate::local_issues::edit_named(watched, selector, title, body).await?;
+            let mut kept = None;
+            if title.is_some() || body.is_some() {
+                kept = Some(
+                    crate::local_issues::edit_named(watched, selector.clone(), title, body).await?,
+                );
+            }
+            if priority.is_some() || after.is_some() {
+                kept = Some(
+                    crate::local_issues::order_named(watched, selector, priority, after).await?,
+                );
+            }
+            let (number, issue) = kept.expect("an edit changes something");
             Ok(Shown::One(number, issue))
         }
         What::Create {
@@ -245,6 +295,8 @@ async fn carry_out(
             body,
             dir,
             project,
+            priority,
+            after,
         } => {
             let body = match body.as_deref() {
                 Some("-") => input.unwrap_or_default(),
@@ -263,6 +315,8 @@ async fn carry_out(
                 title,
                 body,
                 project,
+                priority: priority.unwrap_or_default(),
+                after,
             };
             let id = new.id.clone();
             crate::local_issues::create(watched, new)
@@ -317,8 +371,8 @@ fn resolved(cwd: &Path, dir: &Path) -> PathBuf {
 }
 
 impl Shown {
-    fn render(&self, json: bool) -> String {
-        let view = crate::local_issues::view;
+    fn render(&self, json: bool, all: &[(u64, LocalIssue)]) -> String {
+        let view = |number: u64, issue: &LocalIssue| crate::local_issues::view(number, issue, all);
         if json {
             let result = match self {
                 Self::Issues(all) => {
@@ -340,14 +394,14 @@ impl Shown {
             Self::Issues(all) if all.is_empty() => "No local issues".into(),
             Self::Issues(all) => all
                 .iter()
-                .map(|(number, issue)| line(*number, issue))
+                .map(|(number, issue)| line(*number, issue, all))
                 .collect::<Vec<_>>()
                 .join("\n"),
-            Self::One(number, issue) => detail(*number, issue),
+            Self::One(number, issue) => detail(*number, issue, all),
             Self::Changed(LocalIssueAction::Delete, number, issue) => {
                 format!("#{number} deleted  {}", issue.title)
             }
-            Self::Changed(_, number, issue) => line(*number, issue),
+            Self::Changed(_, number, issue) => line(*number, issue, all),
             Self::Member(member) => format!(
                 "{}  {}  {}",
                 member.alias,
@@ -375,23 +429,47 @@ impl Shown {
     }
 }
 
-fn line(number: u64, issue: &LocalIssue) -> String {
-    format!(
+/// The numbers of the issues `issue` follows that are not finished, as
+/// `#1, #2`; none when it waits for nothing.
+fn waiting_for(issue: &LocalIssue, all: &[(u64, LocalIssue)]) -> Option<String> {
+    let numbers: Vec<String> = issue
+        .after
+        .iter()
+        .filter_map(|id| all.iter().find(|(_, i)| i.id == *id))
+        .filter(|(_, followed)| !followed.state.is_finished())
+        .map(|(number, _)| format!("#{number}"))
+        .collect();
+    (!numbers.is_empty()).then(|| numbers.join(", "))
+}
+
+fn line(number: u64, issue: &LocalIssue, all: &[(u64, LocalIssue)]) -> String {
+    let mut text = format!(
         "#{number}  {:<9}  {}  {}",
         issue.standing(),
         issue.dir.display(),
         issue.title
-    )
+    );
+    if !issue.priority.is_normal() {
+        text.push_str(&format!("  [{}]", issue.priority.word()));
+    }
+    if let Some(waiting) = waiting_for(issue, all) {
+        text.push_str(&format!("  waits on {waiting}"));
+    }
+    text
 }
 
-fn detail(number: u64, issue: &LocalIssue) -> String {
+fn detail(number: u64, issue: &LocalIssue, all: &[(u64, LocalIssue)]) -> String {
     let mut text = format!(
-        "#{number} {}\nstate: {}\ndir: {}\nid: {}",
+        "#{number} {}\nstate: {}\npriority: {}\ndir: {}\nid: {}",
         issue.title,
         issue.standing(),
+        issue.priority.word(),
         issue.dir.display(),
         issue.id
     );
+    if let Some(waiting) = waiting_for(issue, all) {
+        text.push_str(&format!("\nwaits on: {waiting}"));
+    }
     if let Some(session) = &issue.session {
         text.push_str(&format!("\nsession: {session}"));
     }
@@ -442,10 +520,95 @@ mod tests {
             Some(What::Edit {
                 selector: "3".into(),
                 title: Some("New".into()),
-                body: Some("-".into())
+                body: Some("-".into()),
+                priority: None,
+                after: None,
             })
         );
         assert_eq!(asked(&["edit", "3"]), None);
+    }
+
+    #[test]
+    fn an_issue_is_created_and_edited_with_a_priority_and_the_issues_it_follows() {
+        assert_eq!(
+            asked(&[
+                "create",
+                "--title",
+                "Later",
+                "--priority",
+                "low",
+                "--after",
+                "2",
+                "--after",
+                "ab"
+            ]),
+            Some(What::Create {
+                title: "Later".into(),
+                body: None,
+                dir: None,
+                project: None,
+                priority: Some(Priority::Low),
+                after: vec!["2".into(), "ab".into()],
+            })
+        );
+        assert_eq!(
+            asked(&["edit", "3", "--priority", "high"]),
+            Some(What::Edit {
+                selector: "3".into(),
+                title: None,
+                body: None,
+                priority: Some(Priority::High),
+                after: None,
+            })
+        );
+        assert_eq!(
+            asked(&["edit", "3", "--after", "none"]),
+            Some(What::Edit {
+                selector: "3".into(),
+                title: None,
+                body: None,
+                priority: None,
+                after: Some(Vec::new()),
+            })
+        );
+        assert_eq!(asked(&["edit", "3", "--priority", "urgent"]), None);
+        assert_eq!(
+            asked(&["edit", "3", "--priority", "low", "--priority", "high"]),
+            None
+        );
+        assert_eq!(asked(&["list", "--priority", "low"]), None);
+    }
+
+    #[test]
+    fn a_listing_says_which_priority_an_issue_has_and_what_it_waits_for() {
+        let mut first = saved(LocalIssueState::Running);
+        first.id = "first".into();
+        let mut later = saved(LocalIssueState::Open);
+        later.priority = Priority::Low;
+        later.after = vec!["first".into(), "gone".into()];
+        let all = vec![(1, first), (2, later)];
+
+        let text = Shown::Issues(all.clone()).render(false, &all);
+        assert!(
+            text.ends_with("#2  open       /project  Fix it  [low]  waits on #1"),
+            "{text}"
+        );
+        let listed: Value =
+            serde_json::from_str(&Shown::Issues(all.clone()).render(true, &all)).unwrap();
+        let issue = &listed["result"]["issues"][1];
+        assert_eq!(
+            (&issue["priority"], &issue["after"], &issue["waiting_on"]),
+            (
+                &Value::from("low"),
+                &serde_json::json!([1]),
+                &serde_json::json!([1])
+            )
+        );
+        let shown = Shown::One(2, all[1].1.clone()).render(false, &all);
+        assert!(
+            shown.contains("\npriority: low\n") && shown.contains("\nwaits on: #1"),
+            "{shown}"
+        );
     }
 
     fn saved(state: LocalIssueState) -> LocalIssue {
@@ -462,6 +625,8 @@ mod tests {
             error: Some("It failed".into()),
             schedule: None,
             attempts: Vec::new(),
+            priority: Default::default(),
+            after: Vec::new(),
         }
     }
 
@@ -525,7 +690,9 @@ mod tests {
                 title: "Fix".into(),
                 body: Some("-".into()),
                 dir: Some(".".into()),
-                project: None
+                project: None,
+                priority: None,
+                after: Vec::new(),
             })
         );
         assert_eq!(asked(&["create", "--body", "text"]), None);
@@ -552,7 +719,9 @@ mod tests {
                 title: "Edit users".into(),
                 body: None,
                 dir: None,
-                project: Some("ec".into())
+                project: Some("ec".into()),
+                priority: None,
+                after: Vec::new(),
             })
         );
         assert_eq!(
@@ -589,17 +758,20 @@ mod tests {
     fn issues_are_listed_one_to_a_line_and_shown_with_their_request() {
         let all = vec![(3, saved(LocalIssueState::Failed))];
         assert_eq!(
-            Shown::Issues(all.clone()).render(false),
+            Shown::Issues(all.clone()).render(false, &[]),
             "#3  failed     /project  Fix it"
         );
-        assert_eq!(Shown::Issues(vec![]).render(false), "No local issues");
-        let shown = Shown::One(3, saved(LocalIssueState::Failed)).render(false);
-        assert!(shown.starts_with("#3 Fix it\nstate: failed\ndir: /project\nid: ab12"));
+        assert_eq!(Shown::Issues(vec![]).render(false, &[]), "No local issues");
+        let shown = Shown::One(3, saved(LocalIssueState::Failed)).render(false, &[]);
+        assert!(
+            shown
+                .starts_with("#3 Fix it\nstate: failed\npriority: normal\ndir: /project\nid: ab12")
+        );
         assert!(shown.contains("session: 0f") && shown.contains("error: It failed"));
         assert!(shown.ends_with("\n\nDetails"));
         assert_eq!(
             Shown::Changed(LocalIssueAction::Delete, 3, saved(LocalIssueState::Closed))
-                .render(false),
+                .render(false, &[]),
             "#3 deleted  Fix it"
         );
     }
@@ -617,10 +789,10 @@ mod tests {
             kept: Some("2 changed files".into()),
         });
         assert_eq!(
-            Shown::Issues(vec![(3, task.clone())]).render(false),
+            Shown::Issues(vec![(3, task.clone())]).render(false, &[]),
             "#3  orphan     /project  Fix it"
         );
-        let shown = Shown::One(3, task).render(false);
+        let shown = Shown::One(3, task).render(false, &[]);
         assert!(shown.contains("state: orphan"), "{shown}");
         assert!(
             shown.contains("left behind: api  /tasks/t/api  (2 changed files)"),
@@ -631,7 +803,7 @@ mod tests {
     #[test]
     fn json_wraps_a_result_the_way_a_scripts_reads_it() {
         let all = vec![(3, saved(LocalIssueState::Waiting))];
-        let listed: Value = serde_json::from_str(&Shown::Issues(all).render(true)).unwrap();
+        let listed: Value = serde_json::from_str(&Shown::Issues(all).render(true, &[])).unwrap();
         assert_eq!(listed["ok"], true);
         let issue = &listed["result"]["issues"][0];
         assert_eq!(issue["number"], 3);
@@ -641,7 +813,7 @@ mod tests {
         assert_eq!(issue["body"], "Details");
         let deleted: Value = serde_json::from_str(
             &Shown::Changed(LocalIssueAction::Delete, 3, saved(LocalIssueState::Closed))
-                .render(true),
+                .render(true, &[]),
         )
         .unwrap();
         assert_eq!(deleted["result"]["deleted"], true);

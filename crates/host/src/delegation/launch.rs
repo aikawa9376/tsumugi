@@ -218,7 +218,7 @@ When your first prompt says you are a worker supervised by another session, call
 \n\n\
 For a task without steps, use its optional `progress` percentage from 0 to 100 to report partial completion; tasks with steps get their progress from their weighted steps. Before work of several steps, record its plan with `timeline_tasks`, which the user follows in Tsumugi, and keep it current as you go, in place of a todo list. \
 When the user asks to file a local issue, use `create_local_issue` to save its title and body for later. If asked to research and file an issue, do the research and include its findings and follow-up work in the body. Saving an issue does not start it; the user starts it from Issues. \
-Read local issues with `local_issues` and `local_issue`; close one with `close_local_issue` only when the user asks you to or its work is done and checked. Starting and deleting issues stay with the user. \
+Read local issues with `local_issues` and `local_issue`, which list them by priority and say what each still waits for; give one a `priority` or the issues it follows with `create_local_issue` or `order_local_issue`; close one with `close_local_issue` only when the user asks you to or its work is done and checked. Starting and deleting issues stay with the user. \
 \n\n\
 The user keeps links to material about the project — configuration files, documents, sites — as its resources, which are only references. \
 When they point at such material loosely, as in \"check the conf link\" or \"see the docs I linked\", call `resources` with their words as `query` and read what it names with your own tools, before you guess where it is. \

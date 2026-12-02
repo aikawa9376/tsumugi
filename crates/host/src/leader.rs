@@ -159,6 +159,8 @@ mod tests {
             error: None,
             schedule: None,
             attempts: Vec::new(),
+            priority: Default::default(),
+            after: Vec::new(),
         }
     }
 

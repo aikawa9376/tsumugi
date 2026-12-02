@@ -184,6 +184,8 @@ mod tests {
             dir: dir.into(),
             title: title.into(),
             body: "Try this several ways.".into(),
+            priority: Default::default(),
+            after: Vec::new(),
         };
         let id = new.id.clone();
         store.add_local_issue(new).unwrap();

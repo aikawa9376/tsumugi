@@ -37,6 +37,8 @@ pub(super) async fn create_local_issue(
         dir,
         title: asked.title,
         body: asked.body,
+        priority: asked.priority.unwrap_or_default(),
+        after: asked.after,
     };
     let saved = context
         .call(move |store| {
@@ -75,11 +77,17 @@ pub(super) async fn local_issues(
         tsumugi_sys::fs::canonicalize(&dir).unwrap_or(dir)
     });
     let all = context.call(|store| store.numbered_local_issues()).await?;
-    let issues: Vec<Value> = all
+    let mut listed: Vec<&(u64, tsumugi_model::LocalIssue)> = all
         .iter()
         .filter(|(_, issue)| state.is_none_or(|state| issue.state == state))
         .filter(|(_, issue)| dir.as_ref().is_none_or(|dir| issue.dir.starts_with(dir)))
-        .map(|(number, issue)| crate::local_issues::view(*number, issue))
+        .collect();
+    // The order the issues are to be worked in; the sort keeps the order of
+    // saving within one priority.
+    listed.sort_by_key(|(_, issue)| issue.priority);
+    let issues: Vec<Value> = listed
+        .into_iter()
+        .map(|(number, issue)| crate::local_issues::view(*number, issue, &all))
         .collect();
     Ok(serde_json::json!({"issues": issues}))
 }
@@ -89,10 +97,29 @@ pub(super) async fn local_issue(
     context: &Context,
     asked: protocol::LocalIssueName,
 ) -> Result<Value> {
-    let (number, issue) = context
-        .call(move |store| store.local_issue_named(&asked.issue))
+    let (number, issue, all) = context
+        .call(move |store| {
+            let (number, issue) = store.local_issue_named(&asked.issue)?;
+            Ok((number, issue, store.numbered_local_issues()?))
+        })
         .await?;
-    Ok(serde_json::json!({"issue": crate::local_issues::view(number, &issue)}))
+    Ok(serde_json::json!({"issue": crate::local_issues::view(number, &issue, &all)}))
+}
+
+/// Change an issue's priority or the issues it follows. It starts nothing,
+/// so an agent may do it.
+pub(super) async fn order_local_issue(
+    context: &Context,
+    asked: protocol::OrderLocalIssue,
+) -> Result<Value> {
+    let (number, issue, all) = context
+        .call(move |store| {
+            let (number, issue) =
+                store.set_local_issue_order(&asked.issue, asked.priority, asked.after)?;
+            Ok((number, issue, store.numbered_local_issues()?))
+        })
+        .await?;
+    Ok(serde_json::json!({"issue": crate::local_issues::view(number, &issue, &all)}))
 }
 
 /// Close, reopen or cancel a local issue. Starting one authorizes an agent
@@ -113,10 +140,13 @@ pub(super) async fn change_local_issue(
             ),
         ));
     }
-    let (number, issue) = context
-        .call(move |store| store.act_on_local_issue(&asked.issue, action))
+    let (number, issue, all) = context
+        .call(move |store| {
+            let (number, issue) = store.act_on_local_issue(&asked.issue, action)?;
+            Ok((number, issue, store.numbered_local_issues()?))
+        })
         .await?;
-    Ok(serde_json::json!({"issue": crate::local_issues::view(number, &issue)}))
+    Ok(serde_json::json!({"issue": crate::local_issues::view(number, &issue, &all)}))
 }
 
 /// The project a command names by `dir`, or else the caller's: the root of
@@ -1076,7 +1106,8 @@ async fn start_attempts(
         crate::attempts::start(host, settings, issue, start.attempts, Some(opener), None)
             .await
             .map_err(|error| Error::new(Code::Refused, error))?;
-    answer(serde_json::json!({"issue": crate::local_issues::view(number, &issue)}))
+    let all = context.call(|store| store.numbered_local_issues()).await?;
+    answer(serde_json::json!({"issue": crate::local_issues::view(number, &issue, &all)}))
 }
 
 /// Start the session `start` asks for, once what it asks was found fit.
