@@ -54,6 +54,11 @@ fn ctrl(name: &str) -> Msg {
     Msg::PickerKey(Key::new(name).ctrl())
 }
 
+/// The key that turns the picker between its list and its tree.
+fn tree_key() -> Msg {
+    Msg::PickerKey(Key::new("F").ctrl().shift())
+}
+
 /// A window with a session `a` running in `/r/a`, the picker open on it.
 fn picking() -> Scenario {
     Scenario::new()
@@ -221,16 +226,25 @@ fn a_row_past_the_list_chooses_nothing() {
 }
 
 #[test]
-fn ctrl_f_turns_to_the_directory_tree_and_back() {
-    let run = picking().send(ctrl("f"));
+fn ctrl_shift_f_turns_to_the_directory_tree_and_back() {
+    let run = picking().send(tree_key());
     assert_eq!(picker(&run).mode, Mode::Tree);
-    let run = run.send(ctrl("f"));
+    let run = run.send(tree_key());
     assert_eq!(picker(&run).mode, Mode::List);
+}
+
+#[test]
+fn ctrl_f_without_shift_does_not_turn_the_picker() {
+    // A keyboard integration rewrites Ctrl+f, so the two keys are not alike.
+    let run = picking().send(ctrl("f"));
+    assert_eq!(picker(&run).mode, Mode::List);
+    let run = picking().send(tree_key()).send(ctrl("f"));
+    assert_eq!(picker(&run).mode, Mode::Tree);
 }
 
 /// The picker on its tree, the home directory listed.
 fn in_tree() -> Scenario {
-    let run = picking().send(ctrl("f"));
+    let run = picking().send(tree_key());
     run.tell(dirs(HOME, &["src", ".config", "docs"]))
 }
 
@@ -240,7 +254,7 @@ fn cursor(run: &Scenario) -> Option<PathBuf> {
 
 #[test]
 fn the_tree_starts_inside_the_home_directory_once_it_is_listed() {
-    let run = picking().send(ctrl("f"));
+    let run = picking().send(tree_key());
     assert_eq!(cursor(&run), Some(HOME.into()));
     let run = run.tell(dirs(HOME, &["src", "docs"]));
     assert_eq!(cursor(&run), Some("/Users/me/docs".into()));
@@ -403,7 +417,7 @@ fn choosing_a_directory_to_add_keeps_it_in_the_tree_and_starts_nothing() {
         (adding().send(key("Enter")), "/r/a"),
         (
             adding()
-                .send(ctrl("f"))
+                .send(tree_key())
                 .tell(dirs(HOME, &["src"]))
                 .send(key("Enter")),
             "/Users/me/src",

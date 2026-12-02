@@ -30,7 +30,7 @@ fn the_picker_going_to_a_session_hints_at_the_keys_bound_over_the_window_and_its
             ("Ctrl+e", "Neovim"),
             ("Ctrl+t", "add to tree"),
             ("Ctrl+g", "next scope"),
-            ("Ctrl+f", "file tree"),
+            ("Ctrl+Shift+F", "file tree"),
             ("Esc", "close"),
         ]
     );
@@ -54,7 +54,7 @@ fn the_picker_s_file_tree_hints_at_the_filer_s_keys() {
         ("h", "close"),
         ("!", "hidden"),
         ("Enter", "choose"),
-        ("Ctrl+f", "list"),
+        ("Ctrl+Shift+F", "list"),
         ("Esc", "close"),
     ] {
         assert!(shown.contains(&hint), "{hint:?} in {shown:?}");

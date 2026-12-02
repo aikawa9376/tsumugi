@@ -471,7 +471,9 @@ pub(crate) fn press(state: &mut ViewState, key: &Key) -> Vec<Effect> {
         return Vec::new();
     };
     match open {
-        Picking::Go(p) if ctrl && key.key == "f" => {
+        // Shift is part of the key: a keyboard integration that follows the
+        // input-context feed rewrites Ctrl+f, but not a key held with Shift.
+        Picking::Go(p) if ctrl && key.shift && key.key.eq_ignore_ascii_case("f") => {
             p.toggle_mode();
             return Vec::new();
         }

@@ -75,24 +75,6 @@ fn input_target_leaves_neovim_for_gui_focus_and_every_overlay() {
 }
 
 #[test]
-fn input_target_leaves_the_picker_its_own_ctrl_keys() {
-    // A keyboard integration turns Ctrl+f into Right under `gui`; the
-    // picker takes Ctrl+f, Ctrl+n and Ctrl+k as commands, so it reports raw
-    // keys, while anything drawn over it still reports `gui`.
-    let mut state = state();
-    crate::update::step(&mut state, Msg::PickerOpen);
-    assert!(state.picker.open.is_some());
-    assert_eq!(input_target(&state, &probe()), InputTarget::Terminal);
-    state.content.focus = Area::Sidebar;
-    assert_eq!(input_target(&state, &probe()), InputTarget::Terminal);
-    state.chrome.focused = false;
-    assert_eq!(input_target(&state, &probe()), InputTarget::Gui);
-    state.chrome.focused = true;
-    state.chrome.keys_help = Some(Vec::new());
-    assert_eq!(input_target(&state, &probe()), InputTarget::Gui);
-}
-
-#[test]
 fn input_target_prioritizes_direct_keys_then_reader_then_agent_answers() {
     let mut state = state();
     state.console.dialog = true;

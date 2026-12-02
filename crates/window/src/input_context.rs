@@ -19,16 +19,8 @@ fn runtime_root(xdg: Option<OsString>, uid: u32) -> PathBuf {
         .map_or_else(|| PathBuf::from(format!("/run/user/{uid}")), PathBuf::from)
 }
 
-/// What to publish for `target` given where the page's keys are: a native
-/// field reports `gui`, but the field of `own_field`, such as the picker's,
-/// is the window's own and keeps its keys routed as `target` says.
-pub(crate) fn page_target(
-    target: InputTarget,
-    window: bool,
-    routing_field: bool,
-    own_field: bool,
-) -> InputTarget {
-    if window && (routing_field || own_field) {
+pub(crate) fn page_target(target: InputTarget, window: bool, routing_field: bool) -> InputTarget {
+    if window && routing_field {
         target
     } else {
         InputTarget::Gui
@@ -256,12 +248,7 @@ pub(crate) fn use_input_context(ui: &crate::shell::Ui, focused: Signal<bool>) {
                 ui.consoles.reader.read(),
             );
             let target = ui.app.input_target(&ui.probe());
-            publisher.update(page_target(
-                target,
-                ui.app.chrome.read().focused,
-                focused(),
-                ui.app.picker.read().open.is_some(),
-            ));
+            publisher.update(page_target(target, ui.app.chrome.read().focused, focused()));
         }
     });
 }

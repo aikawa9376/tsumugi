@@ -433,6 +433,16 @@ mod tests {
     }
 
     #[test]
+    fn ctrl_shift_f_stays_a_key_of_its_own_apart_from_ctrl_f() {
+        // The picker's tree key: an integration rewrites Ctrl+f, never a key
+        // held with Shift, so the two must not be named alike.
+        let shifted = pressed("F", "KeyF", "cs");
+        assert_eq!(shifted, Key::new("F").ctrl().shift());
+        assert_ne!(shifted, pressed("f", "KeyF", "c"));
+        assert_eq!(pressed("f", "KeyF", "cs"), shifted);
+    }
+
+    #[test]
     fn a_letter_typed_plain_keeps_its_case() {
         assert_eq!(pressed("F", "KeyF", "s"), Key::new("F").shift());
         assert_eq!(pressed("F", "KeyF", ""), Key::new("F"));

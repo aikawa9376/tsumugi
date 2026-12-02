@@ -113,7 +113,7 @@ pub fn picker(keymap: &Keymap, open: &Picking) -> Vec<Hint> {
                         .then(|| Hint::new("Ctrl+g", "next scope"))
                         .map(Some),
                 )
-                .chain([Some(Hint::new("Ctrl+f", "file tree")), close()])
+                .chain([Some(Hint::new("Ctrl+Shift+F", "file tree")), close()])
                 .collect(),
                 Mode::Tree => {
                     let filer = [Context::Filer];
@@ -128,7 +128,7 @@ pub fn picker(keymap: &Keymap, open: &Picking) -> Vec<Hint> {
                     .iter()
                     .map(|(a, d)| bound(keymap, &filer, a, d))
                     .chain(there)
-                    .chain([Some(Hint::new("Ctrl+f", "list")), close()])
+                    .chain([Some(Hint::new("Ctrl+Shift+F", "list")), close()])
                     .collect()
                 }
             }
