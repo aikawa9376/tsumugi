@@ -43,4 +43,8 @@ and direct input to agents, including their questions and permission dialogs.
 Vim's modes do not change these destinations.
 
 GUI controls, overlays, native fields, Settings and native menus report `gui`.
-Losing application focus also reports `gui`.
+The picker is the exception: its Ctrl keys, such as `Ctrl+f` for its file tree,
+are commands of its own, so while it is open, query field included, it reports
+`terminal` and an integration leaves those keys as typed. Anything opened over
+the picker, a menu or the keys help, reports `gui`. Losing application focus
+also reports `gui`.

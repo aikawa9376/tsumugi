@@ -69,10 +69,24 @@ fn native_fields_and_a_page_without_focus_publish_gui() {
         (false, true, InputTarget::Gui),
     ] {
         assert_eq!(
-            page_target(InputTarget::Neovim, window, routing_field),
+            page_target(InputTarget::Neovim, window, routing_field, false),
             want
         );
     }
+}
+
+#[test]
+fn the_pickers_own_field_publishes_the_target_the_window_chose() {
+    // Its field takes the keys instead of the hidden text area, but the
+    // window routes them all the same.
+    assert_eq!(
+        page_target(InputTarget::Terminal, true, false, true),
+        InputTarget::Terminal
+    );
+    assert_eq!(
+        page_target(InputTarget::Terminal, false, false, true),
+        InputTarget::Gui
+    );
 }
 
 #[tokio::test]
