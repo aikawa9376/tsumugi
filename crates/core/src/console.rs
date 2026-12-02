@@ -161,11 +161,16 @@ fn receiver(state: &ViewState, probe: &Probe) -> Receiver {
 /// Where ordinary keys go now. A reader merely alive behind live output,
 /// or an editor shown behind an overlay, does not hold the keyboard.
 pub fn input_target(state: &ViewState, probe: &Probe) -> InputTarget {
-    if !state.chrome.focused
-        || overlay::holder(state).is_some()
-        || !state.console.pending.is_empty()
-    {
+    if !state.chrome.focused || !state.console.pending.is_empty() {
         return InputTarget::Gui;
+    }
+    match overlay::holder(state) {
+        // The picker's Ctrl keys are its commands, not a text field's
+        // editing keys, so an integration that turns Ctrl+f into Right for
+        // `gui` must leave them as they are.
+        Some(overlay::Holder::Picker) => return InputTarget::Terminal,
+        Some(_) => return InputTarget::Gui,
+        None => {}
     }
     if state.floating.focused {
         return InputTarget::Terminal;

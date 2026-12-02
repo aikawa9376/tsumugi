@@ -125,13 +125,7 @@ impl Message {
                 alt,
                 shift,
                 meta,
-            } => Some(Key {
-                key: key.clone(),
-                ctrl: *ctrl,
-                alt: *alt,
-                shift: *shift,
-                meta: *meta,
-            }),
+            } => Some(named(key, "", *ctrl, *alt, *shift, *meta)),
             _ => None,
         }
     }
@@ -315,21 +309,69 @@ pub fn edits_text(key: &Key) -> bool {
         )
 }
 
+/// The key the browser reports as `key` with `code` for the physical key,
+/// and the modifiers held, as the window's bindings write it.
+///
+/// A key held with Ctrl or Alt names the same key whatever else changes it:
+/// CapsLock makes Ctrl+f report `F` and Shift reports `G`, so a letter is
+/// lower case unless Shift is held; WebKitGTK reports Shift+Tab by the name
+/// of the key it is, `ISO_Left_Tab`; and an input method that took the key
+/// before the page did leaves `Process` or nothing to name it by, though
+/// `code` still says which key it was.
+pub fn named(key: &str, code: &str, ctrl: bool, alt: bool, shift: bool, meta: bool) -> Key {
+    let command = ctrl || alt || meta;
+    let by_code = || match code {
+        "Tab" => Some("Tab".to_string()),
+        c => c
+            .strip_prefix("Key")
+            .filter(|l| l.len() == 1)
+            .map(|l| l.to_ascii_lowercase()),
+    };
+    let (key, shift) = match key {
+        "ISO_Left_Tab" => ("Tab".to_string(), true),
+        "Process" | "Unidentified" | "Dead" if ctrl || alt => {
+            (by_code().unwrap_or_else(|| key.to_string()), shift)
+        }
+        k => (k.to_string(), shift),
+    };
+    let key = match key.as_bytes() {
+        [letter] if command && letter.is_ascii_alphabetic() => match shift {
+            true => key.to_ascii_uppercase(),
+            false => key.to_ascii_lowercase(),
+        },
+        _ => key,
+    };
+    Key {
+        key,
+        ctrl,
+        alt,
+        shift,
+        meta,
+    }
+}
+
 /// A key pressed in a text field, or [`None`] while an input method composes
 /// with it.
 pub fn of_field(e: &dioxus::prelude::KeyboardData) -> Option<Key> {
     use dioxus::prelude::{Modifiers, ModifiersInteraction};
-    if e.is_composing() {
-        return None;
-    }
     let held = e.modifiers();
-    Some(Key {
-        key: e.key().to_string(),
-        ctrl: held.contains(Modifiers::CONTROL),
-        alt: held.contains(Modifiers::ALT),
-        shift: held.contains(Modifiers::SHIFT),
-        meta: held.contains(Modifiers::META),
-    })
+    let key = named(
+        &e.key().to_string(),
+        &e.code().to_string(),
+        held.contains(Modifiers::CONTROL),
+        held.contains(Modifiers::ALT),
+        held.contains(Modifiers::SHIFT),
+        held.contains(Modifiers::META),
+    );
+    trace(|| {
+        format!(
+            "field key={:?} code={} composing={} -> {key:?}",
+            e.key().to_string(),
+            e.code(),
+            e.is_composing()
+        )
+    });
+    (!e.is_composing()).then_some(key)
 }
 
 #[cfg(test)]
@@ -368,6 +410,50 @@ mod tests {
         }
         assert!(!edits_text(&Key::new("k").meta()));
         assert!(!edits_text(&Key::new("v").meta().ctrl()));
+    }
+
+    fn pressed(key: &str, code: &str, mods: &str) -> Key {
+        named(
+            key,
+            code,
+            mods.contains('c'),
+            mods.contains('a'),
+            mods.contains('s'),
+            mods.contains('m'),
+        )
+    }
+
+    #[test]
+    fn a_letter_held_with_ctrl_is_the_same_key_whatever_caps_lock_does() {
+        assert_eq!(pressed("f", "KeyF", "c"), Key::new("f").ctrl());
+        assert_eq!(pressed("F", "KeyF", "c"), Key::new("f").ctrl());
+        assert_eq!(pressed("G", "KeyG", "cs"), Key::new("G").ctrl().shift());
+        assert_eq!(pressed("g", "KeyG", "cs"), Key::new("G").ctrl().shift());
+        assert_eq!(pressed("f", "KeyF", "a"), Key::new("f").alt());
+    }
+
+    #[test]
+    fn a_letter_typed_plain_keeps_its_case() {
+        assert_eq!(pressed("F", "KeyF", "s"), Key::new("F").shift());
+        assert_eq!(pressed("F", "KeyF", ""), Key::new("F"));
+    }
+
+    #[test]
+    fn shift_tab_is_tab_with_shift_even_as_webkitgtk_names_it() {
+        assert_eq!(pressed("ISO_Left_Tab", "Tab", "s"), Key::new("Tab").shift());
+        assert_eq!(pressed("Tab", "Tab", "s"), Key::new("Tab").shift());
+    }
+
+    #[test]
+    fn a_key_an_input_method_took_is_named_by_the_key_it_was_when_ctrl_or_alt_is_held() {
+        for name in ["Process", "Unidentified", "Dead"] {
+            assert_eq!(pressed(name, "KeyF", "c"), Key::new("f").ctrl(), "{name}");
+            assert_eq!(pressed(name, "KeyF", "cs"), Key::new("F").ctrl().shift());
+            assert_eq!(pressed(name, "Tab", "cs"), Key::new("Tab").ctrl().shift());
+        }
+        // Plain, it is what the input method is composing with.
+        assert_eq!(pressed("Process", "KeyF", ""), Key::new("Process"));
+        assert_eq!(pressed("Process", "Space", "c"), Key::new("Process").ctrl());
     }
 
     fn read(json: &str) -> Message {

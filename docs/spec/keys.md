@@ -55,6 +55,9 @@ their buttons. The keys a picker takes besides, such as `Ctrl+f` for its file
 tree, are its own
 ([the tree](tree.md#going-to-a-session-or-starting-one),
 [sessions](sessions.md#resuming-a-past-conversation)).
+A key held with Ctrl or Alt is the same key whether Caps Lock is on, an input
+method is on, or the platform names Shift+Tab differently, so `Ctrl+f` and
+`Shift+Tab` work in a text field as they do anywhere else.
 
 ## Where the keys go
 

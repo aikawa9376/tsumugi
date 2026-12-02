@@ -170,7 +170,12 @@ const onKey = (e, astray) => {
     return;
   }
   if (command(e)) return;
-  if (e.isComposing || e.keyCode === 229 || e.key === 'Process') {
+  // An input method that took a key before the page did leaves `Process`
+  // for its name, but a key held with Ctrl or Alt is never part of a
+  // composition: `code` says which key it was, and it is a command.
+  const taken = e.keyCode === 229 || e.key === 'Process' || e.key === 'Unidentified';
+  const byCode = !e.isComposing && taken && (e.ctrlKey || e.altKey) && /^(Key[A-Z]|Tab)$/.exec(e.code);
+  if (!byCode && (e.isComposing || taken)) {
     dropped();
     return;
   }
@@ -196,7 +201,7 @@ const onKey = (e, astray) => {
   e.preventDefault();
   // Option turns a letter into another character on macOS (Option-h is
   // "˙"); the key itself is what a binding or a terminal's Meta means.
-  let name = e.key;
+  let name = byCode ? (e.code === 'Tab' ? 'Tab' : e.code.slice(-1).toLowerCase()) : e.key;
   const base = e.altKey && /^(Key[A-Z]|Digit[0-9])$/.exec(e.code);
   if (base) {
     name = e.code.slice(-1);
