@@ -3347,6 +3347,8 @@ pub(crate) mod tests {
             attempts: Vec::new(),
             project: Some("p".into()),
             members: Vec::new(),
+            priority: Default::default(),
+            after: Vec::new(),
         }
     }
 
