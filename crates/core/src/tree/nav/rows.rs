@@ -504,7 +504,7 @@ pub fn issues_in<'a>(
     root: &Path,
     issues: &'a [tsumugi_model::LocalIssue],
 ) -> Vec<&'a tsumugi_model::LocalIssue> {
-    issues
+    let mut here: Vec<_> = issues
         .iter()
         .filter(|issue| {
             tree.workspaces
@@ -519,7 +519,10 @@ pub fn issues_in<'a>(
                 .max_by_key(|(_, path)| path.components().count())
                 .is_some_and(|(owner, _)| owner == root)
         })
-        .collect()
+        .collect();
+    // Higher priorities first; the sort keeps the order of saving within one.
+    here.sort_by_key(|issue| issue.priority);
+    here
 }
 
 /// GitHub listings and local issues share the workspace's issue heading.

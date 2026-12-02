@@ -72,6 +72,11 @@ async fn answer(watched: &Watched, judged: &watch::Sender<Judged>, ask: Ask) -> 
         Ask::EditLocalIssue { id, title, body } => {
             crate::local_issues::edit_saved(watched, id, title, body).await
         }
+        Ask::OrderLocalIssue {
+            id,
+            priority,
+            after,
+        } => crate::local_issues::order_saved(watched, id, priority, after).await,
         Ask::StartLeader {
             issues,
             max_workers,

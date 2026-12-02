@@ -302,6 +302,8 @@ mod tests {
             dir: "/project with spaces/日本語".into(),
             title: "直してほしい".into(),
             body: "First line\nSecond line".into(),
+            priority: Default::default(),
+            after: Vec::new(),
         };
         let ask = Ask::QueueLocalIssue(new.clone());
         assert!(ask.mutates());
@@ -311,6 +313,11 @@ mod tests {
             id: new.id.clone(),
             title: Some("New".into()),
             body: None,
+        });
+        round_trips(Ask::OrderLocalIssue {
+            id: new.id.clone(),
+            priority: Some(tsumugi_model::Priority::High),
+            after: Some(vec!["2".into()]),
         });
         round_trips(Ask::StartLocalIssue { id: new.id.clone() });
         round_trips(Ask::StartLocalIssueAs {
@@ -463,6 +470,8 @@ mod tests {
                 error: None,
                 schedule: None,
                 attempts: Vec::new(),
+                priority: Default::default(),
+                after: Vec::new(),
             }],
         });
     }

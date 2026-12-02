@@ -136,6 +136,8 @@ fn Sheet(asked: NewTask) -> Element {
             title: trimmed,
             body: with_references(&request(), &attached),
             project: Some(asked.project.clone()),
+            priority: Default::default(),
+            after: Vec::new(),
         };
         let environment = environment.clone();
         let keep = keep.clone();

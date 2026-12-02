@@ -76,12 +76,12 @@ fn tools() -> Vec<Value> {
         ),
         tool(
             "create_local_issue",
-            "Save a local issue with a title and description in this environment, for example research findings and follow-up work. It stays open until the user presses Start in Issues; creating it never starts a session. When asked to research and file a local issue, do the research first and include the findings in the body.",
+            "Save a local issue with a title and description in this environment, for example research findings and follow-up work. Give it a `priority` (high, normal or low) when it matters more or less than the rest, and `after` when other issues are to be finished first. It stays open until the user presses Start in Issues; creating it never starts a session. When asked to research and file a local issue, do the research first and include the findings in the body.",
             schemars::schema_for!(super::protocol::CreateLocalIssue),
         ),
         tool(
             "local_issues",
-            "List the local issues of this environment with their numbers, states and directories, newest last. Narrow them by `state` or `dir`. Call it to see what the user has queued, what finished and what waits for them.",
+            "List the local issues of this environment with their numbers, states, priorities and directories, highest priority first and the earlier saved first within one. `waiting_on` names the issues each still waits for: work through them in this order, skipping those that wait. Narrow them by `state` or `dir`. Call it to see what the user has queued, what finished and what waits for them.",
             schemars::schema_for!(super::protocol::LocalIssues),
         ),
         tool(
@@ -103,6 +103,11 @@ fn tools() -> Vec<Value> {
             "cancel_local_issue",
             "Take back a local issue that is open or queued, so that no session starts for it. Starting, retrying and deleting issues stay with the user.",
             schemars::schema_for!(super::protocol::LocalIssueName),
+        ),
+        tool(
+            "order_local_issue",
+            "Change a local issue's priority (high, normal or low) or the issues it follows, by the number `local_issues` lists. The queue does not start an issue until the issues it follows are done or closed; this never starts work, and an order in which issues follow each other in a loop is refused. Do it when the user asks you to, or when you save issues that are to be worked in an order.",
+            schemars::schema_for!(super::protocol::OrderLocalIssue),
         ),
         tool(
             "add_task_repository",
@@ -353,6 +358,9 @@ fn command(name: &str, arguments: Value) -> std::result::Result<Command, String>
         }
         "cancel_local_issue" => {
             Command::CancelLocalIssue(serde_json::from_value(arguments).map_err(parsed)?)
+        }
+        "order_local_issue" => {
+            Command::OrderLocalIssue(serde_json::from_value(arguments).map_err(parsed)?)
         }
         "resources" => Command::Resources(serde_json::from_value(arguments).map_err(parsed)?),
         "add_task_repository" => {
@@ -1411,6 +1419,7 @@ mod tests {
                 "close_local_issue",
                 "reopen_local_issue",
                 "cancel_local_issue",
+                "order_local_issue",
                 "add_task_repository",
                 "resources",
                 "add_resource",

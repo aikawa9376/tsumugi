@@ -410,6 +410,8 @@ mod tests {
             title: "Edit users".into(),
             body: String::new(),
             project: Some("p1".into()),
+            priority: Default::default(),
+            after: Vec::new(),
         };
         let id = new.id.clone();
         store.add_local_issue(new).unwrap();

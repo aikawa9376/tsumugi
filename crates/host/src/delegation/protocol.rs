@@ -62,6 +62,7 @@ pub enum Command {
     CloseLocalIssue(LocalIssueName),
     ReopenLocalIssue(LocalIssueName),
     CancelLocalIssue(LocalIssueName),
+    OrderLocalIssue(OrderLocalIssue),
     /// The resources the user keeps in the caller's project.
     Resources(Resources),
     /// Have a worktree made of a repository of the task's project.
@@ -133,6 +134,7 @@ impl Command {
                 | Self::CloseLocalIssue(_)
                 | Self::ReopenLocalIssue(_)
                 | Self::CancelLocalIssue(_)
+                | Self::OrderLocalIssue(_)
                 | Self::AddResource(_)
                 | Self::RemoveResource(_)
                 | Self::Send(_)
@@ -333,6 +335,12 @@ pub struct CreateLocalIssue {
     /// The working directory on this work machine; the caller's when omitted.
     #[serde(default)]
     pub dir: Option<PathBuf>,
+    /// How soon it is to be worked: high, normal or low; normal when omitted.
+    #[serde(default)]
+    pub priority: Option<tsumugi_model::Priority>,
+    /// The issues it follows, each by its number as `local_issues` lists it or the start of its id: it is not started by the queue until each is done or closed.
+    #[serde(default)]
+    pub after: Vec<String>,
 }
 
 /// List the local issues of this environment.
@@ -353,6 +361,20 @@ pub struct LocalIssues {
 pub struct LocalIssueName {
     /// Its number as `local_issues` lists it, or the start of its id.
     pub issue: String,
+}
+
+/// Change how soon a local issue is worked, or which issues it follows.
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct OrderLocalIssue {
+    /// Its number as `local_issues` lists it, or the start of its id.
+    pub issue: String,
+    /// The new priority: high, normal or low; unchanged when omitted.
+    #[serde(default)]
+    pub priority: Option<tsumugi_model::Priority>,
+    /// The issues it follows from now on, each by number or the start of an id, in place of those it followed; an empty list frees it. Unchanged when omitted.
+    #[serde(default)]
+    pub after: Option<Vec<String>>,
 }
 
 /// Have the work host make a worktree of a repository of the task's project, for the task's work.

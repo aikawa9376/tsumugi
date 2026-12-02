@@ -21,6 +21,8 @@ async fn research_can_be_saved_as_a_local_issue_in_the_callers_directory_without
             title: "Compare Orca".into(),
             body: "Findings and proposed follow-up".into(),
             dir: None,
+            priority: None,
+            after: Vec::new(),
         },
     )
     .await
@@ -48,6 +50,8 @@ async fn research_can_be_saved_as_a_local_issue_in_the_callers_directory_without
             title: "Follow-up".into(),
             body: String::new(),
             dir: None,
+            priority: None,
+            after: Vec::new(),
         })
         .acts()
     );
@@ -676,6 +680,17 @@ async fn a_session_asleep_is_listed_as_asleep_and_one_that_exited_or_ended_is_no
 }
 
 async fn saved(context: &Context, caller: &Session, title: &str, dir: &Path) -> String {
+    saved_ordered(context, caller, title, dir, None, &[]).await
+}
+
+async fn saved_ordered(
+    context: &Context,
+    caller: &Session,
+    title: &str,
+    dir: &Path,
+    priority: Option<tsumugi_model::Priority>,
+    after: &[&str],
+) -> String {
     let result = create_local_issue(
         context,
         caller,
@@ -683,6 +698,8 @@ async fn saved(context: &Context, caller: &Session, title: &str, dir: &Path) -> 
             title: title.into(),
             body: format!("About {title}"),
             dir: Some(dir.into()),
+            priority,
+            after: after.iter().map(|s| (*s).into()).collect(),
         },
     )
     .await
@@ -746,6 +763,90 @@ async fn an_agent_lists_the_environments_issues_by_state_and_reads_one_by_number
     assert_eq!(bad.code, Code::Invalid);
     let read = local_issue(&context, named("1")).await.unwrap();
     assert_eq!(read["issue"]["body"], "About first");
+}
+
+#[tokio::test]
+async fn an_agent_saves_issues_with_a_priority_and_lists_them_in_the_order_to_work_them() {
+    use tsumugi_model::Priority;
+    let (dir, context, caller, _) = conversation_watch("ordering");
+    saved(&context, &caller, "first", dir.path()).await;
+    saved_ordered(
+        &context,
+        &caller,
+        "later",
+        dir.path(),
+        Some(Priority::Low),
+        &[],
+    )
+    .await;
+    saved_ordered(
+        &context,
+        &caller,
+        "urgent",
+        dir.path(),
+        Some(Priority::High),
+        &["1"],
+    )
+    .await;
+
+    let listed = local_issues(&context, &caller, protocol::LocalIssues::default())
+        .await
+        .unwrap();
+    let numbers: Vec<_> = listed["issues"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|issue| issue["number"].as_u64().unwrap())
+        .collect();
+    assert_eq!(numbers, [3, 1, 2]);
+    let urgent = &listed["issues"][0];
+    assert_eq!(urgent["priority"], "high");
+    assert_eq!(urgent["after"], json!([1]));
+    assert_eq!(urgent["waiting_on"], json!([1]));
+
+    change_local_issue(&context, LocalIssueAction::Close, named("1"))
+        .await
+        .unwrap();
+    let read = local_issue(&context, named("3")).await.unwrap();
+    assert_eq!(read["issue"]["after"], json!([1]));
+    assert_eq!(read["issue"]["waiting_on"], json!([]));
+}
+
+#[tokio::test]
+async fn an_agent_changes_the_order_of_an_issue_but_a_loop_is_refused() {
+    use tsumugi_model::Priority;
+    let (dir, context, caller, _) = conversation_watch("reordering");
+    saved(&context, &caller, "one", dir.path()).await;
+    saved_ordered(&context, &caller, "two", dir.path(), None, &["1"]).await;
+    let order = |issue: &str, priority, after: Option<Vec<String>>| {
+        let context = context.clone();
+        let asked = protocol::OrderLocalIssue {
+            issue: issue.into(),
+            priority,
+            after,
+        };
+        async move { order_local_issue(&context, asked).await }
+    };
+
+    let moved = order("1", Some(Priority::Low), None).await.unwrap();
+    assert_eq!(moved["issue"]["priority"], "low");
+    let freed = order("2", None, Some(Vec::new())).await.unwrap();
+    assert_eq!(freed["issue"]["after"], json!([]));
+    order("2", None, Some(vec!["1".into()])).await.unwrap();
+    let looped = order("1", None, Some(vec!["2".into()])).await.unwrap_err();
+    assert_eq!(looped.code, Code::Invalid);
+    assert_eq!(
+        order("1", None, None).await.unwrap_err().code,
+        Code::Invalid
+    );
+    assert!(
+        Command::OrderLocalIssue(protocol::OrderLocalIssue {
+            issue: "1".into(),
+            priority: None,
+            after: None,
+        })
+        .acts()
+    );
 }
 
 #[tokio::test]
@@ -1309,6 +1410,8 @@ fn an_issue_is_worked_from_its_own_text_followed_by_what_the_opener_adds() {
         error: None,
         schedule: None,
         attempts: Vec::new(),
+        priority: Default::default(),
+        after: Vec::new(),
     };
 
     let alone = issue_prompt(41, &issue, "");

@@ -152,6 +152,39 @@ fn the_same_session_in_two_environments_is_two_rows() {
 const OAUTH: &str = "/api/.claude/worktrees/oauth";
 
 #[test]
+fn local_issues_are_listed_by_priority_and_then_in_the_order_they_were_saved() {
+    use tsumugi_model::{LocalIssue, LocalIssueState, Priority};
+    let tree = tree();
+    let issue = |id: &str, priority| LocalIssue {
+        members: Vec::new(),
+        project: None,
+        id: id.into(),
+        dir: OAUTH.into(),
+        title: id.into(),
+        body: String::new(),
+        state: LocalIssueState::Open,
+        record: None,
+        session: None,
+        error: None,
+        schedule: None,
+        attempts: Vec::new(),
+        priority,
+        after: Vec::new(),
+    };
+    let saved = [
+        issue("later", Priority::Low),
+        issue("first", Priority::Normal),
+        issue("urgent", Priority::High),
+        issue("second", Priority::Normal),
+    ];
+    let listed: Vec<_> = issues_in(&tree, Path::new("/api"), &saved)
+        .into_iter()
+        .map(|issue| issue.id.as_str())
+        .collect();
+    assert_eq!(listed, ["urgent", "first", "second", "later"]);
+}
+
+#[test]
 fn local_issues_share_the_issues_toggle_at_the_same_depth_as_github_issues() {
     use tsumugi_model::{LocalIssue, LocalIssueState};
     let tree = tree();
@@ -168,6 +201,8 @@ fn local_issues_share_the_issues_toggle_at_the_same_depth_as_github_issues() {
         error: None,
         schedule: None,
         attempts: Vec::new(),
+        priority: Default::default(),
+        after: Vec::new(),
     };
     let row = Item::LocalIssue(here(), issue.dir.clone(), issue.id.clone());
     let heading = on_github("/api", Listing::Issues);
@@ -220,6 +255,8 @@ fn local_issues_share_the_issues_toggle_at_the_same_depth_as_github_issues() {
         error: None,
         schedule: None,
         attempts: Vec::new(),
+        priority: Default::default(),
+        after: Vec::new(),
     }];
     let rows = items_with_issues(&here(), &tree, &folds, &|_| vec![], &github, &issues, &[]);
     let remote = Item::GitHubItem(here(), "/api".into(), Listing::Issues, 42);
@@ -559,6 +596,8 @@ fn a_listing_github_counts_empty_is_not_listed_unless_local_issues_fill_it() {
         error: None,
         schedule: None,
         attempts: Vec::new(),
+        priority: Default::default(),
+        after: Vec::new(),
     };
     assert!(listed(std::slice::from_ref(&issue)).contains(&("/web", Listing::Issues)));
     assert!(!listed(std::slice::from_ref(&issue)).contains(&("/web", Listing::Pulls)));
@@ -1829,6 +1868,8 @@ fn project_and_task() -> (
         schedule: None,
         attempts: Vec::new(),
         project: Some("p1".into()),
+        priority: Default::default(),
+        after: Vec::new(),
     };
     (tree, project, task)
 }

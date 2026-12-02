@@ -24,6 +24,13 @@ pub enum Ask {
         title: Option<String>,
         body: Option<String>,
     },
+    /// Change an issue's priority or the issues it follows, each by number or
+    /// the start of an id; what is not given stays.
+    OrderLocalIssue {
+        id: String,
+        priority: Option<tsumugi_model::Priority>,
+        after: Option<Vec<String>>,
+    },
     StartLocalIssue {
         id: String,
     },
