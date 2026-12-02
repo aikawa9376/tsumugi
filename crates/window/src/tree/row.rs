@@ -639,7 +639,7 @@ pub(crate) fn TreeRow(item: Item, context: RowContext, on: RowEvents) -> Element
                 issue.map_or_else(|| id.clone(), |issue| issue.title.clone()),
                 issue.map_or_else(
                     || "Local".into(),
-                    |issue| local_meta(issue, &work.map_or(&[][..], |w| &w.tree.local_issues)),
+                    |issue| local_meta(issue, work.map_or(&[][..], |w| &w.tree.local_issues)),
                 ),
                 issue.map(|issue| issue_glyph(issue.state)),
             )
