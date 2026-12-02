@@ -404,7 +404,10 @@ pub(crate) fn leader_prompt(
          If the user chose a Worker profile or model for this task, the host uses that choice for these starts.\n\
          4. Read what the workers did, have the repositories' gates run where they have one, and tell the user, repository by repository, \
          what changed, on which branch, how it was tested and what is left.\n\
-         Never merge, push or delete a branch unless the user says so.\n\n\
+         5. Before the task ends, ask the user whether to merge each worktree's branch into its repository's main checkout. \
+         For each one the user agrees to, call `merge_worktree` with `dir` set to the worktree's path and `remove` set, after a `check`. \
+         A branch left unmerged keeps its worktree when the task ends, and the task stands as unmerged until the user deals with it.\n\
+         Never push or delete a branch unless the user says so, and merge one only as step 5 says.\n\n\
          The request:\n\n{}\n",
         task.dir.display(),
         task.body
@@ -550,7 +553,7 @@ mod tests {
             "`add_task_repository`",
             "/data/projects/p1/tasks/t1",
             "`start_session`",
-            "Never merge, push",
+            "`merge_worktree`",
             "Members can edit their profile.",
         ] {
             assert!(told.contains(said), "{said} in {told}");

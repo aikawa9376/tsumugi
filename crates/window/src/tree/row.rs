@@ -174,14 +174,14 @@ const SYNCED: (&str, Icon, &str) = (
 type Glyph = (&'static str, Icon, &'static str);
 
 /// The mark of a task that ended with worktrees of its own left behind.
-const ORPHAN: Glyph = (
-    "state-glyph fail",
-    Icon::AlertTriangle,
-    "It ended with worktrees of its own left behind, holding work that would be lost",
+const UNMERGED: Glyph = (
+    "state-glyph wait",
+    Icon::GitBranch,
+    "It ended with work not yet merged into the main checkout",
 );
 
 /// What a task's row says after its title, the mark it draws, and the tip
-/// that says which worktrees it left behind and why, for an orphan.
+/// that says which worktrees it left behind and why, for one left unmerged.
 fn task_look(task: &LocalIssue, synced: bool) -> (String, Option<Glyph>, Option<String>) {
     let left = task.orphaned();
     let tip = (!left.is_empty()).then(|| {
@@ -190,14 +190,14 @@ fn task_look(task: &LocalIssue, synced: bool) -> (String, Option<Glyph>, Option<
             .map(|(member, why)| format!("{} ({why})", member.alias))
             .collect();
         format!(
-            "Its worktrees stayed when it ended, holding work that would be lost: {}. Deleting them, or a cleanup once nothing would be lost, ends this",
+            "Its worktrees stayed when it ended, holding work not yet merged: {}. Merging their branches into the main checkouts and a cleanup, or deleting them, ends this",
             left.join("; ")
         )
     });
     let glyph = if synced {
         Some(SYNCED)
     } else if tip.is_some() {
-        Some(ORPHAN)
+        Some(UNMERGED)
     } else {
         Some(issue_glyph(task.state))
     };
@@ -1171,7 +1171,7 @@ mod tests {
     }
 
     #[test]
-    fn a_task_that_left_a_worktree_behind_is_marked_an_orphan_and_says_why() {
+    fn a_task_that_left_a_worktree_behind_is_marked_unmerged_and_says_why() {
         let member = |alias: &str, kept: Option<&str>| tsumugi_model::project::TaskMember {
             alias: alias.into(),
             path: format!("/tasks/t/{alias}").into(),
@@ -1199,8 +1199,8 @@ mod tests {
         };
 
         let (meta, glyph, tip) = task_look(&task, false);
-        assert_eq!(meta, "orphan");
-        assert_eq!(glyph, Some(ORPHAN));
+        assert_eq!(meta, "done · unmerged");
+        assert_eq!(glyph, Some(UNMERGED));
         let tip = tip.unwrap();
         assert!(tip.contains("api (2 changed files)"), "{tip}");
         assert!(!tip.contains("web"), "{tip}");

@@ -162,6 +162,7 @@ pub fn entries(
             fold,
             offer(Action::TaskStart),
             offer(Action::TaskSync),
+            offer(Action::WorktreeMerge),
             offer(Action::TaskStop),
             offer(Action::TaskDelete),
             offer(Action::ProjectOpen),

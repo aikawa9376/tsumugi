@@ -151,13 +151,20 @@ impl LocalIssue {
         !self.orphaned().is_empty()
     }
 
-    /// How it stands as a word: its state's, or `orphan` once it ended with
-    /// worktrees of its own left behind.
+    /// How it stands in words: its state's, followed by `unmerged` once it
+    /// ended with worktrees of its own left behind. Work not yet merged is how
+    /// most tasks end, so it is said beside how the task ended rather than in
+    /// place of it.
     pub fn standing(&self) -> &'static str {
-        if self.is_orphan() {
-            "orphan"
-        } else {
-            self.state.word()
+        if !self.is_orphan() {
+            return self.state.word();
+        }
+        match self.state {
+            LocalIssueState::Done => "done · unmerged",
+            LocalIssueState::Failed => "failed · unmerged",
+            LocalIssueState::Cancelled => "cancelled · unmerged",
+            LocalIssueState::Closed => "closed · unmerged",
+            _ => "unmerged",
         }
     }
 }
@@ -484,12 +491,12 @@ mod tests {
     }
 
     #[test]
-    fn an_ended_task_with_a_worktree_left_behind_is_an_orphan() {
+    fn an_ended_task_with_a_worktree_left_behind_is_unmerged() {
         use LocalIssueState::*;
         let cases: &[(LocalIssueState, &[Option<&str>], &str)] = &[
-            (Done, &[None, Some("2 changed files")], "orphan"),
-            (Failed, &[Some("1 unmerged commit")], "orphan"),
-            (Cancelled, &[Some("1 unmerged commit")], "orphan"),
+            (Done, &[None, Some("2 changed files")], "done · unmerged"),
+            (Failed, &[Some("1 unmerged commit")], "failed · unmerged"),
+            (Cancelled, &[Some("1 unmerged commit")], "cancelled · unmerged"),
             (Done, &[None, None], "done"),
             (Done, &[], "done"),
             (Running, &[Some("2 changed files")], "running"),

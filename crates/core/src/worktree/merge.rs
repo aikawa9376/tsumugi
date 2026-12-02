@@ -19,6 +19,9 @@ use crate::tree::{self, nav::Item};
 /// the merge stands. Nothing is merged yet, and the main checkout is told
 /// not to be a worktree to merge.
 pub(crate) fn merge(state: &mut ViewState, row: &Item) -> Vec<Effect> {
+    if let Item::Task(environment, id) = row.own() {
+        return merge_task(state, environment, id);
+    }
     let Item::Worktree(environment, path) = row.own() else {
         return Vec::new();
     };
@@ -36,6 +39,31 @@ pub(crate) fn merge(state: &mut ViewState, row: &Item) -> Vec<Effect> {
         environment: environment.clone(),
         path: path.clone(),
     }]
+}
+
+/// Start merging the first worktree an ended task left unmerged, the same
+/// way as a worktree's row. Its row may not be in the tree, since a task's
+/// worktrees are listed under the task, so the task's own record names it.
+fn merge_task(state: &mut ViewState, environment: &EnvironmentId, id: &str) -> Vec<Effect> {
+    let work = state.hosts.work(environment);
+    let left = work
+        .and_then(|w| w.tree.local_issues.iter().find(|i| i.id == id))
+        .and_then(|task| {
+            task.orphaned()
+                .into_iter()
+                .next()
+                .map(|(member, _)| member.path.clone())
+        });
+    match left {
+        Some(path) => vec![Effect::WorktreeMergeInspect {
+            environment: environment.clone(),
+            path,
+        }],
+        None => status_line::notice(
+            &mut state.chrome.status,
+            "This task left no unmerged worktree".into(),
+        ),
+    }
 }
 
 /// The host said how merging the branch of the worktree at `path` stands:

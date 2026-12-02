@@ -269,6 +269,7 @@ fn a_project_s_headings_and_tasks_offer_what_their_keys_do_there() {
             Action::CursorGo,
             Action::TaskStart,
             Action::TaskSync,
+            Action::WorktreeMerge,
             Action::TaskStop,
             Action::TaskDelete,
             Action::ProjectOpen

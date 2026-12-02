@@ -777,7 +777,7 @@ mod tests {
     }
 
     #[test]
-    fn a_task_that_left_a_worktree_behind_is_listed_as_an_orphan_with_why() {
+    fn a_task_that_left_a_worktree_behind_is_listed_as_unmerged_with_why() {
         let mut task = saved(LocalIssueState::Done);
         task.members.push(tsumugi_model::project::TaskMember {
             alias: "api".into(),
@@ -790,10 +790,10 @@ mod tests {
         });
         assert_eq!(
             Shown::Issues(vec![(3, task.clone())]).render(false, &[]),
-            "#3  orphan     /project  Fix it"
+            "#3  done · unmerged  /project  Fix it"
         );
         let shown = Shown::One(3, task).render(false, &[]);
-        assert!(shown.contains("state: orphan"), "{shown}");
+        assert!(shown.contains("state: done · unmerged"), "{shown}");
         assert!(
             shown.contains("left behind: api  /tasks/t/api  (2 changed files)"),
             "{shown}"
