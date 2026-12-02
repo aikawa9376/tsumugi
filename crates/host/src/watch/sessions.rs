@@ -313,25 +313,10 @@ pub async fn read_sessions(
                         super::hold::settled(s.id, None);
                         let seen = screen
                             .as_ref()
-                            .and_then(|screen| past_report(&c.state, adapter, screen));
-                        let stuck = seen.is_none()
-                            && super::stuck::working_report_lost(
-                                s.id,
-                                &c.state,
-                                screen
-                                    .as_ref()
-                                    .and_then(|screen| adapter.screen_state(screen))
-                                    .as_ref(),
-                            );
-                        match seen {
-                            Some(seen) => Some(seen),
-                            // Its turn ended, and the report that says so was lost.
-                            None if stuck => Some(State::Done),
-                            None if ended(&c.state) => {
-                                behind(&c.state, super::behind::running(s.id, &c).await)
-                            }
-                            None => None,
-                        }
+                            .and_then(|screen| adapter.screen_state(screen));
+                        let lost = super::stuck::working_report_lost(s.id, &c.state, seen.as_ref());
+                        let running = ended(&c.state) && super::behind::running(s.id, &c).await;
+                        standing(&c.state, seen, lost, running).map(|(state, _)| state)
                     }
                     false => super::hold::settled(
                         s.id,
@@ -430,10 +415,43 @@ pub(crate) fn reads_past(reported: &State) -> bool {
     matches!(reported, State::Working | State::Done | State::Idle)
 }
 
+/// Why a session stands otherwise than its program reports.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Overrule {
+    /// Its screen shows what the report does not tell.
+    Screen,
+    /// Its screen has read idle under a report of working for so long that
+    /// the report that its turn ended is taken as lost.
+    Lost(Duration),
+    /// Its transcript tells of a subagent it started still running.
+    Transcript,
+}
+
+/// How a session whose program reports `reported` stands, and why, when it
+/// stands otherwise: its screen reads as `seen`, has read idle under a
+/// report of working for `lost` once the report is taken as lost, and a
+/// subagent it started is `running` or not. None when the report stands.
+/// The tree and `tsumugi session explain` both judge by this.
+pub(crate) fn standing(
+    reported: &State,
+    seen: Option<State>,
+    lost: Option<Duration>,
+    running: bool,
+) -> Option<(State, Overrule)> {
+    if let Some(state) = seen.and_then(|seen| past(reported, seen)) {
+        return Some((state, Overrule::Screen));
+    }
+    if let Some(idle) = lost {
+        // Its turn ended, and the report that says so was lost.
+        return Some((State::Done, Overrule::Lost(idle)));
+    }
+    behind(reported, running).map(|state| (state, Overrule::Transcript))
+}
+
 /// What a session whose program reports `reported` stands as, now that its
 /// screen reads as `seen`; none when the report stands, as
 /// [`past_report`] tells.
-pub(crate) fn past(reported: &State, seen: State) -> Option<State> {
+fn past(reported: &State, seen: State) -> Option<State> {
     match (reported, &seen) {
         (State::Working, State::Waiting(_)) => Some(seen),
         (reported, State::Background) if ended(reported) => Some(seen),
@@ -460,6 +478,7 @@ pub(crate) fn ended(reported: &State) -> bool {
 /// running behind a turn the report says ended, which brings the session
 /// back once it ends. A dialog the user opened, such as a picker, asks
 /// nothing of them and leaves the report standing.
+#[cfg(test)]
 fn past_report(
     reported: &State,
     adapter: &dyn tsumugi_agents::AgentAdapter,
@@ -685,6 +704,40 @@ mod tests {
             behind(&State::Waiting(tsumugi_model::Wait::Input), true),
             None
         );
+    }
+
+    #[test]
+    fn a_report_set_aside_is_set_aside_for_one_reason() {
+        use tsumugi_model::Wait;
+        let (idle, lost) = (Some(State::Idle), Some(Duration::from_secs(23)));
+        let at = |reported: State, seen: Option<State>, lost, running| {
+            standing(&reported, seen, lost, running)
+        };
+
+        assert_eq!(
+            at(State::Working, idle.clone(), lost, false),
+            Some((State::Done, Overrule::Lost(Duration::from_secs(23))))
+        );
+        assert_eq!(at(State::Working, idle.clone(), None, false), None);
+        assert_eq!(
+            at(
+                State::Working,
+                Some(State::Waiting(Wait::Input)),
+                None,
+                false
+            ),
+            Some((State::Waiting(Wait::Input), Overrule::Screen))
+        );
+        assert_eq!(
+            at(State::Done, Some(State::Background), None, true),
+            Some((State::Background, Overrule::Screen))
+        );
+        assert_eq!(
+            at(State::Done, idle.clone(), None, true),
+            Some((State::Background, Overrule::Transcript))
+        );
+        assert_eq!(at(State::Done, idle, None, false), None);
+        assert_eq!(at(State::Working, None, None, true), None);
     }
 
     #[test]

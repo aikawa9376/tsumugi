@@ -8,7 +8,7 @@ use tsumugi_agents::{Judgement, Verdict};
 use tsumugi_model::{Agent, StartupReadiness, State};
 
 use crate::watch::hold::Shown;
-use crate::watch::sessions;
+use crate::watch::sessions::{self, Overrule};
 
 pub(crate) const USAGE: &str = "usage: tsumugi session explain <session> [--json] | tsumugi session explain --file <path> --agent <claude|codex|pi|opencode> [--json]";
 
@@ -111,6 +111,9 @@ pub(crate) struct Explained {
     pub shown: Option<Shown>,
     /// Whether its transcript tells of a subagent it started still running.
     pub subagent_running: bool,
+    /// How long its screen has read idle under a report of working, once
+    /// the report is taken as lost.
+    pub lost: Option<Duration>,
     pub startup: Judgement<StartupReadiness>,
     pub start: Option<Start>,
     pub rules: RulesUsed,
@@ -141,11 +144,9 @@ impl Explained {
         if let Some(reported) = &self.reported {
             let reported = State::reported(&reported.state, reported.kind.as_deref());
             let seen = self.screen.as_ref().and_then(|s| s.value.clone());
-            if let Some(state) = seen.and_then(|seen| sessions::past(&reported, seen)) {
-                return (state, Source::Screen);
-            }
-            return match sessions::behind(&reported, self.subagent_running) {
-                Some(state) => (state, Source::Transcript),
+            return match sessions::standing(&reported, seen, self.lost, self.subagent_running) {
+                Some((state, Overrule::Screen | Overrule::Lost(_))) => (state, Source::Screen),
+                Some((state, Overrule::Transcript)) => (state, Source::Transcript),
                 None => (reported, Source::Reported),
             };
         }
@@ -196,6 +197,12 @@ impl Explained {
                     .into(),
             );
         }
+        if let Some(idle) = self.lost {
+            out.push(format!(
+                "lost: the report of working is taken as lost, as the screen has read idle under it for {}s",
+                idle.as_secs()
+            ));
+        }
         if self.subagent_running {
             out.push("subagents: one still runs".into());
         }
@@ -240,6 +247,7 @@ impl Explained {
             })),
             "held": self.shown.as_ref().is_some_and(|shown| shown.held),
             "subagent_running": self.subagent_running,
+            "report_lost_secs": self.lost.map(|idle| idle.as_secs()),
             "startup": {
                 "readiness": self.startup.value.map(readiness_key),
                 "verdict": verdict_json(&self.startup.verdict),
@@ -313,6 +321,7 @@ pub(crate) fn of_screen(agent: Agent, screen: &[String]) -> Explained {
         screen: Some(adapter.judge_state(screen)),
         shown: None,
         subagent_running: false,
+        lost: None,
         startup: adapter.judge_startup(screen),
         start: None,
         rules: RulesUsed::of(agent),
@@ -384,6 +393,11 @@ async fn of_session(asked: &str) -> Result<Explained, String> {
         .as_ref()
         .map(|s| State::reported(&s.state, s.kind.as_deref()));
     let read = reported.as_ref().is_none_or(sessions::reads_past);
+    let judged = read.then(|| adapter.judge_state(&screen));
+    let lost = reported.as_ref().and_then(|reported| {
+        let seen = judged.as_ref().and_then(|j| j.value.as_ref());
+        crate::watch::stuck::working_report_lost(native.id, reported, seen)
+    });
     let subagent_running = match reported.as_ref().is_some_and(sessions::ended) {
         true => crate::watch::behind::running(native.id, &c).await,
         false => false,
@@ -417,9 +431,10 @@ async fn of_session(asked: &str) -> Result<Explained, String> {
             kind: s.kind.clone(),
             msg: s.msg.clone(),
         }),
-        screen: read.then(|| adapter.judge_state(&screen)),
+        screen: judged,
         shown: crate::watch::hold::shown(native.id).filter(|_| reported.is_none() && read),
         subagent_running,
+        lost,
         startup: adapter.judge_startup(&screen),
         start,
         rules: RulesUsed::of(c.agent),
@@ -597,6 +612,35 @@ mod tests {
         assert!(text.contains("\nstate: background (from transcript)\n"));
         assert!(text.contains("\nsubagents: one still runs\n"));
         assert_eq!(e.json()["subagent_running"], true);
+    }
+
+    #[test]
+    fn a_report_of_working_taken_as_lost_shows_done_and_says_why() {
+        let mut e = explained(
+            Some(Reported {
+                state: "working".into(),
+                kind: None,
+                msg: None,
+            }),
+            None,
+        );
+        e.screen = of_screen(Agent::Claude, &recorded("input")).screen;
+        assert_eq!(e.state(), (State::Working, Source::Reported));
+        assert!(!e.text().contains("\nlost: "));
+        assert_eq!(e.json()["report_lost_secs"], Value::Null);
+
+        e.lost = Some(Duration::from_secs(23));
+        assert_eq!(e.state(), (State::Done, Source::Screen));
+        let text = e.text();
+        assert!(text.contains("\nstate: done (from screen)\n"), "{text}");
+        assert!(
+            text.contains(
+                "\nlost: the report of working is taken as lost, as the screen has read idle under it for 23s\n"
+            ),
+            "{text}"
+        );
+        assert_eq!(e.json()["state"], "done");
+        assert_eq!(e.json()["report_lost_secs"], 23);
     }
 
     #[test]

@@ -440,7 +440,8 @@ turn as done.
 `tsumugi session explain <session>` tells where the state a session shows
 came from: what its program reported, or the rule its screen was read by and
 the rows that rule went by, or that no rule's sign was shown and a default was
-taken; how its start stands and how long until it counts as stalled; the
+taken; that a report of working was taken as lost, and how long the screen
+has shown the prompt under it; how its start stands and how long until it counts as stalled; the
 screen rules in force, and why a set of yours was set aside; and the last rows
 of its screen. The session is named by its id, its code or its name, and `--json` prints
 the same as JSON. `tsumugi session explain --file <path>

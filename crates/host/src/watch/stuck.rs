@@ -17,9 +17,10 @@ const AFTER: Duration = Duration::from_secs(20);
 /// by its id in the terminal host.
 static SINCE: LazyLock<Mutex<HashMap<u128, Instant>>> = LazyLock::new(Default::default);
 
-/// Whether the session `id`, whose program reports `reported` while its
-/// screen reads `seen`, has been idle on screen under that report since
-/// `after` as of `now`, noted in `since`.
+/// How long the screen of the session `id`, whose program reports
+/// `reported` while its screen reads `seen`, has read idle under that report
+/// as of `now`, noted in `since`, once that is `after` or more: the report
+/// is then taken as lost.
 fn lost(
     since: &mut HashMap<u128, Instant>,
     id: u128,
@@ -27,16 +28,21 @@ fn lost(
     seen: Option<&State>,
     now: Instant,
     after: Duration,
-) -> bool {
+) -> Option<Duration> {
     if *reported != State::Working || seen != Some(&State::Idle) {
         since.remove(&id);
-        return false;
+        return None;
     }
-    now.duration_since(*since.entry(id).or_insert(now)) >= after
+    let idle = now.duration_since(*since.entry(id).or_insert(now));
+    (idle >= after).then_some(idle)
 }
 
-/// [`lost`] for a session as it is listed now.
-pub(crate) fn working_report_lost(id: u128, reported: &State, seen: Option<&State>) -> bool {
+/// [`lost`] for a session as it is read now.
+pub(crate) fn working_report_lost(
+    id: u128,
+    reported: &State,
+    seen: Option<&State>,
+) -> Option<Duration> {
     let mut since = SINCE.lock().unwrap_or_else(|e| e.into_inner());
     lost(&mut since, id, reported, seen, Instant::now(), AFTER)
 }
@@ -65,6 +71,7 @@ mod tests {
                 start + Duration::from_secs(s),
                 AFTER,
             )
+            .is_some()
         };
 
         assert!(!at(0, &State::Working, &State::Idle));
@@ -85,6 +92,7 @@ mod tests {
                 start + Duration::from_secs(s),
                 AFTER,
             )
+            .is_some()
         };
 
         assert!(!at(0, &State::Working, Some(&State::Idle)));
@@ -98,26 +106,31 @@ mod tests {
     }
 
     #[test]
+    fn a_report_taken_as_lost_tells_how_long_the_screen_has_read_idle() {
+        let (mut since, start) = (HashMap::new(), Instant::now());
+        let idle = Some(&State::Idle);
+        let at = |since: &mut _, s| {
+            lost(
+                since,
+                7,
+                &State::Working,
+                idle,
+                start + Duration::from_secs(s),
+                AFTER,
+            )
+        };
+
+        assert_eq!(at(&mut since, 0), None);
+        assert_eq!(at(&mut since, 23), Some(Duration::from_secs(23)));
+    }
+
+    #[test]
     fn a_session_is_judged_alone() {
         let (mut since, start) = (HashMap::new(), Instant::now());
         let idle = Some(&State::Idle);
 
-        assert!(!lost(&mut since, 1, &State::Working, idle, start, AFTER));
-        assert!(!lost(
-            &mut since,
-            2,
-            &State::Working,
-            idle,
-            start + AFTER,
-            AFTER
-        ));
-        assert!(lost(
-            &mut since,
-            1,
-            &State::Working,
-            idle,
-            start + AFTER,
-            AFTER
-        ));
+        assert!(lost(&mut since, 1, &State::Working, idle, start, AFTER).is_none());
+        assert!(!lost(&mut since, 2, &State::Working, idle, start + AFTER, AFTER).is_some());
+        assert!(lost(&mut since, 1, &State::Working, idle, start + AFTER, AFTER).is_some());
     }
 }
