@@ -382,7 +382,7 @@ and never runs under another login. Nothing running is stopped
 or changed. A conversation a session of this instance already holds is not
 resumed a second time: choosing it shows that session.
 
-`Ctrl+f` forks the conversation under the cursor instead: a new session
+`Ctrl+Shift+F` forks the conversation under the cursor instead: a new session
 continues a copy of it through its agent's own fork, in the directory and
 login it ran in, and the conversation itself is not changed, even while a
 session holds it. The copy is a session of its own, with its own code. Claude

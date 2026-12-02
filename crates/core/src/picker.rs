@@ -438,7 +438,7 @@ pub(crate) fn press(state: &mut ViewState, key: &Key) -> Vec<Effect> {
     let ctrl = key.ctrl && !key.alt && !key.meta;
     if ctrl
         && matches!(state.picker.open, Some(Picking::Resume(_)))
-        && let Some(effects) = resume::act(state, &key.key)
+        && let Some(effects) = resume::act(state, key)
     {
         return effects;
     }

@@ -138,7 +138,7 @@ pub fn picker(keymap: &Keymap, open: &Picking) -> Vec<Hint> {
             bound(keymap, &over, &Action::OverlayChoose, "resume"),
             Some(Hint::new("Ctrl+a", "this directory or every one")),
             Some(Hint::new("Ctrl+g", "group")),
-            Some(Hint::new("Ctrl+f", "fork")),
+            Some(Hint::new("Ctrl+Shift+F", "fork")),
             Some(Hint::new("Ctrl+y", "copy command")),
             Some(Hint::new("Ctrl+s", "copy ID")),
             Some(Hint::new("Ctrl+l", "copy log path")),

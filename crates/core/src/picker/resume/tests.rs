@@ -77,6 +77,11 @@ fn key(name: &str, ctrl: bool) -> Msg {
     })
 }
 
+/// The key that forks the conversation under the cursor.
+fn fork_key() -> Msg {
+    Msg::PickerKey(Key::new("F").ctrl().shift())
+}
+
 fn titles(run: &Scenario) -> Vec<String> {
     drawn(run)
         .unwrap_or_default()
@@ -401,7 +406,7 @@ fn a_conversation_is_forked_in_a_new_session_even_when_a_session_holds_it() {
             Some("/r/src"),
             vec![past(Agent::Claude, "conv-a", "/r/src", "mine")],
         ))
-        .send(key("f", true));
+        .send(fork_key());
     assert!(run.last_effects().contains(&Effect::Fork {
         environment: crate::testing::here(),
         past: past(Agent::Claude, "conv-a", "/r/src", "mine"),
@@ -411,9 +416,27 @@ fn a_conversation_is_forked_in_a_new_session_even_when_a_session_holds_it() {
 
 #[test]
 fn row_actions_with_no_list_read_do_nothing() {
-    for typed in ["y", "s", "l", "o", "f"] {
+    for typed in ["y", "s", "l", "o"] {
         let run = showing_a().send(Msg::ResumeOpen).send(key(typed, true));
         assert!(run.last_effects().is_empty(), "{typed}");
         assert!(run.state().picker.open.is_some());
     }
+    let run = showing_a().send(Msg::ResumeOpen).send(fork_key());
+    assert!(run.last_effects().is_empty());
+    assert!(run.state().picker.open.is_some());
+}
+
+#[test]
+fn ctrl_f_without_shift_does_not_fork() {
+    // A keyboard integration rewrites Ctrl+f, so the two keys are not alike.
+    let run = window()
+        .event(listing([session("a").cwd("/r/src").session_id("conv-a")]))
+        .send(Msg::ResumeOpen)
+        .tell(pasts(
+            Some("/r/src"),
+            vec![past(Agent::Claude, "conv-a", "/r/src", "mine")],
+        ))
+        .send(key("f", true));
+    assert!(run.last_effects().is_empty());
+    assert!(run.state().picker.open.is_some());
 }

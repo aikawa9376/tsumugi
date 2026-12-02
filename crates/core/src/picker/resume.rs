@@ -3,7 +3,7 @@
 
 use std::path::{Path, PathBuf};
 
-use tsumugi_model::{EnvironmentId, Past};
+use tsumugi_model::{EnvironmentId, Key, Past};
 use tsumugi_protocol::{PastSight, WorkSnapshot};
 
 use super::fuzzy::{Query, best};
@@ -209,12 +209,15 @@ pub(super) fn show_or_resume(
 /// What a key chord does to the row under the cursor, when it does
 /// anything: fork it, copy what resumes it or names it, or open its log.
 /// None when `key` is not one of them.
-pub(super) fn act(state: &mut ViewState, key: &str) -> Option<Vec<Effect>> {
+pub(super) fn act(state: &mut ViewState, key: &Key) -> Option<Vec<Effect>> {
     let at = state.picker.open.as_ref()?.cursor();
-    let known = ["f", "y", "s", "l", "o"];
-    if !known.contains(&key) {
-        return None;
-    }
+    // Fork is held with Shift: a keyboard integration that follows the
+    // input-context feed rewrites a bare Ctrl+f, but not a key held with Shift.
+    let key = match key.key.as_str() {
+        "y" | "s" | "l" | "o" => key.key.as_str(),
+        k if key.shift && k.eq_ignore_ascii_case("f") => "f",
+        _ => return None,
+    };
     let Some((environment, row)) = row_at(state, at) else {
         return Some(Vec::new());
     };

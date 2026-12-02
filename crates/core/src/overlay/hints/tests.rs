@@ -71,7 +71,7 @@ fn the_list_of_past_conversations_hints_at_its_row_actions() {
             ("Enter", "resume"),
             ("Ctrl+a", "this directory or every one"),
             ("Ctrl+g", "group"),
-            ("Ctrl+f", "fork"),
+            ("Ctrl+Shift+F", "fork"),
             ("Ctrl+y", "copy command"),
             ("Ctrl+s", "copy ID"),
             ("Ctrl+l", "copy log path"),
