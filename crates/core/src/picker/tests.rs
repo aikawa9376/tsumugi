@@ -1496,6 +1496,152 @@ fn files_are_ranked_by_the_fuzzy_match_on_their_path_and_choosing_one_opens_it()
     );
 }
 
+/// The task `t1`, led in its folder `/tasks/t1` outside git by the session
+/// `lead`, with the sessions `api` and `web` in its worktrees of `/api` and
+/// `/web`, beside the session `a` in `/r/a`.
+fn task_listing() -> tsumugi_protocol::testing::SnapshotBuilder {
+    let task = tsumugi_model::LocalIssue {
+        members: Vec::new(),
+        id: "t1".into(),
+        dir: "/tasks/t1".into(),
+        title: "Task".into(),
+        body: String::new(),
+        state: tsumugi_model::LocalIssueState::Running,
+        record: None,
+        session: None,
+        error: None,
+        schedule: None,
+        attempts: Vec::new(),
+        project: None,
+        priority: Default::default(),
+        after: Vec::new(),
+    };
+    let worktree = tsumugi_model::testing::worktree;
+    let mut work = tsumugi_protocol::testing::snapshot()
+        .listed(
+            tsumugi_protocol::testing::listed()
+                .found("/tasks/t1", None)
+                .found(
+                    "/tasks/t1/api",
+                    Some(worktree("/tasks/t1/api", "/api", "tsumugi/t1")),
+                )
+                .found(
+                    "/tasks/t1/web",
+                    Some(worktree("/tasks/t1/web", "/web", "tsumugi/t1")),
+                )
+                .session(session("lead").cwd("/tasks/t1"))
+                .session(session("api").cwd("/tasks/t1/api"))
+                .session(session("web").cwd("/tasks/t1/web"))
+                .session(session("a")),
+        )
+        .build();
+    work.tree.local_issues = vec![task];
+    tsumugi_protocol::testing::snapshot().tree(work.tree)
+}
+
+fn searched(run: &Scenario) -> Option<BTreeSet<PathBuf>> {
+    asked(run).flatten().map(|s| s.files)
+}
+
+#[test]
+fn the_files_of_a_directory_outside_git_are_those_of_the_worktrees_the_tree_lists_in_it() {
+    let run = Scenario::new()
+        .send(Msg::Opened {
+            environment: here(),
+            home: HOME.into(),
+        })
+        .event(task_listing())
+        .send(show_in(session_tab("lead"), "/tasks/t1"))
+        .send(Msg::PickerOpen)
+        .send(Msg::PickerQuery(";".into()));
+    assert_eq!(
+        searched(&run),
+        Some(BTreeSet::from([
+            PathBuf::from("/tasks/t1"),
+            PathBuf::from("/tasks/t1/api"),
+            PathBuf::from("/tasks/t1/web"),
+        ]))
+    );
+    let run = run
+        .tell(files_of("/tasks/t1/api", &["src/main.rs"]))
+        .tell(files_of("/tasks/t1/web", &["src/main.ts", "README.md"]))
+        .send(Msg::PickerQuery(";main".into()));
+    let lines = go_lines(
+        picker(&run),
+        &run.state().picker.home,
+        &run.state().hosts,
+        &run.state().tree,
+    );
+    let shown: Vec<_> = lines
+        .iter()
+        .map(|l| (l.name.as_str(), l.place.as_deref()))
+        .collect();
+    assert_eq!(
+        shown,
+        [("main.rs", Some("api/src")), ("main.ts", Some("web/src"))]
+    );
+    let run = run.send(Msg::PickerQuery(";web main".into()));
+    assert_eq!(names(&run), ["main.ts"]);
+    let run = run.send(key("Enter"));
+    assert!(
+        run.last_effects().iter().any(|e| matches!(
+            e,
+            Effect::OpenFile { path, .. } if path == &PathBuf::from("/tasks/t1/web/src/main.ts")
+        )),
+        "{:?}",
+        run.last_effects()
+    );
+}
+
+#[test]
+fn the_files_searched_are_those_of_the_row_under_the_tree_cursor() {
+    use crate::tree::nav::Item;
+    let open_on = |row: Item| {
+        Scenario::new()
+            .send(Msg::Opened {
+                environment: here(),
+                home: HOME.into(),
+            })
+            .event(task_listing())
+            .send(show_in(session_tab("a"), "/r/a"))
+            .send(Msg::Focus(Area::Sidebar))
+            .send(Msg::TreeSelect(Some(row)))
+            .send(Msg::PickerOpen)
+            .send(Msg::PickerQuery(";".into()))
+    };
+    let all = |paths: &[&str]| Some(paths.iter().map(PathBuf::from).collect::<BTreeSet<_>>());
+    assert_eq!(
+        searched(&open_on(Item::Worktree(here(), "/tasks/t1/web".into()))),
+        all(&["/tasks/t1/web"])
+    );
+    assert_eq!(
+        searched(&open_on(Item::Session(here(), "lead".into()))),
+        all(&["/tasks/t1", "/tasks/t1/api", "/tasks/t1/web"])
+    );
+    assert_eq!(
+        searched(&open_on(Item::Task(here(), "t1".into()))),
+        all(&["/tasks/t1", "/tasks/t1/api", "/tasks/t1/web"])
+    );
+}
+
+#[test]
+fn the_files_of_the_worktree_shown_are_searched_with_nothing_under_the_tree_cursor() {
+    let run = Scenario::new()
+        .send(Msg::Opened {
+            environment: here(),
+            home: HOME.into(),
+        })
+        .event(task_listing())
+        .send(show_in(session_tab("a"), "/r/a"))
+        .send(Msg::TreeSelect(None))
+        .send(Msg::PickerOpen)
+        .send(Msg::PickerQuery(";".into()));
+    assert_eq!(
+        searched(&run),
+        Some(BTreeSet::from([PathBuf::from("/r/a")]))
+    );
+}
+
 #[test]
 fn a_scope_mixing_sources_lists_their_rows_in_the_order_it_names_them() {
     let run = scoped("")
