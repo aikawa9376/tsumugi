@@ -127,15 +127,17 @@ impl PickerView {
             sight = PickSight::default();
         }
         let aim = p.aim();
+        if aim.sources.contains(&PickerSource::Files) {
+            let here = p.files.iter().map(|s| &s.place);
+            let here = here.filter(|place| place.environment == *environment);
+            sight.files.extend(here.map(|place| place.worktree.clone()));
+        }
         let clones = p.offered.get(environment).is_some_and(|o| o.clones)
             && aim.sources.contains(&PickerSource::Directories);
-        if let Some(place) = p.place.as_ref().filter(|pl| pl.environment == *environment) {
-            if aim.sources.contains(&PickerSource::Files) {
-                sight.files.insert(place.worktree.clone());
-            }
-            if aim.sources.contains(&PickerSource::Branches) {
-                sight.branches.insert(place.worktree.clone());
-            }
+        if let Some(place) = p.place.as_ref().filter(|pl| pl.environment == *environment)
+            && aim.sources.contains(&PickerSource::Branches)
+        {
+            sight.branches.insert(place.worktree.clone());
         }
         if *environment == p.environment && aim.sources.contains(&PickerSource::Conversations) {
             sight.conversations = sources::conversation_words(aim.query);
@@ -259,7 +261,7 @@ pub fn go_rows(picker: &GoPicker, home: &Path, hosts: &Hosts, tree: &TreeView) -
                 rows.extend(sources::resources(hosts, picker.place.as_ref(), query, cap));
             }
             PickerSource::Files => {
-                rows.extend(sources::files(hosts, picker.place.as_ref(), query, cap));
+                rows.extend(sources::files(hosts, &picker.files, query, cap));
             }
             PickerSource::Actions => rows.extend(sources::actions(query, cap)),
             PickerSource::Branches => {
@@ -346,11 +348,50 @@ pub(crate) fn open(state: &mut ViewState, purpose: Purpose) -> Vec<Effect> {
             state.config.settings.picker.scopes.clone()
         },
         place: state.content.place.clone(),
+        files: searched_files(state),
         ..GoPicker::new(Filer::new([home]))
     };
     enter(&mut picker, work);
     state.picker.open = Some(Picking::Go(Box::new(picker)));
     Vec::new()
+}
+
+/// The worktrees whose files the picker searches: those of the row under
+/// the tree's cursor, a task's those of its folder and a project's those of
+/// its repositories, else those of the worktree shown.
+fn searched_files(state: &ViewState) -> Vec<sources::Searched> {
+    use crate::tree::nav::{self, Item};
+    let selected = crate::sidebar::selected(state);
+    let at = match selected.as_ref().map(Item::own) {
+        Some(
+            Item::Project(environment, _)
+            | Item::ProjectPart(environment, ..)
+            | Item::Resource(environment, ..),
+        ) => {
+            // A project's repositories lie anywhere, so each is named by
+            // its own directory.
+            return project_dirs(state, environment)
+                .into_iter()
+                .map(|dir| sources::Searched {
+                    within: dir
+                        .file_name()
+                        .map(|n| n.to_string_lossy().into_owned())
+                        .unwrap_or_default(),
+                    place: Place::at(environment, dir),
+                })
+                .collect();
+        }
+        Some(Item::Task(environment, id)) => tree::listed_issues(state.hosts.own().work.as_ref())
+            .iter()
+            .find(|t| t.id == *id)
+            .map(|t| Place::at(environment, t.dir.clone())),
+        Some(row) => nav::place_of(tree::listed(state.hosts.work(row.environment())), row),
+        None => None,
+    };
+    let Some(at) = at.or_else(|| state.content.place.clone()) else {
+        return Vec::new();
+    };
+    sources::searched_in(tree::listed(state.hosts.work(&at.environment)), &at)
 }
 
 /// The directories of the named project the tree's cursor is in: its

@@ -658,9 +658,14 @@ session or starts one as above. The sources are:
 - **resources**, what projects keep ([resources](resources.md)), those of the
   project shown first; choosing one opens it as the details panel's row
   does;
-- **files**, those git tracks or would track in the worktree shown, ranked by
-  their path; choosing one opens it as a row of the file tree does. They are
-  read only while a scope that searches them is in use;
+- **files**, those git tracks or would track where the tree's cursor is when
+  the picker opens: in the worktree of the row selected, the folder of a
+  task selected, or the repositories and worktrees of a project selected;
+  with no row selected, in the worktree shown. A directory outside git, as a
+  task's folder, has its files searched in the worktrees the tree lists
+  inside it, each file listed by its path from that directory. They are
+  ranked by their path as listed; choosing one opens it as a row of the file
+  tree does. They are read only while a scope that searches them is in use;
 - **branches**, those of the repository of the project shown, each saying
   where it is checked out; choosing one goes to it, and `Ctrl+o` switches the
   worktree shown to it instead ([branches](#going-to-a-branch)). They are read

@@ -663,8 +663,8 @@ pub fn labelled_lines(
                         Some(PickerSource::Files.heading()),
                         Line {
                             heading: None,
-                            name: name.into(),
-                            place: Some(dir.to_string()).filter(|d| !d.is_empty()),
+                            name,
+                            place: Some(dir).filter(|d| !d.is_empty()),
                             badge: String::new(),
                             mark: Mark::File,
                         },

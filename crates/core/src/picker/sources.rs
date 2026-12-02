@@ -38,14 +38,26 @@ pub struct FileOffer {
     pub worktree: PathBuf,
     /// Its path from the root of the worktree.
     pub path: String,
+    /// The worktree's [`Searched::within`].
+    pub within: String,
 }
 
 impl FileOffer {
-    /// The file's name, and the directory it is in from the worktree's root.
-    pub fn parts(&self) -> (&str, &str) {
-        match self.path.rsplit_once('/') {
-            Some((dir, name)) => (name, dir),
-            None => (&self.path, ""),
+    /// The file's path as listed: from the directory searched, through the
+    /// worktree it is in.
+    pub fn shown(&self) -> String {
+        match self.within.as_str() {
+            "" => self.path.clone(),
+            within => format!("{within}/{}", self.path),
+        }
+    }
+
+    /// The file's name, and the directory it is in as listed.
+    pub fn parts(&self) -> (String, String) {
+        let shown = self.shown();
+        match shown.rsplit_once('/') {
+            Some((dir, name)) => (name.to_string(), dir.to_string()),
+            None => (shown, String::new()),
         }
     }
 
@@ -312,36 +324,68 @@ pub fn resources(hosts: &Hosts, focus: Option<&Place>, query: &str, cap: usize) 
         .collect()
 }
 
-/// The files of `focus`, the worktree shown, as the host listed them: the
-/// best `cap` for what is typed, in the order listed with nothing typed.
-pub fn files(hosts: &Hosts, focus: Option<&Place>, query: &str, cap: usize) -> Vec<Choice> {
-    let Some(focus) = focus else {
-        return Vec::new();
-    };
-    let Some(listed) = hosts
-        .work(&focus.environment)
-        .and_then(|w| w.pick.files.get(&focus.worktree))
-    else {
-        return Vec::new();
-    };
+/// A worktree whose files the picker searches, and the way to it from the
+/// directory the picker was opened on, empty for that directory itself.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Searched {
+    pub place: Place,
+    pub within: String,
+}
+
+/// The worktrees whose files are searched from `at`: `at` alone in git;
+/// outside it, as in a task's folder, `at` and every git worktree `tree`
+/// lists inside it, since git lists no files of `at` itself.
+pub fn searched_in(tree: &Tree, at: &Place) -> Vec<Searched> {
+    let in_git = tree
+        .workspaces
+        .iter()
+        .filter(|ws| ws.git)
+        .flat_map(|ws| &ws.worktrees)
+        .any(|w| w.worktree.path == at.worktree);
+    let inside = tree
+        .workspaces
+        .iter()
+        .filter(|ws| ws.git && !in_git)
+        .flat_map(|ws| &ws.worktrees)
+        .filter_map(|w| {
+            let within = w.worktree.path.strip_prefix(&at.worktree).ok()?;
+            (!within.as_os_str().is_empty()).then(|| Searched {
+                place: Place::at(&at.environment, w.worktree.path.clone()),
+                within: within.to_string_lossy().replace('\\', "/"),
+            })
+        });
+    std::iter::once(Searched {
+        place: at.clone(),
+        within: String::new(),
+    })
+    .chain(inside)
+    .collect()
+}
+
+/// The files of the worktrees `searched`, as their hosts listed them: the
+/// best `cap` for what is typed against their path as listed, in the order
+/// listed with nothing typed.
+pub fn files(hosts: &Hosts, searched: &[Searched], query: &str, cap: usize) -> Vec<Choice> {
+    let listed = searched.iter().flat_map(|s| {
+        let files = hosts
+            .work(&s.place.environment)
+            .and_then(|w| w.pick.files.get(&s.place.worktree));
+        files.into_iter().flatten().map(move |path| FileOffer {
+            environment: s.place.environment.clone(),
+            worktree: s.place.worktree.clone(),
+            path: path.clone(),
+            within: s.within.clone(),
+        })
+    });
     let query = Query::new(query);
-    let offer = |path: &String| FileOffer {
-        environment: focus.environment.clone(),
-        worktree: focus.worktree.clone(),
-        path: path.clone(),
-    };
     if query.is_empty() {
-        return listed
-            .iter()
-            .take(cap)
-            .map(|p| Choice::File(offer(p)))
-            .collect();
+        return listed.take(cap).map(Choice::File).collect();
     }
     best(
-        listed.iter().filter_map(|p| {
+        listed.filter_map(|offer| {
             query
-                .rank_path(Path::new(p))
-                .map(|rank| (rank, Choice::File(offer(p))))
+                .rank_path(Path::new(&offer.shown()))
+                .map(|rank| (rank, Choice::File(offer)))
         }),
         cap,
     )

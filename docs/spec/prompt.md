@@ -122,10 +122,11 @@ The prompt's `+` (`attach.menu`, [keys](reference/keys.md#actions)) offers
 to attach a screenshot, now or after a few seconds, a file, or a link. A
 screenshot is captured as a resource's is ([resources](resources.md)), and
 the part chosen is attached as a pasted image is. A file is chosen in the
-picker, among the files of the worktree shown and the project's resources;
-a link, or a path the picker does not offer, is typed into a field of its
-own. The New Task and Local Issues forms have the same `+`, and the same
-keys open it from their fields.
+picker, among the files where the tree's cursor is, as the picker's files
+are ([tree](tree.md#searching-more-than-sessions-and-directories)), and the
+project's resources; a link, or a path the picker does not offer, is typed
+into a field of its own. The New Task and Local Issues forms have the same
+`+`, and the same keys open it from their fields.
 
 A file that is not an image, and a link, are shown beside the images and
 removed as they are. They are never written into the Neovim buffer: at

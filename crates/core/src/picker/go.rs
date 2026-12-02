@@ -75,9 +75,12 @@ pub struct GoPicker {
     pub scopes: Vec<PickerScope>,
     /// The scope the picker is stepped to; a prefix typed first overrides it.
     pub scope: usize,
-    /// The worktree shown when the picker opened, whose files, and whose
-    /// project's resources, come first.
+    /// The worktree shown when the picker opened, whose project's resources
+    /// come first.
     pub place: Option<Place>,
+    /// The worktrees whose files it searches, those of the row under the
+    /// tree's cursor when it opened, else of the worktree shown.
+    pub files: Vec<super::sources::Searched>,
     /// The directories it offers alone, those of the named project it was
     /// opened on for a shell or a Neovim; any while empty.
     pub within: Vec<PathBuf>,
