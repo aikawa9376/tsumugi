@@ -170,7 +170,8 @@ Under a project are four headings, each folding apart:
   of its worktrees made outside tasks with what runs there; one on a work
   machine is marked with it;
 - **Resources**: the project's own resources;
-- **Issues**: its tasks saved and not started.
+- **Issues**: its tasks saved and not started, one closed or cancelled
+  without ever being started among them.
 
 A task's folder is not listed again as a directory of its own, nor is one
 a deleted task left behind, and a
@@ -216,6 +217,8 @@ again until it is removed from the tree.
 - a repository of a project on a work machine is marked with it
 - a project's resources are told to its tasks' leaders
 - a task saved and not started is listed under Issues and started under Tasks
+- a task closed without being started stays under Issues; one closed after
+  being started stays under Tasks
 - stopping a task asks first and then ends what runs in its folder and worktrees
 - a task is deleted only once nothing works on it
 - a task ends when its leader stops being at work

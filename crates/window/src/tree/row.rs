@@ -463,10 +463,9 @@ pub(crate) fn TreeRow(item: Item, context: RowContext, on: RowEvents) -> Element
                     .iter()
                     .filter(|i| i.project.as_deref() == Some(id.as_str()))
             };
-            let open = tsumugi_model::LocalIssueState::Open;
             let count = match part {
-                nav::ProjectPart::Tasks => of_project().filter(|i| i.state != open).count(),
-                nav::ProjectPart::Issues => of_project().filter(|i| i.state == open).count(),
+                nav::ProjectPart::Tasks => of_project().filter(|i| i.was_started()).count(),
+                nav::ProjectPart::Issues => of_project().filter(|i| !i.was_started()).count(),
                 nav::ProjectPart::Repositories => project(id).map_or(0, |p| p.repositories.len()),
                 nav::ProjectPart::Resources => project(id).map_or(0, |p| {
                     keeper.map_or(0, |work| {

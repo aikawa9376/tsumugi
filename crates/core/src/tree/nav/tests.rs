@@ -2085,6 +2085,30 @@ fn a_task_saved_and_not_started_is_listed_under_issues_and_started_under_session
 }
 
 #[test]
+fn a_task_closed_without_being_started_stays_under_issues() {
+    let (tree, project_, mut task) = project_and_task();
+    task.state = tsumugi_model::LocalIssueState::Closed;
+    let row = Item::LocalIssue(here(), task.dir.clone(), task.id.clone());
+    let rows = project_rows_of(&tree, &Folds::default(), &[project_], &[task]);
+    let at = |item: &Item| rows.iter().position(|row| row == item).unwrap();
+    assert_eq!(at(&row), at(&part("p1", ProjectPart::Issues)) + 1);
+    assert!(!rows.contains(&Item::Task(here(), "t1".into())));
+}
+
+#[test]
+fn a_task_closed_after_being_started_stays_under_tasks() {
+    let (tree, project_, mut task) = project_and_task();
+    task.state = tsumugi_model::LocalIssueState::Closed;
+    task.record = Some(tsumugi_model::SessionId::new());
+    let row = Item::Task(here(), task.id.clone());
+    let rows = project_rows_of(&tree, &Folds::default(), &[project_], &[task]);
+    let at = |item: &Item| rows.iter().position(|row| row == item).unwrap();
+    assert!(at(&part("p1", ProjectPart::Tasks)) < at(&row));
+    assert!(at(&row) < at(&part("p1", ProjectPart::Repositories)));
+    assert!(!rows.iter().any(|r| matches!(r, Item::LocalIssue(..))));
+}
+
+#[test]
 fn project_issues_use_the_keepers_issues_and_open_on_that_machine() {
     let (tree, project, mut task) = project_and_task();
     let remote = EnvironmentId::new("remote");

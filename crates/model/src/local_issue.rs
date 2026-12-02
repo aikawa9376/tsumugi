@@ -132,6 +132,20 @@ impl LocalIssue {
             .collect()
     }
 
+    /// Whether a session was ever started for it, as a task is listed by:
+    /// an open one is saved, not started, however often it was; one closed
+    /// or cancelled has been started only if a leader or an attempt was
+    /// recorded, which closing it from the saved state never does.
+    pub fn was_started(&self) -> bool {
+        match self.state {
+            LocalIssueState::Open => false,
+            LocalIssueState::Closed | LocalIssueState::Cancelled => {
+                self.record.is_some() || !self.attempts.is_empty()
+            }
+            _ => true,
+        }
+    }
+
     /// Whether it ended with worktrees of its own left behind.
     pub fn is_orphan(&self) -> bool {
         !self.orphaned().is_empty()
@@ -363,6 +377,26 @@ mod tests {
                 *want,
                 "{attempts:?}"
             );
+        }
+    }
+
+    #[test]
+    fn a_task_closed_or_cancelled_was_started_only_if_a_leader_was_recorded() {
+        use LocalIssueState::*;
+        let leader = || Some(SessionId::new());
+        for state in LocalIssueState::ALL {
+            let saved = task(state, &[]);
+            let with_leader = LocalIssue {
+                record: leader(),
+                ..task(state, &[])
+            };
+            let (unstarted, started) = match state {
+                Open => (false, false),
+                Closed | Cancelled => (false, true),
+                _ => (true, true),
+            };
+            assert_eq!(saved.was_started(), unstarted, "{state:?}");
+            assert_eq!(with_leader.was_started(), started, "{state:?}");
         }
     }
 

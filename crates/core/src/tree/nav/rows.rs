@@ -118,8 +118,7 @@ pub fn organized(
             continue;
         }
         let part = |part| Item::ProjectPart(keeper.clone(), project.id.clone(), part);
-        let started =
-            |task: &&&tsumugi_model::LocalIssue| task.state != tsumugi_model::LocalIssueState::Open;
+        let started = |task: &&&tsumugi_model::LocalIssue| task.was_started();
         let of_project = || {
             tasks
                 .iter()
