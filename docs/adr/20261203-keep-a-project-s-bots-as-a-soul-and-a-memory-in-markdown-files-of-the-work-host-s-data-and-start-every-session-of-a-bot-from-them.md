@@ -27,6 +27,11 @@ as a bot: its leader starts from the bot's soul and memory, and its home is
 left writable to the leader, which is otherwise read-only, so that what the
 task taught it is kept.
 
+An agent works with a project's bots as the user does: it can start a
+session as a bot, open a bot's Home Chat and write to it, and save a task to
+be led as a bot. A task's leader can so hand a part of its work to a bot,
+which keeps what that work taught it in its one memory.
+
 ## Alternatives considered
 
 - **Keep the soul and the memory in the work host's database.** The user
@@ -41,6 +46,8 @@ task taught it is kept.
 - **Rely on each agent's own memory.** Each agent keeps it in its own place
   and form, so a bot started on another profile would start knowing nothing,
   and the user could not read and edit one file for it.
+- **Leave bots to the user alone.** A leader would hand work to a bot only
+  through the user, and what that work taught would reach no bot's memory.
 - **Keep the leader of a task as a bot read-only throughout, telling the
   user what to remember.** Its memory would then grow only by hand.
 
@@ -55,5 +62,7 @@ task taught it is kept.
 - A read-only leader can be let write the bot's home only where its agent's
   sandbox allows one writable directory; on the others the bot cannot keep
   its memory from a task.
+- A bot's memory is written by every session started as it, whoever started
+  it, so a bot learns from the work agents hand it as from the user's.
 - Schedules can later wake a bot by its Home Chat, as they wake a session,
   without changing where its soul and memory are kept.

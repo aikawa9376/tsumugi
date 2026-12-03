@@ -14,6 +14,7 @@ use tsumugi_term::Daemon;
 use super::{Code, Error, Result, protocol, store::Store};
 use crate::settings::Settings;
 
+mod bots;
 mod browsing;
 mod commands;
 #[cfg(test)]

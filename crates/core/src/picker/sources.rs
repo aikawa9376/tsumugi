@@ -31,6 +31,84 @@ pub struct ResourceOffer {
     pub resource: Resource,
 }
 
+/// A bot of a project, whose Home Chat, soul or memory to open.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BotOffer {
+    pub environment: EnvironmentId,
+    /// The name of its project.
+    pub project: String,
+    pub bot: tsumugi_model::bot::Bot,
+    /// The file of it to open; its Home Chat when none.
+    pub file: Option<BotFile>,
+}
+
+/// A file of a bot's home.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BotFile {
+    Soul,
+    Memory,
+}
+
+impl BotOffer {
+    /// The file's name, none for the Home Chat.
+    pub fn file_name(&self) -> Option<&'static str> {
+        self.file.map(|file| match file {
+            BotFile::Soul => "SOUL.md",
+            BotFile::Memory => "MEMORY.md",
+        })
+    }
+
+    /// The path of the file it opens, none for the Home Chat.
+    pub fn path(&self) -> Option<PathBuf> {
+        self.file.map(|file| match file {
+            BotFile::Soul => self.bot.soul(),
+            BotFile::Memory => self.bot.memory(),
+        })
+    }
+}
+
+/// The bots of the projects this computer's host keeps, not archived: each
+/// one's Home Chat, and once something is typed its soul and memory too,
+/// ranked by the bot's and its project's names.
+pub fn bots(hosts: &Hosts, query: &str, cap: usize) -> Vec<Choice> {
+    let environment = &hosts.environment;
+    let projects = tree::listed_projects(hosts.own().work.as_ref());
+    let offers = projects
+        .iter()
+        .filter(|p| !p.archived)
+        .flat_map(|p| p.bots.iter().map(move |bot| (p, bot)))
+        .flat_map(|(project, bot)| {
+            [None, Some(BotFile::Soul), Some(BotFile::Memory)].map(|file| BotOffer {
+                environment: environment.clone(),
+                project: project.name.clone(),
+                bot: bot.clone(),
+                file,
+            })
+        });
+    let query = Query::new(query);
+    if query.is_empty() {
+        return offers
+            .filter(|o| o.file.is_none())
+            .take(cap)
+            .map(Choice::Bot)
+            .collect();
+    }
+    best(
+        offers.filter_map(|o| {
+            let text = format!(
+                "{} {} {}",
+                o.bot.name,
+                o.file_name().unwrap_or_default(),
+                o.project
+            );
+            query
+                .rank_named(&text, &o.bot.name)
+                .map(|rank| (rank, Choice::Bot(o)))
+        }),
+        cap,
+    )
+}
+
 /// A file of a worktree to open.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FileOffer {

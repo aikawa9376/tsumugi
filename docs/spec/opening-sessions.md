@@ -29,8 +29,8 @@ cannot act as another.
   directory to work in (the caller's own when omitted), whether to work in a
   new worktree, the revision that worktree starts from, the profile, the
   agent, the model, the permission profile, a name, whether to start it
-  in the background, whether to supervise it, a past session to resume and a
-  local issue to work on. It returns the new session's id,
+  in the background, whether to supervise it, a past session to resume, a
+  local issue to work on and a [bot](bots.md#from-an-agent) to start as. It returns the new session's id,
   [code](sessions.md#a-sessions-code) and name. A session
   opens in a tab of each window as it appears: with the keys in a window whose
   focused window shows the session that opened it, and otherwise behind the
@@ -138,6 +138,8 @@ cannot act as another.
   and **`cancel_local_issue`** save, list, read, order, close, reopen and
   cancel local issues of the machine ([local issues](local-issues.md#from-an-agent)).
   An agent cannot start, retry or delete one.
+- **`bots`** lists a project's bots, and **`bot_chat`** opens a bot's Home
+  Chat, with a message for it if given ([bots](bots.md#from-an-agent)).
 - **`sessions`** lists the sessions Tsumugi runs, each with its id, code, name,
   workspace, the directory it runs in, how it stands and which session opened
   it. It can be narrowed to one repository or directory.

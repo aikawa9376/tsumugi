@@ -71,7 +71,7 @@ fn tools() -> Vec<Value> {
     vec![
         tool(
             "start_session",
-            "Open a session beside you for a line of work the user will want to steer themselves — one that needs their decisions or review, lands as a change of its own, or lives in another repository — even when it came out of your own work, or when the user asks you to. What comes back to you to fold into your answer belongs to your own subagents instead. It stays the user's to read and steer, in a console of its own; give it a first prompt that carries what it needs. Set `supervised` to learn how it ends: it reports to you with `report_done`, and you can `wait` for that instead of polling. Set `issue` to work a local issue, which is marked as worked on and finished when the session's turn ends; set `resume` to bring an ended session back with its conversation. Set `tier` (`light`, `standard` or `heavy`) to start it by the size of its work: the user's settings say which profile and model each tier is, and a tier they did not define fails instead of starting something else.",
+            "Open a session beside you for a line of work the user will want to steer themselves — one that needs their decisions or review, lands as a change of its own, or lives in another repository — even when it came out of your own work, or when the user asks you to. What comes back to you to fold into your answer belongs to your own subagents instead. It stays the user's to read and steer, in a console of its own; give it a first prompt that carries what it needs. Set `supervised` to learn how it ends: it reports to you with `report_done`, and you can `wait` for that instead of polling. Set `issue` to work a local issue, which is marked as worked on and finished when the session's turn ends; set `resume` to bring an ended session back with its conversation. Set `tier` (`light`, `standard` or `heavy`) to start it by the size of its work: the user's settings say which profile and model each tier is, and a tier they did not define fails instead of starting something else. Set `bot` to start it as a bot of your project (see `bots`): from the bot's soul, memory, profile and model, to hand it a part of your work that fits its purpose.",
             schemars::schema_for!(Start),
         ),
         tool(
@@ -118,6 +118,16 @@ fn tools() -> Vec<Value> {
             "resources",
             "List the paths and addresses the user keeps in this project as its resources: the configuration, documents and sites they linked for the work. Only references are kept, never copies; read a path with your own tools and fetch an address as you would any. Call it, with the words the user used as `query`, when they point at something loosely — \"check the conf link\", \"see the docs I linked\" — or when you need material about the project that code does not hold. Call it without `query` to see them all. One listed as a `memo` is a Markdown note the user writes in the project: read it at its `target`.",
             schemars::schema_for!(super::protocol::Resources),
+        ),
+        tool(
+            "bots",
+            "List the bots of your project, or of the `project` named: agents the project keeps with a name, a purpose and a memory of their own, each with its id, description, profile and model, its home with its SOUL.md and MEMORY.md, and the code of its Home Chat while one runs. Hand a bot a part of your work that fits its purpose: write to its Home Chat with `bot_chat`, or start a session as it with `start_session` and `bot`.",
+            schemars::schema_for!(super::protocol::Bots),
+        ),
+        tool(
+            "bot_chat",
+            "Open a bot's Home Chat, its own session in its home, as the user does from its row: the one running, else its last conversation resumed, else a new one; `new` starts a new conversation. Give `message` to send it what you ask of it; it answers with the Home Chat's code, to `send` it more and to `wait` for its reply. A bot is named by its name or id, in your project unless you name another.",
+            schemars::schema_for!(super::protocol::BotChat),
         ),
         tool(
             "add_resource",
@@ -362,6 +372,8 @@ fn command(name: &str, arguments: Value) -> std::result::Result<Command, String>
         "order_local_issue" => {
             Command::OrderLocalIssue(serde_json::from_value(arguments).map_err(parsed)?)
         }
+        "bots" => Command::Bots(serde_json::from_value(arguments).map_err(parsed)?),
+        "bot_chat" => Command::BotChat(serde_json::from_value(arguments).map_err(parsed)?),
         "resources" => Command::Resources(serde_json::from_value(arguments).map_err(parsed)?),
         "add_task_repository" => {
             Command::AddTaskRepository(serde_json::from_value(arguments).map_err(parsed)?)
@@ -1502,6 +1514,8 @@ mod tests {
                 "order_local_issue",
                 "add_task_repository",
                 "resources",
+                "bots",
+                "bot_chat",
                 "add_resource",
                 "remove_resource",
                 "send",

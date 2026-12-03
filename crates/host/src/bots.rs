@@ -171,6 +171,32 @@ pub(crate) enum Chat {
     Start,
 }
 
+impl Chat {
+    /// What an agent or a command is told of how it opened.
+    pub(crate) fn word(&self) -> &'static str {
+        match self {
+            Chat::Running(_) => "running",
+            Chat::Resume(_) => "resumed",
+            Chat::Start => "started",
+        }
+    }
+}
+
+/// A Home Chat opened, and the session it is.
+#[derive(Debug, Clone)]
+pub(crate) struct Opened {
+    pub(crate) chat: Chat,
+    pub(crate) session: ChatSession,
+}
+
+/// The session of a Home Chat, as an agent names it.
+#[derive(Debug, Clone)]
+pub(crate) struct ChatSession {
+    pub(crate) id: SessionId,
+    pub(crate) code: tsumugi_model::SessionCode,
+    pub(crate) name: String,
+}
+
 /// How `bot`'s Home Chat opens among the sessions `records`: the one that
 /// runs in its home, else its last conversation, else a new one; `fresh`
 /// starts a new one whatever ran before.
@@ -199,12 +225,14 @@ pub(crate) fn chat_for(bot: &Bot, records: &[Session], fresh: bool) -> Chat {
 /// the one running is left as it is, its last conversation is resumed, or a
 /// new one is started; `fresh` starts a new one and leaves the last in the
 /// conversation history. A running one is not ended for `fresh`: it is
-/// handed back, for the user to end first.
+/// handed back, for the user to end first. One started is opened by
+/// `opener`, the user's when none.
 pub(crate) async fn open_chat(
     watched: &Watched,
     id: String,
     fresh: bool,
-) -> crate::delegation::Result<Chat> {
+    opener: Option<SessionId>,
+) -> crate::delegation::Result<Opened> {
     let bot = known(id).await?;
     if let Err(error) = furnish(&bot) {
         return Err(Error::new(
@@ -216,7 +244,18 @@ pub(crate) async fn open_chat(
     let chat = chat_for(&bot, &records, fresh);
     let settings = crate::settings::current();
     let mut request = match &chat {
-        Chat::Running(_) => return Ok(chat),
+        Chat::Running(id) => {
+            let running = records
+                .iter()
+                .find(|s| s.id == *id)
+                .expect("the Home Chat running is among the records");
+            let session = ChatSession {
+                id: running.id,
+                code: running.code.clone(),
+                name: running.name.clone(),
+            };
+            return Ok(Opened { chat, session });
+        }
         Chat::Resume(last) => crate::execution::StartRequest {
             agent: last.agent,
             profile: Some(last.profile.clone()),
@@ -272,11 +311,16 @@ pub(crate) async fn open_chat(
         worktree: false,
         base: None,
     };
-    crate::starting::start(host, &settings, None, place, request)
+    let started = crate::starting::start(host, &settings, opener, place, request)
         .await
         .map_err(|failure| Error::new(Code::Refused, failure.message))?;
     watched.relist();
-    Ok(chat)
+    let session = ChatSession {
+        id: started.recorded.id,
+        code: started.recorded.code,
+        name: started.name,
+    };
+    Ok(Opened { chat, session })
 }
 
 /// What a bot says of itself to a command or an agent.

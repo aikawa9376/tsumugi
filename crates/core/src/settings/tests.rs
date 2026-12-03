@@ -568,13 +568,18 @@ fn the_file_read_again_is_taken_in_only_when_it_reads_and_says_something_new() {
 }
 
 #[test]
-fn the_picker_starts_with_one_scope_going_to_sessions_and_directories_and_others_one_prefix_away() {
+fn the_picker_starts_with_one_scope_going_to_sessions_bots_and_directories_and_others_one_prefix_away()
+ {
     let scopes = Settings::parse("").unwrap().picker.scopes;
     let first = &scopes[0];
     assert_eq!(first.prefix, "");
     assert_eq!(
         first.sources,
-        [PickerSource::Sessions, PickerSource::Directories]
+        [
+            PickerSource::Sessions,
+            PickerSource::Bots,
+            PickerSource::Directories
+        ]
     );
     let reached: Vec<(&str, &PickerSource)> = scopes
         .iter()
@@ -591,6 +596,7 @@ fn the_picker_starts_with_one_scope_going_to_sessions_and_directories_and_others
             ("@", &PickerSource::Branches),
             ("#", &PickerSource::Conversations),
             ("&", &PickerSource::Worktrees),
+            ("%", &PickerSource::Bots),
         ]
     );
 }
