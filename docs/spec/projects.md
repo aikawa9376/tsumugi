@@ -83,7 +83,9 @@ same leader and worker choices before starting it. Each task is worked in a fold
 work host keeps for it alone, so the tasks of one project never wait for each
 other's directory. From the command line, `tsumugi issue create --project
 <project>` saves a task under the same rule for its title, and `tsumugi issue list --project <project>` lists a
-project's tasks.
+project's tasks. An issue an agent of a task saves for its folder or
+worktrees is saved as a task of the project too
+([local issues](local-issues.md#from-an-agent)).
 
 Opening a saved issue shows its request and offers editing before it starts.
 
@@ -212,6 +214,7 @@ again until it is removed from the tree.
 - an archived project is kept and takes no new repository
 - a task keeps its project and an archived or missing project takes none
 - a task's title is at most twenty-five characters however many bytes
+- an issue an agent of a task saves is a task of its project
 - a project lists its tasks and its repositories with what each runs
 - a project's repositories fold under their heading
 - a project without repositories still has its heading

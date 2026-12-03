@@ -23,6 +23,7 @@ async fn research_can_be_saved_as_a_local_issue_in_the_callers_directory_without
             dir: None,
             priority: None,
             after: Vec::new(),
+            project: None,
         },
     )
     .await
@@ -52,6 +53,7 @@ async fn research_can_be_saved_as_a_local_issue_in_the_callers_directory_without
             dir: None,
             priority: None,
             after: Vec::new(),
+            project: None,
         })
         .acts()
     );
@@ -739,6 +741,7 @@ async fn saved_ordered(
             dir: Some(dir.into()),
             priority,
             after: after.iter().map(|s| (*s).into()).collect(),
+            project: None,
         },
     )
     .await
@@ -772,6 +775,7 @@ async fn an_agent_lists_the_environments_issues_by_state_and_reads_one_by_number
         protocol::LocalIssues {
             state: Some("closed".into()),
             dir: Some(dir.path().into()),
+            project: None,
         },
     )
     .await
@@ -784,6 +788,7 @@ async fn an_agent_lists_the_environments_issues_by_state_and_reads_one_by_number
         protocol::LocalIssues {
             state: None,
             dir: Some(dir.path().join("nowhere")),
+            project: None,
         },
     )
     .await
@@ -795,6 +800,7 @@ async fn an_agent_lists_the_environments_issues_by_state_and_reads_one_by_number
         protocol::LocalIssues {
             state: Some("stuck".into()),
             dir: None,
+            project: None,
         },
     )
     .await
@@ -1808,4 +1814,162 @@ fn a_tier_with_no_model_starts_its_profile_s_own_default_model() {
     let settings = Settings::parse("[worker_tiers.standard]\nprofile = 'codex'\n").unwrap();
     let standard = with_tier(&settings, tiered("standard")).unwrap();
     assert_eq!(standard.model, None);
+}
+
+/// A project `p1` with one task whose folder is `tasks/task` under `dir`,
+/// and the caller moved into a worktree of that folder.
+fn in_a_task(context: &Context, caller: &Session, dir: &Path) -> Session {
+    let folder = dir.join("tasks").join("task");
+    let worktree = folder.join("repo");
+    std::fs::create_dir_all(&worktree).unwrap();
+    let mut store = context.store.lock().unwrap();
+    store.create_project("p1", "EC", "").unwrap();
+    store
+        .add_local_issue(tsumugi_model::NewLocalIssue {
+            project: Some("p1".into()),
+            id: tsumugi_model::SessionId::new().to_string(),
+            dir: tsumugi_sys::fs::canonicalize(&folder).unwrap(),
+            title: "Checkout".into(),
+            body: String::new(),
+            priority: Default::default(),
+            after: Vec::new(),
+            bot: None,
+        })
+        .unwrap();
+    Session {
+        cwd: worktree,
+        ..caller.clone()
+    }
+}
+
+fn filed(title: &str, dir: Option<&Path>, project: Option<&str>) -> protocol::CreateLocalIssue {
+    protocol::CreateLocalIssue {
+        title: title.into(),
+        body: "Found while working".into(),
+        dir: dir.map(Into::into),
+        priority: None,
+        after: Vec::new(),
+        project: project.map(Into::into),
+    }
+}
+
+#[tokio::test]
+async fn an_issue_an_agent_saves_from_a_projects_task_is_a_task_of_that_project_in_a_folder_of_its_own()
+ {
+    let (dir, context, caller, _) = conversation_watch("task");
+    let worker = in_a_task(&context, &caller, dir.path());
+    let saved: tsumugi_model::LocalIssue = serde_json::from_value(
+        create_local_issue(&context, &worker, filed("Fix the cart", None, None))
+            .await
+            .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(saved.project.as_deref(), Some("p1"));
+    assert!(saved.dir.ends_with(Path::new("p1/tasks").join(&saved.id)));
+    assert!(saved.dir.is_dir());
+}
+
+#[tokio::test]
+async fn an_issue_an_agent_saves_for_a_project_it_names_is_a_task_of_that_project() {
+    let (dir, context, caller, _) = conversation_watch("named");
+    context
+        .store
+        .lock()
+        .unwrap()
+        .create_project("p2", "Shop", "")
+        .unwrap();
+    let saved: tsumugi_model::LocalIssue = serde_json::from_value(
+        create_local_issue(
+            &context,
+            &caller,
+            filed("Fix the cart", Some(dir.path()), Some("Shop")),
+        )
+        .await
+        .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(saved.project.as_deref(), Some("p2"));
+    assert!(saved.dir.ends_with(Path::new("p2/tasks").join(&saved.id)));
+}
+
+#[tokio::test]
+async fn an_issue_an_agent_saves_from_a_task_for_a_directory_outside_its_folder_stays_an_issue_of_that_directory()
+ {
+    let (dir, context, caller, _) = conversation_watch("outside");
+    let worker = in_a_task(&context, &caller, dir.path());
+    let elsewhere = dir.path().join("elsewhere");
+    std::fs::create_dir(&elsewhere).unwrap();
+    let saved: tsumugi_model::LocalIssue = serde_json::from_value(
+        create_local_issue(
+            &context,
+            &worker,
+            filed("Fix the cart", Some(&elsewhere), None),
+        )
+        .await
+        .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(saved.project, None);
+    assert_eq!(
+        saved.dir,
+        tsumugi_sys::fs::canonicalize(&elsewhere).unwrap()
+    );
+}
+
+#[tokio::test]
+async fn an_agents_issue_for_a_project_with_a_title_too_long_for_a_task_is_refused_with_the_rule() {
+    let (dir, context, caller, _) = conversation_watch("long");
+    let worker = in_a_task(&context, &caller, dir.path());
+    let refused = create_local_issue(
+        &context,
+        &worker,
+        filed("Fix the cart when the coupon expires", None, None),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(refused.code, Code::Invalid);
+    assert!(
+        refused.message.contains("25 characters"),
+        "{}",
+        refused.message
+    );
+    assert!(
+        context
+            .store
+            .lock()
+            .unwrap()
+            .local_issues()
+            .unwrap()
+            .iter()
+            .all(|issue| issue.title == "Checkout")
+    );
+}
+
+#[tokio::test]
+async fn an_agent_lists_only_a_projects_issues_when_it_names_the_project() {
+    let (dir, context, caller, _) = conversation_watch("project list");
+    let worker = in_a_task(&context, &caller, dir.path());
+    saved(&context, &caller, "Of the directory", dir.path()).await;
+    create_local_issue(&context, &worker, filed("Fix the cart", None, None))
+        .await
+        .unwrap();
+    let listed = local_issues(
+        &context,
+        &caller,
+        protocol::LocalIssues {
+            state: None,
+            dir: None,
+            project: Some("EC".into()),
+        },
+    )
+    .await
+    .unwrap();
+    let titles: Vec<&str> = listed["issues"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|issue| issue["title"].as_str().unwrap())
+        .collect();
+    assert_eq!(titles, ["Checkout", "Fix the cart"]);
+    assert_eq!(listed["issues"][0]["project"], "p1");
 }

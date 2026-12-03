@@ -283,6 +283,7 @@ pub(crate) fn view(
         "error": issue.error,
         "schedule": issue.schedule,
         "attempts": issue.attempts,
+        "project": issue.project,
     })
 }
 
