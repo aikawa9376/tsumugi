@@ -15,9 +15,9 @@ their agents run.
 ## Decision
 
 A phone shows a session only from what the work host knows of it, and never
-draws its terminal. What the user answers there, the work host types into the
-session's terminal as it types a prompt, or passes on through a way the agent
-offers for answering from outside that leaves its own dialog shown. A question
+draws its terminal. The work host types the phone's messages and replies into the session's
+terminal using the same prompt path as a paired window. It can pass an answer
+through a way the agent offers that leaves its own dialog shown. A question
 the work host cannot answer so is shown as waiting on the user, to be answered
 at a window.
 

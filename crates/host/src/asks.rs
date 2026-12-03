@@ -603,15 +603,17 @@ async fn submit_prompt(
     wait: Option<u64>,
 ) -> Result<Answer, String> {
     let id = sessions::id_of(session).ok_or("invalid session ID")?;
-    let listed = daemon::daemon()
-        .sessions()
-        .await
-        .map_err(|e| e.to_string())?;
+    let daemon = daemon::daemon();
+    let listed = daemon.sessions().await.map_err(|e| e.to_string())?;
     let actual = sessions::agents(&listed)
         .find(|s| s.id == session)
         .ok_or("the prompt's session no longer exists")?;
     if actual.agent != agent {
         return Err("the prompt's agent does not match the session".into());
+    }
+    let screen = daemon.visible(id).await.map_err(|e| e.to_string())?;
+    if !prompt_accepts(agent, &actual.state, &screen) {
+        return Err("answer the session at a window before sending a prompt".into());
     }
     let composed = crate::compose::compose(0, agent, text, images);
     if composed.image_missing {
@@ -630,6 +632,20 @@ async fn submit_prompt(
         Ok(()) => Ok(Answer::Done),
         Err(text) => Ok(Answer::Unconfirmed { text }),
     }
+}
+
+fn prompt_accepts(
+    agent: tsumugi_model::Agent,
+    reported: &tsumugi_model::State,
+    screen: &[String],
+) -> bool {
+    use tsumugi_model::State;
+    let adapter = tsumugi_agents::adapter(agent);
+    let seen = adapter.screen_state(screen);
+    !matches!(reported, State::Waiting(_))
+        && !adapter.dialog_open(screen)
+        && !seen.as_ref().is_some_and(State::takes_every_key)
+        && (*reported != State::Starting || seen.is_some())
 }
 
 fn failed_spawn(error: tsumugi_term::Error, context: &str) -> Result<Answer, String> {
@@ -1040,6 +1056,26 @@ async fn git_op(worktree: &std::path::Path, op: GitOp) -> Result<Answer, tsumugi
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_prompt_is_refused_when_the_screen_or_session_status_holds_the_keys() {
+        use tsumugi_model::{Agent, State, Wait};
+        let permission: Vec<_> = include_str!("../../agents/tests/screens/opencode-permission.txt")
+            .lines()
+            .map(str::to_owned)
+            .collect();
+        assert!(!prompt_accepts(
+            Agent::OpenCode,
+            &State::Working,
+            &permission
+        ));
+        assert!(!prompt_accepts(
+            Agent::Generic,
+            &State::Waiting(Wait::Permission),
+            &[]
+        ));
+        assert!(prompt_accepts(Agent::Generic, &State::Idle, &[]));
+    }
+
     use super::*;
 
     #[test]

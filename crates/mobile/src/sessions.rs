@@ -1,0 +1,471 @@
+//! The sessions and selected details the phone reads from the host.
+
+use std::collections::BTreeSet;
+
+use tsumugi_model::conversation::{Message, Role, Tool};
+use tsumugi_model::timeline::{Status, Task, Timeline};
+use tsumugi_model::{Rest, Session, State};
+use tsumugi_protocol::{TranscriptRead, WorkSnapshot};
+
+const SAID: usize = 400;
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
+pub enum Prompt {
+    Message,
+    Reply { wait: u64 },
+    AtWindow { asks: String },
+    Unavailable,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct SessionEntry {
+    pub session: String,
+    pub name: String,
+    pub workspace: String,
+    pub agent: String,
+    pub agent_key: String,
+    pub state: String,
+    pub wait: Option<u64>,
+    pub prompt: Prompt,
+    pub last_user: Option<String>,
+    pub last_agent: Option<String>,
+}
+
+impl SessionEntry {
+    pub(crate) fn accepts(&self, session: &str, agent: &str, wait: Option<u64>) -> bool {
+        self.session == session
+            && self.agent_key == agent
+            && match self.prompt {
+                Prompt::Message => wait.is_none(),
+                Prompt::Reply { wait: number } => wait == Some(number),
+                Prompt::AtWindow { .. } | Prompt::Unavailable => false,
+            }
+    }
+}
+
+pub fn sessions(work: &WorkSnapshot) -> Vec<SessionEntry> {
+    let Some(listed) = &work.tree.listed else {
+        return Vec::new();
+    };
+    let mut sessions: Vec<_> = listed
+        .tree
+        .sessions()
+        .map(|(workspace, session)| {
+            let wait = work
+                .tree
+                .waits
+                .get(&session.id)
+                .copied()
+                .filter(|_| session.rest.is_none());
+            let read = wait.and_then(|_| transcript(work, session));
+            SessionEntry {
+                session: session.id.clone(),
+                name: session.name.clone(),
+                workspace: workspace.into(),
+                agent: session.agent.label().into(),
+                agent_key: session.agent.key().into(),
+                state: match session.rest {
+                    Some(Rest::Exited) => "exited",
+                    Some(Rest::Hibernated) => "sleeping",
+                    None => session.state.word(),
+                }
+                .into(),
+                wait,
+                prompt: prompt(session, wait),
+                last_user: read.and_then(|read| last(read, Role::User)),
+                last_agent: read.and_then(|read| last(read, Role::Assistant)),
+            }
+        })
+        .collect();
+    sessions.sort_by_key(|s| std::cmp::Reverse(s.wait));
+    sessions
+}
+
+pub(crate) fn conversations(work: &WorkSnapshot) -> BTreeSet<String> {
+    work.tree.waits.keys().cloned().collect()
+}
+
+fn prompt(session: &Session, wait: Option<u64>) -> Prompt {
+    if session.rest.is_some() {
+        return Prompt::Unavailable;
+    }
+    match (&session.state, wait) {
+        (State::Waiting(wait), _) => Prompt::AtWindow {
+            asks: wait.to_string(),
+        },
+        (State::Starting, _) => Prompt::Unavailable,
+        (State::Done, Some(wait)) => Prompt::Reply { wait },
+        // A Done listing can outlive its wait, already taken by a prompt.
+        (State::Done, None) | (_, Some(_)) => Prompt::Unavailable,
+        _ => Prompt::Message,
+    }
+}
+
+pub(crate) fn find<'a>(work: &'a WorkSnapshot, id: &str) -> Option<&'a Session> {
+    work.tree.sessions().iter().find(|s| s.id == id)
+}
+
+fn transcript<'a>(work: &'a WorkSnapshot, session: &Session) -> Option<&'a TranscriptRead> {
+    work.details
+        .sessions
+        .get(&session.id)?
+        .transcript
+        .as_ref()
+        .filter(|read| read.id == session.session_id)
+}
+
+fn last(read: &TranscriptRead, role: Role) -> Option<String> {
+    read.messages
+        .iter()
+        .rev()
+        .find(|m| m.role == role && !m.thinking && m.tool.is_none() && !m.text.trim().is_empty())
+        .map(|m| short(&m.text))
+}
+
+fn short(text: &str) -> String {
+    let line = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    match line.char_indices().nth(SAID) {
+        Some((end, _)) => format!("{}…", &line[..end]),
+        None => line,
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct SessionDetail {
+    pub session: String,
+    pub conversation: Option<Conversation>,
+    pub timeline: Option<Vec<TimelineTask>>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct Conversation {
+    pub id: String,
+    pub messages: Vec<ConversationMessage>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct ConversationMessage {
+    pub user: bool,
+    pub text: String,
+    pub at_ms: Option<u64>,
+    pub thinking: bool,
+    pub tool: Option<ConversationTool>,
+}
+
+impl From<&Message> for ConversationMessage {
+    fn from(message: &Message) -> Self {
+        Self {
+            user: message.role == Role::User,
+            text: message.text.clone(),
+            at_ms: message.at_ms,
+            thinking: message.thinking,
+            tool: message.tool.as_ref().map(ConversationTool::from),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct ConversationTool {
+    pub name: String,
+    pub summary: String,
+    pub input: String,
+    pub output: Option<String>,
+    pub failed: bool,
+}
+
+impl From<&Tool> for ConversationTool {
+    fn from(tool: &Tool) -> Self {
+        Self {
+            name: tool.name.clone(),
+            summary: tool.summary.clone(),
+            input: tool.input.clone(),
+            output: tool.output.clone(),
+            failed: tool.failed,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct TimelineTask {
+    pub id: String,
+    pub title: String,
+    pub depth: u32,
+    pub status: String,
+    pub percent: f64,
+    pub description: Option<String>,
+    pub note: Option<String>,
+    pub history: Vec<TimelineChange>,
+}
+
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct TimelineChange {
+    pub at_ms: u64,
+    pub status: String,
+    pub before_percent: f64,
+    pub after_percent: f64,
+    pub description: Option<String>,
+    pub note: Option<String>,
+}
+
+fn timeline_task(
+    timeline: &Timeline,
+    task: &Task,
+    depth: usize,
+    status: Status,
+    completed: f64,
+) -> TimelineTask {
+    TimelineTask {
+        id: task.id.clone(),
+        title: task.title.clone(),
+        depth: depth as u32,
+        status: status.word().into(),
+        percent: completed * 100.0,
+        description: task.description.clone(),
+        note: task.note.clone(),
+        history: timeline
+            .history(&task.id)
+            .map(|change| TimelineChange {
+                at_ms: change.at_ms,
+                status: change.to.word().into(),
+                before_percent: change.before * 100.0,
+                after_percent: change.after * 100.0,
+                description: change.description.clone(),
+                note: change.note.clone(),
+            })
+            .collect(),
+    }
+}
+
+fn timeline_tasks(timeline: &Timeline) -> Vec<TimelineTask> {
+    let mut tasks = Vec::new();
+    for tree in timeline.trees().into_iter().rev() {
+        if let Some(top) = timeline.task(&tree.id) {
+            tasks.push(timeline_task(
+                timeline,
+                top,
+                0,
+                tree.status,
+                tree.shares.completed,
+            ));
+        }
+        tasks.extend(timeline.rows(&tree.id).into_iter().map(|row| {
+            timeline_task(
+                timeline,
+                &row.task,
+                row.depth + 1,
+                row.status,
+                row.shares.completed,
+            )
+        }));
+    }
+    tasks
+}
+
+pub(crate) fn detail(work: &WorkSnapshot, id: &str) -> Option<SessionDetail> {
+    let session = find(work, id)?;
+    Some(SessionDetail {
+        session: id.into(),
+        conversation: transcript(work, session).map(|read| Conversation {
+            id: read.id.clone(),
+            messages: read
+                .messages
+                .iter()
+                .map(ConversationMessage::from)
+                .collect(),
+        }),
+        timeline: work
+            .details
+            .sessions
+            .get(id)
+            .and_then(|read| read.timeline.as_deref())
+            .map(|entries| timeline_tasks(&Timeline::replay(entries))),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tsumugi_model::conversation::{Message, Tool};
+    use tsumugi_model::testing::session;
+    use tsumugi_model::timeline::{Entry, Op, Status};
+    use tsumugi_model::{Rest, Wait};
+    use tsumugi_protocol::testing::{listed, snapshot};
+    use tsumugi_protocol::{SessionRead, TranscriptRead};
+
+    #[test]
+    fn previews_use_the_current_conversation_and_last_spoken_words() {
+        let mut work = snapshot()
+            .listed(listed().sessions([session("a").session_id("now").state(State::Done)]))
+            .with(|work| {
+                work.tree.waits.insert("a".into(), 1);
+            })
+            .build();
+        work.details.sessions.insert(
+            "a".into(),
+            SessionRead {
+                transcript: Some(TranscriptRead {
+                    id: "now".into(),
+                    messages: vec![
+                        Message {
+                            role: Role::User,
+                            text: "fix   the\nbuild".into(),
+                            thinking: false,
+                            tool: None,
+                            at_ms: None,
+                        },
+                        Message {
+                            role: Role::Assistant,
+                            text: "hello".into(),
+                            thinking: false,
+                            tool: None,
+                            at_ms: None,
+                        },
+                        Message {
+                            role: Role::Assistant,
+                            text: "pondering".into(),
+                            thinking: true,
+                            tool: None,
+                            at_ms: None,
+                        },
+                    ],
+                }),
+                ..Default::default()
+            },
+        );
+
+        let listed = sessions(&work);
+        assert_eq!(listed[0].last_user.as_deref(), Some("fix the build"));
+        assert_eq!(listed[0].last_agent.as_deref(), Some("hello"));
+        work.details
+            .sessions
+            .get_mut("a")
+            .unwrap()
+            .transcript
+            .as_mut()
+            .unwrap()
+            .id = "before".into();
+        assert!(sessions(&work)[0].last_user.is_none());
+        assert_eq!(short(&"word ".repeat(200)).chars().count(), SAID + 1);
+    }
+
+    #[test]
+    fn all_listed_sessions_are_browsable_with_waits_first_and_only_live_prompts_writable() {
+        let work = snapshot()
+            .listed(listed().sessions([
+                session("idle").state(State::Idle),
+                session("done").state(State::Done),
+                session("question").state(State::Waiting(Wait::Input)),
+                session("working").state(State::Working),
+                session("starting").state(State::Starting),
+                session("sleep").state(State::Done).rest(Rest::Hibernated),
+            ]))
+            .with(|w| {
+                w.tree
+                    .waits
+                    .extend([("done".into(), 1), ("question".into(), 2)])
+            })
+            .build();
+
+        let entries = sessions(&work);
+
+        assert_eq!(
+            entries
+                .iter()
+                .map(|s| s.session.as_str())
+                .take(2)
+                .collect::<Vec<_>>(),
+            ["question", "done"]
+        );
+        let prompt = |id| &entries.iter().find(|s| s.session == id).unwrap().prompt;
+        assert!(matches!(prompt("question"), Prompt::AtWindow { .. }));
+        assert_eq!(prompt("done"), &Prompt::Reply { wait: 1 });
+        assert_eq!(prompt("idle"), &Prompt::Message);
+        assert_eq!(prompt("working"), &Prompt::Message);
+        assert_eq!(prompt("starting"), &Prompt::Unavailable);
+        assert_eq!(prompt("sleep"), &Prompt::Unavailable);
+    }
+
+    #[test]
+    fn details_keep_the_full_host_transcript_in_order_and_replay_recorded_task_progress() {
+        let mut work = snapshot()
+            .listed(listed().sessions([session("a").session_id("current")]))
+            .build();
+        let message = |role, text: String| Message {
+            role,
+            text,
+            at_ms: Some(1),
+            thinking: false,
+            tool: None,
+        };
+        let full = "Hello\n".repeat(1000);
+        let mut tool = message(Role::Assistant, String::new());
+        tool.tool = Some(Tool {
+            id: "tool".into(),
+            name: "Read".into(),
+            summary: "read".into(),
+            input: "input".into(),
+            output: Some("output".into()),
+            failed: false,
+        });
+        let mut thinking = message(Role::Assistant, "thinking".into());
+        thinking.thinking = true;
+        let add = |id: &str, parent: Option<&str>, weight, progress| Op::Add {
+            id: id.into(),
+            parent: parent.map(str::to_owned),
+            title: id.into(),
+            weight: Some(weight),
+            progress: Some(progress),
+            description: None,
+            note: None,
+            status: Some(Status::InProgress),
+        };
+        work.details.sessions.insert(
+            "a".into(),
+            SessionRead {
+                transcript: Some(TranscriptRead {
+                    id: "current".into(),
+                    messages: vec![
+                        message(Role::User, full.clone()),
+                        thinking,
+                        tool,
+                        message(Role::Assistant, "done".into()),
+                    ],
+                }),
+                timeline: Some(vec![Entry {
+                    at_ms: 42,
+                    ops: vec![
+                        add("plan", None, 1.0, 0.0),
+                        add("build", Some("plan"), 3.0, 40.0),
+                        add("verify", Some("plan"), 1.0, 0.0),
+                    ],
+                }]),
+                ..Default::default()
+            },
+        );
+
+        let detail = detail(&work, "a").unwrap();
+        let messages = detail.conversation.unwrap().messages;
+        assert_eq!(messages[0].text, full);
+        assert!(messages[1].thinking);
+        assert_eq!(
+            messages[2].tool.as_ref().unwrap().output.as_deref(),
+            Some("output")
+        );
+        assert_eq!(messages[3].text, "done");
+        let tasks = detail.timeline.unwrap();
+        assert!((tasks[0].percent - 30.0).abs() < 1e-9);
+        assert_eq!(tasks[1].depth, 1);
+        assert_eq!(tasks[1].history[0].at_ms, 42);
+
+        work.details
+            .sessions
+            .get_mut("a")
+            .unwrap()
+            .transcript
+            .as_mut()
+            .unwrap()
+            .id = "previous".into();
+        assert!(super::detail(&work, "a").unwrap().conversation.is_none());
+        assert!(super::detail(&work, "elsewhere").is_none());
+    }
+}

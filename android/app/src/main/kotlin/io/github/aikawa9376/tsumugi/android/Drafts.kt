@@ -1,67 +1,63 @@
 package io.github.aikawa9376.tsumugi.android
 
-/** A wait of a session, as the work machine numbers it. */
-data class WaitKey(val session: String, val wait: Long)
+data class SessionKey(val machine: String, val session: String)
 
-/** What came of a reply. */
+data class PromptTarget(val session: SessionKey, val generation: String, val wait: ULong? = null)
+
 sealed interface Delivery {
     data object Sent : Delivery
-
-    /** Never written to the work machine. */
     data class NotSent(val why: String) : Delivery
-
-    /** The work machine typed nothing. */
     data class Refused(val why: String) : Delivery
-
-    /** Written, and what came of it was lost: it may have been typed. */
     data class Unknown(val why: String) : Delivery
-
-    /** Not sent, since a reply to this wait went already or may have. */
     data class Held(val why: String) : Delivery
 }
 
-/** What the user wrote to a session, and how its reply to [wait] went. */
 data class Draft(
     val text: String = "",
-    val wait: Long? = null,
     val sending: Boolean = false,
-    val note: Delivery? = null,
-)
+    val delivery: Delivery? = null,
+    val deliveryTarget: PromptTarget? = null,
+) {
+    val canAllowAnotherSend: Boolean
+        get() = deliveryTarget?.wait == null && delivery is Delivery.Unknown
+}
 
-/**
- * The drafts, one a session. A draft is kept until its reply is known to have
- * been typed; one whose outcome was lost is not sent again to the same wait.
- */
-class Drafts(private val bySession: Map<String, Draft> = emptyMap()) {
-    operator fun get(key: WaitKey): Draft {
-        val draft = bySession[key.session] ?: return Draft(wait = key.wait)
-        return if (draft.wait == key.wait) draft else draft.copy(wait = key.wait, sending = false, note = null)
+/** Drafts and in-flight sends endure changes in selection, connection, and wait. */
+class Drafts(private val bySession: Map<SessionKey, Draft> = emptyMap()) {
+    operator fun get(session: SessionKey): Draft = bySession[session] ?: Draft()
+
+    fun note(target: PromptTarget): Delivery? = get(target.session).let { draft ->
+        draft.delivery.takeIf { draft.deliveryTarget == target || draft.canAllowAnotherSend }
     }
 
-    fun edit(key: WaitKey, text: String) = change(key) { it.copy(text = text) }
-
-    fun sending(key: WaitKey) = change(key) { it.copy(sending = true, note = null) }
-
-    fun settled(key: WaitKey, delivery: Delivery) = change(key) {
-        if (delivery == Delivery.Sent) Draft(wait = key.wait) else it.copy(sending = false, note = delivery)
+    fun edit(session: SessionKey, text: String) = change(session) {
+        if (it.sending) it else it.copy(text = text)
     }
 
-    fun canSend(key: WaitKey): Boolean {
-        val draft = get(key)
-        return !draft.sending && draft.text.isNotBlank() &&
-            draft.note !is Delivery.Unknown && draft.note !is Delivery.Held
+    fun sending(target: PromptTarget) = change(target.session) {
+        it.copy(sending = true, delivery = null, deliveryTarget = target)
     }
 
-    /** The drafts with each session that waits now at the wait it waits in. */
-    fun keep(waits: List<WaitKey>): Drafts {
-        val moved = bySession.toMutableMap()
-        for (key in waits) {
-            val draft = moved[key.session] ?: continue
-            if (draft.wait != key.wait) moved[key.session] = get(key)
+    fun settled(target: PromptTarget, delivery: Delivery) = change(target.session) {
+        if (delivery == Delivery.Sent) {
+            Draft(delivery = delivery, deliveryTarget = target)
+        } else {
+            it.copy(sending = false, delivery = delivery)
         }
-        return Drafts(moved)
     }
 
-    private fun change(key: WaitKey, change: (Draft) -> Draft) =
-        Drafts(bySession + (key.session to change(get(key))))
+    fun allowAnotherSend(session: SessionKey) = change(session) {
+        if (it.canAllowAnotherSend) it.copy(delivery = null) else it
+    }
+
+    fun canSend(target: PromptTarget): Boolean {
+        val draft = get(target.session)
+        val delivery = note(target)
+        return !draft.sending && draft.text.isNotBlank() &&
+            delivery !is Delivery.Unknown && delivery !is Delivery.Held &&
+            (target.wait == null || delivery != Delivery.Sent)
+    }
+
+    private fun change(session: SessionKey, update: (Draft) -> Draft) =
+        Drafts(bySession + (session to update(get(session))))
 }

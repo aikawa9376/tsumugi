@@ -4,6 +4,7 @@
 
 use std::collections::BTreeMap;
 
+use tsumugi_net::Fingerprint;
 use tsumugi_protocol::{Answer, MutationState};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -33,7 +34,10 @@ pub fn settled(state: MutationState) -> Outcome {
         MutationState::Result { answer } => match *answer {
             Answer::Failed { text } => Outcome::Refused { why: text },
             Answer::Unconfirmed { text } => Outcome::Unknown { why: text },
-            _ => Outcome::Sent,
+            Answer::Done => Outcome::Sent,
+            _ => Outcome::Unknown {
+                why: "the work machine did not confirm that the prompt was typed".into(),
+            },
         },
         MutationState::Rejected { text } => Outcome::Refused { why: text },
         MutationState::Full => Outcome::Refused {
@@ -59,37 +63,50 @@ pub enum Held {
     Unconfirmed,
 }
 
-/// The replies sent for each wait, by the session and the wait's number.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub struct ReplyKey {
+    pub machine: Fingerprint,
+    pub generation: String,
+    pub session: String,
+    pub wait: u64,
+}
+
+/// The replies sent for each numbered wait.
 #[derive(Debug, Default)]
 pub struct Replies {
-    sent: BTreeMap<(String, u64), Option<Outcome>>,
+    sent: BTreeMap<ReplyKey, Option<Outcome>>,
 }
 
 impl Replies {
-    /// Mark a reply to `wait` of `session` as going, unless one went
-    /// before that may have reached it.
-    pub fn begin(&mut self, session: &str, wait: u64) -> Result<(), Held> {
-        let key = (session.to_string(), wait);
-        match self.sent.get(&key) {
+    pub fn begin(&mut self, key: &ReplyKey) -> Result<(), Held> {
+        match self.sent.get(key) {
             Some(None) => Err(Held::Sending),
             Some(Some(Outcome::Sent)) => Err(Held::Sent),
             Some(Some(Outcome::Unknown { .. })) => Err(Held::Unconfirmed),
             Some(Some(Outcome::NotSent { .. } | Outcome::Refused { .. })) | None => {
-                self.sent.insert(key, None);
+                self.sent.insert(key.clone(), None);
                 Ok(())
             }
         }
     }
 
-    pub fn end(&mut self, session: &str, wait: u64, outcome: &Outcome) {
-        self.sent
-            .insert((session.to_string(), wait), Some(outcome.clone()));
+    pub fn end(&mut self, key: ReplyKey, outcome: &Outcome) {
+        self.sent.insert(key, Some(outcome.clone()));
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn key(session: &str, wait: u64) -> ReplyKey {
+        ReplyKey {
+            machine: "00".repeat(32).parse().unwrap(),
+            generation: "start".into(),
+            session: session.into(),
+            wait,
+        }
+    }
 
     #[test]
     fn what_the_host_said_of_a_reply_is_told_as_sent_refused_or_unknown() {
@@ -143,11 +160,25 @@ mod tests {
     #[test]
     fn a_reply_is_not_sent_while_another_to_the_same_wait_is_on_its_way() {
         let mut replies = Replies::default();
-        replies.begin("a", 1).unwrap();
+        replies.begin(&key("a", 1)).unwrap();
 
-        assert_eq!(replies.begin("a", 1), Err(Held::Sending));
-        assert_eq!(replies.begin("a", 2), Ok(()));
-        assert_eq!(replies.begin("b", 1), Ok(()));
+        assert_eq!(replies.begin(&key("a", 1)), Err(Held::Sending));
+        assert_eq!(replies.begin(&key("a", 2)), Ok(()));
+        assert_eq!(replies.begin(&key("b", 1)), Ok(()));
+        assert_eq!(
+            replies.begin(&ReplyKey {
+                machine: "ff".repeat(32).parse().unwrap(),
+                ..key("a", 1)
+            }),
+            Ok(())
+        );
+        assert_eq!(
+            replies.begin(&ReplyKey {
+                generation: "after restart".into(),
+                ..key("a", 1)
+            }),
+            Ok(())
+        );
     }
 
     #[test]
@@ -157,9 +188,9 @@ mod tests {
             ("a", Outcome::Sent, Held::Sent),
             ("b", Outcome::Unknown { why: "".into() }, Held::Unconfirmed),
         ] {
-            replies.begin(session, 1).unwrap();
-            replies.end(session, 1, &outcome);
-            assert_eq!(replies.begin(session, 1), Err(held));
+            replies.begin(&key(session, 1)).unwrap();
+            replies.end(key(session, 1), &outcome);
+            assert_eq!(replies.begin(&key(session, 1)), Err(held));
         }
     }
 
@@ -170,9 +201,9 @@ mod tests {
             ("a", Outcome::NotSent { why: "".into() }),
             ("b", Outcome::Refused { why: "".into() }),
         ] {
-            replies.begin(session, 1).unwrap();
-            replies.end(session, 1, &outcome);
-            assert_eq!(replies.begin(session, 1), Ok(()), "{outcome:?}");
+            replies.begin(&key(session, 1)).unwrap();
+            replies.end(key(session, 1), &outcome);
+            assert_eq!(replies.begin(&key(session, 1)), Ok(()), "{outcome:?}");
         }
     }
 }

@@ -387,8 +387,7 @@ fn a_gateway_starts_the_instance_s_hosts_where_none_run_and_leaves_them_running_
     assert!(hosts.0.path().join("work.sock").exists());
 }
 
-/// An agent whose turn ends at once and ends again a moment after each line
-/// typed into it, which it keeps in `typed`.
+/// An agent that starts idle and ends a turn after each line it keeps in `typed`.
 fn replying_agent(root: &std::path::Path) -> std::path::PathBuf {
     let agent = root.join("agent.sh");
     let typed = root.join("typed");
@@ -396,7 +395,7 @@ fn replying_agent(root: &std::path::Path) -> std::path::PathBuf {
         &agent,
         format!(
             "case \" $* \" in *' --plugin-dir '*) ;; *) printf '[]\\n'; exit 0;; esac\n\
-             printf '\\033]7501;state=done\\033\\\\'\n\
+             printf '\\033]7501;state=idle\\033\\\\'\n\
              while IFS= read -r line; do\n\
                printf '%s\\n' \"$line\" >> '{}'\n\
                printf '\\033]7501;state=working\\033\\\\'\n\
@@ -409,10 +408,13 @@ fn replying_agent(root: &std::path::Path) -> std::path::PathBuf {
     .unwrap();
     let config = root.join("config/tsumugi");
     std::fs::create_dir_all(&config).unwrap();
+    let login = root.join("login");
+    std::fs::create_dir_all(&login).unwrap();
     std::fs::write(
         config.join("settings.toml"),
         format!(
-            "profile = \"fake\"\n[[profiles]]\nid = \"fake\"\nagent = \"claude\"\n[profiles.launch]\ncommand = [\"/bin/sh\", \"{}\"]\nvia_shell = false\n",
+            "profile = \"fake\"\n[[profiles]]\nid = \"fake\"\nagent = \"claude\"\nhome = \"{}\"\n[profiles.launch]\ncommand = [\"/bin/sh\", \"{}\"]\nvia_shell = false\n",
+            login.display(),
             agent.display(),
         ),
     )
@@ -421,11 +423,19 @@ fn replying_agent(root: &std::path::Path) -> std::path::PathBuf {
 }
 
 #[test]
-fn the_android_core_pairs_sees_a_session_whose_turn_ended_and_replies_to_its_wait_once() {
+fn the_android_core_browses_reads_and_sends_to_a_session_through_the_paired_gateway() {
     use std::io::Write;
     use std::process::Stdio;
-    use tsumugi_mobile::reply::Outcome;
-    use tsumugi_mobile::waits::Answer;
+    use tsumugi_host::delegation::{app::database, store::Store};
+    use tsumugi_mobile::{
+        link,
+        reply::Outcome,
+        sessions::{Prompt, sessions},
+    };
+    use tsumugi_model::{
+        Agent,
+        timeline::{Entry, Op, Status},
+    };
     let hosts = Hosts::new();
     let root = hosts.0.path().to_path_buf();
     let typed = replying_agent(&root);
@@ -479,55 +489,117 @@ fn the_android_core_pairs_sees_a_session_whose_turn_ended_and_replies_to_its_wai
     let runtime = tokio::runtime::Runtime::new().unwrap();
     runtime.block_on(async {
         let remote = tsumugi_net::Remote::new(phone, server, gateway.address.clone());
-        let (told, mut waits) = tokio::sync::mpsc::unbounded_channel();
+        let info = link::info(&remote).await.unwrap();
+        let (select, selected) = tokio::sync::watch::channel(None);
+        let (told, mut updates) = tokio::sync::mpsc::unbounded_channel();
         let watching = {
-            let remote = remote.clone();
+            let (remote, info) = (remote.clone(), info.clone());
             tokio::spawn(async move {
-                tsumugi_mobile::link::watch(&remote, |now| {
-                    let _ = told.send(now);
+                link::watch(&remote, &info, selected, |shown| {
+                    if let Some(shown) = shown {
+                        let session = shown.work().tree.sessions().iter()
+                            .find(|s| s.name == "phone-test").cloned();
+                        let _ = told.send((sessions(shown.work()), session, shown.take_detail().flatten()));
+                    }
                 })
                 .await
             })
         };
-        let wait = tokio::time::timeout(Duration::from_secs(60), async {
+        let session = tokio::time::timeout(Duration::from_secs(60), async {
             loop {
-                let now = waits.recv().await.expect("the watch ended");
-                if let Some(wait) = now
-                    .into_iter()
-                    .find(|w| w.name == "phone-test" && w.answer == Answer::Reply)
+                let (listed, session, _) = updates.recv().await.expect("the watch ended");
+                if listed.iter().any(|s| s.name == "phone-test" && s.prompt == Prompt::Message && s.wait.is_none()) {
+                    return session.unwrap();
+                }
+            }
+        })
+        .await
+        .expect("the idle session was never listed");
+
+        let transcript_dir = root.join("login/projects")
+            .join(tsumugi_agents::claude::places::transcripts_name(&root));
+        std::fs::create_dir_all(&transcript_dir).unwrap();
+        let messages = [
+            serde_json::json!({"type":"user","message":{"role":"user","content":"First line\nSecond line"}}),
+            serde_json::json!({"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"I'll work on it."}]}}),
+        ];
+        std::fs::write(
+            transcript_dir.join(format!("{}.jsonl", session.session_id)),
+            format!("{}\n{}\n", messages[0], messages[1]),
+        ).unwrap();
+        let journal = root.join("state/tsumugi/instances/headless-test/delegation");
+        Store::open(&database(&journal)).unwrap().record_timeline(
+            session.code.as_ref().unwrap(),
+            &Entry {
+                at_ms: 42,
+                ops: vec![Op::Add {
+                    id: "build".into(),
+                    parent: None,
+                    title: "Build the project".into(),
+                    weight: None,
+                    status: Some(Status::InProgress),
+                    progress: Some(35.0),
+                    description: None,
+                    note: None,
+                }],
+            }
+        ).unwrap();
+
+        select.send(Some(session.id.clone())).unwrap();
+        tokio::time::timeout(Duration::from_secs(20), async {
+            loop {
+                let (_, _, detail) = updates.recv().await.expect("the watch ended");
+                let Some(detail) = detail else { continue };
+                if let (Some(conversation), Some(timeline)) = (detail.conversation, detail.timeline)
+                    && conversation.messages.len() == 2 && timeline.len() == 1
                 {
+                    assert_eq!(detail.session, session.id);
+                    assert_eq!(conversation.messages[0].text, "First line\nSecond line");
+                    assert_eq!(conversation.messages[1].text, "I'll work on it.");
+                    assert_eq!(timeline[0].title, "Build the project");
+                    assert_eq!(timeline[0].percent, 35.0);
+                    break;
+                }
+            }
+        })
+        .await
+        .expect("the selected conversation and timeline were never read");
+
+        let send = |wait, text| link::send_prompt(
+            &remote, &info, link::submit(&session.id, Agent::Claude, wait, text), || true,
+        );
+        assert_eq!(send(None, "hello from the phone").await, Outcome::Sent);
+
+        let wait = tokio::time::timeout(Duration::from_secs(20), async {
+            loop {
+                let (listed, _, _) = updates.recv().await.expect("the watch ended");
+                if let Some(wait) = listed.into_iter().find_map(|s| {
+                    if s.session == session.id && let Prompt::Reply { wait } = s.prompt {
+                        return Some(wait);
+                    }
+                    None
+                }) {
                     return wait;
                 }
             }
         })
         .await
         .expect("the session's turn ending was never told");
-
-        let sent = tsumugi_mobile::link::reply(
-            &remote,
-            &wait.session,
-            wait.agent,
-            wait.wait,
-            "hello from the phone",
-        )
-        .await;
-        assert_eq!(sent, Outcome::Sent);
-        let again =
-            tsumugi_mobile::link::reply(&remote, &wait.session, wait.agent, wait.wait, "twice")
-                .await;
+        assert_eq!(send(Some(wait), "continue").await, Outcome::Sent);
+        let again = send(Some(wait), "twice").await;
         assert!(matches!(again, Outcome::Refused { .. }), "{again:?}");
 
         let typed = tokio::time::timeout(Duration::from_secs(20), async {
             loop {
                 let text = std::fs::read_to_string(&typed).unwrap_or_default();
-                if text.contains("hello from the phone") {
+                if text.contains("hello from the phone") && text.contains("continue") {
                     return text;
                 }
                 tokio::time::sleep(Duration::from_millis(100)).await;
             }
         })
         .await
-        .expect("the reply was never typed");
+        .expect("the message and reply were never typed");
         assert!(!typed.contains("twice"), "{typed:?}");
         watching.abort();
     });
