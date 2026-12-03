@@ -101,6 +101,26 @@ impl ProfileId {
     pub fn builtin(agent: Agent) -> Self {
         Self(agent.key().to_string())
     }
+
+    /// How many characters a drawn id has.
+    pub const RANDOM_LEN: usize = 8;
+
+    /// The characters a drawn id is made of: lowercase letters and digits
+    /// without those read as one another, `0` and `o`, `1`, `i` and `l`.
+    pub const ALPHABET: &'static [u8] = b"23456789abcdefghjkmnpqrstuvwxyz";
+
+    /// An id drawn at random, telling nothing of the profile; whether
+    /// another profile has it is the caller's to check.
+    pub fn random() -> Self {
+        let bytes = uuid::Uuid::new_v4().into_bytes();
+        let alphabet = Self::ALPHABET;
+        Self(
+            bytes[..Self::RANDOM_LEN]
+                .iter()
+                .map(|b| alphabet[usize::from(*b) % alphabet.len()] as char)
+                .collect(),
+        )
+    }
 }
 
 /// The profile tsumugi comes with for the agent a session is when nothing says.
@@ -345,8 +365,8 @@ impl AgentProfile {
 #[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct ProfileEntry {
-    /// The profile's id, kept when it is renamed: lowercase letters, digits
-    /// and `-`.
+    /// The profile's id, a key kept when it is renamed and never shown:
+    /// lowercase letters, digits and `-`; drawn at random for a new profile.
     id: ProfileId,
     /// What the profile is called; empty for its id.
     #[serde(default)]
@@ -623,6 +643,23 @@ mod tests {
                 options.generic().is_some(),
             ];
             assert_eq!(held.iter().filter(|h| **h).count(), 1, "{agent:?}");
+        }
+    }
+
+    #[test]
+    fn a_drawn_id_is_a_short_valid_key_that_tells_nothing_and_is_no_agent_s() {
+        let drawn: HashSet<ProfileId> = (0..200).map(|_| ProfileId::random()).collect();
+        assert_eq!(drawn.len(), 200);
+        for id in &drawn {
+            assert_eq!(id.as_str().len(), ProfileId::RANDOM_LEN, "{id}");
+            assert!(id.as_str().parse::<ProfileId>().is_ok(), "{id}");
+            assert!(Agent::parse(id.as_str()).is_none(), "{id}");
+            assert!(
+                id.as_str()
+                    .bytes()
+                    .all(|b| ProfileId::ALPHABET.contains(&b)),
+                "{id}"
+            );
         }
     }
 

@@ -502,7 +502,11 @@ agent = "codex"
         assert_eq!(work.home, Some("/Users/me/claude-work".into()));
         assert_eq!(work.profile_name, "Claude Work");
         // Nor does a profile given its id since stand in for it.
-        tsumugi_core::profiles::add_profile(&mut now, "Claude Work", Agent::Codex).unwrap();
+        now.profiles.push(AgentProfile {
+            id: id("claude-work"),
+            name: "Claude Work".into(),
+            ..AgentProfile::builtin(Agent::Codex)
+        });
         assert_eq!(
             recorded(
                 &started_with,

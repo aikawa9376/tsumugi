@@ -473,14 +473,19 @@ fn StartForm(
     }
 }
 
+/// The profile `profile` names, or the default one, by the name it has.
+fn profile_called(
+    profile: Option<&tsumugi_model::profile::ProfileId>,
+    settings: &Settings,
+) -> String {
+    profile.map_or("default profile".to_string(), |p| settings.profile_label(p))
+}
+
 /// What a tier starts, as the confirmation says it.
 fn tier_line(tier: Tier, settings: &Settings) -> String {
     match settings.worker_tiers.resolve(tier) {
         Ok(found) => {
-            let profile = found
-                .profile
-                .as_ref()
-                .map_or("default profile".to_string(), |p| p.to_string());
+            let profile = profile_called(found.profile.as_ref(), settings);
             match found.model.as_str() {
                 "" => format!("{profile}, its default model"),
                 model => format!("{profile}, {model}"),
@@ -566,7 +571,7 @@ fn LeaderHandOver(environment: tsumugi_model::EnvironmentId, issues: Vec<LocalIs
                 }
             }
             p { class: "adding-note",
-                "Leader: {settings.leader.profile.as_ref().map_or(\"default profile\".to_string(), |p| p.to_string())}"
+                "Leader: {profile_called(settings.leader.profile.as_ref(), &settings)}"
                 if !settings.leader.model.is_empty() { ", {settings.leader.model}" }
             }
             h3 { "It decides" }
@@ -592,10 +597,11 @@ mod tests {
     #[test]
     fn the_confirmation_says_what_each_tier_runs_and_which_are_not_defined() {
         let settings = Settings::parse(
-            "[worker_tiers.light]\nprofile = 'codex'\nmodel = 'gpt-5'\n[worker_tiers.standard]\nmodel = 'sonnet'\n",
+            "[worker_tiers.light]\nprofile = 'k3m9x2qa'\nmodel = 'gpt-5'\n[worker_tiers.standard]\nmodel = 'sonnet'\n[[profiles]]\nid = 'k3m9x2qa'\nname = 'Review'\nagent = 'codex'\n",
         )
         .unwrap();
-        assert_eq!(tier_line(Tier::Light, &settings), "codex, gpt-5");
+        // A profile goes by its name, never its id.
+        assert_eq!(tier_line(Tier::Light, &settings), "Review, gpt-5");
         assert_eq!(
             tier_line(Tier::Standard, &settings),
             "default profile, sonnet"

@@ -513,17 +513,12 @@ pub(crate) fn TreeRow(item: Item, context: RowContext, on: RowEvents) -> Element
             )
         }
         Item::Bot(_, project_id, id) => {
+            // What it starts as is the bot sheet's to show and change.
             let bot = project(project_id).and_then(|p| p.bots.iter().find(|b| &b.id == id));
-            let launch = bot.map(|b| match (&b.profile, &b.model) {
-                (Some(profile), Some(model)) => format!("{profile}:{model}"),
-                (Some(profile), None) => profile.clone(),
-                (None, Some(model)) => model.clone(),
-                (None, None) => String::new(),
-            });
             (
                 "local-issue-row",
                 bot.map_or_else(|| id.clone(), |b| b.name.clone()),
-                launch.unwrap_or_default(),
+                String::new(),
                 None,
             )
         }

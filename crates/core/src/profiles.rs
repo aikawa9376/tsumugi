@@ -42,36 +42,19 @@ pub(crate) fn numbered(base: &str) -> impl Iterator<Item = String> {
     std::iter::once(base.to_string()).chain((2..).map(move |n| format!("{base}-{n}")))
 }
 
-pub fn fresh_id(name: &str, fallback: &str, taken: impl Fn(&str) -> bool) -> String {
-    let mut slug = String::new();
-    for c in name.chars() {
-        if c.is_ascii_alphanumeric() {
-            slug.push(c.to_ascii_lowercase());
-        } else if !slug.is_empty() && !slug.ends_with('-') {
-            slug.push('-');
-        }
-    }
-    slug.truncate(60);
-    let slug = match slug.trim_end_matches('-') {
-        "" => fallback.to_string(),
-        slug => slug.to_string(),
-    };
-    numbered(&slug)
-        .find(|id| !taken(id))
-        .expect("some numbered id is free")
+/// The first id `draw` gives that names no profile `settings` finds, not
+/// even one tsumugi comes with or the catalog lists, and is no agent's key.
+pub(crate) fn fresh_id(settings: &Settings, mut draw: impl FnMut() -> ProfileId) -> ProfileId {
+    std::iter::repeat_with(&mut draw)
+        .find(|id| settings.find_profile(id).is_none() && Agent::parse(id.as_str()).is_none())
+        .expect("some drawn id is free")
 }
 
-/// The id a new profile of `agent` called `name` takes: no other profile's,
-/// and no other agent's key, which stands for the profile tsumugi comes with
-/// for that agent.
-fn profile_id(settings: &Settings, name: &str, agent: Agent) -> ProfileId {
-    let taken = |id: &str| {
-        settings.profiles.iter().any(|p| p.id.as_str() == id)
-            || Agent::parse(id).is_some_and(|other| other != agent)
-    };
-    fresh_id(name, agent.key(), taken)
-        .parse()
-        .expect("a fresh id is valid")
+/// The id a new profile takes: drawn at random, so it tells nothing of the
+/// name the profile has now, and is not one a deleted profile left in the
+/// sessions it started.
+fn profile_id(settings: &Settings) -> ProfileId {
+    fresh_id(settings, ProfileId::random)
 }
 
 fn named(name: &str, what: &str) -> Result<String, String> {
@@ -102,7 +85,7 @@ pub fn profile_mut<'a>(
 /// its options left to the agent: its id.
 pub fn add_profile(settings: &mut Settings, name: &str, agent: Agent) -> Result<ProfileId, String> {
     let name = named(name, "A profile")?;
-    let id = profile_id(settings, &name, agent);
+    let id = profile_id(settings);
     settings.profiles.push(AgentProfile {
         id: id.clone(),
         name,
@@ -124,7 +107,7 @@ pub fn duplicate_profile(
     let at = position(settings, id)?;
     let from = settings.profiles[at].clone();
     let name = format!("{} copy", from.label());
-    let copy = profile_id(settings, &name, from.agent());
+    let copy = profile_id(settings);
     let apart = from.home.is_some();
     settings.profiles.insert(
         at + 1,
@@ -425,6 +408,13 @@ impl Settings {
             .map(Cow::Owned)
             // A command-line agent of the catalog, when no profile takes its id.
             .or_else(|| tsumugi_model::catalog::find(id).map(|entry| Cow::Owned(entry.profile())))
+    }
+
+    /// What the user is shown for the profile `id`: its name, since an id is
+    /// a key and tells nothing; the id only when no profile has it.
+    pub fn profile_label(&self, id: &ProfileId) -> String {
+        self.find_profile(id)
+            .map_or_else(|| id.to_string(), |p| p.label().to_string())
     }
 
     /// The profile [`Settings::profile_of`] names, added to the profiles when

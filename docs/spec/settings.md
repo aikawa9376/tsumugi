@@ -86,8 +86,9 @@ default profile is shown instead.
 A profile's page holds all of it: its name, its agent, its login, the
 options for its new sessions, only its agent's being offered, and, folded
 away, its launch. There it is chosen for new sessions, duplicated and
-deleted. A new profile's id is made from its name and never changes; the id
-of a profile deleted can be taken again.
+deleted. A new profile, made or duplicated, is given an id drawn at random,
+which tells nothing of its name and never changes. The window shows a
+profile by its name and never by its id.
 Changing a profile's agent resets what it held for the agent before, its
 options, its login and its command, and says so. The profile new sessions
 start from cannot be deleted. Changes reach new sessions only.
@@ -253,7 +254,9 @@ tools = ["read", "grep", "find", "ls", "bash"]
 A profile's `id` is how everything else refers to it, and it is kept when
 the profile is renamed: renaming changes `name` alone. An id is lowercase
 letters, digits and `-`, starts with a letter or a digit, and is at most 64
-characters long; no two profiles share one. `agent` is `claude`, `codex`,
+characters long; no two profiles share one. An id written by hand, or made
+from a name by an earlier version, is read as it is written and never
+rewritten. `agent` is `claude`, `codex`,
 `pi`, `opencode`, `cursor` or `generic`, and the profile holds options for that agent alone:
 `[profiles.claude]` for Claude Code, `[profiles.codex]` for Codex,
 `[profiles.pi]` for Pi, `[profiles.opencode]` for OpenCode,
