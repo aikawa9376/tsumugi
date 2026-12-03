@@ -60,41 +60,33 @@ fn none(_: &Path) -> Option<PathBuf> {
 }
 
 #[test]
-fn an_id_is_made_from_the_name_in_the_characters_an_id_may_hold() {
-    let free = |_: &str| false;
-    assert_eq!(fresh_id("Claude Work", "x", free), "claude-work");
-    assert_eq!(fresh_id("  Review / CI!! ", "x", free), "review-ci");
-    assert_eq!(fresh_id("仕事", "claude", free), "claude");
-    assert_eq!(fresh_id("2nd", "x", free), "2nd");
-    assert_eq!(fresh_id(&"a".repeat(80), "x", free).len(), 60);
-    let ids = [
-        fresh_id("Work", "x", free),
-        fresh_id("x".repeat(80).as_str(), "x", free) + "-99",
-    ];
-    for made in ids {
-        assert!(made.parse::<ProfileId>().is_ok(), "{made}");
-    }
+fn an_id_is_drawn_again_while_a_profile_or_an_agent_s_key_has_it() {
+    let s = settings();
+    // `claude-work` is a profile's, `pi` stands for the profile tsumugi
+    // comes with for Pi, and `opencode` is an agent's key.
+    let mut draws = ["claude-work", "pi", "opencode", "k3m9x2qa"]
+        .into_iter()
+        .map(id);
+    assert_eq!(fresh_id(&s, || draws.next().unwrap()), id("k3m9x2qa"));
+    assert_eq!(draws.next(), None);
 }
 
 #[test]
-fn an_id_already_taken_is_numbered_from_two() {
-    let taken = |id: &str| ["work", "work-2"].contains(&id);
-    assert_eq!(fresh_id("Work", "x", taken), "work-3");
-}
-
-#[test]
-fn a_new_profile_takes_an_id_from_its_name_and_starts_in_its_agent_s_own_environment() {
+fn a_new_profile_takes_an_id_that_tells_nothing_of_its_name_and_starts_in_its_agent_s_own_environment()
+ {
     let mut s = settings();
     let added = add_profile(&mut s, "Claude Work", Agent::Claude).unwrap();
-    assert_eq!(added, id("claude-work-2"));
+    assert_eq!(added.as_str().len(), ProfileId::RANDOM_LEN, "{added}");
+    assert!(!added.as_str().contains("claude"), "{added}");
     let p = s.profiles.last().unwrap();
+    assert_eq!(p.id, added);
     assert_eq!(p.name, "Claude Work");
     assert_eq!(p.home, None);
     assert_eq!(p.options, AgentOptions::of(Agent::Claude));
     holds(&s);
-    // Another agent's key stands for the profile tsumugi comes with for it.
-    let named_codex = add_profile(&mut s, "Codex", Agent::Claude).unwrap();
-    assert_eq!(named_codex, id("codex-2"));
+    let another = add_profile(&mut s, "Claude Work", Agent::Claude).unwrap();
+    assert_ne!(another, added);
+    holds(&s);
     assert_eq!(
         add_profile(&mut s, " ", Agent::Codex).unwrap_err(),
         "A profile needs a name"
@@ -111,13 +103,19 @@ fn a_duplicate_keeps_its_profile_s_options_and_gets_a_login_of_its_own_when_the_
         .unwrap()
         .model = "opus".into();
     let copy = duplicate_profile(&mut s, &id("claude-work"), Path::new("/d"), none).unwrap();
-    assert_eq!(copy, id("claude-work-copy"));
+    assert_eq!(copy.as_str().len(), ProfileId::RANDOM_LEN, "{copy}");
+    assert!(!copy.as_str().contains("claude"), "{copy}");
     let made = &s.profiles[2];
     assert_eq!(made.id, copy);
     assert_eq!(made.name, "Claude Work copy");
+    // Its login's folder is named by its id.
     assert_eq!(
         made.home.as_deref(),
-        Some(Path::new("/d/tsumugi/profiles/claude-work-copy"))
+        Some(
+            Path::new("/d/tsumugi/profiles")
+                .join(copy.as_str())
+                .as_path()
+        )
     );
     assert_eq!(made.claude().unwrap().model, "opus");
     holds(&s);
@@ -207,13 +205,20 @@ fn once_deleted_a_profile_s_folder_kept_is_shown_by_its_path() {
 }
 
 #[test]
-fn the_id_of_a_deleted_profile_can_be_taken_again() {
-    let mut s = settings();
-    delete_profile(&mut s, &id("claude-work")).unwrap();
-    assert_eq!(
-        add_profile(&mut s, "Claude Work", Agent::Claude).unwrap(),
-        id("claude-work")
-    );
+fn an_id_an_earlier_tsumugi_made_from_a_name_stays_the_key_it_is_referred_by() {
+    let mut s = Settings::parse(
+        "profile = \"codex-copy\"\n[leader]\nprofile = \"codex-copy\"\n[[profiles]]\nid = \"codex-copy\"\nname = \"Claude Code\"\nagent = \"claude\"\n",
+    )
+    .unwrap();
+    add_profile(&mut s, "Codex", Agent::Codex).unwrap();
+    let duplicated = duplicate_profile(&mut s, &id("codex-copy"), Path::new("/d"), none).unwrap();
+    rename_profile(&mut s, &id("codex-copy"), "Claude").unwrap();
+    let s = written_and_read(&s);
+    assert_eq!(s.profile, id("codex-copy"));
+    assert_eq!(s.leader.profile, Some(id("codex-copy")));
+    assert_eq!(s.profiles[0].id, id("codex-copy"));
+    assert_eq!(s.profiles[0].name, "Claude");
+    assert_ne!(duplicated, id("codex-copy"));
     holds(&s);
 }
 
@@ -350,14 +355,16 @@ fn a_new_login_is_numbered_past_a_folder_that_exists_or_another_profile_has() {
         Some(Path::new("/d/tsumugi/profiles/codex-3"))
     );
     holds(&s);
-    // So is a duplicate's.
-    let copy = duplicate_profile(&mut s, &id("claude-work"), Path::new("/d"), |p: &Path| {
-        (p == Path::new("/d/tsumugi/profiles/claude-work-copy")).then(|| p.into())
-    })
-    .unwrap();
+    // So is a duplicate's, though its id is drawn apart from every other.
+    let profiles = Path::new("/d/tsumugi/profiles");
+    let unnumbered = |p: &Path| {
+        let name = p.file_name()?.to_str()?;
+        (p.parent() == Some(profiles) && !name.contains('-')).then(|| p.into())
+    };
+    let copy = duplicate_profile(&mut s, &id("claude-work"), Path::new("/d"), unnumbered).unwrap();
     assert_eq!(
         s.find_profile(&copy).unwrap().home.as_deref(),
-        Some(Path::new("/d/tsumugi/profiles/claude-work-copy-2"))
+        Some(profiles.join(format!("{copy}-2")).as_path())
     );
 }
 
@@ -662,4 +669,13 @@ fn a_command_agent_is_marked_by_whether_its_program_is_found_and_no_other_is() {
     assert_eq!(mark(Agent::Generic, None), "Label");
     assert_eq!(mark(Agent::Claude, Some(Missing)), "Label");
     assert_eq!(mark(Agent::Codex, Some(LoggedOut)), "Label");
+}
+
+#[test]
+fn a_profile_is_shown_by_its_name_and_only_one_not_found_by_its_id() {
+    let s = settings();
+    assert_eq!(s.profile_label(&id("claude-work")), "Claude Work");
+    // One tsumugi comes with goes by its agent.
+    assert_eq!(s.profile_label(&id("pi")), "Pi");
+    assert_eq!(s.profile_label(&id("gone")), "gone");
 }

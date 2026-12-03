@@ -3,6 +3,8 @@
 //! another or discarded.
 use dioxus::prelude::*;
 use tsumugi_core::msg::Msg;
+use tsumugi_core::settings::Settings;
+use tsumugi_model::profile::ProfileId;
 use tsumugi_model::{Attempt, EnvironmentId, LocalIssue, TryAs};
 use tsumugi_protocol::Ask;
 
@@ -10,12 +12,19 @@ use crate::bridge::AppCtx;
 use crate::components::Button;
 use crate::icons::{Icon, IconView};
 
-/// An attempt's profile and model as the sheet says them.
-fn tried_label(tried: &TryAs) -> String {
-    let profile = tried.profile.as_deref().unwrap_or("default profile");
+/// An attempt's profile, by the name it has, and model as the sheet says
+/// them.
+fn tried_label(tried: &TryAs, settings: &Settings) -> String {
+    let profile = match &tried.profile {
+        None => "default profile".to_owned(),
+        Some(id) => match id.parse::<ProfileId>() {
+            Ok(id) => settings.profile_label(&id),
+            Err(_) => id.clone(),
+        },
+    };
     match &tried.model {
         Some(model) => format!("{profile} · {model}"),
-        None => profile.to_owned(),
+        None => profile,
     }
 }
 
@@ -177,6 +186,14 @@ fn AttemptRow(
     let state = attempt.state.word();
     let number = attempt.number;
     let change = tsumugi_core::attempts::change(&environment, &attempt);
+    let tried = {
+        let hosts = app.hosts.read();
+        let settings = hosts
+            .work(&environment)
+            .map(|w| tsumugi_core::config::Config::of_work(&w.config).settings)
+            .unwrap_or_default();
+        tried_label(&attempt.tried_as, &settings)
+    };
     let session = attempt.session.clone();
     let worktree = attempt.worktree.clone();
     let no_worktree = worktree.is_none();
@@ -187,7 +204,7 @@ fn AttemptRow(
                 input { r#type: "checkbox", aria_label: "Compare attempt {number}", checked: chosen,
                     disabled: no_worktree,
                     onchange: move |e| onchoose.call((number, e.checked())) }
-                span { class: "local-issue-attempt-name", "#{number} {tried_label(&attempt.tried_as)}" }
+                span { class: "local-issue-attempt-name", "#{number} {tried}" }
                 span { class: "local-issue-state {state}", "{state}" }
             }
             if let Some(path) = &worktree { div { class: "local-issue-directory", "{path.display()}" } }
@@ -222,9 +239,13 @@ mod tests {
 
     #[test]
     fn an_attempt_is_called_by_its_profile_and_its_model_when_it_has_one() {
-        let tried = |word: &str| TryAs::parse(word).unwrap();
-        assert_eq!(tried_label(&tried("codex")), "codex");
-        assert_eq!(tried_label(&tried("claude:opus")), "claude · opus");
-        assert_eq!(tried_label(&TryAs::default()), "default profile");
+        let settings =
+            Settings::parse("[[profiles]]\nid = 'k3m9x2qa'\nname = 'Review'\nagent = 'codex'\n")
+                .unwrap();
+        let tried = |word: &str| tried_label(&TryAs::parse(word).unwrap(), &settings);
+        // A profile goes by its name, never its id.
+        assert_eq!(tried("k3m9x2qa"), "Review");
+        assert_eq!(tried("claude:opus"), "Claude Code · opus");
+        assert_eq!(tried_label(&TryAs::default(), &settings), "default profile");
     }
 }

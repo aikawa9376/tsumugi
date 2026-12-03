@@ -480,7 +480,7 @@ fn ProfileItem(environment: EnvironmentId, row: ProfileRow) -> Element {
     rsx! {
         div { class: "environment-agent",
             div { class: "environment-agent-head",
-                span { class: "environment-agent-name", title: "{row.id}", "{row.name}" }
+                span { class: "environment-agent-name", "{row.name}" }
                 span { class: "agent-badge", "{agent.key()}" }
                 if row.default {
                     span { class: "environment-agent-default", "default" }
