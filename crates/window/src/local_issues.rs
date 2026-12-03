@@ -226,6 +226,7 @@ fn IssueSheet(
                                 id: id(), dir: dir().into(), title: title(), body: with_references(&body(), &attached), project: None,
                                 priority: priority(),
                                 after: Vec::new(),
+                                bot: None,
                             })),
                             if busy() { "Saving…" } else { "Save issue" }
                         }
@@ -451,7 +452,7 @@ fn StartForm(
     rsx! {
         div { class: "new-task-roles", {fields} if project { {worker_fields} } }
         div { class: "local-issue-actions",
-            Button { kind: "primary", disabled: busy, onclick: move |_| mutate.call(Ask::StartLocalIssueAs { id: issue.id.clone(), retry, launch: launch.clone(), worker: worker.clone() }),
+            Button { kind: "primary", disabled: busy, onclick: move |_| mutate.call(Ask::StartLocalIssueAs { id: issue.id.clone(), retry, launch: launch.clone(), worker: worker.clone(), bot: None, }),
                 if retry { "Retry" } else { "▸ Start" }
             }
         }

@@ -15,8 +15,10 @@ pub(crate) async fn publish(watched: &Watched) -> Result<Vec<Project>, String> {
     let mut projects = with_store(&root(), |store| store.projects())
         .await
         .map_err(|e| e.to_string())?;
+    let root = projects_root();
     for project in &mut projects {
-        project.folder = projects_root().join(&project.id);
+        project.folder = root.join(&project.id);
+        crate::bots::homed(project, &root);
     }
     watched.record([TreeChange::Projects {
         projects: projects.clone(),
@@ -357,11 +359,15 @@ pub(crate) fn leader_prompt(
     project: &Project,
     resources: &[tsumugi_model::Resource],
     task: &tsumugi_model::LocalIssue,
+    bot: Option<&tsumugi_model::bot::Bot>,
 ) -> String {
     let mut told = format!(
-        "You lead the task \"{}\" of the project {}. Your session only reads: it cannot change a file, \
+        "You lead the task \"{}\" of the project {}{}. Your session only reads: it cannot change a file, \
          and the repositories' checkouts below are the user's, to read and never to change.\n\n",
-        task.title, project.name
+        task.title,
+        project.name,
+        bot.map(|bot| format!(" as {}", bot.name))
+            .unwrap_or_default()
     );
     if !project.description.is_empty() {
         told.push_str(&format!("The project: {}\n\n", project.description));
@@ -407,11 +413,17 @@ pub(crate) fn leader_prompt(
          5. Before the task ends, ask the user whether to merge each worktree's branch into its repository's main checkout. \
          For each one the user agrees to, call `merge_worktree` with `dir` set to the worktree's path and `remove` set, after a `check`. \
          A branch left unmerged keeps its worktree when the task ends, and the task stands as unmerged until the user deals with it.\n\
-         Never push or delete a branch unless the user says so, and merge one only as step 5 says.\n\n\
-         The request:\n\n{}\n",
+         Never push or delete a branch unless the user says so, and merge one only as step 5 says.\n",
         task.dir.display(),
-        task.body
     ));
+    if let Some(bot) = bot {
+        told.push_str(&format!(
+            "6. Before the task ends, write what this task taught you that will matter for the next ones \
+             into your memory, {}, curated as your instructions say.\n",
+            bot.memory().display()
+        ));
+    }
+    told.push_str(&format!("\nThe request:\n\n{}\n", task.body));
     told
 }
 
@@ -518,6 +530,7 @@ mod tests {
             }],
             archived: false,
             folder: Default::default(),
+            bots: Vec::new(),
         };
         let task = tsumugi_model::LocalIssue {
             id: "t1".into(),
@@ -534,6 +547,7 @@ mod tests {
             members: Vec::new(),
             priority: Default::default(),
             after: Vec::new(),
+            bot: None,
         };
         let resource = tsumugi_model::Resource {
             id: "r1".into(),
@@ -542,7 +556,7 @@ mod tests {
             label: Some("Spec".into()),
             note: Some("read first".into()),
         };
-        let told = leader_prompt(&project, std::slice::from_ref(&resource), &task);
+        let told = leader_prompt(&project, std::slice::from_ref(&resource), &task, None);
         assert!(told.contains("Spec: /docs/spec.md"));
         assert!(told.contains("read first"));
         for said in [
@@ -558,10 +572,26 @@ mod tests {
         ] {
             assert!(told.contains(said), "{said} in {told}");
         }
+        assert!(
+            !told.contains("MEMORY.md"),
+            "a task led by no bot keeps no memory"
+        );
         let empty = Project {
             repositories: Vec::new(),
-            ..project
+            ..project.clone()
         };
-        assert!(leader_prompt(&empty, &[], &task).contains("tsumugi project add-repo"));
+        assert!(leader_prompt(&empty, &[], &task, None).contains("tsumugi project add-repo"));
+        let bot = tsumugi_model::testing::project("p1", "EC")
+            .bot("b1", "Reviewer", "/data/projects/p1/bots/b1")
+            .build()
+            .bots
+            .remove(0);
+        let led = leader_prompt(&project, &[], &task, Some(&bot));
+        let ending = led.find("/data/projects/p1/bots/b1/MEMORY.md").unwrap();
+        assert!(
+            ending < led.find("The request:").unwrap(),
+            "the leader is told to keep what it learned before the task ends"
+        );
+        assert!(led.contains("as Reviewer"));
     }
 }

@@ -1,0 +1,388 @@
+//! The bots of each project: their records, the homes the work host keeps
+//! their soul and memory in, what a session started as one is told, and
+//! their Home Chats.
+use std::path::{Path, PathBuf};
+
+use tsumugi_model::bot::{self, Bot};
+use tsumugi_model::project::Project;
+use tsumugi_model::{AgentPermissions, SessionId};
+
+use crate::delegation::app::{root, with_store};
+use crate::delegation::store::BotChange;
+use crate::delegation::{Code, Error, Session};
+use crate::watch::Watched;
+
+/// `project` with each of its bots' homes filled in, under `projects`.
+pub(crate) fn homed(project: &mut Project, projects: &Path) {
+    for bot in &mut project.bots {
+        bot.home = bot::home(projects, &bot.project, &bot.id);
+    }
+}
+
+/// The bot of `id` with its home filled in.
+pub(crate) async fn known(id: String) -> crate::delegation::Result<Bot> {
+    let mut bot = with_store(&root(), move |store| store.bot(&id)).await?;
+    bot.home = bot::home(&crate::projects::projects_root(), &bot.project, &bot.id);
+    Ok(bot)
+}
+
+/// The bot `selector` names in the project `project` names, homed.
+pub(crate) async fn named(project: String, selector: String) -> crate::delegation::Result<Bot> {
+    let found = with_store(&root(), move |store| store.bot_named(&project, &selector)).await?;
+    known(found.id).await
+}
+
+/// Refuse `profile` when it names no profile this work host can start.
+fn refuse_profile(profile: Option<&str>) -> crate::delegation::Result<()> {
+    let Some(profile) = profile.map(str::trim).filter(|p| !p.is_empty()) else {
+        return Ok(());
+    };
+    let id = profile
+        .parse::<tsumugi_model::profile::ProfileId>()
+        .map_err(|e| Error::new(Code::Invalid, e.to_string()))?;
+    crate::programs::starting(&crate::settings::current(), None, Some(&id))
+        .map(|_| ())
+        .map_err(|e| Error::new(Code::Invalid, e))
+}
+
+/// Keep a new bot of `id` in the project `project` names, and give it a home
+/// holding a soul to fill in and an empty memory.
+#[allow(clippy::too_many_arguments)]
+pub(crate) async fn create(
+    watched: &Watched,
+    id: String,
+    project: String,
+    name: String,
+    description: String,
+    profile: Option<String>,
+    model: Option<String>,
+) -> crate::delegation::Result<Bot> {
+    if id.parse::<SessionId>().is_err() {
+        return Err(Error::new(Code::Invalid, "A bot needs an id Tsumugi made"));
+    }
+    refuse_profile(profile.as_deref())?;
+    let made = with_store(&root(), move |store| {
+        let project = store.project_named(&project)?;
+        store.create_bot(
+            &id,
+            &project.id,
+            &name,
+            &description,
+            profile.as_deref(),
+            model.as_deref(),
+        )
+    })
+    .await?;
+    let made = known(made.id).await?;
+    if let Err(error) = furnish(&made) {
+        tracing::warn!(%error, home = %made.home.display(), "cannot make the bot's home");
+    }
+    published(watched).await?;
+    Ok(made)
+}
+
+/// Make `bot`'s home with its starter soul and memory, leaving a file there
+/// already as it is.
+fn furnish(bot: &Bot) -> std::io::Result<()> {
+    std::fs::create_dir_all(&bot.home)?;
+    for (path, text) in [
+        (bot.soul(), bot::starter_soul(&bot.name, &bot.description)),
+        (bot.memory(), bot::starter_memory(&bot.name)),
+    ] {
+        match std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&path)
+        {
+            Ok(mut file) => std::io::Write::write_all(&mut file, text.as_bytes())?,
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
+            Err(error) => return Err(error),
+        }
+    }
+    Ok(())
+}
+
+/// Change the bot of `id` as `change` says.
+pub(crate) async fn change(
+    watched: &Watched,
+    id: String,
+    change: BotChange,
+) -> crate::delegation::Result<Bot> {
+    if let Some(profile) = &change.profile {
+        refuse_profile(profile.as_deref())?;
+    }
+    let changed = with_store(&root(), move |store| store.change_bot(&id, change)).await?;
+    published(watched).await?;
+    known(changed.id).await
+}
+
+/// Keep the bot of `id` no more, and remove its home with its soul and its
+/// memory.
+pub(crate) async fn delete(watched: &Watched, id: String) -> crate::delegation::Result<Bot> {
+    let bot = known(id.clone()).await?;
+    with_store(&root(), move |store| store.delete_bot(&id)).await?;
+    remove_home(&crate::projects::projects_root(), &bot);
+    published(watched).await?;
+    Ok(bot)
+}
+
+/// Remove `bot`'s home when it is where the work host keeps it under
+/// `projects`, and nothing else.
+fn remove_home(projects: &Path, bot: &Bot) {
+    let home = bot::home(projects, &bot.project, &bot.id);
+    if bot.home != home || bot.id.is_empty() {
+        return;
+    }
+    if let Err(error) = std::fs::remove_dir_all(&home)
+        && error.kind() != std::io::ErrorKind::NotFound
+    {
+        tracing::warn!(%error, home = %home.display(), "cannot remove the bot's home");
+    }
+}
+
+async fn published(watched: &Watched) -> crate::delegation::Result<()> {
+    crate::projects::publish(watched)
+        .await
+        .map(|_| ())
+        .map_err(Error::storage)
+}
+
+/// What a session started as `bot` is told first, from its soul and memory
+/// as they are now. `writable` says whether it can write its home.
+pub(crate) fn persona(bot: &Bot, writable: bool) -> String {
+    let read = |path: PathBuf| std::fs::read_to_string(path).unwrap_or_default();
+    bot::instructions(bot, &read(bot.soul()), &read(bot.memory()), writable)
+}
+
+/// Whether a session of `agent` kept read-only can write a bot's home: only
+/// Claude Code's sandbox is let write one directory beside what it protects.
+pub(crate) fn writes_home_read_only(agent: tsumugi_model::Agent) -> bool {
+    agent == tsumugi_model::Agent::Claude
+}
+
+/// How the bot's Home Chat is opened.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Chat {
+    /// It runs: there is nothing to start.
+    Running(SessionId),
+    /// Its last conversation is resumed, from the record that held it.
+    Resume(Box<Session>),
+    /// A new conversation is started.
+    Start,
+}
+
+/// How `bot`'s Home Chat opens among the sessions `records`: the one that
+/// runs in its home, else its last conversation, else a new one; `fresh`
+/// starts a new one whatever ran before.
+pub(crate) fn chat_for(bot: &Bot, records: &[Session], fresh: bool) -> Chat {
+    let home: Vec<&Session> = records
+        .iter()
+        .filter(|s| bot.is_home(s.started_in.as_deref().unwrap_or(&s.cwd)))
+        .collect();
+    if let Some(running) = home.iter().find(|s| !s.ended) {
+        return Chat::Running(running.id);
+    }
+    if fresh {
+        return Chat::Start;
+    }
+    match home
+        .iter()
+        .filter(|s| s.conversation.is_some())
+        .max_by_key(|s| s.started_ms)
+    {
+        Some(last) => Chat::Resume(Box::new((*last).clone())),
+        None => Chat::Start,
+    }
+}
+
+/// Open the Home Chat of the bot of `id`, shown to the user as it starts:
+/// the one running is left as it is, its last conversation is resumed, or a
+/// new one is started; `fresh` starts a new one and leaves the last in the
+/// conversation history. A running one is not ended for `fresh`: it is
+/// handed back, for the user to end first.
+pub(crate) async fn open_chat(
+    watched: &Watched,
+    id: String,
+    fresh: bool,
+) -> crate::delegation::Result<Chat> {
+    let bot = known(id).await?;
+    if let Err(error) = furnish(&bot) {
+        return Err(Error::new(
+            Code::Refused,
+            format!("cannot make {}: {error}", bot.home.display()),
+        ));
+    }
+    let records = with_store(&root(), |store| store.sessions()).await?;
+    let chat = chat_for(&bot, &records, fresh);
+    let settings = crate::settings::current();
+    let mut request = match &chat {
+        Chat::Running(_) => return Ok(chat),
+        Chat::Resume(last) => crate::execution::StartRequest {
+            agent: last.agent,
+            profile: Some(last.profile.clone()),
+            model: last.model.clone(),
+            resume: last.conversation.clone(),
+            home: last.home.clone(),
+            code: Some(last.code.clone()),
+            ..Default::default()
+        },
+        Chat::Start => {
+            let profile = bot
+                .profile
+                .as_deref()
+                .map(str::parse::<tsumugi_model::profile::ProfileId>)
+                .transpose()
+                .map_err(|e| Error::new(Code::Invalid, e.to_string()))?;
+            let context = crate::programs::starting(&settings, None, profile.as_ref())
+                .map_err(|e| Error::new(Code::Refused, e))?;
+            if context.agent() == tsumugi_model::Agent::Claude
+                && let Err(error) = tsumugi_agents::claude::places::trust(
+                    &context,
+                    &crate::paths::home(),
+                    &bot.home,
+                )
+            {
+                tracing::warn!(%error, home = %bot.home.display(), "could not mark the bot's home trusted");
+            }
+            crate::execution::StartRequest {
+                agent: context.agent(),
+                profile: Some(context.profile),
+                model: bot.model.clone(),
+                ..Default::default()
+            }
+        }
+    };
+    request.name = bot.name.clone();
+    request.name_given = true;
+    request.persona = Some(persona(&bot, true));
+    request.permissions = AgentPermissions::Default;
+    request.env = crate::daemon::agent_env();
+    request.started_ms = tsumugi_model::time::now_ms();
+    request.show = true;
+    let daemon = crate::daemon::daemon();
+    let program = crate::work_host::tsumugi_program();
+    let root = root();
+    let host = crate::starting::Host {
+        daemon: &daemon,
+        root: &root,
+        program: &program,
+    };
+    let place = crate::starting::Place {
+        dir: bot.home.clone(),
+        worktree: false,
+        base: None,
+    };
+    crate::starting::start(host, &settings, None, place, request)
+        .await
+        .map_err(|failure| Error::new(Code::Refused, failure.message))?;
+    watched.relist();
+    Ok(chat)
+}
+
+/// What a bot says of itself to a command or an agent.
+pub(crate) fn view(bot: &Bot) -> serde_json::Value {
+    serde_json::json!({
+        "id": bot.id,
+        "project": bot.project,
+        "name": bot.name,
+        "description": bot.description,
+        "profile": bot.profile,
+        "model": bot.model,
+        "home": bot.home,
+        "soul": bot.soul(),
+        "memory": bot.memory(),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn bot(home: &Path) -> Bot {
+        Bot {
+            id: "b1".into(),
+            project: "p1".into(),
+            name: "Reviewer".into(),
+            description: "Reviews".into(),
+            profile: None,
+            model: None,
+            home: home.to_path_buf(),
+        }
+    }
+
+    fn record(cwd: &str, started_ms: u64, ended: bool, conversation: Option<&str>) -> Session {
+        let mut record = crate::testing::record("Reviewer")
+            .cwd(cwd)
+            .started_ms(started_ms);
+        if ended {
+            record = record.ended();
+        }
+        if let Some(conversation) = conversation {
+            record = record.conversation(conversation);
+        }
+        record.build()
+    }
+
+    #[test]
+    fn a_new_bot_s_home_holds_a_soul_and_a_memory_and_keeps_them_when_made_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let bot = bot(&dir.path().join("p1/bots/b1"));
+        furnish(&bot).unwrap();
+        let soul = std::fs::read_to_string(bot.soul()).unwrap();
+        assert!(soul.contains("# Reviewer") && soul.contains("Reviews"));
+        assert!(bot.memory().is_file());
+        std::fs::write(bot.memory(), "kept").unwrap();
+        furnish(&bot).unwrap();
+        assert_eq!(std::fs::read_to_string(bot.memory()).unwrap(), "kept");
+    }
+
+    #[test]
+    fn deleting_a_bot_removes_its_home_and_nothing_else() {
+        let dir = tempfile::tempdir().unwrap();
+        let projects = dir.path();
+        let kept = bot(&bot::home(projects, "p1", "b1"));
+        furnish(&kept).unwrap();
+        let elsewhere = bot(&dir.path().join("elsewhere"));
+        furnish(&elsewhere).unwrap();
+        remove_home(projects, &elsewhere);
+        assert!(elsewhere.home.exists(), "a home elsewhere is not the bot's");
+        remove_home(projects, &kept);
+        assert!(!kept.home.exists());
+        assert!(projects.join("p1/bots").exists());
+    }
+
+    #[test]
+    fn a_session_as_a_bot_is_told_its_soul_and_memory_as_they_are_now() {
+        let dir = tempfile::tempdir().unwrap();
+        let bot = bot(dir.path());
+        std::fs::write(bot.soul(), "Be terse.").unwrap();
+        std::fs::write(bot.memory(), "Tabs, not spaces.").unwrap();
+        let told = persona(&bot, true);
+        assert!(told.find("Be terse.").unwrap() < told.find("Tabs, not spaces.").unwrap());
+    }
+
+    #[test]
+    fn a_home_chat_opens_the_one_running_else_resumes_the_last_else_starts() {
+        let bot = bot(Path::new("/data/projects/p1/bots/b1"));
+        let home = "/data/projects/p1/bots/b1";
+        assert_eq!(chat_for(&bot, &[], false), Chat::Start);
+        let old = record(home, 1, true, Some("c1"));
+        let last = record(home, 2, true, Some("c2"));
+        let unsaved = record(home, 3, true, None);
+        let elsewhere = record("/src/api", 4, false, Some("c4"));
+        let records = [old, last.clone(), unsaved, elsewhere];
+        assert_eq!(
+            chat_for(&bot, &records, false),
+            Chat::Resume(Box::new(last))
+        );
+        assert_eq!(chat_for(&bot, &records, true), Chat::Start);
+        let running = record(home, 5, false, Some("c5"));
+        let mut with_running = records.to_vec();
+        with_running.push(running.clone());
+        assert_eq!(
+            chat_for(&bot, &with_running, true),
+            Chat::Running(running.id),
+            "a running Home Chat is never started beside"
+        );
+    }
+}

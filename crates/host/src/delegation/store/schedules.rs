@@ -1394,6 +1394,7 @@ mod tests {
             body: "Body".into(),
             priority: Default::default(),
             after: Vec::new(),
+            bot: None,
         };
         store.add_local_issue(issue).unwrap();
         drop(store);

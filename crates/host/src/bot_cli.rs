@@ -1,0 +1,342 @@
+//! `tsumugi bot`: keep the bots of a project and open their Home Chats,
+//! through the running work host that keeps them.
+
+use serde_json::json;
+use tsumugi_model::bot::Bot;
+
+use crate::command::Output;
+use crate::delegation::Error;
+use crate::delegation::store::BotChange;
+use crate::watch::Watched;
+
+const USAGE: &str = "usage: tsumugi bot <list | show <bot> | create --name <name> [--description <text>] [--profile <profile>] [--model <model>] | edit <bot> [--name <name>] [--description <text>] [--profile <profile> | --default-profile] [--model <model> | --default-model] | delete <bot> | chat <bot> [--new]> --project <project> [--json] [--instance <name>]";
+
+#[derive(Debug, PartialEq, Eq)]
+struct Asked {
+    json: bool,
+    project: String,
+    what: What,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum What {
+    List,
+    Show(String),
+    Create {
+        name: String,
+        description: Option<String>,
+        profile: Option<String>,
+        model: Option<String>,
+    },
+    Edit(String, BotChange),
+    Delete(String),
+    Chat {
+        bot: String,
+        fresh: bool,
+    },
+}
+
+fn parse(args: &[String]) -> Option<Asked> {
+    let (verb, mut rest) = args.split_first()?;
+    let (mut json, mut fresh) = (false, false);
+    let mut project = None;
+    let (mut name, mut description) = (None, None);
+    let (mut profile, mut model): (Option<Option<String>>, Option<Option<String>>) = (None, None);
+    let mut words: Vec<String> = Vec::new();
+    while let Some((word, after)) = rest.split_first() {
+        rest = after;
+        let mut value = || {
+            let (value, after) = rest.split_first()?;
+            rest = after;
+            Some(value.clone())
+        };
+        match (verb.as_str(), word.as_str()) {
+            (_, "--json") if !json => json = true,
+            (_, "--instance") => {
+                value().filter(|name| crate::paths::is_instance(name))?;
+            }
+            (_, "--project") if project.is_none() => project = Some(value()?),
+            ("create" | "edit", "--name") if name.is_none() => name = Some(value()?),
+            ("create" | "edit", "--description") if description.is_none() => {
+                description = Some(value()?);
+            }
+            ("create" | "edit", "--profile") if profile.is_none() => {
+                profile = Some(Some(value()?));
+            }
+            ("create" | "edit", "--model") if model.is_none() => model = Some(Some(value()?)),
+            ("edit", "--default-profile") if profile.is_none() => profile = Some(None),
+            ("edit", "--default-model") if model.is_none() => model = Some(None),
+            ("chat", "--new") if !fresh => fresh = true,
+            (_, flag) if flag.starts_with("--") => return None,
+            (_, word) => words.push(word.to_owned()),
+        }
+    }
+    let what = match (verb.as_str(), words.as_slice()) {
+        ("list", []) => What::List,
+        ("show", [bot]) => What::Show(bot.clone()),
+        ("create", []) => What::Create {
+            name: name?,
+            description,
+            profile: profile.flatten(),
+            model: model.flatten(),
+        },
+        ("edit", [bot])
+            if name.is_some() || description.is_some() || profile.is_some() || model.is_some() =>
+        {
+            What::Edit(
+                bot.clone(),
+                BotChange {
+                    name,
+                    description,
+                    profile,
+                    model,
+                },
+            )
+        }
+        ("delete", [bot]) => What::Delete(bot.clone()),
+        ("chat", [bot]) => What::Chat {
+            bot: bot.clone(),
+            fresh,
+        },
+        _ => return None,
+    };
+    Some(Asked {
+        json,
+        project: project?,
+        what,
+    })
+}
+
+/// `tsumugi bot <args>`. Returns the process exit code.
+pub fn cli(args: &[String]) -> i32 {
+    if parse(args).is_none() {
+        eprintln!("{USAGE}");
+        return 2;
+    }
+    let mut ask = vec!["bot".to_owned()];
+    ask.extend(args.iter().cloned());
+    crate::work_host::run_command(ask, None)
+}
+
+/// `tsumugi bot <args>` as the work host runs it.
+pub(crate) async fn run(watched: &Watched, args: &[String]) -> Output {
+    let Some(asked) = parse(args) else {
+        return Output {
+            wrote: Err(USAGE.into()),
+            code: 2,
+            effects_possible: false,
+        };
+    };
+    let effects_possible = !matches!(asked.what, What::List | What::Show(_));
+    let json = asked.json;
+    match carry_out(watched, asked.project, asked.what).await {
+        Ok(shown) => Output {
+            wrote: Ok(render(&shown, json)),
+            code: 0,
+            effects_possible,
+        },
+        Err(error) if json => Output {
+            wrote: Ok(
+                json!({"ok": false, "error": {"code": error.code, "message": error.message}})
+                    .to_string(),
+            ),
+            code: 1,
+            effects_possible,
+        },
+        Err(error) => Output {
+            wrote: Err(error.message),
+            code: 1,
+            effects_possible,
+        },
+    }
+}
+
+enum Shown {
+    All(Vec<Bot>),
+    One(Bot),
+    Gone(Bot),
+    Chat(Bot, crate::bots::Chat),
+}
+
+async fn carry_out(watched: &Watched, project: String, what: What) -> Result<Shown, Error> {
+    use crate::bots;
+    use crate::delegation::app::{root, with_store};
+    Ok(match what {
+        What::List => {
+            let mut found = with_store(&root(), move |store| store.project_named(&project)).await?;
+            bots::homed(&mut found, &crate::projects::projects_root());
+            Shown::All(found.bots)
+        }
+        What::Show(bot) => Shown::One(bots::named(project, bot).await?),
+        What::Create {
+            name,
+            description,
+            profile,
+            model,
+        } => Shown::One(
+            bots::create(
+                watched,
+                tsumugi_model::SessionId::new().to_string(),
+                project,
+                name,
+                description.unwrap_or_default(),
+                profile,
+                model,
+            )
+            .await?,
+        ),
+        What::Edit(bot, change) => {
+            let found = bots::named(project, bot).await?;
+            Shown::One(bots::change(watched, found.id, change).await?)
+        }
+        What::Delete(bot) => {
+            let found = bots::named(project, bot).await?;
+            Shown::Gone(bots::delete(watched, found.id).await?)
+        }
+        What::Chat { bot, fresh } => {
+            let found = bots::named(project, bot).await?;
+            let chat = bots::open_chat(watched, found.id.clone(), fresh).await?;
+            Shown::Chat(found, chat)
+        }
+    })
+}
+
+fn render(shown: &Shown, json: bool) -> String {
+    use crate::bots::{Chat, view};
+    if json {
+        let result = match shown {
+            Shown::All(all) => json!({"bots": all.iter().map(view).collect::<Vec<_>>()}),
+            Shown::One(bot) => json!({"bot": view(bot)}),
+            Shown::Gone(bot) => json!({"deleted": view(bot)}),
+            Shown::Chat(bot, chat) => json!({"bot": view(bot), "chat": match chat {
+                Chat::Running(_) => "running",
+                Chat::Resume(_) => "resumed",
+                Chat::Start => "started",
+            }}),
+        };
+        return json!({"ok": true, "result": result}).to_string();
+    }
+    match shown {
+        Shown::All(all) if all.is_empty() => "No bots".into(),
+        Shown::All(all) => all.iter().map(line).collect::<Vec<_>>().join("\n"),
+        Shown::One(bot) => detail(bot),
+        Shown::Gone(bot) => format!("Deleted {} and its home", bot.name),
+        Shown::Chat(bot, Chat::Running(_)) => format!("{}'s Home Chat runs already", bot.name),
+        Shown::Chat(bot, Chat::Resume(_)) => format!("Resumed {}'s Home Chat", bot.name),
+        Shown::Chat(bot, Chat::Start) => format!("Started a Home Chat of {}", bot.name),
+    }
+}
+
+fn launch(bot: &Bot) -> String {
+    let profile = bot.profile.as_deref().unwrap_or("default profile");
+    match &bot.model {
+        Some(model) => format!("{profile}:{model}"),
+        None => profile.to_owned(),
+    }
+}
+
+fn line(bot: &Bot) -> String {
+    format!(
+        "{}  {}  [{}]",
+        &bot.id[..bot.id.len().min(8)],
+        bot.name,
+        launch(bot)
+    )
+}
+
+fn detail(bot: &Bot) -> String {
+    let mut text = format!("{}\nid: {}\nstarts as: {}", bot.name, bot.id, launch(bot));
+    if !bot.description.is_empty() {
+        text.push_str(&format!("\n\n{}", bot.description));
+    }
+    text.push_str(&format!(
+        "\n\nsoul: {}\nmemory: {}",
+        bot.soul().display(),
+        bot.memory().display()
+    ));
+    text
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn asked(words: &[&str]) -> Option<What> {
+        let args: Vec<String> = words.iter().map(|w| w.to_string()).collect();
+        parse(&args).map(|asked| asked.what)
+    }
+
+    #[test]
+    fn each_verb_takes_what_it_names_and_a_project() {
+        assert_eq!(asked(&["list", "--project", "ec"]), Some(What::List));
+        assert_eq!(asked(&["list"]), None, "a bot is always of a project");
+        assert_eq!(
+            asked(&["show", "rev", "--project", "ec"]),
+            Some(What::Show("rev".into()))
+        );
+        assert_eq!(
+            asked(&[
+                "create",
+                "--project",
+                "ec",
+                "--name",
+                "Reviewer",
+                "--profile",
+                "claude",
+                "--model",
+                "opus"
+            ]),
+            Some(What::Create {
+                name: "Reviewer".into(),
+                description: None,
+                profile: Some("claude".into()),
+                model: Some("opus".into())
+            })
+        );
+        assert_eq!(asked(&["create", "--project", "ec"]), None);
+        assert_eq!(asked(&["edit", "rev", "--project", "ec"]), None);
+        assert_eq!(
+            asked(&["edit", "rev", "--project", "ec", "--default-profile"]),
+            Some(What::Edit(
+                "rev".into(),
+                BotChange {
+                    profile: Some(None),
+                    ..Default::default()
+                }
+            ))
+        );
+        assert_eq!(
+            asked(&["delete", "rev", "--project", "ec"]),
+            Some(What::Delete("rev".into()))
+        );
+        assert_eq!(
+            asked(&["chat", "rev", "--project", "ec", "--new"]),
+            Some(What::Chat {
+                bot: "rev".into(),
+                fresh: true
+            })
+        );
+        assert_eq!(asked(&["create", "--project", "ec", "--new"]), None);
+        assert_eq!(asked(&["frobnicate", "--project", "ec"]), None);
+    }
+
+    #[test]
+    fn a_bot_is_shown_with_its_launch_and_files() {
+        let bot = Bot {
+            id: "0123456789abcdef".into(),
+            project: "p1".into(),
+            name: "Reviewer".into(),
+            description: "Reviews".into(),
+            profile: Some("claude".into()),
+            model: Some("opus".into()),
+            home: "/data/projects/p1/bots/0123456789abcdef".into(),
+        };
+        assert_eq!(line(&bot), "01234567  Reviewer  [claude:opus]");
+        let shown = detail(&bot);
+        assert!(shown.contains("Reviews"));
+        assert!(shown.contains("/data/projects/p1/bots/0123456789abcdef/SOUL.md"));
+        let json: serde_json::Value =
+            serde_json::from_str(&render(&Shown::One(bot), true)).unwrap();
+        assert_eq!(json["result"]["bot"]["name"], "Reviewer");
+    }
+}

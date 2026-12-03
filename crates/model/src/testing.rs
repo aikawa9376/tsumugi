@@ -352,6 +352,7 @@ pub fn project(id: impl Into<String>, name: impl Into<String>) -> ProjectBuilder
         repositories: Vec::new(),
         archived: false,
         folder: Default::default(),
+        bots: Vec::new(),
     })
 }
 
@@ -385,6 +386,20 @@ impl ProjectBuilder {
 
     pub fn archived(mut self) -> Self {
         self.0.archived = true;
+        self
+    }
+
+    /// A bot named `name`, of id `id`, at home in `home`.
+    pub fn bot(mut self, id: &str, name: &str, home: impl Into<PathBuf>) -> Self {
+        self.0.bots.push(crate::bot::Bot {
+            id: id.into(),
+            project: self.0.id.clone(),
+            name: name.into(),
+            description: String::new(),
+            profile: None,
+            model: None,
+            home: home.into(),
+        });
         self
     }
 

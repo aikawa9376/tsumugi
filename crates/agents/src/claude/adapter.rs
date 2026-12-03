@@ -250,7 +250,10 @@ fn options(sessions: &SessionOptions) -> super::Options {
             .map(|t| t.trim().to_string())
             .filter(|t| !t.is_empty())
             .collect(),
-        read_only: sessions.read_only.as_ref().map(super::ReadOnly::protecting),
+        read_only: sessions
+            .read_only
+            .as_ref()
+            .map(|protected| super::ReadOnly::protecting(protected).writing(&sessions.writable)),
     }
 }
 

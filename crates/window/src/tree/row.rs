@@ -1154,6 +1154,7 @@ mod tests {
             members: Vec::new(),
             priority,
             after: after.iter().map(|id| (*id).into()).collect(),
+            bot: None,
         };
         use tsumugi_model::{LocalIssueState as State, Priority};
         let all = [
@@ -1196,6 +1197,7 @@ mod tests {
             members: vec![member("api", Some("2 changed files")), member("web", None)],
             priority: Default::default(),
             after: Vec::new(),
+            bot: None,
         };
 
         let (meta, glyph, tip) = task_look(&task, false);
@@ -1251,6 +1253,7 @@ mod tests {
                     members: Vec::new(),
                     priority: Default::default(),
                     after: Vec::new(),
+                    bot: None,
                 },
                 false,
             );

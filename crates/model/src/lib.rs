@@ -3,6 +3,7 @@
 //! about the directories they run in.
 
 mod ai_action;
+pub mod bot;
 pub mod catalog;
 mod checkpoint;
 mod clone;

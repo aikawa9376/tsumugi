@@ -138,6 +138,7 @@ fn Sheet(asked: NewTask) -> Element {
             project: Some(asked.project.clone()),
             priority: Default::default(),
             after: Vec::new(),
+            bot: None,
         };
         let environment = environment.clone();
         let keep = keep.clone();

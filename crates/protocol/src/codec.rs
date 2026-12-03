@@ -304,6 +304,7 @@ mod tests {
             body: "First line\nSecond line".into(),
             priority: Default::default(),
             after: Vec::new(),
+            bot: None,
         };
         let ask = Ask::QueueLocalIssue(new.clone());
         assert!(ask.mutates());
@@ -325,6 +326,7 @@ mod tests {
             retry: true,
             launch: tsumugi_model::TryAs::parse("review:opus").unwrap(),
             worker: tsumugi_model::TryAs::default(),
+            bot: None,
         });
         round_trips(Ask::TryLocalIssue {
             id: new.id.clone(),
@@ -417,6 +419,18 @@ mod tests {
             alias: None,
             environment: Some("work-mac".into()),
         });
+        round_trips(Ask::CreateBot {
+            id: "b1".into(),
+            project: "p1".into(),
+            name: "Reviewer".into(),
+            description: String::new(),
+            profile: Some("claude".into()),
+            model: None,
+        });
+        round_trips(Ask::OpenBotChat {
+            id: "b1".into(),
+            fresh: true,
+        });
         round_trips(Ask::ArchiveProject {
             id: "p".into(),
             archived: true,
@@ -477,6 +491,7 @@ mod tests {
                 attempts: Vec::new(),
                 priority: Default::default(),
                 after: Vec::new(),
+                bot: None,
             }],
         });
     }

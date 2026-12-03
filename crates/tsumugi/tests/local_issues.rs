@@ -192,6 +192,7 @@ esac
         project: Some(project.clone()),
         priority: Default::default(),
         after: Vec::new(),
+        bot: None,
     };
     let selected = task("Review");
     assert!(matches!(
@@ -402,6 +403,7 @@ fn saved_issues_wait_for_start_then_run_in_order_and_survive_a_work_host_restart
             project: None,
             priority: Default::default(),
             after: Vec::new(),
+            bot: None,
         };
         ids.push(issue.id.clone());
         assert_eq!(

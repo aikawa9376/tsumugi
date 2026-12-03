@@ -43,7 +43,12 @@ fn main() {
     }
     // An instance named on the command line wins over the one the session it
     // is typed in belongs to.
-    if let Some(Command::Issue(rest) | Command::Project(rest) | Command::Schedule(rest)) = &asked
+    if let Some(
+        Command::Issue(rest)
+        | Command::Project(rest)
+        | Command::Bot(rest)
+        | Command::Schedule(rest),
+    ) = &asked
         && named_instance(rest).is_some()
     {
         for name in routing_and_credential() {
@@ -59,9 +64,12 @@ fn main() {
         Some(Command::Window { instance, .. } | Command::Remote { instance, .. }) => {
             instance.clone()
         }
-        Some(Command::Issue(rest) | Command::Project(rest) | Command::Schedule(rest)) => {
-            named_instance(rest)
-        }
+        Some(
+            Command::Issue(rest)
+            | Command::Project(rest)
+            | Command::Bot(rest)
+            | Command::Schedule(rest),
+        ) => named_instance(rest),
         Some(Command::Host(_) | Command::Daemon(_)) => std::env::var("TSUMUGI_WORK_INSTANCE").ok(),
         _ => None,
     };
@@ -136,6 +144,7 @@ fn main() {
                 Command::Session(_)
                     | Command::Issue(_)
                     | Command::Project(_)
+                    | Command::Bot(_)
                     | Command::Schedule(_)
                     | Command::Gate(_)
                     | Command::Cleanup(_)
@@ -291,6 +300,7 @@ fn main() {
         Some(Command::Skills(rest)) => std::process::exit(tsumugi_host::skills::cli(&rest)),
         Some(Command::Issue(rest)) => std::process::exit(tsumugi_host::issue_cli(&rest)),
         Some(Command::Project(rest)) => std::process::exit(tsumugi_host::project_cli(&rest)),
+        Some(Command::Bot(rest)) => std::process::exit(tsumugi_host::bot_cli(&rest)),
         Some(Command::Schedule(rest)) => std::process::exit(tsumugi_host::schedule_cli(&rest)),
         Some(Command::Gate(rest)) => std::process::exit(tsumugi_host::gate_cli("gate", &rest)),
         Some(Command::Cleanup(rest)) => {

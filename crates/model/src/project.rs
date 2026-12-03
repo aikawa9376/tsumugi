@@ -26,6 +26,9 @@ pub struct Project {
     /// folders; the project's own resources are kept for it.
     #[serde(default, skip_serializing_if = "crate::project::no_folder")]
     pub folder: PathBuf,
+    /// Its bots, in the order they were made.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub bots: Vec<crate::bot::Bot>,
 }
 
 fn no_folder(folder: &Path) -> bool {
@@ -143,6 +146,30 @@ impl Project {
     /// The repository the project knows as `alias`.
     pub fn member(&self, alias: &str) -> Option<&Member> {
         self.repositories.iter().find(|m| m.alias == alias)
+    }
+
+    /// The bot of the project `selector` names: its id, its name ignoring
+    /// case, or the start of its id when one bot's id alone starts so.
+    pub fn bot(&self, selector: &str) -> Option<&crate::bot::Bot> {
+        let selector = selector.trim();
+        if selector.is_empty() {
+            return None;
+        }
+        self.bots
+            .iter()
+            .find(|b| b.id == selector)
+            .or_else(|| {
+                self.bots
+                    .iter()
+                    .find(|b| b.name.eq_ignore_ascii_case(selector))
+            })
+            .or_else(|| {
+                let mut started = self.bots.iter().filter(|b| b.id.starts_with(selector));
+                match (started.next(), started.next()) {
+                    (Some(one), None) => Some(one),
+                    _ => None,
+                }
+            })
     }
 }
 
@@ -341,6 +368,7 @@ mod tests {
             }],
             archived: false,
             folder: PathBuf::new(),
+            bots: Vec::new(),
         };
         assert_eq!(project.member("api").unwrap().path, Path::new("/src/api"));
         assert!(project.member("web").is_none());

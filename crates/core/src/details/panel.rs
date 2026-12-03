@@ -3349,6 +3349,7 @@ pub(crate) mod tests {
             members: Vec::new(),
             priority: Default::default(),
             after: Vec::new(),
+            bot: None,
         }
     }
 

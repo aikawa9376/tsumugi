@@ -118,6 +118,7 @@ pub(crate) async fn start_saved_as(
     retry: bool,
     launch: TryAs,
     worker: TryAs,
+    bot: Option<String>,
 ) -> Result<Answer, String> {
     let project = with_store(&root(), {
         let id = id.clone();
@@ -135,6 +136,9 @@ pub(crate) async fn start_saved_as(
         )
     };
     edit(watched, move |store| {
+        if project && (!retry || bot.is_some()) {
+            store.set_task_bot(&id, bot.as_deref())?;
+        }
         store.start_local_issue_as(&id, retry, launch, worker)
     })
     .await
@@ -361,6 +365,17 @@ async fn start(issue: &tsumugi_model::LocalIssue) -> Result<(), String> {
     })
     .await
     .map_err(|e| e.to_string())?;
+    // A task led as a bot starts from the bot's profile and model unless
+    // the user chose others for it.
+    let bot = match &issue.bot {
+        Some(id) => Some(
+            crate::bots::known(id.clone())
+                .await
+                .map_err(|e| e.to_string())?,
+        ),
+        None => None,
+    };
+    let launch = led_as(launch, bot.as_ref());
     let profile = profile_id(&launch)?;
     let context = crate::programs::starting(&settings, None, profile.as_ref())?;
     let daemon = crate::daemon::daemon();
@@ -383,7 +398,7 @@ async fn start(issue: &tsumugi_model::LocalIssue) -> Result<(), String> {
     };
     let (prompt, permissions) = match &project {
         Some((project, resources)) => (
-            crate::projects::leader_prompt(project, resources, issue),
+            crate::projects::leader_prompt(project, resources, issue, bot.as_ref()),
             tsumugi_model::AgentPermissions::ReadOnly,
         ),
         None => (
@@ -400,6 +415,7 @@ async fn start(issue: &tsumugi_model::LocalIssue) -> Result<(), String> {
     {
         tracing::warn!(%error, dir = %issue.dir.display(), "could not mark the task's folder trusted");
     }
+    let agent = context.agent();
     let request = crate::execution::StartRequest {
         local_issue: Some(issue.id.clone()),
         agent: context.agent(),
@@ -408,6 +424,10 @@ async fn start(issue: &tsumugi_model::LocalIssue) -> Result<(), String> {
         name,
         name_given: true,
         prompt,
+        persona: bot
+            .as_ref()
+            .map(|bot| crate::bots::persona(bot, crate::bots::writes_home_read_only(agent))),
+        writable: bot.iter().map(|bot| bot.home.clone()).collect(),
         permissions,
         env: crate::daemon::agent_env(),
         started_ms: tsumugi_model::time::now_ms(),
@@ -429,6 +449,18 @@ async fn start(issue: &tsumugi_model::LocalIssue) -> Result<(), String> {
         .await
         .map(|_| ())
         .map_err(|failure| failure.message)
+}
+
+/// The launch a task's leader starts with: the one chosen for it, else the
+/// profile and model of the bot it is led as.
+fn led_as(launch: TryAs, bot: Option<&tsumugi_model::bot::Bot>) -> TryAs {
+    match bot {
+        Some(bot) if launch == TryAs::default() => TryAs {
+            profile: bot.profile.clone(),
+            model: bot.model.clone(),
+        },
+        _ => launch,
+    }
 }
 
 /// Start the issue `selector` names as one attempt for each of `tries`, as
@@ -453,4 +485,32 @@ pub(crate) async fn try_as(
         crate::attempts::start(host, &settings, selector, tries, None, Some(watched)).await;
     watched.relist();
     started
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_task_led_as_a_bot_starts_from_its_launch_unless_another_was_chosen() {
+        let bot = tsumugi_model::bot::Bot {
+            id: "b1".into(),
+            project: "p1".into(),
+            name: "Reviewer".into(),
+            description: String::new(),
+            profile: Some("claude".into()),
+            model: Some("opus".into()),
+            home: Default::default(),
+        };
+        let chosen = TryAs {
+            profile: Some("codex".into()),
+            model: None,
+        };
+        assert_eq!(
+            led_as(TryAs::default(), Some(&bot)).model.as_deref(),
+            Some("opus")
+        );
+        assert_eq!(led_as(chosen.clone(), Some(&bot)), chosen);
+        assert_eq!(led_as(TryAs::default(), None), TryAs::default());
+    }
 }

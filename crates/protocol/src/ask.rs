@@ -40,6 +40,10 @@ pub enum Ask {
         retry: bool,
         launch: tsumugi_model::TryAs,
         worker: tsumugi_model::TryAs,
+        /// The bot of its project a task is led as, by id; a task started
+        /// anew with none is led by no bot, and one retried keeps its own.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        bot: Option<String>,
     },
     /// Save a new project task and queue it with the chosen leader and worker launches.
     StartTask {
@@ -178,6 +182,40 @@ pub enum Ask {
     ArchiveProject {
         id: String,
         archived: bool,
+    },
+    /// Keep a new bot of `id` in the project of `project`, with a home
+    /// holding a soul to fill in and an empty memory.
+    CreateBot {
+        id: String,
+        project: String,
+        name: String,
+        description: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        profile: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        model: Option<String>,
+    },
+    /// Name, describe and launch the bot of `id` anew; no profile or model
+    /// is the default.
+    EditBot {
+        id: String,
+        name: String,
+        description: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        profile: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        model: Option<String>,
+    },
+    /// Keep the bot of `id` no more, and remove its home.
+    DeleteBot {
+        id: String,
+    },
+    /// Open the Home Chat of the bot of `id`: the one running, else its last
+    /// conversation, else a new one; `fresh` starts a new one.
+    OpenBotChat {
+        id: String,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        fresh: bool,
     },
     /// Sync the main checkouts with the worktrees of the task of `id`, or,
     /// with `on` false, bring them back where they were.

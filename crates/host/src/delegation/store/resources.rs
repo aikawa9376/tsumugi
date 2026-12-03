@@ -240,6 +240,7 @@ mod tests {
                 body: "body".into(),
                 priority: Default::default(),
                 after: Vec::new(),
+                bot: None,
             })
             .unwrap();
         drop(store);

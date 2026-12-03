@@ -804,6 +804,7 @@ fn a_task_s_folder_is_named_by_the_task_s_title() {
         project: Some("p1".into()),
         priority: Default::default(),
         after: Vec::new(),
+        bot: None,
     };
     let tasks = [task];
     let named = |path: &str| task_named(Path::new(path), &tasks);
@@ -829,6 +830,7 @@ fn a_session_started_for_an_issue_is_named_on_its_tab_by_the_issue_s_title() {
         project: None,
         priority: Default::default(),
         after: Vec::new(),
+        bot: None,
     };
     let issues = [
         issue("i1", "Fix the login", Some("a")),

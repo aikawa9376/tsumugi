@@ -308,6 +308,7 @@ mod tests {
             }],
             archived: false,
             folder: Default::default(),
+            bots: Vec::new(),
         };
         assert_eq!(line(&project), "01234567  EC  [api]");
         assert_eq!(

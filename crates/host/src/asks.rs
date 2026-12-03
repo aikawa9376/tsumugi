@@ -46,6 +46,7 @@ async fn answer(watched: &Watched, judged: &watch::Sender<Judged>, ask: Ask) -> 
             | Ask::OpenLogin { .. }
             | Ask::Clone { .. }
             | Ask::BringBack { .. }
+            | Ask::OpenBotChat { .. }
             | Ask::Run { .. }
     ) {
         let prepared = terminal_host::judged(judged.subscribe()).await;
@@ -87,7 +88,8 @@ async fn answer(watched: &Watched, judged: &watch::Sender<Judged>, ask: Ask) -> 
             retry,
             launch,
             worker,
-        } => crate::local_issues::start_saved_as(watched, id, retry, launch, worker).await,
+            bot,
+        } => crate::local_issues::start_saved_as(watched, id, retry, launch, worker, bot).await,
         Ask::StartTask {
             issue,
             launch,
@@ -177,6 +179,43 @@ async fn answer(watched: &Watched, judged: &watch::Sender<Judged>, ask: Ask) -> 
             .map(|_| Answer::Done)
             .map_err(|error| error.message)
         }
+        Ask::CreateBot {
+            id,
+            project,
+            name,
+            description,
+            profile,
+            model,
+        } => crate::bots::create(watched, id, project, name, description, profile, model)
+            .await
+            .map(|_| Answer::Done)
+            .map_err(|error| error.message),
+        Ask::EditBot {
+            id,
+            name,
+            description,
+            profile,
+            model,
+        } => {
+            let change = crate::delegation::store::BotChange {
+                name: Some(name),
+                description: Some(description),
+                profile: Some(profile),
+                model: Some(model),
+            };
+            crate::bots::change(watched, id, change)
+                .await
+                .map(|_| Answer::Done)
+                .map_err(|error| error.message)
+        }
+        Ask::DeleteBot { id } => crate::bots::delete(watched, id)
+            .await
+            .map(|_| Answer::Done)
+            .map_err(|error| error.message),
+        Ask::OpenBotChat { id, fresh } => crate::bots::open_chat(watched, id, fresh)
+            .await
+            .map(|_| Answer::Done)
+            .map_err(|error| error.message),
         Ask::SyncTask { id, on: true } => crate::syncs::start(watched, id)
             .await
             .map(|synced| match synced.iter().find_map(|s| s.error.clone()) {
@@ -480,6 +519,9 @@ async fn answer(watched: &Watched, judged: &watch::Sender<Judged>, ask: Ask) -> 
                     .await
                     .answer(crate::remote::active())
             }
+            Some((command, rest)) if command == "bot" => crate::bot_cli::run(watched, rest)
+                .await
+                .answer(crate::remote::active()),
             Some((command, rest)) if command == "issue" => {
                 crate::issue_cli::run(watched, rest, &cwd, input)
                     .await

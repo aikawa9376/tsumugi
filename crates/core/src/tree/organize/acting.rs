@@ -318,6 +318,7 @@ fn a_task_at_work(synced: bool) -> Scenario {
         project: Some("p1".into()),
         priority: Default::default(),
         after: Vec::new(),
+        bot: None,
     };
     let sync = tsumugi_model::project::Sync {
         repository: "/r".into(),

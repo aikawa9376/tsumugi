@@ -83,6 +83,7 @@ fn local_issues_reach_every_window_and_are_in_a_new_windows_snapshot() {
         attempts: Vec::new(),
         priority: Default::default(),
         after: Vec::new(),
+        bot: None,
     };
     let change = TreeChange::LocalIssues {
         issues: vec![issue.clone()],
