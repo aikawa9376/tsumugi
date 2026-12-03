@@ -185,6 +185,47 @@ The bridge checks the binding again when sending. A failed or unconfirmed
 delivery is recorded for review. The bridge does not replay attempts whose
 effects may have happened.
 
+## GitHub pull request reviews
+
+To wake a bot when someone submits a pull request review, add a `github`
+binding to the same bridge configuration. The `slack` binding is optional.
+
+```json
+{
+  "database": "/private/tsumugi-bot-bridge/events.sqlite3",
+  "port": 47290,
+  "github": {
+    "repository_id": 123456,
+    "repository": "owner/repository",
+    "recipient_ids": [98765],
+    "project": "full-project-id",
+    "bot": "full-bot-id"
+  }
+}
+```
+
+The recipient is the pull request author, identified by their numeric
+GitHub user id. The repository is the one receiving the pull request, even
+for pull requests from forks. Choose the project and bot that should read
+those reviews.
+
+In the GitHub repository's webhook settings, use the proxy's HTTPS URL
+ending in `/github/reviews`, choose the JSON content type, and subscribe to
+**Pull request reviews**. Configure a webhook secret and give the bridge
+the same value in `TSUMUGI_GITHUB_WEBHOOK_SECRET`. The bridge needs no
+GitHub API credential.
+
+The bot gets the review link and its disposition through its normal
+Home Chat. Read its answer there. The bridge forwards submitted reviews
+for the bound repository and recipients. It forwards the review reference
+without the review body or pull request text.
+
+Keep the same database across bridge restarts. The bridge remembers each
+accepted review even when GitHub gives its redelivery a different delivery
+id. A queued review resumes after restart. If the bridge stopped after
+claiming a review or lost confirmation, check its Home Chat and the
+`pending` output before deciding whether to prompt the bot again.
+
 ## Tests
 
 - a bot is kept in its project with its launch
@@ -225,3 +266,6 @@ effects may have happened.
 - Slack dispatch uses the local bot entry and sends only a fixed receipt
 - an approved reply goes only to the original authorized Slack thread
 - queued events survive restart and claimed events are never replayed
+- GitHub routes signed submitted reviews for the bound repository and pull request author
+- redeliveries with new delivery ids still name the same review across restarts
+- a GitHub review uses the ordinary bot entry without posting to Slack or passing credentials

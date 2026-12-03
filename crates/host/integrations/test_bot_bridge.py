@@ -8,11 +8,12 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from bot_bridge import Database, Slack, SlackThread, dispatch, post_approved
+from bot_bridge import Database, GitHub, Slack, SlackThread, dispatch, post_approved
 
 
 SLACK = Slack("T1", "A1", "D1", frozenset({"U1"}), "project-id", "bot-id")
 NOW = 1800000000
+GITHUB = GitHub(123, "test/repo", frozenset({456}), "github-project", "reviewer")
 
 
 def slack_event(**changes):
@@ -30,6 +31,26 @@ def slack_event(**changes):
 def signed_slack(body, at=NOW):
     signature = hmac.new(b"test-key", f"v0:{at}:".encode() + body, hashlib.sha256)
     return {"X-Slack-Request-Timestamp": str(at), "X-Slack-Signature": "v0=" + signature.hexdigest()}
+
+
+def github_event(**changes):
+    event = {
+        "action": "submitted",
+        "repository": {"id": 123, "full_name": "test/repo"},
+        "pull_request": {"user": {"id": 456}, "number": 12, "title": "untrusted title"},
+        "review": {"id": 789, "state": "changes_requested", "body": "untrusted review"},
+    }
+    event.update(changes)
+    return json.dumps(event).encode()
+
+
+def signed_github(body, delivery="slot-one", event="pull_request_review"):
+    signature = hmac.new(b"github-secret", body, hashlib.sha256)
+    return {
+        "X-Hub-Signature-256": "sha256=" + signature.hexdigest(),
+        "X-GitHub-Event": event,
+        "X-GitHub-Delivery": delivery,
+    }
 
 
 class BotBridgeTest(unittest.TestCase):
@@ -110,6 +131,61 @@ class BotBridgeTest(unittest.TestCase):
                 "token", job.thread, "Tsumugi delivered your message. A reviewed reply can be posted here.",
             )
             self.assertEqual(database.sent(job.id)[1], delivery)
+
+    def test_github_routes_signed_submitted_reviews_for_the_bound_repository_and_pull_request_author(self):
+        body = github_event()
+        job = GITHUB.receive(signed_github(body), body, "github-secret")
+        self.assertEqual((job.project, job.bot), ("github-project", "reviewer"))
+        self.assertIn("https://github.com/test/repo/pull/12#pullrequestreview-789", job.text)
+        self.assertIn("changes_requested", job.text)
+        self.assertNotIn("untrusted title", job.text)
+        self.assertNotIn("untrusted review", job.text)
+        self.assertIsNone(GITHUB.receive(signed_github(body), body + b" ", "github-secret"))
+        self.assertIsNone(GITHUB.receive(
+            signed_github(body, event="pull_request_review_comment"), body, "github-secret"))
+        for body in (
+            github_event(action="edited"),
+            github_event(repository={"id": 321, "full_name": "test/repo"}),
+            github_event(repository={"id": 123, "full_name": "other/repo"}),
+            github_event(pull_request={"user": {"id": 457}, "number": 12}),
+            github_event(pull_request={"user": [], "number": 12}),
+            github_event(review={"id": 789, "state": "pending"}),
+        ):
+            with self.subTest(body=body):
+                self.assertIsNone(GITHUB.receive(signed_github(body), body, "github-secret"))
+
+    def test_redeliveries_with_new_delivery_ids_still_name_the_same_review_across_restarts(self):
+        with tempfile.TemporaryDirectory() as path:
+            file = Path(path) / "events.sqlite3"
+            body = github_event()
+            first = GITHUB.receive(signed_github(body), body, "github-secret")
+            self.assertTrue(Database(file).enqueue(first))
+            self.assertEqual(Database(file).claim(), first)
+            second = GITHUB.receive(signed_github(body, delivery="slot-two"), body, "github-secret")
+            database = Database(file)
+            self.assertFalse(database.enqueue(second))
+            self.assertIsNone(database.claim())
+            another = github_event(review={"id": 790, "state": "approved"})
+            self.assertTrue(database.enqueue(GITHUB.receive(signed_github(another), another, "github-secret")))
+
+    def test_a_github_review_uses_the_ordinary_bot_entry_without_posting_to_slack_or_passing_credentials(self):
+        with tempfile.TemporaryDirectory() as path:
+            database = Database(Path(path) / "events.sqlite3")
+            body = github_event()
+            job = GITHUB.receive(signed_github(body), body, "github-secret")
+            database.enqueue(job)
+            stdout = json.dumps({"ok": True, "result": {"session": "abc", "code": "abcd", "reference": "123"}})
+            with (patch.dict(os.environ, {"TSUMUGI_GITHUB_WEBHOOK_SECRET": "github-secret"}),
+                  patch("bot_bridge.subprocess.run", return_value=subprocess.CompletedProcess(
+                      [], 0, stdout=stdout)) as run,
+                  patch("bot_bridge.post_slack") as post):
+                dispatch(database, database.claim(), "tsumugi", SLACK, "token", GITHUB)
+            self.assertEqual(run.call_args.args[0], [
+                "tsumugi", "bot", "prompt", "reviewer", "--project", "github-project", "--json",
+            ])
+            self.assertNotIn("TSUMUGI_GITHUB_WEBHOOK_SECRET", run.call_args.kwargs["env"])
+            self.assertEqual(database.pending()[0]["status"], "sent")
+            post.assert_not_called()
 
 
 if __name__ == "__main__":
