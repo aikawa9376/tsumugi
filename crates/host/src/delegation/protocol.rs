@@ -67,6 +67,10 @@ pub enum Command {
     Resources(Resources),
     /// Have a worktree made of a repository of the task's project.
     AddTaskRepository(AddTaskRepository),
+    /// The bots of the caller's project, or of the one named.
+    Bots(Bots),
+    /// Open a bot's Home Chat, with a message for it.
+    BotChat(BotChat),
     AddResource(AddResource),
     RemoveResource(RemoveResource),
     Send(Send),
@@ -130,6 +134,7 @@ impl Command {
         matches!(
             self,
             Self::StartSession(_)
+                | Self::BotChat(_)
                 | Self::CreateLocalIssue(_)
                 | Self::CloseLocalIssue(_)
                 | Self::ReopenLocalIssue(_)
@@ -345,6 +350,35 @@ pub struct CreateLocalIssue {
     /// The project to save it for, by its name or id; the project of the task whose folder `dir` is in when omitted, and none outside a task.
     #[serde(default)]
     pub project: Option<String>,
+    /// A bot of that project (see `bots`), by its name or id, to lead the task as once the user starts it.
+    #[serde(default)]
+    pub bot: Option<String>,
+}
+
+/// List the bots of a project.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Bots {
+    /// The project, by its name or id; the one you work in when omitted.
+    #[serde(default)]
+    pub project: Option<String>,
+}
+
+/// Open a bot's Home Chat.
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct BotChat {
+    /// The bot, by its name, its id or the start of its id, as `bots` lists them.
+    pub bot: String,
+    /// The bot's project, by its name or id; the one you work in when omitted.
+    #[serde(default)]
+    pub project: Option<String>,
+    /// A message to send it from you once it is open, as `send` does.
+    #[serde(default)]
+    pub message: Option<String>,
+    /// Start a new conversation instead of resuming the last; refused while one runs.
+    #[serde(default)]
+    pub new: bool,
 }
 
 /// List the local issues of this environment.
@@ -492,6 +526,9 @@ pub struct Start {
     /// With `issue`, try it several ways at once: one session for each entry, each in a new worktree of the issue's directory made from the commit it is at, started from the entry's profile and model and opened by you (supervised by you with `supervised`). The user compares them and merges the one to keep. `dir`, `worktree`, `base`, `agent`, `profile`, `model`, `tier` and `resume` are refused beside it. Answered with the issue and its attempts.
     #[serde(default)]
     pub attempts: Vec<tsumugi_model::TryAs>,
+    /// A bot of your project (see `bots`), by its name or id, to start the session as: it starts from the bot's soul and memory, and from its profile and model unless `agent`, `profile`, `model` or `tier` choose others. Refused beside `resume` and `attempts`.
+    #[serde(default)]
+    pub bot: Option<String>,
 }
 
 /// How a worker's work ended.

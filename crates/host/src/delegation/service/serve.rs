@@ -126,6 +126,8 @@ async fn dispatch(context: &Context, request: Request) -> Result<Value> {
             super::commands::add_task_repository(context, &caller, asked).await
         }
         Command::AddResource(asked) => super::commands::add_resource(context, &caller, asked).await,
+        Command::Bots(asked) => super::bots::bots(context, &caller, asked).await,
+        Command::BotChat(asked) => super::bots::bot_chat(context, &caller, asked).await,
         Command::RemoveResource(asked) => super::commands::remove_resource(context, asked).await,
         Command::WorktreeCheckpoint(asked) => {
             super::commands::worktree_checkpoint(context, &caller, asked).await

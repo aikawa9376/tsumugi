@@ -34,12 +34,25 @@ pub(super) async fn create_local_issue(
             )
         })?;
     let id = tsumugi_model::SessionId::new().to_string();
-    let project = {
-        let (named, dir) = (asked.project, dir.clone());
+    let (project, bot) = {
+        let (named, dir, bot) = (asked.project, dir.clone(), asked.bot);
         context
-            .call(move |store| match named {
-                Some(named) => store.project_named(&named).map(|p| Some(p.id)),
-                None => Ok(task_holding(store, &dir)?.and_then(|task| task.project)),
+            .call(move |store| {
+                let project = match named {
+                    Some(named) => store.project_named(&named).map(|p| Some(p.id))?,
+                    None => task_holding(store, &dir)?.and_then(|task| task.project),
+                };
+                let bot = match (&project, bot) {
+                    (Some(project), Some(bot)) => Some(store.bot_named(project, &bot)?.id),
+                    (None, Some(_)) => {
+                        return Err(Error::new(
+                            Code::Invalid,
+                            "Only a task of a project is led by a bot; name the project",
+                        ));
+                    }
+                    (_, None) => None,
+                };
+                Ok((project, bot))
             })
             .await?
     };
@@ -66,7 +79,7 @@ pub(super) async fn create_local_issue(
         body: asked.body,
         priority: asked.priority.unwrap_or_default(),
         after: asked.after,
-        bot: None,
+        bot,
     };
     let folder = issue.project.is_some().then(|| issue.dir.clone());
     let saved = context
@@ -91,7 +104,7 @@ pub(super) async fn create_local_issue(
 
 /// The task of a project whose folder holds `dir`: the one its leader and
 /// workers work in.
-fn task_holding(
+pub(super) fn task_holding(
     store: &crate::delegation::store::Store,
     dir: &std::path::Path,
 ) -> Result<Option<tsumugi_model::LocalIssue>> {
@@ -909,10 +922,25 @@ pub(super) async fn start(
             "the user has switched off sessions opening sessions; carry on yourself, or ask the user to open the session",
         ));
     }
+    let bot = match start.bot.take() {
+        Some(_) if start.resume.is_some() || !start.attempts.is_empty() => {
+            return Err(Error::new(
+                Code::Invalid,
+                "a resume runs as the session ran, and each attempt as its own launch; leave bot out of both",
+            ));
+        }
+        Some(selector) => {
+            let bot = super::bots::named_for(context, caller, None, selector).await?;
+            super::bots::as_bot(&mut start, &bot)?;
+            Some(bot)
+        }
+        None => None,
+    };
     if !start.attempts.is_empty() {
         return start_attempts(context, caller, &settings, start).await;
     }
-    if start.supervised && start.resume.is_none() && start.issue.is_none() {
+    // A bot starts from its own launch, wherever the session works.
+    if start.supervised && start.resume.is_none() && start.issue.is_none() && bot.is_none() {
         let leader = caller.id;
         if let Some((task_dir, worker)) = context
             .call(move |store| store.task_worker_launch(leader))
@@ -1064,7 +1092,7 @@ pub(super) async fn start(
         &settings,
         &start,
         resumed,
-        taken.as_ref(),
+        (taken.as_ref(), bot.as_ref()),
         (agent, profile, dir),
     )
     .await;
@@ -1169,7 +1197,10 @@ async fn launch(
     settings: &crate::settings::Settings,
     start: &protocol::Start,
     resumed: Option<Session>,
-    taken: Option<&(u64, tsumugi_model::LocalIssue)>,
+    (taken, bot): (
+        Option<&(u64, tsumugi_model::LocalIssue)>,
+        Option<&tsumugi_model::bot::Bot>,
+    ),
     (agent, profile, dir): (
         tsumugi_model::Agent,
         tsumugi_model::profile::ProfileId,
@@ -1207,6 +1238,14 @@ async fn launch(
             }
         }
     };
+    if let Some(bot) = bot {
+        // Its home stays writable, so it keeps its memory; a read-only
+        // session only where its agent's sandbox lets one directory be.
+        let writes = request.permissions != tsumugi_model::AgentPermissions::ReadOnly
+            || crate::bots::writes_home_read_only(agent);
+        request.persona = Some(crate::bots::persona(bot, writes));
+        request.writable = vec![bot.home.clone()];
+    }
     request.env = crate::daemon::agent_env();
     if let Ok(primary) = tsumugi_vcs::worktree::primary(&dir).await {
         request
@@ -1381,4 +1420,4 @@ pub(super) async fn listed(all: Vec<Session>, filter: &protocol::Sessions) -> Re
 }
 
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;

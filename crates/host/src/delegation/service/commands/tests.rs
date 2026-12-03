@@ -24,6 +24,7 @@ async fn research_can_be_saved_as_a_local_issue_in_the_callers_directory_without
             priority: None,
             after: Vec::new(),
             project: None,
+            bot: None,
         },
     )
     .await
@@ -54,6 +55,7 @@ async fn research_can_be_saved_as_a_local_issue_in_the_callers_directory_without
             priority: None,
             after: Vec::new(),
             project: None,
+            bot: None,
         })
         .acts()
     );
@@ -742,6 +744,7 @@ async fn saved_ordered(
             priority,
             after: after.iter().map(|s| (*s).into()).collect(),
             project: None,
+            bot: None,
         },
     )
     .await
@@ -1818,7 +1821,11 @@ fn a_tier_with_no_model_starts_its_profile_s_own_default_model() {
 
 /// A project `p1` with one task whose folder is `tasks/task` under `dir`,
 /// and the caller moved into a worktree of that folder.
-fn in_a_task(context: &Context, caller: &Session, dir: &Path) -> Session {
+pub(in crate::delegation::service) fn in_a_task(
+    context: &Context,
+    caller: &Session,
+    dir: &Path,
+) -> Session {
     let folder = dir.join("tasks").join("task");
     let worktree = folder.join("repo");
     std::fs::create_dir_all(&worktree).unwrap();
@@ -1850,6 +1857,7 @@ fn filed(title: &str, dir: Option<&Path>, project: Option<&str>) -> protocol::Cr
         priority: None,
         after: Vec::new(),
         project: project.map(Into::into),
+        bot: None,
     }
 }
 
@@ -1867,6 +1875,58 @@ async fn an_issue_an_agent_saves_from_a_projects_task_is_a_task_of_that_project_
     assert_eq!(saved.project.as_deref(), Some("p1"));
     assert!(saved.dir.ends_with(Path::new("p1/tasks").join(&saved.id)));
     assert!(saved.dir.is_dir());
+}
+
+#[tokio::test]
+async fn an_agent_saves_a_projects_task_led_as_a_bot_of_that_project_alone() {
+    let (dir, context, caller, _) = conversation_watch("task");
+    let worker = in_a_task(&context, &caller, dir.path());
+    {
+        let mut store = context.store.lock().unwrap();
+        store.create_project("p2", "Ops", "").unwrap();
+        store
+            .create_bot("b1", "p1", "Reviewer", "", None, None)
+            .unwrap();
+        store
+            .create_bot("b2", "p2", "Releaser", "", None, None)
+            .unwrap();
+    }
+    let led = |bot: &str| protocol::CreateLocalIssue {
+        bot: Some(bot.into()),
+        ..filed("Review the cart", None, None)
+    };
+    let saved: tsumugi_model::LocalIssue = serde_json::from_value(
+        create_local_issue(&context, &worker, led("reviewer"))
+            .await
+            .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(saved.bot.as_deref(), Some("b1"));
+    let refused = create_local_issue(&context, &worker, led("Releaser"))
+        .await
+        .unwrap_err();
+    assert_eq!(refused.code, Code::NotFound);
+    let outside = create_local_issue(
+        &context,
+        &caller,
+        protocol::CreateLocalIssue {
+            dir: Some(dir.path().into()),
+            ..led("b1")
+        },
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(outside.code, Code::Invalid);
+}
+
+#[tokio::test]
+async fn a_start_as_a_bot_is_refused_beside_a_resume() {
+    let (_dir, context, caller, _) = conversation_watch("lead");
+    let asked: protocol::Start =
+        serde_json::from_value(json!({"resume": "abc", "bot": "Reviewer"})).unwrap();
+    let refused = start(&context, &caller, asked).await.unwrap_err();
+    assert_eq!(refused.code, Code::Invalid);
+    assert!(refused.message.contains("bot"), "{}", refused.message);
 }
 
 #[tokio::test]

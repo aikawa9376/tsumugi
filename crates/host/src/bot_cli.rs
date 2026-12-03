@@ -195,8 +195,8 @@ async fn carry_out(watched: &Watched, project: String, what: What) -> Result<Sho
         }
         What::Chat { bot, fresh } => {
             let found = bots::named(project, bot).await?;
-            let chat = bots::open_chat(watched, found.id.clone(), fresh).await?;
-            Shown::Chat(found, chat)
+            let opened = bots::open_chat(watched, found.id.clone(), fresh, None).await?;
+            Shown::Chat(found, opened.chat)
         }
     })
 }
@@ -208,11 +208,7 @@ fn render(shown: &Shown, json: bool) -> String {
             Shown::All(all) => json!({"bots": all.iter().map(view).collect::<Vec<_>>()}),
             Shown::One(bot) => json!({"bot": view(bot)}),
             Shown::Gone(bot) => json!({"deleted": view(bot)}),
-            Shown::Chat(bot, chat) => json!({"bot": view(bot), "chat": match chat {
-                Chat::Running(_) => "running",
-                Chat::Resume(_) => "resumed",
-                Chat::Start => "started",
-            }}),
+            Shown::Chat(bot, chat) => json!({"bot": view(bot), "chat": chat.word()}),
         };
         return json!({"ok": true, "result": result}).to_string();
     }
