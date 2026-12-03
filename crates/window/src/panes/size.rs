@@ -150,7 +150,11 @@ pub(crate) fn use_console_sizes(ui: &Ui) {
             s.console.renderer,
         )
     });
-    let zoomed = use_memo(move || app.chrome.read().zoom);
+    // The zoom the page renders at, not only the user's: X11 rounds each
+    // glyph to whole device pixels, so a cell measured at one display's
+    // zoom is another width in the page at the next one's.
+    let applied = use_context::<crate::scaling::Applied>();
+    let zoomed = use_memo(move || applied.read());
     let active = use_memo(move || app.content.read().active().cloned());
     let tree = use_memo(move || {
         let hosts = app.hosts.read();
