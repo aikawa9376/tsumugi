@@ -169,6 +169,13 @@ wait on others. Reopening and cancelling never start work.
 Starting, retrying and deleting are for the user, from the Issues window or
 the command line.
 
+An issue an agent saves for a directory inside a project's task folder, as
+the task's leader and workers do by default, is saved as a task of that
+project ([tasks](projects.md#tasks)), under the same rule for its title; an
+agent can also name the project. An issue saved for any other directory
+stays an issue of that directory. An agent lists a project's issues as it
+lists a directory's.
+
 ### Closing a merged issue
 
 Merging the branch of the worktree a session works in can close the issue the
@@ -194,6 +201,13 @@ ends, but is itself never made to wait for a request already at work there.
 
 - A priority is read back from its word, and sorts high first.
 - An issue saved without a priority is normal and follows nothing.
+- An issue an agent saves from a project's task, or for a project it names,
+  is a task of that project in a folder of its own.
+- An issue an agent saves from a task for a directory outside the task's
+  folder stays an issue of that directory.
+- An agent's issue for a project with a title too long for a task is refused
+  with the rule.
+- An agent lists only a project's issues when it names the project.
 - The queue starts a higher priority before a lower one, and the earlier of
   equal priorities first.
 - The queue holds an issue until the issues it follows are done or closed,
