@@ -350,7 +350,20 @@ pub async fn watch(
 
 /// The hosts' identities, as the gateway tells them.
 pub async fn info(remote: &Remote) -> Result<RemoteInfo, LinkError> {
-    let bytes = remote.info().await?;
+    let read = tokio::time::timeout(STEP, remote.info())
+        .await
+        .map_err(|_| LinkError::Lost("the gateway did not answer".into()))?;
+    read_info(read)
+}
+
+fn read_info(read: Result<Vec<u8>, tsumugi_net::Error>) -> Result<RemoteInfo, LinkError> {
+    let bytes = match read {
+        Ok(bytes) if bytes.is_empty() => return Err(LinkError::WorkUnavailable),
+        Err(tsumugi_net::Error::Io(error)) if error.kind() == std::io::ErrorKind::UnexpectedEof => {
+            return Err(LinkError::WorkUnavailable);
+        }
+        other => other?,
+    };
     let info: RemoteInfo =
         serde_json::from_slice(&bytes).map_err(|e| LinkError::Lost(e.to_string()))?;
     info.validate().map_err(LinkError::Lost)?;
@@ -490,6 +503,19 @@ mod tests {
         assert_eq!(hello(Ok(Ok(None))).unwrap_err(), failed);
         let timed_out = tokio::time::timeout(Duration::ZERO, std::future::pending()).await;
         assert_eq!(hello(timed_out).unwrap_err(), failed);
+    }
+
+    #[test]
+    fn an_authenticated_gateway_without_host_information_can_be_retried() {
+        use std::io::{Error, ErrorKind};
+
+        assert_eq!(read_info(Ok(Vec::new())), Err(LinkError::WorkUnavailable));
+        let closed = tsumugi_net::Error::Io(Error::from(ErrorKind::UnexpectedEof));
+        assert_eq!(read_info(Err(closed)), Err(LinkError::WorkUnavailable));
+        assert_eq!(
+            read_info(Err(tsumugi_net::Error::NotPaired)),
+            Err(LinkError::NotPaired)
+        );
     }
 
     fn waits(ids: &[(&str, u64)]) -> TreeChange {
