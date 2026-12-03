@@ -1225,7 +1225,7 @@ fn scope_name(run: &Scenario) -> String {
 fn the_picker_opens_on_the_first_scope_and_ctrl_g_steps_through_the_rest_and_round() {
     let mut run = scoped("");
     let mut seen = vec![scope_name(&run)];
-    for _ in 0..8 {
+    for _ in 0..9 {
         run = run.send(ctrl("g"));
         seen.push(scope_name(&run));
     }
@@ -1240,6 +1240,7 @@ fn the_picker_opens_on_the_first_scope_and_ctrl_g_steps_through_the_rest_and_rou
             "Branches",
             "Conversations",
             "Project",
+            "Bots",
             "Go"
         ]
     );
@@ -1890,9 +1891,9 @@ fn clicking_a_scope_searches_it_and_takes_off_the_prefix_that_named_another() {
 #[test]
 fn ctrl_shift_g_steps_back_round_to_the_last_scope() {
     let run = scoped("").send(Msg::PickerKey(Key::new("G").ctrl().shift()));
-    assert_eq!(scope_name(&run), "Project");
+    assert_eq!(scope_name(&run), "Bots");
     let run = run.send(Msg::PickerKey(Key::new("G").ctrl().shift()));
-    assert_eq!(scope_name(&run), "Conversations");
+    assert_eq!(scope_name(&run), "Project");
 }
 
 fn conversations_asked(run: &Scenario) -> Option<String> {
@@ -2100,4 +2101,72 @@ fn the_resources_of_the_project_under_the_tree_cursor_come_first() {
     ]))
     .send(Msg::PickerQuery("*".into()));
     assert_eq!(names(&run), ["web.example/docs", "r.example/docs"]);
+}
+
+const BOT_HOME: &str = "/data/projects/p1/bots/b1";
+
+/// [`scoped`] with the project `EC` keeping the bot `Reviewer`.
+fn with_a_bot() -> Scenario {
+    Scenario::new()
+        .send(Msg::Opened {
+            environment: here(),
+            home: HOME.into(),
+        })
+        .event(listing([session("a")]).with(|w| {
+            w.config.settings = Some(crate::config::testing::settings_file(""));
+            w.tree.projects = vec![
+                tsumugi_model::testing::project("p1", "EC")
+                    .bot("b1", "Reviewer", BOT_HOME)
+                    .build(),
+            ];
+        }))
+        .send(show_in(session_tab("a"), "/r/a"))
+        .send(Msg::PickerOpen)
+}
+
+#[test]
+fn the_picker_lists_a_projects_bots_and_their_soul_and_memory_once_typed() {
+    let run = with_a_bot();
+    assert!(
+        names(&run).contains(&"Reviewer".to_string()),
+        "{:?}",
+        names(&run)
+    );
+    let run = run.send(Msg::PickerQuery("%".into()));
+    assert_eq!(names(&run), ["Reviewer"], "only the Home Chat untyped");
+    let run = run.send(Msg::PickerQuery("%rev".into()));
+    let mut listed = names(&run);
+    listed.sort();
+    assert_eq!(listed, ["MEMORY.md", "Reviewer", "SOUL.md"]);
+    let run = run.send(Msg::PickerQuery("%soul".into()));
+    assert_eq!(names(&run), ["SOUL.md"]);
+}
+
+#[test]
+fn choosing_a_bot_opens_its_home_chat_and_its_soul_or_memory_as_a_file() {
+    let run = with_a_bot()
+        .send(Msg::PickerQuery("%".into()))
+        .send(key("Enter"));
+    assert_eq!(run.state().picker.open, None);
+    assert_eq!(
+        run.last_effects()[0],
+        Effect::ChangeProject {
+            environment: here(),
+            ask: tsumugi_protocol::Ask::OpenBotChat {
+                id: "b1".into(),
+                fresh: false,
+            },
+        }
+    );
+    let run = with_a_bot()
+        .send(Msg::PickerQuery("%memory".into()))
+        .send(key("Enter"));
+    assert_eq!(
+        run.last_effects()[0],
+        Effect::OpenFile {
+            environment: here(),
+            path: PathBuf::from(BOT_HOME).join("MEMORY.md"),
+            how: crate::content::Opening::Existing,
+        }
+    );
 }

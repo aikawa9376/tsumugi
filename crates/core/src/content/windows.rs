@@ -550,7 +550,7 @@ fn open_resource(
 /// Open the Home Chat of the bot of `id` of the project of `project`: the
 /// one running shows where `how` says, and otherwise the work host resumes
 /// its last conversation or starts one, shown as it starts.
-fn open_bot(
+pub(crate) fn open_bot(
     state: &mut ViewState,
     environment: &EnvironmentId,
     project: &str,

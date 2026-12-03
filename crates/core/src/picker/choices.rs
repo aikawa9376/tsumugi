@@ -10,8 +10,8 @@ use tsumugi_protocol::{Offers, PickWork};
 
 use super::fuzzy::{Query, best};
 use super::sources::{
-    ActionOffer, BranchOffer, ConversationOffer, FileOffer, NewWorktreeOffer, ResourceOffer,
-    WorktreeOffer,
+    ActionOffer, BotOffer, BranchOffer, ConversationOffer, FileOffer, NewWorktreeOffer,
+    ResourceOffer, WorktreeOffer,
 };
 use crate::attention::{self, Changes};
 use crate::completion::Completions;
@@ -57,6 +57,10 @@ pub enum Mark {
     Conversation,
     /// A named project to ask for a task.
     Project,
+    /// A bot, whose Home Chat to open.
+    Bot,
+    /// A bot's soul or memory to open.
+    BotFile,
     /// Pairing with a work machine.
     Pair,
 }
@@ -101,6 +105,8 @@ pub enum Choice {
     Conversation(ConversationOffer),
     /// A named project to ask for a task.
     Project(ProjectOffer),
+    /// A bot's Home Chat, soul or memory to open.
+    Bot(BotOffer),
     /// [`PAIR`], which pairs with a work machine.
     Pair,
 }
@@ -121,6 +127,9 @@ impl Choice {
             (Choice::GitHubHelp, Choice::GitHubHelp) => true,
             (Choice::Pair, Choice::Pair) => true,
             (Choice::Project(a), Choice::Project(b)) => a.id == b.id,
+            (Choice::Bot(a), Choice::Bot(b)) => {
+                a.environment == b.environment && a.bot.id == b.bot.id && a.file == b.file
+            }
             (Choice::Worktree(a), Choice::Worktree(b)) => {
                 a.environment == b.environment && a.path == b.path
             }
@@ -615,6 +624,25 @@ pub fn labelled_lines(
                         place: None,
                         badge: "project".into(),
                         mark: Mark::Project,
+                    },
+                ),
+                Choice::Bot(b) => (
+                    Some(PickerSource::Bots.heading()),
+                    match b.file_name() {
+                        None => Line {
+                            heading: None,
+                            name: b.bot.name.clone(),
+                            place: Some(b.project.clone()),
+                            badge: "Home Chat".into(),
+                            mark: Mark::Bot,
+                        },
+                        Some(file) => Line {
+                            heading: None,
+                            name: file.into(),
+                            place: Some(format!("{} · {}", b.bot.name, b.project)),
+                            badge: String::new(),
+                            mark: Mark::BotFile,
+                        },
                     },
                 ),
                 Choice::Worktree(w) => (

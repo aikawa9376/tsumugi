@@ -260,6 +260,7 @@ fn chosen(found: &[Choice]) -> Vec<String> {
             Choice::Action(a) => format!("action {}", a.name),
             Choice::Branch(b) => format!("branch {}", b.point.name()),
             Choice::Conversation(c) => format!("conversation {}", c.found.past.id),
+            Choice::Bot(b) => format!("bot {}", b.bot.id),
             Choice::Project(p) => format!("project {}", p.id),
             Choice::Pair => "pair".into(),
         })

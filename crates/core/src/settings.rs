@@ -551,8 +551,8 @@ impl Default for PickerSettings {
 }
 
 /// Where the picker's rows come from: `sessions`, `directories`,
-/// `worktrees`, `resources`, `files`, `actions`, `branches` or
-/// `conversations`.
+/// `worktrees`, `resources`, `files`, `actions`, `branches`,
+/// `conversations` or `bots`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "lowercase")]
 pub enum PickerSource {
@@ -573,6 +573,8 @@ pub enum PickerSource {
     // What was said in the conversations the agents kept, searched for the
     // words typed.
     Conversations,
+    // The bots of the projects, and their souls and memories.
+    Bots,
 }
 
 impl PickerSource {
@@ -587,6 +589,7 @@ impl PickerSource {
             PickerSource::Actions => "Actions",
             PickerSource::Branches => "Branches",
             PickerSource::Conversations => "Conversations",
+            PickerSource::Bots => "Bots",
         }
     }
 }
@@ -622,13 +625,13 @@ impl PickerScope {
         ]
     }
 
-    /// The scopes the picker starts with: going to a session or a directory,
-    /// then each other source on its own, then the project's worktrees,
-    /// resources and files together.
+    /// The scopes the picker starts with: going to a session, a bot or a
+    /// directory, then each other source on its own, then the project's
+    /// worktrees, resources and files together, then the bots.
     pub fn defaults() -> Vec<Self> {
         use PickerSource::*;
         vec![
-            Self::of("Go", "", &[Sessions, Directories]),
+            Self::of("Go", "", &[Sessions, Bots, Directories]),
             Self::of("Actions", ">", &[Actions]),
             Self::of("Files", ";", &[Files]),
             Self::of("Resources", "*", &[Resources]),
@@ -636,6 +639,7 @@ impl PickerScope {
             Self::of("Branches", "@", &[Branches]),
             Self::of("Conversations", "#", &[Conversations]),
             Self::of("Project", "&", &[Worktrees, Resources, Files]),
+            Self::of("Bots", "%", &[Bots]),
         ]
     }
 

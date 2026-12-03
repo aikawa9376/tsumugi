@@ -267,6 +267,7 @@ pub fn go_rows(picker: &GoPicker, home: &Path, hosts: &Hosts, tree: &TreeView) -
             PickerSource::Branches => {
                 rows.extend(sources::branches(hosts, picker.place.as_ref(), query, cap));
             }
+            PickerSource::Bots => rows.extend(sources::bots(hosts, query, cap)),
             PickerSource::Conversations => {
                 rows.extend(sources::conversations(
                     hosts,
@@ -291,7 +292,9 @@ pub fn go_rows(picker: &GoPicker, home: &Path, hosts: &Hosts, tree: &TreeView) -
             .collect(),
         purpose => rows
             .into_iter()
-            .filter(|c| !matches!(c, Choice::Scratch | Choice::Session(_)) && within(c))
+            .filter(|c| {
+                !matches!(c, Choice::Scratch | Choice::Session(_) | Choice::Bot(_)) && within(c)
+            })
             .chain((purpose == Purpose::Add).then_some(Choice::Pair))
             .collect(),
     }
@@ -706,6 +709,23 @@ pub(crate) fn choose(state: &mut ViewState, at: usize) -> Vec<Effect> {
             close(&mut state.picker);
             vec![open_resource(&r)]
         }
+        Some(Choice::Bot(b)) => {
+            close(&mut state.picker);
+            match b.path() {
+                Some(path) => vec![Effect::OpenFile {
+                    environment: b.environment,
+                    path,
+                    how: Opening::Existing,
+                }],
+                None => content::open_bot(
+                    state,
+                    &b.environment,
+                    &b.bot.project,
+                    &b.bot.id,
+                    Opening::Existing,
+                ),
+            }
+        }
         Some(Choice::File(f)) => {
             close(&mut state.picker);
             vec![Effect::OpenFile {
@@ -985,6 +1005,7 @@ fn under_cursor(state: &ViewState) -> Option<(EnvironmentId, PathBuf)> {
         | Choice::Project(_)
         | Choice::NewWorktree(_)
         | Choice::Resource(_)
+        | Choice::Bot(_)
         | Choice::File(_)
         | Choice::Action(_)
         | Choice::Conversation(_) => None,
