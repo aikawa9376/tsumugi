@@ -284,6 +284,7 @@ claiming a review or lost confirmation, check its Home Chat and the
 - Slack dispatch uses the local bot entry and sends only a fixed receipt
 - an opted-in Slack answer reaches the initiating thread without a local approval after restart
 - automatic replies respect the current Slack binding and original opt-in
+- the bridge recovers from claim and completion write errors without repeating delivery
 - an approved reply goes only to the original authorized Slack thread
 - queued events survive restart and claimed events are never replayed
 - GitHub routes signed submitted reviews for the bound repository and pull request author

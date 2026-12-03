@@ -368,7 +368,19 @@ def send_ready_replies(database, executable, slack, token):
             print(f"Slack automatic reply was not confirmed for {job.id}", file=sys.stderr)
 
 
-def dispatch(database, job, executable, slack, token, github=None):
+def retry_database(operation, *args, stop=None):
+    while True:
+        try:
+            return operation(*args)
+        except sqlite3.OperationalError as error:
+            if stop is None:
+                raise
+            print(f"Bot bridge database operation failed ({error}). Retrying.", file=sys.stderr)
+            if stop.wait(1):
+                return None
+
+
+def dispatch(database, job, executable, slack, token, github=None, *, stop=None):
     from_slack = slack is not None and slack.authorizes(job)
     from_github = github is not None and github.authorizes(job)
     automatic = from_slack and job.automatic_reply and slack.automatic_replies
@@ -381,8 +393,9 @@ def dispatch(database, job, executable, slack, token, github=None):
             pass
     if automatic and result:
         result = {**result, "automatic_until": time.time() + AUTO_REPLY_WINDOW}
-    database.finish(job.id, result)
-    if from_slack:
+    # The prompt may already have reached the agent. Retry only the result write.
+    retry_database(database.finish, job.id, result, stop=stop)
+    if from_slack and (stop is None or not stop.is_set()):
         receipt = ("Tsumugi delivered your message. A reviewed reply can be posted here."
                    if result else "Tsumugi could not confirm delivery of your message.")
         if result and automatic:
@@ -391,6 +404,15 @@ def dispatch(database, job, executable, slack, token, github=None):
             post_slack(token, job.thread, receipt)
         except ValueError:
             print(f"Slack receipt failed for {job.id}", file=sys.stderr)
+
+
+def consume_jobs(stop, database, executable, slack, token, github):
+    while not stop.is_set():
+        job = retry_database(database.claim, stop=stop)
+        if job is None:
+            stop.wait(0.25)
+        else:
+            dispatch(database, job, executable, slack, token, github, stop=stop)
 
 
 def serve(port, database, executable, slack, github):
@@ -407,17 +429,12 @@ def serve(port, database, executable, slack, github):
         raise ValueError("Configure a Slack or GitHub binding before starting the bridge")
     stop = threading.Event()
 
-    def work():
-        while not stop.is_set():
-            job = database.claim()
-            if job is None:
-                stop.wait(0.25)
-            else:
-                dispatch(database, job, executable, slack, token, github)
-
     def replies():
         while not stop.wait(2):
-            send_ready_replies(database, executable, slack, token)
+            try:
+                send_ready_replies(database, executable, slack, token)
+            except sqlite3.OperationalError as error:
+                print(f"Bot bridge could not check automatic replies ({error}).", file=sys.stderr)
 
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *_):
@@ -452,7 +469,9 @@ def serve(port, database, executable, slack, github):
             self.wfile.write(answer)
 
     with ThreadingHTTPServer(("127.0.0.1", port), Handler) as server:
-        workers = [threading.Thread(target=work, daemon=True)]
+        workers = [threading.Thread(
+            target=consume_jobs, args=(stop, database, executable, slack, token, github), daemon=True,
+        )]
         if slack is not None and slack.automatic_replies:
             workers.append(threading.Thread(target=replies, daemon=True))
         for worker in workers:

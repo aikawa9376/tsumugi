@@ -1,15 +1,18 @@
 from dataclasses import replace
 import hashlib
 import hmac
+import io
 import json
 import os
+import sqlite3
 import subprocess
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from bot_bridge import Database, GitHub, Slack, SlackThread, dispatch, post_approved, send_ready_replies
+from bot_bridge import Database, GitHub, Slack, SlackThread, consume_jobs, dispatch, post_approved, send_ready_replies
 
 
 SLACK = Slack("T1", "A1", "D1", frozenset({"U1"}), "project-id", "bot-id")
@@ -90,6 +93,49 @@ class BotBridgeTest(unittest.TestCase):
             self.assertIsNone(database.claim())
             self.assertFalse(database.enqueue(job))
             self.assertEqual(database.pending()[0]["status"], "dispatching")
+
+    def test_the_bridge_recovers_from_claim_and_completion_write_errors_without_repeating_delivery(self):
+        with tempfile.TemporaryDirectory() as path:
+            database = Database(Path(path) / "events.sqlite3")
+            body = github_event()
+            first = GITHUB.receive(signed_github(body), body, "github-secret")
+            body = github_event(review={"id": 790, "state": "approved"})
+            second = GITHUB.receive(signed_github(body), body, "github-secret")
+            database.enqueue(first)
+            database.enqueue(second)
+            stop = threading.Event()
+            claim = database.claim
+            finish = database.finish
+
+            def next_job():
+                job = claim()
+                if job is None:
+                    stop.set()
+                return job
+
+            claim_attempts = iter([False, True])
+            finish_attempts = iter([False, True])
+
+            def recoverable_claim():
+                if not next(claim_attempts, True):
+                    raise sqlite3.OperationalError("database is locked")
+                return next_job()
+
+            def recoverable_finish(event, result):
+                if not next(finish_attempts, True):
+                    raise sqlite3.OperationalError("database is locked")
+                finish(event, result)
+
+            result = {"session": "abc", "code": "abcd", "reference": "reference"}
+            with (patch.object(database, "claim", side_effect=recoverable_claim),
+                  patch.object(database, "finish", side_effect=recoverable_finish),
+                  patch.object(stop, "wait", side_effect=lambda _: stop.is_set()),
+                  patch("bot_bridge.sys.stderr", new=io.StringIO()),
+                  patch("bot_bridge.run_tsumugi", return_value=result) as run):
+                consume_jobs(stop, database, "tsumugi", None, None, GITHUB)
+            self.assertEqual([call.args[2] for call in run.call_args_list], [first, second])
+            self.assertEqual(database.sent(first.id)[1], result)
+            self.assertEqual(database.sent(second.id)[1], result)
 
     def test_an_approved_reply_goes_only_to_the_original_authorized_slack_thread(self):
         with tempfile.TemporaryDirectory() as path:
