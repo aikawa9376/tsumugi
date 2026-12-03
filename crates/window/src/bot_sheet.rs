@@ -43,6 +43,8 @@ fn Sheet(asked: tsumugi_core::overlay::BotSheet) -> Element {
         .map(|w| tsumugi_core::config::Config::of_work(&w.config).settings)
         .unwrap_or_default();
     let profiles = tsumugi_core::profiles::startable(&settings);
+    let default = settings.profile_of(settings.default_agent());
+    let catalog = work.map_or(&[][..], |w| w.profile_models.as_slice());
     let mut name = use_signal(|| kept.as_ref().map(|b| b.name.clone()).unwrap_or_default());
     let mut description = use_signal(|| {
         kept.as_ref()
@@ -158,6 +160,18 @@ fn Sheet(asked: tsumugi_core::overlay::BotSheet) -> Element {
         format!("New Bot · {project_name}")
     };
     let chosen = profile().unwrap_or_default();
+    let effective = profiles
+        .iter()
+        .find(|p| p.id.as_str() == chosen)
+        .unwrap_or(&*default);
+    let offered = catalog
+        .iter()
+        .find(|p| p.profile == effective.id && p.agent == effective.agent())
+        .and_then(|p| p.models.as_deref())
+        .unwrap_or_default();
+    let chosen_model = model();
+    let models = model_choices(offered, &chosen_model);
+    let model_key = format!("{}:{}", effective.id, effective.agent().label());
     rsx! {
         Dialog { kind: "local-issues-dialog", title, escapes: true, onclose: move |_| close(),
             div { class: "local-issues-body",
@@ -171,15 +185,24 @@ fn Sheet(asked: tsumugi_core::overlay::BotSheet) -> Element {
                         rows: 2, onkeydown: field_key, oninput: move |e| description.set(e.value()) }
                     label { r#for: "bot-profile", "Agent" }
                     select { id: "bot-profile", class: "adding-input", disabled: busy(), value: "{chosen}",
-                        onchange: move |e| { let value = e.value(); profile.set((!value.is_empty()).then_some(value)); },
+                        onchange: move |e| {
+                            let value = e.value();
+                            profile.set((!value.is_empty()).then_some(value));
+                            model.set(String::new());
+                        },
                         option { value: "", selected: chosen.is_empty(), "Default" }
                         for p in profiles.iter() {
                             option { key: "{p.id}", value: "{p.id}", selected: p.id.as_str() == chosen, "{tsumugi_core::profiles::offered_as(p)}" }
                         }
                     }
                     label { r#for: "bot-model", "Model" }
-                    input { id: "bot-model", class: "adding-input", value: "{model}", disabled: busy(),
-                        placeholder: "the agent's own when empty", onkeydown: field_key, oninput: move |e| model.set(e.value()) }
+                    select { key: "{model_key}", id: "bot-model", class: "adding-input", disabled: busy(), value: "{chosen_model}",
+                        onkeydown: field_key, onchange: move |e| model.set(e.value()),
+                        option { value: "", selected: chosen_model.is_empty(), "Default" }
+                        for (id, name) in models {
+                            option { key: "{id}", value: "{id}", selected: id == chosen_model, "{name}" }
+                        }
+                    }
                     div { class: "local-issue-actions",
                         Button { kind: "primary", disabled: busy() || name().trim().is_empty(), onclick: save,
                             if made { "Save" } else { "Make bot" }
@@ -200,5 +223,50 @@ fn Sheet(asked: tsumugi_core::overlay::BotSheet) -> Element {
                 }
             }
         }
+    }
+}
+
+/// The models offered for a bot: the ones its agent profile lists, and the
+/// one it keeps when that list lacks it, so saving the sheet never drops a
+/// model named by `tsumugi bot` or a catalog that has not loaded yet.
+fn model_choices(offered: &[tsumugi_model::ProviderModel], kept: &str) -> Vec<(String, String)> {
+    let mut choices: Vec<(String, String)> = offered
+        .iter()
+        .map(|m| (m.id.clone(), m.name.clone()))
+        .collect();
+    if !kept.is_empty() && !offered.iter().any(|m| m.id == kept) {
+        choices.push((kept.to_owned(), kept.to_owned()));
+    }
+    choices
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn offered(id: &str) -> tsumugi_model::ProviderModel {
+        tsumugi_model::ProviderModel {
+            id: id.into(),
+            name: format!("Model {id}"),
+            description: String::new(),
+            resolved: None,
+        }
+    }
+
+    #[test]
+    fn a_bot_is_offered_its_profiles_models_and_keeps_its_own() {
+        let list = [offered("sonnet"), offered("opus")];
+        assert_eq!(
+            model_choices(&list, ""),
+            vec![
+                ("sonnet".into(), "Model sonnet".into()),
+                ("opus".into(), "Model opus".into()),
+            ],
+        );
+        assert_eq!(model_choices(&list, "opus").len(), 2);
+        assert_eq!(
+            model_choices(&list, "haiku").last(),
+            Some(&("haiku".into(), "haiku".into())),
+        );
     }
 }
