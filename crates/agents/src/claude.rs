@@ -211,6 +211,8 @@ const SANDBOX_PROGRAMS: [&str; 2] = ["bwrap", "socat"];
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ReadOnly {
     protected: Vec<PathBuf>,
+    /// What its shell may write all the same, outside what is protected.
+    writable: Vec<PathBuf>,
 }
 
 impl ReadOnly {
@@ -223,14 +225,25 @@ impl ReadOnly {
         // directory to writes so that commits work; a read-only session must
         // not change history either.
         protected.extend(tsumugi_vcs::linked_common_dir(dir));
-        Self { protected }
+        Self {
+            protected,
+            writable: Vec::new(),
+        }
     }
 
     /// A session kept from writing to exactly `paths`.
     pub fn protecting(paths: impl IntoIterator<Item = impl Into<PathBuf>>) -> Self {
         Self {
             protected: paths.into_iter().map(Into::into).collect(),
+            writable: Vec::new(),
         }
+    }
+
+    /// The same, with its shell let write `paths`: a bot's home, which its
+    /// session keeps its memory in.
+    pub fn writing(mut self, paths: impl IntoIterator<Item = impl Into<PathBuf>>) -> Self {
+        self.writable = paths.into_iter().map(Into::into).collect();
+        self
     }
 
     /// The programs Claude Code's sandbox runs the shell with that are not
@@ -261,13 +274,22 @@ impl ReadOnly {
             .iter()
             .map(|path| path.to_string_lossy().into_owned())
             .collect();
+        let mut filesystem = serde_json::json!({"denyWrite": denied});
+        if !self.writable.is_empty() {
+            let allowed: Vec<String> = self
+                .writable
+                .iter()
+                .map(|path| path.to_string_lossy().into_owned())
+                .collect();
+            filesystem["allowWrite"] = serde_json::json!(allowed);
+        }
         serde_json::json!({
             "permissions": {"deny": EDITING_TOOLS},
             "sandbox": {
                 "enabled": true,
                 "failIfUnavailable": true,
                 "allowUnsandboxedCommands": false,
-                "filesystem": {"denyWrite": denied}
+                "filesystem": filesystem
             }
         })
         .to_string()
@@ -410,6 +432,26 @@ mod tests {
         assert_eq!(
             flag(&options.args(), "--disallowedTools"),
             Some("Agent,Edit,Write,NotebookEdit")
+        );
+    }
+
+    #[test]
+    fn a_read_only_session_s_shell_may_write_only_the_directories_given_it() {
+        let options = Options {
+            read_only: Some(ReadOnly::protecting(["/work"]).writing(["/data/bots/b1"])),
+            ..Options::default()
+        };
+        let args = options.args();
+        let settings: serde_json::Value =
+            serde_json::from_str(flag(&args, "--settings").expect("settings are passed")).unwrap();
+        assert_eq!(
+            settings["sandbox"]["filesystem"],
+            serde_json::json!({"denyWrite": ["/work"], "allowWrite": ["/data/bots/b1"]})
+        );
+        assert_eq!(
+            settings["permissions"]["deny"],
+            serde_json::json!(["Edit", "Write", "NotebookEdit"]),
+            "its editing tools stay off"
         );
     }
 

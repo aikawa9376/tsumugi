@@ -39,6 +39,7 @@ pub(super) async fn create_local_issue(
         body: asked.body,
         priority: asked.priority.unwrap_or_default(),
         after: asked.after,
+        bot: None,
     };
     let saved = context
         .call(move |store| {

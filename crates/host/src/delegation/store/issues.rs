@@ -177,6 +177,23 @@ impl Store {
                 params![new.id, project],
             )?;
         }
+        if let (Some(project), Some(bot)) = (&new.project, &new.bot) {
+            let of: Option<String> = transaction
+                .query_row("SELECT project FROM bots WHERE id = ?1", [bot], |row| {
+                    row.get(0)
+                })
+                .optional()?;
+            if of.as_ref() != Some(project) {
+                return Err(Error::new(
+                    Code::Invalid,
+                    "A task is led only by a bot of its own project",
+                ));
+            }
+            transaction.execute(
+                "INSERT INTO task_bots (issue, bot) VALUES (?1, ?2)",
+                params![new.id, bot],
+            )?;
+        }
         if let Some((leader, worker)) = launches {
             transaction.execute(
                 "INSERT INTO task_launches (issue, profile, model) VALUES (?1, ?2, ?3)",
@@ -248,9 +265,10 @@ impl Store {
     /// which a deletion never hands on to another issue.
     pub fn numbered_local_issues(&self) -> Result<Vec<(u64, LocalIssue)>> {
         let mut query = self.connection.prepare(
-            "SELECT i.id, i.dir, i.title, i.body, i.state, i.session, s.terminal, i.error, i.seq, o.schedule, t.project, i.priority
+            "SELECT i.id, i.dir, i.title, i.body, i.state, i.session, s.terminal, i.error, i.seq, o.schedule, t.project, i.priority, b.bot
              FROM local_issues i LEFT JOIN sessions s ON s.id = i.session
              LEFT JOIN task_projects t ON t.issue = i.id
+             LEFT JOIN task_bots b ON b.issue = i.id
              LEFT JOIN schedule_issues o ON o.issue = i.id ORDER BY i.seq",
         )?;
         let rows = query.query_map([], |row| {
@@ -284,6 +302,7 @@ impl Store {
                     )
                 })?,
                 after: Vec::new(),
+                bot: row.get(12)?,
             };
             Ok((row.get::<_, i64>(8)?.unsigned_abs(), issue))
         })?;
@@ -806,6 +825,7 @@ mod tests {
             project: None,
             priority: Default::default(),
             after: Vec::new(),
+            bot: None,
         }
     }
 
@@ -825,6 +845,7 @@ mod tests {
             members: Vec::new(),
             priority: Default::default(),
             after: Vec::new(),
+            bot: None,
         }
     }
 

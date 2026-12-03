@@ -525,6 +525,8 @@ fn label(request: &tsumugi_protocol::Request) -> String {
             Ask::MakeEntry { path, .. } => format!("Make file: {}", path.display()),
             Ask::KeepResource { target, .. } => format!("Keep resource: {target}"),
             Ask::KeepMemo { title, .. } => format!("Make memo: {title}"),
+            Ask::CreateBot { name, .. } => format!("Make bot: {name}"),
+            Ask::OpenBotChat { .. } => "Open a bot's Home Chat".into(),
             Ask::KeepScreenshot { .. } => "Keep a screenshot".into(),
             Ask::DescribeResource { .. } => "Describe a resource".into(),
             Ask::DropResource { .. } => "Keep a resource no more".into(),

@@ -140,6 +140,21 @@ pub fn organized(
                 }
             }
         }
+        let heading = part(ProjectPart::Bots);
+        let shown = folds.is_open(&heading);
+        out.push(heading, 1);
+        if shown {
+            for bot in &project.bots {
+                let row = Item::Bot(keeper.clone(), project.id.clone(), bot.id.clone());
+                let open = folds.is_open(&row);
+                out.push(row, 2);
+                if open && let Some(own) = own {
+                    for id in home_chats(own.tree, bot) {
+                        out.push(Item::Session(keeper.clone(), id), 3);
+                    }
+                }
+            }
+        }
         let heading = part(ProjectPart::Repositories);
         let shown = folds.is_open(&heading);
         out.push(heading, 1);
@@ -210,7 +225,12 @@ pub fn organized(
             }
         }
     }
-    let dirs: Vec<PathBuf> = tasks.iter().map(|task| task.dir.clone()).collect();
+    // A bot's home is listed under its bot alone, as a task's folder is.
+    let dirs: Vec<PathBuf> = tasks
+        .iter()
+        .map(|task| task.dir.clone())
+        .chain(projects.iter().flat_map(bot_homes))
+        .collect();
     let mut unnamed: Vec<(&Source, &tsumugi_model::WorkspaceNode)> = Vec::new();
     for source in sources {
         let none: &[PathBuf] = &[];
@@ -245,6 +265,23 @@ pub fn organized(
         }
     }
     out
+}
+
+/// The homes of `project`'s bots that the work host named.
+fn bot_homes(project: &tsumugi_model::project::Project) -> impl Iterator<Item = PathBuf> + '_ {
+    project
+        .bots
+        .iter()
+        .filter(|bot| !bot.home.as_os_str().is_empty())
+        .map(|bot| bot.home.clone())
+}
+
+/// The sessions of `tree` that run in `bot`'s home: its Home Chat.
+pub fn home_chats(tree: &Tree, bot: &tsumugi_model::bot::Bot) -> Vec<String> {
+    tree.worktrees()
+        .filter(|w| bot.is_home(&w.worktree.path))
+        .flat_map(|w| w.sessions.iter().map(|s| s.id.clone()))
+        .collect()
 }
 
 /// The rows of one workspace: its own, then, while `open` says it is,
@@ -683,7 +720,7 @@ pub fn depth(tree: &Tree, item: &Item) -> usize {
     };
     match item {
         Item::Project(..) | Item::ProjectPart(..) | Item::Resource(..) => 0,
-        Item::Task(..) => 1,
+        Item::Task(..) | Item::Bot(..) => 1,
         Item::InTask(..) => 2,
         Item::InProject(_, own) => depth(tree, own),
         Item::Workspace(_, _) | Item::Waiting(_, _) => 0,

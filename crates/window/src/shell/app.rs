@@ -93,6 +93,7 @@ fn App() -> Element {
             crate::attach::LinkField {}
             ContextMenu {}
             crate::project_sheet::ProjectSheet {}
+            crate::bot_sheet::BotSheet {}
             super::composer::ComposerDialog {}
             super::cleanup::CleanupDialog {}
             crate::resources::ResourceSheet {}

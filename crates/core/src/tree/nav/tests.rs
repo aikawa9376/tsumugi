@@ -170,6 +170,7 @@ fn local_issues_are_listed_by_priority_and_then_in_the_order_they_were_saved() {
         attempts: Vec::new(),
         priority,
         after: Vec::new(),
+        bot: None,
     };
     let saved = [
         issue("later", Priority::Low),
@@ -203,6 +204,7 @@ fn local_issues_share_the_issues_toggle_at_the_same_depth_as_github_issues() {
         attempts: Vec::new(),
         priority: Default::default(),
         after: Vec::new(),
+        bot: None,
     };
     let row = Item::LocalIssue(here(), issue.dir.clone(), issue.id.clone());
     let heading = on_github("/api", Listing::Issues);
@@ -257,6 +259,7 @@ fn local_issues_share_the_issues_toggle_at_the_same_depth_as_github_issues() {
         attempts: Vec::new(),
         priority: Default::default(),
         after: Vec::new(),
+        bot: None,
     }];
     let rows = items_with_issues(&here(), &tree, &folds, &|_| vec![], &github, &issues, &[]);
     let remote = Item::GitHubItem(here(), "/api".into(), Listing::Issues, 42);
@@ -598,6 +601,7 @@ fn a_listing_github_counts_empty_is_not_listed_unless_local_issues_fill_it() {
         attempts: Vec::new(),
         priority: Default::default(),
         after: Vec::new(),
+        bot: None,
     };
     assert!(listed(std::slice::from_ref(&issue)).contains(&("/web", Listing::Issues)));
     assert!(!listed(std::slice::from_ref(&issue)).contains(&("/web", Listing::Pulls)));
@@ -1870,6 +1874,7 @@ fn project_and_task() -> (
         project: Some("p1".into()),
         priority: Default::default(),
         after: Vec::new(),
+        bot: None,
     };
     (tree, project, task)
 }
@@ -1983,10 +1988,11 @@ fn part(id: &str, part: ProjectPart) -> Item {
     Item::ProjectPart(here(), id.into(), part)
 }
 
-/// The four headings of the project `id`, nothing under them.
-fn parts(id: &str) -> [Item; 4] {
+/// The five headings of the project `id`, nothing under them.
+fn parts(id: &str) -> [Item; 5] {
     [
         part(id, ProjectPart::Tasks),
+        part(id, ProjectPart::Bots),
         part(id, ProjectPart::Repositories),
         part(id, ProjectPart::Resources),
         part(id, ProjectPart::Issues),
@@ -2011,13 +2017,14 @@ fn a_project_lists_its_tasks_and_its_repositories_with_what_each_runs() {
         in_task(sessions_of(TASK)),
         in_task(session("lead")),
         in_task(worktree(&format!("{TASK}/api"))),
+        part("p1", ProjectPart::Bots),
         part("p1", ProjectPart::Repositories),
         ws("/api"),
     ];
     assert_eq!(rows[..head.len()], head);
     let depth = |item: &Item| listed.levels[item];
     let depths: Vec<usize> = head.iter().map(depth).collect();
-    assert_eq!(depths, [0, 1, 2, 3, 4, 3, 1, 2]);
+    assert_eq!(depths, [0, 1, 2, 3, 4, 3, 1, 1, 2]);
     assert_eq!(parent(rows, depth, &head[3]), Some(head[2].clone()));
     assert_eq!(
         parent(rows, depth, &ws("/web")),
@@ -2198,6 +2205,51 @@ fn a_project_lists_its_own_resources_under_its_resources_heading() {
     );
 }
 
+const BOT: &str = "/data/projects/p1/bots/b1";
+
+#[test]
+fn a_project_lists_its_bots_with_their_home_chats_and_not_their_homes() {
+    let (_, project_, task) = project_and_task();
+    let tree = repositories()
+        .found(BOT, None)
+        .session(testing::session("home").cwd(BOT))
+        .build();
+    let project_ = tsumugi_model::project::Project {
+        bots: testing::project("p1", "EC")
+            .bot("b1", "Reviewer", BOT)
+            .build()
+            .bots,
+        ..project_
+    };
+    let listed = organized_of(&tree, &Folds::default(), &[project_], &[task]);
+    let rows = &listed.rows;
+    let bot = Item::Bot(here(), "p1".into(), "b1".into());
+    let at = |item: &Item| rows.iter().position(|row| row == item).unwrap();
+    assert_eq!(rows[at(&part("p1", ProjectPart::Bots)) + 1], bot);
+    assert_eq!(
+        rows[at(&bot) + 1],
+        session("home"),
+        "its Home Chat under it"
+    );
+    assert_eq!(listed.levels[&bot], 2);
+    assert_eq!(listed.levels[&session("home")], 3);
+    assert!(
+        !rows.contains(&ws(BOT)),
+        "a bot's home is no project of its own"
+    );
+    assert_eq!(
+        rows.iter().filter(|row| **row == session("home")).count(),
+        1
+    );
+    let mut folds = Folds::default();
+    folds.set(&bot, false);
+    let again = testing::project("p1", "EC")
+        .bot("b1", "Reviewer", BOT)
+        .build();
+    let listed = organized_of(&tree, &folds, &[again], &[]);
+    assert!(listed.rows.contains(&bot) && !listed.rows.contains(&session("home")));
+}
+
 #[test]
 fn a_project_s_repositories_fold_under_their_heading() {
     let (tree, project_, _) = project_and_task();
@@ -2215,7 +2267,7 @@ fn a_project_without_repositories_still_has_its_headings() {
     let empty = testing::project("p1", "EC").build();
     let rows = project_rows_of(&tree, &Folds::default(), &[empty], &[]);
     assert_eq!(rows[0], project("p1"));
-    assert_eq!(rows[1..5], parts("p1"));
+    assert_eq!(rows[1..6], parts("p1"));
 }
 
 #[test]
@@ -2279,13 +2331,13 @@ fn a_repository_in_two_projects_is_listed_under_both_with_what_runs_in_it() {
     let rows = &listed.rows;
     let again = |item: Item| Item::InProject("p2".into(), Box::new(item));
     let at = rows.iter().position(|row| row == &project("p2")).unwrap();
-    assert_eq!(rows[at + 2], part("p2", ProjectPart::Repositories));
-    assert_eq!(rows[at + 3], again(ws("/web")));
-    assert_eq!(rows[at + 4], again(files_of("/web")));
-    assert_eq!(rows[at + 5], again(sessions_of("/web")));
-    assert_eq!(rows[at + 6], again(session("c")));
-    assert_eq!(rows[at + 3].own(), &ws("/web"));
-    assert_eq!(listed.levels[&rows[at + 6]], listed.levels[&session("c")]);
+    assert_eq!(rows[at + 3], part("p2", ProjectPart::Repositories));
+    assert_eq!(rows[at + 4], again(ws("/web")));
+    assert_eq!(rows[at + 5], again(files_of("/web")));
+    assert_eq!(rows[at + 6], again(sessions_of("/web")));
+    assert_eq!(rows[at + 7], again(session("c")));
+    assert_eq!(rows[at + 4].own(), &ws("/web"));
+    assert_eq!(listed.levels[&rows[at + 7]], listed.levels[&session("c")]);
     assert!(
         rows.contains(&ws("/web")),
         "its first project lists it as its own"

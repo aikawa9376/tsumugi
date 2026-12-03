@@ -78,6 +78,12 @@ pub struct StartRequest {
     /// The code it had before, when it is brought back; one is found for a
     /// conversation it resumes, and drawn anew otherwise.
     pub code: Option<tsumugi_model::SessionCode>,
+    /// What it is told to be before Tsumugi's own instructions: a bot's
+    /// soul and memory. An agent that takes no instructions of a launch's
+    /// own reads it at the head of its first prompt.
+    pub persona: Option<String>,
+    /// Directories it may write though it is kept read-only: a bot's home.
+    pub writable: Vec<PathBuf>,
 }
 
 pub use tsumugi_model::ModelSource;
@@ -269,7 +275,7 @@ where
 
 pub fn resolve(
     settings: &Settings,
-    request: StartRequest,
+    mut request: StartRequest,
     tsumugi_program: &Path,
 ) -> Result<ResolvedLaunch, String> {
     let (mut context, target) = configured(settings, &request)?;
@@ -344,7 +350,17 @@ pub fn resolve(
             (Some(base), Agent::Codex) => format!("{base}\n\n{told}"),
             _ => told,
         };
-        args.extend(adapter.instruction_args(&instructions));
+        let instructions = match &request.persona {
+            Some(persona) => format!("{persona}\n\n{instructions}"),
+            None => instructions,
+        };
+        let given = adapter.instruction_args(&instructions);
+        if given.is_empty() {
+            request.prompt = with_persona(request.persona.as_deref(), &request.prompt);
+        }
+        args.extend(given);
+    } else {
+        request.prompt = with_persona(request.persona.as_deref(), &request.prompt);
     }
     match &request.resume {
         Some(_) if forked.is_some() => args.extend(forked.iter().flat_map(|f| f.args.clone())),
@@ -449,6 +465,16 @@ fn found(context: &tsumugi_agents::AgentContext) -> Result<(), String> {
     Ok(())
 }
 
+/// `prompt` led by `persona`, for an agent that takes no instructions of a
+/// launch's own: what it is to be is then the first thing it reads.
+fn with_persona(persona: Option<&str>, prompt: &str) -> String {
+    match persona {
+        Some(persona) if prompt.is_empty() => persona.to_owned(),
+        Some(persona) => format!("{persona}\n\n{prompt}"),
+        None => prompt.to_owned(),
+    }
+}
+
 fn configured(
     settings: &Settings,
     request: &StartRequest,
@@ -502,6 +528,7 @@ fn configured(
                         .protected()
                         .to_vec(),
                 );
+                options.writable = request.writable.clone();
             }
         }
         (AgentPermissions::Custom(profile), agent) => match (profile.as_ref(), agent) {
@@ -612,6 +639,16 @@ pub fn deliver(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn an_agent_without_instructions_of_a_launch_reads_its_persona_first_in_its_prompt() {
+        assert_eq!(super::with_persona(None, "Fix it"), "Fix it");
+        assert_eq!(super::with_persona(Some("You are R."), ""), "You are R.");
+        assert_eq!(
+            super::with_persona(Some("You are R."), "Fix it"),
+            "You are R.\n\nFix it"
+        );
+    }
+
     use super::*;
 
     #[test]

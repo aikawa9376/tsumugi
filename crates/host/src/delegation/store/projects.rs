@@ -30,6 +30,7 @@ impl Store {
             .collect::<std::result::Result<Vec<_>, _>>()?;
         for project in &mut projects {
             project.repositories = self.members(&project.id)?;
+            project.bots = self.bots(&project.id)?;
         }
         Ok(projects)
     }
@@ -46,6 +47,7 @@ impl Store {
             .optional()?
             .ok_or_else(|| Error::new(Code::NotFound, format!("No project has the id {id}")))?;
         project.repositories = self.members(id)?;
+        project.bots = self.bots(id)?;
         Ok(project)
     }
 
@@ -374,6 +376,7 @@ fn read(row: &rusqlite::Row<'_>) -> rusqlite::Result<Project> {
         repositories: Vec::new(),
         archived: row.get(3)?,
         folder: PathBuf::new(),
+        bots: Vec::new(),
     })
 }
 
@@ -412,6 +415,7 @@ mod tests {
             project: Some("p1".into()),
             priority: Default::default(),
             after: Vec::new(),
+            bot: None,
         };
         let id = new.id.clone();
         store.add_local_issue(new).unwrap();

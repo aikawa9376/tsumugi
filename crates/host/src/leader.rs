@@ -161,6 +161,7 @@ mod tests {
             attempts: Vec::new(),
             priority: Default::default(),
             after: Vec::new(),
+            bot: None,
         }
     }
 

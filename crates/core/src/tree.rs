@@ -261,6 +261,20 @@ pub fn listed_projects(work: Option<&WorkSnapshot>) -> &[tsumugi_model::project:
     &facts(work).projects
 }
 
+/// The bot of `id` of the project of `project`, as last listed.
+pub fn listed_bot<'a>(
+    work: Option<&'a WorkSnapshot>,
+    project: &str,
+    id: &str,
+) -> Option<&'a tsumugi_model::bot::Bot> {
+    listed_projects(work)
+        .iter()
+        .find(|p| p.id == project)?
+        .bots
+        .iter()
+        .find(|b| b.id == id)
+}
+
 /// The tree as last listed.
 pub fn listed(work: Option<&WorkSnapshot>) -> &Tree {
     facts(work).tree()
@@ -313,6 +327,27 @@ pub(crate) fn reveal_session(
         return false;
     };
     let path = worktree.worktree.path.clone();
+    let keeper = view.built.keeper.clone();
+    let row = Item::Session(environment.clone(), id.to_owned());
+    // A bot's Home Chat is listed under its bot alone.
+    if *environment == keeper
+        && let Some(bot) = projects
+            .iter()
+            .filter(|p| !p.archived)
+            .flat_map(|p| &p.bots)
+            .find(|bot| bot.is_home(&path))
+    {
+        for container in [
+            Item::Project(keeper.clone(), bot.project.clone()),
+            Item::ProjectPart(keeper.clone(), bot.project.clone(), nav::ProjectPart::Bots),
+            Item::Bot(keeper.clone(), bot.project.clone(), bot.id.clone()),
+        ] {
+            view.folds.set(&container, true);
+        }
+        view.filter.clear();
+        view.selected = Some(row);
+        return true;
+    }
     reveal(
         view,
         environment,
@@ -320,7 +355,7 @@ pub(crate) fn reveal_session(
         (&workspace.root, workspace.git),
         &path,
         Heading::Sessions,
-        Item::Session(environment.clone(), id.to_owned()),
+        row,
     );
     true
 }

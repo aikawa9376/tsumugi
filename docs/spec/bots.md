@@ -1,0 +1,105 @@
+# Bots
+
+A bot is an agent a [project](projects.md) keeps with a name and a purpose
+of its own, and which grows with the project: who it is lives in its
+`SOUL.md`, what it learned in its `MEMORY.md`. Every session started as the
+bot, its Home Chat and every task led as it, starts from both. The words
+follow Orca's bots: Home Chat, `SOUL.md`, `MEMORY.md`.
+
+A bot belongs to one project, is listed under the project's Bots heading in
+the tree ([the tree](tree.md#projects)), and stays with the project when it
+is archived. Bots are kept by the work host of this computer, as projects
+are.
+
+## Making a bot
+
+`bot.add` ([keys](reference/keys.md#actions)) on a project's row, its Bots
+heading or a row under it opens the sheet making a bot: its name, a short
+description, and the agent profile and model its sessions start from, the
+default when none is chosen. Two bots of a project never share a name,
+however it is written. `bot.edit` on a bot's row or its Home Chat opens the
+same sheet for that bot, which also opens its `SOUL.md` and `MEMORY.md` in
+Neovim.
+
+A new bot's home is a folder of the work host's data holding a `SOUL.md`
+with headings to fill in — its purpose, its persona and tone, its
+boundaries — and an empty `MEMORY.md`. Both are plain Markdown the user
+writes as any file; Tsumugi never rewrites them once made. `bot.delete`
+deletes a bot after asking, and its home with both files; the tasks it led
+stay.
+
+## What a bot is told
+
+Every session started as a bot is told first its soul, then its memory,
+each as the file says when the session starts or resumes, with the path of
+each, and to keep its memory curated: durable facts, decisions, the user's
+preferences and lessons, rewritten rather than added to forever. It changes
+its soul only when the user asks. Where the agent takes instructions of a
+launch's own, they carry it; otherwise its first prompt does.
+
+A bot's home stays writable to its sessions even where they are otherwise
+kept read-only, so a task's leader can keep its memory. Only Claude Code's
+read-only sessions can be given that; a bot leading a task on another agent
+says what to remember instead of writing it.
+
+## Home Chat
+
+A bot's Home Chat is its own session, started in its home with the bot's
+profile and model and listed under its row. Opening the bot's row shows the
+Home Chat that runs, or else resumes its last conversation, or else starts
+one, shown as it starts. `bot.reset` starts a new one once none runs; the
+earlier conversations stay in the conversation history
+([resuming](sessions.md#resuming-a-past-conversation)).
+
+## Tasks led as a bot
+
+New Task and `task.start` offer the project's bots for the leader. A task
+led as a bot starts its leader from the bot's soul and memory, besides the
+leader's own instructions, and from the bot's profile and model unless
+others are chosen for the leader. Before the task ends, its leader writes
+what it learned into the bot's memory. The task names the bot in the tree.
+
+## From the command line
+
+`tsumugi bot` works as `tsumugi project` does, with `--json` and
+`--instance`; a bot is named by its name, its id or the start of its id.
+
+```
+tsumugi bot list --project <project>
+tsumugi bot show <bot> --project <project>
+tsumugi bot create --project <project> --name <name> [--description <text>]
+    [--profile <profile>] [--model <model>]
+tsumugi bot edit <bot> --project <project> [--name <name>] [--description <text>]
+    [--profile <profile> | --default-profile] [--model <model> | --default-model]
+tsumugi bot delete <bot> --project <project>
+tsumugi bot chat <bot> --project <project> [--new]
+```
+
+`chat` opens the bot's Home Chat as its row does, and `--new` as `bot.reset`
+does.
+
+## Tests
+
+- a bot is kept in its project with its launch
+- a project refuses a second bot of the same name in any case
+- an archived project takes no new bot and keeps its bots
+- changing a bot changes what is given and a profile goes back to the default
+- a bot is named by its name its id or the start of its id
+- deleting a bot forgets it
+- deleting a bot removes its home and nothing else
+- a new bot's home holds a soul and a memory and keeps them when made again
+- a new bot's soul has headings to fill and its purpose
+- a bot is told its soul then its memory their paths and to keep its memory curated
+- a session as a bot is told its soul and memory as they are now
+- an agent without instructions of a launch reads its persona first in its prompt
+- a read-only session's shell may write only the directories given it
+- a home chat opens the one running else resumes the last else starts
+- a task is led only by a bot of its own project
+- a task led as a bot starts from its launch unless another was chosen
+- a task's leader is told the repositories, how to add one to the task and the request
+- a project lists its bots with their home chats and not their homes
+- a bot's home chat is revealed under its bot
+- opening a bot shows its home chat running or asks the work host for one
+- a bot is made from its project and changed reset or deleted from its row
+- a bot's soul and memory are told from other markdown files
+- each verb takes what it names and a project

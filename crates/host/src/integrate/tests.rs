@@ -64,6 +64,7 @@ async fn work() -> Work {
         body: "body".into(),
         priority: Default::default(),
         after: Vec::new(),
+        bot: None,
     };
     store.add_local_issue(new).unwrap();
     let (_, begun) = store.begin_local_issue("1").unwrap();
@@ -157,6 +158,7 @@ async fn merging_one_attempt_closes_the_issue_and_names_the_others_worktrees() {
             body: "body".into(),
             priority: Default::default(),
             after: Vec::new(),
+            bot: None,
         })
         .unwrap();
     let tries: Vec<_> = ["claude", "codex", "pi"]

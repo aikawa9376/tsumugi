@@ -20,6 +20,10 @@ pub struct NewLocalIssue {
     /// The issues it follows, each by its number or the start of its id.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub after: Vec<String>,
+    /// The bot of its project it is led as, by id; none for a task led by
+    /// no bot, and for an issue of no project.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bot: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -53,6 +57,10 @@ pub struct LocalIssue {
     /// or closed.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub after: Vec<String>,
+    /// The bot of its project that leads it, by id; none for a task led by
+    /// no bot, and for an issue of no project.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bot: Option<String>,
 }
 
 /// How soon an issue is to be worked beside the others of its machine.
@@ -487,6 +495,7 @@ mod tests {
                     kept: why.map(Into::into),
                 })
                 .collect(),
+            bot: None,
         }
     }
 
@@ -496,7 +505,11 @@ mod tests {
         let cases: &[(LocalIssueState, &[Option<&str>], &str)] = &[
             (Done, &[None, Some("2 changed files")], "done · unmerged"),
             (Failed, &[Some("1 unmerged commit")], "failed · unmerged"),
-            (Cancelled, &[Some("1 unmerged commit")], "cancelled · unmerged"),
+            (
+                Cancelled,
+                &[Some("1 unmerged commit")],
+                "cancelled · unmerged",
+            ),
             (Done, &[None, None], "done"),
             (Done, &[], "done"),
             (Running, &[Some("2 changed files")], "running"),

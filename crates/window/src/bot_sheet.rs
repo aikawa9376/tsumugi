@@ -1,0 +1,204 @@
+//! Making a bot of a project and changing one: its name, description and
+//! launch, the soul and memory of its home, a new Home Chat, and deleting
+//! it.
+use dioxus::prelude::*;
+use tsumugi_core::msg::Msg;
+use tsumugi_model::SessionId;
+use tsumugi_model::bot::Bot;
+use tsumugi_protocol::{Answer, Ask};
+
+use crate::bridge::AppCtx;
+use crate::components::{Button, Dialog};
+
+#[component]
+pub(crate) fn BotSheet() -> Element {
+    let app = use_context::<AppCtx>();
+    let asked = app.overlays.read().bot_sheet.clone();
+    rsx! {
+        if let Some(asked) = asked {
+            Sheet { key: "{asked.environment}:{asked.project}:{asked.bot:?}", asked }
+        }
+    }
+}
+
+#[component]
+fn Sheet(asked: tsumugi_core::overlay::BotSheet) -> Element {
+    let app = use_context::<AppCtx>();
+    let environment = asked.environment.clone();
+    let id = use_signal(|| {
+        asked
+            .bot
+            .clone()
+            .unwrap_or_else(|| SessionId::new().to_string())
+    });
+    let hosts = app.hosts.read();
+    let work = hosts.work(&environment);
+    let kept: Option<Bot> = tsumugi_core::tree::listed_bot(work, &asked.project, &id()).cloned();
+    let project_name = tsumugi_core::tree::listed_projects(work)
+        .iter()
+        .find(|p| p.id == asked.project)
+        .map(|p| p.name.clone())
+        .unwrap_or_default();
+    let settings = work
+        .map(|w| tsumugi_core::config::Config::of_work(&w.config).settings)
+        .unwrap_or_default();
+    let profiles = tsumugi_core::profiles::startable(&settings);
+    let mut name = use_signal(|| kept.as_ref().map(|b| b.name.clone()).unwrap_or_default());
+    let mut description = use_signal(|| {
+        kept.as_ref()
+            .map(|b| b.description.clone())
+            .unwrap_or_default()
+    });
+    let mut profile = use_signal(|| kept.as_ref().and_then(|b| b.profile.clone()));
+    let mut model = use_signal(|| {
+        kept.as_ref()
+            .and_then(|b| b.model.clone())
+            .unwrap_or_default()
+    });
+    let mut busy = use_signal(|| false);
+    let mut error = use_signal(|| None::<String>);
+    let made = kept.is_some();
+    let close = move || app.dispatch(Msg::BotSheetClose);
+    let ask = {
+        let environment = environment.clone();
+        move |asked: Ask, then: Option<Box<dyn FnOnce()>>| {
+            if busy() {
+                return;
+            }
+            busy.set(true);
+            error.set(None);
+            let environment = environment.clone();
+            spawn(async move {
+                match app.ask_in(&environment, asked).await {
+                    Answer::Done => {
+                        if let Some(then) = then {
+                            then();
+                        }
+                    }
+                    Answer::Failed { text } | Answer::Unconfirmed { text } => {
+                        error.set(Some(text));
+                    }
+                    _ => error.set(Some("The work host did not confirm it".into())),
+                }
+                busy.set(false);
+            });
+        }
+    };
+    let save = {
+        let mut ask = ask.clone();
+        let project = asked.project.clone();
+        move |_| {
+            let typed = model().trim().to_owned();
+            let model = (!typed.is_empty()).then_some(typed);
+            let asked = if made {
+                Ask::EditBot {
+                    id: id(),
+                    name: name(),
+                    description: description(),
+                    profile: profile(),
+                    model,
+                }
+            } else {
+                Ask::CreateBot {
+                    id: id(),
+                    project: project.clone(),
+                    name: name(),
+                    description: description(),
+                    profile: profile(),
+                    model,
+                }
+            };
+            ask(asked, None);
+        }
+    };
+    let open = {
+        let environment = environment.clone();
+        move |path: std::path::PathBuf| {
+            let environment = environment.clone();
+            move |_| {
+                app.dispatch(Msg::BotSheetClose);
+                app.dispatch(Msg::OpenFile(environment.clone(), path.clone()));
+            }
+        }
+    };
+    let reset = {
+        let mut ask = ask.clone();
+        move |_| {
+            ask(
+                Ask::OpenBotChat {
+                    id: id(),
+                    fresh: true,
+                },
+                Some(Box::new(move || app.dispatch(Msg::BotSheetClose))),
+            );
+        }
+    };
+    let delete = {
+        let environment = environment.clone();
+        move |_| {
+            app.dispatch(Msg::BotSheetClose);
+            app.dispatch(Msg::Confirm(Box::new(
+                tsumugi_core::overlay::confirm::Ask::DeleteBot {
+                    environment: environment.clone(),
+                    id: id(),
+                    name: name(),
+                },
+            )));
+        }
+    };
+    let field_key = move |event: Event<KeyboardData>| {
+        event.stop_propagation();
+        if crate::keys::of_field(&event).is_some_and(|key| key.key == "Escape") {
+            close();
+        }
+    };
+    let title = if made {
+        format!("Bot · {}", name())
+    } else {
+        format!("New Bot · {project_name}")
+    };
+    let chosen = profile().unwrap_or_default();
+    rsx! {
+        Dialog { kind: "local-issues-dialog", title, escapes: true, onclose: move |_| close(),
+            div { class: "local-issues-body",
+                p { class: "adding-note", "A bot starts every session it leads, its Home Chat and the tasks led as it, from its SOUL.md and its MEMORY.md." }
+                div { class: "local-issue-form",
+                    label { r#for: "bot-name", "Name" }
+                    input { id: "bot-name", class: "adding-input", value: "{name}", disabled: busy(),
+                        autofocus: true, onkeydown: field_key, oninput: move |e| name.set(e.value()) }
+                    label { r#for: "bot-description", "Description" }
+                    textarea { id: "bot-description", class: "adding-input", value: "{description}", disabled: busy(),
+                        rows: 2, onkeydown: field_key, oninput: move |e| description.set(e.value()) }
+                    label { r#for: "bot-profile", "Agent" }
+                    select { id: "bot-profile", class: "adding-input", disabled: busy(), value: "{chosen}",
+                        onchange: move |e| { let value = e.value(); profile.set((!value.is_empty()).then_some(value)); },
+                        option { value: "", selected: chosen.is_empty(), "Default" }
+                        for p in profiles.iter() {
+                            option { key: "{p.id}", value: "{p.id}", selected: p.id.as_str() == chosen, "{tsumugi_core::profiles::offered_as(p)}" }
+                        }
+                    }
+                    label { r#for: "bot-model", "Model" }
+                    input { id: "bot-model", class: "adding-input", value: "{model}", disabled: busy(),
+                        placeholder: "the agent's own when empty", onkeydown: field_key, oninput: move |e| model.set(e.value()) }
+                    div { class: "local-issue-actions",
+                        Button { kind: "primary", disabled: busy() || name().trim().is_empty(), onclick: save,
+                            if made { "Save" } else { "Make bot" }
+                        }
+                    }
+                }
+                if let Some(bot) = kept.clone() {
+                    div { class: "local-issue-actions",
+                        Button { onclick: open(bot.soul()), disabled: busy(), "Open SOUL.md" }
+                        Button { onclick: open(bot.memory()), disabled: busy(), "Open MEMORY.md" }
+                        Button { onclick: reset, disabled: busy(), "New Home Chat" }
+                        Button { kind: "danger", onclick: delete, disabled: busy(), "Delete bot…" }
+                    }
+                }
+                if let Some(text) = error() { p { class: "adding-error", role: "alert", "{text}" } }
+                div { class: "local-issue-actions",
+                    Button { onclick: move |_| close(), "Close" }
+                }
+            }
+        }
+    }
+}

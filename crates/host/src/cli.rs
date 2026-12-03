@@ -54,6 +54,8 @@ pub enum Command {
     Issue(Vec<String>),
     /// Name projects and the repositories they are made of.
     Project(Vec<String>),
+    /// Keep the bots of a project and open their Home Chats.
+    Bot(Vec<String>),
     /// Keep, read and change schedules.
     Schedule(Vec<String>),
     /// Have the work host check the latest commit with the repository's gate.
@@ -343,6 +345,7 @@ impl Command {
             Command::Session(_)
                 | Command::Issue(_)
                 | Command::Project(_)
+                | Command::Bot(_)
                 | Command::Schedule(_)
                 | Command::Gate(_)
                 | Command::Cleanup(_)
@@ -403,6 +406,7 @@ pub fn command(args: &[String]) -> Option<Command> {
         Some("skills") => Some(Command::Skills(rest())),
         Some("issue") => Some(Command::Issue(rest())),
         Some("project") => Some(Command::Project(rest())),
+        Some("bot") => Some(Command::Bot(rest())),
         Some("schedule") => Some(Command::Schedule(rest())),
         Some("gate") => Some(Command::Gate(rest())),
         Some("cleanup") => Some(Command::Cleanup(rest())),

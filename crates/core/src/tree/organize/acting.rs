@@ -300,6 +300,100 @@ fn with_nothing_shown_there_is_nothing_to_reveal_and_it_says_so() {
     );
 }
 
+const BOT: &str = "/data/projects/p1/bots/b1";
+
+/// The project `p1` with the bot `b1`, whose Home Chat `chat` runs in its
+/// home when `chatting` says so.
+fn a_bot(chatting: bool) -> Scenario {
+    let mut listed = listed().found(BOT, None);
+    if chatting {
+        listed = listed.session(session("chat").cwd(BOT));
+    }
+    Scenario::new().event(
+        snapshot()
+            .with(|work| {
+                work.tree.projects = vec![
+                    tsumugi_model::testing::project("p1", "EC")
+                        .bot("b1", "Reviewer", BOT)
+                        .build(),
+                ];
+            })
+            .listed(listed.build()),
+    )
+}
+
+fn bot_row() -> Item {
+    Item::Bot(here(), "p1".into(), "b1".into())
+}
+
+#[test]
+fn a_bot_s_home_chat_is_revealed_under_its_bot() {
+    let run = a_bot(true)
+        .send(show(session_tab("chat")))
+        .send(Msg::TreeSelect(None))
+        .send(perform(Action::TreeRevealCurrent));
+    let want = Item::Session(here(), "chat".into());
+    assert_eq!(run.state().tree.selected, Some(want.clone()));
+    let rows = run.state().tree.rows();
+    let at = rows.iter().position(|row| *row == want).unwrap();
+    assert_eq!(rows[at - 1], bot_row());
+}
+
+#[test]
+fn a_bot_is_made_from_its_project_and_changed_reset_or_deleted_from_its_row() {
+    let made = a_bot(false)
+        .send(Msg::TreeSelect(Some(Item::Project(here(), "p1".into()))))
+        .send(perform(Action::BotAdd));
+    let sheet = made.state().overlays.bot_sheet.clone().unwrap();
+    assert_eq!((sheet.project.as_str(), sheet.bot), ("p1", None));
+    let on_bot = || a_bot(true).send(Msg::TreeSelect(Some(bot_row())));
+    let edited = on_bot().send(perform(Action::BotEdit));
+    let sheet = edited.state().overlays.bot_sheet.clone().unwrap();
+    assert_eq!(sheet.bot.as_deref(), Some("b1"));
+    let reset = on_bot().send(perform(Action::BotReset));
+    assert_eq!(
+        reset.last_effects(),
+        [Effect::ChangeProject {
+            environment: here(),
+            ask: tsumugi_protocol::Ask::OpenBotChat {
+                id: "b1".into(),
+                fresh: true
+            },
+        }]
+    );
+    let deleting = on_bot().send(perform(Action::BotDelete));
+    assert!(matches!(
+        deleting.state().overlays.confirm.as_ref(),
+        Some(crate::overlay::confirm::Ask::DeleteBot { name, .. }) if name == "Reviewer"
+    ));
+}
+
+#[test]
+fn opening_a_bot_shows_its_home_chat_running_or_asks_the_work_host_for_one() {
+    let open = || Msg::OpenRow {
+        item: bot_row(),
+        how: None,
+        take_keys: true,
+    };
+    let run = a_bot(false).send(open());
+    assert_eq!(
+        run.last_effects(),
+        [Effect::ChangeProject {
+            environment: here(),
+            ask: tsumugi_protocol::Ask::OpenBotChat {
+                id: "b1".into(),
+                fresh: false
+            },
+        }]
+    );
+    let run = a_bot(true).send(open());
+    assert_eq!(
+        run.state().content.active(),
+        Some(&session_tab("chat")),
+        "the one running is shown"
+    );
+}
+
 /// `/r` a repository of the project `p1`, whose task `t1` works in its
 /// worktree `/tasks/t1/r`, synced into `/r` when `synced` says so.
 fn a_task_at_work(synced: bool) -> Scenario {
@@ -318,6 +412,7 @@ fn a_task_at_work(synced: bool) -> Scenario {
         project: Some("p1".into()),
         priority: Default::default(),
         after: Vec::new(),
+        bot: None,
     };
     let sync = tsumugi_model::project::Sync {
         repository: "/r".into(),

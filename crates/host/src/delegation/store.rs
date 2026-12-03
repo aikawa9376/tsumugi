@@ -13,13 +13,15 @@ use tsumugi_model::{Agent, AgentPermissions, Exit, Rest, SessionCode, TerminalSe
 use super::{Code, Error, Message, MessageId, Readiness, Result, Session, SessionId};
 use crate::settings::Settings;
 
-const SCHEMA_VERSION: i64 = 30;
+const SCHEMA_VERSION: i64 = 31;
 
 mod attempts;
+mod bots;
 mod checkpoints;
 mod issues;
 mod order;
 mod projects;
+pub use bots::BotChange;
 pub use projects::Claim;
 mod resources;
 mod saved_commands;
@@ -66,6 +68,23 @@ const TASK_LAUNCHES: &str = "CREATE TABLE IF NOT EXISTS task_launches (
 );";
 
 /// What carries a database from each schema to the next, the first from 1 to 2.
+// The bots of each project, and the bot a task is led as. A bot's soul and
+// memory are files of its home, never kept here.
+const BOTS: &str = "CREATE TABLE IF NOT EXISTS bots (
+         seq INTEGER PRIMARY KEY AUTOINCREMENT,
+         id TEXT NOT NULL UNIQUE,
+         project TEXT NOT NULL REFERENCES projects(id),
+         name TEXT NOT NULL,
+         description TEXT NOT NULL DEFAULT '',
+         profile TEXT,
+         model TEXT
+     );
+     CREATE UNIQUE INDEX IF NOT EXISTS bots_by_name ON bots (project, name COLLATE NOCASE);
+     CREATE TABLE IF NOT EXISTS task_bots (
+         issue TEXT PRIMARY KEY REFERENCES local_issues(id) ON DELETE CASCADE,
+         bot TEXT NOT NULL
+     );";
+
 const MIGRATIONS: &[&str] = &[
     // Sessions from before ran in their agent's own environment, which its
     // built-in profile and implicit connection, both named by its key, stand for.
@@ -1143,6 +1162,8 @@ fn migrate(connection: &mut Connection) -> Result<()> {
             migrate_orphan_worktrees(&transaction)?;
         } else if schema == 29 {
             migrate_priorities(&transaction)?;
+        } else if schema == 30 {
+            transaction.execute_batch(BOTS)?;
         } else if let Some(step) = usize::try_from(schema - 1)
             .ok()
             .and_then(|at| MIGRATIONS.get(at))
@@ -1607,7 +1628,9 @@ mod tests {
                 .unwrap();
             assert_eq!(priority, tsumugi_model::Priority::Normal.rank());
             assert!(db.prepare("SELECT issue, after FROM issue_after").is_ok());
-            assert_eq!(schema(&db).unwrap(), 30);
+            assert!(db.prepare("SELECT id, project, name FROM bots").is_ok());
+            assert!(db.prepare("SELECT issue, bot FROM task_bots").is_ok());
+            assert_eq!(schema(&db).unwrap(), SCHEMA_VERSION);
         }
     }
 

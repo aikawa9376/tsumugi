@@ -8,6 +8,8 @@ mod asks;
 mod attachments;
 mod attempts;
 pub mod awake;
+mod bot_cli;
+mod bots;
 mod browser;
 mod browser_cli;
 mod checkpoints;
@@ -89,6 +91,7 @@ pub mod written_lines;
 
 use tsumugi_core::content;
 
+pub use bot_cli::cli as bot_cli;
 pub use browser_cli::cli as browser_cli;
 pub use daemon::cli as daemon_cli;
 pub use gate_cli::cli as gate_cli;

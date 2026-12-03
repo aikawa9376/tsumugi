@@ -106,6 +106,17 @@ impl RecordBuilder {
         self
     }
 
+    /// Started in `cwd`, and working there.
+    pub fn cwd(mut self, cwd: impl Into<std::path::PathBuf>) -> Self {
+        self.0.cwd = cwd.into();
+        self
+    }
+
+    pub fn started_ms(mut self, started_ms: u64) -> Self {
+        self.0.started_ms = started_ms;
+        self
+    }
+
     pub fn build(self) -> Session {
         self.0
     }

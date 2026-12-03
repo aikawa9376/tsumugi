@@ -855,6 +855,7 @@ fn task_scenario(state: tsumugi_model::LocalIssueState) -> Scenario {
         project: Some("p1".into()),
         priority: Default::default(),
         after: Vec::new(),
+        bot: None,
     };
     let api = format!("{TASK}/api");
     let built = snapshot().listed(

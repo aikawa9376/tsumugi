@@ -121,6 +121,7 @@ mod tests {
             project: None,
             priority,
             after: after.iter().map(|s| (*s).into()).collect(),
+            bot: None,
         }
     }
 

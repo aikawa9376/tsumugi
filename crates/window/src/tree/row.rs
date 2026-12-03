@@ -89,6 +89,12 @@ pub(crate) fn row_tip(item: &Item) -> &'static str {
         Item::ProjectPart(_, _, nav::ProjectPart::Tasks) => {
             "The tasks of the project, each led by a session of its own. Enter folds it; n starts a task"
         }
+        Item::ProjectPart(_, _, nav::ProjectPart::Bots) => {
+            "The project's bots, each an agent kept with a soul and a memory of its own. Enter folds it"
+        }
+        Item::Bot(..) => {
+            "A bot of the project, with its Home Chat under it. Enter opens its Home Chat; its sheet changes it"
+        }
         Item::ProjectPart(_, _, nav::ProjectPart::Repositories) => {
             "The repositories of the project and what runs in each. Enter folds it"
         }
@@ -467,6 +473,7 @@ pub(crate) fn TreeRow(item: Item, context: RowContext, on: RowEvents) -> Element
                 nav::ProjectPart::Tasks => of_project().filter(|i| i.was_started()).count(),
                 nav::ProjectPart::Issues => of_project().filter(|i| !i.was_started()).count(),
                 nav::ProjectPart::Repositories => project(id).map_or(0, |p| p.repositories.len()),
+                nav::ProjectPart::Bots => project(id).map_or(0, |p| p.bots.len()),
                 nav::ProjectPart::Resources => project(id).map_or(0, |p| {
                     keeper.map_or(0, |work| {
                         work.tree
@@ -487,11 +494,37 @@ pub(crate) fn TreeRow(item: Item, context: RowContext, on: RowEvents) -> Element
                     task_look(t, synced)
                 });
             task_tip = tip;
+            // A task led as a bot says which.
+            let led = task.and_then(|t| {
+                let bot = t.bot.as_deref()?;
+                let bots = &project(t.project.as_deref()?)?.bots;
+                bots.iter().find(|b| b.id == bot).map(|b| b.name.clone())
+            });
+            let meta = match led {
+                Some(bot) if meta.is_empty() => format!("as {bot}"),
+                Some(bot) => format!("as {bot} · {meta}"),
+                None => meta,
+            };
             (
                 "local-issue-row",
                 task.map_or_else(|| id.clone(), |t| t.title.clone()),
                 meta,
                 glyph,
+            )
+        }
+        Item::Bot(_, project_id, id) => {
+            let bot = project(project_id).and_then(|p| p.bots.iter().find(|b| &b.id == id));
+            let launch = bot.map(|b| match (&b.profile, &b.model) {
+                (Some(profile), Some(model)) => format!("{profile}:{model}"),
+                (Some(profile), None) => profile.clone(),
+                (None, Some(model)) => model.clone(),
+                (None, None) => String::new(),
+            });
+            (
+                "local-issue-row",
+                bot.map_or_else(|| id.clone(), |b| b.name.clone()),
+                launch.unwrap_or_default(),
+                None,
             )
         }
         Item::Workspace(_, root) => {
@@ -1154,6 +1187,7 @@ mod tests {
             members: Vec::new(),
             priority,
             after: after.iter().map(|id| (*id).into()).collect(),
+            bot: None,
         };
         use tsumugi_model::{LocalIssueState as State, Priority};
         let all = [
@@ -1196,6 +1230,7 @@ mod tests {
             members: vec![member("api", Some("2 changed files")), member("web", None)],
             priority: Default::default(),
             after: Vec::new(),
+            bot: None,
         };
 
         let (meta, glyph, tip) = task_look(&task, false);
@@ -1251,6 +1286,7 @@ mod tests {
                     members: Vec::new(),
                     priority: Default::default(),
                     after: Vec::new(),
+                    bot: None,
                 },
                 false,
             );

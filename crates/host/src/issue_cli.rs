@@ -317,6 +317,7 @@ async fn carry_out(
                 project,
                 priority: priority.unwrap_or_default(),
                 after,
+                bot: None,
             };
             let id = new.id.clone();
             crate::local_issues::create(watched, new)
@@ -627,6 +628,7 @@ mod tests {
             attempts: Vec::new(),
             priority: Default::default(),
             after: Vec::new(),
+            bot: None,
         }
     }
 

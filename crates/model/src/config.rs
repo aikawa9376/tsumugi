@@ -102,6 +102,10 @@ pub struct SessionOptions {
     /// one launch from its permission profile, never from the file.
     #[serde(skip)]
     pub read_only: Option<Vec<PathBuf>>,
+    /// The directories a read-only session may write all the same; set for
+    /// one launch, never from the file.
+    #[serde(skip)]
+    pub writable: Vec<PathBuf>,
     /// Whether Tsumugi confirms, once a launch, Claude Code's warning about loading
     /// development channels when it names Tsumugi's own channel and nothing else;
     /// every other dialog is left to you. It applies to sessions launched while it
@@ -116,6 +120,7 @@ impl Default for SessionOptions {
             permission_mode: String::new(),
             disallowed_tools: Vec::new(),
             read_only: None,
+            writable: Vec::new(),
             confirm_channel_warning: true,
         }
     }

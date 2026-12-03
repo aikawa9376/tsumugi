@@ -1,0 +1,409 @@
+//! The bots of each project, and the bot each task is led as. A bot's soul
+//! and memory are files of its home, which the work host keeps beside this.
+
+use rusqlite::{OptionalExtension, TransactionBehavior, params};
+use tsumugi_model::bot::{self, Bot};
+
+use super::{Code, Error, Result, Store};
+
+/// What changes of a bot: each field given replaces its own; a profile or a
+/// model given as none goes back to the default.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct BotChange {
+    pub name: Option<String>,
+    pub description: Option<String>,
+    pub profile: Option<Option<String>>,
+    pub model: Option<Option<String>>,
+}
+
+impl Store {
+    /// Keep a new bot of `id` named `name` in the project of `project`. A
+    /// name the project's bots go by already, in any case, is refused, and
+    /// so is an archived project.
+    pub fn create_bot(
+        &mut self,
+        id: &str,
+        project: &str,
+        name: &str,
+        description: &str,
+        profile: Option<&str>,
+        model: Option<&str>,
+    ) -> Result<Bot> {
+        let name = bot::name(name).map_err(|why| Error::new(Code::Invalid, why))?;
+        if let Some(why) = bot::refuse_description(description) {
+            return Err(Error::new(Code::Invalid, why));
+        }
+        let transaction = self
+            .connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let archived: bool = transaction
+            .query_row(
+                "SELECT archived FROM projects WHERE id = ?1",
+                [project],
+                |row| row.get(0),
+            )
+            .optional()?
+            .ok_or_else(|| {
+                Error::new(Code::NotFound, format!("No project has the id {project}"))
+            })?;
+        if archived {
+            return Err(Error::new(
+                Code::Refused,
+                "This project is archived and takes no new bot",
+            ));
+        }
+        refuse_taken(&transaction, project, name, None)?;
+        transaction.execute(
+            "INSERT INTO bots (id, project, name, description, profile, model)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            params![
+                id,
+                project,
+                name,
+                description.trim(),
+                said(profile),
+                said(model)
+            ],
+        )?;
+        transaction.commit()?;
+        self.bot(id)
+    }
+
+    /// The bots of the project of `project`, in the order they were made.
+    pub fn bots(&self, project: &str) -> Result<Vec<Bot>> {
+        let mut query = self.connection.prepare(
+            "SELECT id, project, name, description, profile, model FROM bots
+             WHERE project = ?1 ORDER BY seq",
+        )?;
+        let rows = query.query_map([project], read)?;
+        rows.collect::<std::result::Result<_, _>>()
+            .map_err(Into::into)
+    }
+
+    /// The bot of `id`.
+    pub fn bot(&self, id: &str) -> Result<Bot> {
+        self.connection
+            .query_row(
+                "SELECT id, project, name, description, profile, model FROM bots WHERE id = ?1",
+                [id],
+                read,
+            )
+            .optional()?
+            .ok_or_else(|| Error::new(Code::NotFound, format!("No bot has the id {id}")))
+    }
+
+    /// The bot `selector` names in the project `project` names.
+    pub fn bot_named(&self, project: &str, selector: &str) -> Result<Bot> {
+        let project = self.project_named(project)?;
+        project.bot(selector).cloned().ok_or_else(|| {
+            Error::new(
+                Code::NotFound,
+                format!("{} has no bot named {}", project.name, selector.trim()),
+            )
+        })
+    }
+
+    /// The bot of `id` changed as `change` says.
+    pub fn change_bot(&mut self, id: &str, change: BotChange) -> Result<Bot> {
+        let kept = self.bot(id)?;
+        let name = match &change.name {
+            Some(name) => Some(bot::name(name).map_err(|why| Error::new(Code::Invalid, why))?),
+            None => None,
+        };
+        if let Some(why) = change
+            .description
+            .as_deref()
+            .and_then(bot::refuse_description)
+        {
+            return Err(Error::new(Code::Invalid, why));
+        }
+        let transaction = self
+            .connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        if let Some(name) = name {
+            refuse_taken(&transaction, &kept.project, name, Some(id))?;
+        }
+        let profile = match &change.profile {
+            Some(profile) => said(profile.as_deref()),
+            None => kept.profile.clone(),
+        };
+        let model = match &change.model {
+            Some(model) => said(model.as_deref()),
+            None => kept.model.clone(),
+        };
+        transaction.execute(
+            "UPDATE bots SET name = ?2, description = ?3, profile = ?4, model = ?5 WHERE id = ?1",
+            params![
+                id,
+                name.unwrap_or(&kept.name),
+                change
+                    .description
+                    .as_deref()
+                    .map(str::trim)
+                    .unwrap_or(&kept.description),
+                profile,
+                model
+            ],
+        )?;
+        transaction.commit()?;
+        self.bot(id)
+    }
+
+    /// Keep the bot of `id` no more, handing back what it was. The tasks it
+    /// led keep its id.
+    pub fn delete_bot(&mut self, id: &str) -> Result<Bot> {
+        let kept = self.bot(id)?;
+        self.connection
+            .execute("DELETE FROM bots WHERE id = ?1", [id])?;
+        Ok(kept)
+    }
+
+    /// Lead the task `issue` as the bot of `bot`, or as no bot. The bot has
+    /// to be one of the task's project.
+    pub fn set_task_bot(&mut self, issue: &str, bot: Option<&str>) -> Result<()> {
+        let Some(bot) = bot else {
+            self.connection
+                .execute("DELETE FROM task_bots WHERE issue = ?1", [issue])?;
+            return Ok(());
+        };
+        let project: Option<String> = self
+            .connection
+            .query_row(
+                "SELECT project FROM task_projects WHERE issue = ?1",
+                [issue],
+                |row| row.get(0),
+            )
+            .optional()?;
+        let Some(project) = project else {
+            return Err(Error::new(
+                Code::Invalid,
+                "Only a task of a project is led by a bot",
+            ));
+        };
+        if self.bot(bot)?.project != project {
+            return Err(Error::new(
+                Code::Invalid,
+                "A task is led only by a bot of its own project",
+            ));
+        }
+        self.connection.execute(
+            "INSERT INTO task_bots (issue, bot) VALUES (?1, ?2)
+             ON CONFLICT(issue) DO UPDATE SET bot = excluded.bot",
+            params![issue, bot],
+        )?;
+        Ok(())
+    }
+}
+
+/// Refuse `name` when another bot of `project` than `except` goes by it.
+fn refuse_taken(
+    connection: &rusqlite::Connection,
+    project: &str,
+    name: &str,
+    except: Option<&str>,
+) -> Result<()> {
+    let taken: bool = connection.query_row(
+        "SELECT EXISTS(SELECT 1 FROM bots WHERE project = ?1 AND name = ?2 COLLATE NOCASE
+         AND id IS NOT ?3)",
+        params![project, name, except],
+        |row| row.get(0),
+    )?;
+    if taken {
+        return Err(Error::new(
+            Code::Invalid,
+            format!("The project has a bot named {name} already"),
+        ));
+    }
+    Ok(())
+}
+
+fn said(text: Option<&str>) -> Option<String> {
+    text.map(str::trim)
+        .filter(|t| !t.is_empty())
+        .map(str::to_owned)
+}
+
+fn read(row: &rusqlite::Row<'_>) -> rusqlite::Result<Bot> {
+    Ok(Bot {
+        id: row.get(0)?,
+        project: row.get(1)?,
+        name: row.get(2)?,
+        description: row.get(3)?,
+        profile: row.get(4)?,
+        model: row.get(5)?,
+        home: Default::default(),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn store() -> (tempfile::TempDir, Store) {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(&dir.path().join("delegation.db")).unwrap();
+        (dir, store)
+    }
+
+    fn project(store: &mut Store, id: &str) {
+        store.create_project(id, id, "").unwrap();
+    }
+
+    #[test]
+    fn a_bot_is_kept_in_its_project_with_its_launch() {
+        let (_dir, mut store) = store();
+        project(&mut store, "p1");
+        let made = store
+            .create_bot(
+                "b1",
+                "p1",
+                " Reviewer ",
+                "Reviews",
+                Some("claude"),
+                Some(" "),
+            )
+            .unwrap();
+        assert_eq!(made.name, "Reviewer");
+        assert_eq!(made.profile.as_deref(), Some("claude"));
+        assert_eq!(made.model, None, "a blank model is the profile's own");
+        assert_eq!(store.bots("p1").unwrap(), std::slice::from_ref(&made));
+        assert_eq!(store.project("p1").unwrap().bots, [made]);
+    }
+
+    #[test]
+    fn a_project_refuses_a_second_bot_of_the_same_name_in_any_case() {
+        let (_dir, mut store) = store();
+        project(&mut store, "p1");
+        project(&mut store, "p2");
+        store
+            .create_bot("b1", "p1", "Reviewer", "", None, None)
+            .unwrap();
+        let refused = store
+            .create_bot("b2", "p1", "reviewer", "", None, None)
+            .unwrap_err();
+        assert_eq!(refused.code, Code::Invalid);
+        store
+            .create_bot("b3", "p2", "Reviewer", "", None, None)
+            .unwrap();
+        store
+            .create_bot("b4", "p1", "Other", "", None, None)
+            .unwrap();
+        assert!(
+            store
+                .change_bot(
+                    "b4",
+                    BotChange {
+                        name: Some("REVIEWER".into()),
+                        ..Default::default()
+                    }
+                )
+                .is_err()
+        );
+        let renamed = store
+            .change_bot(
+                "b1",
+                BotChange {
+                    name: Some("reviewer".into()),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+        assert_eq!(renamed.name, "reviewer", "a bot keeps its own name");
+    }
+
+    #[test]
+    fn an_archived_project_takes_no_new_bot_and_keeps_its_bots() {
+        let (_dir, mut store) = store();
+        project(&mut store, "p1");
+        store
+            .create_bot("b1", "p1", "Kept", "", None, None)
+            .unwrap();
+        store.archive_project("p1", true).unwrap();
+        assert_eq!(
+            store
+                .create_bot("b2", "p1", "New", "", None, None)
+                .unwrap_err()
+                .code,
+            Code::Refused
+        );
+        assert_eq!(store.bots("p1").unwrap().len(), 1);
+    }
+
+    #[test]
+    fn changing_a_bot_changes_what_is_given_and_a_profile_goes_back_to_the_default() {
+        let (_dir, mut store) = store();
+        project(&mut store, "p1");
+        store
+            .create_bot("b1", "p1", "R", "d", Some("claude"), Some("opus"))
+            .unwrap();
+        let changed = store
+            .change_bot(
+                "b1",
+                BotChange {
+                    description: Some("new".into()),
+                    profile: Some(None),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+        assert_eq!(changed.name, "R");
+        assert_eq!(changed.description, "new");
+        assert_eq!(changed.profile, None);
+        assert_eq!(changed.model.as_deref(), Some("opus"));
+    }
+
+    #[test]
+    fn a_bot_is_named_by_its_name_its_id_or_the_start_of_its_id() {
+        let (_dir, mut store) = store();
+        project(&mut store, "p1");
+        store
+            .create_bot("abc1", "p1", "Reviewer", "", None, None)
+            .unwrap();
+        store
+            .create_bot("abd2", "p1", "Writer", "", None, None)
+            .unwrap();
+        assert_eq!(store.bot_named("p1", "reviewer").unwrap().id, "abc1");
+        assert_eq!(store.bot_named("p1", "abd2").unwrap().name, "Writer");
+        assert_eq!(store.bot_named("p1", "abc").unwrap().id, "abc1");
+        assert!(store.bot_named("p1", "ab").is_err(), "two ids start so");
+        assert!(store.bot_named("p1", "nobody").is_err());
+    }
+
+    #[test]
+    fn deleting_a_bot_forgets_it() {
+        let (_dir, mut store) = store();
+        project(&mut store, "p1");
+        store.create_bot("b1", "p1", "R", "", None, None).unwrap();
+        assert_eq!(store.delete_bot("b1").unwrap().name, "R");
+        assert!(store.bots("p1").unwrap().is_empty());
+        assert_eq!(store.delete_bot("b1").unwrap_err().code, Code::NotFound);
+    }
+
+    #[test]
+    fn a_task_is_led_only_by_a_bot_of_its_own_project() {
+        let (dir, mut store) = store();
+        project(&mut store, "p1");
+        project(&mut store, "p2");
+        store.create_bot("b1", "p1", "R", "", None, None).unwrap();
+        store.create_bot("b2", "p2", "R", "", None, None).unwrap();
+        let task = tsumugi_model::NewLocalIssue {
+            id: tsumugi_model::SessionId::new().to_string(),
+            dir: dir.path().to_path_buf(),
+            title: "Task".into(),
+            body: String::new(),
+            project: Some("p1".into()),
+            priority: Default::default(),
+            after: Vec::new(),
+            bot: Some("b1".into()),
+        };
+        let id = task.id.clone();
+        store
+            .add_project_task(task, Default::default(), Default::default())
+            .unwrap();
+        let led = |store: &Store| store.local_issue_named(&id).unwrap().1.bot;
+        assert_eq!(led(&store).as_deref(), Some("b1"));
+        assert!(store.set_task_bot(&id, Some("b2")).is_err());
+        store.set_task_bot(&id, None).unwrap();
+        assert_eq!(led(&store), None);
+    }
+}

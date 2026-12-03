@@ -17,7 +17,7 @@ project removes only the reference: the repository, its worktrees and the
 tasks' work stay. Renaming a project changes nothing else.
 
 A project is archived rather than deleted. An archived project is kept with
-its tasks, is not listed in the tree and takes no new task or repository
+its tasks and its [bots](bots.md), is not listed in the tree and takes no new task or repository
 until it is brought back; its repositories kept in the tree are listed as
 projects of their own meanwhile.
 
@@ -70,7 +70,8 @@ and the request, as a local issue does, but no directory. The title names
 the task wherever it is shown, its leader among them; it is at most twenty-five
 characters, however they are written, so it is decided short, and a longer
 one is refused. The request takes screenshots, files and links attached as a
-local issue's description does ([local issues](local-issues.md)). Starting
+local issue's description does ([local issues](local-issues.md)). A task can
+be led as one of the project's [bots](bots.md#tasks-led-as-a-bot). Starting
 a task saves and queues it with the agent setup and model chosen for its
 leader and for the supervised workers the leader starts in the task's
 folder or worktrees. Each role starts at Default and can keep its usual
@@ -164,11 +165,12 @@ while it lasts, and the repository's row names the task it shows.
 ## In the tree
 
 Every row at the top of the tree is a project ([the tree](tree.md#projects)).
-Under a project are four headings, each folding apart:
+Under a project are five headings, each folding apart:
 
 - **Tasks**: its tasks once started, each with its leader, what runs in
   its folder, and each worktree made inside it with what runs there and
-  its files;
+  its files; a task led as a bot names it;
+- **Bots**: its [bots](bots.md), each with its Home Chat;
 - **Repositories**: each of its repositories by its main checkout, with its
   branch, what runs there, its own issues and resources, followed by each
   of its worktrees made outside tasks with what runs there; one on a work
