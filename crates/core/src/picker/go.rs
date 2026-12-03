@@ -75,8 +75,9 @@ pub struct GoPicker {
     pub scopes: Vec<PickerScope>,
     /// The scope the picker is stepped to; a prefix typed first overrides it.
     pub scope: usize,
-    /// The worktree shown when the picker opened, whose project's resources
-    /// come first.
+    /// The worktree in git among those whose files it searches, else the
+    /// worktree shown when the picker opened: its branches are offered, its
+    /// project's resources come first and a worktree is made in its project.
     pub place: Option<Place>,
     /// The worktrees whose files it searches, those of the row under the
     /// tree's cursor when it opened, else of the worktree shown.

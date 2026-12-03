@@ -2037,3 +2037,66 @@ fn the_files_searched_from_a_named_project_are_those_of_its_main_checkouts() {
         .collect();
     assert_eq!(files, [(PathBuf::from("/r"), "r")]);
 }
+
+/// The picker opened with the tree's cursor on `row` of [`task_listing`],
+/// the session `a` shown in `/r/a`.
+fn opened_on(row: crate::tree::nav::Item) -> Scenario {
+    Scenario::new()
+        .send(Msg::Opened {
+            environment: here(),
+            home: HOME.into(),
+        })
+        .event(task_listing())
+        .send(show_in(session_tab("a"), "/r/a"))
+        .send(Msg::Focus(Area::Sidebar))
+        .send(Msg::TreeSelect(Some(row)))
+        .send(Msg::PickerOpen)
+}
+
+#[test]
+fn the_branches_listed_are_those_of_the_row_under_the_tree_cursor() {
+    use crate::tree::nav::Item;
+    let branches = |row: Item| {
+        let run = opened_on(row).send(Msg::PickerQuery("@".into()));
+        asked(&run).flatten().map(|s| s.branches)
+    };
+    let one = |path: &str| Some(BTreeSet::from([PathBuf::from(path)]));
+    assert_eq!(
+        branches(Item::Worktree(here(), "/tasks/t1/web".into())),
+        one("/tasks/t1/web")
+    );
+    assert_eq!(
+        branches(Item::Task(here(), "t1".into())),
+        one("/tasks/t1/api"),
+        "a folder outside git lists those of the first worktree in it"
+    );
+    let run = Scenario::new()
+        .send(Msg::Opened {
+            environment: here(),
+            home: HOME.into(),
+        })
+        .event(task_listing())
+        .send(show_in(session_tab("a"), "/r/a"))
+        .send(Msg::TreeSelect(None))
+        .send(Msg::PickerOpen)
+        .send(Msg::PickerQuery("@".into()));
+    assert_eq!(
+        asked(&run).flatten().map(|s| s.branches),
+        one("/r/a"),
+        "with nothing under the cursor, those of the worktree shown"
+    );
+}
+
+#[test]
+fn the_resources_of_the_project_under_the_tree_cursor_come_first() {
+    let run = opened_on(crate::tree::nav::Item::Worktree(
+        here(),
+        "/tasks/t1/web".into(),
+    ))
+    .tell(resources(&[
+        ("/r", "https://r.example/docs", None),
+        ("/web", "https://web.example/docs", None),
+    ]))
+    .send(Msg::PickerQuery("*".into()));
+    assert_eq!(names(&run), ["web.example/docs", "r.example/docs"]);
+}

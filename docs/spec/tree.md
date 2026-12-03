@@ -652,11 +652,11 @@ session or starts one as above. The sources are:
 - **worktrees**, every worktree the tree lists, by its branch and workspace.
   A name no worktree has is offered last as **Create worktree**, which opens
   the dialog for a new worktree ([worktrees](#making-and-deleting-worktrees))
-  of the project shown with that name filled in; the matches stay first, so
+  of the project followed (below) with that name filled in; the matches stay first, so
   `Enter` still goes to a worktree that exists. Going to one selects its row
   in the tree and leaves the keys where they were;
 - **resources**, what projects keep ([resources](resources.md)), those of the
-  project shown first; choosing one opens it as the details panel's row
+  project followed first; choosing one opens it as the details panel's row
   does;
 - **files**, those git tracks or would track where the tree's cursor is when
   the picker opens: in the worktree of the row selected, the folder of a
@@ -667,7 +667,7 @@ session or starts one as above. The sources are:
   inside it, each file listed by its path from that directory. They are
   ranked by their path as listed; choosing one opens it as a row of the file
   tree does. They are read only while a scope that searches them is in use;
-- **branches**, those of the repository of the project shown, each saying
+- **branches**, those of the repository followed, each saying
   where it is checked out; choosing one goes to it, and `Ctrl+o` switches the
   worktree shown to it instead ([branches](#going-to-a-branch)). They are read
   only while a scope that searches them is in use;
@@ -686,6 +686,10 @@ session or starts one as above. The sources are:
   ([keys](reference/keys.md#actions)), by the name the menus give it or the
   name bindings use; choosing one closes the picker and runs it as its key
   would.
+
+The repository followed is the one the files are searched in, the first
+worktree in git among them where a folder outside git is searched; with none
+in git, it is that of the worktree shown.
 
 `Ctrl+g` steps to the next scope and `Ctrl+Shift+g` to the previous, going
 round, and the scopes are listed above the rows, where a click goes to one.

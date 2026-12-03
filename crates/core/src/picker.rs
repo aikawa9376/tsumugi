@@ -336,6 +336,8 @@ pub(crate) fn open(state: &mut ViewState, purpose: Purpose) -> Vec<Effect> {
         Purpose::Shell | Purpose::Neovim => project_dirs(state, &environment),
         _ => Vec::new(),
     };
+    let files = searched_files(state);
+    let place = followed(state, &files).or_else(|| state.content.place.clone());
     let mut picker = GoPicker {
         running,
         purpose,
@@ -347,8 +349,8 @@ pub(crate) fn open(state: &mut ViewState, purpose: Purpose) -> Vec<Effect> {
         } else {
             state.config.settings.picker.scopes.clone()
         },
-        place: state.content.place.clone(),
-        files: searched_files(state),
+        place,
+        files,
         ..GoPicker::new(Filer::new([home]))
     };
     enter(&mut picker, work);
@@ -394,6 +396,20 @@ fn searched_files(state: &ViewState) -> Vec<sources::Searched> {
         return Vec::new();
     };
     sources::searched_in(tree::listed(state.hosts.work(&at.environment)), &at)
+}
+
+/// The first of the worktrees `searched` that is in git, whose branches
+/// and whose project's resources the picker offers: the worktree its files
+/// are searched in, or the first git worktree inside a folder outside git.
+fn followed(state: &ViewState, searched: &[sources::Searched]) -> Option<Place> {
+    searched
+        .iter()
+        .find(|s| {
+            tree::listed(state.hosts.work(&s.place.environment))
+                .workspace_of(&s.place.worktree)
+                .is_some_and(|ws| ws.git)
+        })
+        .map(|s| s.place.clone())
 }
 
 /// The directories of the named project the tree's cursor is in: its
