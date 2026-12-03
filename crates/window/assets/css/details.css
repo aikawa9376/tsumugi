@@ -205,6 +205,8 @@
 .github-check-failed { color: var(--fail); }
 .github-check-link { display: block; padding: 0; border: 0; background: transparent; font: inherit; text-align: left; cursor: pointer; }
 .github-check-link:hover { text-decoration: underline; }
+.github-card-show { padding: 0; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.github-card-show:hover { text-decoration: underline; }
 .github-posts { display: flex; flex-direction: column; gap: 10px; }
 .github-post { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
 .github-post-head { display: flex; align-items: baseline; gap: 6px; font-size: var(--ui-font-small); }
