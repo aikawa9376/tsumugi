@@ -76,12 +76,12 @@ fn tools() -> Vec<Value> {
         ),
         tool(
             "create_local_issue",
-            "Save a local issue with a title and description in this environment, for example research findings and follow-up work. Give it a `priority` (high, normal or low) when it matters more or less than the rest, and `after` when other issues are to be finished first. It stays open until the user presses Start in Issues; creating it never starts a session. When asked to research and file a local issue, do the research first and include the findings in the body.",
+            "Save a local issue with a title and description in this environment, for example research findings and follow-up work. Give it a `priority` (high, normal or low) when it matters more or less than the rest, and `after` when other issues are to be finished first. It is saved for your directory, or the `dir` you give. Saved from a project's task, in its folder or worktrees, or with a `project` named, it is a task of that project, listed under the project's Issues: its title then takes at most 25 characters and the rest goes in the body, and a longer one is refused. It stays open until the user presses Start in Issues; creating it never starts a session. When asked to research and file a local issue, do the research first and include the findings in the body.",
             schemars::schema_for!(super::protocol::CreateLocalIssue),
         ),
         tool(
             "local_issues",
-            "List the local issues of this environment with their numbers, states, priorities and directories, highest priority first and the earlier saved first within one. `waiting_on` names the issues each still waits for: work through them in this order, skipping those that wait. Narrow them by `state` or `dir`. Call it to see what the user has queued, what finished and what waits for them.",
+            "List the local issues of this environment with their numbers, states, priorities and directories, highest priority first and the earlier saved first within one. `waiting_on` names the issues each still waits for: work through them in this order, skipping those that wait. Narrow them by `state`, `dir` or `project`, which lists a project's issues. Call it to see what the user has queued, what finished and what waits for them.",
             schemars::schema_for!(super::protocol::LocalIssues),
         ),
         tool(

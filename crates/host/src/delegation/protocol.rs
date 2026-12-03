@@ -325,10 +325,11 @@ pub struct BrowserTabSwitch {
     pub index: usize,
 }
 
-/// Save work or research findings for the user to start later.
+/// Save work or research findings for the user to start later. Saved for a directory inside a project's task folder, as the task's leader and workers save by default, or for a named project, it is a task of that project, listed under its Issues.
 #[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CreateLocalIssue {
+    /// Its title; a project's issue takes at most 25 characters, and says the rest in its body.
     pub title: String,
     /// The research findings, context and work to do when this issue is started.
     pub body: String,
@@ -341,6 +342,9 @@ pub struct CreateLocalIssue {
     /// The issues it follows, each by its number as `local_issues` lists it or the start of its id: it is not started by the queue until each is done or closed.
     #[serde(default)]
     pub after: Vec<String>,
+    /// The project to save it for, by its name or id; the project of the task whose folder `dir` is in when omitted, and none outside a task.
+    #[serde(default)]
+    pub project: Option<String>,
 }
 
 /// List the local issues of this environment.
@@ -353,6 +357,9 @@ pub struct LocalIssues {
     /// Only issues of this directory or below it; every directory when omitted.
     #[serde(default)]
     pub dir: Option<PathBuf>,
+    /// Only the issues of this project, by its name or id; every project's and directory's when omitted.
+    #[serde(default)]
+    pub project: Option<String>,
 }
 
 /// Name one local issue.

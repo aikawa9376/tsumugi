@@ -11,6 +11,8 @@ use super::serve::answer;
 use crate::delegation::{Code, Error, Result, Session, protocol};
 use crate::starting::Stage;
 
+/// Save an issue for a directory, or as a task of the project the caller
+/// names or whose task's folder the directory is in.
 pub(super) async fn create_local_issue(
     context: &Context,
     caller: &Session,
@@ -31,9 +33,34 @@ pub(super) async fn create_local_issue(
                 "Choose an existing working directory on the work machine",
             )
         })?;
+    let id = tsumugi_model::SessionId::new().to_string();
+    let project = {
+        let (named, dir) = (asked.project, dir.clone());
+        context
+            .call(move |store| match named {
+                Some(named) => store.project_named(&named).map(|p| Some(p.id)),
+                None => Ok(task_holding(store, &dir)?.and_then(|task| task.project)),
+            })
+            .await?
+    };
+    // A project's task is worked in the folder the work host keeps for it,
+    // as one saved from the window or the command line is.
+    let dir = match &project {
+        Some(project) => {
+            let folder = crate::projects::task_folder(project, &id);
+            std::fs::create_dir_all(&folder).map_err(|error| {
+                Error::new(
+                    Code::Storage,
+                    format!("cannot make {}: {error}", folder.display()),
+                )
+            })?;
+            tsumugi_sys::fs::canonicalize(&folder).unwrap_or(folder)
+        }
+        None => dir,
+    };
     let issue = tsumugi_model::NewLocalIssue {
-        project: None,
-        id: tsumugi_model::SessionId::new().to_string(),
+        project,
+        id,
         dir,
         title: asked.title,
         body: asked.body,
@@ -41,6 +68,7 @@ pub(super) async fn create_local_issue(
         after: asked.after,
         bot: None,
     };
+    let folder = issue.project.is_some().then(|| issue.dir.clone());
     let saved = context
         .call(move |store| {
             let id = issue.id.clone();
@@ -51,11 +79,30 @@ pub(super) async fn create_local_issue(
                 .find(|issue| issue.id == id)
                 .ok_or_else(|| Error::new(Code::Storage, "The saved issue could not be read"))
         })
-        .await?;
-    answer(saved)
+        .await;
+    if saved.is_err()
+        && let Some(folder) = folder
+    {
+        // Nothing was saved, so the folder made for it holds nothing.
+        let _ = std::fs::remove_dir(folder);
+    }
+    answer(saved?)
 }
 
-/// The local issues of the environment, narrowed by state and directory.
+/// The task of a project whose folder holds `dir`: the one its leader and
+/// workers work in.
+fn task_holding(
+    store: &crate::delegation::store::Store,
+    dir: &std::path::Path,
+) -> Result<Option<tsumugi_model::LocalIssue>> {
+    Ok(store
+        .local_issues()?
+        .into_iter()
+        .find(|issue| issue.project.is_some() && dir.starts_with(&issue.dir)))
+}
+
+/// The local issues of the environment, narrowed by state, directory and
+/// project.
 pub(super) async fn local_issues(
     context: &Context,
     caller: &Session,
@@ -77,11 +124,20 @@ pub(super) async fn local_issues(
         let dir = caller.cwd.join(dir);
         tsumugi_sys::fs::canonicalize(&dir).unwrap_or(dir)
     });
-    let all = context.call(|store| store.numbered_local_issues()).await?;
+    let (project, all) = context
+        .call(move |store| {
+            let project = asked
+                .project
+                .map(|named| store.project_named(&named).map(|p| p.id))
+                .transpose()?;
+            Ok((project, store.numbered_local_issues()?))
+        })
+        .await?;
     let mut listed: Vec<&(u64, tsumugi_model::LocalIssue)> = all
         .iter()
         .filter(|(_, issue)| state.is_none_or(|state| issue.state == state))
         .filter(|(_, issue)| dir.as_ref().is_none_or(|dir| issue.dir.starts_with(dir)))
+        .filter(|(_, issue)| project.is_none() || issue.project == project)
         .collect();
     // The order the issues are to be worked in; the sort keeps the order of
     // saving within one priority.
@@ -186,12 +242,7 @@ pub(super) async fn add_task_repository(
         None => {
             let cwd = caller.cwd.clone();
             context
-                .call(move |store| {
-                    store.local_issues().map(|all| {
-                        all.into_iter()
-                            .find(|i| i.project.is_some() && cwd.starts_with(&i.dir))
-                    })
-                })
+                .call(move |store| task_holding(store, &cwd))
                 .await?
                 .map(|task| task.id)
                 .ok_or_else(|| {
