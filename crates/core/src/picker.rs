@@ -357,8 +357,10 @@ pub(crate) fn open(state: &mut ViewState, purpose: Purpose) -> Vec<Effect> {
 }
 
 /// The worktrees whose files the picker searches: those of the row under
-/// the tree's cursor, a task's those of its folder and a project's those of
-/// its repositories, else those of the worktree shown.
+/// the tree's cursor, a task's those of its folder and a project's its
+/// repositories' own checkouts, else those of the worktree shown. A
+/// project's other worktrees are left to their own rows: a task's are all
+/// named after their repository and would crowd out its checkouts.
 fn searched_files(state: &ViewState) -> Vec<sources::Searched> {
     use crate::tree::nav::{self, Item};
     let selected = crate::sidebar::selected(state);
@@ -370,7 +372,7 @@ fn searched_files(state: &ViewState) -> Vec<sources::Searched> {
         ) => {
             // A project's repositories lie anywhere, so each is named by
             // its own directory.
-            return project_dirs(state, environment)
+            return project_roots(state, environment)
                 .into_iter()
                 .map(|dir| sources::Searched {
                     within: dir
@@ -395,8 +397,27 @@ fn searched_files(state: &ViewState) -> Vec<sources::Searched> {
 }
 
 /// The directories of the named project the tree's cursor is in: its
-/// repositories and every worktree of them the tree lists.
+/// repositories and every worktree of them the tree lists, each once, since
+/// git lists a repository's own checkout among its worktrees.
 fn project_dirs(state: &ViewState, environment: &EnvironmentId) -> Vec<PathBuf> {
+    let roots = project_roots(state, environment);
+    let worktrees = tree::listed(state.hosts.work(environment))
+        .workspaces
+        .iter()
+        .filter(|ws| roots.contains(&ws.root))
+        .flat_map(|ws| ws.worktrees.iter().map(|w| w.worktree.path.clone()));
+    let mut dirs = roots.clone();
+    for dir in worktrees {
+        if !dirs.contains(&dir) {
+            dirs.push(dir);
+        }
+    }
+    dirs
+}
+
+/// The repositories of the named project the tree's cursor is in, on
+/// `environment`.
+fn project_roots(state: &ViewState, environment: &EnvironmentId) -> Vec<PathBuf> {
     let Some(id) = state.tree.named_project() else {
         return Vec::new();
     };
@@ -405,22 +426,11 @@ fn project_dirs(state: &ViewState, environment: &EnvironmentId) -> Vec<PathBuf> 
     let Some(project) = projects.iter().find(|p| p.id == id) else {
         return Vec::new();
     };
-    let work = state.hosts.work(environment);
-    let roots: Vec<&Path> = project
+    project
         .repositories
         .iter()
         .filter(|m| m.is_in(environment, keeper))
-        .map(|m| m.path.as_path())
-        .collect();
-    let worktrees = tree::listed(work)
-        .workspaces
-        .iter()
-        .filter(|ws| roots.contains(&ws.root.as_path()))
-        .flat_map(|ws| ws.worktrees.iter().map(|w| w.worktree.path.clone()));
-    roots
-        .iter()
-        .map(|root| root.to_path_buf())
-        .chain(worktrees)
+        .map(|m| m.path.clone())
         .collect()
 }
 

@@ -660,8 +660,9 @@ session or starts one as above. The sources are:
   does;
 - **files**, those git tracks or would track where the tree's cursor is when
   the picker opens: in the worktree of the row selected, the folder of a
-  task selected, or the repositories and worktrees of a project selected;
-  with no row selected, in the worktree shown. A directory outside git, as a
+  task selected, or the repositories of a project selected, each in its own
+  checkout, their other worktrees being searched from their own rows; with
+  no row selected, in the worktree shown. A directory outside git, as a
   task's folder, has its files searched in the worktrees the tree lists
   inside it, each file listed by its path from that directory. They are
   ranked by their path as listed; choosing one opens it as a row of the file

@@ -1980,3 +1980,60 @@ fn choosing_a_conversation_found_resumes_it_unless_a_session_holds_it() {
     );
     assert_eq!(run.state().content.showing().tab, Some(session_tab("a")));
 }
+
+/// The named project `p1` of the repository `/r`, checked out at `/r` and
+/// in the task worktree `/tasks/t1/r`, with the tree's cursor on its row.
+fn on_a_project_of_two_worktrees(open: Msg) -> Scenario {
+    use crate::tree::nav::Item;
+    let worktree = tsumugi_model::testing::worktree;
+    Scenario::new()
+        .send(Msg::Opened {
+            environment: here(),
+            home: HOME.into(),
+        })
+        .event(
+            tsumugi_protocol::testing::snapshot()
+                .listed(
+                    tsumugi_protocol::testing::listed()
+                        .worktree(worktree("/r", "/r", "main"))
+                        .worktree(worktree("/tasks/t1/r", "/r", "tsumugi/t1"))
+                        .session(session("a").cwd("/r"))
+                        .session(session("b").cwd("/tasks/t1/r")),
+                )
+                .with(|work| {
+                    work.tree.projects = vec![
+                        tsumugi_model::testing::project("p1", "EC")
+                            .repo("/r")
+                            .build(),
+                    ]
+                }),
+        )
+        .send(show_in(session_tab("a"), "/r"))
+        .send(Msg::Focus(Area::Sidebar))
+        .send(Msg::TreeSelect(Some(Item::Project(here(), "p1".into()))))
+        .send(open)
+}
+
+#[test]
+fn a_shell_from_a_named_project_lists_each_of_its_directories_once() {
+    let run = on_a_project_of_two_worktrees(Msg::Perform {
+        action: crate::actions::Action::ShellOpen,
+        key: None,
+        probe: Box::default(),
+    });
+    assert_eq!(
+        picker(&run).within,
+        [PathBuf::from("/r"), PathBuf::from("/tasks/t1/r")]
+    );
+}
+
+#[test]
+fn the_files_searched_from_a_named_project_are_those_of_its_main_checkouts() {
+    let run = on_a_project_of_two_worktrees(Msg::PickerOpen);
+    let files: Vec<_> = picker(&run)
+        .files
+        .iter()
+        .map(|s| (s.place.worktree.clone(), s.within.as_str()))
+        .collect();
+    assert_eq!(files, [(PathBuf::from("/r"), "r")]);
+}
