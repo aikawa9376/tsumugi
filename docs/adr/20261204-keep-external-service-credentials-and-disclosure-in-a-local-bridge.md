@@ -4,24 +4,29 @@ Status: Accepted
 
 ## Context
 
-A service sending a bot a message may have a different audience from the
-bot's Home Chat. The chat can use private project context.
+Service users can ask a bot for help while away from Tsumugi. The Home Chat
+and the external service can have different audiences, and the bot can draw
+on private project context.
 
 ## Decision
 
 A local bridge authenticates and authorizes service messages before handing
-text to the work host. Service credentials stay with the bridge. Sending
-bot prose to an external service requires a person to approve the text.
+them to the work host. Service credentials stay with the bridge. The bridge
+publishes text a person has approved, or a bot's designated answer to its
+originating request when the operator has opted that destination into
+automatic replies.
 
 ## Alternatives considered
 
-- Run the service integration among the bot's tools. The bot could use the
-  service credential and disclose project context on its own.
-- Publish each completed turn automatically. There is no way to establish
-  from the transcript alone that its contents are safe for the recipient.
+- Give the bot service credentials. The bot could choose recipients and send
+  project context directly.
+- Publish every assistant message to the service. Intermediate work and
+  unrelated turns could be disclosed alongside the answer.
+- Require a person to approve every reply. The user would need a second
+  channel to take part in each external conversation.
 
 ## Consequences
 
-- The ordinary Home Chat can include messages from an external service.
-- A service can receive an automatic receipt with fixed wording. Publishing
-  the bot's answer is a separate local operation.
+- The bridge owns the external recipient and disclosure policy.
+- Operators choose whether to trust the bot to compose answers for an
+  authorized external audience.

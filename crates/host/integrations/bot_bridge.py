@@ -21,6 +21,7 @@ import time
 MAX_BODY = 1024 * 1024
 MAX_PROMPT = 16 * 1024
 MAX_REPLY = 4000
+AUTO_REPLY_WINDOW = 10 * 60
 
 
 @dataclass(frozen=True)
@@ -47,6 +48,7 @@ class Job:
     text: str
     thread: SlackThread | None = None
     review: ReviewRecipient | None = None
+    automatic_reply: bool = False
 
     @classmethod
     def decode(cls, payload):
@@ -96,15 +98,18 @@ class Slack:
     users: frozenset[str]
     project: str
     bot: str
+    automatic_replies: bool = False
 
     @classmethod
     def configure(cls, fields):
         binding = cls(fields["team_id"], fields["app_id"], fields["channel_id"],
-                      frozenset(fields["allowed_users"]), fields["project"], fields["bot"])
+                      frozenset(fields["allowed_users"]), fields["project"], fields["bot"],
+                      fields.get("automatic_replies", False))
         if not (matches(r"T[A-Z0-9]+", binding.team) and matches(r"A[A-Z0-9]+", binding.app)
                 and matches(r"D[A-Z0-9]+", binding.channel) and binding.users
                 and all(matches(r"[UW][A-Z0-9]+", user) for user in binding.users)
-                and identifier(binding.project) and identifier(binding.bot)):
+                and identifier(binding.project) and identifier(binding.bot)
+                and isinstance(binding.automatic_replies, bool)):
             raise ValueError("Invalid Slack binding")
         return binding
 
@@ -145,7 +150,8 @@ class Slack:
         thread = SlackThread(payload.get("team_id"), payload.get("api_app_id"),
                              event.get("channel"), user, timestamp)
         prompt = f"Message from Slack member {user} in the bound direct conversation.\n\n{text}"
-        job = Job(f"slack/{event_id}", self.project, self.bot, prompt, thread)
+        job = Job(f"slack/{event_id}", self.project, self.bot, prompt, thread,
+                  automatic_reply=self.automatic_replies)
         return job if self.authorizes(job) else None
 
 
@@ -272,6 +278,14 @@ class Database:
             raise ValueError("No confirmed delivery available for this event")
         return Job.decode(row["payload"]), json.loads(row["result"])
 
+    def awaiting_automatic_replies(self):
+        with self.connect() as db:
+            return [(Job.decode(row["payload"]), json.loads(row["result"])) for row in db.execute("""
+                SELECT payload, result FROM events
+                WHERE status = 'sent' AND json_extract(result, '$.automatic_until') > ?
+                ORDER BY rowid
+            """, (time.time(),))]
+
     def reply_state(self, event, before, after):
         with self.connect() as db:
             changed = db.execute("UPDATE events SET status = ? WHERE id = ? AND status = ?",
@@ -318,28 +332,61 @@ def post_approved(database, slack, event, text, token):
     job, _ = database.sent(event)
     if slack is None or not slack.authorizes(job):
         raise ValueError("The original Slack destination is no longer authorized")
-    database.reply_state(event, "sent", "replying")
+    post_reply(database, job, text, token)
+
+
+def post_reply(database, job, text, token):
+    database.reply_state(job.id, "sent", "replying")
     try:
         post_slack(token, job.thread, text)
     except ValueError:
-        database.reply_state(event, "replying", "reply_uncertain")
+        database.reply_state(job.id, "replying", "reply_uncertain")
         raise
-    database.reply_state(event, "replying", "replied")
+    database.reply_state(job.id, "replying", "replied")
+
+
+def reply_draft(executable, job, result, *flags):
+    return run_tsumugi(executable, "reply-draft", job, "--session", result["session"],
+                       "--reference", result["reference"], *flags).get("text")
+
+
+def send_ready_replies(database, executable, slack, token):
+    if not slack.automatic_replies:
+        return
+    for job, result in database.awaiting_automatic_replies():
+        if not job.automatic_reply or not slack.authorizes(job):
+            continue
+        try:
+            text = reply_draft(executable, job, result, "--slack-reply")
+        except (ValueError, OSError, subprocess.SubprocessError):
+            continue
+        if not plain_text(text, MAX_REPLY) or time.time() >= result["automatic_until"]:
+            continue
+        try:
+            post_reply(database, job, text, token)
+        except ValueError:
+            print(f"Slack automatic reply was not confirmed for {job.id}", file=sys.stderr)
 
 
 def dispatch(database, job, executable, slack, token, github=None):
     from_slack = slack is not None and slack.authorizes(job)
     from_github = github is not None and github.authorizes(job)
+    automatic = from_slack and job.automatic_reply and slack.automatic_replies
     result = None
     if from_slack or from_github:
+        flags = ("--slack-reply",) if automatic else ()
         try:
-            result = run_tsumugi(executable, "prompt", job, text=job.text)
+            result = run_tsumugi(executable, "prompt", job, *flags, text=job.text)
         except (ValueError, OSError, subprocess.SubprocessError):
             pass
+    if automatic and result:
+        result = {**result, "automatic_until": time.time() + AUTO_REPLY_WINDOW}
     database.finish(job.id, result)
     if from_slack:
         receipt = ("Tsumugi delivered your message. A reviewed reply can be posted here."
                    if result else "Tsumugi could not confirm delivery of your message.")
+        if result and automatic:
+            receipt = "Tsumugi delivered your message. Its designated answer can be posted here."
         try:
             post_slack(token, job.thread, receipt)
         except ValueError:
@@ -367,6 +414,10 @@ def serve(port, database, executable, slack, github):
                 stop.wait(0.25)
             else:
                 dispatch(database, job, executable, slack, token, github)
+
+    def replies():
+        while not stop.wait(2):
+            send_ready_replies(database, executable, slack, token)
 
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *_):
@@ -401,14 +452,18 @@ def serve(port, database, executable, slack, github):
             self.wfile.write(answer)
 
     with ThreadingHTTPServer(("127.0.0.1", port), Handler) as server:
-        worker = threading.Thread(target=work, daemon=True)
-        worker.start()
+        workers = [threading.Thread(target=work, daemon=True)]
+        if slack is not None and slack.automatic_replies:
+            workers.append(threading.Thread(target=replies, daemon=True))
+        for worker in workers:
+            worker.start()
         try:
             print(f"Bot bridge listening on 127.0.0.1:{port}", flush=True)
             server.serve_forever()
         finally:
             stop.set()
-            worker.join()
+            for worker in workers:
+                worker.join()
 
 
 def secret(name):
@@ -442,9 +497,7 @@ def main():
             job, result = database.sent(args.event)
             if slack is None or not slack.authorizes(job):
                 raise ValueError("The original Slack binding is no longer authorized")
-            draft = run_tsumugi(executable, "reply-draft", job, "--session", result["session"],
-                                "--reference", result["reference"])
-            text = draft.get("text")
+            text = reply_draft(executable, job, result)
             if not text:
                 raise ValueError("No reply available")
             # Display control characters as data even when stdout is a terminal.

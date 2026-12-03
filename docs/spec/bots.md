@@ -118,9 +118,9 @@ does.
 ### Local external entry
 
 ```
-tsumugi bot prompt <bot-id> --project <project-id> --json < message.txt
+tsumugi bot prompt <bot-id> --project <project-id> [--slack-reply] --json < message.txt
 tsumugi bot reply-draft <bot-id> --project <project-id> --session <session-id> \
-    --reference <reference> --json
+    --reference <reference> [--slack-reply] --json
 ```
 
 `prompt` reads a text message from standard input, opens the addressed Home
@@ -129,6 +129,10 @@ its JSON result names the session, its code, and a reference for the prompt.
 The local `reply-draft` command uses the session and reference to retrieve
 the matching turn's assistant prose once available. Its result is local
 and may contain private information.
+
+The Slack bridge passes `--slack-reply` on the prompt to ask the bot to
+designate its final answer for Slack. The same flag on `reply-draft` reads
+only the final answer designated for that request.
 
 ## Slack
 
@@ -158,7 +162,8 @@ The bridge takes a JSON configuration file with these fields:
     "channel_id": "D012ABCDEF",
     "allowed_users": ["U012ABCDEF"],
     "project": "full-project-id",
-    "bot": "full-bot-id"
+    "bot": "full-bot-id",
+    "automatic_replies": false
   }
 }
 ```
@@ -179,9 +184,21 @@ python3 crates/host/integrations/bot_bridge.py --config bridge.json reply <event
 ```
 
 Send a message in the bound DM. Slack receives a delivery receipt in its
-thread. Use `pending` to find the event and `draft` to read its bot reply
-locally, then use `reply` to send reviewed text back to that same thread.
-The bridge checks the binding again when sending. A failed or unconfirmed
+thread. With `automatic_replies` omitted or false, use `pending` to find the
+event and `draft` to read its bot reply locally. Use `reply` to send reviewed
+text back to that same thread.
+
+Set `automatic_replies` to true for an authorized DM when the bot can be
+trusted to decide what that audience may read. For new messages, the bridge
+can post a designated final answer to the initiating thread for ten minutes
+after confirming prompt delivery. Think of the bot as having permission to
+share what it writes in that answer with Slack and the authorized recipient.
+The rest of the transcript stays local. If no designated answer is found in
+time, the answer can still be reviewed locally.
+
+The bridge checks the binding again when sending. Keep the same database to
+resume waiting for outstanding automatic replies after a restart. Restart
+the bridge to apply changes to its settings. A failed or unconfirmed
 delivery is recorded for review. The bridge does not replay attempts whose
 effects may have happened.
 
@@ -262,8 +279,11 @@ claiming a review or lost confirmation, check its Home Chat and the
 - an external address requires the full ids of a bot and its project
 - external prompt text cannot become a terminal command or carry control keys
 - a reply draft stays within the referenced turn and contains only assistant prose
+- an automatic Slack draft contains only the last answer designated for its own request
 - Slack accepts signed messages from the bound app, workspace, DM and user
 - Slack dispatch uses the local bot entry and sends only a fixed receipt
+- an opted-in Slack answer reaches the initiating thread without a local approval after restart
+- automatic replies respect the current Slack binding and original opt-in
 - an approved reply goes only to the original authorized Slack thread
 - queued events survive restart and claimed events are never replayed
 - GitHub routes signed submitted reviews for the bound repository and pull request author

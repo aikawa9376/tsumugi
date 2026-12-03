@@ -1,3 +1,4 @@
+from dataclasses import replace
 import hashlib
 import hmac
 import json
@@ -8,7 +9,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from bot_bridge import Database, GitHub, Slack, SlackThread, dispatch, post_approved
+from bot_bridge import Database, GitHub, Slack, SlackThread, dispatch, post_approved, send_ready_replies
 
 
 SLACK = Slack("T1", "A1", "D1", frozenset({"U1"}), "project-id", "bot-id")
@@ -131,6 +132,60 @@ class BotBridgeTest(unittest.TestCase):
                 "token", job.thread, "Tsumugi delivered your message. A reviewed reply can be posted here.",
             )
             self.assertEqual(database.sent(job.id)[1], delivery)
+
+    def test_an_opted_in_slack_answer_reaches_the_initiating_thread_without_local_approval_after_restart(self):
+        slack = replace(SLACK, automatic_replies=True)
+        with tempfile.TemporaryDirectory() as path:
+            file = Path(path) / "events.sqlite3"
+            database = Database(file)
+            body = json.dumps(slack_event()).encode()
+            job = slack.receive(signed_slack(body), body, "test-key", NOW)
+            database.enqueue(job)
+            delivery = {"session": "abc", "code": "abcd", "reference": "reference"}
+            with (patch("bot_bridge.time.time", return_value=NOW),
+                  patch("bot_bridge.run_tsumugi", side_effect=[
+                      delivery, {"text": None}, {"text": "The build finished."},
+                  ]) as run,
+                  patch("bot_bridge.post_slack") as post):
+                dispatch(database, database.claim(), "tsumugi", slack, "token")
+                run.assert_called_once_with("tsumugi", "prompt", job, "--slack-reply", text=job.text)
+                database = Database(file)
+                send_ready_replies(database, "tsumugi", slack, "token")
+                self.assertEqual(post.call_count, 1)
+                send_ready_replies(database, "tsumugi", slack, "token")
+                send_ready_replies(Database(file), "tsumugi", slack, "token")
+                run.assert_called_with("tsumugi", "reply-draft", job, "--session", "abc",
+                                       "--reference", "reference", "--slack-reply")
+                self.assertEqual(run.call_count, 3)
+                self.assertEqual(post.call_count, 2)
+                post.assert_called_with("token", job.thread, "The build finished.")
+            self.assertEqual(database.pending(), [])
+
+    def test_automatic_replies_respect_the_current_binding_and_original_opt_in(self):
+        slack = replace(SLACK, automatic_replies=True)
+        with tempfile.TemporaryDirectory() as path:
+            database = Database(Path(path) / "events.sqlite3")
+            manual = json.dumps(slack_event()).encode()
+            automatic = json.dumps(dict(slack_event(), event_id="Ev456")).encode()
+            database.enqueue(SLACK.receive(signed_slack(manual), manual, "test-key", NOW))
+            database.enqueue(slack.receive(signed_slack(automatic), automatic, "test-key", NOW))
+            delivery = {"session": "abc", "code": "abcd", "reference": "reference"}
+            with (patch("bot_bridge.time.time", return_value=NOW),
+                  patch("bot_bridge.run_tsumugi", return_value=delivery) as run,
+                  patch("bot_bridge.post_slack") as post):
+                dispatch(database, database.claim(), "tsumugi", slack, "token")
+                self.assertNotIn("--slack-reply", run.call_args.args)
+                dispatch(database, database.claim(), "tsumugi", slack, "token")
+                run.reset_mock()
+                post.reset_mock()
+                send_ready_replies(database, "tsumugi", SLACK, "token")
+                send_ready_replies(database, "tsumugi", replace(slack, users=frozenset({"U2"})), "token")
+                run.assert_not_called()
+                post.assert_not_called()
+                run.return_value = {"text": "A reply for the opted-in event"}
+                send_ready_replies(database, "tsumugi", slack, "token")
+                run.assert_called_once()
+                self.assertEqual(run.call_args.args[2].id, "slack/Ev456")
 
     def test_github_routes_signed_submitted_reviews_for_the_bound_repository_and_pull_request_author(self):
         body = github_event()

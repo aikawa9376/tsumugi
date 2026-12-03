@@ -11,7 +11,7 @@ use crate::delegation::Error;
 use crate::delegation::store::BotChange;
 use crate::watch::Watched;
 
-const USAGE: &str = "usage: tsumugi bot <list | show <bot> | create --name <name> [--description <text>] [--profile <profile>] [--model <model>] | edit <bot> [--name <name>] [--description <text>] [--profile <profile> | --default-profile] [--model <model> | --default-model] | delete <bot> | chat <bot> [--new] | prompt <bot-id> | reply-draft <bot-id> --session <session-id> --reference <reference>> --project <project> [--json] [--instance <name>]";
+const USAGE: &str = "usage: tsumugi bot <list | show <bot> | create --name <name> [--description <text>] [--profile <profile>] [--model <model>] | edit <bot> [--name <name>] [--description <text>] [--profile <profile> | --default-profile] [--model <model> | --default-model] | delete <bot> | chat <bot> [--new] | prompt <bot-id> [--slack-reply] | reply-draft <bot-id> --session <session-id> --reference <reference> [--slack-reply]> --project <project> [--json] [--instance <name>]";
 
 #[derive(Debug, PartialEq, Eq)]
 struct Asked {
@@ -36,17 +36,22 @@ enum What {
         bot: String,
         fresh: bool,
     },
-    Prompt(String),
+    Prompt {
+        bot: String,
+        slack_reply: bool,
+    },
     ReplyDraft {
         bot: String,
         session: String,
         reference: String,
+        slack_reply: bool,
     },
 }
 
 fn parse(args: &[String]) -> Option<Asked> {
     let (verb, mut rest) = args.split_first()?;
     let (mut json, mut fresh) = (false, false);
+    let mut slack_reply = false;
     let mut project = None;
     let (mut session, mut reference) = (None, None);
     let (mut name, mut description) = (None, None);
@@ -78,6 +83,7 @@ fn parse(args: &[String]) -> Option<Asked> {
             ("chat", "--new") if !fresh => fresh = true,
             ("reply-draft", "--session") if session.is_none() => session = Some(value()?),
             ("reply-draft", "--reference") if reference.is_none() => reference = Some(value()?),
+            ("prompt" | "reply-draft", "--slack-reply") if !slack_reply => slack_reply = true,
             (_, flag) if flag.starts_with("--") => return None,
             (_, word) => words.push(word.to_owned()),
         }
@@ -109,11 +115,15 @@ fn parse(args: &[String]) -> Option<Asked> {
             bot: bot.clone(),
             fresh,
         },
-        ("prompt", [bot]) => What::Prompt(bot.clone()),
+        ("prompt", [bot]) => What::Prompt {
+            bot: bot.clone(),
+            slack_reply,
+        },
         ("reply-draft", [bot]) => What::ReplyDraft {
             bot: bot.clone(),
             session: session?,
             reference: reference?,
+            slack_reply,
         },
         _ => return None,
     };
@@ -130,7 +140,7 @@ pub fn cli(args: &[String]) -> i32 {
         eprintln!("{USAGE}");
         return 2;
     };
-    let input = if matches!(parsed.what, What::Prompt(_)) {
+    let input = if matches!(parsed.what, What::Prompt { .. }) {
         let mut text = String::new();
         let input = std::io::stdin()
             .take(crate::bots::MAX_MESSAGE as u64 + 1)
@@ -203,7 +213,7 @@ async fn carry_out(
     use crate::delegation::Code;
     use crate::delegation::app::{root, with_store};
     let refused = |message| Error::new(Code::Refused, message);
-    if crate::remote::active() && matches!(what, What::Prompt(_) | What::ReplyDraft { .. }) {
+    if crate::remote::active() && matches!(what, What::Prompt { .. } | What::ReplyDraft { .. }) {
         return Err(refused(
             "Use the bot integration command on the work machine".into(),
         ));
@@ -245,17 +255,24 @@ async fn carry_out(
             let opened = bots::open_chat(watched, found.id.clone(), fresh, None).await?;
             Shown::Chat(found, opened.chat)
         }
-        What::Prompt(bot) => Shown::Prompt(
-            bots::prompt(watched, project, bot, &input.unwrap_or_default())
-                .await
-                .map_err(refused)?,
+        What::Prompt { bot, slack_reply } => Shown::Prompt(
+            bots::prompt(
+                watched,
+                project,
+                bot,
+                &input.unwrap_or_default(),
+                slack_reply,
+            )
+            .await
+            .map_err(refused)?,
         ),
         What::ReplyDraft {
             bot,
             session,
             reference,
+            slack_reply,
         } => Shown::ReplyDraft(
-            bots::draft(watched, project, bot, &session, reference)
+            bots::draft(watched, project, bot, &session, reference, slack_reply)
                 .await
                 .map_err(refused)?,
         ),
@@ -381,6 +398,36 @@ mod tests {
             })
         );
         assert_eq!(asked(&["create", "--project", "ec", "--new"]), None);
+        assert_eq!(
+            asked(&["prompt", "rev", "--project", "ec", "--slack-reply"]),
+            Some(What::Prompt {
+                bot: "rev".into(),
+                slack_reply: true,
+            })
+        );
+        assert_eq!(
+            asked(&[
+                "reply-draft",
+                "rev",
+                "--project",
+                "ec",
+                "--session",
+                "abc",
+                "--reference",
+                "reference",
+                "--slack-reply",
+            ]),
+            Some(What::ReplyDraft {
+                bot: "rev".into(),
+                session: "abc".into(),
+                reference: "reference".into(),
+                slack_reply: true,
+            })
+        );
+        assert_eq!(
+            asked(&["chat", "rev", "--project", "ec", "--slack-reply"]),
+            None
+        );
         assert_eq!(asked(&["frobnicate", "--project", "ec"]), None);
     }
 
