@@ -17,8 +17,8 @@ calls it made, but not what the calls returned or when anything was said.
 Cursor CLI runs through an adapter that starts it, asks whether its login
 stands, reads how it stands from its screen by rules Tsumugi ships, and reads
 its conversations from the transcripts it keeps. A session's conversation is
-the one it began in its directory, when only one did. Tsumugi loads no
-integration into Cursor and lists no models or commands of its own for it.
+the one it began in its directory, when only one did. Tsumugi loads no hooks
+or plugin into Cursor and lists no models or commands of its own for it.
 
 ## Alternatives considered
 

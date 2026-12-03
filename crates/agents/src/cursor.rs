@@ -5,6 +5,7 @@
 
 use super::*;
 
+pub mod mcp;
 mod past;
 mod transcript;
 
@@ -177,11 +178,12 @@ fn options(context: &AgentContext) -> Vec<String> {
     args
 }
 
-/// A session kept from changing anything: Cursor's ask mode answers without
-/// editing, and its sandbox is on.
+/// A session kept from changing anything outside its directory: its sandbox
+/// is on. It stays in agent mode, as Cursor's ask and plan modes take away
+/// the MCP tools a session reaches Tsumugi through.
 pub fn read_only(context: &mut AgentContext) {
     if let Some(options) = context.cursor_mut() {
-        options.mode = "ask".into();
+        options.mode = String::new();
         options.sandbox = "enabled".into();
     }
 }
@@ -246,12 +248,15 @@ mod tests {
     }
 
     #[test]
-    fn a_read_only_session_asks_in_a_sandbox() {
-        let mut context = AgentContext::builtin(Agent::Cursor);
+    fn a_read_only_session_runs_in_agent_mode_in_its_sandbox() {
+        let mut context = with(CursorOptions {
+            mode: "ask".into(),
+            ..CursorOptions::default()
+        });
         read_only(&mut context);
         assert_eq!(
             Cursor.start_args(&context, "", "", ""),
-            ["--mode", "ask", "--sandbox", "enabled"]
+            ["--sandbox", "enabled"]
         );
     }
 

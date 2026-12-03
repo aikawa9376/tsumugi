@@ -615,6 +615,44 @@ where
     }
 }
 
+/// The server outside a session Tsumugi started, as one an agent's
+/// configuration names for every run starts it: it offers no tools, so the
+/// agent runs as it would without it rather than reporting a server that
+/// failed.
+pub async fn run_outside<R, W>(mut input: R, mut output: W) -> Result<()>
+where
+    R: AsyncBufRead + Unpin,
+    W: AsyncWrite + Unpin,
+{
+    loop {
+        if input.fill_buf().await.map_err(Error::storage)?.is_empty() {
+            return Ok(());
+        }
+        let bytes = protocol::read_frame(&mut input).await?;
+        let Ok(request) = serde_json::from_slice::<Value>(&bytes) else {
+            continue;
+        };
+        let Some(id) = request.get("id").cloned() else {
+            continue;
+        };
+        let mut answer = match request["method"].as_str().unwrap_or_default() {
+            "initialize" => json!({"result": {
+                "protocolVersion": request["params"]["protocolVersion"].as_str().unwrap_or("2025-11-25"),
+                "serverInfo": {"name": "tsumugi", "version": env!("CARGO_PKG_VERSION")},
+                "capabilities": {"tools": {}},
+                "instructions": "Tsumugi's tools are offered only in a session Tsumugi started.",
+            }}),
+            "ping" => json!({"result": {}}),
+            "tools/list" => json!({"result": {"tools": []}}),
+            _ => json!({"error": {"code": -32601, "message": "Method not found"}}),
+        };
+        answer["jsonrpc"] = json!("2.0");
+        answer["id"] = id;
+        protocol::write_frame(&mut output, &answer).await?;
+        output.flush().await.map_err(Error::storage)?;
+    }
+}
+
 async fn tool_answer(
     daemon: &impl Daemon,
     command: std::result::Result<Command, String>,
@@ -863,8 +901,19 @@ pub fn cli(args: &[String]) -> i32 {
         }
     };
     let (Ok(credential), Ok(root)) = (std::env::var(TOKEN_ENV), std::env::var(ROOT_ENV)) else {
-        eprintln!("tsumugi: the MCP server runs only in a session Tsumugi started");
-        return 1;
+        eprintln!("tsumugi: outside a session Tsumugi started, the MCP server offers no tools");
+        let served = crate::cli::serving_runtime()
+            .map_err(Error::storage)
+            .and_then(|runtime| {
+                runtime.block_on(run_outside(
+                    BufReader::new(tokio::io::stdin()),
+                    tokio::io::stdout(),
+                ))
+            });
+        return match served {
+            Ok(()) => 0,
+            Err(error) => crate::cli::failed(error, 1),
+        };
     };
     let result = crate::cli::serving_runtime()
         .map_err(Error::storage)
@@ -1105,6 +1154,37 @@ mod tests {
 
     fn rpc(id: u64, method: &str, params: Value) -> Value {
         json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params})
+    }
+
+    #[tokio::test]
+    async fn outside_a_session_tsumugi_started_the_server_answers_with_no_tools() {
+        let input: Vec<u8> = [
+            rpc(1, "initialize", json!({"protocolVersion": "2025-06-18"})),
+            json!({"jsonrpc": "2.0", "method": "notifications/initialized"}),
+            rpc(2, "tools/list", json!({})),
+            rpc(
+                3,
+                "tools/call",
+                json!({"name": "sessions", "arguments": {}}),
+            ),
+        ]
+        .iter()
+        .flat_map(|line| format!("{line}\n").into_bytes())
+        .collect();
+        let mut output = Vec::new();
+        run_outside(BufReader::new(&input[..]), &mut output)
+            .await
+            .unwrap();
+        let out: Vec<Value> = String::from_utf8(output)
+            .unwrap()
+            .lines()
+            .map(|line| serde_json::from_str(line).unwrap())
+            .collect();
+        assert_eq!(out.len(), 3);
+        assert_eq!(out[0]["id"], 1);
+        assert_eq!(out[0]["result"]["protocolVersion"], "2025-06-18");
+        assert_eq!(out[1]["result"]["tools"], json!([]));
+        assert_eq!(out[2]["error"]["code"], -32601);
     }
 
     #[tokio::test]

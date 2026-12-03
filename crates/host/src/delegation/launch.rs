@@ -85,10 +85,10 @@ impl Delegation {
             // Pi has no flag for a server of one run; the extension tsumugi loads
             // into it registers tsumugi's, for a session that carries its credential.
             Agent::Pi => Vec::new(),
-            // Cursor takes servers only from the `mcp.json` its configuration
-            // and projects keep, never from a flag of one run, and Tsumugi writes
-            // none into them: a Cursor session starts no sessions of its own.
-            Agent::Cursor => Vec::new(),
+            // Cursor takes servers only from the `mcp.json` files it reads for
+            // every run, where Tsumugi puts its own before starting it; it
+            // inherits the session's credential from its environment.
+            Agent::Cursor => tsumugi_agents::cursor::mcp::args(),
             // A command agent is given no server either: Tsumugi knows no way to
             // hand one to a program it has no adapter for.
             Agent::Generic => Vec::new(),
@@ -330,6 +330,12 @@ mod tests {
                 .environment()
                 .contains(&(TOKEN_ENV.into(), "secret".into()))
         );
+    }
+
+    #[test]
+    fn cursor_uses_the_server_its_mcp_json_names_without_asking() {
+        let args = delegation(None).args(Agent::Cursor, Path::new("/bin/tsumugi"));
+        assert_eq!(args, ["--approve-mcps"]);
     }
 
     #[test]

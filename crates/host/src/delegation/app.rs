@@ -213,6 +213,15 @@ pub async fn prepare(
     let context =
         crate::programs::starting(settings, Some(request.agent), request.profile.as_ref())?;
     crate::programs::ready(&context, &request.cwd, &request.env)?;
+    // Only once Cursor is found, so a missing one writes nothing of Tsumugi's
+    // into the user's files. A session it cannot be written for still starts,
+    // without Tsumugi's tools.
+    if request.agent == Agent::Cursor
+        && let Err(error) =
+            tsumugi_agents::cursor::mcp::register(&tsumugi_model::paths::home(), program)
+    {
+        tracing::warn!(%error, "Cursor was not given Tsumugi's MCP server");
+    }
     let asked = tsumugi_agents::AgentContext {
         tsumugi: program.to_path_buf(),
         ..context

@@ -123,11 +123,19 @@ line in OpenCode.
 
 Cursor CLI sessions are started in Cursor's own terminal interface and shown
 as it stands by its screen alone. Tsumugi can override its model, and a
-read-only session runs in its ask mode and sandbox. Cursor has no account usage
-to show. Its conversation's links and files are listed in the details panel,
-and its conversations are listed and resumed like the others
-([resuming](#resuming-a-past-conversation)), but cannot be forked. A Cursor
-session starts no sessions of its own.
+read-only session runs in its sandbox, in agent mode, so it can still use
+Tsumugi's tools; within its directory it is not kept from editing. Cursor has
+no account usage to show. Its conversation's links and files are listed in
+the details panel, and its conversations are listed and resumed like the
+others ([resuming](#resuming-a-past-conversation)), but cannot be forked.
+
+Cursor takes MCP servers only from the configuration it reads for every run,
+so before a Cursor session starts, once Cursor's program is found, Tsumugi
+puts its `tsumugi` server in the `~/.cursor/mcp.json` of the work machine,
+keeping every other server there, and starts Cursor approving its servers.
+A file that is not JSON is left as it is, and the session then starts without
+Tsumugi's tools. Cursor runs outside Tsumugi, such as Cursor's editor, find
+the server too, but it offers them no tools.
 
 ### Command agents
 
