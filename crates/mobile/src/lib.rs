@@ -7,7 +7,7 @@ pub mod link;
 pub mod machines;
 pub mod pairing;
 pub mod reply;
-pub mod waits;
+pub mod sessions;
 
 pub use ffi::*;
 

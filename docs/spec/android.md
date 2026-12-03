@@ -1,8 +1,8 @@
 # The Android app
 
-The Android app shows which sessions on a work machine wait on you, with the
-recent words that say why, and sends a short reply to one whose turn ended.
-It is a paired client of the machine's gateway like any other
+The Android app lets you browse the sessions on a work machine, read their
+timeline and conversation, and send text to a session. It is a paired client
+of the machine's gateway like any other
 ([paired work machines](remote-execution.md#paired-work-machines)), reached
 directly over the local network, a VPN you already run, or Tailcat over the
 internet. Tailcat is built into the app and needs no separate VPN or account.
@@ -34,48 +34,43 @@ pairing again. The app keeps that address privately because it contains a secret
 Forgetting a machine in the app does not revoke the phone there: `tsumugi remote
 revoke` or Settings on the work machine does.
 
-## What waits
+## Sessions
 
-The app lists the sessions of the machine that wait on you,
-the one that began to wait last first, each with its name, its workspace, its
-agent, and the last words of you and of its agent in its conversation, where
-the work host reads them.
+The app lists the sessions on the selected machine. The sessions waiting on
+you appear first, with the last words of you and your agent where the host
+reads them. A session waits on you when its turn ends or when it asks a
+question or for permission. A sleeping or exited session can still be read
+while the work host lists it.
 
-A session waits on you while its turn has ended, or while it asks a question
-or for a permission. One that rests, hibernated or exited, does not. The work
-host numbers each wait as it begins: a session that works and waits again, or
-comes to wait on something else, waits anew.
+Open a session to read the conversation the work host makes available, in its
+original order, and the session's recorded timeline, including task status,
+progress and changes. What appears depends on what the session and its agent
+recorded. A question or permission dialog is answered at a window.
 
-A question or a permission dialog is shown as waiting to be answered at a
-window; the app does not answer it.
+## Sending
 
-## Replying
+The app sends text through a running session's normal prompt. A reply to a
+numbered wait names that wait, so the work host refuses it if another client
+answered it or the session moved on. Messages can also be sent when a session
+accepts its normal prompt outside a numbered wait.
 
-A session whose turn ended takes a reply written in the app, typed into its
-prompt as a window's prompt would type it, without attachments. A reply names
-the wait it answers, and the work host types it only while the session still
-stands in that wait: a reply to a session another window answered meanwhile,
-or that moved on, is refused and nothing is typed.
-
-A reply is sent once. The app never sends it again by itself, and a draft is
-kept until its reply is known to have been typed. The app tells apart a reply
-that was not sent, as when the machine could not be reached, one the machine
-refused, and one whose outcome was lost after it was sent. The last may have
-been typed, so the app sends nothing more to that wait: you look at the
-session before replying again, and a later wait of the same session takes the
-draft again.
+The app keeps a draft for each session on each machine until the host confirms
+it was typed. It distinguishes a send that never reached the host, a refusal,
+and an unconfirmed outcome. The app never resends by itself. An unconfirmed
+reply cannot be sent again to the same wait. After an unconfirmed ordinary
+message, you can review the conversation and explicitly allow another send.
 
 ## Connection
 
 The app connects while it is in front and lets the connection go when it is
 not; it keeps nothing running in the background and tells you of nothing
 while closed. Each time it comes to the front, or after losing the connection,
-it takes the whole work again. The app also reconnects when Android changes
-the default network. While it is not connected it shows the waits it
-was last told and how long ago that was, and tries again.
+it takes the whole work again and resumes reading the selected session. The app
+also reconnects when Android changes the default network. While disconnected,
+it shows the work it last received and how long ago that was.
 
 The app prefers the local address and discovery before falling back to Tailcat.
-Replies use the active connection route and are never retried on another route.
+Messages use the active connection route and are never retried on another route.
 If the saved address fails, the app looks for the paired key on the local
 network and can follow the machine to a new address after verifying its key.
 The app tells an unreachable machine apart from a different machine at the

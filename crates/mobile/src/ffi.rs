@@ -1,20 +1,20 @@
 //! What the app's Kotlin calls, through the bindings uniffi generates: the
-//! phone with its key and its machines, pairing, watching a machine's waits
-//! and replying to one.
+//! phone with its key and its machines, pairing, browsing work and sending prompts.
 
-use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex, Weak};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use tokio::sync::watch;
 use tsumugi_model::Agent;
 use tsumugi_net::{Fingerprint, Identity, Remote};
+use tsumugi_protocol::RemoteInfo;
 
 use crate::link::{self, LinkError};
 use crate::machines::{self, Machine, Machines};
 use crate::pairing::{self, Step};
-use crate::reply::{Outcome, Replies};
-use crate::waits::{Answer, Waiting};
+use crate::reply::{Outcome, Replies, ReplyKey};
+use crate::sessions::{self, SessionDetail, SessionEntry};
 
 /// The longest a lost connection waits before it is tried again.
 const BACKOFF: Duration = Duration::from_secs(30);
@@ -95,7 +95,20 @@ pub trait Tailcat: Send + Sync {
 
 struct SelectedRoute {
     remote: Remote,
-    _bridge: Option<Arc<Route>>,
+    identity: RemoteInfo,
+    generation: String,
+    bridge: Option<Arc<Route>>,
+}
+
+struct LiveWork {
+    route: Arc<SelectedRoute>,
+    sessions: Vec<SessionEntry>,
+}
+
+#[derive(Default)]
+struct WatchState {
+    live: Option<LiveWork>,
+    stopped: bool,
 }
 
 struct Route {
@@ -138,54 +151,13 @@ impl Drop for Receiving<'_> {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
-pub enum WaitAnswer {
-    Reply,
-    AtWindow { asks: String },
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
-pub struct WaitEntry {
-    pub session: String,
-    pub wait: u64,
-    pub name: String,
-    pub workspace: String,
-    /// What the user calls the agent.
-    pub agent: String,
-    /// The agent as a reply names it.
-    pub agent_key: String,
-    pub answer: WaitAnswer,
-    pub last_user: Option<String>,
-    pub last_agent: Option<String>,
-}
-
-impl From<Waiting> for WaitEntry {
-    fn from(waiting: Waiting) -> Self {
-        Self {
-            session: waiting.session,
-            wait: waiting.wait,
-            name: waiting.name,
-            workspace: waiting.workspace,
-            agent: waiting.agent.label().into(),
-            agent_key: waiting.agent.key().into(),
-            answer: match waiting.answer {
-                Answer::Reply => WaitAnswer::Reply,
-                Answer::AtWindow { asks } => WaitAnswer::AtWindow { asks },
-            },
-            last_user: waiting.last_user,
-            last_agent: waiting.last_agent,
-        }
-    }
-}
-
 /// How the connection to a machine stands.
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
 pub enum Standing {
     Connecting,
-    /// The waits told are the machine's as they are now.
+    /// The work told is the machine's as it is now.
     Live,
-    /// Lost, and tried again shortly; the waits told last are as old as
-    /// the last of them.
+    /// Lost, and tried again shortly.
     Lost {
         why: String,
     },
@@ -235,7 +207,7 @@ impl From<Outcome> for ReplyOutcome {
 #[uniffi::export(with_foreign)]
 pub trait WorkListener: Send + Sync {
     fn standing(&self, standing: Standing);
-    fn waits(&self, waits: Vec<WaitEntry>);
+    fn work(&self, generation: String, sessions: Vec<SessionEntry>, detail: Option<SessionDetail>);
 }
 
 #[uniffi::export(with_foreign)]
@@ -254,7 +226,6 @@ pub struct Phone {
     runtime: tokio::runtime::Runtime,
     replies: Mutex<Replies>,
     tailcat: Arc<dyn Tailcat>,
-    routes: Arc<Mutex<HashMap<Fingerprint, Weak<SelectedRoute>>>>,
 }
 
 /// A task the phone runs, ended when stopped or let go.
@@ -273,6 +244,57 @@ impl Task {
 impl Drop for Task {
     fn drop(&mut self) {
         self.task.abort();
+    }
+}
+
+/// One foreground watch, bound to a paired machine for its lifetime.
+#[derive(uniffi::Object)]
+pub struct WorkWatch {
+    key: Fingerprint,
+    task: tokio::task::AbortHandle,
+    selection: watch::Sender<Option<String>>,
+    state: Arc<Mutex<WatchState>>,
+}
+
+#[uniffi::export]
+impl WorkWatch {
+    pub fn select(&self, session: Option<String>) {
+        self.selection.send_replace(session);
+    }
+
+    pub fn stop(&self) {
+        let mut state = self.state.lock().unwrap();
+        state.stopped = true;
+        state.live = None;
+        self.task.abort();
+    }
+}
+
+impl Drop for WorkWatch {
+    fn drop(&mut self) {
+        self.stop();
+    }
+}
+
+impl WorkWatch {
+    fn route_for(
+        &self,
+        generation: &str,
+        session: &str,
+        agent: &str,
+        wait: Option<u64>,
+    ) -> Option<Arc<SelectedRoute>> {
+        if self.selection.borrow().as_deref() != Some(session) {
+            return None;
+        }
+        let state = self.state.lock().unwrap();
+        let live = state.live.as_ref()?;
+        (live.route.generation == generation
+            && live
+                .sessions
+                .iter()
+                .any(|entry| entry.accepts(session, agent, wait)))
+        .then(|| live.route.clone())
     }
 }
 
@@ -300,7 +322,6 @@ impl Phone {
             runtime,
             replies: Mutex::default(),
             tailcat,
-            routes: Arc::default(),
         }))
     }
 
@@ -450,57 +471,82 @@ impl Phone {
         self.machines.lock().unwrap().forget(&key).map_err(failed)
     }
 
-    /// Watch the waits of the machine of `key`, telling `listener` how the
-    /// connection stands and each time they change, connecting again while
-    /// it is lost.
+    /// Watch a paired machine and the selected session, reconnecting while lost.
     pub fn watch(
         &self,
         key: String,
+        session: Option<String>,
         multicast: Arc<dyn Multicast>,
         listener: Arc<dyn WorkListener>,
-    ) -> Result<Arc<Task>, PhoneError> {
+    ) -> Result<Arc<WorkWatch>, PhoneError> {
         let key = self::key(&key)?;
         let machine = self.machines.lock().unwrap().get(&key).map_err(failed)?;
         let mut remote = Remote::new(self.identity.clone(), key, machine.address.clone());
         let tailcat = self.tailcat.clone();
-        let routes = self.routes.clone();
         let identity = self.identity.clone();
         let kept = self.machines.clone();
+        let (selection, selected) = watch::channel(session);
+        let state = Arc::new(Mutex::new(WatchState::default()));
+        let current = state.clone();
         let task = self.runtime.spawn(async move {
             let mut backoff = Duration::from_secs(1);
             let mut route: Option<Arc<Route>> = None;
             loop {
                 listener.standing(Standing::Connecting);
-                let selected = Arc::new(SelectedRoute {
-                    remote: remote.clone(),
-                    _bridge: route.clone(),
-                });
-                routes
-                    .lock()
-                    .unwrap()
-                    .insert(key, Arc::downgrade(&selected));
                 let mut live = false;
                 let mut error = if remote.address().is_empty() {
                     LinkError::Lost("No local address".into())
                 } else {
-                    link::watch(&remote, |waits| {
-                        if !live {
-                            live = true;
-                            listener.standing(Standing::Live);
+                    match link::info(&remote).await {
+                        Ok(info) => {
+                            let target = Arc::new(SelectedRoute {
+                                remote: remote.clone(),
+                                generation: format!(
+                                    "{}:{}",
+                                    info.work.generation, info.terminal.generation
+                                ),
+                                identity: info,
+                                bridge: route.clone(),
+                            });
+                            link::watch(&remote, &target.identity, selected.clone(), |shown| {
+                                let Some(shown) = shown else {
+                                    current.lock().unwrap().live = None;
+                                    live = false;
+                                    listener.standing(Standing::Connecting);
+                                    return;
+                                };
+                                let sessions = sessions::sessions(shown.work());
+                                {
+                                    let mut state = current.lock().unwrap();
+                                    if state.stopped {
+                                        return;
+                                    }
+                                    state.live = Some(LiveWork {
+                                        route: target.clone(),
+                                        sessions: sessions.clone(),
+                                    });
+                                }
+                                listener.work(
+                                    target.generation.clone(),
+                                    sessions,
+                                    shown.take_detail().flatten(),
+                                );
+                                if !live {
+                                    live = true;
+                                    listener.standing(Standing::Live);
+                                }
+                            })
+                            .await
                         }
-                        listener.waits(waits.into_iter().map(WaitEntry::from).collect());
-                    })
-                    .await
-                };
-                {
-                    let mut routes = routes.lock().unwrap();
-                    if routes
-                        .get(&key)
-                        .is_some_and(|current| current.ptr_eq(&Arc::downgrade(&selected)))
-                    {
-                        routes.remove(&key);
+                        Err(error) => error,
                     }
+                };
+                current.lock().unwrap().live = None;
+                if live {
+                    listener.standing(Standing::Connecting);
+                    backoff = Duration::from_secs(1);
                 }
+                let via_tailcat = route.is_some();
                 if matches!(error, LinkError::Lost(_) | LinkError::OtherMachine) {
                     match recover(&identity, key, remote.address(), multicast.as_ref()).await {
                         Ok(Some(found)) => {
@@ -547,64 +593,69 @@ impl Phone {
                     return;
                 }
                 let why = if matches!(error, LinkError::Lost(_)) {
-                    connection_failure(error.to_string(), selected._bridge.is_some())
+                    connection_failure(error.to_string(), via_tailcat)
                 } else {
                     error.to_string()
                 };
                 listener.standing(Standing::Lost { why });
-                if live {
-                    backoff = Duration::from_secs(1);
-                }
                 tokio::time::sleep(backoff).await;
                 backoff = (backoff * 2).min(BACKOFF);
             }
         });
-        Ok(Arc::new(Task {
+        Ok(Arc::new(WorkWatch {
+            key,
             task: task.abort_handle(),
+            selection,
+            state,
         }))
     }
 
-    /// Reply `text` to the wait `wait` of `session`, whose agent is
-    /// `agent`, on the machine of `key`. Waits for the outcome; called off
-    /// the main thread.
-    pub fn reply(
+    /// Send via the view the user acted on. Called off the main thread.
+    pub fn send_prompt(
         &self,
-        key: String,
+        watch: Arc<WorkWatch>,
+        generation: String,
         session: String,
         agent: String,
-        wait: u64,
+        wait: Option<u64>,
         text: String,
     ) -> ReplyOutcome {
-        let not_sent = |why: String| ReplyOutcome::NotSent { why };
-        let parsed = match self::key(&key) {
-            Ok(key) => key,
-            Err(error) => return not_sent(error.to_string()),
+        let not_sent = |why: &str| ReplyOutcome::NotSent { why: why.into() };
+        let Some(route) = watch.route_for(&generation, &session, &agent, wait) else {
+            return not_sent("the session or connection changed before sending");
         };
-        let selected = self
-            .routes
-            .lock()
-            .unwrap()
-            .get(&parsed)
-            .and_then(Weak::upgrade);
-        let Some(selected) = selected else {
-            return not_sent("the work machine is not connected".into());
-        };
-        let remote = &selected.remote;
-        let Some(agent) = Agent::parse(&agent) else {
-            return not_sent(format!("no agent is called {agent}"));
+        let Some(kind) = Agent::parse(&agent) else {
+            return not_sent("the session's agent cannot take the message");
         };
         if text.trim().is_empty() {
-            return not_sent("the reply is empty".into());
+            return not_sent("the message is empty");
         }
-        if let Err(held) = self.replies.lock().unwrap().begin(&session, wait) {
+        let reply = wait.map(|wait| ReplyKey {
+            machine: watch.key,
+            generation: generation.clone(),
+            session: session.clone(),
+            wait,
+        });
+        if let Some(reply) = &reply
+            && let Err(held) = self.replies.lock().unwrap().begin(reply)
+        {
             return ReplyOutcome::Held {
                 why: held.to_string(),
             };
         }
-        let mut outcome = self
-            .runtime
-            .block_on(link::reply(remote, &session, agent, wait, &text));
-        if selected._bridge.is_some() {
+
+        let request = link::submit(&session, kind, wait, &text);
+        let mut outcome = self.runtime.block_on(link::send_prompt(
+            &route.remote,
+            &route.identity,
+            request,
+            || {
+                watch
+                    .route_for(&generation, &session, &agent, wait)
+                    .is_some_and(|live| Arc::ptr_eq(&live, &route))
+            },
+        ));
+        if route.bridge.is_some() {
             match &mut outcome {
                 Outcome::NotSent { why } | Outcome::Unknown { why }
                     if why.contains("127.0.0.1:") =>
@@ -614,7 +665,9 @@ impl Phone {
                 _ => {}
             }
         }
-        self.replies.lock().unwrap().end(&session, wait, &outcome);
+        if let Some(reply) = reply {
+            self.replies.lock().unwrap().end(reply, &outcome);
+        }
         outcome.into()
     }
 }

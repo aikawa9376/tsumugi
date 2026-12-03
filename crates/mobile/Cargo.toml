@@ -1,6 +1,6 @@
 [package]
 name = "tsumugi-mobile"
-description = "What the Android app asks of a work machine: pairing, the pinned connection, the sessions that wait on the user and the replies sent to them"
+description = "The Android app's paired connection, session browser, and prompts"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

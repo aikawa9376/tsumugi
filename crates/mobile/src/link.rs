@@ -3,21 +3,23 @@
 //! versions, the work watched as snapshot and patches, and a reply applied
 //! once under its own stamp.
 
+use std::collections::BTreeSet;
 use std::time::Duration;
 
 use tokio::io::{AsyncWriteExt, BufReader, ReadHalf, WriteHalf};
 use tokio::net::TcpStream;
+use tokio::sync::watch::Receiver;
 use tokio_rustls::client::TlsStream;
 use tsumugi_model::Agent;
 use tsumugi_net::{Channel, Remote};
 use tsumugi_protocol::client::Frames;
 use tsumugi_protocol::{
-    Answer, Ask, Event, Hello, MutationStamp, RemoteInfo, Request, SPOKEN, Sight, Version,
-    WorkSnapshot, agree, decode, encode,
+    Answer, Ask, Change, DetailsChange, Event, Hello, MutationStamp, RemoteInfo, Request, SPOKEN,
+    Sight, Version, WorkSnapshot, agree, decode, encode,
 };
 
 use crate::reply::{Outcome, settled};
-use crate::waits::{Waiting, conversations, waiting};
+use crate::sessions::{self, SessionDetail};
 
 /// How long a work host has to say hello, or to answer what it is asked.
 const STEP: Duration = Duration::from_secs(10);
@@ -110,7 +112,7 @@ pub struct Work {
 }
 
 impl Work {
-    pub async fn open(remote: &Remote) -> Result<Self, LinkError> {
+    pub async fn open(remote: &Remote) -> Result<(Self, Hello), LinkError> {
         let stream = remote.open(Channel::Work).await?;
         let (read, requests) = tokio::io::split(stream);
         let mut work = Self {
@@ -125,7 +127,7 @@ impl Work {
         .await?;
         loop {
             match work.next_timed().await? {
-                Event::Welcome { .. } => return Ok(work),
+                Event::Welcome { .. } => return Ok((work, hello)),
                 Event::Refused { versions: theirs } => {
                     return Err(versions(SPOKEN, &theirs)
                         .err()
@@ -183,91 +185,166 @@ impl Work {
     }
 }
 
+fn same_hosts(hello: &Hello, info: &RemoteInfo) -> bool {
+    hello.endpoint.as_ref() == Some(&info.work) && hello.terminal.as_ref() == Some(&info.terminal)
+}
+
 /// What the work host shows, as the phone keeps it.
 #[derive(Debug, Default)]
 pub struct Shown {
     work: WorkSnapshot,
-    asked: Option<std::collections::BTreeSet<String>>,
+    session: Option<String>,
+    asked: Option<Sight>,
+    syncing: bool,
+    detail_changed: bool,
 }
 
-/// What to do after an event.
 #[derive(Debug, PartialEq)]
 pub enum Next {
     Nothing,
-    /// The waits changed.
-    Tell(Vec<Waiting>),
-    /// Say to the host, then tell the waits.
-    Ask(Box<Request>, Vec<Waiting>),
+    Tell,
+    Ask(Box<Request>),
 }
 
 impl Shown {
-    /// Take `event` in; what follows from it.
     pub fn take(&mut self, event: Event) -> Next {
         match event {
-            Event::Snapshot(work) => self.work = *work,
+            Event::Snapshot(work) => {
+                self.work = *work;
+                self.syncing = false;
+                self.detail_changed = true;
+            }
+            Event::Patch(_) if self.syncing => return Next::Nothing,
             Event::Patch(patch) if patch.seq == self.work.seq.next() => {
+                let before = self.conversation_id().map(str::to_owned);
                 for change in patch.changes {
+                    self.detail_changed |= match &change {
+                        Change::Details(
+                            DetailsChange::Transcript { session, .. }
+                            | DetailsChange::Timeline { session, .. }
+                            | DetailsChange::SessionLeft { session },
+                        ) => self.session.as_ref() == Some(session),
+                        _ => false,
+                    };
                     self.work.apply(change);
                 }
+                self.detail_changed |= before.as_deref() != self.conversation_id();
                 self.work.seq = patch.seq;
             }
-            // A patch before the snapshot's last change is in it already.
             Event::Patch(patch) if patch.seq <= self.work.seq => return Next::Nothing,
-            // One missed: the whole work again.
-            Event::Patch(_) => return Next::Ask(Box::new(Request::Snapshot), Vec::new()),
+            Event::Patch(_) => {
+                self.syncing = true;
+                return Next::Ask(Box::new(Request::Snapshot));
+            }
             _ => return Next::Nothing,
         }
-        let waits = waiting(&self.work);
-        let wanted = conversations(&self.work);
+        self.update_sight()
+    }
+
+    pub fn select(&mut self, session: Option<String>) -> Next {
+        if self.session == session {
+            return Next::Nothing;
+        }
+        self.session = session;
+        self.detail_changed = true;
+        if self.syncing {
+            return Next::Nothing;
+        }
+        self.update_sight()
+    }
+
+    fn update_sight(&mut self) -> Next {
+        let wanted = sight(self.session.clone(), sessions::conversations(&self.work));
         if self.asked.as_ref() == Some(&wanted) {
-            return Next::Tell(waits);
+            return Next::Tell;
         }
         self.asked = Some(wanted.clone());
-        Next::Ask(Box::new(sight(wanted)), waits)
+        Next::Ask(Box::new(Request::Watch(Box::new(wanted))))
+    }
+
+    fn conversation_id(&self) -> Option<&str> {
+        self.session
+            .as_deref()
+            .and_then(|id| sessions::find(&self.work, id))
+            .map(|session| session.session_id.as_str())
     }
 
     pub fn work(&self) -> &WorkSnapshot {
         &self.work
     }
+
+    /// An absent detail after a change clears a session no longer listed.
+    pub fn take_detail(&mut self) -> Option<Option<SessionDetail>> {
+        std::mem::take(&mut self.detail_changed).then(|| {
+            self.session
+                .as_deref()
+                .and_then(|id| sessions::detail(&self.work, id))
+        })
+    }
 }
 
-/// What the phone shows: the conversations of the sessions that wait, and
-/// nothing else.
-pub fn sight(conversations: std::collections::BTreeSet<String>) -> Request {
-    Request::Watch(Box::new(Sight {
+fn sight(session: Option<String>, mut conversations: BTreeSet<String>) -> Sight {
+    conversations.extend(session.iter().cloned());
+    Sight {
+        details: session.is_some(),
+        session,
         conversations,
         ..Sight::default()
-    }))
+    }
 }
 
-/// Watch the work at `remote`, telling `tell` the waits each time they
-/// change, until the connection fails: why it did.
-pub async fn watch(remote: &Remote, mut tell: impl FnMut(Vec<Waiting>)) -> LinkError {
-    let mut work = match Work::open(remote).await {
-        Ok(work) => work,
+/// Watch the work at `remote` until the connection fails. A sequence gap
+/// invalidates the last view until the host sends a new snapshot.
+pub async fn watch(
+    remote: &Remote,
+    identity: &RemoteInfo,
+    mut selection: Receiver<Option<String>>,
+    mut tell: impl FnMut(Option<&mut Shown>),
+) -> LinkError {
+    let (mut work, hello) = match Work::open(remote).await {
+        Ok(opened) => opened,
         Err(error) => return error,
     };
-    if let Err(error) = work.send(&sight(Default::default())).await {
-        return error;
+    if !same_hosts(&hello, identity) {
+        return LinkError::Lost("the work or terminal host changed".into());
     }
-    let mut shown = Shown::default();
+    let mut shown = Shown {
+        session: selection.borrow_and_update().clone(),
+        syncing: true,
+        ..Shown::default()
+    };
     loop {
-        let event = match work.next().await {
-            Ok(event) => event,
-            Err(error) => return error,
+        let syncing = shown.syncing;
+        let next = tokio::select! {
+            selected = selection.changed() => {
+                if selected.is_err() {
+                    return LinkError::Lost("the phone stopped watching".into());
+                }
+                shown.select(selection.borrow_and_update().clone())
+            }
+            event = async {
+                if syncing { work.next_timed().await } else { work.next().await }
+            } => match event {
+                Ok(event) => shown.take(event),
+                Err(error) => return error,
+            }
         };
-        match shown.take(event) {
-            Next::Nothing => {}
-            Next::Tell(waits) => tell(waits),
-            Next::Ask(request, waits) => {
+        match next {
+            Next::Nothing => continue,
+            Next::Tell => {}
+            Next::Ask(request) => {
+                if matches!(*request, Request::Snapshot) {
+                    tell(None);
+                }
                 if let Err(error) = work.send(&request).await {
                     return error;
                 }
-                if !matches!(*request, Request::Snapshot) {
-                    tell(waits);
+                if matches!(*request, Request::Snapshot) {
+                    continue;
                 }
             }
         }
+        tell(Some(&mut shown));
     }
 }
 
@@ -280,8 +357,8 @@ pub async fn info(remote: &Remote) -> Result<RemoteInfo, LinkError> {
     Ok(info)
 }
 
-/// What is asked to reply `text` to the wait `wait` of `session`.
-pub fn submit(session: &str, agent: Agent, wait: u64, text: &str) -> Request {
+/// A normal prompt, or a reply naming the wait it answers.
+pub fn submit(session: &str, agent: Agent, wait: Option<u64>, text: &str) -> Request {
     Request::Ask {
         asked: 1,
         ask: Box::new(Ask::SubmitPrompt {
@@ -289,25 +366,28 @@ pub fn submit(session: &str, agent: Agent, wait: u64, text: &str) -> Request {
             agent,
             text: text.into(),
             images: Vec::new(),
-            wait: Some(wait),
+            wait,
         }),
     }
 }
 
-/// Reply `text` to the wait `wait` of `session`, once: anything that fails
-/// before the reply is written leaves it not sent, and after, unknown.
-pub async fn reply(remote: &Remote, session: &str, agent: Agent, wait: u64, text: &str) -> Outcome {
+/// Submit once, to the host whose work the user saw.
+pub async fn send_prompt(
+    remote: &Remote,
+    identity: &RemoteInfo,
+    request: Request,
+    still_current: impl FnOnce() -> bool,
+) -> Outcome {
     let not_sent = |error: LinkError| Outcome::NotSent {
         why: error.to_string(),
     };
-    let info = match info(remote).await {
-        Ok(info) => info,
+    let (mut work, hello) = match Work::open(remote).await {
+        Ok(opened) => opened,
         Err(error) => return not_sent(error),
     };
-    let mut work = match Work::open(remote).await {
-        Ok(work) => work,
-        Err(error) => return not_sent(error),
-    };
+    if !same_hosts(&hello, identity) {
+        return not_sent(LinkError::Lost("the work or terminal host changed".into()));
+    }
     let epoch = match work.ask(Ask::MutationEpoch).await {
         Ok(Answer::MutationEpoch { epoch }) => epoch,
         Ok(_) => {
@@ -317,16 +397,21 @@ pub async fn reply(remote: &Remote, session: &str, agent: Agent, wait: u64, text
         }
         Err(error) => return not_sent(error),
     };
+    if !still_current() {
+        return Outcome::NotSent {
+            why: "the session or connection changed before sending".into(),
+        };
+    }
     let stamp = MutationStamp {
-        instance: info.instance.clone(),
-        work: info.work.generation.clone(),
-        terminal: info.terminal.generation.clone(),
+        instance: identity.instance.clone(),
+        work: identity.work.generation.clone(),
+        terminal: identity.terminal.generation.clone(),
         epoch,
         id: uuid::Uuid::new_v4().simple().to_string(),
     };
     let apply = Ask::Apply {
         stamp: stamp.clone(),
-        request: Box::new(submit(session, agent, wait, text)),
+        request: Box::new(request),
     };
     let unknown = |error: LinkError| Outcome::Unknown {
         why: error.to_string(),
@@ -429,11 +514,16 @@ mod tests {
 
         let next = shown.take(Event::Snapshot(Box::new(work_with(&[("a", 1)]))));
 
-        let Next::Ask(request, told) = next else {
+        let Next::Ask(request) = next else {
             panic!("{next:?}")
         };
-        assert_eq!(*request, sight(["a".to_string()].into_iter().collect()));
-        assert_eq!(told.len(), 1);
+        assert_eq!(
+            *request,
+            Request::Watch(Box::new(sight(
+                None,
+                ["a".to_string()].into_iter().collect()
+            )))
+        );
     }
 
     #[test]
@@ -443,7 +533,7 @@ mod tests {
 
         let next = shown.take(Event::Patch(patch(6).change(waits(&[("a", 2)])).build()));
 
-        assert!(matches!(next, Next::Tell(_)), "{next:?}");
+        assert!(matches!(next, Next::Tell), "{next:?}");
         assert_eq!(shown.work().seq, Seq(6));
         assert_eq!(shown.work().tree.waits["a"], 2);
     }
@@ -466,13 +556,59 @@ mod tests {
 
         let next = shown.take(Event::Patch(patch(8).change(waits(&[])).build()));
 
-        assert_eq!(next, Next::Ask(Box::new(Request::Snapshot), Vec::new()));
+        assert_eq!(next, Next::Ask(Box::new(Request::Snapshot)));
         assert_eq!(shown.work().seq, Seq(5));
     }
 
     #[test]
+    fn selection_reads_its_timeline_and_transcript_and_drops_the_previous_selection() {
+        let mut shown = Shown::default();
+        shown.take(Event::Snapshot(Box::new(work_with(&[("wait", 1)]))));
+        let Next::Ask(request) = shown.select(Some("opened".into())) else {
+            panic!()
+        };
+        let Request::Watch(sight) = *request else {
+            panic!()
+        };
+        assert_eq!(sight.session.as_deref(), Some("opened"));
+        assert!(sight.details);
+        assert_eq!(
+            sight.conversations.into_iter().collect::<Vec<_>>(),
+            ["opened", "wait"]
+        );
+        let Next::Ask(request) = shown.select(None) else {
+            panic!()
+        };
+        let Request::Watch(sight) = *request else {
+            panic!()
+        };
+        assert_eq!(sight.session, None);
+        assert_eq!(
+            sight.conversations.into_iter().collect::<Vec<_>>(),
+            ["wait"]
+        );
+    }
+
+    #[test]
+    fn a_normal_message_uses_submit_prompt_without_a_wait() {
+        let Request::Ask { ask, .. } = submit("a", Agent::Codex, None, "hi\nagain") else {
+            panic!()
+        };
+        assert_eq!(
+            *ask,
+            Ask::SubmitPrompt {
+                session: "a".into(),
+                agent: Agent::Codex,
+                text: "hi\nagain".into(),
+                images: Vec::new(),
+                wait: None,
+            }
+        );
+    }
+
+    #[test]
     fn a_reply_names_the_wait_it_answers_and_attaches_nothing() {
-        let Request::Ask { ask, .. } = submit("a", Agent::Codex, 7, "go on") else {
+        let Request::Ask { ask, .. } = submit("a", Agent::Codex, Some(7), "go on") else {
             panic!()
         };
         assert_eq!(
