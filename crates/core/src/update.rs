@@ -92,6 +92,10 @@ pub fn update(state: &mut ViewState, msg: Msg) -> Vec<Effect> {
             crate::form_drafts::put_away_task(state);
             Vec::new()
         }
+        Msg::BotSheetClose => {
+            state.overlays.bot_sheet = None;
+            Vec::new()
+        }
         Msg::ProjectSheetClose => {
             state.overlays.project_sheet = None;
             Vec::new()

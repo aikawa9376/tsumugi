@@ -404,6 +404,7 @@ fn StartForm(
     let app = use_context::<AppCtx>();
     let mut launch_pick = use_signal(crate::new_task::LaunchPick::default);
     let mut worker_pick = use_signal(crate::new_task::LaunchPick::default);
+    let mut as_bot = use_signal(|| issue.bot.clone());
     let hosts = app.hosts.read();
     let work = hosts.work(&environment);
     let settings = work
@@ -449,10 +450,23 @@ fn StartForm(
         field_key,
     );
     let retry = issue.state != LocalIssueState::Open;
+    let bots = issue
+        .project
+        .as_deref()
+        .and_then(|id| work.and_then(|w| w.tree.projects.iter().find(|p| p.id == id)))
+        .map(|p| p.bots.clone())
+        .unwrap_or_default();
+    let bot_fields = crate::new_task::bot_field(
+        &format!("issue-{}-bot", issue.id),
+        &bots,
+        as_bot(),
+        EventHandler::new(move |bot| as_bot.set(bot)),
+        busy,
+    );
     rsx! {
-        div { class: "new-task-roles", {fields} if project { {worker_fields} } }
+        div { class: "new-task-roles", if project { {bot_fields} } {fields} if project { {worker_fields} } }
         div { class: "local-issue-actions",
-            Button { kind: "primary", disabled: busy, onclick: move |_| mutate.call(Ask::StartLocalIssueAs { id: issue.id.clone(), retry, launch: launch.clone(), worker: worker.clone(), bot: None, }),
+            Button { kind: "primary", disabled: busy, onclick: move |_| mutate.call(Ask::StartLocalIssueAs { id: issue.id.clone(), retry, launch: launch.clone(), worker: worker.clone(), bot: as_bot(), }),
                 if retry { "Retry" } else { "▸ Start" }
             }
         }

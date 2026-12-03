@@ -125,6 +125,10 @@ pub enum Action {
     TaskDelete,
     ProjectOpen,
     ProjectNew,
+    BotAdd,
+    BotEdit,
+    BotReset,
+    BotDelete,
     WorktreeMerge,
     WorktreeDelete,
     WorktreeCleanup,
@@ -612,6 +616,18 @@ pub static ACTIONS: &[ActionSpec] = &[
         .row("Project…", Start),
     S::new(A::ProjectNew, "project.new", "open the sheet making a new project: its name, its description and its repositories, on this computer or any work machine paired with it ([details](projects.md#projects))")
         .bar("New Project…", Icon::Plus),
+    S::new(A::BotAdd, "bot.add", "on a project's row in the tree, its Bots heading or a row under it, open the sheet making a new bot of the project: its name, its description and the agent profile and model its sessions start from; its home holds a SOUL.md to fill in and an empty MEMORY.md ([details](bots.md#making-a-bot))")
+        .icon(Icon::Plus)
+        .row("New bot…", Start),
+    S::new(A::BotEdit, "bot.edit", "open the sheet of the bot selected in the tree, or of the bot whose Home Chat is selected: change its name, description, profile and model, open its SOUL.md or MEMORY.md in Neovim, or delete it ([details](bots.md#making-a-bot))")
+        .icon(Icon::Pencil)
+        .row("Bot…", Start),
+    S::new(A::BotReset, "bot.reset", "start a new Home Chat of the bot selected in the tree once none runs; its earlier conversations stay in the conversation history ([details](bots.md#home-chat))")
+        .icon(Icon::MessagePlus)
+        .row("New Home Chat", Start),
+    S::new(A::BotDelete, "bot.delete", "delete, after asking, the bot selected in the tree with its home, its SOUL.md and its MEMORY.md; the tasks it led stay ([details](bots.md#making-a-bot))")
+        .icon(Icon::Trash)
+        .row("Delete bot…", End),
     S::new(A::TaskSync, "task.sync", "sync the main checkouts of the repositories of the task selected in the tree with its worktrees, so what runs there runs the task's work, following them as they change; when the task is synced, bring the main checkouts back to the branch and commit they had ([details](projects.md#checking-a-task-in-the-main-checkouts))")
         .icon(Icon::Refresh)
         .row("Sync with main checkouts", Start),
@@ -1125,6 +1141,10 @@ mod tests {
             TaskDelete,
             ProjectOpen,
             ProjectNew,
+            BotAdd,
+            BotEdit,
+            BotReset,
+            BotDelete,
             WorktreeMerge,
             WorktreeDelete,
             WorktreeCleanup,

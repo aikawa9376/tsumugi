@@ -66,6 +66,8 @@ pub struct Overlays {
     pub linking: Option<crate::attach::Input>,
     /// A project being made, or the one being changed.
     pub project_sheet: Option<ProjectSheet>,
+    /// A bot being made, or the one being changed.
+    pub bot_sheet: Option<BotSheet>,
     /// The sheet that takes a resource to keep, or one to describe anew.
     pub resources: Option<ResourceSheet>,
     /// A session's images looked at one at a time.
@@ -91,6 +93,15 @@ pub struct ProjectSheet {
     /// The repository a new project is made of, by its environment and
     /// root: a project of its own made a named one.
     pub seed: Option<(EnvironmentId, std::path::PathBuf)>,
+}
+
+/// The sheet that makes a bot of the project of `project`, kept by the work
+/// host of `environment`, or changes the bot of `bot`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BotSheet {
+    pub environment: EnvironmentId,
+    pub project: String,
+    pub bot: Option<String>,
 }
 
 /// The request for a new task, written for the project of `project` in
@@ -188,6 +199,7 @@ pub enum Holder {
     LocalIssues,
     NewTask,
     ProjectSheet,
+    BotSheet,
     Resources,
     Menu,
     KeysHelp,
@@ -225,6 +237,7 @@ pub fn holding(overlays: &Overlays, picker: &PickerView, chrome: &Chrome) -> Vec
         (overlays.local_issues.is_some(), Holder::LocalIssues),
         (overlays.new_task.is_some(), Holder::NewTask),
         (overlays.project_sheet.is_some(), Holder::ProjectSheet),
+        (overlays.bot_sheet.is_some(), Holder::BotSheet),
         (overlays.resources.is_some(), Holder::Resources),
         (overlays.confirm.is_some(), Holder::Confirm),
         (overlays.lightbox.is_some(), Holder::Lightbox),
@@ -266,6 +279,7 @@ pub fn holds_menu_bar(held: &[Holder]) -> bool {
                 | Holder::LocalIssues
                 | Holder::NewTask
                 | Holder::ProjectSheet
+                | Holder::BotSheet
                 | Holder::Resources
                 | Holder::Confirm
                 | Holder::Lightbox
@@ -292,6 +306,7 @@ pub fn contexts_of(holder: Holder) -> &'static [Context] {
         | Holder::LocalIssues
         | Holder::NewTask
         | Holder::ProjectSheet
+        | Holder::BotSheet
         | Holder::Resources
         | Holder::Capture => &[Context::Overlay],
     }
@@ -370,6 +385,13 @@ pub(crate) fn press(state: &mut ViewState, key: Key) -> Vec<Effect> {
         Holder::ProjectSheet => match action {
             Some(Action::OverlayClose) => {
                 state.overlays.project_sheet = None;
+                Vec::new()
+            }
+            _ => Vec::new(),
+        },
+        Holder::BotSheet => match action {
+            Some(Action::OverlayClose) => {
+                state.overlays.bot_sheet = None;
                 Vec::new()
             }
             _ => Vec::new(),
@@ -735,6 +757,12 @@ pub(crate) fn answer(state: &mut ViewState, yes: bool) -> Vec<Effect> {
             doomed,
         } => crate::worktree::deletions(&environment, doomed),
         Ask::SetupWorktree { .. } => Vec::new(),
+        Ask::DeleteBot {
+            environment, id, ..
+        } => vec![Effect::ChangeProject {
+            environment,
+            ask: tsumugi_protocol::Ask::DeleteBot { id },
+        }],
         Ask::CloseWorktree {
             environment,
             sessions,

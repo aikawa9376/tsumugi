@@ -36,6 +36,7 @@ mod keys;
 use tsumugi_core::keymap::by_action as keys_by_action;
 use tsumugi_core::keymap::edit as keys_edit;
 use tsumugi_core::keymap::help as keys_help;
+mod bot_sheet;
 mod keys_help_view;
 mod keys_pane;
 mod layout;

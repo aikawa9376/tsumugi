@@ -62,6 +62,20 @@ pub fn home(projects: &Path, project: &str, bot: &str) -> PathBuf {
     projects.join(project).join("bots").join(bot)
 }
 
+/// Whether `path` is a bot's SOUL.md or MEMORY.md in its home, which is for
+/// writing in, as a memo is.
+pub fn is_bot_file(path: &Path) -> bool {
+    let named = path
+        .file_name()
+        .is_some_and(|name| name == SOUL || name == MEMORY);
+    let in_bots = path
+        .parent()
+        .and_then(Path::parent)
+        .and_then(Path::file_name)
+        .is_some_and(|name| name == "bots");
+    named && in_bots
+}
+
 /// A bot's name as given, trimmed, or why it cannot name one.
 pub fn name(given: &str) -> Result<&str, &'static str> {
     let name = given.trim();
@@ -165,6 +179,16 @@ mod tests {
             ..bot()
         };
         assert!(!homeless.is_home(Path::new("")));
+    }
+
+    #[test]
+    fn a_bot_s_soul_and_memory_are_told_from_other_markdown_files() {
+        assert!(is_bot_file(&bot().soul()));
+        assert!(is_bot_file(&bot().memory()));
+        assert!(!is_bot_file(Path::new(
+            "/data/projects/p1/bots/b1/notes.md"
+        )));
+        assert!(!is_bot_file(Path::new("/src/api/MEMORY.md")));
     }
 
     #[test]

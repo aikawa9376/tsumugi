@@ -462,8 +462,11 @@ pub(crate) fn open_file(
     };
     let local = state.hosts.is_local(&environment);
     let opens = match &item {
-        // A memo is for writing in: Neovim, not the Markdown viewer.
-        Item::File { path, worktree, .. } if tsumugi_model::is_memo_path(path) => {
+        // A memo, and a bot's soul and memory, are for writing in: Neovim,
+        // not the Markdown viewer.
+        Item::File { path, worktree, .. }
+            if tsumugi_model::is_memo_path(path) || tsumugi_model::bot::is_bot_file(path) =>
+        {
             nav::Opens::Edit(worktree.clone(), path.clone())
         }
         _ => nav::opens(&item, listed, tree::terminals(work), local),
@@ -544,6 +547,38 @@ fn open_resource(
     }
 }
 
+/// Open the Home Chat of the bot of `id` of the project of `project`: the
+/// one running shows where `how` says, and otherwise the work host resumes
+/// its last conversation or starts one, shown as it starts.
+fn open_bot(
+    state: &mut ViewState,
+    environment: &EnvironmentId,
+    project: &str,
+    id: &str,
+    how: Opening,
+) -> Vec<Effect> {
+    let work = state.hosts.work(environment);
+    let running = tree::listed_bot(work, project, id)
+        .and_then(|bot| nav::home_chats(tree::listed(work), bot).into_iter().next());
+    match running {
+        Some(session) => {
+            let tab = Tab::Session(environment.clone(), session);
+            let place = tree::place_of_tab(tree::listed(work), tree::terminals(work), &tab);
+            let local = state.hosts.is_local(environment);
+            let effects = super::show(&mut state.content, tab, place, Some(how), local);
+            state.content.focus = Area::Console;
+            effects
+        }
+        None => vec![Effect::ChangeProject {
+            environment: environment.clone(),
+            ask: tsumugi_protocol::Ask::OpenBotChat {
+                id: id.to_owned(),
+                fresh: false,
+            },
+        }],
+    }
+}
+
 /// Open a row where `how` says, or as anything else opens a thing when it
 /// says nothing. Only the keys that open rather than split fold a row, and on a
 /// folded one they unfold it first. With `take_keys`, the keys go to what
@@ -557,6 +592,16 @@ pub(crate) fn open_row(
     if let Item::Resource(environment, _, id) = &item {
         state.tree.selected = Some(item.clone());
         return open_resource(state, environment, id, how.unwrap_or(Opening::Existing));
+    }
+    if let Item::Bot(environment, project, id) = &item {
+        state.tree.selected = Some(item.clone());
+        return open_bot(
+            state,
+            environment,
+            project,
+            id,
+            how.unwrap_or(Opening::Existing),
+        );
     }
     let work = state.hosts.work(item.environment());
     let terminals = tree::terminals(work);

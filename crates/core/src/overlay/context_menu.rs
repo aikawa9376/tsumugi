@@ -137,6 +137,15 @@ pub fn entries(
             (Action::SessionNew, "New task…"),
             offer(Action::ProjectOpen),
         ],
+        Target::Row(Item::ProjectPart(_, _, ProjectPart::Bots)) => {
+            vec![fold, offer(Action::BotAdd), offer(Action::ProjectOpen)]
+        }
+        Target::Row(Item::Bot(..)) => vec![
+            (Action::CursorGo, "Open Home Chat"),
+            offer(Action::BotEdit),
+            offer(Action::BotReset),
+            offer(Action::BotDelete),
+        ],
         Target::Row(Item::ProjectPart(_, _, ProjectPart::Repositories)) => vec![
             fold,
             offer(Action::WorkspaceAdd),
@@ -263,6 +272,7 @@ pub fn entries(
             .into_iter()
             .chain([
                 offer(Action::WorkspaceAdd),
+                offer(Action::BotAdd),
                 offer(Action::ProjectOpen),
                 fold,
             ])

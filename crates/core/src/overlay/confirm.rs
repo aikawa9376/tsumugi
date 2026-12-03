@@ -41,6 +41,13 @@ pub enum Ask {
         sessions: Vec<Session>,
         terminals: Vec<u128>,
     },
+    /// Delete the bot of `id` by this name, with its home, its soul and its
+    /// memory.
+    DeleteBot {
+        environment: EnvironmentId,
+        id: String,
+        name: String,
+    },
     /// Delete the worktree at `path` by this name, as it stands: its
     /// directory goes, after ending these sessions and the terminals by these
     /// ids, and its branch too when `delete_branch`.
@@ -211,6 +218,12 @@ impl Ask {
                 format!("Close {name}?"),
                 format!("Ending its {} takes it out of the tree; the workspace stays listed. Conversations remain in the provider's history.", running(sessions, terminals)),
                 "End and close",
+            ),
+            Self::DeleteBot { name, .. } => (
+                Icon::Trash,
+                format!("Delete {name}?"),
+                "Its home goes with it: its SOUL.md and its MEMORY.md are deleted. The tasks it led stay, and its conversations remain in the provider's history.".to_owned(),
+                "Delete",
             ),
             Self::StopTask {
                 name,
@@ -468,7 +481,8 @@ The main checkout is not touched. {base} is merged into {name} in its worktree i
             | Self::DiscardChanges { .. }
             | Self::AbortOperation { .. }
             | Self::AmendCommit { .. }
-            | Self::ForcePush { .. } => true,
+            | Self::ForcePush { .. }
+            | Self::DeleteBot { .. } => true,
             Self::RemoveWorkspace { terminals, .. }
             | Self::CloseWorktree { terminals, .. }
             | Self::StopTask { terminals, .. } => !terminals.is_empty(),

@@ -264,6 +264,22 @@ fn a_project_s_headings_and_tasks_offer_what_their_keys_do_there() {
         [Action::CursorGo, Action::WorkspaceAdd, Action::ProjectOpen]
     );
     assert_eq!(
+        actions(part(ProjectPart::Bots), None),
+        [Action::CursorGo, Action::BotAdd, Action::ProjectOpen]
+    );
+    assert_eq!(
+        actions(
+            Target::Row(Item::Bot(here(), "p1".into(), "b1".into())),
+            None
+        ),
+        [
+            Action::CursorGo,
+            Action::BotEdit,
+            Action::BotReset,
+            Action::BotDelete
+        ]
+    );
+    assert_eq!(
         actions(Target::Row(Item::Task(here(), "t1".into())), None),
         [
             Action::CursorGo,
@@ -432,7 +448,11 @@ fn a_project_s_row_starts_work_in_it_and_opens_its_sheet_and_nothing_of_a_machin
     let offered = actions(Target::Row(Item::Project(here(), "p1".into())), None);
     assert_eq!(
         offered,
-        [&STARTS[..], &[Action::ProjectOpen, Action::CursorGo]].concat()
+        [
+            &STARTS[..],
+            &[Action::BotAdd, Action::ProjectOpen, Action::CursorGo]
+        ]
+        .concat()
     );
 }
 

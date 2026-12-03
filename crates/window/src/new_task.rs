@@ -44,20 +44,16 @@ fn Sheet(asked: NewTask) -> Element {
     let mut request = use_signal(|| kept.body.clone());
     let leader = use_signal(LaunchPick::default);
     let worker = use_signal(LaunchPick::default);
+    let mut as_bot = use_signal(|| None::<String>);
     let mut busy = use_signal(|| false);
     let mut error = use_signal(|| None::<String>);
     let environment = asked.environment.clone();
     let hosts = app.hosts.read();
     let work = hosts.work(&environment);
-    let name = work
-        .and_then(|work| {
-            work.tree
-                .projects
-                .iter()
-                .find(|p| p.id == asked.project)
-                .map(|p| p.name.clone())
-        })
-        .unwrap_or_default();
+    let kept_project =
+        work.and_then(|work| work.tree.projects.iter().find(|p| p.id == asked.project));
+    let name = kept_project.map(|p| p.name.clone()).unwrap_or_default();
+    let bots = kept_project.map(|p| p.bots.clone()).unwrap_or_default();
     let settings = work
         .map(|w| Config::of_work(&w.config).settings)
         .unwrap_or_default();
@@ -138,7 +134,7 @@ fn Sheet(asked: NewTask) -> Element {
             project: Some(asked.project.clone()),
             priority: Default::default(),
             after: Vec::new(),
-            bot: None,
+            bot: as_bot(),
         };
         let environment = environment.clone();
         let keep = keep.clone();
@@ -188,6 +184,7 @@ fn Sheet(asked: NewTask) -> Element {
                     crate::attach::FormAttachments { input: Input::NewTask, environment: asked.environment.clone(), paths: asked.attached.clone() }
                     if asked.start {
                         div { class: "new-task-roles",
+                            {bot_field("new-task-bot", &bots, as_bot(), EventHandler::new(move |bot| as_bot.set(bot)), busy())}
                             {leader_fields}
                             {worker_fields}
                         }
@@ -200,6 +197,36 @@ fn Sheet(asked: NewTask) -> Element {
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+/// The choice of the bot of the project a task's leader is, by id: none for
+/// a leader of no bot. A bot's own profile and model are used where the
+/// Leader's are left at Default.
+pub(crate) fn bot_field(
+    id: &str,
+    bots: &[tsumugi_model::bot::Bot],
+    picked: Option<String>,
+    onpick: EventHandler<Option<String>>,
+    busy: bool,
+) -> Element {
+    if bots.is_empty() {
+        return rsx! {};
+    }
+    let chosen = picked.unwrap_or_default();
+    rsx! {
+        label { r#for: "{id}", "As bot" }
+        select { id: "{id}", class: "adding-input", disabled: busy, value: "{chosen}",
+            title: "The bot the leader is: it starts from the bot's soul and memory, and keeps what it learned there",
+            onchange: move |e| {
+                let value = e.value();
+                onpick.call((!value.is_empty()).then_some(value));
+            },
+            option { value: "", selected: chosen.is_empty(), "No bot" }
+            for bot in bots {
+                option { key: "{bot.id}", value: "{bot.id}", selected: bot.id == chosen, "{bot.name}" }
             }
         }
     }

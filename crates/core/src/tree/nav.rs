@@ -74,6 +74,9 @@ pub enum Item {
     Resource(EnvironmentId, String, String),
     /// A task of a project: a local issue of it, by the issue's id.
     Task(EnvironmentId, String),
+    /// A bot of a project, by the project's id and the bot's; its Home Chat
+    /// is listed under it.
+    Bot(EnvironmentId, String, String),
     /// A row of what a task's work runs, listed again under the task, by
     /// the task's id.
     InTask(String, Box<Item>),
@@ -86,6 +89,7 @@ pub enum Item {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ProjectPart {
     Tasks,
+    Bots,
     Repositories,
     Resources,
     Issues,
@@ -95,6 +99,7 @@ impl ProjectPart {
     pub fn name(self) -> &'static str {
         match self {
             ProjectPart::Tasks => "Tasks",
+            ProjectPart::Bots => "Bots",
             ProjectPart::Repositories => "Repositories",
             ProjectPart::Resources => "Resources",
             ProjectPart::Issues => "Issues",
@@ -152,6 +157,7 @@ impl Item {
             | Item::Project(environment, _)
             | Item::ProjectPart(environment, ..)
             | Item::Resource(environment, ..)
+            | Item::Bot(environment, ..)
             | Item::Task(environment, _) => environment,
             Item::Gathered(own) | Item::InTask(_, own) | Item::InProject(_, own) => {
                 own.environment()
@@ -184,6 +190,7 @@ impl Item {
             Item::Project(_, id) => format!("project:{id}"),
             Item::ProjectPart(_, id, part) => format!("project-{part:?}:{id}"),
             Item::Task(_, id) => format!("task:{id}"),
+            Item::Bot(_, _, id) => format!("bot:{id}"),
             Item::File {
                 worktree,
                 path,

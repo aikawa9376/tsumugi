@@ -862,6 +862,61 @@ pub(crate) fn perform(
             });
             Vec::new()
         }
+        Action::BotAdd => {
+            let project = cur
+                .filter(|_| on_list)
+                .as_ref()
+                .and_then(|row| state.tree.project_of(row))
+                .and_then(|row| match row {
+                    Item::Project(environment, id) => Some((environment.clone(), id.clone())),
+                    _ => None,
+                });
+            let Some((environment, project)) = project else {
+                return step(
+                    state,
+                    Msg::Notice("Choose a project in the tree to make a bot of".into()),
+                );
+            };
+            state.overlays.menu = None;
+            state.overlays.bot_sheet = Some(crate::overlay::BotSheet {
+                environment,
+                project,
+                bot: None,
+            });
+            Vec::new()
+        }
+        Action::BotEdit => match bot_here(state, cur.filter(|_| on_list)) {
+            Some((environment, project, bot)) => {
+                state.overlays.menu = None;
+                state.overlays.bot_sheet = Some(crate::overlay::BotSheet {
+                    environment,
+                    project,
+                    bot: Some(bot),
+                });
+                Vec::new()
+            }
+            None => Vec::new(),
+        },
+        Action::BotReset => match bot_here(state, cur.filter(|_| on_list)) {
+            Some((environment, _, id)) => vec![Effect::ChangeProject {
+                environment,
+                ask: tsumugi_protocol::Ask::OpenBotChat { id, fresh: true },
+            }],
+            None => Vec::new(),
+        },
+        Action::BotDelete => match bot_here(state, cur.filter(|_| on_list)) {
+            Some((environment, project, id)) => {
+                let name = crate::tree::listed_bot(state.hosts.work(&environment), &project, &id)
+                    .map_or_else(|| "the bot".to_owned(), |bot| bot.name.clone());
+                let ask = crate::overlay::confirm::Ask::DeleteBot {
+                    environment,
+                    id,
+                    name,
+                };
+                step(state, Msg::Confirm(Box::new(ask)))
+            }
+            None => Vec::new(),
+        },
         Action::TaskSync => match cur.filter(|_| on_list) {
             Some(Item::Task(environment, id)) => {
                 let on = !crate::tree::listed_syncs(state.hosts.work(&environment))
@@ -1113,6 +1168,20 @@ fn leave_project(
 
 /// Ask, then end, what runs for the task `id`: the sessions and terminals of
 /// its folder and of every worktree made in it.
+/// The bot `row` is, or whose Home Chat it is, by its environment, its
+/// project and its id.
+fn bot_here(state: &ViewState, row: Option<Item>) -> Option<(EnvironmentId, String, String)> {
+    let row = row?;
+    let bot = match row.own() {
+        Item::Bot(..) => row.own().clone(),
+        _ => state.tree.parent(&row)?,
+    };
+    match bot {
+        Item::Bot(environment, project, id) => Some((environment, project, id)),
+        _ => None,
+    }
+}
+
 fn stop_task(state: &mut ViewState, environment: EnvironmentId, id: &str) -> Vec<Effect> {
     let work = state.hosts.work(&environment);
     let Some(task) = work.and_then(|w| w.tree.local_issues.iter().find(|i| i.id == id)) else {
