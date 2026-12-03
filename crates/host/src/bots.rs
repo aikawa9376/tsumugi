@@ -12,6 +12,9 @@ use crate::delegation::store::{BotChange, Store};
 use crate::delegation::{Code, Error, Session};
 use crate::watch::Watched;
 
+mod external;
+pub(crate) use external::{Delivered, MAX_MESSAGE, accepts_external_prompt, draft, prompt};
+
 /// `project` with each of its bots' homes filled in, under `projects`.
 pub(crate) fn homed(project: &mut Project, projects: &Path) {
     for bot in &mut project.bots {

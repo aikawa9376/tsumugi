@@ -115,6 +115,76 @@ tsumugi bot chat <bot> --project <project> [--new]
 `chat` opens the bot's Home Chat as its row does, and `--new` as `bot.reset`
 does.
 
+### Local external entry
+
+```
+tsumugi bot prompt <bot-id> --project <project-id> --json < message.txt
+tsumugi bot reply-draft <bot-id> --project <project-id> --session <session-id> \
+    --reference <reference> --json
+```
+
+`prompt` reads a text message from standard input, opens the addressed Home
+Chat, and waits briefly for its normal prompt. When delivery is confirmed,
+its JSON result names the session, its code, and a reference for the prompt.
+The local `reply-draft` command uses the session and reference to retrieve
+the matching turn's assistant prose once available. Its result is local
+and may contain private information.
+
+## Slack
+
+Run `crates/host/integrations/bot_bridge.py` with Python 3.11 or later on the
+work machine, with the ordinary work host available to its `tsumugi` CLI.
+Expose its loopback listener through an HTTPS reverse proxy forwarding
+requests to `/slack/events` without changing the body.
+
+Create a Slack app with a bot user, enable its Messages tab for direct
+messages, and install it with the bot scopes `im:history` and `chat:write`.
+Subscribe to the bot event `message.im` at the proxy URL. Supply the signing
+secret and bot token to the bridge as `TSUMUGI_SLACK_SIGNING_SECRET` and
+`TSUMUGI_SLACK_BOT_TOKEN` in its environment. Keep these credentials in the
+bridge's service configuration. It does not pass them to the Tsumugi CLI
+or put them in prompts. An agent with unrestricted access to the bridge's
+OS account can still reach that account's files and processes.
+
+The bridge takes a JSON configuration file with these fields:
+
+```json
+{
+  "database": "/private/tsumugi-bot-bridge/events.sqlite3",
+  "port": 47290,
+  "slack": {
+    "team_id": "T012ABCDEF",
+    "app_id": "A012ABCDEF",
+    "channel_id": "D012ABCDEF",
+    "allowed_users": ["U012ABCDEF"],
+    "project": "full-project-id",
+    "bot": "full-bot-id"
+  }
+}
+```
+
+Use a private directory for the database, which records incoming messages
+for delivery and deduplication. The optional `tsumugi` field names the CLI
+executable and defaults to `tsumugi` on PATH. Get the full project and bot
+ids from `tsumugi project list --json` and `tsumugi bot list --project
+<project> --json`. Bind the workspace and app ids, the id of the user's
+direct-message conversation with the app, and the Slack member ids that
+can send to the bot.
+
+```sh
+python3 crates/host/integrations/bot_bridge.py --config bridge.json serve
+python3 crates/host/integrations/bot_bridge.py --config bridge.json pending
+python3 crates/host/integrations/bot_bridge.py --config bridge.json draft <event>
+python3 crates/host/integrations/bot_bridge.py --config bridge.json reply <event> < approved.txt
+```
+
+Send a message in the bound DM. Slack receives a delivery receipt in its
+thread. Use `pending` to find the event and `draft` to read its bot reply
+locally, then use `reply` to send reviewed text back to that same thread.
+The bridge checks the binding again when sending. A failed or unconfirmed
+delivery is recorded for review. The bridge does not replay attempts whose
+effects may have happened.
+
 ## Tests
 
 - a bot is kept in its project with its launch
@@ -149,3 +219,9 @@ does.
 - a start as a bot is refused beside a resume
 - an agent saves a projects task led as a bot of that project alone
 - an external address requires the full ids of a bot and its project
+- external prompt text cannot become a terminal command or carry control keys
+- a reply draft stays within the referenced turn and contains only assistant prose
+- Slack accepts signed messages from the bound app, workspace, DM and user
+- Slack dispatch uses the local bot entry and sends only a fixed receipt
+- an approved reply goes only to the original authorized Slack thread
+- queued events survive restart and claimed events are never replayed

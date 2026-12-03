@@ -1,6 +1,8 @@
 //! `tsumugi bot`: keep the bots of a project and open their Home Chats,
 //! through the running work host that keeps them.
 
+use std::io::Read;
+
 use serde_json::json;
 use tsumugi_model::bot::Bot;
 
@@ -9,7 +11,7 @@ use crate::delegation::Error;
 use crate::delegation::store::BotChange;
 use crate::watch::Watched;
 
-const USAGE: &str = "usage: tsumugi bot <list | show <bot> | create --name <name> [--description <text>] [--profile <profile>] [--model <model>] | edit <bot> [--name <name>] [--description <text>] [--profile <profile> | --default-profile] [--model <model> | --default-model] | delete <bot> | chat <bot> [--new]> --project <project> [--json] [--instance <name>]";
+const USAGE: &str = "usage: tsumugi bot <list | show <bot> | create --name <name> [--description <text>] [--profile <profile>] [--model <model>] | edit <bot> [--name <name>] [--description <text>] [--profile <profile> | --default-profile] [--model <model> | --default-model] | delete <bot> | chat <bot> [--new] | prompt <bot-id> | reply-draft <bot-id> --session <session-id> --reference <reference>> --project <project> [--json] [--instance <name>]";
 
 #[derive(Debug, PartialEq, Eq)]
 struct Asked {
@@ -34,12 +36,19 @@ enum What {
         bot: String,
         fresh: bool,
     },
+    Prompt(String),
+    ReplyDraft {
+        bot: String,
+        session: String,
+        reference: String,
+    },
 }
 
 fn parse(args: &[String]) -> Option<Asked> {
     let (verb, mut rest) = args.split_first()?;
     let (mut json, mut fresh) = (false, false);
     let mut project = None;
+    let (mut session, mut reference) = (None, None);
     let (mut name, mut description) = (None, None);
     let (mut profile, mut model): (Option<Option<String>>, Option<Option<String>>) = (None, None);
     let mut words: Vec<String> = Vec::new();
@@ -67,6 +76,8 @@ fn parse(args: &[String]) -> Option<Asked> {
             ("edit", "--default-profile") if profile.is_none() => profile = Some(None),
             ("edit", "--default-model") if model.is_none() => model = Some(None),
             ("chat", "--new") if !fresh => fresh = true,
+            ("reply-draft", "--session") if session.is_none() => session = Some(value()?),
+            ("reply-draft", "--reference") if reference.is_none() => reference = Some(value()?),
             (_, flag) if flag.starts_with("--") => return None,
             (_, word) => words.push(word.to_owned()),
         }
@@ -98,6 +109,12 @@ fn parse(args: &[String]) -> Option<Asked> {
             bot: bot.clone(),
             fresh,
         },
+        ("prompt", [bot]) => What::Prompt(bot.clone()),
+        ("reply-draft", [bot]) => What::ReplyDraft {
+            bot: bot.clone(),
+            session: session?,
+            reference: reference?,
+        },
         _ => return None,
     };
     Some(Asked {
@@ -109,17 +126,30 @@ fn parse(args: &[String]) -> Option<Asked> {
 
 /// `tsumugi bot <args>`. Returns the process exit code.
 pub fn cli(args: &[String]) -> i32 {
-    if parse(args).is_none() {
+    let Some(parsed) = parse(args) else {
         eprintln!("{USAGE}");
         return 2;
-    }
+    };
+    let input = if matches!(parsed.what, What::Prompt(_)) {
+        let mut text = String::new();
+        let input = std::io::stdin()
+            .take(crate::bots::MAX_MESSAGE as u64 + 1)
+            .read_to_string(&mut text);
+        if input.is_err() || text.len() > crate::bots::MAX_MESSAGE {
+            eprintln!("Supply a UTF-8 message of up to 16 KiB on standard input");
+            return 2;
+        }
+        Some(text)
+    } else {
+        None
+    };
     let mut ask = vec!["bot".to_owned()];
     ask.extend(args.iter().cloned());
-    crate::work_host::run_command(ask, None)
+    crate::work_host::run_command(ask, input)
 }
 
 /// `tsumugi bot <args>` as the work host runs it.
-pub(crate) async fn run(watched: &Watched, args: &[String]) -> Output {
+pub(crate) async fn run(watched: &Watched, args: &[String], input: Option<String>) -> Output {
     let Some(asked) = parse(args) else {
         return Output {
             wrote: Err(USAGE.into()),
@@ -127,9 +157,12 @@ pub(crate) async fn run(watched: &Watched, args: &[String]) -> Output {
             effects_possible: false,
         };
     };
-    let effects_possible = !matches!(asked.what, What::List | What::Show(_));
+    let effects_possible = !matches!(
+        asked.what,
+        What::List | What::Show(_) | What::ReplyDraft { .. }
+    );
     let json = asked.json;
-    match carry_out(watched, asked.project, asked.what).await {
+    match carry_out(watched, asked.project, asked.what, input).await {
         Ok(shown) => Output {
             wrote: Ok(render(&shown, json)),
             code: 0,
@@ -156,11 +189,25 @@ enum Shown {
     One(Bot),
     Gone(Bot),
     Chat(Bot, crate::bots::Chat),
+    Prompt(crate::bots::Delivered),
+    ReplyDraft(Option<String>),
 }
 
-async fn carry_out(watched: &Watched, project: String, what: What) -> Result<Shown, Error> {
+async fn carry_out(
+    watched: &Watched,
+    project: String,
+    what: What,
+    input: Option<String>,
+) -> Result<Shown, Error> {
     use crate::bots;
+    use crate::delegation::Code;
     use crate::delegation::app::{root, with_store};
+    let refused = |message| Error::new(Code::Refused, message);
+    if crate::remote::active() && matches!(what, What::Prompt(_) | What::ReplyDraft { .. }) {
+        return Err(refused(
+            "Use the bot integration command on the work machine".into(),
+        ));
+    }
     Ok(match what {
         What::List => {
             let mut found = with_store(&root(), move |store| store.project_named(&project)).await?;
@@ -198,6 +245,20 @@ async fn carry_out(watched: &Watched, project: String, what: What) -> Result<Sho
             let opened = bots::open_chat(watched, found.id.clone(), fresh, None).await?;
             Shown::Chat(found, opened.chat)
         }
+        What::Prompt(bot) => Shown::Prompt(
+            bots::prompt(watched, project, bot, &input.unwrap_or_default())
+                .await
+                .map_err(refused)?,
+        ),
+        What::ReplyDraft {
+            bot,
+            session,
+            reference,
+        } => Shown::ReplyDraft(
+            bots::draft(watched, project, bot, &session, reference)
+                .await
+                .map_err(refused)?,
+        ),
     })
 }
 
@@ -209,6 +270,8 @@ fn render(shown: &Shown, json: bool) -> String {
             Shown::One(bot) => json!({"bot": view(bot)}),
             Shown::Gone(bot) => json!({"deleted": view(bot)}),
             Shown::Chat(bot, chat) => json!({"bot": view(bot), "chat": chat.word()}),
+            Shown::Prompt(delivery) => json!(delivery),
+            Shown::ReplyDraft(text) => json!({"text": text}),
         };
         return json!({"ok": true, "result": result}).to_string();
     }
@@ -220,6 +283,11 @@ fn render(shown: &Shown, json: bool) -> String {
         Shown::Chat(bot, Chat::Running(_)) => format!("{}'s Home Chat runs already", bot.name),
         Shown::Chat(bot, Chat::Resume(_)) => format!("Resumed {}'s Home Chat", bot.name),
         Shown::Chat(bot, Chat::Start) => format!("Started a Home Chat of {}", bot.name),
+        Shown::Prompt(delivery) => format!(
+            "Sent to {} (reference {})",
+            delivery.code, delivery.reference
+        ),
+        Shown::ReplyDraft(text) => text.clone().unwrap_or_else(|| "No reply available".into()),
     }
 }
 
