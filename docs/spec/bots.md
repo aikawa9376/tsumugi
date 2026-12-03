@@ -51,6 +51,10 @@ one, shown as it starts. `bot.reset` starts a new one once none runs; the
 earlier conversations stay in the conversation history
 ([resuming](sessions.md#resuming-a-past-conversation)).
 
+Paired Android clients can choose a project's bot and open the same Home Chat.
+An external address uses the full project and bot ids and follows the bot
+across renames and restarts.
+
 ## Tasks led as a bot
 
 New Task and `task.start` offer the project's bots for the leader. A task
@@ -111,6 +115,134 @@ tsumugi bot chat <bot> --project <project> [--new]
 `chat` opens the bot's Home Chat as its row does, and `--new` as `bot.reset`
 does.
 
+### Local external entry
+
+```
+tsumugi bot prompt <bot-id> --project <project-id> [--slack-reply] --json < message.txt
+tsumugi bot reply-draft <bot-id> --project <project-id> --session <session-id> \
+    --reference <reference> [--slack-reply] --json
+```
+
+`prompt` reads a text message from standard input, opens the addressed Home
+Chat, and waits briefly for its normal prompt. When delivery is confirmed,
+its JSON result names the session, its code, and a reference for the prompt.
+The local `reply-draft` command uses the session and reference to retrieve
+the matching turn's assistant prose once available. Its result is local
+and may contain private information.
+
+The Slack bridge passes `--slack-reply` on the prompt to ask the bot to
+designate its final answer for Slack. The same flag on `reply-draft` reads
+only the final answer designated for that request.
+
+## Slack
+
+Run `crates/host/integrations/bot_bridge.py` with Python 3.11 or later on the
+work machine, with the ordinary work host available to its `tsumugi` CLI.
+Expose its loopback listener through an HTTPS reverse proxy forwarding
+requests to `/slack/events` without changing the body.
+
+Create a Slack app with a bot user, enable its Messages tab for direct
+messages, and install it with the bot scopes `im:history` and `chat:write`.
+Subscribe to the bot event `message.im` at the proxy URL. Supply the signing
+secret and bot token to the bridge as `TSUMUGI_SLACK_SIGNING_SECRET` and
+`TSUMUGI_SLACK_BOT_TOKEN` in its environment. Keep these credentials in the
+bridge's service configuration. It does not pass them to the Tsumugi CLI
+or put them in prompts. An agent with unrestricted access to the bridge's
+OS account can still reach that account's files and processes.
+
+The bridge takes a JSON configuration file with these fields:
+
+```json
+{
+  "database": "/private/tsumugi-bot-bridge/events.sqlite3",
+  "port": 47290,
+  "slack": {
+    "team_id": "T012ABCDEF",
+    "app_id": "A012ABCDEF",
+    "channel_id": "D012ABCDEF",
+    "allowed_users": ["U012ABCDEF"],
+    "project": "full-project-id",
+    "bot": "full-bot-id",
+    "automatic_replies": false
+  }
+}
+```
+
+Use a private directory for the database, which records incoming messages
+for delivery and deduplication. The optional `tsumugi` field names the CLI
+executable and defaults to `tsumugi` on PATH. Get the full project and bot
+ids from `tsumugi project list --json` and `tsumugi bot list --project
+<project> --json`. Bind the workspace and app ids, the id of the user's
+direct-message conversation with the app, and the Slack member ids that
+can send to the bot.
+
+```sh
+python3 crates/host/integrations/bot_bridge.py --config bridge.json serve
+python3 crates/host/integrations/bot_bridge.py --config bridge.json pending
+python3 crates/host/integrations/bot_bridge.py --config bridge.json draft <event>
+python3 crates/host/integrations/bot_bridge.py --config bridge.json reply <event> < approved.txt
+```
+
+Send a message in the bound DM. Slack receives a delivery receipt in its
+thread. With `automatic_replies` omitted or false, use `pending` to find the
+event and `draft` to read its bot reply locally. Use `reply` to send reviewed
+text back to that same thread.
+
+Set `automatic_replies` to true for an authorized DM when the bot can be
+trusted to decide what that audience may read. For new messages, the bridge
+can post a designated final answer to the initiating thread for ten minutes
+after confirming prompt delivery. Think of the bot as having permission to
+share what it writes in that answer with Slack and the authorized recipient.
+The rest of the transcript stays local. If no designated answer is found in
+time, the answer can still be reviewed locally.
+
+The bridge checks the binding again when sending. Keep the same database to
+resume waiting for outstanding automatic replies after a restart. Restart
+the bridge to apply changes to its settings. A failed or unconfirmed
+delivery is recorded for review. The bridge does not replay attempts whose
+effects may have happened.
+
+## GitHub pull request reviews
+
+To wake a bot when someone submits a pull request review, add a `github`
+binding to the same bridge configuration. The `slack` binding is optional.
+
+```json
+{
+  "database": "/private/tsumugi-bot-bridge/events.sqlite3",
+  "port": 47290,
+  "github": {
+    "repository_id": 123456,
+    "repository": "owner/repository",
+    "recipient_ids": [98765],
+    "project": "full-project-id",
+    "bot": "full-bot-id"
+  }
+}
+```
+
+The recipient is the pull request author, identified by their numeric
+GitHub user id. The repository is the one receiving the pull request, even
+for pull requests from forks. Choose the project and bot that should read
+those reviews.
+
+In the GitHub repository's webhook settings, use the proxy's HTTPS URL
+ending in `/github/reviews`, choose the JSON content type, and subscribe to
+**Pull request reviews**. Configure a webhook secret and give the bridge
+the same value in `TSUMUGI_GITHUB_WEBHOOK_SECRET`. The bridge needs no
+GitHub API credential.
+
+The bot gets the review link and its disposition through its normal
+Home Chat. Read its answer there. The bridge forwards submitted reviews
+for the bound repository and recipients. It forwards the review reference
+without the review body or pull request text.
+
+Keep the same database across bridge restarts. The bridge remembers each
+accepted review even when GitHub gives its redelivery a different delivery
+id. A queued review resumes after restart. If the bridge stopped after
+claiming a review or lost confirmation, check its Home Chat and the
+`pending` output before deciding whether to prompt the bot again.
+
 ## Tests
 
 - a bot is kept in its project with its launch
@@ -144,3 +276,17 @@ does.
 - a session started as a bot starts from its launch unless another was chosen
 - a start as a bot is refused beside a resume
 - an agent saves a projects task led as a bot of that project alone
+- an external address requires the full ids of a bot and its project
+- external prompt text cannot become a terminal command or carry control keys
+- a reply draft stays within the referenced turn and contains only assistant prose
+- an automatic Slack draft contains only the last answer designated for its own request
+- Slack accepts signed messages from the bound app, workspace, DM and user
+- Slack dispatch uses the local bot entry and sends only a fixed receipt
+- an opted-in Slack answer reaches the initiating thread without a local approval after restart
+- automatic replies respect the current Slack binding and original opt-in
+- the bridge recovers from claim and completion write errors without repeating delivery
+- an approved reply goes only to the original authorized Slack thread
+- queued events survive restart and claimed events are never replayed
+- GitHub routes signed submitted reviews for the bound repository and pull request author
+- redeliveries with new delivery ids still name the same review across restarts
+- a GitHub review uses the ordinary bot entry without posting to Slack or passing credentials

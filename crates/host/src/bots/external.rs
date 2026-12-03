@@ -1,0 +1,260 @@
+//! Local integrations enter a Home Chat through its ordinary prompt.
+
+use std::time::Duration;
+
+use tsumugi_model::conversation::{Message, Role};
+use tsumugi_model::{Session, SessionId, State};
+use tsumugi_protocol::Answer;
+
+use crate::watch::Watched;
+
+pub(crate) const MAX_MESSAGE: usize = 16 * 1024;
+
+#[derive(serde::Serialize)]
+pub(crate) struct Delivered {
+    pub(crate) session: String,
+    pub(crate) code: tsumugi_model::SessionCode,
+    pub(crate) reference: String,
+}
+
+fn marker(reference: &str) -> String {
+    format!("External message [{reference}]")
+}
+
+fn slack_marker(reference: &str) -> String {
+    format!("Slack reply [{reference}]")
+}
+
+fn external_prompt(reference: &str, text: &str, slack_reply: bool) -> Result<String, String> {
+    let text = text.replace("\r\n", "\n");
+    if text.len() > MAX_MESSAGE || text.trim().is_empty() {
+        return Err("Supply a text message of up to 16 KiB on standard input".into());
+    }
+    if text
+        .chars()
+        .any(|ch| ch.is_control() && !matches!(ch, '\n' | '\t'))
+    {
+        return Err("The external message contains control characters".into());
+    }
+    let origin = marker(reference);
+    let text = text.trim();
+    if slack_reply {
+        let destination = slack_marker(reference);
+        return Ok(format!(
+            "{origin}\n\nTo send your final answer to the authorized Slack DM, begin its text with this exact line:\n\
+             {destination}\n\
+             Include only the answer you intend that Slack audience to read. Keep credentials, private context, \
+             and unrelated conversation in Tsumugi. Omit the line if no answer is safe to share.\n\n{text}"
+        ));
+    }
+    Ok(format!("{origin}\n\n{text}"))
+}
+
+pub(crate) async fn prompt(
+    watched: &Watched,
+    project: String,
+    bot: String,
+    text: &str,
+    slack_reply: bool,
+) -> Result<Delivered, String> {
+    let reference = SessionId::new().to_string();
+    let text = external_prompt(&reference, text, slack_reply)?;
+    let chat = super::enter_chat(watched, project, bot)
+        .await
+        .map_err(|error| error.message)?;
+    let terminal = chat
+        .terminal
+        .ok_or("The Home Chat has no active terminal")?;
+    let session = crate::sessions::hex(terminal);
+    let agent = tokio::time::timeout(Duration::from_secs(25), ready(&session, chat.id))
+        .await
+        .map_err(|_| "The Home Chat did not become ready for an external message")??;
+    match crate::asks::submit_prompt(&session, agent, &text, &[], None, true).await? {
+        Answer::Done => Ok(Delivered {
+            session,
+            code: chat.code,
+            reference,
+        }),
+        Answer::Unconfirmed { text } => {
+            Err(format!("The prompt's delivery is unconfirmed: {text}"))
+        }
+        _ => Err("The prompt's delivery is unconfirmed".into()),
+    }
+}
+
+pub(crate) fn accepts_external_prompt(state: &State) -> bool {
+    matches!(state, State::Idle | State::Done)
+}
+
+async fn ready(session: &str, record: SessionId) -> Result<tsumugi_model::Agent, String> {
+    let daemon = crate::daemon::daemon();
+    loop {
+        let listed = daemon.sessions().await.map_err(|error| error.to_string())?;
+        let actual = crate::sessions::agents(&listed)
+            .find(|s| s.id == session && s.delegation == Some(record))
+            .ok_or("The Home Chat session no longer exists")?;
+        if accepts_external_prompt(&actual.state) {
+            return Ok(actual.agent);
+        }
+        if matches!(actual.state, State::Waiting(_)) {
+            return Err("Answer the Home Chat at a window before sending a message".into());
+        }
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    }
+}
+
+pub(crate) async fn draft(
+    watched: &Watched,
+    project: String,
+    bot: String,
+    session: &str,
+    reference: String,
+    slack_reply: bool,
+) -> Result<Option<String>, String> {
+    let bot = crate::delegation::app::with_store(&crate::delegation::app::root(), move |store| {
+        super::addressed(store, &project, &bot)
+    })
+    .await
+    .map_err(|error| error.message)?;
+    let home = tsumugi_model::bot::home(&crate::projects::projects_root(), &bot.project, &bot.id);
+    let chat = watched
+        .host()
+        .work()
+        .tree()
+        .sessions()
+        .iter()
+        .find(|s| s.id == session && s.started_in.as_ref().unwrap_or(&s.cwd) == &home)
+        .cloned()
+        .ok_or("The addressed Home Chat session is no longer listed")?;
+    if !readable(&chat, slack_reply) {
+        return Ok(None);
+    }
+    let context = crate::programs::of_session(&chat).await?;
+    let reader =
+        tsumugi_agents::adapter(chat.agent).transcript(&context, &crate::paths::home(), &chat);
+    let Some(reader) = reader else {
+        return Ok(None);
+    };
+    crate::environment::spawn_blocking(move || {
+        reply_text(&reader.messages(), &reference, slack_reply)
+    })
+    .await
+    .map_err(|error| error.to_string())
+}
+
+fn readable(chat: &Session, slack_reply: bool) -> bool {
+    if chat.session_id.is_empty() {
+        return false;
+    }
+    if slack_reply {
+        return chat.rest.is_none() && matches!(chat.state, State::Idle | State::Done);
+    }
+    chat.rest.is_some() || matches!(chat.state, State::Idle | State::Done | State::Awaiting)
+}
+
+fn reply_text(messages: &[Message], reference: &str, slack_reply: bool) -> Option<String> {
+    let marker = marker(reference);
+    let prompt = messages.iter().rposition(|message| {
+        message.role == Role::User && message.text.lines().next() == Some(marker.as_str())
+    })?;
+    let prose = messages[prompt + 1..]
+        .iter()
+        .take_while(|message| message.role != Role::User)
+        .filter(|message| {
+            message.role == Role::Assistant && !message.thinking && message.tool.is_none()
+        })
+        .map(|message| message.text.trim())
+        .filter(|text| !text.is_empty())
+        .collect::<Vec<_>>();
+    if slack_reply {
+        let (first, body) = prose.last()?.split_once('\n')?;
+        let body = body.trim();
+        return (first.trim_end() == slack_marker(reference) && !body.is_empty())
+            .then(|| body.into());
+    }
+    (!prose.is_empty()).then(|| prose.join("\n\n"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tsumugi_model::conversation::Tool;
+
+    fn message(role: Role, text: &str) -> Message {
+        Message {
+            role,
+            text: text.into(),
+            thinking: false,
+            tool: None,
+            at_ms: None,
+        }
+    }
+
+    #[test]
+    fn external_prompt_text_cannot_become_a_terminal_command_or_carry_control_keys() {
+        let message = external_prompt("example", "!danger\n/text", false).unwrap();
+        assert_eq!(message.lines().next(), Some("External message [example]"));
+        assert!(message.ends_with("!danger\n/text"));
+        for text in ["", "   ", "hi\u{1b}[201~", "hi\u{0}", "hi\rthere"] {
+            assert!(external_prompt("example", text, false).is_err());
+        }
+    }
+
+    #[test]
+    fn a_reply_draft_stays_within_the_referenced_turn_and_contains_only_assistant_prose() {
+        let mut thinking = message(Role::Assistant, "thought");
+        thinking.thinking = true;
+        let mut tool = message(Role::Assistant, "tool text");
+        tool.tool = Some(Tool {
+            id: String::new(),
+            name: "shell".into(),
+            summary: String::new(),
+            input: String::new(),
+            output: Some("private tool output".into()),
+            failed: false,
+        });
+        let messages = [
+            message(Role::User, "External message [other]\n\nother question"),
+            message(Role::Assistant, "other answer"),
+            message(Role::User, "External message [example]\n\nquestion"),
+            thinking,
+            tool,
+            message(Role::Assistant, "the first paragraph"),
+            message(Role::Assistant, "the second paragraph"),
+            message(Role::User, "another question"),
+            message(Role::Assistant, "another answer"),
+        ];
+        assert_eq!(
+            reply_text(&messages, "example", false).as_deref(),
+            Some("the first paragraph\n\nthe second paragraph")
+        );
+        assert_eq!(reply_text(&messages, "absent", false), None);
+    }
+
+    #[test]
+    fn an_automatic_slack_draft_contains_only_the_last_answer_designated_for_its_own_request() {
+        let prompt = external_prompt("example", "What is finished?", true).unwrap();
+        assert!(prompt.contains("Slack reply [example]\n"));
+        let mut messages = vec![
+            message(Role::User, &prompt),
+            message(Role::Assistant, "private intermediate context"),
+            message(Role::Assistant, "Slack reply [other]\nwrong address"),
+        ];
+        assert_eq!(reply_text(&messages, "example", true), None);
+        messages.push(message(
+            Role::Assistant,
+            "Slack reply [example]\nThe build is finished.",
+        ));
+        messages.push(message(Role::User, "another request"));
+        messages.push(message(
+            Role::Assistant,
+            "Slack reply [example]\nunrelated answer",
+        ));
+        assert_eq!(
+            reply_text(&messages, "example", true).as_deref(),
+            Some("The build is finished.")
+        );
+        messages.insert(4, message(Role::Assistant, "private final context"));
+        assert_eq!(reply_text(&messages, "example", true), None);
+    }
+}

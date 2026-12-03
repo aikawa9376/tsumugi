@@ -8,9 +8,12 @@ use tsumugi_model::project::Project;
 use tsumugi_model::{AgentPermissions, SessionId};
 
 use crate::delegation::app::{root, with_store};
-use crate::delegation::store::BotChange;
+use crate::delegation::store::{BotChange, Store};
 use crate::delegation::{Code, Error, Session};
 use crate::watch::Watched;
+
+mod external;
+pub(crate) use external::{Delivered, MAX_MESSAGE, accepts_external_prompt, draft, prompt};
 
 /// `project` with each of its bots' homes filled in, under `projects`.
 pub(crate) fn homed(project: &mut Project, projects: &Path) {
@@ -195,6 +198,28 @@ pub(crate) struct ChatSession {
     pub(crate) id: SessionId,
     pub(crate) code: tsumugi_model::SessionCode,
     pub(crate) name: String,
+    pub(crate) terminal: Option<u128>,
+}
+
+fn addressed(store: &Store, project: &str, id: &str) -> crate::delegation::Result<Bot> {
+    let bot = store.bot(id)?;
+    if bot.project != project {
+        return Err(Error::new(
+            Code::NotFound,
+            "The bot does not belong to the addressed project",
+        ));
+    }
+    Ok(bot)
+}
+
+/// External clients keep a stable address even when the Home Chat resumes.
+pub(crate) async fn enter_chat(
+    watched: &Watched,
+    project: String,
+    id: String,
+) -> crate::delegation::Result<ChatSession> {
+    let bot = with_store(&root(), move |store| addressed(store, &project, &id)).await?;
+    Ok(open_chat(watched, bot.id, false, None).await?.session)
 }
 
 /// How `bot`'s Home Chat opens among the sessions `records`: the one that
@@ -233,6 +258,8 @@ pub(crate) async fn open_chat(
     fresh: bool,
     opener: Option<SessionId>,
 ) -> crate::delegation::Result<Opened> {
+    static OPENING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+    let _opening = OPENING.lock().await;
     let bot = known(id).await?;
     if let Err(error) = furnish(&bot) {
         return Err(Error::new(
@@ -253,6 +280,7 @@ pub(crate) async fn open_chat(
                 id: running.id,
                 code: running.code.clone(),
                 name: running.name.clone(),
+                terminal: running.terminal,
             };
             return Ok(Opened { chat, session });
         }
@@ -319,6 +347,7 @@ pub(crate) async fn open_chat(
         id: started.recorded.id,
         code: started.recorded.code,
         name: started.name,
+        terminal: Some(started.terminal),
     };
     Ok(Opened { chat, session })
 }
@@ -428,5 +457,28 @@ mod tests {
             Chat::Running(running.id),
             "a running Home Chat is never started beside"
         );
+    }
+
+    #[test]
+    fn an_external_address_requires_the_full_ids_of_a_bot_and_its_project() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut store = Store::open(&dir.path().join("test.sqlite3")).unwrap();
+        store.create_project("project-id", "API", "").unwrap();
+        store.create_project("other-id", "Web", "").unwrap();
+        store
+            .create_bot("bot-id", "project-id", "Reviewer", "", None, None)
+            .unwrap();
+        assert_eq!(
+            addressed(&store, "project-id", "bot-id").unwrap().id,
+            "bot-id"
+        );
+        for (project, bot) in [
+            ("API", "bot-id"),
+            ("project-id", "bot"),
+            ("project-id", "Reviewer"),
+            ("other-id", "bot-id"),
+        ] {
+            assert!(addressed(&store, project, bot).is_err());
+        }
     }
 }

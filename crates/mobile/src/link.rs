@@ -14,8 +14,8 @@ use tsumugi_model::Agent;
 use tsumugi_net::{Channel, Remote};
 use tsumugi_protocol::client::Frames;
 use tsumugi_protocol::{
-    Answer, Ask, Change, DetailsChange, Event, Hello, MutationStamp, RemoteInfo, Request, SPOKEN,
-    Sight, Version, WorkSnapshot, agree, decode, encode,
+    Answer, Ask, Change, DetailsChange, Event, Hello, MutationStamp, MutationState, RemoteInfo,
+    Request, SPOKEN, Sight, Version, WorkSnapshot, agree, decode, encode,
 };
 
 use crate::reply::{Outcome, settled};
@@ -391,29 +391,71 @@ pub async fn send_prompt(
     request: Request,
     still_current: impl FnOnce() -> bool,
 ) -> Outcome {
+    match apply(remote, identity, request, still_current).await {
+        Ok(status) => settled(status),
+        Err(outcome) => outcome,
+    }
+}
+
+pub async fn open_bot(
+    remote: &Remote,
+    identity: &RemoteInfo,
+    project: String,
+    bot: String,
+    still_current: impl FnOnce() -> bool,
+) -> Result<String, String> {
+    let request = Request::Ask {
+        asked: 1,
+        ask: Box::new(Ask::EnterBotChat { project, bot }),
+    };
+    let outcome = match apply(remote, identity, request, still_current).await {
+        Ok(MutationState::Result { answer }) => match *answer {
+            Answer::BotChat { session } => return Ok(session),
+            Answer::Failed { text } => return Err(text),
+            _ => return Err("The work machine did not confirm that the Home Chat opened".into()),
+        },
+        Ok(status) => settled(status),
+        Err(outcome) => outcome,
+    };
+    Err(match outcome {
+        Outcome::NotSent { why } | Outcome::Refused { why } => why,
+        Outcome::Sent | Outcome::Unknown { .. } => {
+            "The work machine did not confirm that the Home Chat opened".into()
+        }
+    })
+}
+
+async fn apply(
+    remote: &Remote,
+    identity: &RemoteInfo,
+    request: Request,
+    still_current: impl FnOnce() -> bool,
+) -> Result<MutationState, Outcome> {
     let not_sent = |error: LinkError| Outcome::NotSent {
         why: error.to_string(),
     };
     let (mut work, hello) = match Work::open(remote).await {
         Ok(opened) => opened,
-        Err(error) => return not_sent(error),
+        Err(error) => return Err(not_sent(error)),
     };
     if !same_hosts(&hello, identity) {
-        return not_sent(LinkError::Lost("the work or terminal host changed".into()));
+        return Err(not_sent(LinkError::Lost(
+            "the work or terminal host changed".into(),
+        )));
     }
     let epoch = match work.ask(Ask::MutationEpoch).await {
         Ok(Answer::MutationEpoch { epoch }) => epoch,
         Ok(_) => {
-            return Outcome::NotSent {
+            return Err(Outcome::NotSent {
                 why: "the work machine takes no replies from a phone".into(),
-            };
+            });
         }
-        Err(error) => return not_sent(error),
+        Err(error) => return Err(not_sent(error)),
     };
     if !still_current() {
-        return Outcome::NotSent {
+        return Err(Outcome::NotSent {
             why: "the session or connection changed before sending".into(),
-        };
+        });
     }
     let stamp = MutationStamp {
         instance: identity.instance.clone(),
@@ -434,7 +476,7 @@ pub async fn send_prompt(
         loop {
             match answer {
                 Answer::Mutation {
-                    status: tsumugi_protocol::MutationState::Accepted,
+                    status: MutationState::Accepted,
                 } => {
                     tokio::time::sleep(Duration::from_millis(200)).await;
                     answer = work
@@ -443,12 +485,12 @@ pub async fn send_prompt(
                         })
                         .await?;
                 }
-                Answer::Mutation { status } => return Ok(settled(status)),
+                Answer::Mutation { status } => return Ok(Ok(status)),
                 // An answer other than an outcome: the host may have typed it.
                 _ => {
-                    return Ok(Outcome::Unknown {
+                    return Ok(Err(Outcome::Unknown {
                         why: "the work machine said nothing of the reply".into(),
-                    });
+                    }));
                 }
             }
         }
@@ -456,8 +498,10 @@ pub async fn send_prompt(
     .await;
     match asked {
         Ok(Ok(outcome)) => outcome,
-        Ok(Err(error)) => unknown(error),
-        Err(_) => unknown(LinkError::Lost("the reply's outcome took too long".into())),
+        Ok(Err(error)) => Err(unknown(error)),
+        Err(_) => Err(unknown(LinkError::Lost(
+            "the reply's outcome took too long".into(),
+        ))),
     }
 }
 

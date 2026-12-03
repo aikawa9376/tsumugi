@@ -431,6 +431,10 @@ mod tests {
             id: "b1".into(),
             fresh: true,
         });
+        round_trips(Ask::EnterBotChat {
+            project: "p1".into(),
+            bot: "b1".into(),
+        });
         round_trips(Ask::ArchiveProject {
             id: "p".into(),
             archived: true,

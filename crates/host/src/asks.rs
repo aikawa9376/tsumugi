@@ -47,14 +47,17 @@ async fn answer(watched: &Watched, judged: &watch::Sender<Judged>, ask: Ask) -> 
             | Ask::Clone { .. }
             | Ask::BringBack { .. }
             | Ask::OpenBotChat { .. }
+            | Ask::EnterBotChat { .. }
             | Ask::Run { .. }
     ) {
         let prepared = terminal_host::judged(judged.subscribe()).await;
         let starts = match &ask {
             // A queued issue is started by the host once it can be.
             Ask::Run { args, .. } => {
-                args.first().is_some_and(|command| command != "issue")
-                    && args.get(1).is_some_and(|op| op == "start")
+                let command = args.first().map(String::as_str);
+                let verb = args.get(1).map(String::as_str);
+                (command != Some("issue") && verb == Some("start"))
+                    || (command == Some("bot") && verb == Some("prompt"))
             }
             _ => true,
         };
@@ -216,6 +219,17 @@ async fn answer(watched: &Watched, judged: &watch::Sender<Judged>, ask: Ask) -> 
             .await
             .map(|_| Answer::Done)
             .map_err(|error| error.message),
+        Ask::EnterBotChat { project, bot } => crate::bots::enter_chat(watched, project, bot)
+            .await
+            .map_err(|error| error.message)
+            .and_then(|chat| {
+                let terminal = chat
+                    .terminal
+                    .ok_or("The Home Chat has no active terminal")?;
+                Ok(Answer::BotChat {
+                    session: sessions::hex(terminal),
+                })
+            }),
         Ask::SyncTask { id, on: true } => crate::syncs::start(watched, id)
             .await
             .map(|synced| match synced.iter().find_map(|s| s.error.clone()) {
@@ -247,7 +261,7 @@ async fn answer(watched: &Watched, judged: &watch::Sender<Judged>, ask: Ask) -> 
             text,
             images,
             wait,
-        } => submit_prompt(&session, agent, &text, &images, wait).await,
+        } => submit_prompt(&session, agent, &text, &images, wait, false).await,
         Ask::StartSession(start) => start_session(watched, *start).await,
         Ask::StartTerminal(start) => start_terminal(watched, *start).await,
         Ask::TerminalHost => terminal_host::judged(judged.subscribe())
@@ -519,7 +533,7 @@ async fn answer(watched: &Watched, judged: &watch::Sender<Judged>, ask: Ask) -> 
                     .await
                     .answer(crate::remote::active())
             }
-            Some((command, rest)) if command == "bot" => crate::bot_cli::run(watched, rest)
+            Some((command, rest)) if command == "bot" => crate::bot_cli::run(watched, rest, input)
                 .await
                 .answer(crate::remote::active()),
             Some((command, rest)) if command == "issue" => {
@@ -595,12 +609,13 @@ fn working_in<'a>(
         .find(|s| s.state == tsumugi_model::State::Working && s.cwd.starts_with(worktree))
 }
 
-async fn submit_prompt(
+pub(crate) async fn submit_prompt(
     session: &str,
     agent: tsumugi_model::Agent,
     text: &str,
     images: &[PathBuf],
     wait: Option<u64>,
+    external: bool,
 ) -> Result<Answer, String> {
     let id = sessions::id_of(session).ok_or("invalid session ID")?;
     let daemon = daemon::daemon();
@@ -610,6 +625,9 @@ async fn submit_prompt(
         .ok_or("the prompt's session no longer exists")?;
     if actual.agent != agent {
         return Err("the prompt's agent does not match the session".into());
+    }
+    if external && !crate::bots::accepts_external_prompt(&actual.state) {
+        return Err("the Home Chat is no longer ready for an external message".into());
     }
     let screen = daemon.visible(id).await.map_err(|e| e.to_string())?;
     if !prompt_accepts(agent, &actual.state, &screen) {
