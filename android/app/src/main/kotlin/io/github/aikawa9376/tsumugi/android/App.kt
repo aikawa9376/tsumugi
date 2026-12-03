@@ -68,6 +68,7 @@ fun App(model: WorkModel) {
             onAdd = { adding = true },
             onEdit = { editing = it },
             onOpen = model::openSession,
+            onOpenBot = model::openBot,
             onDraft = model::edit,
             onSend = model::send,
             onAllowAnotherSend = model::allowAnotherSend,

@@ -5,6 +5,7 @@ import android.net.wifi.WifiManager
 import android.os.Build
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import io.github.aikawa9376.tsumugi.core.BotProject
 import io.github.aikawa9376.tsumugi.core.DiscoveredMachine
 import io.github.aikawa9376.tsumugi.core.MachineEntry
 import io.github.aikawa9376.tsumugi.core.Multicast
@@ -46,6 +47,8 @@ data class Screen(
     val session: String? = null,
     val standing: Standing? = null,
     val sessions: List<SessionEntry> = emptyList(),
+    val botProjects: List<BotProject> = emptyList(),
+    val openingBot: Boolean = false,
     val detail: SessionDetail? = null,
     val asOfMs: Long? = null,
     val watchId: Long = 0,
@@ -116,7 +119,7 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun clearWatch() {
-        state.update { it.copy(watchId = it.watchId + 1, standing = null) }
+        state.update { it.copy(watchId = it.watchId + 1, standing = null, openingBot = false) }
         watching?.stop()
         watching?.close()
         watching = null
@@ -143,7 +146,7 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
     private fun Screen.showMachine(key: String?): Screen {
         if (key == machine) return this
         return copy(
-            machine = key, session = null, sessions = emptyList(), detail = null,
+            machine = key, session = null, sessions = emptyList(), botProjects = emptyList(), detail = null,
             standing = null, asOfMs = null, watchId = watchId + 1, generation = null,
         )
     }
@@ -159,6 +162,34 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
         watching?.select(state.value.session)
     }
 
+    fun openBot(project: String, bot: String) {
+        val watch = watching ?: return
+        val before = state.value
+        val generation = before.generation ?: return
+        if (before.standing != Standing.Live || before.openingBot ||
+            before.botProjects.none { it.id == project && it.bots.any { entry -> entry.id == bot } }
+        ) return
+        state.update { it.copy(openingBot = true) }
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching { phone.openBot(watch, generation, project, bot) }
+            }
+            if (watching !== watch) return@launch
+            state.update { it.copy(openingBot = false) }
+            val current = state.value
+            if (current.generation != generation || current.session != before.session) return@launch
+            result.fold(
+                onSuccess = { session ->
+                    state.update { if (it.session == session) it else it.copy(session = session, detail = null) }
+                    watch.select(session)
+                },
+                onFailure = { error ->
+                    state.update { it.copy(problem = error.message ?: "Could not open the Home Chat") }
+                },
+            )
+        }
+    }
+
     private inner class Listener(private val watchId: Long) : WorkListener {
         override fun standing(standing: Standing) {
             val currentMachines = if (standing is Standing.Live && state.value.watchId == watchId) {
@@ -169,7 +200,12 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
             }
         }
 
-        override fun work(generation: String, sessions: List<SessionEntry>, detail: SessionDetail?) {
+        override fun work(
+            generation: String,
+            sessions: List<SessionEntry>,
+            projects: List<BotProject>,
+            detail: SessionDetail?,
+        ) {
             state.update { screen ->
                 if (screen.watchId == watchId) {
                     val selected = screen.session
@@ -179,7 +215,7 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
                         else -> null
                     }
                     screen.copy(
-                        sessions = sessions, detail = currentDetail,
+                        sessions = sessions, botProjects = projects, detail = currentDetail,
                         asOfMs = System.currentTimeMillis(), generation = generation,
                     )
                 } else screen

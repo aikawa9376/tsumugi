@@ -64,6 +64,13 @@ and an unconfirmed outcome. The app never resends by itself. An unconfirmed
 reply cannot be sent again to the same wait. After an unconfirmed ordinary
 message, you can review the conversation and explicitly allow another send.
 
+## Bots
+
+On a connected work machine, open **Bots** from the session list and choose a
+project's bot by name. The work machine opens its [Home Chat](bots.md#home-chat),
+starting or resuming it when needed. Read its conversation and send a prompt
+from the same session view you use for other agents.
+
 ## Connection
 
 The app connects while it is in front and lets the connection go when it is
@@ -90,3 +97,7 @@ The app lives in `android/` and is built with Gradle, which builds the Rust
 core from `crates/mobile` and the Tailcat bridge with Go and the Android NDK
 for each ABI it carries. It is
 distributed as an APK.
+
+## Tests
+
+- the phone lists bot names with their project and stable address

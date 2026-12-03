@@ -89,6 +89,7 @@ pub(crate) struct Host<'a> {
 /// A session started.
 pub(crate) struct Started {
     pub(crate) recorded: Recorded,
+    pub(crate) terminal: u128,
     pub(crate) name: String,
     pub(crate) dir: PathBuf,
 }
@@ -167,12 +168,16 @@ async fn launch(
         move |terminal| async move { attach.attach(terminal).await },
     )
     .await;
-    let Err(error) = started else {
-        return Ok(Started {
-            recorded,
-            name,
-            dir,
-        });
+    let error = match started {
+        Ok(terminal) => {
+            return Ok(Started {
+                recorded,
+                terminal,
+                name,
+                dir,
+            });
+        }
+        Err(error) => error,
     };
     let message = format!(
         "cannot start {name}: {}",

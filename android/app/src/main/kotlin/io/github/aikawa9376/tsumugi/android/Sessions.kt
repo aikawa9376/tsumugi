@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
@@ -28,6 +29,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.Button
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenu
@@ -70,6 +72,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import io.github.aikawa9376.tsumugi.core.BotProject
 import io.github.aikawa9376.tsumugi.core.Conversation
 import io.github.aikawa9376.tsumugi.core.ConversationMessage
 import io.github.aikawa9376.tsumugi.core.MachineEntry
@@ -101,6 +104,7 @@ fun WorkScreen(
     onAdd: () -> Unit,
     onEdit: (MachineEntry) -> Unit,
     onOpen: (SessionKey?) -> Unit,
+    onOpenBot: (String, String) -> Unit,
     onDraft: (SessionKey, String) -> Unit,
     onSend: (PromptTarget) -> Unit,
     onAllowAnotherSend: (SessionKey) -> Unit,
@@ -108,6 +112,7 @@ fun WorkScreen(
     val machine = screen.machines.firstOrNull { it.key == screen.machine } ?: return
     val selection = screen.session?.let { SessionKey(machine.key, it) }
     val selected = screen.sessions.firstOrNull { it.session == selection?.session }
+    var choosingBot by rememberSaveable(machine.key) { mutableStateOf(false) }
     val paneState = rememberSaveableStateHolder()
     val focus = LocalFocusManager.current
     val open = { session: SessionKey? ->
@@ -118,6 +123,18 @@ fun WorkScreen(
     }
 
     BackHandler(enabled = selection != null) { open(null) }
+    if (choosingBot) {
+        BotChooser(
+            projects = screen.botProjects,
+            connected = screen.standing == Standing.Live,
+            onDismiss = { choosingBot = false },
+            onOpen = { project, bot ->
+                choosingBot = false
+                focus.clearFocus()
+                onOpenBot(project, bot)
+            },
+        )
+    }
     BoxWithConstraints(
         Modifier.fillMaxSize()
             .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
@@ -153,12 +170,17 @@ fun WorkScreen(
                         },
                     )
                 } else {
-                    MachineBar(screen.machines, machine, onSelect, onAdd, onEdit)
+                    MachineBar(
+                        screen.machines, machine, onSelect, onAdd, onEdit,
+                        botsEnabled = screen.standing == Standing.Live && !screen.openingBot,
+                        onBots = { choosingBot = true },
+                    )
                 }
             },
         ) { padding ->
             Column(Modifier.padding(padding).consumeWindowInsets(padding).fillMaxSize()) {
                 StandingLine(screen.standing, screen.asOfMs)
+                if (screen.openingBot) LinearProgressIndicator(Modifier.fillMaxWidth())
                 Row(Modifier.weight(1f).fillMaxWidth()) {
                     if (!detailsOnly) {
                         val list = if (split) Modifier.width(320.dp) else Modifier.weight(1f)
@@ -199,6 +221,42 @@ fun WorkScreen(
     }
 }
 
+@Composable
+private fun BotChooser(
+    projects: List<BotProject>,
+    connected: Boolean,
+    onDismiss: () -> Unit,
+    onOpen: (String, String) -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Bots") },
+        text = {
+            if (projects.isEmpty()) {
+                Text("No project bots on this machine.")
+            } else {
+                LazyColumn(Modifier.fillMaxWidth().heightIn(max = 360.dp)) {
+                    for (project in projects) {
+                        item(key = "project/${project.id}") {
+                            Text(
+                                project.name,
+                                Modifier.padding(top = 8.dp),
+                                style = MaterialTheme.typography.titleSmall,
+                            )
+                        }
+                        items(project.bots, key = { "bot/${project.id}/${it.id}" }) { bot ->
+                            TextButton(onClick = { onOpen(project.id, bot.id) }, enabled = connected) {
+                                Text(bot.name)
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } },
+    )
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun MachineBar(
@@ -207,11 +265,14 @@ private fun MachineBar(
     onSelect: (String) -> Unit,
     onAdd: () -> Unit,
     onEdit: (MachineEntry) -> Unit,
+    botsEnabled: Boolean,
+    onBots: () -> Unit,
 ) {
     var menu by remember { mutableStateOf(false) }
     TopAppBar(
         title = { Text("Sessions") },
         actions = {
+            TextButton(onClick = onBots, enabled = botsEnabled) { Text("Bots") }
             Box {
                 TextButton(onClick = { menu = true }) {
                     Text(machine.name, Modifier.widthIn(max = 156.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)

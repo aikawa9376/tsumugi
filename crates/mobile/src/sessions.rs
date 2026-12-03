@@ -9,6 +9,45 @@ use tsumugi_protocol::{TranscriptRead, WorkSnapshot};
 
 const SAID: usize = 400;
 
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct BotProject {
+    pub id: String,
+    pub name: String,
+    pub bots: Vec<BotEntry>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct BotEntry {
+    pub id: String,
+    pub name: String,
+}
+
+pub fn bot_projects(work: &WorkSnapshot) -> Vec<BotProject> {
+    work.tree
+        .projects
+        .iter()
+        .filter(|project| !project.bots.is_empty())
+        .map(|project| BotProject {
+            id: project.id.clone(),
+            name: project.name.clone(),
+            bots: project
+                .bots
+                .iter()
+                .map(|bot| BotEntry {
+                    id: bot.id.clone(),
+                    name: bot.name.clone(),
+                })
+                .collect(),
+        })
+        .collect()
+}
+
+pub(crate) fn has_bot(projects: &[BotProject], project: &str, bot: &str) -> bool {
+    projects
+        .iter()
+        .any(|row| row.id == project && row.bots.iter().any(|entry| entry.id == bot))
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
 pub enum Prompt {
     Message,
@@ -291,6 +330,32 @@ mod tests {
     use tsumugi_model::{Rest, Wait};
     use tsumugi_protocol::testing::{listed, snapshot};
     use tsumugi_protocol::{SessionRead, TranscriptRead};
+
+    #[test]
+    fn the_phone_lists_bot_names_with_their_project_and_stable_address() {
+        use tsumugi_model::testing::project;
+        let work = snapshot()
+            .with(|work| {
+                work.tree.projects = vec![
+                    project("empty", "Empty").build(),
+                    project("api", "API")
+                        .bot("a", "Reviewer", "/bots/a")
+                        .build(),
+                    project("web", "Web")
+                        .bot("b", "Reviewer", "/bots/b")
+                        .build(),
+                ];
+            })
+            .build();
+        let projects = bot_projects(&work);
+        assert_eq!(projects.len(), 2);
+        assert_eq!(projects[0].name, "API");
+        assert_eq!(projects[0].bots[0].name, "Reviewer");
+        assert!(has_bot(&projects, "api", "a"));
+        assert!(has_bot(&projects, "web", "b"));
+        assert!(!has_bot(&projects, "api", "b"));
+        assert!(!has_bot(&projects, "API", "Reviewer"));
+    }
 
     #[test]
     fn previews_use_the_current_conversation_and_last_spoken_words() {

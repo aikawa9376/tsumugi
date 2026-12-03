@@ -51,6 +51,10 @@ one, shown as it starts. `bot.reset` starts a new one once none runs; the
 earlier conversations stay in the conversation history
 ([resuming](sessions.md#resuming-a-past-conversation)).
 
+Paired Android clients can choose a project's bot and open the same Home Chat.
+An external address uses the full project and bot ids and follows the bot
+across renames and restarts.
+
 ## Tasks led as a bot
 
 New Task and `task.start` offer the project's bots for the leader. A task
@@ -144,3 +148,4 @@ does.
 - a session started as a bot starts from its launch unless another was chosen
 - a start as a bot is refused beside a resume
 - an agent saves a projects task led as a bot of that project alone
+- an external address requires the full ids of a bot and its project

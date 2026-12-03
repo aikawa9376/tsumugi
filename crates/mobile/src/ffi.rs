@@ -14,7 +14,7 @@ use crate::link::{self, LinkError};
 use crate::machines::{self, Machine, Machines};
 use crate::pairing::{self, Step};
 use crate::reply::{Outcome, Replies, ReplyKey};
-use crate::sessions::{self, SessionDetail, SessionEntry};
+use crate::sessions::{self, BotProject, SessionDetail, SessionEntry};
 
 /// The longest a lost connection waits before it is tried again.
 const BACKOFF: Duration = Duration::from_secs(30);
@@ -103,6 +103,7 @@ struct SelectedRoute {
 struct LiveWork {
     route: Arc<SelectedRoute>,
     sessions: Vec<SessionEntry>,
+    projects: Vec<BotProject>,
 }
 
 #[derive(Default)]
@@ -207,7 +208,13 @@ impl From<Outcome> for ReplyOutcome {
 #[uniffi::export(with_foreign)]
 pub trait WorkListener: Send + Sync {
     fn standing(&self, standing: Standing);
-    fn work(&self, generation: String, sessions: Vec<SessionEntry>, detail: Option<SessionDetail>);
+    fn work(
+        &self,
+        generation: String,
+        sessions: Vec<SessionEntry>,
+        projects: Vec<BotProject>,
+        detail: Option<SessionDetail>,
+    );
 }
 
 #[uniffi::export(with_foreign)]
@@ -277,6 +284,18 @@ impl Drop for WorkWatch {
 }
 
 impl WorkWatch {
+    fn route_for_bot(
+        &self,
+        generation: &str,
+        project: &str,
+        bot: &str,
+    ) -> Option<Arc<SelectedRoute>> {
+        let state = self.state.lock().unwrap();
+        let live = state.live.as_ref()?;
+        (live.route.generation == generation && sessions::has_bot(&live.projects, project, bot))
+            .then(|| live.route.clone())
+    }
+
     fn route_for(
         &self,
         generation: &str,
@@ -516,6 +535,7 @@ impl Phone {
                                     return;
                                 };
                                 let sessions = sessions::sessions(shown.work());
+                                let projects = sessions::bot_projects(shown.work());
                                 {
                                     let mut state = current.lock().unwrap();
                                     if state.stopped {
@@ -524,11 +544,13 @@ impl Phone {
                                     state.live = Some(LiveWork {
                                         route: target.clone(),
                                         sessions: sessions.clone(),
+                                        projects: projects.clone(),
                                     });
                                 }
                                 listener.work(
                                     target.generation.clone(),
                                     sessions,
+                                    projects,
                                     shown.take_detail().flatten(),
                                 );
                                 if !live {
@@ -608,6 +630,34 @@ impl Phone {
             selection,
             state,
         }))
+    }
+
+    /// Open the addressed bot via the view the user acted on.
+    pub fn open_bot(
+        &self,
+        watch: Arc<WorkWatch>,
+        generation: String,
+        project: String,
+        bot: String,
+    ) -> Result<String, PhoneError> {
+        let Some(route) = watch.route_for_bot(&generation, &project, &bot) else {
+            return Err(failed("The bot or connection changed before opening"));
+        };
+        let session = self.runtime.block_on(link::open_bot(
+            &route.remote,
+            &route.identity,
+            project.clone(),
+            bot.clone(),
+            || {
+                watch
+                    .route_for_bot(&generation, &project, &bot)
+                    .is_some_and(|live| Arc::ptr_eq(&live, &route))
+            },
+        ));
+        session.map_err(|why| {
+            let via_bridge = route.bridge.is_some() && why.contains("127.0.0.1:");
+            failed(connection_failure(why, via_bridge))
+        })
     }
 
     /// Send via the view the user acted on. Called off the main thread.

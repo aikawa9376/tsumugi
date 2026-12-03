@@ -47,6 +47,7 @@ async fn answer(watched: &Watched, judged: &watch::Sender<Judged>, ask: Ask) -> 
             | Ask::Clone { .. }
             | Ask::BringBack { .. }
             | Ask::OpenBotChat { .. }
+            | Ask::EnterBotChat { .. }
             | Ask::Run { .. }
     ) {
         let prepared = terminal_host::judged(judged.subscribe()).await;
@@ -216,6 +217,17 @@ async fn answer(watched: &Watched, judged: &watch::Sender<Judged>, ask: Ask) -> 
             .await
             .map(|_| Answer::Done)
             .map_err(|error| error.message),
+        Ask::EnterBotChat { project, bot } => crate::bots::enter_chat(watched, project, bot)
+            .await
+            .map_err(|error| error.message)
+            .and_then(|chat| {
+                let terminal = chat
+                    .terminal
+                    .ok_or("The Home Chat has no active terminal")?;
+                Ok(Answer::BotChat {
+                    session: sessions::hex(terminal),
+                })
+            }),
         Ask::SyncTask { id, on: true } => crate::syncs::start(watched, id)
             .await
             .map(|synced| match synced.iter().find_map(|s| s.error.clone()) {

@@ -217,6 +217,11 @@ pub enum Ask {
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         fresh: bool,
     },
+    /// Open or resume the Home Chat at this external address.
+    EnterBotChat {
+        project: String,
+        bot: String,
+    },
     /// Sync the main checkouts with the worktrees of the task of `id`, or,
     /// with `on` false, bring them back where they were.
     SyncTask {
@@ -717,6 +722,10 @@ pub enum Answer {
     /// The session started, by its id, held until released.
     Session {
         id: String,
+    },
+    /// The daemon session to select after opening a bot's Home Chat.
+    BotChat {
+        session: String,
     },
     /// The terminal started, held until released.
     Terminal {
