@@ -42,6 +42,11 @@ pub(crate) fn GitHubCard(
     let Some(item) = item else {
         return rsx! {};
     };
+    let kind = match listing {
+        Listing::Pulls => "pull request",
+        _ => "issue",
+    };
+    let row = nav::Item::GitHubItem(environment.clone(), root.clone(), listing, number);
     let when = |at: &str| parse_utc(at).map(|ms| ago(now.saturating_sub(ms)));
     let opened = when(&item.created_at);
     let updated = when(&item.updated_at).filter(|_| item.updated_at != item.created_at);
@@ -49,7 +54,13 @@ pub(crate) fn GitHubCard(
         div { class: "environment-card github-card",
             div { class: "environment-card-head",
                 div { class: "environment-card-title",
-                    span { class: "environment-card-name", "{item.title}" }
+                    button {
+                        class: "environment-card-name github-card-show",
+                        r#type: "button",
+                        title: "Show the {kind} in a tab of its own",
+                        onclick: move |_| app.dispatch(Msg::OpenRow { item: row.clone(), how: None, take_keys: true }),
+                        "{item.title}"
+                    }
                 }
                 div { class: "environment-card-address", "{slug}#{number}" }
             }
@@ -118,18 +129,13 @@ pub(crate) fn GitHubCard(
                                         "{pull.checks.pending}"
                                     }
                                 }
-                                for failing in pull.checks.failing.iter() {
-                                    {
-                                        let checks = format!("{}/checks", item.url.trim_end_matches('/'));
-                                        rsx! {
-                                            button {
-                                                class: "details-facts-note github-check-failed github-check-link",
-                                                r#type: "button",
-                                                title: "Show the checks on GitHub",
-                                                onclick: move |_| crate::bridge::open([checks.clone()]),
-                                                "✗ {failing}"
-                                            }
-                                        }
+                                if !pull.checks.failing.is_empty() {
+                                    FailingChecks {
+                                        environment: environment.clone(),
+                                        root: root.clone(),
+                                        number,
+                                        failing: pull.checks.failing.clone(),
+                                        url: item.url.clone(),
                                     }
                                 }
                             }
@@ -154,6 +160,62 @@ pub(crate) fn GitHubCard(
                     if let Some(milestone) = &item.milestone {
                         span { class: "details-facts-key", "Milestone" }
                         span { class: "details-facts-value", "{milestone}" CopyValue { text: milestone.clone() } }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// The checks of the pull request `number` that failed, by name, each
+/// read in its log as the list of checks reads it, or on GitHub where it
+/// has none Tsumugi can read. The checks are asked of the work host only
+/// while some failed.
+#[component]
+fn FailingChecks(
+    environment: EnvironmentId,
+    root: PathBuf,
+    number: u64,
+    failing: Vec<String>,
+    /// The pull request's address on GitHub.
+    url: String,
+) -> Element {
+    let app = use_context::<AppCtx>();
+    let read = use_thread(environment.clone(), root.clone(), Listing::Pulls, number);
+    let checks = format!("{}/checks", url.trim_end_matches('/'));
+    rsx! {
+        for name in failing {
+            {
+                let (environment, root, checks) = (environment.clone(), root.clone(), checks.clone());
+                let label = format!("✗ {name}");
+                rsx! {
+                    button {
+                        key: "{name}",
+                        class: "details-facts-note github-check-failed github-check-link",
+                        r#type: "button",
+                        title: "Read the check's log",
+                        onclick: move |_| {
+                            let log = match &*read.peek() {
+                                Some(Ok(thread)) => thread
+                                    .checks
+                                    .iter()
+                                    .find(|c| c.name == name)
+                                    .and_then(|c| {
+                                        tsumugi_core::content::Tab::check_log(
+                                            environment.clone(),
+                                            root.clone(),
+                                            number,
+                                            c,
+                                        )
+                                    }),
+                                _ => None,
+                            };
+                            match log {
+                                Some(thing) => app.dispatch(Msg::Show { thing, place: None, how: None }),
+                                None => crate::bridge::open([checks.clone()]),
+                            }
+                        },
+                        "{label}"
                     }
                 }
             }

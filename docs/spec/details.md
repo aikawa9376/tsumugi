@@ -23,8 +23,10 @@ for each thing the panel describes: what a window shows, a machine, and a
 pull request or issue. Tsumugi comes with an arrangement of its own, and you
 can make your own ([below](#arranging-the-panel)). Each of the three comes
 back to the tab it was last left on. Clicking a tab shows it; `1` to `9`, in
-the panel, show the tab of that number ([keys](keys.md)). With a single tab,
-no tabs are drawn.
+the panel, show the tab of that number ([keys](keys.md)). A tab drawn by its
+icon alone names itself, with those keys, under the pointer, and tabs wider
+than the panel scroll, the one shown kept in sight. With a single tab, no
+tabs are drawn.
 
 As Tsumugi comes, a window's panel has the tabs Overview (the session, its
 change, the branch's pull request, the three newest trees of its timeline,
@@ -157,12 +159,12 @@ window or such a row is described.
   place of numbers ([below](#usage)).
 - **github** — the pull request or issue selected, or, of what a window shows,
   the pull request open for the branch its worktree has checked out, as last
-  read: its title,
-  where it is on GitHub, who opened it and when it was last updated, its
+  read: its title, a click on which opens it in Tsumugi as **github-show**
+  does, where it is on GitHub, who opened it and when it was last updated, its
   labels, assignees and milestone, and of a pull request its branches, how
   much it changes, how its review stands and who it awaits, and how many of
   its checks passed, failed or still run, naming those that failed, each
-  opening its checks on GitHub.
+  opening its log as **github-checks** does, else its checks on GitHub.
 - **github-conversation**, **github-files** and **github-checks** — what was
   said on it, each post in brief; the files a pull request changes, with
   their lines added and taken out; and its checks, those that failed first,

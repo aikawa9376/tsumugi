@@ -2,6 +2,7 @@
 //! in which environment, and how many sessions wait or work.
 
 use dioxus::prelude::*;
+use tsumugi_core::actions::Action;
 use tsumugi_core::tree;
 
 use crate::bridge::AppCtx;
@@ -14,6 +15,14 @@ use crate::layout::Side;
 #[component]
 pub(crate) fn Header(ontoggle: EventHandler<Side>) -> Element {
     let app = use_context::<AppCtx>();
+    let ui = use_context::<crate::shell::Ui>();
+    // A crumb shows in the tree where the window is; the press is kept from
+    // the crumbs around it, whose press drags the window.
+    let run = move |action: Action| {
+        let ui = ui.clone();
+        move |_: Event<MouseData>| ui.perform(action.clone(), None)
+    };
+    let keep_press = |e: Event<MouseData>| e.stop_propagation();
     let layout = app.chrome.read().panels.layout;
     let (environment, name, crumbs, waiting, working) = {
         let view = app.tree.read();
@@ -77,10 +86,16 @@ pub(crate) fn Header(ontoggle: EventHandler<Side>) -> Element {
                 if let Some((c, path)) = &crumbs {
                     span { class: "header-crumbs-sep", IconView { icon: Icon::ChevronRight, size: 12 } }
                     if let Some((name, scratch)) = &c.workspace {
-                        span { class: "header-crumbs-item", IconView { icon: if *scratch { Icon::Notes } else { Icon::Folder }, size: 14 } "{name}" }
+                        button { class: "header-crumbs-item header-crumbs-link", r#type: "button",
+                            title: "Show in the tree", onmousedown: keep_press, onclick: run(Action::TreeRevealCurrent),
+                            IconView { icon: if *scratch { Icon::Notes } else { Icon::Folder }, size: 14 } "{name}"
+                        }
                         span { class: "header-crumbs-sep", IconView { icon: Icon::ChevronRight, size: 12 } }
                     }
-                    span { class: "header-crumbs-item header-crumbs-path", IconView { icon: Icon::GitBranch, size: 14 } "{path}" }
+                    button { class: "header-crumbs-item header-crumbs-path header-crumbs-link", r#type: "button",
+                        title: "Show in the tree", onmousedown: keep_press, onclick: run(Action::TreeRevealCurrent),
+                        IconView { icon: Icon::GitBranch, size: 14 } "{path}"
+                    }
                     span { class: "header-crumbs-sep", IconView { icon: Icon::ChevronRight, size: 12 } }
                     span { "{c.target}" }
                 }
@@ -99,7 +114,11 @@ pub(crate) fn Header(ontoggle: EventHandler<Side>) -> Element {
                 Spacer {}
             }
             if waiting > 0 {
-                span { class: "header-chip wait", StateGlyph { class: "state-glyph wait", icon: Icon::Bell, size: 12 } "{waiting} waiting" }
+                button { class: "header-chip wait", r#type: "button",
+                    title: "Go to the next session needing you",
+                    onclick: run(Action::WaitingNext),
+                    StateGlyph { class: "state-glyph wait", icon: Icon::Bell, size: 12 } "{waiting} waiting"
+                }
             }
             if working > 0 {
                 span { class: "header-chip", StateGlyph { class: "state-glyph run", icon: Icon::Loader, size: 12 } "{working} working" }

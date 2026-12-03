@@ -6,6 +6,13 @@ yet, a terminal Tsumugi runs ([terminals](#terminals)), a page of an
 machine's browser ([browsing](#browsing)), or a file in the viewer
 of its kind ([viewers](#viewers)).
 
+Above it, the header names the machine, workspace and worktree of the
+focused window and what it shows, and counts the sessions waiting on you and
+those working. A click on the workspace or the worktree shows the window's
+row in the tree, as `tree.reveal_current` does, and one on the sessions
+waiting goes to the next of them, as `waiting.next` does
+([keys](reference/keys.md#actions)).
+
 ## Tabs
 
 The tabs line up above the windows, numbered from 1. A tab is named after what

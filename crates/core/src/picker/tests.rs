@@ -1980,3 +1980,123 @@ fn choosing_a_conversation_found_resumes_it_unless_a_session_holds_it() {
     );
     assert_eq!(run.state().content.showing().tab, Some(session_tab("a")));
 }
+
+/// The named project `p1` of the repository `/r`, checked out at `/r` and
+/// in the task worktree `/tasks/t1/r`, with the tree's cursor on its row.
+fn on_a_project_of_two_worktrees(open: Msg) -> Scenario {
+    use crate::tree::nav::Item;
+    let worktree = tsumugi_model::testing::worktree;
+    Scenario::new()
+        .send(Msg::Opened {
+            environment: here(),
+            home: HOME.into(),
+        })
+        .event(
+            tsumugi_protocol::testing::snapshot()
+                .listed(
+                    tsumugi_protocol::testing::listed()
+                        .worktree(worktree("/r", "/r", "main"))
+                        .worktree(worktree("/tasks/t1/r", "/r", "tsumugi/t1"))
+                        .session(session("a").cwd("/r"))
+                        .session(session("b").cwd("/tasks/t1/r")),
+                )
+                .with(|work| {
+                    work.tree.projects = vec![
+                        tsumugi_model::testing::project("p1", "EC")
+                            .repo("/r")
+                            .build(),
+                    ]
+                }),
+        )
+        .send(show_in(session_tab("a"), "/r"))
+        .send(Msg::Focus(Area::Sidebar))
+        .send(Msg::TreeSelect(Some(Item::Project(here(), "p1".into()))))
+        .send(open)
+}
+
+#[test]
+fn a_shell_from_a_named_project_lists_each_of_its_directories_once() {
+    let run = on_a_project_of_two_worktrees(Msg::Perform {
+        action: crate::actions::Action::ShellOpen,
+        key: None,
+        probe: Box::default(),
+    });
+    assert_eq!(
+        picker(&run).within,
+        [PathBuf::from("/r"), PathBuf::from("/tasks/t1/r")]
+    );
+}
+
+#[test]
+fn the_files_searched_from_a_named_project_are_those_of_its_main_checkouts() {
+    let run = on_a_project_of_two_worktrees(Msg::PickerOpen);
+    let files: Vec<_> = picker(&run)
+        .files
+        .iter()
+        .map(|s| (s.place.worktree.clone(), s.within.as_str()))
+        .collect();
+    assert_eq!(files, [(PathBuf::from("/r"), "r")]);
+}
+
+/// The picker opened with the tree's cursor on `row` of [`task_listing`],
+/// the session `a` shown in `/r/a`.
+fn opened_on(row: crate::tree::nav::Item) -> Scenario {
+    Scenario::new()
+        .send(Msg::Opened {
+            environment: here(),
+            home: HOME.into(),
+        })
+        .event(task_listing())
+        .send(show_in(session_tab("a"), "/r/a"))
+        .send(Msg::Focus(Area::Sidebar))
+        .send(Msg::TreeSelect(Some(row)))
+        .send(Msg::PickerOpen)
+}
+
+#[test]
+fn the_branches_listed_are_those_of_the_row_under_the_tree_cursor() {
+    use crate::tree::nav::Item;
+    let branches = |row: Item| {
+        let run = opened_on(row).send(Msg::PickerQuery("@".into()));
+        asked(&run).flatten().map(|s| s.branches)
+    };
+    let one = |path: &str| Some(BTreeSet::from([PathBuf::from(path)]));
+    assert_eq!(
+        branches(Item::Worktree(here(), "/tasks/t1/web".into())),
+        one("/tasks/t1/web")
+    );
+    assert_eq!(
+        branches(Item::Task(here(), "t1".into())),
+        one("/tasks/t1/api"),
+        "a folder outside git lists those of the first worktree in it"
+    );
+    let run = Scenario::new()
+        .send(Msg::Opened {
+            environment: here(),
+            home: HOME.into(),
+        })
+        .event(task_listing())
+        .send(show_in(session_tab("a"), "/r/a"))
+        .send(Msg::TreeSelect(None))
+        .send(Msg::PickerOpen)
+        .send(Msg::PickerQuery("@".into()));
+    assert_eq!(
+        asked(&run).flatten().map(|s| s.branches),
+        one("/r/a"),
+        "with nothing under the cursor, those of the worktree shown"
+    );
+}
+
+#[test]
+fn the_resources_of_the_project_under_the_tree_cursor_come_first() {
+    let run = opened_on(crate::tree::nav::Item::Worktree(
+        here(),
+        "/tasks/t1/web".into(),
+    ))
+    .tell(resources(&[
+        ("/r", "https://r.example/docs", None),
+        ("/web", "https://web.example/docs", None),
+    ]))
+    .send(Msg::PickerQuery("*".into()));
+    assert_eq!(names(&run), ["web.example/docs", "r.example/docs"]);
+}
