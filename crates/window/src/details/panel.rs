@@ -37,6 +37,15 @@ pub(crate) fn machine_gauges(
         .unwrap_or_default()
 }
 
+/// What a tab says when the pointer rests on it: its name, which its icon
+/// alone does not tell, and the keys that show it.
+pub(crate) fn tab_title(title: &str, keys: Option<&str>) -> String {
+    match keys.filter(|k| !k.is_empty()) {
+        Some(keys) => format!("{title} ({keys})"),
+        None => title.to_string(),
+    }
+}
+
 /// The action that shows the tab at `at`, counting from 0.
 pub(crate) fn tab_action(at: usize) -> Action {
     Action::DetailsTab(u8::try_from(at + 1).unwrap_or(u8::MAX))
@@ -70,12 +79,16 @@ pub(crate) fn DetailsPanel(
             }
         }
     });
-    // Keep the row selected in view, after it is drawn.
+    // Keep the row selected, and the tab shown, in view after they are drawn.
     use_effect(move || {
         let _ = (app.details.read(), app.hosts.read());
         document::eval(
-            "requestAnimationFrame(() => document.querySelectorAll('.details-scroll .selected')
-               .forEach((r) => r.scrollIntoView({ block: 'nearest' })));",
+            "requestAnimationFrame(() => {
+               document.querySelectorAll('.details-scroll .selected')
+                 .forEach((r) => r.scrollIntoView({ block: 'nearest' }));
+               document.querySelectorAll('.app-panel.details .panel-tab.active')
+                 .forEach((t) => t.scrollIntoView({ block: 'nearest', inline: 'nearest' }));
+             });",
         );
     });
     let details = app.details.read().clone();
@@ -116,7 +129,8 @@ pub(crate) fn DetailsPanel(
                             (false, false) => "panel-tab no-icon",
                         },
                         "aria-pressed": at == now,
-                        title: tab_keys.get(at).cloned().unwrap_or_default(),
+                        title: tab_title(&tab.title, tab_keys.get(at).map(String::as_str)),
+                        "aria-label": "{tab.title}",
                         onclick: move |_| app.dispatch(Msg::DetailsTab(at)),
                         if let Some(icon) = tab.icon() {
                             IconView { icon, size: 13 }
@@ -178,5 +192,17 @@ pub(crate) fn DetailsPanel(
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::tab_title;
+
+    #[test]
+    fn a_tab_is_named_on_hover_with_the_keys_that_show_it() {
+        assert_eq!(tab_title("History", Some("Mod+5")), "History (Mod+5)");
+        assert_eq!(tab_title("History", Some("")), "History");
+        assert_eq!(tab_title("History", None), "History");
     }
 }

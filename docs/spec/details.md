@@ -23,8 +23,10 @@ for each thing the panel describes: what a window shows, a machine, and a
 pull request or issue. Tsumugi comes with an arrangement of its own, and you
 can make your own ([below](#arranging-the-panel)). Each of the three comes
 back to the tab it was last left on. Clicking a tab shows it; `1` to `9`, in
-the panel, show the tab of that number ([keys](keys.md)). With a single tab,
-no tabs are drawn.
+the panel, show the tab of that number ([keys](keys.md)). A tab drawn by its
+icon alone names itself, with those keys, under the pointer, and tabs wider
+than the panel scroll, the one shown kept in sight. With a single tab, no
+tabs are drawn.
 
 As Tsumugi comes, a window's panel has the tabs Overview (the session, its
 change, the branch's pull request, the three newest trees of its timeline,

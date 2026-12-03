@@ -69,8 +69,10 @@
 /* The sheets do not fit the panel by name; the sheet shown keeps its name and the rest their icons. */
 .app-panel.details .panel-tab:not(.active) .panel-tab-label { display: none; }
 .app-panel.details .panel-tab:not(.active) { flex: none; padding: 0 7px; }
-.app-panel.details .panel-tabs { overflow: hidden; }
-.app-panel.details .panel-tab.active { flex: 0 1 auto; min-width: 0; }
+/* Tabs past the panel's width scroll, as the content's do, rather than being cut off. */
+.app-panel.details .panel-tabs { overflow-x: auto; scrollbar-width: none; }
+.app-panel.details .panel-tabs::-webkit-scrollbar { display: none; }
+.app-panel.details .panel-tab.active { flex: 0 1 auto; min-width: 48px; }
 .app-panel.details .panel-tab.active .icon { flex: none; }
 .app-panel.details .panel-tab-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* A tab without an icon is told by its name, active or not. */
