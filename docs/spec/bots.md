@@ -59,6 +59,39 @@ leader's own instructions, and from the bot's profile and model unless
 others are chosen for the leader. Before the task ends, its leader writes
 what it learned into the bot's memory. The task names the bot in the tree.
 
+## In the picker
+
+The picker's Bots ([picker](tree.md#searching-more-than-sessions-and-directories))
+lists the bots of every project this computer's work host keeps, each with
+its project. Choosing a bot opens its Home Chat as its row does. Once
+something is typed, each bot's `SOUL.md` and `MEMORY.md` are offered too,
+and choosing one opens it in Neovim as any other Markdown file of a bot
+opens.
+
+## From an agent
+
+Every session Tsumugi starts can work with the bots of a project through
+its `tsumugi` tools ([sessions that open sessions](opening-sessions.md#what-a-session-can-do)).
+A bot is named by its name, its id or the start of its id in the project
+named, else in the project the caller works in: the project whose
+repository, task folder or bot home holds the caller's directory. Outside a
+project, only a bot's whole id names it.
+
+- **`bots`** lists a project's bots, each with its id, name, description,
+  profile and model, its home with its soul and memory, and the code of its
+  Home Chat while one runs.
+- **`bot_chat`** opens a bot's Home Chat as its row does, or as `bot.reset`
+  does with `new`, opened by the caller, and answers with its session's id
+  and code. A message given with it is sent to the Home Chat from the
+  caller, as `send` sends one, so the caller can `wait` for an answer.
+- **`start_session`** with `bot` starts the session as that bot, where and
+  as it says otherwise: from the bot's soul and memory, and from its profile
+  and model unless the start chooses others. Its home is writable as for
+  every session of a bot, and a supervised one reports to the caller as any
+  worker does. It is refused beside `resume` and `attempts`.
+- **`create_local_issue`** with `bot` saves a project's task led as that
+  bot once the user starts it; a bot of another project is refused.
+
 ## From the command line
 
 `tsumugi bot` works as `tsumugi project` does, with `--json` and
@@ -103,3 +136,11 @@ does.
 - a bot is made from its project and changed reset or deleted from its row
 - a bot's soul and memory are told from other markdown files
 - each verb takes what it names and a project
+- the picker lists a projects bots and their soul and memory once typed
+- choosing a bot opens its home chat and its soul or memory as a file
+- a session works in the project whose repository or task holds its directory
+- a bot is found in the callers project by its name or anywhere by its id
+- a project lists its bots with the home chat that runs
+- a session started as a bot starts from its launch unless another was chosen
+- a start as a bot is refused beside a resume
+- an agent saves a projects task led as a bot of that project alone

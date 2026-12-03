@@ -688,7 +688,9 @@ session or starts one as above. The sources are:
 - **actions**, everything the keys and menus run
   ([keys](reference/keys.md#actions)), by the name the menus give it or the
   name bindings use; choosing one closes the picker and runs it as its key
-  would.
+  would;
+- **bots**, the bots of the projects, and their souls and memories
+  ([bots](bots.md#in-the-picker)).
 
 The repository followed is the one the files are searched in, the first
 worktree in git among them where a folder outside git is searched; with none
@@ -699,9 +701,9 @@ round, and the scopes are listed above the rows, where a click goes to one.
 What is typed stays. A scope with a prefix is entered by typing the prefix
 first, and what follows is what is searched for, as `>` for the actions: the
 prefix wins over the scope stepped to. A prefix of letters stands alone as a
-word. The picker starts with scopes for going to a session or a directory,
-for the actions, the files, the resources, the worktrees, the branches and the
-conversations each alone, and for the worktrees, resources and files together; the settings replace them with any mix and any
+word. The picker starts with scopes for going to a session, a bot or a
+directory, for the actions, the files, the resources, the worktrees, the branches and the
+conversations each alone, for the worktrees, resources and files together, and for the bots; the settings replace them with any mix and any
 prefixes ([settings](reference/settings.md#picker)). Adding a repository
 offers directories alone, whatever the scopes say.
 
