@@ -42,6 +42,10 @@ reads them. A session waits on you when its turn ends or when it asks a
 question or for permission. A sleeping or exited session can still be read
 while the work host lists it.
 
+The session list stays beside the open session when there is room for both.
+On a narrow window, opening a session shows its detail and Back returns to
+the list. Resizing keeps the selected session and its draft.
+
 Open a session to read the conversation the work host makes available, in its
 original order, and the session's recorded timeline, including task status,
 progress and changes. What appears depends on what the session and its agent
