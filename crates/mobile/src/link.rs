@@ -13,6 +13,7 @@ use tokio::net::TcpStream;
 use tokio::sync::watch::Receiver;
 use tokio_rustls::client::TlsStream;
 use tsumugi_model::Agent;
+use tsumugi_model::config::UsageSettings;
 use tsumugi_net::{Channel, Remote};
 use tsumugi_protocol::client::Frames;
 use tsumugi_protocol::{
@@ -210,8 +211,7 @@ pub struct Shown {
     work: WorkSnapshot,
     session: Option<String>,
     asked: Option<Sight>,
-    /// Whether the Overview lists the agents' usage, which the work host
-    /// reads only while one client shows it.
+    /// Whether the Overview shows agent and system usage.
     usage: bool,
     syncing: bool,
     detail_changed: bool,
@@ -271,8 +271,7 @@ impl Shown {
         self.update_sight()
     }
 
-    /// Declare whether the agents' usage is shown, so that the work host asks
-    /// the agents for their limits only while it is.
+    /// Declare whether the Overview is reading agent and system usage.
     pub fn show_usage(&mut self, shown: bool) -> Next {
         if self.usage == shown {
             return Next::Nothing;
@@ -320,11 +319,21 @@ impl Shown {
 
 fn sight(session: Option<String>, mut conversations: BTreeSet<String>, usage: bool) -> Sight {
     conversations.extend(session.iter().cloned());
+    // Hosts sample system usage only with details open. A session alone
+    // needs its details without sampling the machine's resources.
+    let details = session.is_some() || usage;
     Sight {
-        details: session.is_some(),
+        details,
         session,
         conversations,
         agents: usage,
+        system: details.then(|| {
+            if usage {
+                UsageSettings::default()
+            } else {
+                UsageSettings::NONE
+            }
+        }),
         ..Sight::default()
     }
 }
@@ -716,7 +725,9 @@ mod tests {
     use tsumugi_model::State;
     use tsumugi_model::testing::session;
     use tsumugi_protocol::testing::{listed, patch, snapshot};
-    use tsumugi_protocol::{Seq, TreeChange};
+    use tsumugi_protocol::{Seq, SystemUsage, TreeChange};
+
+    use crate::usage::system_resources;
 
     #[test]
     fn versions_that_share_none_say_which_side_is_to_update() {
@@ -828,6 +839,37 @@ mod tests {
     }
 
     #[test]
+    fn the_machine_s_resources_are_requested_only_while_the_overview_is_open() {
+        let mut shown = Shown::default();
+        let watching = |next| match next {
+            Next::Ask(request) => match *request {
+                Request::Watch(sight) => *sight,
+                other => panic!("{other:?}"),
+            },
+            other => panic!("{other:?}"),
+        };
+        let initial = watching(shown.take(Event::Snapshot(Box::new(work_with(&[])))));
+        assert!(!initial.details);
+        assert_eq!(initial.system, None);
+
+        let overview = watching(shown.show_usage(true));
+        assert!(overview.details);
+        assert_eq!(overview.system, Some(UsageSettings::default()));
+        assert_eq!(overview.session, None);
+        assert!(overview.repositories.is_empty() && !overview.overview);
+
+        shown.select(Some("opened".into()));
+        let session = watching(shown.show_usage(false));
+        assert!(session.details);
+        assert_eq!(session.system, Some(UsageSettings::NONE));
+        assert_eq!(session.session.as_deref(), Some("opened"));
+
+        let closed = watching(shown.select(None));
+        assert!(!closed.details);
+        assert_eq!(closed.system, None);
+    }
+
+    #[test]
     fn usage_shown_while_the_work_is_taken_again_is_declared_once_it_is() {
         let mut shown = Shown {
             syncing: true,
@@ -841,6 +883,44 @@ mod tests {
             panic!()
         };
         assert!(sight.agents);
+        assert!(sight.details && sight.system.is_some_and(|system| system.any()));
+    }
+
+    #[test]
+    fn system_readings_keep_each_percentage_and_note_and_distinguish_missing_from_zero() {
+        let mut shown = Shown::default();
+        shown.take(Event::Snapshot(Box::new(work_with(&[]))));
+        assert_eq!(system_resources(shown.work()), None);
+
+        let change = DetailsChange::System {
+            usage: SystemUsage {
+                cpu: Some(0.0),
+                gpu: None,
+                memory: Some(50.5),
+                storage: Some(95.01),
+                cpu_note: "8 cores".into(),
+                gpu_note: "GPU model".into(),
+                memory_note: "8 / 16 GiB".into(),
+                storage_note: "950 / 1000 GiB".into(),
+            },
+        };
+        assert_eq!(
+            shown.take(Event::Patch(patch(6).change(change).build())),
+            Next::Tell
+        );
+        let resources = system_resources(shown.work()).unwrap();
+        assert_eq!(
+            resources
+                .iter()
+                .map(|r| (r.label.as_str(), r.used, r.note.as_str()))
+                .collect::<Vec<_>>(),
+            [
+                ("CPU", Some(0.0), "8 cores"),
+                ("GPU", None, "GPU model"),
+                ("Memory", Some(50.5), "8 / 16 GiB"),
+                ("Storage", Some(95.01), "950 / 1000 GiB"),
+            ]
+        );
     }
 
     #[test]

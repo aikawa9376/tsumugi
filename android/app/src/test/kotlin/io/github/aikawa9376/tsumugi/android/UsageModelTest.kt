@@ -30,6 +30,17 @@ class UsageModelTest {
     }
 
     @Test
+    fun a_resource_shows_its_rounded_percentage_or_na_and_uses_desktop_warning_thresholds() {
+        assertEquals("N/A", resourceValue(null))
+        assertEquals("0%", resourceValue(0f))
+        assertEquals("13%", resourceValue(12.5f))
+        assertEquals(StatusTone.Working, resourceTone(90f))
+        assertEquals(StatusTone.Attention, resourceTone(90.01f))
+        assertEquals(StatusTone.Attention, resourceTone(95f))
+        assertEquals(StatusTone.Error, resourceTone(95.01f))
+    }
+
+    @Test
     fun the_tones_of_a_bar_have_a_colour_of_their_own_in_the_light_and_the_dark_theme() {
         for (colors in listOf(lightStatusColors, darkStatusColors)) {
             val fills = LimitTone.entries.map { colors.of(limitTone(it)).content }
