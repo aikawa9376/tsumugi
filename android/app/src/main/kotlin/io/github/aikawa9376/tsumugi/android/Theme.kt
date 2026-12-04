@@ -1,53 +1,98 @@
 package io.github.aikawa9376.tsumugi.android
 
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Shapes
+import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 
 private val light = lightColorScheme(
-    primary = Color(0xFF075C56),
+    primary = Color(0xFF125B53),
     onPrimary = Color.White,
-    primaryContainer = Color(0xFFD5EFE9),
-    onPrimaryContainer = Color(0xFF073D38),
-    secondary = Color(0xFF455D59),
-    secondaryContainer = Color(0xFFDFEEE9),
-    onSecondaryContainer = Color(0xFF193631),
-    tertiary = Color(0xFF785021),
-    background = Color(0xFFFBFDFB),
-    surface = Color(0xFFFBFDFB),
-    surfaceContainerLow = Color(0xFFF0F5F2),
-    surfaceContainer = Color(0xFFEAF1ED),
-    surfaceContainerHigh = Color(0xFFE3ECE7),
-    onSurface = Color(0xFF172B27),
-    onSurfaceVariant = Color(0xFF425953),
-    outline = Color(0xFF657B75),
-    outlineVariant = Color(0xFFC7D8D1),
+    primaryContainer = Color(0xFFD6ECE4),
+    onPrimaryContainer = Color(0xFF113F38),
+    secondary = Color(0xFF405D54),
+    onSecondary = Color.White,
+    secondaryContainer = Color(0xFFE0EBE5),
+    onSecondaryContainer = Color(0xFF25453C),
+    tertiary = Color(0xFF745021),
+    onTertiary = Color.White,
+    tertiaryContainer = Color(0xFFF7E8CC),
+    onTertiaryContainer = Color(0xFF604219),
+    background = Color(0xFFF7F7F2),
+    surface = Color(0xFFFFFEFA),
+    surfaceVariant = Color(0xFFECEFE9),
+    surfaceContainerLowest = Color.White,
+    surfaceContainerLow = Color(0xFFF5F6F0),
+    surfaceContainer = Color(0xFFEEF0E9),
+    surfaceContainerHigh = Color(0xFFE7EBE3),
+    surfaceContainerHighest = Color(0xFFDFE6DD),
+    onSurface = Color(0xFF1B2925),
+    onSurfaceVariant = Color(0xFF4D6059),
+    outline = Color(0xFF75867D),
+    outlineVariant = Color(0xFFD4DED5),
 )
 
 private val dark = darkColorScheme(
-    primary = Color(0xFF87D6C8),
-    onPrimary = Color(0xFF003731),
-    primaryContainer = Color(0xFF204B43),
-    onPrimaryContainer = Color(0xFFB7F1E6),
-    secondary = Color(0xFFB3CCC5),
-    secondaryContainer = Color(0xFF2B4942),
-    onSecondaryContainer = Color(0xFFD6EEE7),
-    tertiary = Color(0xFFE9BC85),
-    background = Color(0xFF111C19),
-    surface = Color(0xFF111C19),
-    surfaceContainerLow = Color(0xFF172420),
-    surfaceContainer = Color(0xFF1C2C26),
-    surfaceContainerHigh = Color(0xFF243830),
-    onSurface = Color(0xFFE1EFE9),
-    onSurfaceVariant = Color(0xFFB4C9C1),
-    outline = Color(0xFF8FA89E),
-    outlineVariant = Color(0xFF41554D),
+    primary = Color(0xFF94D6C5),
+    onPrimary = Color(0xFF113A32),
+    primaryContainer = Color(0xFF244D43),
+    onPrimaryContainer = Color(0xFFC3F0E2),
+    secondary = Color(0xFFADCABC),
+    onSecondary = Color(0xFF22382F),
+    secondaryContainer = Color(0xFF30463D),
+    onSecondaryContainer = Color(0xFFDAEAE1),
+    tertiary = Color(0xFFF0C88C),
+    onTertiary = Color(0xFF412B10),
+    tertiaryContainer = Color(0xFF483820),
+    onTertiaryContainer = Color(0xFFF5D59F),
+    background = Color(0xFF131C19),
+    surface = Color(0xFF1A2420),
+    surfaceVariant = Color(0xFF25352E),
+    surfaceContainerLowest = Color(0xFF0E1613),
+    surfaceContainerLow = Color(0xFF18211D),
+    surfaceContainer = Color(0xFF202C26),
+    surfaceContainerHigh = Color(0xFF283831),
+    surfaceContainerHighest = Color(0xFF32443A),
+    onSurface = Color(0xFFE6EFE9),
+    onSurfaceVariant = Color(0xFFB7C9C0),
+    outline = Color(0xFF879D90),
+    outlineVariant = Color(0xFF3B5146),
+)
+
+private val defaults = Typography()
+private val typography = defaults.copy(
+    headlineLarge = defaults.headlineLarge.copy(fontWeight = FontWeight.SemiBold, letterSpacing = (-0.9).sp),
+    headlineMedium = defaults.headlineMedium.copy(fontWeight = FontWeight.SemiBold, letterSpacing = (-0.65).sp),
+    headlineSmall = defaults.headlineSmall.copy(fontWeight = FontWeight.SemiBold, letterSpacing = (-0.4).sp),
+    titleLarge = defaults.titleLarge.copy(fontWeight = FontWeight.SemiBold, letterSpacing = (-0.25).sp),
+    titleMedium = defaults.titleMedium.copy(fontWeight = FontWeight.SemiBold, letterSpacing = 0.sp),
+    labelLarge = defaults.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+    labelMedium = defaults.labelMedium.copy(fontWeight = FontWeight.Medium),
+    bodyMedium = defaults.bodyMedium.copy(lineHeight = 21.sp),
+)
+
+private val shapes = Shapes(
+    extraSmall = RoundedCornerShape(8.dp),
+    small = RoundedCornerShape(12.dp),
+    medium = RoundedCornerShape(16.dp),
+    large = RoundedCornerShape(22.dp),
+    extraLarge = RoundedCornerShape(28.dp),
 )
 
 @Composable
 fun TsumugiTheme(content: @Composable () -> Unit) {
-    MaterialTheme(colorScheme = if (isSystemInDarkTheme()) dark else light, content = content)
+    MaterialTheme(
+        colorScheme = if (isSystemInDarkTheme()) dark else light,
+        typography = typography,
+        shapes = shapes,
+        content = content,
+    )
 }

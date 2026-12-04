@@ -1,8 +1,8 @@
 package io.github.aikawa9376.tsumugi.android
 
-import android.text.format.DateUtils
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -20,18 +20,13 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.material3.Button
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -39,50 +34,45 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.github.aikawa9376.tsumugi.core.BotProject
-import io.github.aikawa9376.tsumugi.core.Conversation
-import io.github.aikawa9376.tsumugi.core.ConversationMessage
 import io.github.aikawa9376.tsumugi.core.MachineEntry
 import io.github.aikawa9376.tsumugi.core.Prompt
 import io.github.aikawa9376.tsumugi.core.SessionEntry
 import io.github.aikawa9376.tsumugi.core.Standing
-import io.github.aikawa9376.tsumugi.core.TimelineTask
-import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 
 internal enum class SessionPanes {
     List,
@@ -95,6 +85,9 @@ internal fun sessionPanes(widthDp: Float, hasSession: Boolean): SessionPanes = w
     hasSession -> SessionPanes.Detail
     else -> SessionPanes.List
 }
+
+internal fun sessionSections(sessions: List<SessionEntry>): Pair<List<SessionEntry>, List<SessionEntry>> =
+    sessions.partition { it.wait != null || it.prompt is Prompt.AtWindow }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -144,61 +137,52 @@ fun WorkScreen(
         val split = panes == SessionPanes.SideBySide
         val detailsOnly = panes == SessionPanes.Detail
         Scaffold(
+            containerColor = MaterialTheme.colorScheme.background,
             topBar = {
                 if (detailsOnly) {
                     TopAppBar(
-                        title = {
-                            Column {
-                                Text(
-                                    selected?.name ?: "Session",
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                selected?.let { SessionContext(it) }
-                            }
-                        },
+                        title = { SessionTitle(selected) },
                         navigationIcon = {
-                            IconButton(
-                                onClick = { open(null) },
-                                modifier = Modifier.semantics { contentDescription = "Back to sessions" },
-                            ) {
-                                Text(
-                                    "←", Modifier.clearAndSetSemantics {},
-                                    style = MaterialTheme.typography.titleLarge,
-                                )
+                            IconButton(onClick = { open(null) }) {
+                                WorkspaceIcon(R.drawable.ic_arrow_back, description = "Back to sessions")
                             }
                         },
+                        colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
                     )
                 } else {
                     MachineBar(
-                        screen.machines, machine, onSelect, onAdd, onEdit,
-                        botsEnabled = screen.standing == Standing.Live && !screen.openingBot,
-                        onBots = { choosingBot = true },
+                        screen.machines, machine, screen.standing,
+                        nameWidth = (maxWidth * 0.37f).coerceIn(88.dp, 176.dp),
+                        onSelect, onAdd, onEdit,
                     )
                 }
             },
         ) { padding ->
             Column(Modifier.padding(padding).consumeWindowInsets(padding).fillMaxSize()) {
+                HorizontalDivider()
                 StandingLine(screen.standing, screen.asOfMs)
                 if (screen.openingBot) LinearProgressIndicator(Modifier.fillMaxWidth())
                 Row(Modifier.weight(1f).fillMaxWidth()) {
                     if (!detailsOnly) {
-                        val list = if (split) Modifier.width(320.dp) else Modifier.weight(1f)
-                        Surface(list.fillMaxHeight(), color = MaterialTheme.colorScheme.surfaceContainerLow) {
-                            paneState.SaveableStateProvider("list/${machine.key}") {
-                                SessionList(screen, selectedId = selection?.session) {
-                                    open(SessionKey(machine.key, it))
-                                }
-                            }
+                        val list = if (split) Modifier.width(352.dp) else Modifier.weight(1f)
+                        paneState.SaveableStateProvider("list/${machine.key}") {
+                            SessionList(
+                                screen = screen,
+                                selectedId = selection?.session,
+                                modifier = list.fillMaxHeight(),
+                                onBots = { choosingBot = true },
+                                onOpen = { open(SessionKey(machine.key, it)) },
+                            )
                         }
                     }
                     if (split) VerticalDivider(Modifier.fillMaxHeight())
                     if (panes != SessionPanes.List) {
-                        Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.TopCenter) {
+                        Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) {
                             if (selection == null) {
-                                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                    Text("Select a session", style = MaterialTheme.typography.titleMedium)
-                                }
+                                WorkspaceEmpty(
+                                    R.drawable.ic_message, "Select a session",
+                                    detail = "Its conversation and timeline will open here.",
+                                )
                             } else {
                                 paneState.SaveableStateProvider("detail/${selection.machine}/${selection.session}") {
                                     SessionPane(
@@ -230,23 +214,39 @@ private fun BotChooser(
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Bots") },
+        icon = { IconTile(R.drawable.ic_bot, size = 48.dp) },
+        title = { Text("Bots", Modifier.semantics { heading() }) },
         text = {
             if (projects.isEmpty()) {
                 Text("No project bots on this machine.")
             } else {
-                LazyColumn(Modifier.fillMaxWidth().heightIn(max = 360.dp)) {
+                LazyColumn(
+                    Modifier.fillMaxWidth().heightIn(max = 360.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    item {
+                        Text(
+                            if (connected) "Choose a bot to open its Home Chat." else "Reconnect to open a Home Chat.",
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                    }
                     for (project in projects) {
                         item(key = "project/${project.id}") {
-                            Text(
-                                project.name,
-                                Modifier.padding(top = 8.dp),
-                                style = MaterialTheme.typography.titleSmall,
-                            )
+                            SectionHeading(project.name, Modifier.padding(top = 12.dp))
                         }
                         items(project.bots, key = { "bot/${project.id}/${it.id}" }) { bot ->
-                            TextButton(onClick = { onOpen(project.id, bot.id) }, enabled = connected) {
-                                Text(bot.name)
+                            Surface(
+                                color = MaterialTheme.colorScheme.surface,
+                                shape = MaterialTheme.shapes.small,
+                            ) {
+                                ListItem(
+                                    leadingContent = { WorkspaceIcon(R.drawable.ic_bot, Modifier.size(20.dp)) },
+                                    trailingContent = { WorkspaceIcon(R.drawable.ic_arrow_right, Modifier.size(18.dp)) },
+                                    colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surface),
+                                    modifier = Modifier.clickable(enabled = connected, role = Role.Button) {
+                                        onOpen(project.id, bot.id)
+                                    },
+                                ) { Text(bot.name) }
                             }
                         }
                     }
@@ -254,6 +254,7 @@ private fun BotChooser(
             }
         },
         confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } },
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
     )
 }
 
@@ -262,28 +263,70 @@ private fun BotChooser(
 private fun MachineBar(
     machines: List<MachineEntry>,
     machine: MachineEntry,
+    standing: Standing?,
+    nameWidth: Dp,
     onSelect: (String) -> Unit,
     onAdd: () -> Unit,
     onEdit: (MachineEntry) -> Unit,
-    botsEnabled: Boolean,
-    onBots: () -> Unit,
 ) {
     var menu by remember { mutableStateOf(false) }
+    val colors = MaterialTheme.colorScheme
+    val (status, statusColor) = when (standing) {
+        Standing.Live -> "Connected" to colors.primary
+        null, Standing.Connecting -> "Connecting" to colors.onSurfaceVariant
+        is Standing.Lost -> "Offline" to colors.tertiary
+        is Standing.Refused -> "Connection refused" to colors.error
+    }
     TopAppBar(
-        title = { Text("Sessions") },
+        title = {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                WeaveMark(29.dp)
+                Text("Tsumugi", maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        },
         actions = {
-            TextButton(onClick = onBots, enabled = botsEnabled) { Text("Bots") }
-            Box {
-                TextButton(onClick = { menu = true }) {
-                    Text(machine.name, Modifier.widthIn(max = 156.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(" ▾")
+            Box(Modifier.padding(end = 12.dp)) {
+                Surface(
+                    onClick = { menu = true },
+                    shape = MaterialTheme.shapes.small,
+                    color = colors.surfaceContainerLow,
+                    border = BorderStroke(1.dp, colors.outlineVariant),
+                ) {
+                    Row(
+                        Modifier.heightIn(min = 48.dp).padding(horizontal = 10.dp, vertical = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        WorkspaceIcon(R.drawable.ic_device_desktop, Modifier.size(18.dp))
+                        Column(Modifier.widthIn(max = nameWidth)) {
+                            Text(
+                                machine.name, style = MaterialTheme.typography.labelLarge,
+                                maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                status, style = MaterialTheme.typography.labelMedium,
+                                color = statusColor, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        WorkspaceIcon(R.drawable.ic_chevron_down, Modifier.size(14.dp))
+                    }
                 }
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                     machines.forEach {
-                        DropdownMenuItem(text = { Text(it.name) }, onClick = {
-                            menu = false
-                            onSelect(it.key)
-                        })
+                        val current = it.key == machine.key
+                        DropdownMenuItem(
+                            text = {
+                                Column {
+                                    Text(it.name)
+                                    if (current) Text("Selected", style = MaterialTheme.typography.labelMedium)
+                                }
+                            },
+                            onClick = {
+                                menu = false
+                                onSelect(it.key)
+                            },
+                            modifier = Modifier.semantics { selected = current },
+                        )
                     }
                     HorizontalDivider()
                     DropdownMenuItem(text = { Text("Edit work machine…") }, onClick = {
@@ -297,40 +340,68 @@ private fun MachineBar(
                 }
             }
         },
+        colors = TopAppBarDefaults.topAppBarColors(containerColor = colors.surface),
     )
 }
 
 @Composable
-private fun SessionList(screen: Screen, selectedId: String?, onOpen: (String) -> Unit) {
-    if (screen.sessions.isEmpty() && screen.standing == Standing.Live) {
-        Text("No sessions on this machine.", Modifier.padding(16.dp))
-        return
-    }
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        items(screen.sessions, key = { it.session }) { session ->
-            val isSelected = session.session == selectedId
-            Card(
-                onClick = { onOpen(session.session) },
-                modifier = Modifier.fillMaxWidth().semantics { selected = isSelected },
-                colors = CardDefaults.cardColors(
-                    containerColor = if (isSelected) MaterialTheme.colorScheme.secondaryContainer
-                    else MaterialTheme.colorScheme.surface,
-                ),
-                border = if (isSelected) BorderStroke(1.dp, MaterialTheme.colorScheme.outline) else null,
+private fun SessionList(
+    screen: Screen,
+    selectedId: String?,
+    modifier: Modifier,
+    onBots: () -> Unit,
+    onOpen: (String) -> Unit,
+) {
+    val (waiting, other) = remember(screen.sessions) { sessionSections(screen.sessions) }
+    Box(modifier, contentAlignment = Alignment.TopCenter) {
+        Column(Modifier.widthIn(max = 700.dp).fillMaxSize()) {
+            Row(
+                Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 18.dp, bottom = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(
-                        session.name, style = MaterialTheme.typography.titleMedium,
-                        maxLines = 2, overflow = TextOverflow.Ellipsis,
-                    )
-                    SessionContext(session)
-                    SessionStatus(session)
-                    session.lastAgent?.let { Preview(session.agent, it) }
-                    session.lastUser?.let { Preview("You", it) }
+                Text(
+                    "Sessions", Modifier.weight(1f).semantics { heading() },
+                    style = MaterialTheme.typography.headlineMedium,
+                )
+                FilledTonalButton(
+                    onClick = onBots,
+                    enabled = screen.standing == Standing.Live && !screen.openingBot,
+                    contentPadding = PaddingValues(horizontal = 13.dp, vertical = 8.dp),
+                ) {
+                    WorkspaceIcon(R.drawable.ic_bot, Modifier.size(18.dp))
+                    Text("Bots", Modifier.padding(start = 7.dp))
+                }
+            }
+            LazyColumn(
+                modifier = Modifier.fillMaxWidth().weight(1f),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 20.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                if (waiting.isNotEmpty()) {
+                    item(key = "waiting-heading") {
+                        SectionHeading("Waiting on you · ${waiting.size}", Modifier.padding(bottom = 2.dp))
+                    }
+                    items(waiting, key = { "session/${it.session}" }) {
+                        SessionCard(it, selectedId == it.session) { onOpen(it.session) }
+                    }
+                }
+                if (other.isNotEmpty()) {
+                    if (waiting.isNotEmpty()) {
+                        item(key = "other-heading") {
+                            SectionHeading("Other sessions", Modifier.padding(top = 12.dp, bottom = 2.dp))
+                        }
+                    }
+                    items(other, key = { "session/${it.session}" }) {
+                        SessionCard(it, selectedId == it.session) { onOpen(it.session) }
+                    }
+                }
+                if (screen.sessions.isEmpty() && screen.standing == Standing.Live) {
+                    item(key = "empty") {
+                        Box(Modifier.fillMaxWidth().padding(top = 24.dp), contentAlignment = Alignment.Center) {
+                            WorkspaceEmpty(R.drawable.ic_message, "No sessions on this machine")
+                        }
+                    }
                 }
             }
         }
@@ -338,321 +409,110 @@ private fun SessionList(screen: Screen, selectedId: String?, onOpen: (String) ->
 }
 
 @Composable
-private fun Preview(who: String, text: String) {
+private fun SectionHeading(title: String, modifier: Modifier = Modifier) {
     Text(
-        "$who · $text",
+        title, modifier.semantics { heading() },
+        style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+}
+
+@Composable
+private fun SessionCard(session: SessionEntry, isSelected: Boolean, onOpen: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Surface(
+        onClick = onOpen,
+        modifier = Modifier.fillMaxWidth().semantics { selected = isSelected },
+        shape = MaterialTheme.shapes.medium,
+        color = if (isSelected) colors.primaryContainer else colors.surface,
+        border = BorderStroke(1.dp, if (isSelected) colors.primary else colors.outlineVariant),
+    ) {
+        Column(
+            Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(7.dp),
+        ) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.Top) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        session.name, style = MaterialTheme.typography.titleMedium,
+                        maxLines = 2, overflow = TextOverflow.Ellipsis,
+                    )
+                    SessionContext(session)
+                }
+                WorkspaceIcon(R.drawable.ic_chevron_right, Modifier.padding(top = 2.dp).size(17.dp))
+            }
+            SessionStatus(session)
+            val prompt = session.prompt
+            if (prompt is Prompt.AtWindow) {
+                Text(
+                    prompt.asks, style = MaterialTheme.typography.bodySmall,
+                    color = colors.tertiary, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                )
+            }
+            session.lastAgent?.let { SessionPreview(session.agent, it) }
+            session.lastUser?.let { SessionPreview("You", it) }
+        }
+    }
+}
+
+@Composable
+private fun SessionPreview(who: String, text: String) {
+    Text(
+        buildAnnotatedString {
+            withStyle(SpanStyle(fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)) {
+                append(who)
+            }
+            append("  ·  ")
+            append(text)
+        },
         style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
         maxLines = 2,
         overflow = TextOverflow.Ellipsis,
     )
 }
 
 @Composable
+internal fun SessionTitle(session: SessionEntry?) {
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text(
+            session?.name ?: "Session", Modifier.semantics { heading() },
+            style = MaterialTheme.typography.titleLarge,
+            maxLines = 1, overflow = TextOverflow.Ellipsis,
+        )
+        session?.let { SessionContext(it) }
+    }
+}
+
+@Composable
 private fun SessionContext(session: SessionEntry) {
-    Text(
-        listOf(session.workspace, session.agent).filter(String::isNotBlank).joinToString(" · "),
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        style = MaterialTheme.typography.labelMedium,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
-    )
-}
-
-@Composable
-private fun SessionStatus(session: SessionEntry) {
-    val (text, color) = when (val prompt = session.prompt) {
-        is Prompt.AtWindow -> "Answer at a window · ${prompt.asks}" to MaterialTheme.colorScheme.tertiary
-        is Prompt.Reply -> "Waiting for your reply" to MaterialTheme.colorScheme.primary
-        else -> session.state.replaceFirstChar(Char::uppercaseChar) to MaterialTheme.colorScheme.onSurfaceVariant
-    }
-    Text(text, style = MaterialTheme.typography.labelMedium, color = color)
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun SessionPane(
-    screen: Screen,
-    session: SessionEntry?,
-    selection: SessionKey,
-    showTitle: Boolean,
-    modifier: Modifier,
-    onDraft: (SessionKey, String) -> Unit,
-    onSend: (PromptTarget) -> Unit,
-    onAllowAnotherSend: (SessionKey) -> Unit,
-) {
-    val detail = screen.detail?.takeIf { it.session == selection.session }
-    var timeline by rememberSaveable { mutableStateOf(false) }
-    val readingState = rememberSaveableStateHolder()
-    BoxWithConstraints(modifier) {
-        if (session == null) {
-            Text("This session is no longer listed.", Modifier.padding(16.dp))
-            return@BoxWithConstraints
-        }
-        val compactHeight = maxHeight < 340.dp
-        Column(Modifier.fillMaxSize()) {
-            Column(
-                Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(3.dp),
-            ) {
-                if (showTitle) {
-                    Text(
-                        session.name, style = MaterialTheme.typography.headlineSmall,
-                        maxLines = 2, overflow = TextOverflow.Ellipsis,
-                    )
-                    SessionContext(session)
-                }
-                SessionStatus(session)
-            }
-            PrimaryTabRow(selectedTabIndex = if (timeline) 1 else 0) {
-                Tab(selected = !timeline, onClick = { timeline = false }, text = { Text("Conversation") })
-                Tab(selected = timeline, onClick = { timeline = true }, text = { Text("Timeline") })
-            }
-            Box(Modifier.weight(1f).fillMaxWidth()) {
-                val loading = detail == null && screen.standing == Standing.Live
-                if (timeline) {
-                    readingState.SaveableStateProvider("timeline") {
-                        TimelineContent(detail?.timeline, loading)
-                    }
-                } else {
-                    readingState.SaveableStateProvider("conversation") {
-                        ConversationContent(detail?.conversation, session.agent, loading)
-                    }
-                }
-            }
-            if (!timeline) {
-                val target = session.target(selection, screen.generation)
-                val draft = screen.drafts[selection]
-                if (target != null || draft.text.isNotEmpty() || draft.sending || draft.delivery != null) {
-                    Composer(
-                        draft = draft,
-                        note = if (target == null) draft.delivery else screen.drafts.note(target),
-                        reply = target?.wait != null,
-                        compactHeight = compactHeight,
-                        canSend = target != null && screen.standing == Standing.Live && screen.drafts.canSend(target),
-                        onDraft = { onDraft(selection, it) },
-                        onSend = { if (target != null) onSend(target) },
-                        onAllowAnotherSend = { onAllowAnotherSend(selection) },
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun ConversationContent(conversation: Conversation?, agent: String, loading: Boolean) {
-    if (conversation == null || conversation.messages.isEmpty()) {
+    val context = listOf(session.workspace, session.agent).filter(String::isNotBlank).joinToString(" · ")
+    if (context.isNotEmpty()) {
         Text(
-            if (loading) "Loading conversation…" else "No conversation recorded.",
-            Modifier.padding(16.dp),
-        )
-        return
-    }
-    key(conversation.id) {
-        val messages = conversation.messages
-        val list = rememberLazyListState(initialFirstVisibleItemIndex = messages.lastIndex)
-        val scope = rememberCoroutineScope()
-        val showLatest by remember(list, messages.lastIndex) {
-            derivedStateOf {
-                list.layoutInfo.visibleItemsInfo.lastOrNull()?.index?.let { it < messages.lastIndex } ?: false
-            }
-        }
-        Box(Modifier.fillMaxSize()) {
-            LazyColumn(
-                state = list,
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                itemsIndexed(messages, key = { index, _ -> index }) { _, message ->
-                    MessageCard(message, agent)
-                }
-            }
-            if (showLatest) {
-                FilledTonalButton(
-                    onClick = { scope.launch { list.scrollToItem(messages.lastIndex) } },
-                    modifier = Modifier.align(Alignment.BottomEnd).padding(12.dp),
-                ) {
-                    Text("Latest")
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun MessageCard(message: ConversationMessage, agent: String) {
-    val who = if (message.user) "You" else agent
-    val time = message.atMs?.let { recordedTime(it) }
-    val tool = message.tool
-    Box(Modifier.fillMaxWidth(), contentAlignment = if (message.user) Alignment.TopEnd else Alignment.TopStart) {
-        Card(
-            modifier = Modifier.fillMaxWidth(if (message.user) 0.88f else 0.96f),
-            colors = CardDefaults.cardColors(
-                containerColor = if (message.user) MaterialTheme.colorScheme.primaryContainer
-                else MaterialTheme.colorScheme.surfaceContainer,
-            ),
-        ) {
-            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Caption(listOfNotNull(who, time).joinToString(" · "))
-                if (tool != null) {
-                    var expanded by rememberSaveable { mutableStateOf(false) }
-                    Text(
-                        tool.name + if (tool.failed) " · Failed" else "",
-                        style = MaterialTheme.typography.titleSmall,
-                    )
-                    if (tool.summary.isNotEmpty()) SelectableText(tool.summary)
-                    TextButton(onClick = { expanded = !expanded }) {
-                        Text(if (expanded) "Hide tool details" else "Show tool details")
-                    }
-                    if (expanded) {
-                        if (tool.input.isNotEmpty()) {
-                            Caption("Input")
-                            SelectableText(tool.input, monospace = true)
-                        }
-                        tool.output?.let {
-                            Caption("Output")
-                            SelectableText(it, monospace = true)
-                        }
-                    }
-                } else {
-                    if (message.thinking) Caption("Thinking")
-                    SelectableText(message.text)
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun TimelineContent(tasks: List<TimelineTask>?, loading: Boolean) {
-    if (tasks.isNullOrEmpty()) {
-        Text(if (loading) "Loading timeline…" else "No tasks recorded.", Modifier.padding(16.dp))
-        return
-    }
-    LazyColumn(
-        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        items(tasks, key = { it.id }) { task -> TimelineCard(task) }
-    }
-}
-
-@Composable
-private fun TimelineCard(task: TimelineTask) {
-    val depth = task.depth.coerceAtMost(4u).toInt()
-    var expanded by rememberSaveable { mutableStateOf(false) }
-    Card(
-        onClick = { expanded = !expanded },
-        modifier = Modifier.padding(start = (depth * 12).dp).fillMaxWidth(),
-    ) {
-        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(task.title, style = MaterialTheme.typography.titleMedium)
-            Caption("${task.status.replaceFirstChar(Char::uppercaseChar)} · ${percent(task.percent)}")
-            LinearProgressIndicator(
-                progress = { (task.percent / 100.0).toFloat().coerceIn(0f, 1f) },
-                modifier = Modifier.fillMaxWidth(),
-            )
-            if (expanded) {
-                task.description?.takeIf(String::isNotBlank)?.let { SelectableText(it) }
-                task.note?.takeIf(String::isNotBlank)?.let { SelectableText(it) }
-                task.history.forEach { change ->
-                    HorizontalDivider()
-                    Caption(recordedTime(change.atMs))
-                    Text("${change.status} · ${percent(change.beforePercent)} → ${percent(change.afterPercent)}")
-                    change.description?.takeIf(String::isNotBlank)?.let { SelectableText(it) }
-                    change.note?.takeIf(String::isNotBlank)?.let { SelectableText(it) }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun Composer(
-    draft: Draft,
-    note: Delivery?,
-    reply: Boolean,
-    compactHeight: Boolean,
-    canSend: Boolean,
-    onDraft: (String) -> Unit,
-    onSend: () -> Unit,
-    onAllowAnotherSend: () -> Unit,
-) {
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        color = MaterialTheme.colorScheme.surface,
-        tonalElevation = 2.dp,
-    ) {
-        Column {
-            HorizontalDivider()
-            Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
-                when (note) {
-                    null -> {}
-                    Delivery.Sent -> Caption("Sent")
-                    is Delivery.NotSent -> Caption("Not sent. ${note.why}", error = true)
-                    is Delivery.Refused -> Caption("Refused. ${note.why}", error = true)
-                    is Delivery.Unknown -> Caption("Delivery unconfirmed. ${note.why}", error = true)
-                    is Delivery.Held -> Caption(note.why, error = true)
-                }
-                if (draft.canAllowAnotherSend) {
-                    TextButton(onClick = onAllowAnotherSend) { Text("Allow another send") }
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.Bottom,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    OutlinedTextField(
-                        value = draft.text,
-                        onValueChange = onDraft,
-                        label = { Text(if (reply) "Reply" else "Message") },
-                        enabled = !draft.sending,
-                        maxLines = if (compactHeight) 2 else 4,
-                        modifier = Modifier.weight(1f),
-                    )
-                    Button(
-                        onClick = onSend,
-                        enabled = canSend,
-                        modifier = Modifier.padding(bottom = 4.dp),
-                    ) {
-                        Text(if (draft.sending) "Sending…" else "Send")
-                    }
-                }
-            }
-        }
-    }
-}
-
-private fun percent(value: Double): String = "${value.roundToInt()}%"
-
-@Composable
-private fun recordedTime(atMs: ULong): String = DateUtils.formatDateTime(
-    LocalContext.current, atMs.toLong(), DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_SHOW_TIME,
-)
-
-@Composable
-private fun SelectableText(text: String, monospace: Boolean = false) {
-    SelectionContainer {
-        Text(
-            text,
-            style = MaterialTheme.typography.bodyMedium,
-            fontFamily = if (monospace) FontFamily.Monospace else null,
+            context, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = MaterialTheme.typography.labelMedium,
+            maxLines = 1, overflow = TextOverflow.Ellipsis,
         )
     }
 }
 
 @Composable
-private fun Caption(text: String, error: Boolean = false) {
-    Text(
-        text,
-        style = MaterialTheme.typography.bodySmall,
-        color = if (error) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
-    )
+internal fun SessionStatus(session: SessionEntry) {
+    val colors = MaterialTheme.colorScheme
+    when {
+        session.prompt is Prompt.AtWindow ->
+            StatusBadge("Answer at a window", colors.tertiaryContainer, colors.onTertiaryContainer)
+        session.prompt is Prompt.Reply ->
+            StatusBadge("Waiting for your reply", colors.tertiaryContainer, colors.onTertiaryContainer)
+        session.wait != null ->
+            StatusBadge("Waiting", colors.tertiaryContainer, colors.onTertiaryContainer)
+        else ->
+            StatusBadge(session.state.replaceFirstChar(Char::uppercaseChar), colors.surfaceContainer, colors.onSurfaceVariant)
+    }
 }
 
 @Composable
 private fun StandingLine(standing: Standing?, asOfMs: Long?) {
+    if (standing == Standing.Live) return
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(asOfMs) {
         now = System.currentTimeMillis()
@@ -668,17 +528,20 @@ private fun StandingLine(standing: Standing?, asOfMs: Long?) {
         is Standing.Lost -> "${standing.why}. Trying again.$age"
         is Standing.Refused -> "${standing.why}.$age"
     }
+    val colors = MaterialTheme.colorScheme
+    val (background, foreground) = when (standing) {
+        is Standing.Refused -> colors.errorContainer to colors.onErrorContainer
+        is Standing.Lost -> colors.tertiaryContainer to colors.onTertiaryContainer
+        else -> colors.surfaceContainer to colors.onSurfaceVariant
+    }
     Surface(
-        color = if (standing is Standing.Refused) MaterialTheme.colorScheme.errorContainer
-        else MaterialTheme.colorScheme.surfaceContainerHigh,
+        color = background,
+        contentColor = foreground,
         modifier = Modifier.fillMaxWidth(),
     ) {
         Text(
-            text,
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+            text, Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
             style = MaterialTheme.typography.bodySmall,
-            color = if (standing is Standing.Refused) MaterialTheme.colorScheme.onErrorContainer
-            else MaterialTheme.colorScheme.onSurface,
         )
     }
 }

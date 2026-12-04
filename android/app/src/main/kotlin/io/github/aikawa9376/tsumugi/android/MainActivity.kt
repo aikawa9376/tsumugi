@@ -15,18 +15,11 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.material3.Button
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
 import androidx.lifecycle.compose.LifecycleStartEffect
 
@@ -72,17 +65,17 @@ class MainActivity : ComponentActivity() {
                     }
                     App(model)
                 } else {
-                    Column(
-                        modifier = Modifier.safeDrawingPadding().padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    PairingLayout(
+                        title = "Local network access",
+                        description = "Allow Tsumugi to connect to work machines on your local network.",
                     ) {
-                        Text("Local network access", style = MaterialTheme.typography.titleLarge)
-                        Text("Allow Tsumugi to connect to work machines on your local network.")
-                        if (permissionNeedsSettings) {
-                            Button(onClick = ::openAppSettings) { Text("Open app settings") }
-                        } else {
-                            Button(onClick = { requestLocalNetwork.launch(ACCESS_LOCAL_NETWORK) }) {
-                                Text("Allow local network")
+                        PairingPanel {
+                            if (permissionNeedsSettings) {
+                                Button(onClick = ::openAppSettings) { Text("Open app settings") }
+                            } else {
+                                Button(onClick = { requestLocalNetwork.launch(ACCESS_LOCAL_NETWORK) }) {
+                                    Text("Allow local network")
+                                }
                             }
                         }
                     }
