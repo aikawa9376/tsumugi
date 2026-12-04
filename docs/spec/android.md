@@ -95,8 +95,9 @@ updated.
 
 On the work machine, run `tsumugi remote publish-apk <apk> <build-tools-dir>`
 with the signed APK and the Android SDK Build Tools directory containing
-`aapt2` and `apksigner`. The command verifies the APK, reads its version
-code, and keeps a copy for the gateway of that instance. Publishing an
+`aapt2` and `apksigner`. Make Java available for `apksigner`. The command
+verifies the APK, reads its version code, and keeps a copy for the gateway
+of that instance. Publishing an
 identical build again is safe. A different build must have a higher version
 code. A failed publication leaves the current update available.
 
@@ -139,6 +140,7 @@ using the same signing key to begin receiving updates.
 
 - the phone lists bot names with their project and stable address
 - updates are served only to paired clients without consulting the work host
+- an update channel opened after revocation is refused
 - publication is monotonic and an open download keeps its original bytes
 - a short or modified download is refused before it replaces the output file
 - a download cannot switch to an update published after its offer
