@@ -43,7 +43,9 @@ permission or an answer keeps its place until its session can continue.
 The issue list shows progress and opens the session that works on an issue.
 An agent finishing its turn marks its issue done, and so does ending its
 session from Tsumugi once it has worked; this records the agent's completion,
-not a human review. A session lost with the terminal host, or whose program
+not a human review. A project task is the exception: its leader ends turns
+while it waits for its workers and for the user, so the task is done when its
+leader's session ends ([the leader](projects.md#the-leader)). A session lost with the terminal host, or whose program
 exits on its own, fails its issue. A failed issue retains its request and
 error and can be retried explicitly. Queued issues can be cancelled.
 

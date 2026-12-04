@@ -123,6 +123,21 @@ showed.
 Two tasks that change the same repository do so on different branches in
 different worktrees.
 
+A worktree a session in a task's folder or one of its worktrees asks for
+([opening sessions](opening-sessions.md)) is made in that task's folder, on a
+branch of the task's, from the commit the session is at. The tree lists it
+under the task and it is cleared away with its branch when the task ends. Its
+branch is merged into the task's branch by the worker that asked for it; only
+the task's own worktree of a repository is merged into the repository's main
+checkout. It does not stand the task as unmerged when it stays.
+
+A task's leader waits on the user between its turns: while its session lives,
+the task stands as waiting for an answer, whether the leader's turn ended for
+a worker's report or for the user's reply about merging. The task ends when
+the leader's session does: done when it is ended from Tsumugi, by the user,
+by `task.stop` or by the leader once the user agreed to close it, failed when
+it was lost with its terminal host or its program exited on its own.
+
 When a task's leader ends, whether the task finished, failed or was stopped,
 the work host clears away its worktrees, with their branches, and every
 other worktree of those repositories that is done with, as a
@@ -231,6 +246,14 @@ again until it is removed from the tree.
 - stopping a task asks first and then ends what runs in its folder and worktrees
 - a task is deleted only once nothing works on it
 - a task ends when its leader stops being at work
+- a task stays at work while its leader waits between turns
+- a task's leader reporting the end of a turn leaves the task waiting
+- a task ends when its leader's session ends
+- a worktree a task's session asks for is made in the task's folder
+- a worktree a task's session asks for starts where the session is
+- a worktree asked for outside any task is made where a new worktree goes
+- a task's parallel worktree is listed under the task
+- a task's parallel worktree is cleared away with its task
 - an ended task's merged worktree goes with its branch and is forgotten
 - an ended task's work that would be lost stays and says why
 - an ended task's worktree a session works in is weighed again later
