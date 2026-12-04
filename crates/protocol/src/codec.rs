@@ -1459,6 +1459,34 @@ mod tests {
     }
 
     #[test]
+    fn the_profiles_with_usage_limits_are_asked_and_answered() {
+        use tsumugi_model::profile::LoginStanding;
+
+        let ask = crate::Ask::UsageProfiles;
+        assert!(!ask.mutates());
+        round_trips(Request::Ask {
+            asked: 1,
+            ask: Box::new(ask),
+        });
+        round_trips(Event::Answer {
+            asked: 1,
+            answer: crate::Answer::UsageProfiles {
+                profiles: vec![crate::UsageProfile {
+                    id: "claude-work".parse().unwrap(),
+                    name: "Claude Work".into(),
+                    default: true,
+                    account: crate::Account {
+                        agent: tsumugi_model::Agent::Claude,
+                        home: Some("/p/w".into()),
+                    },
+                    poll_usage: true,
+                    standing: LoginStanding::LoggedOut,
+                }],
+            },
+        });
+    }
+
+    #[test]
     fn an_answer_to_a_question_names_its_wait_and_round_trips() {
         for answer in [
             crate::QuestionAnswer::Option { number: 2 },

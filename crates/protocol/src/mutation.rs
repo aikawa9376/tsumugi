@@ -41,6 +41,7 @@ impl Ask {
                 | Self::DiffPicture { .. }
                 | Self::Compare { .. }
                 | Self::LoginStanding { .. }
+                | Self::UsageProfiles
                 | Self::PhoneLogin(_)
                 | Self::Cloned { .. }
                 | Self::Apply { .. }

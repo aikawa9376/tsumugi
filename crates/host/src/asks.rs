@@ -27,7 +27,7 @@ mod logins;
 mod question;
 
 use clone::{clone, cloned};
-use logins::{delete_login, login_standing, open_login};
+use logins::{delete_login, login_standing, open_login, usage_profiles};
 
 /// What answers each ask, through `watched` and the terminal host `judged`
 /// stands as.
@@ -573,6 +573,7 @@ async fn answer(watched: &Watched, judged: &watch::Sender<Judged>, ask: Ask) -> 
             }
             login_standing(&profile).await
         }
+        Ask::UsageProfiles => usage_profiles().await,
         Ask::OpenLogin {
             profile,
             cols,
