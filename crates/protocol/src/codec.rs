@@ -1463,3 +1463,29 @@ mod tests {
         assert!(decode::<Event>("not json").is_err());
     }
 }
+
+#[cfg(test)]
+#[test]
+fn login_secrets_cross_the_wire_with_redacted_debug_output_and_stay_outside_mutations() {
+    use crate::{Answer, Ask, PhoneLoginAsk, PhoneLoginProgress, Request};
+    let ask = Request::Ask {
+        asked: 1,
+        ask: Box::new(Ask::PhoneLogin(PhoneLoginAsk::Submit {
+            attempt: "attempt-key".into(),
+            code: "pasted-code".into(),
+        })),
+    };
+    let debug = format!("{ask:?}");
+    assert!(!debug.contains("attempt-key"));
+    assert!(!debug.contains("pasted-code"));
+    assert!(!ask.mutates());
+    assert_eq!(decode::<Request>(encode(&ask)).unwrap(), ask);
+    let answer = Answer::PhoneLogin(PhoneLoginProgress::DeviceCode {
+        url: "https://example.com/secret-url".into(),
+        code: "secret-code".into(),
+    });
+    let debug = format!("{answer:?}");
+    assert!(!debug.contains("secret-url"));
+    assert!(!debug.contains("secret-code"));
+    assert_eq!(decode::<Answer>(encode(&answer)).unwrap(), answer);
+}

@@ -8,6 +8,10 @@ use tsumugi_model::profile::LoginStanding;
 
 use crate::{AgentContext, Started, adapter};
 
+mod phone;
+
+pub use phone::{PhoneChallenge, PhonePrompt};
+
 /// How long the CLI has to say whether it is logged in.
 const ASKED_FOR: Duration = Duration::from_secs(20);
 
@@ -16,6 +20,38 @@ const ASKED_FOR: Duration = Duration::from_secs(20);
 pub fn login(context: &AgentContext) -> Started {
     let adapter = adapter(context.agent());
     adapter.launch(context, adapter.login_args(), Vec::new())
+}
+
+/// Whether the agent has a login flow that can be completed in a phone's browser.
+pub fn supports_phone(agent: tsumugi_model::Agent) -> bool {
+    matches!(
+        agent,
+        tsumugi_model::Agent::Claude | tsumugi_model::Agent::Codex
+    )
+}
+
+/// What runs a phone-guided login with the same launch and account as the agent.
+pub fn from_phone(context: &AgentContext) -> Option<Started> {
+    use tsumugi_model::Agent;
+    let mut started = match context.agent() {
+        Agent::Claude => login(context),
+        Agent::Codex => crate::launch_in(
+            context,
+            vec!["login".into(), "--device-auth".into()],
+            vec![],
+        ),
+        _ => return None,
+    };
+    if context.agent() == Agent::Claude {
+        // Claude prints its manual URL even when its automatic browser opener fails.
+        #[cfg(unix)]
+        started.2.push(("BROWSER".into(), "/usr/bin/false".into()));
+        #[cfg(windows)]
+        started
+            .2
+            .push(("BROWSER".into(), "tsumugi-no-browser".into()));
+    }
+    Some(started)
 }
 
 /// Whether the CLI says `context`'s login is logged in, asked in `dir`.

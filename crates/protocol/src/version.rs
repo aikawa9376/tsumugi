@@ -6,8 +6,11 @@ use serde::{Deserialize, Serialize};
 #[serde(transparent)]
 pub struct Version(pub u32);
 
+/// The first work protocol with private phone-guided login asks.
+pub const PHONE_LOGIN: Version = Version(21);
+
 /// The versions this build speaks, oldest first.
-pub const SPOKEN: &[Version] = &[Version(20)];
+pub const SPOKEN: &[Version] = &[Version(20), PHONE_LOGIN];
 
 /// The version two peers work in: the newest both speak, or none.
 pub fn agree(ours: &[Version], theirs: &[Version]) -> Option<Version> {
@@ -124,4 +127,15 @@ mod tests {
         assert_eq!(agree(SPOKEN, SPOKEN), SPOKEN.iter().max().copied());
         assert!(agree(SPOKEN, SPOKEN).is_some());
     }
+}
+
+#[cfg(test)]
+#[test]
+fn clients_without_phone_login_can_still_speak_to_the_work_host() {
+    assert_eq!(agree(SPOKEN, &[Version(20)]), Some(Version(20)));
+    assert_eq!(
+        agree(SPOKEN, &[Version(20), PHONE_LOGIN]),
+        Some(PHONE_LOGIN)
+    );
+    assert!(PHONE_LOGIN > Version(20));
 }

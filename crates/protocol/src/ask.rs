@@ -12,6 +12,7 @@ use crate::{DraftChanges, Drafts, HostPath};
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Ask {
+    PhoneLogin(crate::PhoneLoginAsk),
     /// What came of the browser command numbered `call`, which the work host
     /// handed this window for a session's agent.
     BrowserResult {
@@ -700,6 +701,10 @@ impl Ask {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Answer {
+    PhoneLogin(crate::PhoneLoginProgress),
+    PhoneLoginProfiles {
+        profiles: Vec<crate::PhoneLoginProfile>,
+    },
     Unconfirmed {
         text: String,
     },

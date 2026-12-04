@@ -559,6 +559,7 @@ async fn answer(watched: &Watched, judged: &watch::Sender<Judged>, ask: Ask) -> 
             }
             _ => run(&args, &cwd, input).await,
         }),
+        Ask::PhoneLogin(_) => Err("phone login requires a paired connection".into()),
         Ask::LoginStanding { profile, after } => {
             if let Some(terminal) = after {
                 ended(terminal).await;

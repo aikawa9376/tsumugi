@@ -47,6 +47,7 @@ mod neovim;
 mod notices;
 pub mod pasted;
 pub mod paths;
+mod phone_login;
 pub mod pictures;
 pub mod ports;
 mod presences;
