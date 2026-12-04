@@ -117,6 +117,37 @@ project's bot by name. The work machine opens its [Home Chat](bots.md#home-chat)
 starting or resuming it when needed. Read its conversation and send a prompt
 from the same session view you use for other agents.
 
+## Issues and tasks
+
+The app lists the [local issues](local-issues.md) and [project tasks](projects.md#tasks)
+of the selected machine, with a view for each, and a third view of how the work
+stands. Each issue shows its number, the one `tsumugi issue list` shows, so you
+can tell a bot "do issue 12" and mean the issue on the screen, along with its
+title, request, state and priority, and the issues it still waits for.
+
+Issues are grouped under what they belong to: a project, for its tasks, or a
+repository or directory on the work machine. Each group says which it is and
+has its own **+**. A project that has no task yet, and a repository the
+machine runs sessions in, are groups too, so a first issue can be added there;
+an archived project takes no new one.
+
+**+** takes a title and a request and saves an open issue in that group. A
+project's task takes a title of at most twenty-five characters, as the window's
+does. The issue is saved once, however often the app asks again after losing
+the connection. It appears in the list when the work host tells of it.
+
+The app does not start, queue, cancel, close or delete an issue. To have one
+worked, ask a project's [bot](#bots).
+
+## Overview
+
+With no session selected the app shows how the machine stands: how many
+sessions are working, waiting on you, done, idle, failed or asleep, those
+waiting on you by name, and for each project how many of its tasks are open,
+queued, running, waiting, done or failed, with the ones running or waiting by
+number and title. It is made from the work the app already holds, so it
+changes as that does and shows the last work received while disconnected.
+
 ## Connection
 
 The app connects while it is in front and lets the connection go when it is
@@ -200,6 +231,14 @@ using the same signing key to begin receiving updates.
 - the Android core browses, reads and sends images to a session through the
   paired gateway
 - the phone lists bot names with their project and stable address
+- the phone lists issues and tasks with their numbers, grouped under their project or directory
+- a group that holds no issue yet can take one, an archived project cannot
+- issues sort by priority and then by number
+- the overview counts sessions by state and names those waiting on the user
+- the overview counts each project's tasks by state and lists the running and waiting ones
+- an issue is saved for a project or a directory with the id the app chose, and saving it again changes nothing
+- a task title longer than twenty-five characters is refused before it is sent
+- the Android core lists, saves and groups issues and tasks through the paired gateway
 - only a conversation with a reply target moves its waiting status into the input field
 - dictation appends the first usable result and preserves the existing draft
 - dictation respects existing whitespace and leaves a draft alone without a result

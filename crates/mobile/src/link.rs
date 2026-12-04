@@ -21,6 +21,10 @@ use tsumugi_protocol::{
     WorkSnapshot, agree, decode, encode,
 };
 
+mod issues;
+
+pub use issues::create_issue;
+
 use crate::OutgoingPrompt;
 use crate::reply::{Outcome, settled};
 use crate::sessions::{self, SessionDetail};

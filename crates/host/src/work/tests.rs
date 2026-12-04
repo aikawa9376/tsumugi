@@ -87,6 +87,7 @@ fn local_issues_reach_every_window_and_are_in_a_new_windows_snapshot() {
     };
     let change = TreeChange::LocalIssues {
         issues: vec![issue.clone()],
+        numbers: [("issue".to_owned(), 3)].into(),
     };
     let sent = host.record([change.clone()]);
     for window in [A, B] {
@@ -96,7 +97,7 @@ fn local_issues_reach_every_window_and_are_in_a_new_windows_snapshot() {
         );
     }
     let opened = host.handle(WindowId(3), hello(&[SPOKEN[0].0]));
-    assert!(opened.iter().any(|(_, event)| matches!(event, Event::Snapshot(work) if work.tree.local_issues == [issue.clone()])));
+    assert!(opened.iter().any(|(_, event)| matches!(event, Event::Snapshot(work) if work.tree.local_issues == [issue.clone()] && work.tree.issue_numbers["issue"] == 3)));
 }
 
 /// A host run without a window: `requests` in turn, as one window asks

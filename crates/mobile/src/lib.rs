@@ -4,6 +4,7 @@
 
 mod agent_login;
 mod ffi;
+pub mod issues;
 pub mod link;
 pub mod machines;
 pub mod pairing;
