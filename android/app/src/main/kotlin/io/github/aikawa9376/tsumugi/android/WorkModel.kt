@@ -13,9 +13,11 @@ import io.github.aikawa9376.tsumugi.core.AgentLoginAction
 import io.github.aikawa9376.tsumugi.core.AgentLoginProfile
 import io.github.aikawa9376.tsumugi.core.AgentLoginProgress
 import io.github.aikawa9376.tsumugi.core.BotProject
+import io.github.aikawa9376.tsumugi.core.Choice
 import io.github.aikawa9376.tsumugi.core.DiscoveredMachine
 import io.github.aikawa9376.tsumugi.core.MachineEntry
 import io.github.aikawa9376.tsumugi.core.Multicast
+import io.github.aikawa9376.tsumugi.core.OutgoingChoice
 import io.github.aikawa9376.tsumugi.core.OutgoingPrompt
 import io.github.aikawa9376.tsumugi.core.PairListener
 import io.github.aikawa9376.tsumugi.core.PairStep
@@ -75,6 +77,8 @@ data class Screen(
     val generation: String? = null,
     val workGeneration: String? = null,
     val drafts: Drafts = Drafts(),
+    /** The answers chosen for questions, by the session they were asked in. */
+    val choices: Map<SessionKey, ChoiceStatus> = emptyMap(),
     /** A pairing under way; none while none is. */
     val pairing: Pairing? = null,
     val updateOffer: UpdateOffer? = null,
@@ -90,7 +94,7 @@ fun SessionEntry.target(key: SessionKey, generation: String?): PromptTarget? {
     return when (val kind = prompt) {
         Prompt.Message -> PromptTarget(key, generation)
         is Prompt.Reply -> PromptTarget(key, generation, kind.wait)
-        is Prompt.AtWindow, Prompt.Unavailable -> null
+        is Prompt.Question, is Prompt.AtWindow, Prompt.Unavailable -> null
     }
 }
 
@@ -539,6 +543,31 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
             if (delivery is Delivery.NotSent && foreground && watching === watch && state.value.session == session.session) {
                 restartWatch()
             }
+        }
+    }
+
+    /** Answer the question `session` waits on, once, by choosing an option or writing words of one's own. */
+    fun choose(session: SessionKey, wait: ULong, choice: Choice) {
+        val watch = watching ?: return
+        val screen = state.value
+        val entry = screen.sessions.firstOrNull { it.session == session.session } ?: return
+        val generation = screen.generation ?: return
+        val asked = entry.prompt as? Prompt.Question
+        if (screen.standing != Standing.Live || screen.machine != session.machine ||
+            screen.session != session.session || asked == null || asked.wait != wait ||
+            screen.choices[session]?.sending == true
+        ) return
+        state.update { it.copy(choices = it.choices + (session to ChoiceStatus(wait, sending = true))) }
+        val outgoing = OutgoingChoice(generation, entry.session, entry.agentKey, wait, choice)
+        viewModelScope.launch {
+            val note = withContext(Dispatchers.IO) {
+                try {
+                    choiceNote(phone.sendChoice(watch, outgoing))
+                } catch (_: IllegalStateException) {
+                    "Not sent. The connection closed before sending"
+                }
+            }
+            state.update { it.copy(choices = it.choices + (session to ChoiceStatus(wait, sending = note == null, note = note))) }
         }
     }
 

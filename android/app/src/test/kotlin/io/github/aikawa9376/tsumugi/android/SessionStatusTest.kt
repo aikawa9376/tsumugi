@@ -1,0 +1,68 @@
+package io.github.aikawa9376.tsumugi.android
+
+import io.github.aikawa9376.tsumugi.core.PendingQuestion
+import io.github.aikawa9376.tsumugi.core.Prompt
+import io.github.aikawa9376.tsumugi.core.SessionEntry
+import org.junit.Assert.assertEquals
+import org.junit.Test
+
+class SessionStatusTest {
+    @Test
+    fun a_session_waiting_on_the_user_says_what_it_waits_for_in_the_attention_tone() {
+        val cases = listOf(
+            session("waiting", Prompt.AtWindow("permission prompt")) to "Waiting for permission",
+            session("waiting", Prompt.AtWindow("waiting for input")) to "Waiting for input",
+            session("waiting", Prompt.AtWindow("a login")) to "Waiting for a login",
+            session("done", Prompt.Reply(3uL)) to "Waiting for your reply",
+            session("waiting", Prompt.Question(3uL, PendingQuestion("", "Which?", emptyList()))) to "Waiting for your answer",
+        )
+        for ((entry, label) in cases) {
+            assertEquals(SessionStatusInfo(label, StatusTone.Attention), sessionStatus(entry))
+        }
+    }
+
+    @Test
+    fun the_other_states_are_toned_by_whether_they_run_rest_or_have_failed() {
+        val cases = mapOf(
+            "working" to (StatusTone.Working to "Working"),
+            "background" to (StatusTone.Working to "Working"),
+            "starting" to (StatusTone.Working to "Starting"),
+            "done" to (StatusTone.Done to "Done"),
+            "idle" to (StatusTone.Idle to "Idle"),
+            "sleeping" to (StatusTone.Idle to "Sleeping"),
+            "failed" to (StatusTone.Error to "Failed"),
+            "exited" to (StatusTone.Error to "Exited"),
+        )
+        for ((state, expected) in cases) {
+            val (tone, label) = expected
+            assertEquals(state, SessionStatusInfo(label, tone), sessionStatus(session(state, Prompt.Message)))
+        }
+    }
+
+    @Test
+    fun every_tone_has_a_colour_of_its_own_in_both_themes() {
+        for (tone in StatusTone.entries) {
+            for (colors in listOf(lightStatusColors, darkStatusColors)) {
+                val palette = colors.of(tone)
+                assertEquals(false, palette.container == palette.content)
+            }
+        }
+        for (colors in listOf(lightStatusColors, darkStatusColors)) {
+            val containers = StatusTone.entries.map { colors.of(it).container }
+            assertEquals(containers.size, containers.toSet().size)
+        }
+    }
+
+    private fun session(state: String, prompt: Prompt) = SessionEntry(
+        session = state,
+        name = state,
+        workspace = "test",
+        agent = "Claude Code",
+        agentKey = "claude",
+        state = state,
+        wait = null,
+        prompt = prompt,
+        lastUser = null,
+        lastAgent = null,
+    )
+}

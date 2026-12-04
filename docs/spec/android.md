@@ -42,6 +42,17 @@ reads them. A session waits on you when its turn ends or when it asks a
 question or for permission. A sleeping or exited session can still be read
 while the work host lists it.
 
+Each session shows how it stands in a compact coloured badge beside its name,
+in the list and above its conversation: what it waits for, such as permission,
+an answer or a reply; working; done; idle; failed or exited. A status is worded
+rather than drawn as an icon because what a session waits for takes words to
+tell apart. Working is blue, waiting on you amber, done green, idle muted, and
+failed or exited red, in the light and the dark theme.
+
+Tapping the app's name opens a drawer from the left that covers most of the
+screen. It lists the work machines to choose among, pairing another, and the
+Bots. The top bar's menu holds Agent sign-in and editing the work machine.
+
 The session list stays beside the open session when there is room for both.
 On a narrow window, opening a session shows its detail and Back returns to
 the list. Resizing keeps the selected session and its draft.
@@ -49,12 +60,19 @@ the list. Resizing keeps the selected session and its draft.
 Open a session to read the conversation the work host makes available, in its
 original order, and the session's recorded timeline, including task status,
 progress and changes. What appears depends on what the session and its agent
-recorded. A question or permission dialog is answered at a window.
+recorded.
+
+A question with options that Claude Code asks is drawn in the conversation as
+its question and numbered options, and afterwards with what was answered.
+While the session waits on a question that takes one option, the app shows the
+options as buttons and a field for words of your own, and presses your choice
+in the session's dialog. Any other question, and a permission dialog, is
+answered at a window; the session says so.
 
 ## Agent sign-in
 
 The selected work machine tells the app which Claude Code and Codex profiles are
-signed out. Open **Agent sign-in** to choose one. The work machine runs the
+signed out. Open **Agent sign-in** in the top bar's menu to choose one. The work machine runs the
 agent's login in that profile, even when it has no open session.
 
 Open the sign-in page in your browser. For Claude Code, paste the complete
@@ -94,7 +112,7 @@ upload failure leaves the prompt unsent and its draft available to retry.
 
 ## Bots
 
-On a connected work machine, open **Bots** from the session list and choose a
+On a connected work machine, open **Bots** from the session list or the drawer and choose a
 project's bot by name. The work machine opens its [Home Chat](bots.md#home-chat),
 starting or resuming it when needed. Read its conversation and send a prompt
 from the same session view you use for other agents.
@@ -191,3 +209,13 @@ using the same signing key to begin receiving updates.
 - a short or modified download is refused before it replaces the output file
 - a download cannot switch to an update published after its offer
 - an update must be newer and match the advertised version, app and signer
+
+- a session's status is worded by what it waits for, and toned by whether it works, waits on you, is done, is idle or has failed
+- every status tone has a colour of its own in the light and the dark theme
+- the drawer lists the screens, then the machines with the selected one marked, and Bots only opens while connected
+- the sign-in row says how many profiles are signed out or that a sign-in is under way
+- an option is chosen by the number its dialog draws, and words of one's own go under the number after the options
+- an answer that did not reach the session is told, and one that did is not
+- a question in the conversation marks the options picked and keeps words written by the user
+- a single-choice question waiting on the user is offered with its options
+- a question the phone cannot press is left to a window

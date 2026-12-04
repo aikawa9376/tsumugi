@@ -92,6 +92,7 @@ fun App(model: WorkModel, onInstallUpdate: () -> Unit) {
             onRemoveImage = model::removeImage,
             onSend = model::send,
             onAllowAnotherSend = model::allowAnotherSend,
+            onChoose = model::choose,
             onDownloadUpdate = model::downloadUpdate,
             onInstallUpdate = onInstallUpdate,
             onAgentLogin = { signingIn = true },

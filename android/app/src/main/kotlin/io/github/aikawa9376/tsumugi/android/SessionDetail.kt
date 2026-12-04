@@ -54,6 +54,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
+import io.github.aikawa9376.tsumugi.core.Choice
 import io.github.aikawa9376.tsumugi.core.Conversation
 import io.github.aikawa9376.tsumugi.core.ConversationMessage
 import io.github.aikawa9376.tsumugi.core.Prompt
@@ -78,6 +79,7 @@ internal fun SessionPane(
     onRemoveImage: (SessionKey, DraftImage) -> Unit,
     onSend: (PromptTarget) -> Unit,
     onAllowAnotherSend: (SessionKey) -> Unit,
+    onChoose: (SessionKey, ULong, Choice) -> Unit,
 ) {
     val detail = screen.detail?.takeIf { it.session == selection.session }
     var timeline by rememberSaveable { mutableStateOf(false) }
@@ -100,11 +102,9 @@ internal fun SessionPane(
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     if (showTitle) SessionTitle(session)
-                    if (!waitingInInput) SessionStatus(session)
-                    val prompt = session.prompt
-                    if (prompt is Prompt.AtWindow) {
+                    if (session.prompt is Prompt.AtWindow) {
                         Text(
-                            prompt.asks, color = MaterialTheme.colorScheme.tertiary,
+                            "Answer this at a window.", color = MaterialTheme.colorScheme.onSurfaceVariant,
                             style = MaterialTheme.typography.bodySmall,
                         )
                     }
@@ -124,7 +124,16 @@ internal fun SessionPane(
                     }
                 }
             }
-            if (!timeline) {
+            val asked = session.prompt as? Prompt.Question
+            if (!timeline && asked != null) {
+                HorizontalDivider()
+                QuestionPanel(
+                    question = asked.question,
+                    status = screen.choices[selection]?.takeIf { it.wait == asked.wait },
+                    connected = screen.standing == Standing.Live,
+                    onChoose = { onChoose(selection, asked.wait, it) },
+                )
+            } else if (!timeline) {
                 val draft = screen.drafts[selection]
                 if (target != null || draft.text.isNotEmpty() || draft.images.isNotEmpty() ||
                     draft.preparingImage || draft.imageProblem != null || draft.sending || draft.delivery != null
@@ -281,7 +290,9 @@ private fun MessageCard(message: ConversationMessage, agent: String) {
                         time?.let { Caption(it) }
                     }
                 }
-                if (tool != null) {
+                if (message.questions.isNotEmpty()) {
+                    QuestionCard(message.questions)
+                } else if (tool != null) {
                     var expanded by rememberSaveable { mutableStateOf(false) }
                     Text(
                         tool.name + if (tool.failed) " · Failed" else "",

@@ -8,6 +8,9 @@ import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -67,6 +70,46 @@ private val dark = darkColorScheme(
     outlineVariant = Color(0xFF3B5146),
 )
 
+/** A badge's background and the colour of its text and dot. */
+@Immutable
+internal class StatusPalette(val container: Color, val content: Color)
+
+/** How a session stands, one palette each; blue is working and amber is waiting on the user. */
+@Immutable
+internal class StatusColors(
+    val working: StatusPalette,
+    val attention: StatusPalette,
+    val done: StatusPalette,
+    val idle: StatusPalette,
+    val error: StatusPalette,
+) {
+    fun of(tone: StatusTone): StatusPalette = when (tone) {
+        StatusTone.Working -> working
+        StatusTone.Attention -> attention
+        StatusTone.Done -> done
+        StatusTone.Idle -> idle
+        StatusTone.Error -> error
+    }
+}
+
+internal val lightStatusColors = StatusColors(
+    working = StatusPalette(Color(0xFFDCEAF8), Color(0xFF1B4F82)),
+    attention = StatusPalette(Color(0xFFFBE7B8), Color(0xFF6B4300)),
+    done = StatusPalette(Color(0xFFD6ECE4), Color(0xFF113F38)),
+    idle = StatusPalette(Color(0xFFEEF0E9), Color(0xFF4D6059)),
+    error = StatusPalette(Color(0xFFF8DAD6), Color(0xFF8A1C13)),
+)
+
+internal val darkStatusColors = StatusColors(
+    working = StatusPalette(Color(0xFF1F3A57), Color(0xFFB9D7F5)),
+    attention = StatusPalette(Color(0xFF4D3A12), Color(0xFFF6D88B)),
+    done = StatusPalette(Color(0xFF244D43), Color(0xFFC3F0E2)),
+    idle = StatusPalette(Color(0xFF202C26), Color(0xFFB7C9C0)),
+    error = StatusPalette(Color(0xFF5C211C), Color(0xFFFFB4AB)),
+)
+
+internal val LocalStatusColors = staticCompositionLocalOf { lightStatusColors }
+
 private val defaults = Typography()
 private val typography = defaults.copy(
     headlineLarge = defaults.headlineLarge.copy(fontWeight = FontWeight.SemiBold, letterSpacing = (-0.9).sp),
@@ -89,10 +132,13 @@ private val shapes = Shapes(
 
 @Composable
 fun TsumugiTheme(content: @Composable () -> Unit) {
-    MaterialTheme(
-        colorScheme = if (isSystemInDarkTheme()) dark else light,
-        typography = typography,
-        shapes = shapes,
-        content = content,
-    )
+    val darkTheme = isSystemInDarkTheme()
+    CompositionLocalProvider(LocalStatusColors provides if (darkTheme) darkStatusColors else lightStatusColors) {
+        MaterialTheme(
+            colorScheme = if (darkTheme) dark else light,
+            typography = typography,
+            shapes = shapes,
+            content = content,
+        )
+    }
 }

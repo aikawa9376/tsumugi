@@ -7,6 +7,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
@@ -31,12 +33,15 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalDrawerSheet
+import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -44,11 +49,13 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.VerticalDivider
+import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
@@ -68,11 +75,14 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.github.aikawa9376.tsumugi.core.BotProject
+import io.github.aikawa9376.tsumugi.core.Choice
 import io.github.aikawa9376.tsumugi.core.MachineEntry
 import io.github.aikawa9376.tsumugi.core.Prompt
 import io.github.aikawa9376.tsumugi.core.SessionEntry
 import io.github.aikawa9376.tsumugi.core.Standing
+import io.github.aikawa9376.tsumugi.core.AgentLoginProfile
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 internal enum class SessionPanes {
     List,
@@ -87,7 +97,20 @@ internal fun sessionPanes(widthDp: Float, hasSession: Boolean): SessionPanes = w
 }
 
 internal fun sessionSections(sessions: List<SessionEntry>): Pair<List<SessionEntry>, List<SessionEntry>> =
-    sessions.partition { it.wait != null || it.prompt is Prompt.AtWindow }
+    sessions.partition { it.wait != null || it.prompt is Prompt.AtWindow || it.prompt is Prompt.Question }
+
+/** The words for the menu's sign-in row and, when there is something to say, under it. */
+internal fun agentLoginMenu(profiles: List<AgentLoginProfile>?, attempt: LoginAttempt?): Pair<String, String?>? {
+    if (profiles == null && attempt == null) return null
+    val signedOut = profiles.orEmpty().count { it.loggedOut }
+    val detail = when {
+        attempt?.progress?.pending() == true -> "In progress"
+        signedOut == 1 -> "1 profile signed out"
+        signedOut > 1 -> "$signedOut profiles signed out"
+        else -> null
+    }
+    return "Agent sign-in" to detail
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -105,6 +128,7 @@ internal fun WorkScreen(
     onAllowAnotherSend: (SessionKey) -> Unit,
     onDownloadUpdate: () -> Unit,
     onInstallUpdate: () -> Unit,
+    onChoose: (SessionKey, ULong, Choice) -> Unit,
     onAgentLogin: () -> Unit,
 ) {
     val machine = screen.machines.firstOrNull { it.key == screen.machine } ?: return
@@ -120,7 +144,10 @@ internal fun WorkScreen(
         }
     }
 
-    BackHandler(enabled = selection != null) { open(null) }
+    val drawer = rememberDrawerState(DrawerValue.Closed)
+    val scope = rememberCoroutineScope()
+    BackHandler(enabled = drawer.isOpen) { scope.launch { drawer.close() } }
+    BackHandler(enabled = selection != null && !drawer.isOpen) { open(null) }
     if (choosingBot) {
         BotChooser(
             projects = screen.botProjects,
@@ -133,6 +160,68 @@ internal fun WorkScreen(
             },
         )
     }
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val sheetWidth = maxWidth * 0.8f
+        val sections = drawerSections(
+            screen.machines, machine.key, screen.standing == Standing.Live, standingWord(screen.standing),
+        )
+        ModalNavigationDrawer(
+            drawerState = drawer,
+            gesturesEnabled = selection == null || drawer.isOpen,
+            drawerContent = {
+                ModalDrawerSheet(Modifier.width(sheetWidth)) {
+                    DrawerContent(sections) { destination ->
+                        scope.launch { drawer.close() }
+                        when (destination) {
+                            DrawerDestination.Sessions -> Unit
+                            DrawerDestination.Bots -> choosingBot = true
+                            is DrawerDestination.Machine -> onSelect(destination.key)
+                            DrawerDestination.PairMachine -> onAdd()
+                        }
+                    }
+                }
+            },
+        ) {
+            WorkContent(
+                screen, machine, selection, selected, paneState, open,
+                onOpenDrawer = { scope.launch { drawer.open() } },
+                onEdit, onBots = { choosingBot = true },
+                onDraft, onPickImage, onRemoveImage, onSend, onAllowAnotherSend, onChoose,
+                onDownloadUpdate, onInstallUpdate, onAgentLogin,
+            )
+        }
+    }
+}
+
+private fun standingWord(standing: Standing?): String = when (standing) {
+    Standing.Live -> "Connected"
+    null, Standing.Connecting -> "Connecting"
+    is Standing.Lost -> "Offline"
+    is Standing.Refused -> "Connection refused"
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun WorkContent(
+    screen: Screen,
+    machine: MachineEntry,
+    selection: SessionKey?,
+    selected: SessionEntry?,
+    paneState: androidx.compose.runtime.saveable.SaveableStateHolder,
+    open: (SessionKey?) -> Unit,
+    onOpenDrawer: () -> Unit,
+    onEdit: (MachineEntry) -> Unit,
+    onBots: () -> Unit,
+    onDraft: (SessionKey, String) -> Unit,
+    onPickImage: (SessionKey, ImageSource) -> Unit,
+    onRemoveImage: (SessionKey, DraftImage) -> Unit,
+    onSend: (PromptTarget) -> Unit,
+    onAllowAnotherSend: (SessionKey) -> Unit,
+    onChoose: (SessionKey, ULong, Choice) -> Unit,
+    onDownloadUpdate: () -> Unit,
+    onInstallUpdate: () -> Unit,
+    onAgentLogin: () -> Unit,
+) {
     BoxWithConstraints(
         Modifier.fillMaxSize()
             .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
@@ -155,10 +244,10 @@ internal fun WorkScreen(
                         colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
                     )
                 } else {
-                    MachineBar(
-                        screen.machines, machine, screen.standing,
-                        nameWidth = (maxWidth * 0.37f).coerceIn(88.dp, 176.dp),
-                        onSelect, onAdd, onEdit,
+                    TsumugiBar(
+                        machine, screen.standing,
+                        agentLogin = agentLoginMenu(screen.agentLoginProfiles, screen.loginAttempt),
+                        onOpenDrawer, onEdit = { onEdit(machine) }, onAgentLogin,
                     )
                 }
             },
@@ -167,16 +256,6 @@ internal fun WorkScreen(
                 HorizontalDivider()
                 StandingLine(screen.standing, screen.asOfMs)
                 UpdateLine(screen, onDownloadUpdate, onInstallUpdate)
-                if (screen.agentLoginProfiles != null || screen.loginAttempt != null) {
-                    val signedOut = screen.agentLoginProfiles.orEmpty().count { it.loggedOut }
-                    val label = when {
-                        screen.loginAttempt?.progress?.pending() == true -> "Agent sign-in in progress"
-                        signedOut == 1 -> "Agent sign-in · 1 profile signed out"
-                        signedOut > 1 -> "Agent sign-in · $signedOut profiles signed out"
-                        else -> "Agent sign-in"
-                    }
-                    TextButton(onClick = onAgentLogin) { Text(label) }
-                }
                 if (screen.openingBot) LinearProgressIndicator(Modifier.fillMaxWidth())
                 Row(Modifier.weight(1f).fillMaxWidth()) {
                     if (!detailsOnly) {
@@ -186,7 +265,7 @@ internal fun WorkScreen(
                                 screen = screen,
                                 selectedId = selection?.session,
                                 modifier = list.fillMaxHeight(),
-                                onBots = { choosingBot = true },
+                                onBots = onBots,
                                 onOpen = { open(SessionKey(machine.key, it)) },
                             )
                         }
@@ -212,6 +291,7 @@ internal fun WorkScreen(
                                         onRemoveImage = onRemoveImage,
                                         onSend = onSend,
                                         onAllowAnotherSend = onAllowAnotherSend,
+                                        onChoose = onChoose,
                                     )
                                 }
                             }
@@ -311,82 +391,66 @@ private fun BotChooser(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun MachineBar(
-    machines: List<MachineEntry>,
+private fun TsumugiBar(
     machine: MachineEntry,
     standing: Standing?,
-    nameWidth: Dp,
-    onSelect: (String) -> Unit,
-    onAdd: () -> Unit,
-    onEdit: (MachineEntry) -> Unit,
+    agentLogin: Pair<String, String?>?,
+    onOpenDrawer: () -> Unit,
+    onEdit: () -> Unit,
+    onAgentLogin: () -> Unit,
 ) {
     var menu by remember { mutableStateOf(false) }
     val colors = MaterialTheme.colorScheme
-    val (status, statusColor) = when (standing) {
-        Standing.Live -> "Connected" to colors.primary
-        null, Standing.Connecting -> "Connecting" to colors.onSurfaceVariant
-        is Standing.Lost -> "Offline" to colors.tertiary
-        is Standing.Refused -> "Connection refused" to colors.error
+    val statusColor = when (standing) {
+        Standing.Live -> colors.primary
+        null, Standing.Connecting -> colors.onSurfaceVariant
+        is Standing.Lost -> colors.tertiary
+        is Standing.Refused -> colors.error
     }
     TopAppBar(
         title = {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                Modifier.clickable(role = Role.Button, onClickLabel = "Open the menu", onClick = onOpenDrawer)
+                    .heightIn(min = 48.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
                 WeaveMark(29.dp)
-                Text("Tsumugi", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Column {
+                    Text("Tsumugi", style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(
+                        "${machine.name} · ${standingWord(standing)}",
+                        style = MaterialTheme.typography.labelMedium, color = statusColor,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
         },
         actions = {
-            Box(Modifier.padding(end = 12.dp)) {
-                Surface(
-                    onClick = { menu = true },
-                    shape = MaterialTheme.shapes.small,
-                    color = colors.surfaceContainerLow,
-                    border = BorderStroke(1.dp, colors.outlineVariant),
-                ) {
-                    Row(
-                        Modifier.heightIn(min = 48.dp).padding(horizontal = 10.dp, vertical = 4.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        WorkspaceIcon(R.drawable.ic_device_desktop, Modifier.size(18.dp))
-                        Column(Modifier.widthIn(max = nameWidth)) {
-                            Text(
-                                machine.name, style = MaterialTheme.typography.labelLarge,
-                                maxLines = 1, overflow = TextOverflow.Ellipsis,
-                            )
-                            Text(
-                                status, style = MaterialTheme.typography.labelMedium,
-                                color = statusColor, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                        WorkspaceIcon(R.drawable.ic_chevron_down, Modifier.size(14.dp))
-                    }
+            Box {
+                IconButton(onClick = { menu = true }) {
+                    WorkspaceIcon(R.drawable.ic_dots_vertical, description = "More")
                 }
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                    machines.forEach {
-                        val current = it.key == machine.key
+                    if (agentLogin != null) {
                         DropdownMenuItem(
                             text = {
                                 Column {
-                                    Text(it.name)
-                                    if (current) Text("Selected", style = MaterialTheme.typography.labelMedium)
+                                    Text(agentLogin.first)
+                                    agentLogin.second?.let {
+                                        Text(it, style = MaterialTheme.typography.labelMedium, color = colors.tertiary)
+                                    }
                                 }
                             },
                             onClick = {
                                 menu = false
-                                onSelect(it.key)
+                                onAgentLogin()
                             },
-                            modifier = Modifier.semantics { selected = current },
                         )
                     }
-                    HorizontalDivider()
                     DropdownMenuItem(text = { Text("Edit work machine…") }, onClick = {
                         menu = false
-                        onEdit(machine)
-                    })
-                    DropdownMenuItem(text = { Text("Pair another machine…") }, onClick = {
-                        menu = false
-                        onAdd()
+                        onEdit()
                     })
                 }
             }
@@ -483,21 +547,10 @@ private fun SessionCard(session: SessionEntry, isSelected: Boolean, onOpen: () -
         ) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.Top) {
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(
-                        session.name, style = MaterialTheme.typography.titleMedium,
-                        maxLines = 2, overflow = TextOverflow.Ellipsis,
-                    )
+                    NameWithStatus(session, MaterialTheme.typography.titleMedium, maxLines = 2)
                     SessionContext(session)
                 }
                 WorkspaceIcon(R.drawable.ic_chevron_right, Modifier.padding(top = 2.dp).size(17.dp))
-            }
-            SessionStatus(session)
-            val prompt = session.prompt
-            if (prompt is Prompt.AtWindow) {
-                Text(
-                    prompt.asks, style = MaterialTheme.typography.bodySmall,
-                    color = colors.tertiary, maxLines = 2, overflow = TextOverflow.Ellipsis,
-                )
             }
             session.lastAgent?.let { SessionPreview(session.agent, it) }
             session.lastUser?.let { SessionPreview("You", it) }
@@ -522,15 +575,38 @@ private fun SessionPreview(who: String, text: String) {
     )
 }
 
+/** A session's name with its status beside it, which wraps below the name only when the name leaves no room. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun NameWithStatus(
+    session: SessionEntry,
+    style: androidx.compose.ui.text.TextStyle,
+    maxLines: Int,
+    modifier: Modifier = Modifier,
+) {
+    FlowRow(
+        modifier,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+        itemVerticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            session.name, Modifier.semantics { heading() },
+            style = style, maxLines = maxLines, overflow = TextOverflow.Ellipsis,
+        )
+        SessionStatusBadge(session)
+    }
+}
+
 @Composable
 internal fun SessionTitle(session: SessionEntry?) {
     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        Text(
-            session?.name ?: "Session", Modifier.semantics { heading() },
-            style = MaterialTheme.typography.titleLarge,
-            maxLines = 1, overflow = TextOverflow.Ellipsis,
-        )
-        session?.let { SessionContext(it) }
+        if (session == null) {
+            Text("Session", Modifier.semantics { heading() }, style = MaterialTheme.typography.titleLarge)
+        } else {
+            NameWithStatus(session, MaterialTheme.typography.titleLarge, maxLines = 1)
+            SessionContext(session)
+        }
     }
 }
 
@@ -543,21 +619,6 @@ private fun SessionContext(session: SessionEntry) {
             style = MaterialTheme.typography.labelMedium,
             maxLines = 1, overflow = TextOverflow.Ellipsis,
         )
-    }
-}
-
-@Composable
-internal fun SessionStatus(session: SessionEntry) {
-    val colors = MaterialTheme.colorScheme
-    when {
-        session.prompt is Prompt.AtWindow ->
-            StatusBadge("Answer at a window", colors.tertiaryContainer, colors.onTertiaryContainer)
-        session.prompt is Prompt.Reply ->
-            StatusBadge("Waiting for your reply", colors.tertiaryContainer, colors.onTertiaryContainer)
-        session.wait != null ->
-            StatusBadge("Waiting", colors.tertiaryContainer, colors.onTertiaryContainer)
-        else ->
-            StatusBadge(session.state.replaceFirstChar(Char::uppercaseChar), colors.surfaceContainer, colors.onSurfaceVariant)
     }
 }
 
