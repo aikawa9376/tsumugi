@@ -91,13 +91,55 @@ revoked is told to pair again. An app and a work host that share no
 version of the [work protocol](work-protocol.md) say which of the two is to be
 updated.
 
+## Updating
+
+On the work machine, run `tsumugi remote publish-apk <apk> <build-tools-dir>`
+with the signed APK and the Android SDK Build Tools directory containing
+`aapt2` and `apksigner`. The command verifies the APK, reads its version
+code, and keeps a copy for the gateway of that instance. Publishing an
+identical build again is safe. A different build must have a higher version
+code. A failed publication leaves the current update available.
+
+While the app is open, it checks the selected machine's paired gateway for
+a newer version, even when the gateway cannot relay the work protocol.
+The gateway accepts update requests only from paired clients. The app
+downloads an update over that connection when you choose **Download update**.
+If the transfer fails or the app leaves the foreground, you can retry from
+the beginning. A replacement published during a download cannot change
+the bytes of the APK being downloaded.
+
+Before offering **Install update**, the app verifies the download's size
+and SHA-256 and checks the APK's package name, version and signer against
+the offer and the installed app. If Android requires permission to install
+unknown apps from Tsumugi, **Install update** opens the setting for this
+app. Return to Tsumugi and tap **Install update** again. Android asks you
+to confirm the installation. An in-place update keeps the app's pairings.
+
 ## Building it
 
 The app lives in `android/` and is built with Gradle, which builds the Rust
 core from `crates/mobile` and the Tailcat bridge with Go and the Android NDK
-for each ABI it carries. It is
-distributed as an APK.
+for each ABI it carries. It is distributed as an APK.
+
+To build an update for existing devices, set `TSUMUGI_ANDROID_KEYSTORE` to
+the absolute path of their original signing keystore and set
+`TSUMUGI_ANDROID_STORE_PASSWORD`. The alias defaults to `androiddebugkey`;
+set `TSUMUGI_ANDROID_KEY_ALIAS` for another alias. Set
+`TSUMUGI_ANDROID_KEY_PASSWORD` if the key has a different password.
+Run `./gradlew assembleDebug` and publish
+`app/build/outputs/apk/debug/app-debug.apk`. A signed distribution build
+gets a version code from the build time. Pass `-Ptsumugi.versionCode=<code>`
+when you need to specify a higher code explicitly. Builds using the
+local Gradle debug key have version code 1 and cannot be published as updates.
+
+An app built before the updater was added needs one in-place installation
+using the same signing key to begin receiving updates.
 
 ## Tests
 
 - the phone lists bot names with their project and stable address
+- updates are served only to paired clients without consulting the work host
+- publication is monotonic and an open download keeps its original bytes
+- a short or modified download is refused before it replaces the output file
+- a download cannot switch to an update published after its offer
+- an update must be newer and match the advertised version, app and signer
