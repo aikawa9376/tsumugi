@@ -1,0 +1,11 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="100dp" android:height="100dp"
+    android:viewportWidth="100" android:viewportHeight="100">
+    <!-- The weave in assets/logo/tsumugi-mark.svg. -->
+    <path android:strokeColor="#2AA198" android:strokeWidth="9" android:strokeLineCap="round"
+        android:pathData="M34,17v66 M17,28h66 M17,72h66" />
+    <path android:strokeColor="#D7A85C" android:strokeWidth="9" android:strokeLineCap="round"
+        android:pathData="M66,17v22 m0,22v22 M17,50h66" />
+    <path android:strokeColor="#2AA198" android:strokeWidth="9" android:strokeLineCap="round"
+        android:pathData="M34,39v22" />
+</vector>

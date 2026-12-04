@@ -36,8 +36,8 @@ revoke` or Settings on the work machine does.
 
 ## Sessions
 
-The app lists the sessions on the selected machine. The sessions waiting on
-you appear first, with the last words of you and your agent where the host
+The app lists the sessions on the selected machine and calls out those waiting
+on you as a group. It shows the last words of you and your agent where the host
 reads them. A session waits on you when its turn ends or when it asks a
 question or for permission. A sleeping or exited session can still be read
 while the work host lists it.
