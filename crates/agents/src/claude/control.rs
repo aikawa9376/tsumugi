@@ -19,10 +19,14 @@ pub(crate) const PROBE_ARGS: &[&str] = &[
     "--no-session-persistence",
 ];
 
+// Claude Code can answer while it is still renewing its sign-in. Closing
+// stdin lets Claude Code save the result of the refresh during shutdown.
+const EXIT_TIMEOUT: Duration = Duration::from_secs(5);
+
 /// Start Claude Code with `start` in `dir`, write `request` and read its
 /// output a line at a time through `read`, until `read` settles it: `Some`
-/// with the answer, or with `None` for a refusal. Gives up after `timeout`,
-/// and kills the process either way.
+/// with the answer, or with `None` for a refusal. Give up on the answer after
+/// `timeout`, then close the input and let the process shut down.
 pub(crate) async fn ask<T>(
     start: impl FnOnce(Vec<String>) -> Started,
     dir: &Path,
@@ -31,7 +35,7 @@ pub(crate) async fn ask<T>(
     mut read: impl FnMut(&str) -> Option<Option<T>>,
 ) -> Option<T> {
     let started = start(PROBE_ARGS.iter().map(|a| a.to_string()).collect());
-    crate::child::converse(started, dir, timeout, async |talk| {
+    crate::child::converse_with_eof(started, dir, timeout, EXIT_TIMEOUT, async |talk| {
         talk.write(request).await?;
         talk.until(&mut read).await.flatten()
     })
