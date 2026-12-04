@@ -155,6 +155,8 @@ using the same signing key to begin receiving updates.
   submitted with the reply
 - a refused upload leaves the prompt unsent
 - a changed session after upload leaves the prompt unsent
+- the Android core browses, reads and sends images to a session through the
+  paired gateway
 - the phone lists bot names with their project and stable address
 - updates are served only to paired clients without consulting the work host
 - an update channel opened after revocation is refused

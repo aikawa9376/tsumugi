@@ -423,12 +423,12 @@ fn replying_agent(root: &std::path::Path) -> std::path::PathBuf {
 }
 
 #[test]
-fn the_android_core_browses_reads_and_sends_to_a_session_through_the_paired_gateway() {
+fn the_android_core_browses_reads_and_sends_images_to_a_session_through_the_paired_gateway() {
     use std::io::Write;
     use std::process::Stdio;
     use tsumugi_host::delegation::{app::database, store::Store};
     use tsumugi_mobile::{
-        link,
+        OutgoingPrompt, PromptImage, link,
         reply::Outcome,
         sessions::{Prompt, sessions},
     };
@@ -565,10 +565,18 @@ fn the_android_core_browses_reads_and_sends_to_a_session_through_the_paired_gate
         .await
         .expect("the selected conversation and timeline were never read");
 
-        let send = |wait, text| link::send_prompt(
-            &remote, &info, link::submit(&session.id, Agent::Claude, wait, text), || true,
-        );
-        assert_eq!(send(None, "hello from the phone").await, Outcome::Sent);
+        let send = async |wait, text: &str, images| {
+            let prompt = OutgoingPrompt {
+                generation: format!("{}:{}", info.work.generation, info.terminal.generation),
+                session: session.id.clone(),
+                agent: "claude".into(),
+                wait,
+                text: text.into(),
+                images,
+            };
+            link::send_prompt(&remote, &info, &prompt, Agent::Claude, || true).await
+        };
+        assert_eq!(send(None, "hello from the phone", Vec::new()).await, Outcome::Sent);
 
         let wait = tokio::time::timeout(Duration::from_secs(20), async {
             loop {
@@ -585,8 +593,10 @@ fn the_android_core_browses_reads_and_sends_to_a_session_through_the_paired_gate
         })
         .await
         .expect("the session's turn ending was never told");
-        assert_eq!(send(Some(wait), "continue").await, Outcome::Sent);
-        let again = send(Some(wait), "twice").await;
+        let png_header = b"\x89PNG\r\n\x1a\n";
+        let image = PromptImage { mime: "image/png".into(), bytes: png_header.to_vec() };
+        assert_eq!(send(Some(wait), "continue", vec![image]).await, Outcome::Sent);
+        let again = send(Some(wait), "twice", Vec::new()).await;
         assert!(matches!(again, Outcome::Refused { .. }), "{again:?}");
 
         let typed = tokio::time::timeout(Duration::from_secs(20), async {
@@ -600,6 +610,9 @@ fn the_android_core_browses_reads_and_sends_to_a_session_through_the_paired_gate
         })
         .await
         .expect("the message and reply were never typed");
+        let path = typed.split('"').nth(1).expect("the quoted image path was never typed");
+        assert!(path.ends_with(".png"), "{typed:?}");
+        assert_eq!(std::fs::read(path).unwrap(), png_header);
         assert!(!typed.contains("twice"), "{typed:?}");
         watching.abort();
     });
