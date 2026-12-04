@@ -57,7 +57,8 @@ across renames and restarts.
 
 ## Tasks led as a bot
 
-New Task and `task.start` offer the project's bots for the leader. A task
+New Task, `task.start`, and task starts from the command line or an agent
+take the project's bots for the leader. A task
 led as a bot starts its leader from the bot's soul and memory, besides the
 leader's own instructions, and from the bot's profile and model unless
 others are chosen for the leader. Before the task ends, its leader writes
@@ -93,8 +94,11 @@ project, only a bot's whole id names it.
   and model unless the start chooses others. Its home is writable as for
   every session of a bot, and a supervised one reports to the caller as any
   worker does. It is refused beside `resume` and `attempts`.
-- **`create_local_issue`** with `bot` saves a project's task led as that
-  bot once the user starts it; a bot of another project is refused.
+- **`create_local_issue`** with `bot` saves a project's task to be led as
+  that bot. At the user's request, **`start_local_issue`** queues a saved
+  task with its bot or a bot chosen at start, and **`start_task`** saves and
+  queues a new task with the chosen bot. The task takes a bot from its own
+  project ([local issues](local-issues.md#from-an-agent)).
 
 ## From the command line
 
@@ -276,6 +280,8 @@ claiming a review or lost confirmation, check its Home Chat and the
 - a session started as a bot starts from its launch unless another was chosen
 - a start as a bot is refused beside a resume
 - an agent saves a projects task led as a bot of that project alone
+- a saved task keeps its bot when a task start omits it
+- a refused task start leaves its bot unchanged
 - an external address requires the full ids of a bot and its project
 - external prompt text cannot become a terminal command or carry control keys
 - a reply draft stays within the referenced turn and contains only assistant prose
