@@ -109,6 +109,8 @@ async fn dispatch(context: &Context, request: Request) -> Result<Value> {
         Command::CreateLocalIssue(issue) => {
             super::commands::create_local_issue(context, &caller, issue).await
         }
+        Command::StartLocalIssue(asked) => super::commands::start_local_issue(context, asked).await,
+        Command::StartTask(asked) => super::commands::start_task(context, asked).await,
         Command::LocalIssues(asked) => super::commands::local_issues(context, &caller, asked).await,
         Command::ReadLocalIssue(asked) => super::commands::local_issue(context, asked).await,
         Command::CloseLocalIssue(asked) => {

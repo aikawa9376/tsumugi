@@ -1,11 +1,15 @@
 //! The work host owns issue processing independently of its connected windows.
+use std::path::{Path, PathBuf};
+
 use tsumugi_model::profile::ProfileId;
 use tsumugi_model::{
-    Agent, LocalIssue, LocalIssueAction, NewLocalIssue, Session, SessionId, TryAs,
+    Agent, LocalIssue, LocalIssueAction, NewLocalIssue, Session, SessionId, Set, TryAs,
 };
 use tsumugi_protocol::{Answer, TreeChange};
 
 use crate::delegation::app::{root, with_store};
+use crate::delegation::{Code, Error, Result as DelegationResult};
+use crate::settings::Settings;
 use crate::watch::Watched;
 
 pub(crate) async fn create(watched: &Watched, issue: NewLocalIssue) -> Result<Answer, String> {
@@ -19,32 +23,182 @@ pub(crate) async fn start_task(
     launch: TryAs,
     worker: TryAs,
 ) -> Result<Answer, String> {
-    if issue.project.is_none() {
-        return Err("Choose a project for the task".into());
+    IssueQueue::local(watched)
+        .start_task(issue, launch, worker)
+        .await
+        .map(|_| Answer::Done)
+        .map_err(|e| e.to_string())
+}
+
+/// What a saved task is to start as.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub(crate) struct TaskLaunch {
+    pub leader: TryAs,
+    pub worker: TryAs,
+    pub bot: Option<String>,
+}
+
+pub(crate) struct IssueQueue<'a> {
+    watched: &'a Watched,
+    root: PathBuf,
+    settings: Settings,
+}
+
+enum SavedStart {
+    ProjectTask,
+    Window { retry: bool },
+}
+
+impl<'a> IssueQueue<'a> {
+    pub(crate) fn new(watched: &'a Watched, root: PathBuf, settings: Settings) -> Self {
+        Self {
+            watched,
+            root,
+            settings,
+        }
     }
-    let settings = crate::settings::current();
-    let (launch, worker) = {
-        let host = watched.host();
-        let catalog = host.work().profile_models();
-        (
-            validate_launch(&settings, catalog, launch, true)?,
-            validate_launch(&settings, catalog, worker, false)?,
-        )
-    };
-    let issue = prepare(issue).await?;
-    edit(watched, move |store| {
-        store.add_project_task(issue, launch, worker)
-    })
-    .await
+
+    pub(crate) fn local(watched: &'a Watched) -> Self {
+        Self::new(watched, root(), crate::settings::current())
+    }
+
+    pub(crate) async fn start_task(
+        &self,
+        mut issue: NewLocalIssue,
+        launch: TryAs,
+        worker: TryAs,
+    ) -> DelegationResult<(u64, LocalIssue)> {
+        let named = issue
+            .project
+            .take()
+            .ok_or_else(|| invalid("Choose a project for the task"))?;
+        let bot = issue.bot.take();
+        let (project, bot) = with_store(&self.root, move |store| {
+            let project = store.project_named(&named)?;
+            let bot = bot
+                .map(|name| store.bot_named(&project.id, &name))
+                .transpose()?;
+            Ok((project.id, bot))
+        })
+        .await?;
+        let (launch, worker) = {
+            let host = self.watched.host();
+            let catalog = host.work().profile_models();
+            (
+                validate_leader(&self.settings, catalog, launch, true, bot.as_ref())?,
+                validate_launch(&self.settings, catalog, worker, false).map_err(invalid)?,
+            )
+        };
+        issue.bot = bot.map(|bot| bot.id);
+        let issue = prepare_task(issue, project).map_err(invalid)?;
+        let queued = with_store(&self.root, move |store| {
+            let id = issue.id.clone();
+            store.add_project_task(issue, launch, worker)?;
+            store.local_issue_named(&id)
+        })
+        .await?;
+        self.publish().await?;
+        Ok(queued)
+    }
+
+    pub(crate) async fn start_saved_task(
+        &self,
+        selector: String,
+        launch: TaskLaunch,
+    ) -> DelegationResult<(u64, LocalIssue)> {
+        self.start_saved_as(selector, launch, SavedStart::ProjectTask)
+            .await
+    }
+
+    async fn start_saved_as(
+        &self,
+        selector: String,
+        launch: TaskLaunch,
+        mode: SavedStart,
+    ) -> DelegationResult<(u64, LocalIssue)> {
+        let settings = self.settings.clone();
+        let catalog = self.watched.host().work().profile_models().to_vec();
+        let queued = with_store(&self.root, move |store| {
+            let (_, issue) = store.local_issue_named(&selector)?;
+            let project = issue.project.as_deref();
+            if matches!(mode, SavedStart::ProjectTask) && project.is_none() {
+                return Err(invalid("Only a project task can be started this way"));
+            }
+            let retry = matches!(mode, SavedStart::Window { retry: true });
+            let bot = match (project, launch.bot) {
+                (Some(project), Some(name)) => Set::To(store.bot_named(project, &name)?),
+                (Some(_), None) if matches!(mode, SavedStart::Window { retry: false }) => {
+                    Set::Clear
+                }
+                _ => Set::Keep,
+            };
+            let kept_bot = match (&bot, &launch.leader) {
+                (Set::Keep, leader) if *leader == TryAs::default() => {
+                    issue.bot.map(|id| store.bot(&id)).transpose()?
+                }
+                _ => None,
+            };
+            let leader_bot = match &bot {
+                Set::To(bot) => Some(bot),
+                _ => kept_bot.as_ref(),
+            };
+            let leader = validate_leader(
+                &settings,
+                &catalog,
+                launch.leader,
+                project.is_some(),
+                leader_bot,
+            )?;
+            let worker =
+                validate_launch(&settings, &catalog, launch.worker, false).map_err(invalid)?;
+            let bot = match &bot {
+                Set::To(bot) => Set::To(bot.id.as_str()),
+                Set::Clear => Set::Clear,
+                Set::Keep => Set::Keep,
+            };
+            store.start_local_issue_as(&issue.id, retry, leader, worker, bot)?;
+            store.local_issue_named(&issue.id)
+        })
+        .await?;
+        self.publish().await?;
+        Ok(queued)
+    }
+
+    async fn publish(&self) -> DelegationResult<()> {
+        publish_at(self.watched, &self.root).await?;
+        self.watched.relist();
+        Ok(())
+    }
+}
+
+fn invalid(message: impl Into<String>) -> Error {
+    Error::new(Code::Invalid, message)
+}
+
+fn validate_leader(
+    settings: &Settings,
+    catalog: &[tsumugi_model::ProfileModels],
+    launch: TryAs,
+    read_only: bool,
+    bot: Option<&tsumugi_model::bot::Bot>,
+) -> DelegationResult<TryAs> {
+    if launch == TryAs::default() && bot.is_some() {
+        // The launch stays on the bot so a queued task follows changes to it.
+        validate_launch(settings, catalog, led_as(launch.clone(), bot), read_only)
+            .map_err(invalid)?;
+        return Ok(launch);
+    }
+    validate_launch(settings, catalog, launch, read_only).map_err(invalid)
 }
 
 fn validate_launch(
-    settings: &crate::settings::Settings,
+    settings: &Settings,
     catalog: &[tsumugi_model::ProfileModels],
     mut launch: TryAs,
     read_only: bool,
 ) -> Result<TryAs, String> {
-    if launch == TryAs::default() {
+    let default = launch == TryAs::default();
+    if default && !read_only {
         return Ok(launch);
     }
     let profile = profile_id(&launch)?;
@@ -67,7 +221,9 @@ fn validate_launch(
         }
     }
     // A chosen model belongs to one profile, even when the form showed Default.
-    launch.profile = Some(context.profile.to_string());
+    if !default {
+        launch.profile = Some(context.profile.to_string());
+    }
     Ok(launch)
 }
 
@@ -79,22 +235,29 @@ pub(crate) fn profile_id(launch: &TryAs) -> Result<Option<ProfileId>, String> {
         .transpose()
 }
 
-async fn prepare(mut issue: NewLocalIssue) -> Result<NewLocalIssue, String> {
+async fn prepare(issue: NewLocalIssue) -> Result<NewLocalIssue, String> {
     if let Some(selector) = issue.project.clone() {
-        if issue.id.parse::<SessionId>().is_err() {
-            return Err("A task needs an id Tsumugi made".into());
-        }
-        // A task is worked in the folder the work host keeps for it, never
-        // in a directory the window names.
         let project = with_store(&root(), move |store| store.project_named(&selector))
             .await
             .map_err(|e| e.to_string())?;
-        let folder = crate::projects::task_folder(&project.id, &issue.id);
-        std::fs::create_dir_all(&folder)
-            .map_err(|error| format!("cannot make {}: {error}", folder.display()))?;
-        issue.dir = folder;
-        issue.project = Some(project.id);
+        return prepare_task(issue, project.id);
     }
+    existing_directory(issue)
+}
+
+fn prepare_task(mut issue: NewLocalIssue, project: String) -> Result<NewLocalIssue, String> {
+    if issue.id.parse::<SessionId>().is_err() {
+        return Err("A task needs an id Tsumugi made".into());
+    }
+    let folder = crate::projects::task_folder(&project, &issue.id);
+    std::fs::create_dir_all(&folder)
+        .map_err(|error| format!("cannot make {}: {error}", folder.display()))?;
+    issue.dir = folder;
+    issue.project = Some(project);
+    existing_directory(issue)
+}
+
+fn existing_directory(mut issue: NewLocalIssue) -> Result<NewLocalIssue, String> {
     issue.dir = tsumugi_sys::fs::canonicalize(&issue.dir)
         .ok()
         .filter(|dir| dir.is_dir())
@@ -120,28 +283,19 @@ pub(crate) async fn start_saved_as(
     worker: TryAs,
     bot: Option<String>,
 ) -> Result<Answer, String> {
-    let project = with_store(&root(), {
-        let id = id.clone();
-        move |store| Ok(store.local_issue_named(&id)?.1.project.is_some())
-    })
-    .await
-    .map_err(|e| e.to_string())?;
-    let settings = crate::settings::current();
-    let (launch, worker) = {
-        let host = watched.host();
-        let catalog = host.work().profile_models();
-        (
-            validate_launch(&settings, catalog, launch, project)?,
-            validate_launch(&settings, catalog, worker, false)?,
+    IssueQueue::local(watched)
+        .start_saved_as(
+            id,
+            TaskLaunch {
+                leader: launch,
+                worker,
+                bot,
+            },
+            SavedStart::Window { retry },
         )
-    };
-    edit(watched, move |store| {
-        if project && (!retry || bot.is_some()) {
-            store.set_task_bot(&id, bot.as_deref())?;
-        }
-        store.start_local_issue_as(&id, retry, launch, worker)
-    })
-    .await
+        .await
+        .map(|_| Answer::Done)
+        .map_err(|e| e.to_string())
 }
 
 pub(crate) async fn change(watched: &Watched, id: String, retry: bool) -> Result<Answer, String> {
@@ -284,6 +438,7 @@ pub(crate) fn view(
         "schedule": issue.schedule,
         "attempts": issue.attempts,
         "project": issue.project,
+        "bot": issue.bot,
     })
 }
 
@@ -311,9 +466,13 @@ async fn edit(
 }
 
 pub(crate) async fn publish(watched: &Watched) -> Result<(), String> {
-    let issues = with_store(&root(), |store| store.local_issues())
+    publish_at(watched, &root())
         .await
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| e.to_string())
+}
+
+async fn publish_at(watched: &Watched, root: &Path) -> DelegationResult<()> {
+    let issues = with_store(root, |store| store.local_issues()).await?;
     watched.record([TreeChange::LocalIssues { issues }]);
     Ok(())
 }

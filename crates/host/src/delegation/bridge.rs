@@ -76,8 +76,18 @@ fn tools() -> Vec<Value> {
         ),
         tool(
             "create_local_issue",
-            "Save a local issue with a title and description in this environment, for example research findings and follow-up work. Give it a `priority` (high, normal or low) when it matters more or less than the rest, and `after` when other issues are to be finished first. It is saved for your directory, or the `dir` you give. Saved from a project's task, in its folder or worktrees, or with a `project` named, it is a task of that project, listed under the project's Issues: its title then takes at most 25 characters and the rest goes in the body, and a longer one is refused. It stays open until the user presses Start in Issues; creating it never starts a session. When asked to research and file a local issue, do the research first and include the findings in the body.",
+            "Save an open local issue with a title and description in this environment, for example research findings and follow-up work. Give it a `priority` (high, normal or low) when it matters more or less than the rest, and `after` when other issues are to be finished first. It is saved for your directory, or the `dir` you give. Saved from a project's task, in its folder or worktrees, or with a `project` named, it is a task of that project, listed under the project's Issues: its title then takes at most 25 characters and the rest goes in the body, and a longer one is refused. When asked to research and file a local issue, do the research first and include the findings in the body.",
             schemars::schema_for!(super::protocol::CreateLocalIssue),
+        ),
+        tool(
+            "start_local_issue",
+            "At the user's request, queue an open project task by issue number or id prefix, with its own folder and read-only leader. Choose the leader's launch, supervised workers' launch and a bot of its project if requested. Returns the queued issue, including what it waits for.",
+            schemars::schema_for!(super::protocol::StartLocalIssue),
+        ),
+        tool(
+            "start_task",
+            "At the user's request, save and queue a new task of a named project with its own folder and read-only leader. Choose the leader's launch, supervised workers' launch and a bot of its project if requested. Returns the queued issue, including what it waits for.",
+            schemars::schema_for!(super::protocol::StartTask),
         ),
         tool(
             "local_issues",
@@ -96,12 +106,12 @@ fn tools() -> Vec<Value> {
         ),
         tool(
             "reopen_local_issue",
-            "Reopen a done, closed, failed or cancelled local issue for another round of work. It stays saved until the user presses Start; reopening never starts a session.",
+            "Return a done, closed, failed or cancelled local issue to open, saved for another round of work.",
             schemars::schema_for!(super::protocol::LocalIssueName),
         ),
         tool(
             "cancel_local_issue",
-            "Take back a local issue that is open or queued, so that no session starts for it. Starting, retrying and deleting issues stay with the user.",
+            "Take back a local issue that is open or queued, so that no session starts for it.",
             schemars::schema_for!(super::protocol::LocalIssueName),
         ),
         tool(
@@ -356,6 +366,10 @@ fn command(name: &str, arguments: Value) -> std::result::Result<Command, String>
         "create_local_issue" => {
             Command::CreateLocalIssue(serde_json::from_value(arguments).map_err(parsed)?)
         }
+        "start_local_issue" => {
+            Command::StartLocalIssue(serde_json::from_value(arguments).map_err(parsed)?)
+        }
+        "start_task" => Command::StartTask(serde_json::from_value(arguments).map_err(parsed)?),
         "local_issues" => Command::LocalIssues(serde_json::from_value(arguments).map_err(parsed)?),
         "local_issue" => {
             Command::ReadLocalIssue(serde_json::from_value(arguments).map_err(parsed)?)
@@ -1506,6 +1520,8 @@ mod tests {
             [
                 "start_session",
                 "create_local_issue",
+                "start_local_issue",
+                "start_task",
                 "local_issues",
                 "local_issue",
                 "close_local_issue",
@@ -1744,23 +1760,19 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn starting_retrying_and_deleting_a_local_issue_are_not_tools_an_agent_has() {
+    async fn retrying_and_deleting_a_local_issue_are_not_tools_an_agent_has() {
         let daemon = Fake::new();
-        let calls: Vec<Value> = [
-            "start_local_issue",
-            "retry_local_issue",
-            "delete_local_issue",
-        ]
-        .iter()
-        .enumerate()
-        .map(|(at, name)| {
-            rpc(
-                at as u64 + 2,
-                "tools/call",
-                json!({"name": name, "arguments": {"issue": "1"}}),
-            )
-        })
-        .collect();
+        let calls: Vec<Value> = ["retry_local_issue", "delete_local_issue"]
+            .iter()
+            .enumerate()
+            .map(|(at, name)| {
+                rpc(
+                    at as u64 + 2,
+                    "tools/call",
+                    json!({"name": name, "arguments": {"issue": "1"}}),
+                )
+            })
+            .collect();
         let mut lines = vec![rpc(1, "initialize", json!({}))];
         lines.extend(calls);
         let out = exchange(daemon.clone(), false, &lines, Duration::from_millis(100)).await;
@@ -1860,6 +1872,34 @@ mod tests {
         )
         .unwrap_err();
         assert!(refused.contains("parent"), "{refused}");
+    }
+
+    #[test]
+    fn the_mcp_task_tools_act_for_the_caller_and_offer_the_leader_worker_and_bot_choices() {
+        for (name, mut target) in [
+            ("start_local_issue", json!({"issue": "7"})),
+            (
+                "start_task",
+                json!({"project": "Shop", "title": "Review", "body": "Check the cart"}),
+            ),
+        ] {
+            let tool = tools()
+                .into_iter()
+                .find(|tool| tool["name"] == name)
+                .unwrap();
+            let arguments = &tool["inputSchema"]["properties"];
+            for (key, value) in [
+                ("launch", json!({"profile": "codex", "model": "gpt-5"})),
+                ("worker", json!({"profile": "claude", "model": "opus"})),
+                ("bot", json!("Reviewer")),
+            ] {
+                assert!(arguments.get(key).is_some(), "{tool}");
+                target[key] = value;
+            }
+            assert!(command(name, target.clone()).unwrap().acts());
+            target["retry"] = json!(true);
+            assert!(command(name, target).is_err());
+        }
     }
 
     #[test]

@@ -244,10 +244,33 @@ esac
         .clone();
     assert_eq!(issues[1].state, LocalIssueState::Open);
     assert!(!root.join("usual").exists());
-    assert_eq!(
-        ask(&mut window, Ask::StartLocalIssue { id: saved.id }),
-        Answer::Done
-    );
+    let bot = hosts.run(&[
+        "bot",
+        "create",
+        "--project",
+        &project,
+        "--name",
+        "Reviewer",
+        "--json",
+    ]);
+    let bot_id = &bot["result"]["bot"]["id"];
+    let started = hosts.run(&[
+        "issue",
+        "start",
+        &saved.id,
+        "--profile",
+        "usual",
+        "--worker-profile",
+        "usual",
+        "--worker-model",
+        "usual-model",
+        "--bot",
+        "Reviewer",
+        "--json",
+    ]);
+    assert_eq!(started["result"]["issue"]["id"], saved.id);
+    assert_eq!(started["result"]["issue"]["state"], "queued");
+    assert_eq!(&started["result"]["issue"]["bot"], bot_id);
     waiting_for(&mut window, |_| root.join("usual").exists());
     for (profile, model) in [("review", "review-model"), ("usual", "usual-configured")] {
         let args = std::fs::read_to_string(root.join(profile)).unwrap();
@@ -260,22 +283,29 @@ esac
     let leader = credential("review");
     let default_leader = credential("usual");
     std::fs::remove_file(root.join("usual")).unwrap();
-    let configured = task("Configured");
-    assert_eq!(
-        ask(
-            &mut window,
-            Ask::StartTask {
-                issue: configured.clone(),
-                launch: TryAs::default(),
-                worker: TryAs::parse("implement").unwrap(),
-            }
-        ),
-        Answer::Done
-    );
+    let configured = hosts.run(&[
+        "issue",
+        "start",
+        "--project",
+        &project,
+        "--title",
+        "Configured",
+        "--body",
+        "Read the project.",
+        "--worker-profile",
+        "implement",
+        "--bot",
+        "Reviewer",
+        "--json",
+    ]);
+    let configured = &configured["result"]["issue"];
+    assert_eq!(configured["state"], "queued");
+    assert_eq!(configured["project"], project);
+    assert_eq!(&configured["bot"], bot_id);
     let issues = waiting_for(&mut window, |_| root.join("usual").exists());
     let configured_dir = issues
         .iter()
-        .find(|i| i.id == configured.id)
+        .find(|i| i.id == configured["id"].as_str().unwrap())
         .unwrap()
         .dir
         .clone();
