@@ -472,8 +472,13 @@ pub(crate) async fn publish(watched: &Watched) -> Result<(), String> {
 }
 
 async fn publish_at(watched: &Watched, root: &Path) -> DelegationResult<()> {
-    let issues = with_store(root, |store| store.local_issues()).await?;
-    watched.record([TreeChange::LocalIssues { issues }]);
+    let numbered = with_store(root, |store| store.numbered_local_issues()).await?;
+    let numbers = numbered
+        .iter()
+        .map(|(number, issue)| (issue.id.clone(), *number))
+        .collect();
+    let issues = numbered.into_iter().map(|(_, issue)| issue).collect();
+    watched.record([TreeChange::LocalIssues { issues, numbers }]);
     Ok(())
 }
 
