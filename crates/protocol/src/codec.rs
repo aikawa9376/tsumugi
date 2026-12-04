@@ -1458,6 +1458,29 @@ mod tests {
     }
 
     #[test]
+    fn an_answer_to_a_question_names_its_wait_and_round_trips() {
+        for answer in [
+            crate::QuestionAnswer::Option { number: 2 },
+            crate::QuestionAnswer::Own {
+                number: 4,
+                text: "日本語".into(),
+            },
+        ] {
+            let ask = crate::Ask::AnswerQuestion {
+                session: "a".into(),
+                agent: tsumugi_model::Agent::Claude,
+                wait: 7,
+                answer,
+            };
+            assert!(ask.mutates());
+            round_trips(Request::Ask {
+                asked: 1,
+                ask: Box::new(ask),
+            });
+        }
+    }
+
+    #[test]
     fn a_line_that_is_not_a_message_is_an_error() {
         assert!(decode::<Request>("{\"type\":\"no_such\"}").is_err());
         assert!(decode::<Event>("not json").is_err());

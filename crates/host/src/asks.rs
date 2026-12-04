@@ -24,6 +24,7 @@ use crate::{daemon, held, pasted, programs, sessions, settings};
 
 mod clone;
 mod logins;
+mod question;
 
 use clone::{clone, cloned};
 use logins::{delete_login, login_standing, open_login};
@@ -262,6 +263,12 @@ async fn answer(watched: &Watched, judged: &watch::Sender<Judged>, ask: Ask) -> 
             images,
             wait,
         } => submit_prompt(&session, agent, &text, &images, wait, false).await,
+        Ask::AnswerQuestion {
+            session,
+            agent,
+            wait,
+            answer,
+        } => question::answer_question(&session, agent, wait, &answer).await,
         Ask::StartSession(start) => start_session(watched, *start).await,
         Ask::StartTerminal(start) => start_terminal(watched, *start).await,
         Ask::TerminalHost => terminal_host::judged(judged.subscribe())

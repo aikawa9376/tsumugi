@@ -2,9 +2,9 @@
 
 use std::collections::BTreeSet;
 
-use tsumugi_model::conversation::{Message, Role, Tool};
+use tsumugi_model::conversation::{Message, Role, Tool, answers};
 use tsumugi_model::timeline::{Status, Task, Timeline};
-use tsumugi_model::{Rest, Session, State};
+use tsumugi_model::{Agent, Rest, Session, State, Wait};
 use tsumugi_protocol::{TranscriptRead, WorkSnapshot};
 
 const SAID: usize = 400;
@@ -48,11 +48,39 @@ pub(crate) fn has_bot(projects: &[BotProject], project: &str, bot: &str) -> bool
         .any(|row| row.id == project && row.bots.iter().any(|entry| entry.id == bot))
 }
 
+/// The most options a dialog's own answer can still be numbered after: it
+/// draws numbers 1 to 9.
+const MOST_OPTIONS: usize = 8;
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct QuestionOption {
+    pub label: String,
+    pub about: String,
+}
+
+/// A question with options that a session waits on and the phone can answer.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct PendingQuestion {
+    pub header: String,
+    pub text: String,
+    pub options: Vec<QuestionOption>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
 pub enum Prompt {
     Message,
-    Reply { wait: u64 },
-    AtWindow { asks: String },
+    Reply {
+        wait: u64,
+    },
+    /// A question with options, answered by choosing one or by writing an
+    /// answer of one's own.
+    Question {
+        wait: u64,
+        question: PendingQuestion,
+    },
+    AtWindow {
+        asks: String,
+    },
     Unavailable,
 }
 
@@ -77,8 +105,16 @@ impl SessionEntry {
             && match self.prompt {
                 Prompt::Message => wait.is_none(),
                 Prompt::Reply { wait: number } => wait == Some(number),
-                Prompt::AtWindow { .. } | Prompt::Unavailable => false,
+                Prompt::Question { .. } | Prompt::AtWindow { .. } | Prompt::Unavailable => false,
             }
+    }
+
+    /// Whether a choice for the wait `wait` answers the question this session
+    /// asks.
+    pub(crate) fn takes_choice(&self, session: &str, agent: &str, wait: u64) -> bool {
+        self.session == session
+            && self.agent_key == agent
+            && matches!(self.prompt, Prompt::Question { wait: number, .. } if number == wait)
     }
 }
 
@@ -110,7 +146,7 @@ pub fn sessions(work: &WorkSnapshot) -> Vec<SessionEntry> {
                 }
                 .into(),
                 wait,
-                prompt: prompt(session, wait),
+                prompt: prompt(session, wait, read),
                 last_user: read.and_then(|read| last(read, Role::User)),
                 last_agent: read.and_then(|read| last(read, Role::Assistant)),
             }
@@ -124,11 +160,22 @@ pub(crate) fn conversations(work: &WorkSnapshot) -> BTreeSet<String> {
     work.tree.waits.keys().cloned().collect()
 }
 
-fn prompt(session: &Session, wait: Option<u64>) -> Prompt {
+fn prompt(session: &Session, wait: Option<u64>, read: Option<&TranscriptRead>) -> Prompt {
     if session.rest.is_some() {
         return Prompt::Unavailable;
     }
     match (&session.state, wait) {
+        (State::Waiting(Wait::Input), Some(number)) if session.agent == Agent::Claude => {
+            match read.and_then(pending_question) {
+                Some(question) => Prompt::Question {
+                    wait: number,
+                    question,
+                },
+                None => Prompt::AtWindow {
+                    asks: Wait::Input.to_string(),
+                },
+            }
+        }
         (State::Waiting(wait), _) => Prompt::AtWindow {
             asks: wait.to_string(),
         },
@@ -138,6 +185,29 @@ fn prompt(session: &Session, wait: Option<u64>) -> Prompt {
         (State::Done, None) | (_, Some(_)) => Prompt::Unavailable,
         _ => Prompt::Message,
     }
+}
+
+/// The one single-choice question the conversation ends with, still without
+/// an answer, when its options fit the numbers a dialog draws.
+fn pending_question(read: &TranscriptRead) -> Option<PendingQuestion> {
+    let tool = read
+        .messages
+        .last()?
+        .tool
+        .as_ref()
+        .filter(|t| t.asks_still())?;
+    let [question] = tool.questions()?.try_into().ok()?;
+    ((1..=MOST_OPTIONS).contains(&question.options.len()) && !question.multiple).then(|| {
+        PendingQuestion {
+            header: question.header,
+            text: question.text,
+            options: question.options.into_iter().map(option).collect(),
+        }
+    })
+}
+
+fn option((label, about): (String, String)) -> QuestionOption {
+    QuestionOption { label, about }
 }
 
 pub(crate) fn find<'a>(work: &'a WorkSnapshot, id: &str) -> Option<&'a Session> {
@@ -189,6 +259,21 @@ pub struct ConversationMessage {
     pub at_ms: Option<u64>,
     pub thinking: bool,
     pub tool: Option<ConversationTool>,
+    /// The questions the message asks the user, when it is a call that does.
+    pub questions: Vec<ConversationQuestion>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct ConversationQuestion {
+    pub header: String,
+    pub text: String,
+    pub options: Vec<QuestionOption>,
+    pub multiple: bool,
+    /// What the user answered once they did: an option's label, labels joined
+    /// by `, `, or words of their own.
+    pub answer: Option<String>,
+    /// The question was dismissed, or the session moved on without it.
+    pub dismissed: bool,
 }
 
 impl From<&Message> for ConversationMessage {
@@ -199,8 +284,28 @@ impl From<&Message> for ConversationMessage {
             at_ms: message.at_ms,
             thinking: message.thinking,
             tool: message.tool.as_ref().map(ConversationTool::from),
+            questions: message.tool.as_ref().map(questions).unwrap_or_default(),
         }
     }
+}
+
+fn questions(tool: &Tool) -> Vec<ConversationQuestion> {
+    let given = tool.output.as_deref().map(answers).unwrap_or_default();
+    tool.questions()
+        .unwrap_or_default()
+        .into_iter()
+        .map(|question| ConversationQuestion {
+            answer: given
+                .iter()
+                .find(|(text, _)| *text == question.text)
+                .map(|(_, answer)| answer.clone()),
+            dismissed: tool.failed,
+            header: question.header,
+            text: question.text,
+            options: question.options.into_iter().map(option).collect(),
+            multiple: question.multiple,
+        })
+        .collect()
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
@@ -532,5 +637,113 @@ mod tests {
             .id = "previous".into();
         assert!(super::detail(&work, "a").unwrap().conversation.is_none());
         assert!(super::detail(&work, "elsewhere").is_none());
+    }
+
+    fn asking(input: &str, output: Option<&str>) -> Message {
+        Message {
+            role: Role::Assistant,
+            text: String::new(),
+            thinking: false,
+            at_ms: None,
+            tool: Some(Tool {
+                id: "q".into(),
+                name: "AskUserQuestion".into(),
+                summary: String::new(),
+                input: input.into(),
+                output: output.map(Into::into),
+                failed: false,
+            }),
+        }
+    }
+
+    const WAY: &str = r#"{"questions":[{"header":"Way","question":"Which way?","multiSelect":false,
+        "options":[{"label":"Fast","description":"quick"},{"label":"Slow","description":""}]}]}"#;
+
+    fn waiting_on(state: State, last: Message) -> Vec<SessionEntry> {
+        let mut work = snapshot()
+            .listed(listed().sessions([session("a").session_id("now").state(state)]))
+            .with(|work| {
+                work.tree.waits.insert("a".into(), 5);
+            })
+            .build();
+        work.details.sessions.insert(
+            "a".into(),
+            SessionRead {
+                transcript: Some(TranscriptRead {
+                    id: "now".into(),
+                    messages: vec![last],
+                }),
+                ..Default::default()
+            },
+        );
+        sessions(&work)
+    }
+
+    #[test]
+    fn a_single_choice_question_waiting_on_the_user_is_offered_with_its_options() {
+        let entries = waiting_on(State::Waiting(Wait::Input), asking(WAY, None));
+        let Prompt::Question { wait, question } = &entries[0].prompt else {
+            panic!("{:?}", entries[0].prompt);
+        };
+        assert_eq!(*wait, 5);
+        assert_eq!(question.text, "Which way?");
+        assert_eq!(question.options[1].label, "Slow");
+        assert!(entries[0].takes_choice("a", "claude", 5));
+        assert!(!entries[0].takes_choice("a", "claude", 6));
+        assert!(!entries[0].accepts("a", "claude", Some(5)));
+    }
+
+    #[test]
+    fn a_question_the_phone_cannot_press_is_left_to_a_window() {
+        let many = format!(
+            r#"{{"questions":[{{"question":"?","options":[{}]}}]}}"#,
+            (1..=9)
+                .map(|n| format!(r#"{{"label":"{n}"}}"#))
+                .collect::<Vec<_>>()
+                .join(",")
+        );
+        let cases = [
+            ("several questions", r#"{"questions":[{"question":"a","options":[{"label":"x"}]},{"question":"b","options":[{"label":"y"}]}]}"#.to_string()),
+            ("several answers", WAY.replace("false", "true")),
+            ("more options than numbers", many),
+            ("no options", r#"{"questions":[{"question":"?","options":[]}]}"#.into()),
+        ];
+        for (why, input) in cases {
+            let entries = waiting_on(State::Waiting(Wait::Input), asking(&input, None));
+            assert!(
+                matches!(entries[0].prompt, Prompt::AtWindow { .. }),
+                "{why}"
+            );
+        }
+        let permission = waiting_on(State::Waiting(Wait::Permission), asking(WAY, None));
+        assert!(matches!(permission[0].prompt, Prompt::AtWindow { .. }));
+        let answered = waiting_on(
+            State::Waiting(Wait::Input),
+            asking(WAY, Some(r#""Which way?"="Fast""#)),
+        );
+        assert!(matches!(answered[0].prompt, Prompt::AtWindow { .. }));
+    }
+
+    #[test]
+    fn a_question_in_the_conversation_carries_its_options_and_the_answer_given() {
+        let asked = ConversationMessage::from(&asking(WAY, None));
+        assert_eq!(asked.questions.len(), 1);
+        assert_eq!(asked.questions[0].options[0].about, "quick");
+        assert_eq!(asked.questions[0].answer, None);
+        assert!(!asked.questions[0].dismissed);
+
+        let given = ConversationMessage::from(&asking(
+            WAY,
+            Some(r#"User has answered: "Which way?"="Neither"."#),
+        ));
+        assert_eq!(given.questions[0].answer.as_deref(), Some("Neither"));
+
+        let mut failed = asking(WAY, None);
+        failed.tool.as_mut().unwrap().failed = true;
+        assert!(ConversationMessage::from(&failed).questions[0].dismissed);
+
+        let mut other = asking(WAY, None);
+        other.tool.as_mut().unwrap().name = "Bash".into();
+        assert!(ConversationMessage::from(&other).questions.is_empty());
     }
 }

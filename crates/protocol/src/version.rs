@@ -9,8 +9,11 @@ pub struct Version(pub u32);
 /// The first work protocol with private phone-guided login asks.
 pub const PHONE_LOGIN: Version = Version(21);
 
+/// The first work protocol with the ask that answers a question with options.
+pub const QUESTION_ANSWER: Version = Version(22);
+
 /// The versions this build speaks, oldest first.
-pub const SPOKEN: &[Version] = &[Version(20), PHONE_LOGIN];
+pub const SPOKEN: &[Version] = &[Version(20), PHONE_LOGIN, QUESTION_ANSWER];
 
 /// The version two peers work in: the newest both speak, or none.
 pub fn agree(ours: &[Version], theirs: &[Version]) -> Option<Version> {
@@ -138,4 +141,18 @@ fn clients_without_phone_login_can_still_speak_to_the_work_host() {
         Some(PHONE_LOGIN)
     );
     assert!(PHONE_LOGIN > Version(20));
+}
+
+#[cfg(test)]
+#[test]
+fn clients_without_question_answers_can_still_speak_to_the_work_host() {
+    assert_eq!(
+        agree(SPOKEN, &[Version(20), PHONE_LOGIN]),
+        Some(PHONE_LOGIN)
+    );
+    assert_eq!(
+        agree(SPOKEN, &[PHONE_LOGIN, QUESTION_ANSWER]),
+        Some(QUESTION_ANSWER)
+    );
+    assert!(QUESTION_ANSWER > PHONE_LOGIN);
 }

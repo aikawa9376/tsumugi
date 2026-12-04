@@ -8,7 +8,7 @@ use std::time::Duration;
 use tokio::sync::watch;
 use tsumugi_model::Agent;
 use tsumugi_net::{AndroidUpdate, Fingerprint, Identity, Remote};
-use tsumugi_protocol::{Answer, PhoneLoginAsk, RemoteInfo};
+use tsumugi_protocol::{Answer, PhoneLoginAsk, QuestionAnswer, RemoteInfo};
 
 use crate::link::{self, LinkError};
 use crate::machines::{self, Machine, Machines};
@@ -221,6 +221,24 @@ pub struct OutgoingPrompt {
     pub images: Vec<PromptImage>,
 }
 
+/// What the user chose for a question with options.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
+pub enum Choice {
+    /// The option drawn under this number, from 1.
+    Option { number: u8 },
+    /// Words of their own, under the number drawn after the options.
+    Own { number: u8, text: String },
+}
+
+#[derive(Debug, uniffi::Record)]
+pub struct OutgoingChoice {
+    pub generation: String,
+    pub session: String,
+    pub agent: String,
+    pub wait: u64,
+    pub choice: Choice,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
 pub enum ReplyOutcome {
     Sent,
@@ -348,6 +366,26 @@ impl WorkWatch {
         let live = state.live.as_ref()?;
         (live.route.generation == generation && sessions::has_bot(&live.projects, project, bot))
             .then(|| live.route.clone())
+    }
+
+    fn route_for_choice(
+        &self,
+        generation: &str,
+        session: &str,
+        agent: &str,
+        wait: u64,
+    ) -> Option<Arc<SelectedRoute>> {
+        if self.selection.borrow().as_deref() != Some(session) {
+            return None;
+        }
+        let state = self.state.lock().unwrap();
+        let live = state.live.as_ref()?;
+        (live.route.generation == generation
+            && live
+                .sessions
+                .iter()
+                .any(|entry| entry.takes_choice(session, agent, wait)))
+        .then(|| live.route.clone())
     }
 
     fn route_for(
@@ -812,6 +850,55 @@ impl Phone {
             let via_bridge = route.bridge.is_some() && why.contains("127.0.0.1:");
             failed(connection_failure(why, via_bridge))
         })
+    }
+
+    /// Answer the question the selected session waits on, once, via the view
+    /// the user acted on. Called off the main thread.
+    pub fn send_choice(&self, watch: Arc<WorkWatch>, choice: OutgoingChoice) -> ReplyOutcome {
+        let OutgoingChoice {
+            generation,
+            session,
+            agent,
+            wait,
+            choice,
+        } = choice;
+        let not_sent = |why: &str| ReplyOutcome::NotSent { why: why.into() };
+        let Some(route) = watch.route_for_choice(&generation, &session, &agent, wait) else {
+            return not_sent("the question or connection changed before answering");
+        };
+        let Some(kind) = Agent::parse(&agent) else {
+            return not_sent("the session's agent cannot take the answer");
+        };
+        let answer = match choice {
+            Choice::Option { number } => QuestionAnswer::Option { number },
+            Choice::Own { number, text } => QuestionAnswer::Own { number, text },
+        };
+        let reply = ReplyKey {
+            machine: watch.key,
+            generation: generation.clone(),
+            session: session.clone(),
+            wait,
+        };
+        if let Err(held) = self.replies.lock().unwrap().begin(&reply) {
+            return ReplyOutcome::Held {
+                why: held.to_string(),
+            };
+        }
+        let outcome = self.runtime.block_on(link::send_answer(
+            &route.remote,
+            &route.identity,
+            &session,
+            kind,
+            wait,
+            answer,
+            || {
+                watch
+                    .route_for_choice(&generation, &session, &agent, wait)
+                    .is_some_and(|live| Arc::ptr_eq(&live, &route))
+            },
+        ));
+        self.replies.lock().unwrap().end(reply, &outcome);
+        outcome.into()
     }
 
     /// Send via the view the user acted on. Called off the main thread.

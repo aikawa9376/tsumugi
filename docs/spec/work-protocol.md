@@ -63,6 +63,17 @@ name the wait it answers; the host then types it only while the session
 still stands in that wait with its turn ended, and refuses it otherwise, so a
 wait answered from two places is answered once.
 
+## Answering a question
+
+Work protocol 22 adds an ask that answers the question with options a session
+of Claude Code waits on. It names the session and the wait as the tree's waits
+number it, and either an option by the number its dialog draws, or words of the
+user's own under the number drawn after the options. The host presses it in the
+session's dialog only while the session still stands in that wait, asking a
+question, and refuses it otherwise, so a question answered from two places is
+answered once. A client negotiating an older version can still use the rest of
+the work protocol.
+
 ## Phone-guided profile login
 
 Work protocol 21 adds asks to list supported profiles with their login
@@ -97,3 +108,10 @@ disk, the rest it reads again, and the sessions run on in the terminal host.
 - cancelling or timing out clears the challenge and releases the host to start another login
 - stopping the work host ends its pending login
 - a login program's raw error is kept out of the failure sent to the client
+
+- an answer to a question names its wait and reads back as it was sent
+- clients without question answers can still speak to the work host
+- only a choice for the current question of a session asking one answers it
+- a question answered once takes no second answer
+- an option is pressed by its number alone, and one's own words are pasted under the number drawn for them and entered
+- a number a dialog does not draw and empty words are refused
