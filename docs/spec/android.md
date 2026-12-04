@@ -176,6 +176,17 @@ sessions wait on you beside **Overview**. The screen is made from the work the
 app already holds, so it changes as that does and shows the last work received
 while disconnected.
 
+Below the counts, **AI usage** lists each agent profile of the machine whose
+agent has usage limits, as the [details panel's profiles](details.md#usage)
+list them: the session limit, the week's and the model limits, each as a bar
+of what is used with when it resets, the login nearest its limits first. A bar
+is muted under ordinary use, amber once the limit is high and red near it, in
+the light and the dark theme. A login that is signed out, whose usage could not
+be read, that is set not to poll or that has not been read yet says so in place
+of numbers. The work machine asks the agents for their limits only while the
+Overview is open; leaving it stops that. A work machine that cannot list its
+profiles to a phone is said to need an update.
+
 ## Connection
 
 The app connects while it is in front and lets the connection go when it is
@@ -296,3 +307,11 @@ using the same signing key to begin receiving updates.
 - a question in the conversation marks the options picked and keeps words written by the user
 - a single-choice question waiting on the user is offered with its options
 - a question the phone cannot press is left to a window
+
+- the overview's usage lists each profile with limits, the login nearest its limits first and those without numbers after
+- a profile that is signed out, not polled, unread or whose ask failed says so in place of numbers
+- a limit past its reset is shown as reset, and a limit is toned by its severity and by being high
+- profiles whose agent has no limits are not listed, and logins shared by two profiles show the same limits
+- the phone declares the agents in sight only while the overview is open
+- an older work machine is told apart from one with no profiles
+- the Android core lists the machine's profiles and reads their logins through the paired gateway

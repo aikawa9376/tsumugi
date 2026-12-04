@@ -1,0 +1,62 @@
+package io.github.aikawa9376.tsumugi.android
+
+import io.github.aikawa9376.tsumugi.core.LimitTone
+import io.github.aikawa9376.tsumugi.core.UsageLimit
+import io.github.aikawa9376.tsumugi.core.UsageState
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class UsageModelTest {
+    private fun limit(used: UInt, resets: ULong? = null, reset: Boolean = false, tone: LimitTone = LimitTone.NORMAL) =
+        UsageLimit("Week", used, resets, reset, tone)
+
+    @Test
+    fun a_machine_too_old_to_list_its_profiles_is_told_apart_from_one_with_none_and_from_one_not_yet_asked() {
+        val say = { profiles: UsageProfiles -> (usageView(profiles, emptyList(), 0) as UsageView.Say).text }
+        assertTrue(say(UsageProfiles.TooOld).startsWith("Update the work machine"))
+        assertTrue(say(UsageProfiles.Listed(emptyList())).startsWith("No profile"))
+        assertTrue(say(UsageProfiles.Asking).startsWith("Reading"))
+        assertTrue(say(UsageProfiles.Failed("timed out")).endsWith("timed out"))
+        assertEquals(3, setOf(UsageProfiles.TooOld, UsageProfiles.Listed(emptyList()), UsageProfiles.Asking).size)
+    }
+
+    @Test
+    fun a_limit_is_toned_blue_under_ordinary_use_amber_when_high_and_red_near_the_limit() {
+        assertEquals(StatusTone.Working, limitTone(LimitTone.NORMAL))
+        assertEquals(StatusTone.Attention, limitTone(LimitTone.WARNING))
+        assertEquals(StatusTone.Error, limitTone(LimitTone.CRITICAL))
+    }
+
+    @Test
+    fun the_tones_of_a_bar_have_a_colour_of_their_own_in_the_light_and_the_dark_theme() {
+        for (colors in listOf(lightStatusColors, darkStatusColors)) {
+            val fills = LimitTone.entries.map { colors.of(limitTone(it)).content }
+            assertEquals(fills.size, fills.toSet().size)
+            for (tone in LimitTone.entries) assertNotEquals(colors.of(limitTone(tone)).content, colors.idle.container)
+        }
+    }
+
+    @Test
+    fun a_row_says_why_it_has_no_numbers_and_says_nothing_where_it_has_them() {
+        assertEquals("Not signed in", usageWord(UsageState.NOT_SIGNED_IN))
+        assertEquals("Not polling", usageWord(UsageState.NOT_POLLED))
+        assertEquals("Usage unavailable", usageWord(UsageState.UNAVAILABLE))
+        assertEquals("Reading usage…", usageWord(UsageState.WAITING))
+        assertEquals("", usageWord(UsageState.LIMITS))
+    }
+
+    @Test
+    fun a_limit_says_what_is_used_and_when_it_resets_in_the_two_largest_units() {
+        val now = 1_000_000L
+        val after = { minutes: Long -> (now + minutes * 60_000).toULong() }
+        assertEquals("40% used", limitNote(limit(40u), now))
+        assertEquals("40% used · resets in under a minute", limitNote(limit(40u, (now + 5_000).toULong()), now))
+        assertEquals("40% used · resets in 12 min", limitNote(limit(40u, after(12)), now))
+        assertEquals("40% used · resets in 2 h", limitNote(limit(40u, after(120)), now))
+        assertEquals("40% used · resets in 2 h 5 min", limitNote(limit(40u, after(125)), now))
+        assertEquals("40% used · resets in 3 d 4 h", limitNote(limit(40u, after(3 * 24 * 60 + 4 * 60 + 30)), now))
+        assertEquals("reset", limitNote(limit(0u, reset = true), now))
+    }
+}

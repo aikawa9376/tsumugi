@@ -80,6 +80,21 @@ pub struct Account {
     pub home: Option<PathBuf>,
 }
 
+/// A profile whose agent has usage limits, with the account they are of.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UsageProfile {
+    pub id: tsumugi_model::profile::ProfileId,
+    pub name: String,
+    /// The profile a new session starts from when it names none.
+    pub default: bool,
+    /// The login its limits are of, which `DetailsWork::usage` keeps them by.
+    pub account: Account,
+    /// Whether its limits are asked of the agent at all.
+    pub poll_usage: bool,
+    /// How its login stands; unknown where it was not probed.
+    pub standing: tsumugi_model::profile::LoginStanding,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RepositorySight {
     pub worktree: PathBuf,

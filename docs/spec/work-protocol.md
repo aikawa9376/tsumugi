@@ -74,6 +74,16 @@ question, and refuses it otherwise, so a question answered from two places is
 answered once. A client negotiating an older version can still use the rest of
 the work protocol.
 
+## Profiles with usage limits
+
+Work protocol 23 adds an ask that lists the profiles whose agent has usage
+limits: each profile's name, agent, the login its limits are of, whether its
+usage is polled, and whether its login is signed in. The limits themselves
+are not in the answer; a client takes them from the work the host keeps, once
+it declares that it lists the environment's agents, as
+[the details](details.md#usage) say. A client negotiating an older version can
+still use the rest of the work protocol.
+
 ## Phone-guided profile login
 
 Work protocol 21 adds asks to list supported profiles with their login
@@ -125,3 +135,7 @@ disk, the rest it reads again, and the sessions run on in the terminal host.
 - a number a dialog does not draw and empty words are refused
 - the work carries each local issue's number, and an older host's issues read as number 0
 - an issue saved twice by the same id is saved once
+
+- the profiles ask lists the profiles with limits and their logins, and reads back as it was sent
+- clients without the profiles ask can still speak to the work host
+- a profile whose login is signed out is told apart from one that was not probed

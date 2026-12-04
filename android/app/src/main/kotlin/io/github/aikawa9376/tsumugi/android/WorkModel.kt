@@ -9,6 +9,7 @@ import android.os.Build
 import androidx.core.content.IntentCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import io.github.aikawa9376.tsumugi.core.AccountUsage
 import io.github.aikawa9376.tsumugi.core.AgentLoginAction
 import io.github.aikawa9376.tsumugi.core.AgentLoginProfile
 import io.github.aikawa9376.tsumugi.core.AgentLoginProgress
@@ -81,6 +82,9 @@ data class Screen(
     /** What was written for issues not yet saved, by group. */
     val issueDrafts: IssueDrafts = IssueDrafts(),
     val agentLoginProfiles: List<AgentLoginProfile>? = null,
+    /** The limits the work machine last told of each login, and the profiles they belong to. */
+    val usage: List<AccountUsage> = emptyList(),
+    val usageProfiles: UsageProfiles = UsageProfiles.Asking,
     val loginAttempts: Map<String, LoginAttempt> = emptyMap(),
     val openingBot: Boolean = false,
     val detail: SessionDetail? = null,
@@ -174,6 +178,7 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
                 standing = null,
                 openingBot = false,
                 agentLoginProfiles = null,
+                usageProfiles = UsageProfiles.Asking,
                 loginAttempts = it.loginAttempts.mapValues { (_, attempt) -> attempt.pause() },
                 updateOffer = null,
                 updateTransfer = if (it.updateTransfer == UpdateTransfer.Downloading) UpdateTransfer.Idle else it.updateTransfer,
@@ -195,6 +200,7 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
             state.update { it.copy(problem = error.message) }
             null
         }
+        watching?.showUsage(usageShown)
         // A first work may have been told before the watch was in hand.
         watching?.board()?.let { board -> state.update { if (it.watchId == screen.watchId) it.copy(board = board) else it } }
     }
@@ -209,8 +215,32 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
         return copy(
             machine = key, session = null, sessions = emptyList(), botProjects = emptyList(), board = null, detail = null,
             standing = null, asOfMs = null, watchId = watchId + 1, generation = null,
-            agentLoginProfiles = null, workGeneration = null,
+            agentLoginProfiles = null, workGeneration = null, usage = emptyList(), usageProfiles = UsageProfiles.Asking,
         )
+    }
+
+    /** Whether the Overview lists the agents' usage, which a new watch declares again. */
+    private var usageShown = false
+
+    /** Say whether the usage is shown: the work machine asks the agents for their limits only while it is. */
+    fun showUsage(shown: Boolean) {
+        usageShown = shown
+        watching?.showUsage(shown)
+    }
+
+    suspend fun refreshUsageProfiles() {
+        val watch = watching ?: return
+        val before = state.value
+        val generation = before.workGeneration ?: return
+        if (before.standing != Standing.Live) return
+        val told = withContext(Dispatchers.IO) { runCatching { phone.usageProfiles(watch, generation) } }
+        val profiles = told.fold(
+            onSuccess = { it?.let(UsageProfiles::Listed) ?: UsageProfiles.TooOld },
+            onFailure = { UsageProfiles.Failed(it.message ?: "no answer") },
+        )
+        state.update {
+            if (it.watchId == before.watchId && it.workGeneration == generation) it.copy(usageProfiles = profiles) else it
+        }
     }
 
     fun openSession(session: SessionKey?) {
@@ -298,7 +328,10 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
                         sessions = sessions, botProjects = projects, detail = currentDetail,
                         asOfMs = System.currentTimeMillis(), generation = generation, loginAttempts = attempts,
                         board = watching?.board() ?: screen.board,
+                        usage = watching?.usage() ?: screen.usage,
                         workGeneration = workGeneration,
+                        usageProfiles = screen.usageProfiles.takeIf { screen.workGeneration == workGeneration }
+                            ?: UsageProfiles.Asking,
                         agentLoginProfiles = screen.agentLoginProfiles.takeIf { screen.workGeneration == workGeneration },
                     )
                 } else screen

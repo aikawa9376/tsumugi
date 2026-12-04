@@ -390,6 +390,9 @@ pub enum Ask {
         #[serde(default, with = "crate::wire::wide_opt")]
         after: Option<u128>,
     },
+    /// The profiles whose agent has usage limits, each with the login its
+    /// limits are of and how that login stands. The limits are in the work.
+    UsageProfiles,
     /// Start a terminal that runs the CLI's own login where the profile
     /// `profile` runs it.
     OpenLogin {
@@ -843,6 +846,10 @@ pub enum Answer {
     /// Whether a profile is logged in, as the CLI it starts said.
     LoginStanding {
         standing: tsumugi_model::profile::LoginStanding,
+    },
+    /// The profiles whose agent has usage limits.
+    UsageProfiles {
+        profiles: Vec<crate::UsageProfile>,
     },
     /// What came of bringing back each one chosen.
     BroughtBack {

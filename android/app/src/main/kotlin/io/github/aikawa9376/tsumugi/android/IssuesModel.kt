@@ -11,6 +11,12 @@ import io.github.aikawa9376.tsumugi.core.SessionCounts
 /** What the work area shows besides the drawer and the top bar. */
 internal enum class WorkView { Sessions, Overview, Issues }
 
+/** What the Overview asks of the model for the usage it lists. */
+internal class UsageActions(
+    val show: (Boolean) -> Unit,
+    val refresh: suspend () -> Unit,
+)
+
 /** Which groups the issues screen lists. */
 internal enum class IssueFilter(val label: String) {
     All("All"),

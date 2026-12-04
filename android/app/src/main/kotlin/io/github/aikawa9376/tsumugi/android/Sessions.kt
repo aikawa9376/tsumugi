@@ -123,6 +123,7 @@ internal fun WorkScreen(
     onEdit: (MachineEntry) -> Unit,
     onOpen: (SessionKey?) -> Unit,
     onOpenBot: (String, String, String?) -> Unit,
+    usageActions: UsageActions,
     issueActions: IssueActions,
     onDraft: (SessionKey, String) -> Unit,
     onPickImage: (SessionKey, ImageSource) -> Unit,
@@ -203,7 +204,7 @@ internal fun WorkScreen(
                     view = WorkView.Sessions
                     open(SessionKey(machine.key, session))
                 },
-                issueActions, onAskBot = { group, issue -> asking = group to issue },
+                usageActions, issueActions, onAskBot = { group, issue -> asking = group to issue },
                 onOpenDrawer = { scope.launch { drawer.open() } },
                 onEdit, onBots = { choosingBot = true },
                 onDraft, onPickImage, onRemoveImage, onSend, onAllowAnotherSend, onChoose,
@@ -231,6 +232,7 @@ private fun WorkContent(
     paneState: androidx.compose.runtime.saveable.SaveableStateHolder,
     open: (SessionKey?) -> Unit,
     onOpenSessionFromOverview: (String) -> Unit,
+    usageActions: UsageActions,
     issueActions: IssueActions,
     onAskBot: (IssueGroup, IssueEntry) -> Unit,
     onOpenDrawer: () -> Unit,
@@ -283,7 +285,7 @@ private fun WorkContent(
                 UpdateLine(screen, onDownloadUpdate, onInstallUpdate)
                 if (screen.openingBot) LinearProgressIndicator(Modifier.fillMaxWidth())
                 when (view) {
-                    WorkView.Overview -> OverviewScreen(screen, onOpenSessionFromOverview, Modifier.weight(1f).fillMaxWidth())
+                    WorkView.Overview -> OverviewScreen(screen, usageActions, onOpenSessionFromOverview, Modifier.weight(1f).fillMaxWidth())
                     WorkView.Issues -> IssuesScreen(screen, issueActions, onAskBot, Modifier.weight(1f).fillMaxWidth())
                     WorkView.Sessions -> Row(Modifier.weight(1f).fillMaxWidth()) {
                         if (!detailsOnly) {

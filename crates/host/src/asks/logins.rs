@@ -2,9 +2,9 @@
 //! logs one in, and deleting the folder one keeps its login in.
 use std::path::PathBuf;
 
-use tsumugi_model::profile::ProfileId;
+use tsumugi_model::profile::{LoginStanding, ProfileId};
 use tsumugi_model::{TerminalProgram, TerminalResourceId, TerminalSession};
-use tsumugi_protocol::Answer;
+use tsumugi_protocol::{Account, Answer, UsageProfile};
 use tsumugi_term::Spawn;
 
 use super::{failed_spawn, size};
@@ -17,6 +17,55 @@ pub(super) async fn login_standing(profile: &ProfileId) -> Result<Answer, String
     let context = programs::for_profile(&settings::current(), profile)?;
     let standing = tsumugi_agents::login::standing(&context, &crate::paths::home()).await;
     Ok(Answer::LoginStanding { standing })
+}
+
+/// How long a login's standing is waited for before the profile is listed
+/// with it unknown.
+const STANDING_WINDOW: std::time::Duration = std::time::Duration::from_secs(8);
+
+/// The profiles whose agent has usage limits, each with the login its limits
+/// are of and how that login stands. A profile that is not polled is not
+/// probed: nothing is asked of its account.
+pub(super) async fn usage_profiles() -> Result<Answer, String> {
+    let settings = settings::current();
+    let cwd = crate::paths::home();
+    let mut profiles = Vec::new();
+    let mut probes = tokio::task::JoinSet::new();
+    for profile in &settings.profiles {
+        let agent = profile.agent();
+        if !tsumugi_agents::adapter(agent).capabilities().usage_limits {
+            continue;
+        }
+        if profile.poll_usage
+            && let Ok(context) = programs::for_profile(&settings, &profile.id)
+        {
+            let (at, cwd) = (profiles.len(), cwd.clone());
+            probes.spawn(async move {
+                let standing = tokio::time::timeout(
+                    STANDING_WINDOW,
+                    tsumugi_agents::login::standing(&context, &cwd),
+                )
+                .await
+                .unwrap_or(LoginStanding::Unknown);
+                (at, standing)
+            });
+        }
+        profiles.push(UsageProfile {
+            id: profile.id.clone(),
+            name: profile.label().into(),
+            default: profile.id == settings.profile,
+            account: Account {
+                agent,
+                home: profile.home.clone(),
+            },
+            poll_usage: profile.poll_usage,
+            standing: LoginStanding::Unknown,
+        });
+    }
+    while let Some(Ok((at, standing))) = probes.join_next().await {
+        profiles[at].standing = standing;
+    }
+    Ok(Answer::UsageProfiles { profiles })
 }
 
 /// Delete the folder the profile `profile` keeps its login in, as the

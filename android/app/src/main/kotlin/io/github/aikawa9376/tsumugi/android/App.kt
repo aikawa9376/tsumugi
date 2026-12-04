@@ -87,6 +87,7 @@ fun App(model: WorkModel, onInstallUpdate: () -> Unit) {
             onEdit = { editing = it },
             onOpen = model::openSession,
             onOpenBot = model::openBot,
+            usageActions = UsageActions(model::showUsage, model::refreshUsageProfiles),
             issueActions = IssueActions(
                 open = model::openIssueDraft,
                 edit = model::editIssue,
