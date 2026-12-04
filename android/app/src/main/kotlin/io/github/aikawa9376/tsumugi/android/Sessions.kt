@@ -193,7 +193,7 @@ fun WorkScreen(
                                         session = selected,
                                         selection = selection,
                                         showTitle = split,
-                                        modifier = Modifier.widthIn(max = 760.dp).fillMaxSize(),
+                                        modifier = Modifier.fillMaxSize(),
                                         onDraft = onDraft,
                                         onSend = onSend,
                                         onAllowAnotherSend = onAllowAnotherSend,
@@ -390,7 +390,7 @@ private fun SessionList(
 ) {
     val (waiting, other) = remember(screen.sessions) { sessionSections(screen.sessions) }
     Box(modifier, contentAlignment = Alignment.TopCenter) {
-        Column(Modifier.widthIn(max = 700.dp).fillMaxSize()) {
+        Column(Modifier.fillMaxSize()) {
             Row(
                 Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 18.dp, bottom = 8.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
