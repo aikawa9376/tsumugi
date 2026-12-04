@@ -76,6 +76,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.github.aikawa9376.tsumugi.core.BotProject
 import io.github.aikawa9376.tsumugi.core.Choice
+import io.github.aikawa9376.tsumugi.core.IssueEntry
+import io.github.aikawa9376.tsumugi.core.IssueGroup
 import io.github.aikawa9376.tsumugi.core.MachineEntry
 import io.github.aikawa9376.tsumugi.core.Prompt
 import io.github.aikawa9376.tsumugi.core.SessionEntry
@@ -120,7 +122,8 @@ internal fun WorkScreen(
     onAdd: () -> Unit,
     onEdit: (MachineEntry) -> Unit,
     onOpen: (SessionKey?) -> Unit,
-    onOpenBot: (String, String) -> Unit,
+    onOpenBot: (String, String, String?) -> Unit,
+    issueActions: IssueActions,
     onDraft: (SessionKey, String) -> Unit,
     onPickImage: (SessionKey, ImageSource) -> Unit,
     onRemoveImage: (SessionKey, DraftImage) -> Unit,
@@ -135,6 +138,8 @@ internal fun WorkScreen(
     val selection = screen.session?.let { SessionKey(machine.key, it) }
     val selected = screen.sessions.firstOrNull { it.session == selection?.session }
     var choosingBot by rememberSaveable(machine.key) { mutableStateOf(false) }
+    var view by rememberSaveable(machine.key) { mutableStateOf(WorkView.Sessions) }
+    var asking by remember(machine.key) { mutableStateOf<Pair<IssueGroup, IssueEntry>?>(null) }
     val paneState = rememberSaveableStateHolder()
     val focus = LocalFocusManager.current
     val open = { session: SessionKey? ->
@@ -147,16 +152,23 @@ internal fun WorkScreen(
     val drawer = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
     BackHandler(enabled = drawer.isOpen) { scope.launch { drawer.close() } }
-    BackHandler(enabled = selection != null && !drawer.isOpen) { open(null) }
-    if (choosingBot) {
+    BackHandler(enabled = view != WorkView.Sessions && !drawer.isOpen) { view = WorkView.Sessions }
+    BackHandler(enabled = selection != null && view == WorkView.Sessions && !drawer.isOpen) { open(null) }
+    if (choosingBot || asking != null) {
+        val about = asking
         BotChooser(
-            projects = screen.botProjects,
+            projects = if (about == null) screen.botProjects else botsFor(about.first, screen.botProjects),
             connected = screen.standing == Standing.Live,
-            onDismiss = { choosingBot = false },
+            onDismiss = {
+                choosingBot = false
+                asking = null
+            },
             onOpen = { project, bot ->
                 choosingBot = false
+                asking = null
                 focus.clearFocus()
-                onOpenBot(project, bot)
+                if (about != null) view = WorkView.Sessions
+                onOpenBot(project, bot, about?.let { askBotText(it.second) })
             },
         )
     }
@@ -164,16 +176,19 @@ internal fun WorkScreen(
         val sheetWidth = maxWidth * 0.8f
         val sections = drawerSections(
             screen.machines, machine.key, screen.standing == Standing.Live, standingWord(screen.standing),
+            view, screen.board?.overview?.needsYou?.size ?: 0,
         )
         ModalNavigationDrawer(
             drawerState = drawer,
-            gesturesEnabled = selection == null || drawer.isOpen,
+            gesturesEnabled = selection == null || view != WorkView.Sessions || drawer.isOpen,
             drawerContent = {
                 ModalDrawerSheet(Modifier.width(sheetWidth)) {
                     DrawerContent(sections) { destination ->
                         scope.launch { drawer.close() }
                         when (destination) {
-                            DrawerDestination.Sessions -> Unit
+                            DrawerDestination.Sessions -> view = WorkView.Sessions
+                            DrawerDestination.Overview -> view = WorkView.Overview
+                            DrawerDestination.Issues -> view = WorkView.Issues
                             DrawerDestination.Bots -> choosingBot = true
                             is DrawerDestination.Machine -> onSelect(destination.key)
                             DrawerDestination.PairMachine -> onAdd()
@@ -183,7 +198,12 @@ internal fun WorkScreen(
             },
         ) {
             WorkContent(
-                screen, machine, selection, selected, paneState, open,
+                screen, machine, view, selection, selected, paneState, open,
+                onOpenSessionFromOverview = { session ->
+                    view = WorkView.Sessions
+                    open(SessionKey(machine.key, session))
+                },
+                issueActions, onAskBot = { group, issue -> asking = group to issue },
                 onOpenDrawer = { scope.launch { drawer.open() } },
                 onEdit, onBots = { choosingBot = true },
                 onDraft, onPickImage, onRemoveImage, onSend, onAllowAnotherSend, onChoose,
@@ -205,10 +225,14 @@ private fun standingWord(standing: Standing?): String = when (standing) {
 private fun WorkContent(
     screen: Screen,
     machine: MachineEntry,
+    view: WorkView,
     selection: SessionKey?,
     selected: SessionEntry?,
     paneState: androidx.compose.runtime.saveable.SaveableStateHolder,
     open: (SessionKey?) -> Unit,
+    onOpenSessionFromOverview: (String) -> Unit,
+    issueActions: IssueActions,
+    onAskBot: (IssueGroup, IssueEntry) -> Unit,
     onOpenDrawer: () -> Unit,
     onEdit: (MachineEntry) -> Unit,
     onBots: () -> Unit,
@@ -227,7 +251,8 @@ private fun WorkContent(
             .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
             .imePadding(),
     ) {
-        val panes = sessionPanes(maxWidth.value, hasSession = selection != null)
+        val sessionsShown = view == WorkView.Sessions
+        val panes = if (sessionsShown) sessionPanes(maxWidth.value, hasSession = selection != null) else SessionPanes.List
         val split = panes == SessionPanes.SideBySide
         val detailsOnly = panes == SessionPanes.Detail
         Scaffold(
@@ -257,42 +282,46 @@ private fun WorkContent(
                 StandingLine(screen.standing, screen.asOfMs)
                 UpdateLine(screen, onDownloadUpdate, onInstallUpdate)
                 if (screen.openingBot) LinearProgressIndicator(Modifier.fillMaxWidth())
-                Row(Modifier.weight(1f).fillMaxWidth()) {
-                    if (!detailsOnly) {
-                        val list = if (split) Modifier.width(352.dp) else Modifier.weight(1f)
-                        paneState.SaveableStateProvider("list/${machine.key}") {
-                            SessionList(
-                                screen = screen,
-                                selectedId = selection?.session,
-                                modifier = list.fillMaxHeight(),
-                                onBots = onBots,
-                                onOpen = { open(SessionKey(machine.key, it)) },
-                            )
-                        }
-                    }
-                    if (split) VerticalDivider(Modifier.fillMaxHeight())
-                    if (panes != SessionPanes.List) {
-                        Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) {
-                            if (selection == null) {
-                                WorkspaceEmpty(
-                                    R.drawable.ic_message, "Select a session",
-                                    detail = "Its conversation and timeline will open here.",
+                when (view) {
+                    WorkView.Overview -> OverviewScreen(screen, onOpenSessionFromOverview, Modifier.weight(1f).fillMaxWidth())
+                    WorkView.Issues -> IssuesScreen(screen, issueActions, onAskBot, Modifier.weight(1f).fillMaxWidth())
+                    WorkView.Sessions -> Row(Modifier.weight(1f).fillMaxWidth()) {
+                        if (!detailsOnly) {
+                            val list = if (split) Modifier.width(352.dp) else Modifier.weight(1f)
+                            paneState.SaveableStateProvider("list/${machine.key}") {
+                                SessionList(
+                                    screen = screen,
+                                    selectedId = selection?.session,
+                                    modifier = list.fillMaxHeight(),
+                                    onBots = onBots,
+                                    onOpen = { open(SessionKey(machine.key, it)) },
                                 )
-                            } else {
-                                paneState.SaveableStateProvider("detail/${selection.machine}/${selection.session}") {
-                                    SessionPane(
-                                        screen = screen,
-                                        session = selected,
-                                        selection = selection,
-                                        showTitle = split,
-                                        modifier = Modifier.fillMaxSize(),
-                                        onDraft = onDraft,
-                                        onPickImage = onPickImage,
-                                        onRemoveImage = onRemoveImage,
-                                        onSend = onSend,
-                                        onAllowAnotherSend = onAllowAnotherSend,
-                                        onChoose = onChoose,
+                            }
+                        }
+                        if (split) VerticalDivider(Modifier.fillMaxHeight())
+                        if (panes != SessionPanes.List) {
+                            Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) {
+                                if (selection == null) {
+                                    WorkspaceEmpty(
+                                        R.drawable.ic_message, "Select a session",
+                                        detail = "Its conversation and timeline will open here.",
                                     )
+                                } else {
+                                    paneState.SaveableStateProvider("detail/${selection.machine}/${selection.session}") {
+                                        SessionPane(
+                                            screen = screen,
+                                            session = selected,
+                                            selection = selection,
+                                            showTitle = split,
+                                            modifier = Modifier.fillMaxSize(),
+                                            onDraft = onDraft,
+                                            onPickImage = onPickImage,
+                                            onRemoveImage = onRemoveImage,
+                                            onSend = onSend,
+                                            onAllowAnotherSend = onAllowAnotherSend,
+                                            onChoose = onChoose,
+                                        )
+                                    }
                                 }
                             }
                         }

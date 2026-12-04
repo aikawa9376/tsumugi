@@ -1,0 +1,384 @@
+package io.github.aikawa9376.tsumugi.android
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import io.github.aikawa9376.tsumugi.core.Board
+import io.github.aikawa9376.tsumugi.core.GroupKind
+import io.github.aikawa9376.tsumugi.core.IssueEntry
+import io.github.aikawa9376.tsumugi.core.IssueGroup
+import io.github.aikawa9376.tsumugi.core.Standing
+import io.github.aikawa9376.tsumugi.core.maxTaskTitleChars
+
+/** What the issues screen asks of the model, for the group an issue is written in. */
+internal class IssueActions(
+    val open: (IssueGroup) -> Unit,
+    val edit: (IssueGroup, String?, String?) -> Unit,
+    val save: (IssueGroup) -> Unit,
+    val saveAsNew: (IssueGroup) -> Unit,
+    val discard: (IssueGroup) -> Unit,
+)
+
+@Composable
+internal fun IssuesScreen(
+    screen: Screen,
+    actions: IssueActions,
+    onAskBot: (IssueGroup, IssueEntry) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var filter by rememberSaveable { mutableStateOf(IssueFilter.All) }
+    var composing by rememberSaveable { mutableStateOf<String?>(null) }
+    var viewing by rememberSaveable { mutableStateOf<String?>(null) }
+    val machine = screen.machine ?: return
+    val live = screen.standing == Standing.Live
+    val board = screen.board
+    val groups = remember(board, filter) { visibleGroups(board?.groups.orEmpty(), filter) }
+
+    Column(modifier.fillMaxSize()) {
+        Text(
+            "Issues", Modifier.padding(start = 16.dp, end = 16.dp, top = 18.dp, bottom = 8.dp).semantics { heading() },
+            style = MaterialTheme.typography.headlineMedium,
+        )
+        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
+            IssueFilter.entries.forEachIndexed { index, option ->
+                SegmentedButton(
+                    selected = filter == option,
+                    onClick = { filter = option },
+                    shape = SegmentedButtonDefaults.itemShape(index, IssueFilter.entries.size),
+                    label = { Text(option.label) },
+                )
+            }
+        }
+        if (groups.isEmpty()) {
+            Box(Modifier.fillMaxSize().padding(top = 24.dp), contentAlignment = Alignment.TopCenter) {
+                WorkspaceEmpty(
+                    R.drawable.ic_list_check,
+                    if (board == null) "No issues received yet" else "No groups to show",
+                    detail = if (board == null) "They appear once the machine has told of its work." else null,
+                )
+            }
+        } else {
+            LazyColumn(
+                Modifier.fillMaxWidth().weight(1f),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 20.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                for (group in groups) {
+                    item(key = "group/${group.kind}/${group.key}") {
+                        GroupHeader(group, enabled = live, Modifier.padding(top = 10.dp)) {
+                            actions.open(group)
+                            composing = issueDraftKey(machine, group.kind, group.key)
+                        }
+                    }
+                    if (group.issues.isEmpty()) {
+                        item(key = "empty/${group.kind}/${group.key}") {
+                            Text(
+                                "Nothing here yet.", Modifier.padding(start = 4.dp, bottom = 2.dp),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                    items(group.issues, key = { "issue/${group.kind}/${group.key}/${it.id}" }) { issue ->
+                        IssueRow(issue) { viewing = issue.id }
+                    }
+                }
+            }
+        }
+    }
+
+    val written = board?.groups?.firstOrNull { issueDraftKey(machine, it.kind, it.key) == composing }
+    if (written != null) {
+        ComposeSheet(
+            group = written,
+            draft = screen.issueDrafts[composing!!],
+            connected = live,
+            actions = actions,
+            onClose = { composing = null },
+        )
+    }
+    val shown = viewing?.let { id -> board?.let { found(it, id) } }
+    if (shown != null) {
+        IssueDetailSheet(shown.first, shown.second, live, onAskBot, onClose = { viewing = null })
+    }
+}
+
+private fun found(board: Board, id: String): Pair<IssueGroup, IssueEntry>? =
+    board.groups.firstNotNullOfOrNull { group -> group.issues.firstOrNull { it.id == id }?.let { group to it } }
+
+@Composable
+private fun GroupHeader(group: IssueGroup, enabled: Boolean, modifier: Modifier, onAdd: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Surface(shape = MaterialTheme.shapes.small, color = colors.secondaryContainer, contentColor = colors.onSecondaryContainer) {
+            Box(Modifier.size(36.dp), contentAlignment = Alignment.Center) {
+                WorkspaceIcon(
+                    if (group.kind == GroupKind.PROJECT) R.drawable.ic_briefcase else R.drawable.ic_git_branch,
+                    Modifier.size(20.dp),
+                )
+            }
+        }
+        Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+            Text(
+                group.name, Modifier.semantics { heading() },
+                style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
+            val where = when {
+                group.archived -> "${groupKindLabel(group.kind)} · archived"
+                group.kind == GroupKind.DIRECTORY -> "${groupKindLabel(group.kind)} · ${group.directory.orEmpty()}"
+                else -> groupKindLabel(group.kind)
+            }
+            Text(
+                where, style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant,
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
+        }
+        if (group.showsAdd()) {
+            IconButton(onClick = onAdd, enabled = enabled) {
+                WorkspaceIcon(
+                    R.drawable.ic_plus,
+                    description = "Add ${if (group.kind == GroupKind.PROJECT) "a task" else "an issue"} to ${group.name}",
+                )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun IssueRow(issue: IssueEntry, onOpen: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Surface(
+        onClick = onOpen,
+        modifier = Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.medium,
+        color = colors.surface,
+        border = BorderStroke(1.dp, colors.outlineVariant),
+    ) {
+        Row(
+            Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.Top,
+        ) {
+            IssueNumber(issue, Modifier.widthIn(min = 48.dp))
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(issue.title, style = MaterialTheme.typography.titleSmall, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                IssueFacts(issue)
+            }
+        }
+    }
+}
+
+@Composable
+private fun IssueNumber(issue: IssueEntry, modifier: Modifier = Modifier) {
+    Text(
+        issueTag(issue) ?: "–", modifier,
+        style = MaterialTheme.typography.titleMedium, fontFamily = FontFamily.Monospace,
+        color = MaterialTheme.colorScheme.primary,
+    )
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun IssueFacts(issue: IssueEntry) {
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+        itemVerticalAlignment = Alignment.CenterVertically,
+    ) {
+        val palette = LocalStatusColors.current.of(issueTone(issue.standing))
+        StatusBadge(issue.standing, palette.container, palette.content)
+        priorityLabel(issue.priority)?.let {
+            Text(it, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        if (issue.waitingOn.isNotEmpty()) {
+            Text(
+                "Waits for ${issue.waitingOn.joinToString(", ") { if (it > 0uL) "#$it" else "an issue" }}",
+                style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.tertiary,
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+private fun IssueDetailSheet(
+    group: IssueGroup,
+    issue: IssueEntry,
+    connected: Boolean,
+    onAskBot: (IssueGroup, IssueEntry) -> Unit,
+    onClose: () -> Unit,
+) {
+    ModalBottomSheet(onDismissRequest = onClose, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+        Column(
+            Modifier.fillMaxWidth().navigationBarsPadding().verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp).padding(bottom = 20.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.Top) {
+                IssueNumber(issue)
+                Text(issue.title, Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.titleLarge)
+            }
+            Text(
+                "${groupKindLabel(group.kind)} · ${group.name}",
+                style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            IssueFacts(issue)
+            issue.error?.let {
+                Surface(color = MaterialTheme.colorScheme.errorContainer, shape = MaterialTheme.shapes.small) {
+                    Text(
+                        it, Modifier.padding(12.dp), style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onErrorContainer,
+                    )
+                }
+            }
+            if (issue.body.isNotBlank()) {
+                SelectionContainer { Text(issue.body, style = MaterialTheme.typography.bodyMedium) }
+            } else {
+                Text("No request written.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Button(onClick = { onAskBot(group, issue) }, enabled = connected, modifier = Modifier.fillMaxWidth()) {
+                WorkspaceIcon(R.drawable.ic_bot, Modifier.size(18.dp))
+                Text("Ask a bot", Modifier.padding(start = 8.dp))
+            }
+            Text(
+                "A bot starts it on the work machine. Nothing is sent until you send the message.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ComposeSheet(
+    group: IssueGroup,
+    draft: IssueDraft?,
+    connected: Boolean,
+    actions: IssueActions,
+    onClose: () -> Unit,
+) {
+    // The draft is gone once the issue is saved; the one frame before it is made is not that.
+    var seen by remember { mutableStateOf(false) }
+    LaunchedEffect(draft == null) {
+        if (draft != null) seen = true else if (seen) onClose()
+    }
+    val task = group.kind == GroupKind.PROJECT
+    val most = remember { maxTaskTitleChars().toInt() }
+    val shown = draft ?: IssueDraft("")
+    val left = titleLeft(shown.title, group.kind, most)
+    val unsure = shown.note is IssueNote.Unknown
+    val locked = shown.sending || unsure || draft == null
+    val canSave = connected && draft != null && shown.savable(group.kind, most)
+    ModalBottomSheet(onDismissRequest = onClose, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+        Column(
+            Modifier.fillMaxWidth().imePadding().navigationBarsPadding().verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp).padding(bottom = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Text(
+                "${if (task) "New task" else "New issue"} in ${group.name}",
+                Modifier.semantics { heading() }, style = MaterialTheme.typography.titleLarge,
+            )
+            OutlinedTextField(
+                value = shown.title,
+                onValueChange = { actions.edit(group, it, null) },
+                label = { Text("Title") },
+                singleLine = true,
+                readOnly = locked,
+                isError = left != null && left < 0,
+                supportingText = if (left != null) {
+                    { Text(if (left >= 0) "$left characters left" else "${-left} characters too many") }
+                } else null,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            OutlinedTextField(
+                value = shown.body,
+                onValueChange = { actions.edit(group, null, it) },
+                label = { Text("Request") },
+                minLines = 4,
+                maxLines = 10,
+                readOnly = locked,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            shown.note?.let { note ->
+                val (words, color) = when (note) {
+                    is IssueNote.NotSaved -> "Not saved. ${note.why}" to MaterialTheme.colorScheme.error
+                    is IssueNote.Refused -> "The work machine refused it. ${note.why}" to MaterialTheme.colorScheme.error
+                    is IssueNote.Unknown -> "It may have been saved, but the answer was lost. ${note.why}" to MaterialTheme.colorScheme.tertiary
+                }
+                Text(words, style = MaterialTheme.typography.bodySmall, color = color)
+            }
+            if (!connected) {
+                Text(
+                    "Reconnect to save it.", style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                TextButton(
+                    onClick = {
+                        actions.discard(group)
+                        onClose()
+                    },
+                    enabled = !shown.sending,
+                ) { Text("Discard") }
+                Box(Modifier.weight(1f))
+                if (unsure) {
+                    OutlinedButton(onClick = { actions.saveAsNew(group) }) { Text("Save as new") }
+                    FilledTonalButton(onClick = { actions.save(group) }, enabled = canSave) { Text("Ask again") }
+                } else {
+                    Button(onClick = { actions.save(group) }, enabled = canSave) {
+                        Text(if (shown.sending) "Saving…" else "Save")
+                    }
+                }
+            }
+        }
+    }
+}

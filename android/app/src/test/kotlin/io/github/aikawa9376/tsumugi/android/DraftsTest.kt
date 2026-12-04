@@ -12,6 +12,14 @@ class DraftsTest {
     private val wait = PromptTarget(session, "first", 1uL)
 
     @Test
+    fun words_given_by_the_app_fill_only_a_draft_with_nothing_in_it() {
+        val drafts = Drafts().prefilled(session, "issue #12 を進めて")
+        assertEquals("issue #12 を進めて", drafts[session].text)
+        assertEquals("mine", drafts.edit(session, "mine").prefilled(session, "issue #12 を進めて")[session].text)
+        assertEquals("", Drafts().sending(message).prefilled(session, "x")[session].text)
+    }
+
+    @Test
     fun an_in_flight_reply_blocks_another_send_even_if_the_session_moves_on() {
         val drafts = Drafts().edit(session, "go on").sending(wait)
 

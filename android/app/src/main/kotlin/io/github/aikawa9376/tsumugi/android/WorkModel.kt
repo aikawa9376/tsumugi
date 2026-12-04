@@ -12,11 +12,17 @@ import androidx.lifecycle.viewModelScope
 import io.github.aikawa9376.tsumugi.core.AgentLoginAction
 import io.github.aikawa9376.tsumugi.core.AgentLoginProfile
 import io.github.aikawa9376.tsumugi.core.AgentLoginProgress
+import io.github.aikawa9376.tsumugi.core.Board
 import io.github.aikawa9376.tsumugi.core.BotProject
 import io.github.aikawa9376.tsumugi.core.Choice
 import io.github.aikawa9376.tsumugi.core.DiscoveredMachine
+import io.github.aikawa9376.tsumugi.core.GroupKind
+import io.github.aikawa9376.tsumugi.core.IssueGroup
+import io.github.aikawa9376.tsumugi.core.IssueOutcome
+import io.github.aikawa9376.tsumugi.core.IssueTarget
 import io.github.aikawa9376.tsumugi.core.MachineEntry
 import io.github.aikawa9376.tsumugi.core.Multicast
+import io.github.aikawa9376.tsumugi.core.NewIssue
 import io.github.aikawa9376.tsumugi.core.OutgoingChoice
 import io.github.aikawa9376.tsumugi.core.OutgoingPrompt
 import io.github.aikawa9376.tsumugi.core.PairListener
@@ -37,6 +43,8 @@ import com.sun.jna.Native
 import io.github.aikawa9376.tsumugi.core.WorkListener
 import io.github.aikawa9376.tsumugi.core.WorkWatch
 import io.github.aikawa9376.tsumugi.core.maxPromptImageBytes
+import io.github.aikawa9376.tsumugi.core.maxTaskTitleChars
+import io.github.aikawa9376.tsumugi.core.newIssueId
 import java.io.File
 import java.io.IOException
 import java.util.UUID
@@ -68,6 +76,10 @@ data class Screen(
     val standing: Standing? = null,
     val sessions: List<SessionEntry> = emptyList(),
     val botProjects: List<BotProject> = emptyList(),
+    /** The issues, tasks and overview of the work last received. */
+    val board: Board? = null,
+    /** What was written for issues not yet saved, by group. */
+    val issueDrafts: IssueDrafts = IssueDrafts(),
     val agentLoginProfiles: List<AgentLoginProfile>? = null,
     val loginAttempts: Map<String, LoginAttempt> = emptyMap(),
     val openingBot: Boolean = false,
@@ -128,6 +140,7 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
     private val updateInstaller = UpdateInstaller(application, ::installStatus)
     private var readyUpdate: File? = null
 
+    @Volatile
     private var watching: WorkWatch? = null
     private var foreground = false
     private var pairingTask: Task? = null
@@ -182,6 +195,8 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
             state.update { it.copy(problem = error.message) }
             null
         }
+        // A first work may have been told before the watch was in hand.
+        watching?.board()?.let { board -> state.update { if (it.watchId == screen.watchId) it.copy(board = board) else it } }
     }
 
     fun select(key: String) {
@@ -192,7 +207,7 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
     private fun Screen.showMachine(key: String?): Screen {
         if (key == machine) return this
         return copy(
-            machine = key, session = null, sessions = emptyList(), botProjects = emptyList(), detail = null,
+            machine = key, session = null, sessions = emptyList(), botProjects = emptyList(), board = null, detail = null,
             standing = null, asOfMs = null, watchId = watchId + 1, generation = null,
             agentLoginProfiles = null, workGeneration = null,
         )
@@ -209,7 +224,8 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
         watching?.select(state.value.session)
     }
 
-    fun openBot(project: String, bot: String) {
+    /** Open a bot's Home Chat, with `prefill` as its draft when the draft has no words yet. */
+    fun openBot(project: String, bot: String, prefill: String? = null) {
         val watch = watching ?: return
         val before = state.value
         val generation = before.generation ?: return
@@ -227,7 +243,13 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
             if (current.generation != generation || current.session != before.session) return@launch
             result.fold(
                 onSuccess = { session ->
-                    state.update { if (it.session == session) it else it.copy(session = session, detail = null) }
+                    state.update {
+                        val shown = if (it.session == session) it else it.copy(session = session, detail = null)
+                        val machine = it.machine
+                        if (prefill == null || machine == null) shown else {
+                            shown.copy(drafts = shown.drafts.prefilled(SessionKey(machine, session), prefill))
+                        }
+                    }
                     watch.select(session)
                 },
                 onFailure = { error ->
@@ -275,6 +297,7 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
                     screen.copy(
                         sessions = sessions, botProjects = projects, detail = currentDetail,
                         asOfMs = System.currentTimeMillis(), generation = generation, loginAttempts = attempts,
+                        board = watching?.board() ?: screen.board,
                         workGeneration = workGeneration,
                         agentLoginProfiles = screen.agentLoginProfiles.takeIf { screen.workGeneration == workGeneration },
                     )
@@ -568,6 +591,63 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
                 }
             }
             state.update { it.copy(choices = it.choices + (session to ChoiceStatus(wait, sending = note == null, note = note))) }
+        }
+    }
+
+    /** Start, or go on with, what is written for an issue of `group`. */
+    internal fun openIssueDraft(group: IssueGroup) {
+        val machine = state.value.machine ?: return
+        state.update {
+            it.copy(issueDrafts = it.issueDrafts.opened(issueDraftKey(machine, group.kind, group.key), ::newIssueId))
+        }
+    }
+
+    internal fun editIssue(group: IssueGroup, title: String? = null, body: String? = null) {
+        val machine = state.value.machine ?: return
+        state.update {
+            it.copy(issueDrafts = it.issueDrafts.edited(issueDraftKey(machine, group.kind, group.key), title, body))
+        }
+    }
+
+    internal fun discardIssue(group: IssueGroup) {
+        val machine = state.value.machine ?: return
+        state.update { it.copy(issueDrafts = it.issueDrafts.discarded(issueDraftKey(machine, group.kind, group.key))) }
+    }
+
+    /** Ask again with the same id, an issue that may already be saved, as one of its own with a new id. */
+    internal fun saveIssueAsNew(group: IssueGroup) {
+        val machine = state.value.machine ?: return
+        state.update {
+            it.copy(issueDrafts = it.issueDrafts.savedAsNew(issueDraftKey(machine, group.kind, group.key), ::newIssueId))
+        }
+    }
+
+    /** Save what is written for `group`, once, whatever happens to the connection while asking. */
+    internal fun saveIssue(group: IssueGroup) {
+        val watch = watching ?: return
+        val screen = state.value
+        val machine = screen.machine ?: return
+        val generation = screen.generation ?: return
+        val key = issueDraftKey(machine, group.kind, group.key)
+        val draft = screen.issueDrafts[key] ?: return
+        if (screen.standing != Standing.Live ||
+            !screen.issueDrafts.canSave(key, group.kind, maxTaskTitleChars().toInt())
+        ) return
+        val target = when (group.kind) {
+            GroupKind.PROJECT -> IssueTarget.Project(group.project ?: return)
+            GroupKind.DIRECTORY -> IssueTarget.Directory(group.directory ?: return)
+        }
+        val issue = NewIssue(draft.id, target, draft.title, draft.body)
+        state.update { it.copy(issueDrafts = it.issueDrafts.sending(key)) }
+        viewModelScope.launch {
+            val outcome = withContext(Dispatchers.IO) {
+                try {
+                    phone.createIssue(watch, generation, issue)
+                } catch (_: IllegalStateException) {
+                    IssueOutcome.NotSaved("The connection closed before saving")
+                }
+            }
+            state.update { it.copy(issueDrafts = it.issueDrafts.settled(key, outcome)) }
         }
     }
 

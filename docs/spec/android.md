@@ -119,34 +119,62 @@ from the same session view you use for other agents.
 
 ## Issues and tasks
 
-The app lists the [local issues](local-issues.md) and [project tasks](projects.md#tasks)
-of the selected machine, with a view for each, and a third view of how the work
-stands. Each issue shows its number, the one `tsumugi issue list` shows, so you
-can tell a bot "do issue 12" and mean the issue on the screen, along with its
-title, request, state and priority, and the issues it still waits for.
+Open **Issues** from the drawer to see the [local issues](local-issues.md) and
+[project tasks](projects.md#tasks) of the selected machine. A switch at the top
+shows all of them, only project tasks, or only the issues of repositories and
+directories. Each issue shows its number, the one #68  open       /home/aikawa/workspace/tsumugi  agentのターンごとにworktreeのチェックポイントを取り、そこへ巻き戻す
+#72  open       /home/aikawa/workspace/tsumugi  会話を文脈ごと別のagentに引き継ぐ
+#73  open       /home/aikawa/workspace/tsumugi  worktreeのセッションをコンテナの中で動かす
+#111  open       /home/aikawa/workspace/tsumugi  Claude Code（と Codex）のターン終了をフックでワークホストに知らせる
+#125  open       /home/aikawa/.local/share/projects/3270d1fe-4c7b-4d33-a80b-31889d6016c1/tasks/2adbcb91-22bc-4e8c-b2e5-256cfaa2710f  bots: スケジュール実行
+#133  open       /home/aikawa/.local/share/projects/3270d1fe-4c7b-4d33-a80b-31889d6016c1/tasks/790d55e7-9ac9-49ef-8426-8e10bd281835  Tailcatを常駐サービス化
+#134  done · unmerged  /home/aikawa/.local/share/projects/3270d1fe-4c7b-4d33-a80b-31889d6016c1/tasks/da709825-6fd8-47b8-b65b-4457a597aa59  android app
+#135  open       /home/aikawa/.local/share/projects/3270d1fe-4c7b-4d33-a80b-31889d6016c1/tasks/26ebe376-ac25-4e91-9798-3a9175632c45  taskがらみにworktree
+#114  open       /home/aikawa/workspace/tsumugi  詳細パネルからマシンの状態（再接続・ペアリング・プロファイル）へ行けるようにする  [low]
+#120  open       /home/aikawa/workspace/tsumugi  term: subreaper 下で失敗するテスト  [low] shows,
+big enough to read at a glance, so you can tell a bot "do issue 12" and mean
+the issue on the screen. Beside it are its title, its state in the colour a
+session's status of that kind has, its priority when it is not normal, and the
+numbers of the issues it still waits for.
 
 Issues are grouped under what they belong to: a project, for its tasks, or a
-repository or directory on the work machine. Each group says which it is and
-has its own **+**. A project that has no task yet, and a repository the
-machine runs sessions in, are groups too, so a first issue can be added there;
-an archived project takes no new one.
+repository or directory on the work machine. A group's header says which it
+is, with an icon and a word, and has its own **+**. A project that has no task
+yet, and a repository the machine runs sessions in, are groups too, so a first
+issue can be added there; an archived project takes no new one and shows no
+**+**.
 
-**+** takes a title and a request and saves an open issue in that group. A
-project's task takes a title of at most twenty-five characters, as the window's
-does. The issue is saved once, however often the app asks again after losing
-the connection. It appears in the list when the work host tells of it.
+**+** opens a sheet that takes a title and a request and saves an open issue in
+that group. A project's task takes a title of at most twenty-five characters,
+as the window's does, and the sheet counts the characters left. What you have
+written stays with its group until it is saved, and the issue is saved once,
+however often the app asks again after losing the connection. When it is
+saved the sheet closes and the issue appears in the list when the work host
+tells of it. When it is not saved, or the work machine refuses it, the sheet
+says why and keeps the draft. When the app cannot tell whether it was saved,
+the sheet says so and offers to ask again, which saves it once, or to save it
+as a new issue.
+
+Choosing an issue shows its request, state, priority, what it waits for and
+what went wrong when it failed. **Ask a bot** there opens the
+[bots](#bots) to choose from, a project's task offering that project's bots,
+and the bot's Home Chat opens with "issue #12 を進めて" written in its input
+field. Nothing is sent until you send it.
 
 The app does not start, queue, cancel, close or delete an issue. To have one
-worked, ask a project's [bot](#bots).
+worked, ask a project's bot.
 
 ## Overview
 
-With no session selected the app shows how the machine stands: how many
+Open **Overview** from the drawer to see how the machine stands: how many
 sessions are working, waiting on you, done, idle, failed or asleep, those
-waiting on you by name, and for each project how many of its tasks are open,
-queued, running, waiting, done or failed, with the ones running or waiting by
-number and title. It is made from the work the app already holds, so it
-changes as that does and shows the last work received while disconnected.
+waiting on you by name, which opens the session when chosen, and for each
+project how many of its tasks are open, queued, running, waiting, done or
+failed, with the ones running or waiting by number and title, and the issues
+of repositories and directories counted the same way. The drawer says how many
+sessions wait on you beside **Overview**. The screen is made from the work the
+app already holds, so it changes as that does and shows the last work received
+while disconnected.
 
 ## Connection
 
@@ -239,6 +267,15 @@ using the same signing key to begin receiving updates.
 - an issue is saved for a project or a directory with the id the app chose, and saving it again changes nothing
 - a task title longer than twenty-five characters is refused before it is sent
 - the Android core lists, saves and groups issues and tasks through the paired gateway
+- the issues screen shows all groups, only project tasks, or only directory issues
+- an issue's state is toned like a session's status, and a priority other than normal is shown
+- a group's header says whether it is a project or a repository, and only a group that takes an issue has a plus
+- a written issue stays with its group, keeps its id across retries, and is cleared once saved
+- an issue that may have been saved is asked again with its own id, or saved as a new one with a new id
+- a task title is counted against twenty-five characters and an empty title cannot be saved
+- an issue is offered to a bot as "issue #12 を進めて", and a task only to its project's bots
+- a bot chosen for an issue opens with the text in its draft, unless the draft holds words already
+- the overview rows leave out what is zero and name what waits on the user
 - only a conversation with a reply target moves its waiting status into the input field
 - dictation appends the first usable result and preserves the existing draft
 - dictation respects existing whitespace and leaves a draft alone without a result
@@ -252,6 +289,7 @@ using the same signing key to begin receiving updates.
 - a session's status is worded by what it waits for, and toned by whether it works, waits on you, is done, is idle or has failed
 - every status tone has a colour of its own in the light and the dark theme
 - the drawer lists the screens, then the machines with the selected one marked, and Bots only opens while connected
+- the drawer marks the screen in front and says how many sessions wait on the user
 - the sign-in row says how many profiles are signed out or that a sign-in is under way
 - an option is chosen by the number its dialog draws, and words of one's own go under the number after the options
 - an answer that did not reach the session is told, and one that did is not

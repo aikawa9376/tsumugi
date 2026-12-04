@@ -25,6 +25,8 @@ import io.github.aikawa9376.tsumugi.core.MachineEntry
 /** What a row of the drawer does. A section of a later screen adds its own. */
 internal sealed interface DrawerDestination {
     data object Sessions : DrawerDestination
+    data object Overview : DrawerDestination
+    data object Issues : DrawerDestination
     data object Bots : DrawerDestination
     data class Machine(val key: String) : DrawerDestination
     data object PairMachine : DrawerDestination
@@ -48,11 +50,29 @@ internal fun drawerSections(
     machine: String?,
     connected: Boolean,
     connectedDetail: String,
+    view: WorkView = WorkView.Sessions,
+    needsYou: Int = 0,
 ): List<DrawerSection> = listOf(
     DrawerSection(
         null,
         listOf(
-            DrawerItem(DrawerDestination.Sessions, "Sessions", R.drawable.ic_message, selected = true),
+            DrawerItem(
+                DrawerDestination.Sessions, "Sessions", R.drawable.ic_message,
+                selected = view == WorkView.Sessions,
+            ),
+            DrawerItem(
+                DrawerDestination.Overview, "Overview", R.drawable.ic_layout_dashboard,
+                selected = view == WorkView.Overview,
+                detail = when (needsYou) {
+                    0 -> null
+                    1 -> "1 needs you"
+                    else -> "$needsYou need you"
+                },
+            ),
+            DrawerItem(
+                DrawerDestination.Issues, "Issues", R.drawable.ic_list_check,
+                selected = view == WorkView.Issues,
+            ),
             DrawerItem(DrawerDestination.Bots, "Bots", R.drawable.ic_bot, enabled = connected),
         ),
     ),

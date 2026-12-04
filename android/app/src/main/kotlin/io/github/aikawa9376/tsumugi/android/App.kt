@@ -87,6 +87,13 @@ fun App(model: WorkModel, onInstallUpdate: () -> Unit) {
             onEdit = { editing = it },
             onOpen = model::openSession,
             onOpenBot = model::openBot,
+            issueActions = IssueActions(
+                open = model::openIssueDraft,
+                edit = model::editIssue,
+                save = model::saveIssue,
+                saveAsNew = model::saveIssueAsNew,
+                discard = model::discardIssue,
+            ),
             onDraft = model::edit,
             onPickImage = pickImage,
             onRemoveImage = model::removeImage,

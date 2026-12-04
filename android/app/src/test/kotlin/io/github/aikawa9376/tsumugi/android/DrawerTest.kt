@@ -16,7 +16,7 @@ class DrawerTest {
 
         assertEquals(listOf(null, "Work machines"), sections.map { it.title })
         assertEquals(
-            listOf(DrawerDestination.Sessions, DrawerDestination.Bots),
+            listOf(DrawerDestination.Sessions, DrawerDestination.Overview, DrawerDestination.Issues, DrawerDestination.Bots),
             sections[0].items.map { it.destination },
         )
         val rows = sections[1].items
@@ -27,6 +27,34 @@ class DrawerTest {
         assertEquals(listOf(false, true, false), rows.map { it.selected })
         assertEquals("Connected", rows[1].detail)
         assertNull(rows[0].detail)
+    }
+
+    @Test
+    fun the_drawer_marks_the_screen_in_front_and_says_how_many_sessions_wait_on_the_user() {
+        val items = { view: WorkView, waiting: Int ->
+            drawerSections(machines, "a", true, "Connected", view, waiting)[0].items
+        }
+        assertEquals(
+            listOf(true, false, false, false),
+            items(WorkView.Sessions, 0).map { it.selected },
+        )
+        assertEquals(
+            listOf(false, true, false, false),
+            items(WorkView.Overview, 0).map { it.selected },
+        )
+        assertEquals(
+            listOf(false, false, true, false),
+            items(WorkView.Issues, 0).map { it.selected },
+        )
+        assertNull(items(WorkView.Sessions, 0).first { it.destination == DrawerDestination.Overview }.detail)
+        assertEquals(
+            "2 need you",
+            items(WorkView.Sessions, 2).first { it.destination == DrawerDestination.Overview }.detail,
+        )
+        assertEquals(
+            "1 needs you",
+            items(WorkView.Sessions, 1).first { it.destination == DrawerDestination.Overview }.detail,
+        )
     }
 
     @Test
