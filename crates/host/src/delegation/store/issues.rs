@@ -639,8 +639,14 @@ impl Store {
                 |row| row.get(0),
             )?;
             let left = self.left(issue.record)?;
-            let (state, error, worked) =
-                followed(issue.record, sessions, worked, issue.state, left);
+            let (state, error, worked) = followed(
+                issue.record,
+                sessions,
+                worked,
+                issue.state,
+                left,
+                issue.project.is_some(),
+            );
             let error = match (error, left) {
                 (Some(error), Left::Lost) => Some(match self.exit_tail(issue.record)? {
                     Some(tail) => format!("{error}. Its screen last showed: {tail}"),
@@ -762,7 +768,9 @@ pub(super) enum Left {
 
 /// How the work of the session `record` stands among `sessions`, with
 /// whether it was ever seen at work: an idle screen ends the work only once
-/// it was. A session the listing no longer shows is judged by how it `left`;
+/// it was, but not a task's leader's, which waits for the user between its
+/// turns and ends its task only by ending itself (`leads_a_task`). A session
+/// the listing no longer shows is judged by how it `left`;
 /// one whose end is not recorded yet leaves the work standing as `current`.
 pub(super) fn followed(
     record: Option<SessionId>,
@@ -770,6 +778,7 @@ pub(super) fn followed(
     worked: bool,
     current: LocalIssueState,
     left: Left,
+    leads_a_task: bool,
 ) -> (LocalIssueState, Option<&'static str>, bool) {
     let found = record.and_then(|id| sessions.iter().find(|s| s.delegation == Some(id)));
     let working = found.is_some_and(|session| {
@@ -779,6 +788,10 @@ pub(super) fn followed(
         )
     });
     let state = match found.map(|s| &s.state) {
+        // A task's leader ends turns while it waits for its workers and for
+        // the user, so only its session's end ends the task.
+        Some(State::Done) if leads_a_task => LocalIssueState::Waiting,
+        Some(State::Idle) if leads_a_task && worked => LocalIssueState::Waiting,
         Some(State::Done) => LocalIssueState::Done,
         Some(State::Idle) if worked => LocalIssueState::Done,
         Some(State::Idle | State::Starting) => LocalIssueState::Starting,
@@ -1597,6 +1610,67 @@ mod tests {
         session.state = tsumugi_model::State::Idle;
         store.follow_local_issues(&[session]).unwrap();
         assert_eq!(store.local_issues().unwrap()[0].state, State::Done);
+    }
+
+    /// What `followed` makes of a session in `state`, for an issue worked
+    /// before, and of a task's leader or of a plain issue's agent.
+    fn followed_as(state: tsumugi_model::State, left: super::Left, task: bool) -> (State, bool) {
+        let record = SessionId::new();
+        let mut session = tsumugi_model::testing::session("a").build();
+        session.state = state;
+        session.delegation = Some(record);
+        let sessions = [session];
+        let (state, _, worked) =
+            super::followed(Some(record), &sessions, true, State::Running, left, task);
+        (state, worked)
+    }
+
+    #[test]
+    fn a_task_stays_at_work_while_its_leader_waits_between_turns() {
+        for between in [tsumugi_model::State::Idle, tsumugi_model::State::Done] {
+            let (state, worked) = followed_as(between.clone(), super::Left::Not, true);
+            assert_eq!(state, State::Waiting, "{between:?}");
+            assert!(state.is_active() && worked);
+            // The agent of a plain issue is done with it as its turn ends.
+            assert_eq!(followed_as(between, super::Left::Not, false).0, State::Done);
+        }
+    }
+
+    #[test]
+    fn a_task_s_leader_reporting_the_end_of_a_turn_leaves_the_task_waiting() {
+        let (state, _) = followed_as(tsumugi_model::State::Done, super::Left::Not, true);
+        assert_eq!(state, State::Waiting);
+        // A leader still at work, or waiting on a worker, is not waiting for
+        // the user.
+        for at_work in [
+            tsumugi_model::State::Working,
+            tsumugi_model::State::Awaiting,
+            tsumugi_model::State::Background,
+        ] {
+            assert_eq!(
+                followed_as(at_work.clone(), super::Left::Not, true).0,
+                State::Running,
+                "{at_work:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_task_ends_when_its_leader_s_session_ends() {
+        let ended = |left, worked| {
+            let (state, _, _) = super::followed(
+                Some(SessionId::new()),
+                &[],
+                worked,
+                State::Waiting,
+                left,
+                true,
+            );
+            state
+        };
+        assert_eq!(ended(super::Left::Ended, true), State::Done);
+        assert_eq!(ended(super::Left::Lost, true), State::Failed);
+        assert_eq!(ended(super::Left::Not, true), State::Waiting);
     }
 
     #[test]

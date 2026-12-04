@@ -136,8 +136,14 @@ impl Store {
                 |row| row.get(0),
             )?;
             let left = self.left(attempt.record)?;
-            let (state, error, worked) =
-                super::issues::followed(attempt.record, sessions, worked, attempt.state, left);
+            let (state, error, worked) = super::issues::followed(
+                attempt.record,
+                sessions,
+                worked,
+                attempt.state,
+                left,
+                false,
+            );
             self.connection.execute(
                 "UPDATE issue_attempts SET state = ?3, error = ?4, worked = ?5 WHERE issue = ?1 AND number = ?2",
                 params![issue, attempt.number, state.word(), error, worked],
