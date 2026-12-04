@@ -793,3 +793,190 @@ via_shell = false
     let log = std::fs::read_to_string(gateway.log).unwrap();
     assert!(!log.contains("fake-state") && !log.contains("fake-authorization"));
 }
+
+#[test]
+fn the_android_core_lists_saves_and_groups_issues_and_tasks_through_the_paired_gateway() {
+    use tsumugi_mobile::issues::{GroupKind, IssueTarget, NewIssue, board, new_issue_id};
+    use tsumugi_mobile::{link, reply::Outcome};
+
+    let hosts = Hosts::new();
+    let root = hosts.0.path().to_path_buf();
+    let gateway = gatewayed(&hosts, false);
+    let phone = tsumugi_net::Identity::generate().unwrap();
+    let peers = tsumugi_net::PeerFile::open(
+        root.join("state/tsumugi/instances/headless-test/remote/peers.json"),
+    )
+    .unwrap();
+    tsumugi_net::Enroll::enroll(&peers, phone.fingerprint(), "test phone").unwrap();
+    let server = gateway.server.parse().unwrap();
+
+    let project = hosts.run(&["project", "create", "--name", "API", "--json"]);
+    let project = project["result"]["project"]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let dir = root.join("notes");
+    std::fs::create_dir_all(&dir).unwrap();
+    let seeded = hosts.run(&[
+        "issue",
+        "create",
+        "--title",
+        "Seed",
+        "--dir",
+        dir.to_str().unwrap(),
+        "--json",
+    ]);
+    let seed_number = seeded["result"]["issue"]["number"].as_u64().unwrap();
+
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    runtime.block_on(async {
+        let remote = tsumugi_net::Remote::new(phone, server, gateway.address.clone());
+        let info = link::info(&remote).await.unwrap();
+        let (_select, selected) = tokio::sync::watch::channel(None);
+        let (told, mut boards) = tokio::sync::mpsc::unbounded_channel();
+        let watching = {
+            let (remote, info) = (remote.clone(), info.clone());
+            tokio::spawn(async move {
+                link::watch(&remote, &info, selected, |shown| {
+                    if let Some(shown) = shown {
+                        let _ = told.send(board(shown.work()));
+                    }
+                })
+                .await
+            })
+        };
+        let mut latest = async |wanted: &dyn Fn(&tsumugi_mobile::issues::Board) -> bool| {
+            tokio::time::timeout(Duration::from_secs(30), async {
+                loop {
+                    let board = boards.recv().await.expect("the watch ended");
+                    if wanted(&board) {
+                        return board;
+                    }
+                }
+            })
+            .await
+            .expect("the board never showed it")
+        };
+
+        let first = latest(&|b| {
+            b.groups
+                .iter()
+                .any(|g| g.project.as_deref() == Some(&project))
+                && b.groups
+                    .iter()
+                    .any(|g| g.issues.iter().any(|i| i.title == "Seed"))
+        })
+        .await;
+        let seed = first
+            .groups
+            .iter()
+            .find(|g| g.issues.iter().any(|i| i.title == "Seed"))
+            .unwrap();
+        assert_eq!(seed.kind, GroupKind::Directory);
+        assert_eq!(seed.issues[0].number, seed_number);
+        let directory = seed.directory.clone().unwrap();
+
+        let save = async |board: &tsumugi_mobile::issues::Board, issue: &NewIssue| {
+            let request = issue.request(board)?;
+            Ok::<_, String>(link::create_issue(&remote, &info, request, || true).await)
+        };
+        let task = NewIssue {
+            id: new_issue_id(),
+            target: IssueTarget::Project {
+                id: project.clone(),
+            },
+            title: "Fix login".into(),
+            body: "It fails on Android.".into(),
+        };
+        let issue = NewIssue {
+            id: new_issue_id(),
+            target: IssueTarget::Directory {
+                path: directory.clone(),
+            },
+            title: "Tidy notes".into(),
+            body: String::new(),
+        };
+        assert_eq!(save(&first, &task).await, Ok(Outcome::Sent));
+        assert_eq!(save(&first, &issue).await, Ok(Outcome::Sent));
+        // A lost answer is asked again with the same id and saves nothing more.
+        assert_eq!(save(&first, &task).await, Ok(Outcome::Sent));
+        let mut other = task.clone();
+        other.title = "Another".into();
+        let refused = save(&first, &other).await.unwrap();
+        assert!(matches!(refused, Outcome::Refused { .. }), "{refused:?}");
+        let long = NewIssue {
+            id: new_issue_id(),
+            title: "x".repeat(26),
+            ..task.clone()
+        };
+        assert!(
+            save(&first, &long).await.is_err(),
+            "refused before it is sent"
+        );
+
+        let after = latest(&|b| {
+            b.groups
+                .iter()
+                .flat_map(|g| &g.issues)
+                .filter(|i| i.title == "Fix login")
+                .count()
+                == 1
+                && b.groups
+                    .iter()
+                    .flat_map(|g| &g.issues)
+                    .any(|i| i.title == "Tidy notes")
+        })
+        .await;
+        let group_of = |title: &str| {
+            after
+                .groups
+                .iter()
+                .find(|g| g.issues.iter().any(|i| i.title == title))
+                .unwrap()
+        };
+        let (tasks, notes) = (group_of("Fix login"), group_of("Tidy notes"));
+        assert_eq!(
+            (tasks.kind, tasks.project.as_deref()),
+            (GroupKind::Project, Some(project.as_str()))
+        );
+        assert_eq!(notes.directory.as_deref(), Some(directory.as_str()));
+        let numbers: Vec<_> = after
+            .groups
+            .iter()
+            .flat_map(|g| &g.issues)
+            .map(|i| i.number)
+            .collect();
+        let mut distinct = numbers.clone();
+        distinct.sort();
+        distinct.dedup();
+        assert_eq!(numbers.len(), 3, "{numbers:?}");
+        assert_eq!(distinct.len(), 3, "numbers are never shared: {numbers:?}");
+        assert!(!numbers.contains(&0));
+        assert_eq!(after.overview.projects[0].tasks.open, 1);
+        assert_eq!(after.overview.issues.open, 2);
+
+        // The number the phone shows is the one the command line lists.
+        let listed = hosts.run(&["issue", "list", "--json"]);
+        let numbered = |title: &str| {
+            listed["result"]["issues"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|i| i["title"] == title)
+                .unwrap()["number"]
+                .as_u64()
+                .unwrap()
+        };
+        assert_eq!(numbered("Fix login"), tasks.issues[0].number);
+        assert_eq!(
+            numbered("Tidy notes"),
+            notes
+                .issues
+                .iter()
+                .find(|i| i.title == "Tidy notes")
+                .unwrap()
+                .number
+        );
+        watching.abort();
+    });
+}

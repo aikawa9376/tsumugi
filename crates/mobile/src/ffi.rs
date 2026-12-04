@@ -10,6 +10,7 @@ use tsumugi_model::Agent;
 use tsumugi_net::{AndroidUpdate, Fingerprint, Identity, Remote};
 use tsumugi_protocol::{Answer, PhoneLoginAsk, RemoteInfo};
 
+use crate::issues::{self, Board, NewIssue};
 use crate::link::{self, LinkError};
 use crate::machines::{self, Machine, Machines};
 use crate::pairing::{self, Step};
@@ -128,6 +129,7 @@ struct LiveWork {
     route: Arc<SelectedRoute>,
     sessions: Vec<SessionEntry>,
     projects: Vec<BotProject>,
+    board: Board,
 }
 
 #[derive(Default)]
@@ -250,6 +252,31 @@ impl From<Outcome> for ReplyOutcome {
     }
 }
 
+/// What came of saving an issue.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
+pub enum IssueOutcome {
+    /// Saved, and shown in the work once the work host tells of it.
+    Saved,
+    /// Never written to the work machine. Saving it again is safe.
+    NotSaved { why: String },
+    /// The work machine refused it.
+    Refused { why: String },
+    /// Written, and what came of it was lost. Saving it again with the same
+    /// id is safe: it is saved once.
+    Unknown { why: String },
+}
+
+impl From<Outcome> for IssueOutcome {
+    fn from(outcome: Outcome) -> Self {
+        match outcome {
+            Outcome::Sent => IssueOutcome::Saved,
+            Outcome::NotSent { why } => IssueOutcome::NotSaved { why },
+            Outcome::Refused { why } => IssueOutcome::Refused { why },
+            Outcome::Unknown { why } => IssueOutcome::Unknown { why },
+        }
+    }
+}
+
 #[uniffi::export(with_foreign)]
 pub trait WorkListener: Send + Sync {
     fn standing(&self, standing: Standing);
@@ -317,6 +344,18 @@ impl WorkWatch {
         self.selection.send_replace(session);
     }
 
+    /// The issues and tasks grouped under what they belong to, and how the
+    /// machine stands, as of the work last told to the listener; none while
+    /// not connected.
+    pub fn board(&self) -> Option<Board> {
+        self.state
+            .lock()
+            .unwrap()
+            .live
+            .as_ref()
+            .map(|live| live.board.clone())
+    }
+
     pub fn stop(&self) {
         let mut state = self.state.lock().unwrap();
         state.stopped = true;
@@ -336,6 +375,13 @@ impl WorkWatch {
         let state = self.state.lock().unwrap();
         let live = state.live.as_ref()?;
         (live.route.identity.work.generation == generation).then(|| live.route.clone())
+    }
+
+    fn route_for_issue(&self, generation: &str, issue: &NewIssue) -> Option<Arc<SelectedRoute>> {
+        let state = self.state.lock().unwrap();
+        let live = state.live.as_ref()?;
+        (live.route.generation == generation && live.board.takes(&issue.target))
+            .then(|| live.route.clone())
     }
 
     fn route_for_bot(
@@ -609,6 +655,7 @@ impl Phone {
                                 };
                                 let sessions = sessions::sessions(shown.work());
                                 let projects = sessions::bot_projects(shown.work());
+                                let board = issues::board(shown.work());
                                 {
                                     let mut state = current.lock().unwrap();
                                     if state.stopped {
@@ -618,6 +665,7 @@ impl Phone {
                                         route: target.clone(),
                                         sessions: sessions.clone(),
                                         projects: projects.clone(),
+                                        board,
                                     });
                                 }
                                 listener.work(
@@ -812,6 +860,54 @@ impl Phone {
             let via_bridge = route.bridge.is_some() && why.contains("127.0.0.1:");
             failed(connection_failure(why, via_bridge))
         })
+    }
+
+    /// Save an issue for a project or a directory the board lists, through
+    /// the view the user acted on. Called off the main thread.
+    pub fn create_issue(
+        &self,
+        watch: Arc<WorkWatch>,
+        generation: String,
+        issue: NewIssue,
+    ) -> IssueOutcome {
+        let Some(route) = watch.route_for_issue(&generation, &issue) else {
+            return IssueOutcome::NotSaved {
+                why: "the group or connection changed before saving".into(),
+            };
+        };
+        let request = {
+            let state = watch.state.lock().unwrap();
+            let Some(live) = state.live.as_ref() else {
+                return IssueOutcome::NotSaved {
+                    why: "the connection was lost before saving".into(),
+                };
+            };
+            match issue.request(&live.board) {
+                Ok(request) => request,
+                Err(why) => return IssueOutcome::NotSaved { why },
+            }
+        };
+        let mut outcome = self.runtime.block_on(link::create_issue(
+            &route.remote,
+            &route.identity,
+            request,
+            || {
+                watch
+                    .route_for_issue(&generation, &issue)
+                    .is_some_and(|live| Arc::ptr_eq(&live, &route))
+            },
+        ));
+        if route.bridge.is_some() {
+            match &mut outcome {
+                Outcome::NotSent { why } | Outcome::Unknown { why }
+                    if why.contains("127.0.0.1:") =>
+                {
+                    *why = connection_failure(std::mem::take(why), true);
+                }
+                _ => {}
+            }
+        }
+        outcome.into()
     }
 
     /// Send via the view the user acted on. Called off the main thread.
