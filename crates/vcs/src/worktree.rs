@@ -351,7 +351,8 @@ pub async fn remove(worktree: &Worktree) -> Result<()> {
 }
 
 /// Lower-case words joined by dashes, so a session's name can name a directory.
-fn slug(name: &str) -> String {
+/// `name` as one word of lower case letters and digits joined by hyphens.
+pub fn slug(name: &str) -> String {
     let words: Vec<String> = name
         .split(|c: char| !c.is_ascii_alphanumeric())
         .filter(|word| !word.is_empty())

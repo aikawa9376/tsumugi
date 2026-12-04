@@ -407,13 +407,20 @@ pub(crate) fn leader_prompt(
          one asked for twice is handed back as it is.\n\
          3. Have each change made in those worktrees only: start a supervised worker with `start_session`, `dir` set to the worktree's path, \
          and `wait` for its report. A worker may be given several worktrees when one change spans them.\n\
+         Each of those worktrees is the task's own branch of its repository, not one of the user's worktrees. A worker that needs a worktree \
+         of its own for a line of work in parallel asks `start_session` with `worktree` set from inside it: it is made in this task's folder, \
+         on a branch of the task's, from the worker's commit. That worker merges its branch back into the task's branch, in the task's worktree, \
+         and never into the main checkout.\n\
          If the user chose a Worker profile or model for this task, the host uses that choice for these starts.\n\
          4. Read what the workers did, have the repositories' gates run where they have one, and tell the user, repository by repository, \
          what changed, on which branch, how it was tested and what is left.\n\
          5. Before the task ends, ask the user whether to merge each worktree's branch into its repository's main checkout. \
-         For each one the user agrees to, call `merge_worktree` with `dir` set to the worktree's path and `remove` set, after a `check`. \
+         For each one the user agrees to, call `merge_worktree` with `dir` set to the worktree's path and `remove` set, after a `check`; \
+         only the worktrees added with `add_task_repository` are merged into a main checkout, once their parallel branches are merged into them. \
          A branch left unmerged keeps its worktree when the task ends, and the task stands as unmerged until the user deals with it.\n\
-         Never push or delete a branch unless the user says so, and merge one only as step 5 says.\n",
+         Never push or delete a branch unless the user says so, and merge one only as step 5 says.\n\
+         The task ends when this session does, not when your turn does: waiting for the user's answer keeps it at work. \
+         Once the work is taken in, show the user where things stand and close this session only after they agree.\n",
         task.dir.display(),
     ));
     if let Some(bot) = bot {
@@ -569,6 +576,8 @@ mod tests {
             "/data/projects/p1/tasks/t1",
             "`start_session`",
             "`merge_worktree`",
+            "on a branch of the task's",
+            "The task ends when this session does",
             "Members can edit their profile.",
         ] {
             assert!(told.contains(said), "{said} in {told}");

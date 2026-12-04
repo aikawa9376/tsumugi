@@ -105,7 +105,7 @@ pub(crate) async fn start(
     mut request: StartRequest,
 ) -> Result<Started, Failure> {
     let worktree = if place.worktree {
-        let made = tsumugi_vcs::worktree::create(&place.dir, &request.name, place.base.as_deref())
+        let made = make_worktree(host.root, &place, &request.name)
             .await
             .map_err(|error| Failure::new(Stage::Refused, error))?;
         Some(made)
@@ -142,6 +142,97 @@ pub(crate) async fn start(
         .map_or(place.dir, |made| made.path.clone());
     let launched = launch(host, settings, opener, request).await;
     settled(worktree, launched).await
+}
+
+/// The worktree `place` asks for, named `name`: in the folder of the task
+/// `place.dir` is in, on a branch of the task's, from the commit it is at, or
+/// where a new worktree goes by default for a directory of no task.
+async fn make_worktree(root: &Path, place: &Place, name: &str) -> Result<Worktree, String> {
+    let tasks = crate::delegation::app::with_store(root, |store| store.local_issues())
+        .await
+        .unwrap_or_else(|error| {
+            tracing::warn!(%error, "cannot tell whether a worktree is asked for in a task");
+            Vec::new()
+        });
+    let Some(task) = TaskSpot::of(&tasks, &place.dir) else {
+        return tsumugi_vcs::worktree::create(&place.dir, name, place.base.as_deref()).await;
+    };
+    let base = match &place.base {
+        Some(base) => base.clone(),
+        None => tsumugi_vcs::worktree::head(&place.dir).await?,
+    };
+    let mut refused = String::new();
+    for n in 1..=MADE_AT_MOST {
+        let (path, branch) = task.spot(name, n);
+        if path.exists() {
+            continue;
+        }
+        match tsumugi_vcs::worktree::create_at(&place.dir, &path, &branch, Some(&base)).await {
+            Ok(made) => return Ok(made),
+            // The branch is taken: another number names a free one.
+            Err(error) if error.contains("already exists") => refused = error,
+            Err(error) => return Err(error),
+        }
+    }
+    Err(refused)
+}
+
+/// How many names a worktree made in a task tries before it gives up.
+const MADE_AT_MOST: u32 = 50;
+
+/// Where the worktrees asked for from inside a task go: its folder, named
+/// after the repository's alias, on branches of the task's own.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct TaskSpot {
+    folder: PathBuf,
+    alias: String,
+    branch: String,
+}
+
+impl TaskSpot {
+    /// The spot for `dir` if it lies in the folder of one of `tasks` of a
+    /// project, below the worktree of one of its repositories.
+    pub(crate) fn of(tasks: &[tsumugi_model::LocalIssue], dir: &Path) -> Option<Self> {
+        let canonical = |path: &Path| {
+            tsumugi_sys::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
+        };
+        let dir = canonical(dir);
+        tasks
+            .iter()
+            .filter(|task| task.project.is_some())
+            .find_map(|task| {
+                let folder = canonical(&task.dir);
+                let alias = dir
+                    .strip_prefix(&folder)
+                    .ok()?
+                    .components()
+                    .next()?
+                    .as_os_str()
+                    .to_string_lossy()
+                    .into_owned();
+                Some(Self {
+                    folder,
+                    alias,
+                    branch: tsumugi_model::project::task_branch(&task.title, &task.id),
+                })
+            })
+    }
+
+    /// The path and the branch of the worktree named `name`, the `n`th try.
+    pub(crate) fn spot(&self, name: &str, n: u32) -> (PathBuf, String) {
+        let mut slug = tsumugi_vcs::worktree::slug(name);
+        slug.truncate(40);
+        let slug = slug.trim_end_matches('-');
+        let tried = if n <= 1 {
+            slug.to_owned()
+        } else {
+            format!("{slug}-{n}")
+        };
+        (
+            self.folder.join(format!("{}-{tried}", self.alias)),
+            format!("{}-{tried}", self.branch),
+        )
+    }
 }
 
 async fn launch(

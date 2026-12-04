@@ -366,3 +366,31 @@ async fn work_a_main_checkout_holds_only_while_detached_is_not_taken_as_merged()
     assert_eq!(cleared.kept, [(path.clone(), vec![Why::Unpushed(1)])]);
     assert!(path.exists());
 }
+
+#[tokio::test]
+async fn a_task_s_parallel_worktree_is_cleared_away_with_its_task() {
+    let dir = tempfile::tempdir().unwrap();
+    let (primary, tasks) = repository(dir.path());
+    let done = task(&primary, &tasks, "t1", LocalIssueState::Done).await;
+    let own = done.members[0].path.clone();
+    let parallel = done.dir.join("api-extra");
+    tsumugi_vcs::worktree::create_at(&own, &parallel, "tsumugi/t1-extra", None)
+        .await
+        .unwrap();
+
+    let cleared = clear(
+        &done,
+        std::slice::from_ref(&done),
+        &[],
+        &nowhere(),
+        &tasks,
+        false,
+    )
+    .await;
+
+    assert!(cleared.removed.contains(&parallel));
+    assert!(!parallel.exists());
+    assert!(!git(&primary, &["branch", "--list"]).contains("tsumugi/t1-extra"));
+    // It is no member of the task, so nothing is forgotten for it.
+    assert_eq!(cleared.forgotten, [("t1".to_owned(), "api".to_owned())]);
+}

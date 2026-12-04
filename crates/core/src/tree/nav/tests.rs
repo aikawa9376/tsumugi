@@ -2378,6 +2378,24 @@ fn a_task_s_folder_and_its_worktrees_are_listed_under_the_task_alone() {
 }
 
 #[test]
+fn a_task_s_parallel_worktree_is_listed_under_the_task() {
+    let (_, project, task) = project_and_task();
+    let parallel = format!("{TASK}/api-extra");
+    let tree = repositories()
+        .checkout(&format!("{TASK}/api"), "/api", "tsumugi/t1")
+        .checkout(&parallel, "/api", "tsumugi/t1-extra")
+        .session(testing::session("extra").cwd(&parallel))
+        .build();
+    let rows = project_rows_of(&tree, &Folds::default(), &[project], &[task]);
+    let in_task = |item: Item| Item::InTask("t1".into(), Box::new(item));
+    assert!(rows.contains(&in_task(worktree(&parallel))));
+    assert!(
+        !rows.contains(&worktree(&parallel)),
+        "not in its repository"
+    );
+}
+
+#[test]
 fn a_project_s_repository_stands_for_its_main_checkout_and_lists_its_worktrees_beside_it() {
     let (_, project, task) = project_and_task();
     let tree = repositories()

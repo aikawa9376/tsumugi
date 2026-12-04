@@ -47,7 +47,10 @@ cannot act as another.
   A new worktree is a Git worktree, made where the tree makes its own
   ([worktrees](tree.md#making-and-deleting-worktrees)), in a directory and on a
   branch no other has; it starts from the given revision, or from
-  the caller's current commit. Outside Git, a new worktree is
+  the caller's current commit. One asked for by a session working in a
+  project task's folder or worktrees is made in that task's folder instead, on
+  a branch of the task's
+  ([tasks](projects.md#the-leader)). Outside Git, a new worktree is
   refused. A worktree that cannot be made refuses the start; the session never
   falls back to the caller's directory. A start refused or failed after its
   worktree is made removes that worktree again, unless the agent may already
