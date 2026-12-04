@@ -29,6 +29,10 @@ pub struct NewLocalIssue {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LocalIssue {
     pub id: String,
+    /// The short, stable number a person types to name it, never given to
+    /// another issue; 0 when the host that told of it did not number it.
+    #[serde(default)]
+    pub number: u64,
     pub dir: PathBuf,
     pub title: String,
     pub body: String,
@@ -117,6 +121,12 @@ impl Priority {
 }
 
 impl LocalIssue {
+    /// Its number as it is written in a row, as `#12`; none when it has no
+    /// number.
+    pub fn tag(&self) -> Option<String> {
+        (self.number > 0).then(|| format!("#{}", self.number))
+    }
+
     /// The issues it follows that are not finished, of `all`: what a person
     /// or an agent has yet to wait for. An issue it follows that is gone no
     /// longer holds it back.
@@ -418,11 +428,30 @@ mod tests {
     fn issue(id: &str, state: LocalIssueState, after: &[&str]) -> LocalIssue {
         LocalIssue {
             id: id.into(),
+            number: 0,
             after: after.iter().map(|id| (*id).into()).collect(),
             project: None,
             members: Vec::new(),
             ..task(state, &[])
         }
+    }
+
+    #[test]
+    fn an_issue_s_number_reads_as_a_hash_and_an_unnumbered_one_shows_none() {
+        let numbered = LocalIssue {
+            number: 12,
+            ..issue("a", LocalIssueState::Open, &[])
+        };
+        assert_eq!(numbered.tag().as_deref(), Some("#12"));
+        assert_eq!(issue("b", LocalIssueState::Open, &[]).tag(), None);
+    }
+
+    #[test]
+    fn a_stored_issue_from_before_numbers_reads_as_unnumbered() {
+        let mut json = serde_json::to_value(issue("a", LocalIssueState::Open, &[])).unwrap();
+        json.as_object_mut().unwrap().remove("number");
+        let read: LocalIssue = serde_json::from_value(json).unwrap();
+        assert_eq!(read.number, 0);
     }
 
     #[test]
@@ -470,6 +499,7 @@ mod tests {
     fn task(state: LocalIssueState, kept: &[Option<&str>]) -> LocalIssue {
         LocalIssue {
             id: "t".into(),
+            number: 0,
             dir: "/tasks/t".into(),
             title: "t".into(),
             body: String::new(),

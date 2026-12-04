@@ -3336,6 +3336,7 @@ pub(crate) mod tests {
     fn issue_in(id: &str, dir: &str) -> tsumugi_model::LocalIssue {
         tsumugi_model::LocalIssue {
             id: id.into(),
+            number: 0,
             dir: dir.into(),
             title: id.into(),
             body: String::new(),
