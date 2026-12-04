@@ -5,7 +5,7 @@
 use std::collections::BTreeMap;
 use std::sync::Mutex;
 
-use tsumugi_model::{Session, State};
+use tsumugi_model::{Session, State, Wait};
 
 /// The waits as the last listing found them.
 #[derive(Debug)]
@@ -68,6 +68,24 @@ impl Waits {
             .is_some_and(|(state, n)| *n == number && *state == State::Done)
     }
 
+    /// Whether a choice pressed for the wait `number` of `session` answers
+    /// it: the session still stands in that wait, asking a question.
+    pub fn asks(&self, session: &str, number: u64) -> bool {
+        self.current
+            .get(session)
+            .is_some_and(|(state, n)| *n == number && *state == State::Waiting(Wait::Input))
+    }
+
+    /// Take the question wait `number` of `session` to be answered: whether
+    /// it was there to take.
+    pub fn take_question(&mut self, session: &str, number: u64) -> bool {
+        let asks = self.asks(session, number);
+        if asks {
+            self.current.remove(session);
+        }
+        asks
+    }
+
     /// Take the wait `number` of `session` to be answered, so no other
     /// prompt answers it: whether it was there to take.
     pub fn take(&mut self, session: &str, number: u64) -> bool {
@@ -103,6 +121,16 @@ pub fn take(session: &str, number: u64) -> bool {
         .unwrap()
         .as_mut()
         .is_some_and(|waits| waits.take(session, number))
+}
+
+/// Take the question wait `number` of `session` to be answered now: whether
+/// it stood to be.
+pub fn take_question(session: &str, number: u64) -> bool {
+    WAITS
+        .lock()
+        .unwrap()
+        .as_mut()
+        .is_some_and(|waits| waits.take_question(session, number))
 }
 
 /// The wait of `session`, if any, was answered.
@@ -236,5 +264,29 @@ mod tests {
         waits.look(&listed(&[("a", State::Working)]));
 
         assert!(!waits.answers("a", number));
+    }
+
+    #[test]
+    fn only_a_choice_for_the_current_question_of_a_session_asking_one_answers_it() {
+        let mut waits = Waits::default();
+        let numbers = waits.look(&listed(&[
+            ("asking", State::Waiting(Wait::Input)),
+            ("permission", State::Waiting(Wait::Permission)),
+            ("done", State::Done),
+        ]));
+
+        assert!(waits.asks("asking", numbers["asking"]));
+        assert!(!waits.asks("asking", numbers["asking"] + 100));
+        assert!(!waits.asks("permission", numbers["permission"]));
+        assert!(!waits.asks("done", numbers["done"]));
+    }
+
+    #[test]
+    fn a_question_answered_once_takes_no_second_answer() {
+        let mut waits = Waits::default();
+        let number = waits.look(&listed(&[("a", State::Waiting(Wait::Input))]))["a"];
+
+        assert!(waits.take_question("a", number));
+        assert!(!waits.take_question("a", number));
     }
 }

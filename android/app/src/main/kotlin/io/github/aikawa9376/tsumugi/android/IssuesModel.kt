@@ -1,0 +1,153 @@
+package io.github.aikawa9376.tsumugi.android
+
+import io.github.aikawa9376.tsumugi.core.BotProject
+import io.github.aikawa9376.tsumugi.core.GroupKind
+import io.github.aikawa9376.tsumugi.core.IssueCounts
+import io.github.aikawa9376.tsumugi.core.IssueEntry
+import io.github.aikawa9376.tsumugi.core.IssueGroup
+import io.github.aikawa9376.tsumugi.core.IssueOutcome
+import io.github.aikawa9376.tsumugi.core.SessionCounts
+
+/** What the work area shows besides the drawer and the top bar. */
+internal enum class WorkView { Sessions, Overview, Issues }
+
+/** Which groups the issues screen lists. */
+internal enum class IssueFilter(val label: String) {
+    All("All"),
+    Tasks("Tasks"),
+    Issues("Issues"),
+}
+
+internal fun visibleGroups(groups: List<IssueGroup>, filter: IssueFilter): List<IssueGroup> = when (filter) {
+    IssueFilter.All -> groups
+    IssueFilter.Tasks -> groups.filter { it.kind == GroupKind.PROJECT }
+    IssueFilter.Issues -> groups.filter { it.kind == GroupKind.DIRECTORY }
+}
+
+internal fun groupKindLabel(kind: GroupKind): String = when (kind) {
+    GroupKind.PROJECT -> "Project"
+    GroupKind.DIRECTORY -> "Repo"
+}
+
+internal fun IssueGroup.showsAdd(): Boolean = canAdd
+
+/** An issue's state as the colour of a session's status says it; an unmerged ending keeps the colour of how it ended. */
+internal fun issueTone(standing: String): StatusTone = when (standing.substringBefore(" · ")) {
+    "queued", "starting", "running" -> StatusTone.Working
+    "waiting" -> StatusTone.Attention
+    "done" -> StatusTone.Done
+    "failed" -> StatusTone.Error
+    else -> StatusTone.Idle
+}
+
+internal fun priorityLabel(priority: String): String? = when (priority) {
+    "high" -> "High priority"
+    "low" -> "Low priority"
+    else -> null
+}
+
+/** The number as a person types it, `#12`; none for an issue the work host did not number. */
+internal fun issueTag(issue: IssueEntry): String? = issue.number.takeIf { it > 0uL }?.let { "#$it" }
+
+/** What the user sends a bot to have `issue` worked. */
+internal fun askBotText(issue: IssueEntry): String =
+    issueTag(issue)?.let { "issue $it を進めて" } ?: "「${issue.title}」を進めて"
+
+/** The bots an issue of `group` is offered to: a project's task only to its own project's. */
+internal fun botsFor(group: IssueGroup, projects: List<BotProject>): List<BotProject> =
+    if (group.kind == GroupKind.PROJECT) projects.filter { it.id == group.project } else projects
+
+internal data class CountRow(val label: String, val count: Int, val tone: StatusTone)
+
+private fun rows(vararg rows: CountRow): List<CountRow> = rows.filter { it.count > 0 }
+
+internal fun sessionRows(counts: SessionCounts): List<CountRow> = rows(
+    CountRow("Waiting on you", counts.waiting.toInt(), StatusTone.Attention),
+    CountRow("Working", (counts.working + counts.background + counts.starting).toInt(), StatusTone.Working),
+    CountRow("Failed", counts.failed.toInt(), StatusTone.Error),
+    CountRow("Idle", counts.idle.toInt(), StatusTone.Idle),
+    CountRow("Done", counts.done.toInt(), StatusTone.Done),
+    CountRow("Asleep", counts.resting.toInt(), StatusTone.Idle),
+)
+
+internal fun issueRows(counts: IssueCounts): List<CountRow> = rows(
+    CountRow("Running", counts.running.toInt(), StatusTone.Working),
+    CountRow("Waiting", counts.waiting.toInt(), StatusTone.Attention),
+    CountRow("Queued", counts.queued.toInt(), StatusTone.Working),
+    CountRow("Failed", counts.failed.toInt(), StatusTone.Error),
+    CountRow("Open", counts.open.toInt(), StatusTone.Idle),
+    CountRow("Done", counts.done.toInt(), StatusTone.Done),
+    CountRow("Closed", counts.closed.toInt(), StatusTone.Idle),
+)
+
+internal fun issueDraftKey(machine: String, kind: GroupKind, group: String): String = "$machine/$kind/$group"
+
+/** How saving a written issue ended, when it did not end by saving it. */
+sealed interface IssueNote {
+    val why: String
+
+    data class NotSaved(override val why: String) : IssueNote
+    data class Refused(override val why: String) : IssueNote
+    data class Unknown(override val why: String) : IssueNote
+}
+
+data class IssueDraft(
+    /** Chosen once for the issue, so that asking again saves it once. */
+    val id: String,
+    val title: String = "",
+    val body: String = "",
+    val sending: Boolean = false,
+    val note: IssueNote? = null,
+)
+
+/** How many characters of a title are left to a task's limit; none for an issue that has no limit. */
+internal fun titleLeft(title: String, kind: GroupKind, most: Int): Int? {
+    if (kind != GroupKind.PROJECT) return null
+    val trimmed = title.trim()
+    return most - trimmed.codePointCount(0, trimmed.length)
+}
+
+internal fun IssueDraft.savable(kind: GroupKind, most: Int): Boolean =
+    !sending && title.isNotBlank() && (titleLeft(title, kind, most) ?: 0) >= 0
+
+/** What the user wrote for each group and has not yet saved. */
+class IssueDrafts(private val byGroup: Map<String, IssueDraft> = emptyMap()) {
+    operator fun get(group: String): IssueDraft? = byGroup[group]
+
+    /** The draft of `group`, started with an id from `newId` only when it has none. */
+    fun opened(group: String, newId: () -> String): IssueDrafts =
+        if (group in byGroup) this else IssueDrafts(byGroup + (group to IssueDraft(newId())))
+
+    /** The draft with the words given; none while it is being sent or when it may already be saved. */
+    fun edited(group: String, title: String? = null, body: String? = null): IssueDrafts = change(group) {
+        if (it.sending || it.note is IssueNote.Unknown) it else {
+            it.copy(title = title ?: it.title, body = body ?: it.body, note = null)
+        }
+    }
+
+    fun canSave(group: String, kind: GroupKind, most: Int): Boolean = byGroup[group]?.savable(kind, most) == true
+
+    /** The draft of `group` dropped, unless it is being sent. */
+    fun discarded(group: String): IssueDrafts =
+        if (byGroup[group]?.sending == false) IssueDrafts(byGroup - group) else this
+
+    fun sending(group: String): IssueDrafts = change(group) { it.copy(sending = true, note = null) }
+
+    fun settled(group: String, outcome: IssueOutcome): IssueDrafts = when (outcome) {
+        IssueOutcome.Saved -> IssueDrafts(byGroup - group)
+        is IssueOutcome.NotSaved -> change(group) { it.copy(sending = false, note = IssueNote.NotSaved(outcome.why)) }
+        is IssueOutcome.Refused -> change(group) { it.copy(sending = false, note = IssueNote.Refused(outcome.why)) }
+        is IssueOutcome.Unknown -> change(group) { it.copy(sending = false, note = IssueNote.Unknown(outcome.why)) }
+    }
+
+    /** An issue that may already be saved, written again as one of its own, which may be saved a second time. */
+    fun savedAsNew(group: String, newId: () -> String): IssueDrafts = change(group) {
+        if (it.note is IssueNote.Unknown) it.copy(id = newId(), note = null) else it
+    }
+
+    private fun change(group: String, update: (IssueDraft) -> IssueDraft): IssueDrafts {
+        val draft = byGroup[group] ?: return this
+        val next = update(draft)
+        return if (next == draft) this else IssueDrafts(byGroup + (group to next))
+    }
+}

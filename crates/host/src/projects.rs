@@ -534,6 +534,7 @@ mod tests {
         };
         let task = tsumugi_model::LocalIssue {
             id: "t1".into(),
+            number: 0,
             dir: "/data/projects/p1/tasks/t1".into(),
             title: "Add member editing".into(),
             body: "Members can edit their profile.".into(),

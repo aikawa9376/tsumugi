@@ -481,6 +481,7 @@ mod tests {
         });
         round_trips(TreeChange::LocalIssues {
             issues: vec![LocalIssue {
+                number: 0,
                 members: Vec::new(),
                 project: None,
                 id: new.id,
@@ -1455,6 +1456,29 @@ mod tests {
         });
         assert!(!encode(&ask(None)).contains("wait"));
         assert!(ask(Some(7)).mutates());
+    }
+
+    #[test]
+    fn an_answer_to_a_question_names_its_wait_and_round_trips() {
+        for answer in [
+            crate::QuestionAnswer::Option { number: 2 },
+            crate::QuestionAnswer::Own {
+                number: 4,
+                text: "日本語".into(),
+            },
+        ] {
+            let ask = crate::Ask::AnswerQuestion {
+                session: "a".into(),
+                agent: tsumugi_model::Agent::Claude,
+                wait: 7,
+                answer,
+            };
+            assert!(ask.mutates());
+            round_trips(Request::Ask {
+                asked: 1,
+                ask: Box::new(ask),
+            });
+        }
     }
 
     #[test]

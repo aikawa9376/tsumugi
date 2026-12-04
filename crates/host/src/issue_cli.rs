@@ -770,6 +770,7 @@ mod tests {
 
     fn saved(state: LocalIssueState) -> LocalIssue {
         LocalIssue {
+            number: 0,
             members: Vec::new(),
             project: None,
             id: "ab12".to_owned() + &"0".repeat(28),

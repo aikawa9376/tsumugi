@@ -17,9 +17,13 @@ use tsumugi_net::{Channel, Remote};
 use tsumugi_protocol::client::Frames;
 use tsumugi_protocol::{
     Answer, Ask, Change, DetailsChange, Event, Hello, MutationStamp, MutationState, PHONE_LOGIN,
-    PhoneLoginAsk, RemoteInfo, Request, SPOKEN, Sight, Version, WorkSnapshot, agree, decode,
-    encode,
+    PhoneLoginAsk, QUESTION_ANSWER, QuestionAnswer, RemoteInfo, Request, SPOKEN, Sight, Version,
+    WorkSnapshot, agree, decode, encode,
 };
+
+mod issues;
+
+pub use issues::create_issue;
 
 use crate::OutgoingPrompt;
 use crate::reply::{Outcome, settled};
@@ -431,6 +435,52 @@ pub async fn send_prompt(
     }
 }
 
+/// The ask that presses `answer` for the wait `wait` of `session`.
+fn answer(session: &str, agent: Agent, wait: u64, answer: QuestionAnswer) -> Request {
+    Request::Ask {
+        asked: 1,
+        ask: Box::new(Ask::AnswerQuestion {
+            session: session.into(),
+            agent,
+            wait,
+            answer,
+        }),
+    }
+}
+
+/// Answer a question once, to the host whose work the user saw.
+pub async fn send_answer(
+    remote: &Remote,
+    identity: &RemoteInfo,
+    session: &str,
+    agent: Agent,
+    wait: u64,
+    choice: QuestionAnswer,
+    still_current: impl FnOnce() -> bool,
+) -> Outcome {
+    let applied = async {
+        let (mut work, epoch) = open_mutation(remote, identity).await?;
+        if work.version < QUESTION_ANSWER {
+            return Err(not_sent(
+                "the work machine is too old to take an answer from a phone; answer at a window",
+            ));
+        }
+        check_current(still_current)?;
+        apply(
+            &mut work,
+            stamp(identity, epoch),
+            answer(session, agent, wait, choice),
+        )
+        .await
+        .map_err(unknown)
+    }
+    .await;
+    match applied {
+        Ok(status) => settled(status),
+        Err(outcome) => outcome,
+    }
+}
+
 async fn keep_image(
     work: &mut Work,
     stamp: MutationStamp,
@@ -793,6 +843,24 @@ mod tests {
                 text: "go on".into(),
                 images: Vec::new(),
                 wait: Some(7),
+            }
+        );
+    }
+
+    #[test]
+    fn an_answer_names_the_wait_it_answers() {
+        let Request::Ask { ask, .. } =
+            answer("a", Agent::Claude, 7, QuestionAnswer::Option { number: 2 })
+        else {
+            panic!()
+        };
+        assert_eq!(
+            *ask,
+            Ask::AnswerQuestion {
+                session: "a".into(),
+                agent: Agent::Claude,
+                wait: 7,
+                answer: QuestionAnswer::Option { number: 2 },
             }
         );
     }

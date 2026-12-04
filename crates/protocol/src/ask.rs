@@ -259,6 +259,16 @@ pub enum Ask {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         wait: Option<u64>,
     },
+    /// Answer the question with options that `session`, whose agent is
+    /// `agent`, waits on as the tree's waits number it by `wait`. It is
+    /// pressed into the session's dialog only while the session still stands
+    /// in that wait.
+    AnswerQuestion {
+        session: String,
+        agent: Agent,
+        wait: u64,
+        answer: crate::QuestionAnswer,
+    },
     /// Start a session with its program held back until the session is
     /// released.
     StartSession(Box<SessionStart>),

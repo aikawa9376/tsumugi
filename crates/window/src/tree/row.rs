@@ -228,6 +228,17 @@ fn local_meta(issue: &LocalIssue, all: &[LocalIssue]) -> String {
     meta
 }
 
+/// The number a task's or a local issue's row writes before its title, as
+/// `#12`: the one `tsumugi issue list` names it by. `tasks` are the issues of
+/// the machine that keeps it; no other row has one, a GitHub issue's own
+/// number being its own business.
+fn number_tag(item: &Item, tasks: &[LocalIssue]) -> Option<String> {
+    let (Item::Task(_, id) | Item::LocalIssue(_, _, id)) = item else {
+        return None;
+    };
+    tasks.iter().find(|issue| &issue.id == id)?.tag()
+}
+
 /// The status mark used by task and issue rows, in the session palette.
 fn issue_glyph(state: tsumugi_model::LocalIssueState) -> Glyph {
     use tsumugi_model::LocalIssueState as State;
@@ -456,6 +467,14 @@ pub(crate) fn TreeRow(item: Item, context: RowContext, on: RowEvents) -> Element
     let syncs = keeper.map_or(&[][..], |work| work.tree.syncs.as_slice());
     let tasks = keeper.map_or(&[][..], |work| work.tree.local_issues.as_slice());
     let mut task_tip = None;
+    let number = number_tag(
+        &own,
+        if matches!(own, Item::LocalIssue(..)) {
+            work.map_or(&[][..], |w| w.tree.local_issues.as_slice())
+        } else {
+            tasks
+        },
+    );
     let (kind, text, meta, glyph_class) = match &own {
         Item::Project(_, id) => (
             "head",
@@ -934,6 +953,9 @@ pub(crate) fn TreeRow(item: Item, context: RowContext, on: RowEvents) -> Element
                 PlaceMark { icon }
             }
             if let Some(runs) = terminal { TerminalMark { runs } }
+            if let Some(number) = number {
+                span { class: "issue-number", title: "Local issue {number}", "{number}" }
+            }
             span { class: "list-row-name",
                 if let Item::Session(environment, id) = &own
                     && renames_here
@@ -1169,6 +1191,7 @@ mod tests {
     fn a_local_issue_row_names_a_priority_that_is_not_normal_and_what_it_waits_for() {
         let issue = |id: &str, state, priority, after: &[&str]| LocalIssue {
             id: id.into(),
+            number: 0,
             dir: "/p".into(),
             title: format!("Title of {id}"),
             body: String::new(),
@@ -1200,6 +1223,44 @@ mod tests {
     }
 
     #[test]
+    fn a_task_s_or_a_local_issue_s_row_writes_its_number_and_no_other_row_does() {
+        let env = tsumugi_model::EnvironmentId::default();
+        let issue = |id: &str, number| LocalIssue {
+            id: id.into(),
+            number,
+            dir: "/p".into(),
+            title: "t".into(),
+            body: String::new(),
+            state: tsumugi_model::LocalIssueState::Open,
+            record: None,
+            session: None,
+            error: None,
+            schedule: None,
+            attempts: Vec::new(),
+            project: None,
+            members: Vec::new(),
+            priority: tsumugi_model::Priority::Normal,
+            after: Vec::new(),
+            bot: None,
+        };
+        let all = [issue("a", 12), issue("b", 0)];
+        let local = |id: &str| Item::LocalIssue(env.clone(), "/p".into(), id.into());
+        let task = |id: &str| Item::Task(env.clone(), id.into());
+        assert_eq!(number_tag(&local("a"), &all).as_deref(), Some("#12"));
+        assert_eq!(number_tag(&task("a"), &all).as_deref(), Some("#12"));
+        assert_eq!(number_tag(&local("b"), &all), None, "an unnumbered issue");
+        assert_eq!(number_tag(&local("gone"), &all), None);
+        assert_eq!(
+            number_tag(
+                &Item::GitHubItem(env, "/r".into(), Listing::Issues, 12),
+                &all
+            ),
+            None,
+            "a GitHub issue keeps its own number out of it"
+        );
+    }
+
+    #[test]
     fn a_task_that_left_a_worktree_behind_is_marked_unmerged_and_says_why() {
         let member = |alias: &str, kept: Option<&str>| tsumugi_model::project::TaskMember {
             alias: alias.into(),
@@ -1212,6 +1273,7 @@ mod tests {
         };
         let task = LocalIssue {
             id: "t".into(),
+            number: 0,
             dir: "/tasks/t".into(),
             title: "t".into(),
             body: String::new(),
@@ -1268,6 +1330,7 @@ mod tests {
             let (got, mark, _) = task_look(
                 &LocalIssue {
                     id: "task".into(),
+                    number: 0,
                     dir: "/task".into(),
                     title: "task".into(),
                     body: String::new(),

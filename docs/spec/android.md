@@ -42,6 +42,17 @@ reads them. A session waits on you when its turn ends or when it asks a
 question or for permission. A sleeping or exited session can still be read
 while the work host lists it.
 
+Each session shows how it stands in a compact coloured badge beside its name,
+in the list and above its conversation: what it waits for, such as permission,
+an answer or a reply; working; done; idle; failed or exited. A status is worded
+rather than drawn as an icon because what a session waits for takes words to
+tell apart. Working is blue, waiting on you amber, done green, idle muted, and
+failed or exited red, in the light and the dark theme.
+
+Tapping the app's name opens a drawer from the left that covers most of the
+screen. It lists the work machines to choose among, pairing another, and the
+Bots. The top bar's menu holds Agent sign-in and editing the work machine.
+
 The session list stays beside the open session when there is room for both.
 On a narrow window, opening a session shows its detail and Back returns to
 the list. Resizing keeps the selected session and its draft.
@@ -49,12 +60,19 @@ the list. Resizing keeps the selected session and its draft.
 Open a session to read the conversation the work host makes available, in its
 original order, and the session's recorded timeline, including task status,
 progress and changes. What appears depends on what the session and its agent
-recorded. A question or permission dialog is answered at a window.
+recorded.
+
+A question with options that Claude Code asks is drawn in the conversation as
+its question and numbered options, and afterwards with what was answered.
+While the session waits on a question that takes one option, the app shows the
+options as buttons and a field for words of your own, and presses your choice
+in the session's dialog. Any other question, and a permission dialog, is
+answered at a window; the session says so.
 
 ## Agent sign-in
 
 The selected work machine tells the app which Claude Code and Codex profiles are
-signed out. Open **Agent sign-in** to choose one. The work machine runs the
+signed out. Open **Agent sign-in** in the top bar's menu to choose one. The work machine runs the
 agent's login in that profile, even when it has no open session.
 
 Open the sign-in page in your browser. For Claude Code, paste the complete
@@ -94,10 +112,69 @@ upload failure leaves the prompt unsent and its draft available to retry.
 
 ## Bots
 
-On a connected work machine, open **Bots** from the session list and choose a
+On a connected work machine, open **Bots** from the session list or the drawer and choose a
 project's bot by name. The work machine opens its [Home Chat](bots.md#home-chat),
 starting or resuming it when needed. Read its conversation and send a prompt
 from the same session view you use for other agents.
+
+## Issues and tasks
+
+Open **Issues** from the drawer to see the [local issues](local-issues.md) and
+[project tasks](projects.md#tasks) of the selected machine. A switch at the top
+shows all of them, only project tasks, or only the issues of repositories and
+directories. Each issue shows its number, the one #68  open       /home/aikawa/workspace/tsumugi  agentのターンごとにworktreeのチェックポイントを取り、そこへ巻き戻す
+#72  open       /home/aikawa/workspace/tsumugi  会話を文脈ごと別のagentに引き継ぐ
+#73  open       /home/aikawa/workspace/tsumugi  worktreeのセッションをコンテナの中で動かす
+#111  open       /home/aikawa/workspace/tsumugi  Claude Code（と Codex）のターン終了をフックでワークホストに知らせる
+#125  open       /home/aikawa/.local/share/projects/3270d1fe-4c7b-4d33-a80b-31889d6016c1/tasks/2adbcb91-22bc-4e8c-b2e5-256cfaa2710f  bots: スケジュール実行
+#133  open       /home/aikawa/.local/share/projects/3270d1fe-4c7b-4d33-a80b-31889d6016c1/tasks/790d55e7-9ac9-49ef-8426-8e10bd281835  Tailcatを常駐サービス化
+#134  done · unmerged  /home/aikawa/.local/share/projects/3270d1fe-4c7b-4d33-a80b-31889d6016c1/tasks/da709825-6fd8-47b8-b65b-4457a597aa59  android app
+#135  open       /home/aikawa/.local/share/projects/3270d1fe-4c7b-4d33-a80b-31889d6016c1/tasks/26ebe376-ac25-4e91-9798-3a9175632c45  taskがらみにworktree
+#114  open       /home/aikawa/workspace/tsumugi  詳細パネルからマシンの状態（再接続・ペアリング・プロファイル）へ行けるようにする  [low]
+#120  open       /home/aikawa/workspace/tsumugi  term: subreaper 下で失敗するテスト  [low] shows,
+big enough to read at a glance, so you can tell a bot "do issue 12" and mean
+the issue on the screen. Beside it are its title, its state in the colour a
+session's status of that kind has, its priority when it is not normal, and the
+numbers of the issues it still waits for.
+
+Issues are grouped under what they belong to: a project, for its tasks, or a
+repository or directory on the work machine. A group's header says which it
+is, with an icon and a word, and has its own **+**. A project that has no task
+yet, and a repository the machine runs sessions in, are groups too, so a first
+issue can be added there; an archived project takes no new one and shows no
+**+**.
+
+**+** opens a sheet that takes a title and a request and saves an open issue in
+that group. A project's task takes a title of at most twenty-five characters,
+as the window's does, and the sheet counts the characters left. What you have
+written stays with its group until it is saved, and the issue is saved once,
+however often the app asks again after losing the connection. When it is
+saved the sheet closes and the issue appears in the list when the work host
+tells of it. When it is not saved, or the work machine refuses it, the sheet
+says why and keeps the draft. When the app cannot tell whether it was saved,
+the sheet says so and offers to ask again, which saves it once, or to save it
+as a new issue.
+
+Choosing an issue shows its request, state, priority, what it waits for and
+what went wrong when it failed. **Ask a bot** there opens the
+[bots](#bots) to choose from, a project's task offering that project's bots,
+and the bot's Home Chat opens with "issue #12 を進めて" written in its input
+field. Nothing is sent until you send it.
+
+The app does not start, queue, cancel, close or delete an issue. To have one
+worked, ask a project's bot.
+
+## Overview
+
+Open **Overview** from the drawer to see how the machine stands: how many
+sessions are working, waiting on you, done, idle, failed or asleep, those
+waiting on you by name, which opens the session when chosen, and for each
+project how many of its tasks are open, queued, running, waiting, done or
+failed, with the ones running or waiting by number and title, and the issues
+of repositories and directories counted the same way. The drawer says how many
+sessions wait on you beside **Overview**. The screen is made from the work the
+app already holds, so it changes as that does and shows the last work received
+while disconnected.
 
 ## Connection
 
@@ -182,6 +259,23 @@ using the same signing key to begin receiving updates.
 - the Android core browses, reads and sends images to a session through the
   paired gateway
 - the phone lists bot names with their project and stable address
+- the phone lists issues and tasks with their numbers, grouped under their project or directory
+- a group that holds no issue yet can take one, an archived project cannot
+- issues sort by priority and then by number
+- the overview counts sessions by state and names those waiting on the user
+- the overview counts each project's tasks by state and lists the running and waiting ones
+- an issue is saved for a project or a directory with the id the app chose, and saving it again changes nothing
+- a task title longer than twenty-five characters is refused before it is sent
+- the Android core lists, saves and groups issues and tasks through the paired gateway
+- the issues screen shows all groups, only project tasks, or only directory issues
+- an issue's state is toned like a session's status, and a priority other than normal is shown
+- a group's header says whether it is a project or a repository, and only a group that takes an issue has a plus
+- a written issue stays with its group, keeps its id across retries, and is cleared once saved
+- an issue that may have been saved is asked again with its own id, or saved as a new one with a new id
+- a task title is counted against twenty-five characters and an empty title cannot be saved
+- an issue is offered to a bot as "issue #12 を進めて", and a task only to its project's bots
+- a bot chosen for an issue opens with the text in its draft, unless the draft holds words already
+- the overview rows leave out what is zero and name what waits on the user
 - only a conversation with a reply target moves its waiting status into the input field
 - dictation appends the first usable result and preserves the existing draft
 - dictation respects existing whitespace and leaves a draft alone without a result
@@ -191,3 +285,14 @@ using the same signing key to begin receiving updates.
 - a short or modified download is refused before it replaces the output file
 - a download cannot switch to an update published after its offer
 - an update must be newer and match the advertised version, app and signer
+
+- a session's status is worded by what it waits for, and toned by whether it works, waits on you, is done, is idle or has failed
+- every status tone has a colour of its own in the light and the dark theme
+- the drawer lists the screens, then the machines with the selected one marked, and Bots only opens while connected
+- the drawer marks the screen in front and says how many sessions wait on the user
+- the sign-in row says how many profiles are signed out or that a sign-in is under way
+- an option is chosen by the number its dialog draws, and words of one's own go under the number after the options
+- an answer that did not reach the session is told, and one that did is not
+- a question in the conversation marks the options picked and keeps words written by the user
+- a single-choice question waiting on the user is offered with its options
+- a question the phone cannot press is left to a window

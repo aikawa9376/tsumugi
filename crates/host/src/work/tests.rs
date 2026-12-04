@@ -69,6 +69,7 @@ fn notices_reach_every_window_and_are_in_a_new_windows_snapshot() {
 fn local_issues_reach_every_window_and_are_in_a_new_windows_snapshot() {
     let mut host = two_windows("a", "b");
     let issue = tsumugi_model::LocalIssue {
+        number: 3,
         members: Vec::new(),
         project: None,
         id: "issue".into(),

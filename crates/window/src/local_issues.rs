@@ -330,6 +330,9 @@ fn IssueRow(
             } else {
             details { open: true,
                 summary {
+                    if let Some(number) = issue.tag() {
+                        span { class: "issue-number", title: "Local issue {number}", "{number}" }
+                    }
                     span { class: "local-issue-title", "{issue.title}" }
                     span { class: "local-issue-state {state}", "{state}" }
                     if !issue.priority.is_normal() {

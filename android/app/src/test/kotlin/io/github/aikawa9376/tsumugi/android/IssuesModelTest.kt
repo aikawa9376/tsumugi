@@ -1,0 +1,105 @@
+package io.github.aikawa9376.tsumugi.android
+
+import io.github.aikawa9376.tsumugi.core.BotEntry
+import io.github.aikawa9376.tsumugi.core.BotProject
+import io.github.aikawa9376.tsumugi.core.GroupKind
+import io.github.aikawa9376.tsumugi.core.IssueCounts
+import io.github.aikawa9376.tsumugi.core.IssueEntry
+import io.github.aikawa9376.tsumugi.core.IssueGroup
+import io.github.aikawa9376.tsumugi.core.SessionCounts
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class IssuesModelTest {
+    private fun entry(number: ULong, state: String = "open", priority: String = "normal", title: String = "Title $number") =
+        IssueEntry(number, "id$number", title, "", state, state, priority, emptyList(), null)
+
+    private fun group(kind: GroupKind, key: String, canAdd: Boolean = true) = IssueGroup(
+        kind = kind,
+        key = key,
+        name = key,
+        project = key.takeIf { kind == GroupKind.PROJECT },
+        directory = key.takeIf { kind == GroupKind.DIRECTORY },
+        archived = false,
+        canAdd = canAdd,
+        issues = emptyList(),
+    )
+
+    @Test
+    fun the_issues_screen_shows_all_groups_only_project_tasks_or_only_directory_issues() {
+        val groups = listOf(group(GroupKind.PROJECT, "api"), group(GroupKind.DIRECTORY, "/code/tsumugi"))
+        assertEquals(listOf("api", "/code/tsumugi"), visibleGroups(groups, IssueFilter.All).map { it.key })
+        assertEquals(listOf("api"), visibleGroups(groups, IssueFilter.Tasks).map { it.key })
+        assertEquals(listOf("/code/tsumugi"), visibleGroups(groups, IssueFilter.Issues).map { it.key })
+    }
+
+    @Test
+    fun an_issue_s_state_is_toned_like_a_session_s_status_and_an_unmerged_ending_keeps_its_tone() {
+        assertEquals(StatusTone.Idle, issueTone("open"))
+        assertEquals(StatusTone.Working, issueTone("queued"))
+        assertEquals(StatusTone.Working, issueTone("running"))
+        assertEquals(StatusTone.Attention, issueTone("waiting"))
+        assertEquals(StatusTone.Done, issueTone("done"))
+        assertEquals(StatusTone.Error, issueTone("failed"))
+        assertEquals(StatusTone.Idle, issueTone("cancelled"))
+        assertEquals(StatusTone.Done, issueTone("done · unmerged"))
+        assertEquals(StatusTone.Idle, issueTone("something new"))
+    }
+
+    @Test
+    fun a_priority_other_than_normal_is_worded_and_normal_is_left_out() {
+        assertEquals("High priority", priorityLabel("high"))
+        assertEquals("Low priority", priorityLabel("low"))
+        assertNull(priorityLabel("normal"))
+    }
+
+    @Test
+    fun a_number_is_written_with_a_hash_and_an_unnumbered_issue_has_none() {
+        assertEquals("#12", issueTag(entry(12uL)))
+        assertNull(issueTag(entry(0uL)))
+    }
+
+    @Test
+    fun a_group_says_whether_it_is_a_project_or_a_repository_and_only_one_that_takes_an_issue_has_a_plus() {
+        assertEquals("Project", groupKindLabel(GroupKind.PROJECT))
+        assertEquals("Repo", groupKindLabel(GroupKind.DIRECTORY))
+        assertTrue(group(GroupKind.PROJECT, "api").showsAdd())
+        assertFalse(group(GroupKind.PROJECT, "old", canAdd = false).showsAdd())
+    }
+
+    @Test
+    fun an_issue_is_offered_to_a_bot_by_its_number_and_a_task_only_to_its_project_s_bots() {
+        assertEquals("issue #12 を進めて", askBotText(entry(12uL)))
+        assertEquals("「Fix it」を進めて", askBotText(entry(0uL, title = "Fix it")))
+        val projects = listOf(
+            BotProject("api", "API", listOf(BotEntry("b1", "Bot"))),
+            BotProject("web", "Web", listOf(BotEntry("b2", "Bot"))),
+        )
+        assertEquals(listOf("api"), botsFor(group(GroupKind.PROJECT, "api"), projects).map { it.id })
+        assertEquals(listOf("api", "web"), botsFor(group(GroupKind.DIRECTORY, "/code"), projects).map { it.id })
+    }
+
+    @Test
+    fun the_overview_rows_leave_out_what_is_zero_and_put_what_waits_on_the_user_first() {
+        val sessions = SessionCounts(
+            starting = 1u, working = 2u, background = 0u, waiting = 3u, idle = 0u, done = 4u, failed = 0u, resting = 5u,
+        )
+        assertEquals(
+            listOf(
+                CountRow("Waiting on you", 3, StatusTone.Attention),
+                CountRow("Working", 3, StatusTone.Working),
+                CountRow("Done", 4, StatusTone.Done),
+                CountRow("Asleep", 5, StatusTone.Idle),
+            ),
+            sessionRows(sessions),
+        )
+        assertEquals(emptyList<CountRow>(), issueRows(IssueCounts(0u, 0u, 0u, 0u, 0u, 0u, 0u)))
+        assertEquals(
+            listOf(CountRow("Queued", 2, StatusTone.Working), CountRow("Failed", 1, StatusTone.Error)),
+            issueRows(IssueCounts(open = 0u, queued = 2u, running = 0u, waiting = 0u, done = 0u, failed = 1u, closed = 0u)),
+        )
+    }
+}

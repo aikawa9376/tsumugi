@@ -24,6 +24,14 @@ way.
 
 A session started for an issue is named on its tab by the issue's title.
 
+Every local issue has a number, the one `tsumugi issue list` prints and the
+agents' tools take ([from the command line](#from-the-command-line)), so the
+user can tell a bot "do issue #12". The window shows it, muted, before the
+issue's title wherever the issue is listed or opened: the Issues lists of a
+workspace and of a project, a project's started tasks and the Issues sheet.
+Only local issues carry it there; a GitHub issue keeps its own number, and a
+local issue stays marked as local beside it.
+
 Agents can save local issues from a conversation, including research findings
 and follow-up work. These issues also wait for the user to start them.
 
@@ -255,6 +263,12 @@ ends, but is itself never made to wait for a request already at work there.
 - Saving an issue or sending a task leaves no draft behind.
 - Each project keeps its own New Task draft.
 - A session started for an issue is named on its tab by the issue's title.
+- The work host tells the window each issue's number, the one the command
+  line lists, and a deletion never hands it on.
+- An issue's number reads as `#12`, and an issue the host has not numbered
+  shows none.
+- A local issue's row, a task's row and the Issues sheet show the number
+  before the title; a GitHub issue's row is unchanged.
 - The MCP task tools act for the caller and offer the leader, worker and bot choices.
 - An agent queues an open project task by number or id prefix with its launch choices.
 - An agent saves and queues a new task in the project's own folder.

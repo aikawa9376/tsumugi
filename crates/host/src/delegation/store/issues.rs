@@ -267,6 +267,7 @@ impl Store {
             let issue = LocalIssue {
                 members: Vec::new(),
                 id: row.get(0)?,
+                number: row.get::<_, i64>(8)?.unsigned_abs(),
                 dir: std::path::PathBuf::from(row.get::<_, String>(1)?),
                 title: row.get(2)?,
                 body: row.get(3)?,
@@ -823,6 +824,7 @@ mod tests {
     fn failed_project_task() -> tsumugi_model::LocalIssue {
         tsumugi_model::LocalIssue {
             id: "task".into(),
+            number: 0,
             dir: std::env::temp_dir().join("task-leader"),
             title: "Task".into(),
             body: String::new(),
@@ -1614,6 +1616,14 @@ mod tests {
             .map(|(number, issue)| (number, issue.id))
             .collect();
         assert_eq!(numbers, [(1, one.id), (3, three.id)]);
+        // The window is told the same numbers, on the issues themselves.
+        let told: Vec<_> = store
+            .local_issues()
+            .unwrap()
+            .into_iter()
+            .map(|issue| issue.number)
+            .collect();
+        assert_eq!(told, [1, 3]);
     }
 
     fn named(store: &Store, selector: &str) -> std::result::Result<String, Error> {

@@ -59,6 +59,17 @@ pub enum Typing {
     Pause { ms: u64 },
 }
 
+/// How a question with options is answered.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum QuestionAnswer {
+    /// The option the dialog draws under this number, `1` to `9`.
+    Option { number: u8 },
+    /// Words of the user's own, written under the number the dialog draws for
+    /// them, which follows the options.
+    Own { number: u8, text: String },
+}
+
 /// How a prompt is typed into a session of the agent it goes to, composed
 /// for the request numbered `asked`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]

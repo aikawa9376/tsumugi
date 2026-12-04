@@ -1,0 +1,901 @@
+//! The issues and tasks the phone shows, grouped under what they belong to,
+//! the overview of how the machine stands, and the issues the phone saves.
+//! All of it is made from the work the phone already holds.
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+
+use tsumugi_model::project::{Project, task_title};
+use tsumugi_model::{LocalIssue, LocalIssueState, NewLocalIssue, Priority, SessionId, State};
+use tsumugi_protocol::WorkSnapshot;
+
+/// What a group of issues belongs to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum GroupKind {
+    /// A project, whose issues are its tasks.
+    Project,
+    /// A repository or a directory on the work machine.
+    Directory,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct IssueEntry {
+    /// The number a person names the issue by; 0 when the work host sends
+    /// none.
+    pub number: u64,
+    pub id: String,
+    pub title: String,
+    pub body: String,
+    /// `open`, `queued`, `running` and the others, in one word.
+    pub state: String,
+    /// The state with how it ended, such as `done · unmerged`.
+    pub standing: String,
+    /// `high`, `normal` or `low`.
+    pub priority: String,
+    /// The numbers of the issues it follows that are not finished.
+    pub waiting_on: Vec<u64>,
+    pub error: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct IssueGroup {
+    pub kind: GroupKind,
+    /// The project's id, or the repository's or directory's path.
+    pub key: String,
+    pub name: String,
+    pub project: Option<String>,
+    pub directory: Option<String>,
+    pub archived: bool,
+    /// Whether an issue can be added to the group.
+    pub can_add: bool,
+    pub issues: Vec<IssueEntry>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, uniffi::Record)]
+pub struct SessionCounts {
+    pub starting: u32,
+    pub working: u32,
+    pub background: u32,
+    pub waiting: u32,
+    pub idle: u32,
+    pub done: u32,
+    pub failed: u32,
+    /// Asleep or exited.
+    pub resting: u32,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, uniffi::Record)]
+pub struct IssueCounts {
+    pub open: u32,
+    pub queued: u32,
+    pub running: u32,
+    pub waiting: u32,
+    pub done: u32,
+    pub failed: u32,
+    /// Closed or cancelled.
+    pub closed: u32,
+}
+
+impl IssueCounts {
+    fn add(&mut self, state: LocalIssueState) {
+        let count = match state {
+            LocalIssueState::Open => &mut self.open,
+            LocalIssueState::Queued => &mut self.queued,
+            LocalIssueState::Starting | LocalIssueState::Running => &mut self.running,
+            LocalIssueState::Waiting => &mut self.waiting,
+            LocalIssueState::Done => &mut self.done,
+            LocalIssueState::Failed => &mut self.failed,
+            LocalIssueState::Closed | LocalIssueState::Cancelled => &mut self.closed,
+        };
+        *count += 1;
+    }
+}
+
+/// A session that needs the user.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct NeedsYou {
+    pub session: String,
+    pub name: String,
+    pub workspace: String,
+    pub reason: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct ProjectStatus {
+    pub id: String,
+    pub name: String,
+    pub archived: bool,
+    pub tasks: IssueCounts,
+    /// The tasks running or waiting.
+    pub active: Vec<IssueEntry>,
+}
+
+/// How the machine stands, as the desktop's totals and board say it.
+#[derive(Debug, Clone, Default, PartialEq, Eq, uniffi::Record)]
+pub struct Overview {
+    pub sessions: SessionCounts,
+    pub needs_you: Vec<NeedsYou>,
+    pub projects: Vec<ProjectStatus>,
+    /// The issues of directories and repositories.
+    pub issues: IssueCounts,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, uniffi::Record)]
+pub struct Board {
+    pub groups: Vec<IssueGroup>,
+    pub overview: Overview,
+}
+
+/// What an issue is saved for.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
+pub enum IssueTarget {
+    Project { id: String },
+    Directory { path: String },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct NewIssue {
+    /// Chosen once for the issue, so that asking again saves it once. See
+    /// [`new_issue_id`].
+    pub id: String,
+    pub target: IssueTarget,
+    pub title: String,
+    pub body: String,
+}
+
+/// An id for an issue about to be saved.
+#[uniffi::export]
+pub fn new_issue_id() -> String {
+    SessionId::new().to_string()
+}
+
+/// The most characters a project's task title takes.
+#[uniffi::export]
+pub fn max_task_title_chars() -> u32 {
+    tsumugi_model::project::TASK_TITLE_CHARS as u32
+}
+
+impl NewIssue {
+    /// What the work host is asked to save, once the group it is for is one
+    /// of `board`'s and takes it.
+    pub fn request(&self, board: &Board) -> Result<NewLocalIssue, String> {
+        if self.id.parse::<SessionId>().is_err() {
+            return Err("The issue has no id of its own".into());
+        }
+        let title = self.title.trim();
+        if title.is_empty() {
+            return Err("The issue needs a title".into());
+        }
+        if title.len() > 256 || self.body.len() > 65536 {
+            return Err("The title or the request is too long".into());
+        }
+        let (project, dir) = match &self.target {
+            IssueTarget::Project { id } => {
+                if task_title(title).is_none() {
+                    return Err(format!(
+                        "A task's title is 1–{} characters; say the rest in its request",
+                        tsumugi_model::project::TASK_TITLE_CHARS
+                    ));
+                }
+                (Some(id.clone()), PathBuf::new())
+            }
+            IssueTarget::Directory { path } => (None, PathBuf::from(path)),
+        };
+        if !board.takes(&self.target) {
+            return Err("The group no longer takes an issue".into());
+        }
+        Ok(NewLocalIssue {
+            id: self.id.clone(),
+            dir,
+            title: title.into(),
+            body: self.body.clone(),
+            project,
+            priority: Priority::Normal,
+            after: Vec::new(),
+            bot: None,
+        })
+    }
+}
+
+impl Board {
+    /// Whether one of the groups shown takes an issue for `target`.
+    pub(crate) fn takes(&self, target: &IssueTarget) -> bool {
+        self.groups.iter().any(|group| {
+            group.can_add
+                && match target {
+                    IssueTarget::Project { id } => group.project.as_ref() == Some(id),
+                    IssueTarget::Directory { path } => group.directory.as_ref() == Some(path),
+                }
+        })
+    }
+}
+
+pub fn board(work: &WorkSnapshot) -> Board {
+    Board {
+        groups: groups(work),
+        overview: overview(work),
+    }
+}
+
+fn entry(work: &WorkSnapshot, issue: &LocalIssue) -> IssueEntry {
+    IssueEntry {
+        number: issue.number,
+        id: issue.id.clone(),
+        title: issue.title.clone(),
+        body: issue.body.clone(),
+        state: issue.state.word().into(),
+        standing: issue.standing().into(),
+        priority: issue.priority.word().into(),
+        waiting_on: issue
+            .waiting_on(&work.tree.local_issues)
+            .into_iter()
+            .map(|waited| waited.number)
+            .collect(),
+        error: issue.error.clone(),
+    }
+}
+
+/// The issues by how soon they are to be worked, in the order saved within
+/// one priority.
+fn ordered<'a>(
+    work: &'a WorkSnapshot,
+    mut issues: Vec<&'a LocalIssue>,
+) -> impl Iterator<Item = IssueEntry> + 'a {
+    issues.sort_by_key(|issue| issue.priority);
+    issues.into_iter().map(|issue| entry(work, issue))
+}
+
+fn groups(work: &WorkSnapshot) -> Vec<IssueGroup> {
+    let issues = &work.tree.local_issues;
+    let mut groups: Vec<IssueGroup> = Vec::new();
+    for project in &work.tree.projects {
+        let tasks: Vec<_> = issues
+            .iter()
+            .filter(|issue| issue.project.as_deref() == Some(&project.id))
+            .collect();
+        if project.archived && tasks.is_empty() {
+            continue;
+        }
+        groups.push(project_group(work, project, tasks));
+    }
+    // Tasks of a project the host no longer lists keep a group of their own.
+    let mut orphans: BTreeMap<&str, Vec<&LocalIssue>> = BTreeMap::new();
+    for issue in issues {
+        if let Some(id) = issue.project.as_deref()
+            && !work.tree.projects.iter().any(|project| project.id == id)
+        {
+            orphans.entry(id).or_default().push(issue);
+        }
+    }
+    for (id, tasks) in orphans {
+        groups.push(IssueGroup {
+            kind: GroupKind::Project,
+            key: id.into(),
+            name: "Removed project".into(),
+            project: Some(id.into()),
+            directory: None,
+            archived: true,
+            can_add: false,
+            issues: ordered(work, tasks).collect(),
+        });
+    }
+
+    let workspaces: Vec<_> = work
+        .tree
+        .listed
+        .iter()
+        .flat_map(|listed| listed.tree.workspaces.iter())
+        .filter(|workspace| !workspace.scratch)
+        .collect();
+    let mut directories: BTreeMap<PathBuf, (String, Vec<&LocalIssue>)> = workspaces
+        .iter()
+        .map(|workspace| (workspace.root.clone(), (workspace.name.clone(), Vec::new())))
+        .collect();
+    for issue in issues.iter().filter(|issue| issue.project.is_none()) {
+        let home = workspaces
+            .iter()
+            .filter(|workspace| {
+                workspace.root == issue.dir
+                    || workspace
+                        .worktrees
+                        .iter()
+                        .any(|node| issue.dir.starts_with(&node.worktree.path))
+                    || issue.dir.starts_with(&workspace.root)
+            })
+            .max_by_key(|workspace| workspace.root.components().count())
+            .map(|workspace| workspace.root.clone())
+            .unwrap_or_else(|| issue.dir.clone());
+        directories
+            .entry(home)
+            .or_insert_with_key(|dir| (named(dir), Vec::new()))
+            .1
+            .push(issue);
+    }
+    let mut directories: Vec<_> = directories.into_iter().collect();
+    directories.sort_by(|(a, (a_name, _)), (b, (b_name, _))| (a_name, a).cmp(&(b_name, b)));
+    for (dir, (name, issues)) in directories {
+        let path = dir.to_string_lossy().into_owned();
+        groups.push(IssueGroup {
+            kind: GroupKind::Directory,
+            key: path.clone(),
+            name,
+            project: None,
+            directory: Some(path),
+            archived: false,
+            can_add: true,
+            issues: ordered(work, issues).collect(),
+        });
+    }
+    groups
+}
+
+fn project_group(work: &WorkSnapshot, project: &Project, tasks: Vec<&LocalIssue>) -> IssueGroup {
+    IssueGroup {
+        kind: GroupKind::Project,
+        key: project.id.clone(),
+        name: project.name.clone(),
+        project: Some(project.id.clone()),
+        directory: None,
+        archived: project.archived,
+        can_add: !project.archived,
+        issues: ordered(work, tasks).collect(),
+    }
+}
+
+/// A directory outside any workspace, by its last part.
+fn named(dir: &Path) -> String {
+    dir.file_name()
+        .map_or_else(|| dir.to_string_lossy(), |name| name.to_string_lossy())
+        .into_owned()
+}
+
+fn overview(work: &WorkSnapshot) -> Overview {
+    let mut overview = Overview::default();
+    if let Some(listed) = &work.tree.listed {
+        for (workspace, session) in listed.tree.sessions() {
+            if session.rest.is_some() {
+                overview.sessions.resting += 1;
+                continue;
+            }
+            let counts = &mut overview.sessions;
+            let reason = match &session.state {
+                State::Starting => {
+                    counts.starting += 1;
+                    None
+                }
+                State::Working => {
+                    counts.working += 1;
+                    None
+                }
+                State::Background => {
+                    counts.background += 1;
+                    None
+                }
+                State::Waiting(wait) => {
+                    counts.waiting += 1;
+                    Some(wait.to_string())
+                }
+                State::Idle | State::Awaiting => {
+                    counts.idle += 1;
+                    None
+                }
+                State::Done => {
+                    counts.done += 1;
+                    work.tree
+                        .waits
+                        .contains_key(&session.id)
+                        .then(|| "its turn ended".to_owned())
+                }
+                State::Failed => {
+                    counts.failed += 1;
+                    Some("failed".into())
+                }
+            };
+            if let Some(reason) = reason {
+                overview.needs_you.push(NeedsYou {
+                    session: session.id.clone(),
+                    name: session.name.clone(),
+                    workspace: workspace.into(),
+                    reason,
+                });
+            }
+        }
+    }
+    for project in &work.tree.projects {
+        let mut status = ProjectStatus {
+            id: project.id.clone(),
+            name: project.name.clone(),
+            archived: project.archived,
+            tasks: IssueCounts::default(),
+            active: Vec::new(),
+        };
+        let tasks = work
+            .tree
+            .local_issues
+            .iter()
+            .filter(|issue| issue.project.as_deref() == Some(&project.id));
+        let mut active = Vec::new();
+        for task in tasks {
+            status.tasks.add(task.state);
+            if matches!(
+                task.state,
+                LocalIssueState::Starting | LocalIssueState::Running | LocalIssueState::Waiting
+            ) {
+                active.push(task);
+            }
+        }
+        if project.archived && active.is_empty() {
+            continue;
+        }
+        status.active = ordered(work, active).collect();
+        overview.projects.push(status);
+    }
+    for issue in work
+        .tree
+        .local_issues
+        .iter()
+        .filter(|issue| issue.project.is_none())
+    {
+        overview.issues.add(issue.state);
+    }
+    overview
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tsumugi_model::testing::{project, session};
+    use tsumugi_model::{Tree, Wait, WorkspaceNode, Worktree, WorktreeNode};
+    use tsumugi_protocol::testing::snapshot;
+    use tsumugi_protocol::{Listed, WorkSnapshot};
+
+    fn issue(
+        id: &str,
+        dir: &str,
+        project: Option<&str>,
+        state: LocalIssueState,
+        priority: Priority,
+    ) -> LocalIssue {
+        LocalIssue {
+            id: id.into(),
+            number: 0,
+            dir: dir.into(),
+            title: format!("Title of {id}"),
+            body: String::new(),
+            state,
+            record: None,
+            session: None,
+            error: None,
+            schedule: None,
+            attempts: Vec::new(),
+            project: project.map(Into::into),
+            members: Vec::new(),
+            priority,
+            after: Vec::new(),
+            bot: None,
+        }
+    }
+
+    fn workspace(root: &str, name: &str, scratch: bool) -> WorkspaceNode {
+        WorkspaceNode {
+            root: root.into(),
+            name: name.into(),
+            git: true,
+            scratch,
+            branch: None,
+            worktrees: vec![WorktreeNode {
+                worktree: Worktree {
+                    path: root.into(),
+                    repo: root.into(),
+                    branch: None,
+                },
+                sessions: Vec::new(),
+                terminals: Vec::new(),
+            }],
+        }
+    }
+
+    /// The work with `issues`, each given the number `numbered` names by its id.
+    fn work(mut issues: Vec<LocalIssue>, numbered: &[(&str, u64)]) -> WorkSnapshot {
+        for issue in &mut issues {
+            issue.number = numbered
+                .iter()
+                .find_map(|(id, n)| (*id == issue.id).then_some(*n))
+                .unwrap_or(0);
+        }
+        snapshot()
+            .with(|work| {
+                work.tree.local_issues = issues;
+                work.tree.projects = vec![
+                    project("api", "API").build(),
+                    project("web", "Web").build(),
+                    project("old", "Old").archived().build(),
+                    project("shelved", "Shelved").archived().build(),
+                ];
+                work.tree.listed = Some(Box::new(Listed {
+                    tree: Tree {
+                        workspaces: vec![
+                            workspace("/code/tsumugi", "tsumugi", false),
+                            workspace("/scratch", "scratch", true),
+                        ],
+                    },
+                    ..Listed::default()
+                }));
+            })
+            .build()
+    }
+
+    #[test]
+    fn the_phone_lists_issues_and_tasks_with_their_numbers_grouped_under_their_project_or_directory()
+     {
+        let work = work(
+            vec![
+                issue(
+                    "t1",
+                    "/data/api/t1",
+                    Some("api"),
+                    LocalIssueState::Open,
+                    Priority::Normal,
+                ),
+                issue(
+                    "i1",
+                    "/code/tsumugi",
+                    None,
+                    LocalIssueState::Open,
+                    Priority::Normal,
+                ),
+                issue(
+                    "i2",
+                    "/code/tsumugi/crates/mobile",
+                    None,
+                    LocalIssueState::Open,
+                    Priority::Normal,
+                ),
+                issue(
+                    "i3",
+                    "/scratch/notes",
+                    None,
+                    LocalIssueState::Open,
+                    Priority::Normal,
+                ),
+                issue(
+                    "i4",
+                    "/elsewhere/docs",
+                    None,
+                    LocalIssueState::Done,
+                    Priority::Normal,
+                ),
+            ],
+            &[("t1", 4), ("i1", 5), ("i2", 6), ("i3", 7), ("i4", 8)],
+        );
+
+        let groups = board(&work).groups;
+
+        let seen: Vec<_> = groups
+            .iter()
+            .map(|g| {
+                (
+                    g.kind,
+                    g.name.as_str(),
+                    g.issues.iter().map(|i| i.number).collect::<Vec<_>>(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            seen,
+            [
+                (GroupKind::Project, "API", vec![4]),
+                (GroupKind::Project, "Web", vec![]),
+                (GroupKind::Directory, "docs", vec![8]),
+                (GroupKind::Directory, "notes", vec![7]),
+                (GroupKind::Directory, "tsumugi", vec![5, 6]),
+            ]
+        );
+        assert_eq!(groups[0].project.as_deref(), Some("api"));
+        assert_eq!(groups[0].directory, None);
+        assert_eq!(groups[4].directory.as_deref(), Some("/code/tsumugi"));
+        assert_eq!(groups[4].project, None);
+        assert_eq!(groups[0].issues[0].id, "t1");
+        assert_eq!(groups[0].issues[0].state, "open");
+    }
+
+    #[test]
+    fn a_group_that_holds_no_issue_yet_can_take_one_and_an_archived_project_cannot() {
+        let work = work(
+            vec![issue(
+                "t1",
+                "/d",
+                Some("old"),
+                LocalIssueState::Done,
+                Priority::Normal,
+            )],
+            &[],
+        );
+
+        let groups = board(&work).groups;
+
+        let can_add = |name: &str| groups.iter().find(|g| g.name == name).map(|g| g.can_add);
+        assert_eq!(can_add("Web"), Some(true));
+        assert_eq!(can_add("tsumugi"), Some(true));
+        assert_eq!(can_add("Old"), Some(false));
+        assert_eq!(
+            can_add("Shelved"),
+            None,
+            "an archived project with no task is not listed"
+        );
+    }
+
+    #[test]
+    fn the_tasks_of_a_project_the_host_no_longer_lists_keep_a_group_that_takes_nothing() {
+        let work = work(
+            vec![issue(
+                "t1",
+                "/d",
+                Some("gone"),
+                LocalIssueState::Done,
+                Priority::Normal,
+            )],
+            &[("t1", 1)],
+        );
+
+        let groups = board(&work).groups;
+
+        let gone = groups.iter().find(|g| g.key == "gone").unwrap();
+        assert_eq!(gone.issues.len(), 1);
+        assert!(!gone.can_add);
+    }
+
+    #[test]
+    fn issues_sort_by_priority_and_then_by_the_order_they_were_saved_and_say_what_they_wait_on() {
+        let mut waits = issue(
+            "c",
+            "/d",
+            Some("api"),
+            LocalIssueState::Open,
+            Priority::Normal,
+        );
+        waits.after = vec!["a".into(), "b".into()];
+        let work = work(
+            vec![
+                issue("a", "/d", Some("api"), LocalIssueState::Open, Priority::Low),
+                issue(
+                    "b",
+                    "/d",
+                    Some("api"),
+                    LocalIssueState::Done,
+                    Priority::High,
+                ),
+                waits,
+                issue(
+                    "d",
+                    "/d",
+                    Some("api"),
+                    LocalIssueState::Open,
+                    Priority::Normal,
+                ),
+            ],
+            &[("a", 1), ("b", 2), ("c", 3), ("d", 4)],
+        );
+
+        let api = &board(&work).groups[0];
+
+        let order: Vec<_> = api.issues.iter().map(|i| i.number).collect();
+        assert_eq!(order, [2, 3, 4, 1]);
+        assert_eq!(
+            api.issues[1].waiting_on,
+            [1],
+            "the finished one holds nothing back"
+        );
+        assert_eq!(api.issues[0].priority, "high");
+    }
+
+    #[test]
+    fn an_issue_a_host_sent_no_number_for_reads_as_number_0() {
+        let work = work(
+            vec![issue(
+                "a",
+                "/d",
+                Some("api"),
+                LocalIssueState::Open,
+                Priority::Normal,
+            )],
+            &[],
+        );
+
+        assert_eq!(board(&work).groups[0].issues[0].number, 0);
+    }
+
+    #[test]
+    fn the_overview_counts_sessions_by_state_and_names_those_waiting_on_the_user() {
+        let mut work = work(Vec::new(), &[]);
+        let sessions = [
+            session("w1").state(State::Working),
+            session("w2").state(State::Working),
+            session("p")
+                .name("Permission")
+                .state(State::Waiting(Wait::Permission)),
+            session("t").name("Turn ended").state(State::Done),
+            session("d").state(State::Done),
+            session("f").name("Broken").state(State::Failed),
+            session("s")
+                .state(State::Idle)
+                .rest(tsumugi_model::Rest::Hibernated),
+            session("i").state(State::Awaiting),
+        ];
+        work.tree.listed.as_mut().unwrap().tree.workspaces[0].worktrees[0].sessions =
+            sessions.into_iter().map(Into::into).collect();
+        work.tree.waits.insert("t".into(), 3);
+
+        let overview = board(&work).overview;
+
+        assert_eq!(
+            overview.sessions,
+            SessionCounts {
+                working: 2,
+                waiting: 1,
+                done: 2,
+                failed: 1,
+                idle: 1,
+                resting: 1,
+                ..SessionCounts::default()
+            }
+        );
+        let needs: Vec<_> = overview
+            .needs_you
+            .iter()
+            .map(|n| (n.name.as_str(), n.reason.as_str(), n.workspace.as_str()))
+            .collect();
+        assert_eq!(
+            needs,
+            [
+                ("Permission", "permission prompt", "tsumugi"),
+                ("Turn ended", "its turn ended", "tsumugi"),
+                ("Broken", "failed", "tsumugi"),
+            ]
+        );
+    }
+
+    #[test]
+    fn the_overview_counts_each_projects_tasks_by_state_and_lists_the_running_and_waiting_ones() {
+        use LocalIssueState::*;
+        let task = |id: &str, state| issue(id, "/d", Some("api"), state, Priority::Normal);
+        let work = work(
+            vec![
+                task("a", Open),
+                task("b", Queued),
+                task("c", Starting),
+                task("d", Running),
+                task("e", Waiting),
+                task("f", Done),
+                task("g", Failed),
+                task("h", Closed),
+                task("i", Cancelled),
+                issue("j", "/code/tsumugi", None, Open, Priority::Normal),
+                issue("k", "/code/tsumugi", None, Running, Priority::Normal),
+                issue("l", "/d", Some("old"), Running, Priority::Normal),
+            ],
+            &[("c", 3), ("d", 4), ("e", 5), ("l", 12)],
+        );
+
+        let overview = board(&work).overview;
+
+        let names: Vec<_> = overview.projects.iter().map(|p| p.name.as_str()).collect();
+        assert_eq!(
+            names,
+            ["API", "Web", "Old"],
+            "an archived project shows while it works"
+        );
+        assert_eq!(
+            overview.projects[0].tasks,
+            IssueCounts {
+                open: 1,
+                queued: 1,
+                running: 2,
+                waiting: 1,
+                done: 1,
+                failed: 1,
+                closed: 2
+            }
+        );
+        let active: Vec<_> = overview.projects[0]
+            .active
+            .iter()
+            .map(|t| (t.number, t.title.as_str()))
+            .collect();
+        assert_eq!(
+            active,
+            [(3, "Title of c"), (4, "Title of d"), (5, "Title of e")]
+        );
+        assert_eq!(overview.projects[1].tasks, IssueCounts::default());
+        assert_eq!(
+            overview.issues,
+            IssueCounts {
+                open: 1,
+                running: 1,
+                ..IssueCounts::default()
+            }
+        );
+    }
+
+    fn new(target: IssueTarget, title: &str) -> NewIssue {
+        NewIssue {
+            id: new_issue_id(),
+            target,
+            title: title.into(),
+            body: "Why".into(),
+        }
+    }
+
+    fn api() -> IssueTarget {
+        IssueTarget::Project { id: "api".into() }
+    }
+
+    fn tsumugi() -> IssueTarget {
+        IssueTarget::Directory {
+            path: "/code/tsumugi".into(),
+        }
+    }
+
+    #[test]
+    fn an_issue_is_saved_for_a_project_or_a_directory_with_the_id_the_app_chose() {
+        let board = board(&work(Vec::new(), &[]));
+
+        let task = new(api(), "  Fix login  ").request(&board).unwrap();
+        let issue = new(tsumugi(), "Fix login").request(&board).unwrap();
+
+        assert_eq!(task.project.as_deref(), Some("api"));
+        assert_eq!(task.title, "Fix login");
+        assert_eq!(task.body, "Why");
+        assert_eq!(issue.project, None);
+        assert_eq!(issue.dir, PathBuf::from("/code/tsumugi"));
+        let chosen = new(tsumugi(), "Again");
+        assert_eq!(
+            chosen.request(&board).unwrap().id,
+            chosen.request(&board).unwrap().id,
+            "asking again names the same issue"
+        );
+    }
+
+    #[test]
+    fn a_task_title_longer_than_twenty_five_characters_is_refused_before_it_is_sent() {
+        let board = board(&work(Vec::new(), &[]));
+
+        let exact = "あ".repeat(25);
+        assert!(new(api(), &exact).request(&board).is_ok());
+        assert!(new(api(), &"あ".repeat(26)).request(&board).is_err());
+        assert!(
+            new(tsumugi(), &"a".repeat(100)).request(&board).is_ok(),
+            "an issue of a directory has no such limit"
+        );
+    }
+
+    #[test]
+    fn an_issue_without_a_title_or_an_id_or_a_group_that_takes_it_is_refused() {
+        let board = board(&work(Vec::new(), &[]));
+
+        assert!(new(api(), "   ").request(&board).is_err());
+        let mut nameless = new(api(), "Fix");
+        nameless.id = "not an id".into();
+        assert!(nameless.request(&board).is_err());
+        assert!(
+            new(IssueTarget::Project { id: "old".into() }, "Fix")
+                .request(&board)
+                .is_err()
+        );
+        assert!(
+            new(IssueTarget::Project { id: "nope".into() }, "Fix")
+                .request(&board)
+                .is_err()
+        );
+        assert!(
+            new(
+                IssueTarget::Directory {
+                    path: "/etc".into()
+                },
+                "Fix"
+            )
+            .request(&board)
+            .is_err()
+        );
+    }
+}

@@ -790,6 +790,7 @@ fn the_status_line_says_why_the_sessions_cannot_be_listed_while_they_cannot() {
 #[test]
 fn a_task_s_folder_is_named_by_the_task_s_title() {
     let task = tsumugi_model::LocalIssue {
+        number: 0,
         members: Vec::new(),
         id: "29cf7517".into(),
         dir: "/tasks/29cf7517".into(),
@@ -816,6 +817,7 @@ fn a_task_s_folder_is_named_by_the_task_s_title() {
 #[test]
 fn a_session_started_for_an_issue_is_named_on_its_tab_by_the_issue_s_title() {
     let issue = |id: &str, title: &str, session: Option<&str>| tsumugi_model::LocalIssue {
+        number: 0,
         members: Vec::new(),
         id: id.into(),
         dir: "/r".into(),
