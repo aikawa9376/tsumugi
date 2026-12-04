@@ -58,6 +58,12 @@ numbered wait names that wait, so the work host refuses it if another client
 answered it or the session moved on. Messages can also be sent when a session
 accepts its normal prompt outside a numbered wait.
 
+When a session can take a reply, the conversation's input field indicates
+that it is waiting. On a device with a speech recognizer, you can dictate in
+the device's language to add text to the draft and review it before sending.
+The app asks the recognizer to work offline. The recognizer may use its
+network service, depending on the provider.
+
 The app keeps a draft for each session on each machine until the host confirms
 it was typed. It distinguishes a send that never reached the host, a refusal,
 and an unconfirmed outcome. The app never resends by itself. An unconfirmed
@@ -139,6 +145,9 @@ using the same signing key to begin receiving updates.
 ## Tests
 
 - the phone lists bot names with their project and stable address
+- only a conversation with a reply target moves its waiting status into the input field
+- dictation appends the first usable result and preserves the existing draft
+- dictation respects existing whitespace and leaves a draft alone without a result
 - updates are served only to paired clients without consulting the work host
 - an update channel opened after revocation is refused
 - publication is monotonic and an open download keeps its original bytes
