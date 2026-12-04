@@ -12,6 +12,15 @@
         android:allowBackup="false"
         android:supportsRtl="true"
         android:theme="@android:style/Theme.Material.NoActionBar">
+        <provider
+            android:name=".PromptCameraProvider"
+            android:authorities="${applicationId}.prompt-camera"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/prompt_camera_paths" />
+        </provider>
         <activity
             android:name=".MainActivity"
             android:exported="true"

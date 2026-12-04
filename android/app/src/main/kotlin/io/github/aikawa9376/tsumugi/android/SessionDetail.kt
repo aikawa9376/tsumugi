@@ -71,6 +71,8 @@ internal fun SessionPane(
     showTitle: Boolean,
     modifier: Modifier,
     onDraft: (SessionKey, String) -> Unit,
+    onPickImage: (SessionKey, ImageSource) -> Unit,
+    onRemoveImage: (SessionKey, DraftImage) -> Unit,
     onSend: (PromptTarget) -> Unit,
     onAllowAnotherSend: (SessionKey) -> Unit,
 ) {
@@ -120,14 +122,19 @@ internal fun SessionPane(
             if (!timeline) {
                 val target = session.target(selection, screen.generation)
                 val draft = screen.drafts[selection]
-                if (target != null || draft.text.isNotEmpty() || draft.sending || draft.delivery != null) {
+                if (target != null || draft.text.isNotEmpty() || draft.images.isNotEmpty() ||
+                    draft.preparingImage || draft.imageProblem != null || draft.sending || draft.delivery != null
+                ) {
                     Composer(
                         draft = draft,
                         note = if (target == null) draft.delivery else screen.drafts.note(target),
                         reply = target?.wait != null,
                         compactHeight = compactHeight,
                         canSend = target != null && screen.standing == Standing.Live && screen.drafts.canSend(target),
+                        canAttach = screen.drafts.canAttach(selection),
                         onDraft = { onDraft(selection, it) },
+                        onPickImage = { onPickImage(selection, it) },
+                        onRemoveImage = { onRemoveImage(selection, it) },
                         onSend = { if (target != null) onSend(target) },
                         onAllowAnotherSend = { onAllowAnotherSend(selection) },
                     )
@@ -379,7 +386,10 @@ private fun Composer(
     reply: Boolean,
     compactHeight: Boolean,
     canSend: Boolean,
+    canAttach: Boolean,
     onDraft: (String) -> Unit,
+    onPickImage: (ImageSource) -> Unit,
+    onRemoveImage: (DraftImage) -> Unit,
     onSend: () -> Unit,
     onAllowAnotherSend: () -> Unit,
 ) {
@@ -411,11 +421,13 @@ private fun Composer(
                 if (draft.canAllowAnotherSend) {
                     TextButton(onClick = onAllowAnotherSend) { Text("Allow another send") }
                 }
+                ComposerImages(draft, compactHeight, onRemoveImage)
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.Bottom,
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
+                    AttachImageButton(canAttach, onPickImage, Modifier.padding(bottom = 4.dp))
                     OutlinedTextField(
                         value = draft.text,
                         onValueChange = onDraft,

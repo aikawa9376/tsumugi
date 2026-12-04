@@ -4,6 +4,8 @@ data class SessionKey(val machine: String, val session: String)
 
 data class PromptTarget(val session: SessionKey, val generation: String, val wait: ULong? = null)
 
+class DraftImage(val mime: String, val bytes: ByteArray)
+
 sealed interface Delivery {
     data object Sent : Delivery
     data class NotSent(val why: String) : Delivery
@@ -17,6 +19,9 @@ data class Draft(
     val sending: Boolean = false,
     val delivery: Delivery? = null,
     val deliveryTarget: PromptTarget? = null,
+    val images: List<DraftImage> = emptyList(),
+    val preparingImage: Boolean = false,
+    val imageProblem: String? = null,
 ) {
     val canAllowAnotherSend: Boolean
         get() = deliveryTarget?.wait == null && delivery is Delivery.Unknown
@@ -32,6 +37,28 @@ class Drafts(private val bySession: Map<SessionKey, Draft> = emptyMap()) {
 
     fun edit(session: SessionKey, text: String) = change(session) {
         if (it.sending) it else it.copy(text = text)
+    }
+
+    fun canAttach(session: SessionKey): Boolean = get(session).let {
+        !it.sending && !it.preparingImage && it.images.size < MaxPromptImages
+    }
+
+    fun preparingImage(session: SessionKey) = change(session) {
+        it.copy(preparingImage = true, imageProblem = null)
+    }
+
+    fun attach(session: SessionKey, image: DraftImage) = change(session) {
+        if (it.sending || it.images.size >= MaxPromptImages) it else {
+            it.copy(images = it.images + image, preparingImage = false, imageProblem = null)
+        }
+    }
+
+    fun imageFailed(session: SessionKey, message: String) = change(session) {
+        it.copy(preparingImage = false, imageProblem = message)
+    }
+
+    fun removeImage(session: SessionKey, image: DraftImage) = change(session) {
+        if (it.sending) it else it.copy(images = it.images - image, imageProblem = null)
     }
 
     fun sending(target: PromptTarget) = change(target.session) {
@@ -53,7 +80,7 @@ class Drafts(private val bySession: Map<SessionKey, Draft> = emptyMap()) {
     fun canSend(target: PromptTarget): Boolean {
         val draft = get(target.session)
         val delivery = note(target)
-        return !draft.sending && draft.text.isNotBlank() &&
+        return !draft.sending && !draft.preparingImage && (draft.text.isNotBlank() || draft.images.isNotEmpty()) &&
             delivery !is Delivery.Unknown && delivery !is Delivery.Held &&
             (target.wait == null || delivery != Delivery.Sent)
     }
@@ -61,3 +88,5 @@ class Drafts(private val bySession: Map<SessionKey, Draft> = emptyMap()) {
     private fun change(session: SessionKey, update: (Draft) -> Draft) =
         Drafts(bySession + (session to update(get(session))))
 }
+
+private const val MaxPromptImages = 4

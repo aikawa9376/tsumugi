@@ -3,6 +3,7 @@ package io.github.aikawa9376.tsumugi.android
 import android.app.Application
 import android.content.Intent
 import android.content.pm.PackageInstaller
+import android.graphics.ImageDecoder
 import android.net.wifi.WifiManager
 import android.os.Build
 import androidx.core.content.IntentCompat
@@ -12,11 +13,13 @@ import io.github.aikawa9376.tsumugi.core.BotProject
 import io.github.aikawa9376.tsumugi.core.DiscoveredMachine
 import io.github.aikawa9376.tsumugi.core.MachineEntry
 import io.github.aikawa9376.tsumugi.core.Multicast
+import io.github.aikawa9376.tsumugi.core.OutgoingPrompt
 import io.github.aikawa9376.tsumugi.core.PairListener
 import io.github.aikawa9376.tsumugi.core.PairStep
 import io.github.aikawa9376.tsumugi.core.Phone
 import io.github.aikawa9376.tsumugi.core.PhoneException
 import io.github.aikawa9376.tsumugi.core.Prompt
+import io.github.aikawa9376.tsumugi.core.PromptImage
 import io.github.aikawa9376.tsumugi.core.ReplyOutcome
 import io.github.aikawa9376.tsumugi.core.SessionDetail
 import io.github.aikawa9376.tsumugi.core.SessionEntry
@@ -28,7 +31,9 @@ import com.sun.jna.Library
 import com.sun.jna.Native
 import io.github.aikawa9376.tsumugi.core.WorkListener
 import io.github.aikawa9376.tsumugi.core.WorkWatch
+import io.github.aikawa9376.tsumugi.core.maxPromptImageBytes
 import java.io.File
+import java.io.IOException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -344,6 +349,34 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
         state.update { it.copy(drafts = it.drafts.edit(session, text)) }
     }
 
+    fun importImage(session: SessionKey, source: ImageDecoder.Source, temporary: File? = null) {
+        if (!state.value.drafts.canAttach(session)) {
+            temporary?.delete()
+            return
+        }
+        state.update { it.copy(drafts = it.drafts.preparingImage(session)) }
+        viewModelScope.launch {
+            try {
+                val image = withContext(Dispatchers.IO) { preparePromptImage(source, maxPromptImageBytes().toInt()) }
+                state.update { it.copy(drafts = it.drafts.attach(session, image)) }
+            } catch (_: IOException) {
+                imageFailed(session, "Could not prepare this image")
+            } catch (_: SecurityException) {
+                imageFailed(session, "Android could not read this image")
+            } finally {
+                temporary?.delete()
+            }
+        }
+    }
+
+    fun imageFailed(session: SessionKey, message: String) {
+        state.update { it.copy(drafts = it.drafts.imageFailed(session, message)) }
+    }
+
+    fun removeImage(session: SessionKey, image: DraftImage) {
+        state.update { it.copy(drafts = it.drafts.removeImage(session, image)) }
+    }
+
     fun allowAnotherSend(session: SessionKey) {
         state.update { it.copy(drafts = it.drafts.allowAnotherSend(session)) }
     }
@@ -356,12 +389,20 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
         ) return
         val session = screen.sessions.firstOrNull { it.session == target.session.session } ?: return
         if (session.target(target.session, screen.generation) != target) return
-        val text = screen.drafts[target.session].text
+        val draft = screen.drafts[target.session]
+        val prompt = OutgoingPrompt(
+            generation = target.generation,
+            session = session.session,
+            agent = session.agentKey,
+            wait = target.wait,
+            text = draft.text,
+            images = draft.images.map { PromptImage(it.mime, it.bytes) },
+        )
         state.update { it.copy(drafts = it.drafts.sending(target)) }
         viewModelScope.launch {
             val delivery = withContext(Dispatchers.IO) {
                 try {
-                    when (val outcome = phone.sendPrompt(watch, target.generation, session.session, session.agentKey, target.wait, text)) {
+                    when (val outcome = phone.sendPrompt(watch, prompt)) {
                         ReplyOutcome.Sent -> Delivery.Sent
                         is ReplyOutcome.NotSent -> Delivery.NotSent(outcome.why)
                         is ReplyOutcome.Refused -> Delivery.Refused(outcome.why)

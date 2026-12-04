@@ -86,4 +86,42 @@ class DraftsTest {
         assertFalse(Drafts().edit(session, "  ").canSend(message))
         assertTrue(Drafts().edit(session, "y").canSend(message))
     }
+
+    @Test
+    fun images_alone_can_be_sent_as_messages_or_replies_and_removed_from_the_draft() {
+        val image = DraftImage("image/jpeg", byteArrayOf(1))
+        val drafts = Drafts().attach(session, image)
+
+        assertTrue(drafts.canSend(message))
+        assertTrue(drafts.canSend(wait))
+        assertFalse(drafts.removeImage(session, image).canSend(message))
+    }
+
+    @Test
+    fun attachments_stay_with_their_draft_until_delivery_is_confirmed() {
+        val image = DraftImage("image/jpeg", byteArrayOf(1))
+        val elsewhere = SessionKey("other machine", "a")
+        val drafts = Drafts().attach(elsewhere, image).attach(session, image).edit(session, "look").sending(wait)
+
+        for (failure in listOf(Delivery.NotSent("upload failed"), Delivery.Refused("moved on"), Delivery.Unknown("lost"))) {
+            val retained = drafts.settled(wait, failure)
+            assertEquals(listOf(image), retained[session].images)
+            assertEquals("look", retained[session].text)
+        }
+        val sent = drafts.settled(wait, Delivery.Sent)
+        assertTrue(sent[session].images.isEmpty())
+        assertEquals(listOf(image), sent[elsewhere].images)
+    }
+
+    @Test
+    fun the_draft_allows_up_to_four_images_and_locks_them_during_a_send() {
+        val images = (1..5).map { DraftImage("image/jpeg", byteArrayOf(it.toByte())) }
+        val full = images.fold(Drafts()) { drafts, image -> drafts.attach(session, image) }
+        assertEquals(images.take(4), full[session].images)
+        assertFalse(full.canAttach(session))
+
+        val ready = Drafts().attach(session, images[0]).sending(message)
+        assertFalse(ready.canAttach(session))
+        assertEquals(listOf(images[0]), ready.removeImage(session, images[0]).attach(session, images[1])[session].images)
+    }
 }

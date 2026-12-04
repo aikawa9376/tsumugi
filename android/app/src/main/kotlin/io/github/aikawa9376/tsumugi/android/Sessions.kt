@@ -91,7 +91,7 @@ internal fun sessionSections(sessions: List<SessionEntry>): Pair<List<SessionEnt
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun WorkScreen(
+internal fun WorkScreen(
     screen: Screen,
     onSelect: (String) -> Unit,
     onAdd: () -> Unit,
@@ -99,6 +99,8 @@ fun WorkScreen(
     onOpen: (SessionKey?) -> Unit,
     onOpenBot: (String, String) -> Unit,
     onDraft: (SessionKey, String) -> Unit,
+    onPickImage: (SessionKey, ImageSource) -> Unit,
+    onRemoveImage: (SessionKey, DraftImage) -> Unit,
     onSend: (PromptTarget) -> Unit,
     onAllowAnotherSend: (SessionKey) -> Unit,
     onDownloadUpdate: () -> Unit,
@@ -195,6 +197,8 @@ fun WorkScreen(
                                         showTitle = split,
                                         modifier = Modifier.widthIn(max = 760.dp).fillMaxSize(),
                                         onDraft = onDraft,
+                                        onPickImage = onPickImage,
+                                        onRemoveImage = onRemoveImage,
                                         onSend = onSend,
                                         onAllowAnotherSend = onAllowAnotherSend,
                                     )

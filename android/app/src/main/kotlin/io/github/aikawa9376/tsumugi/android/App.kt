@@ -29,6 +29,7 @@ import io.github.aikawa9376.tsumugi.core.MachineEntry
 @Composable
 fun App(model: WorkModel, onInstallUpdate: () -> Unit) {
     val screen by model.screen.collectAsStateWithLifecycle()
+    val pickImage = rememberImagePicker(model)
     var adding by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<MachineEntry?>(null) }
     val pairing = screen.pairing
@@ -53,6 +54,8 @@ fun App(model: WorkModel, onInstallUpdate: () -> Unit) {
             onOpen = model::openSession,
             onOpenBot = model::openBot,
             onDraft = model::edit,
+            onPickImage = pickImage,
+            onRemoveImage = model::removeImage,
             onSend = model::send,
             onAllowAnotherSend = model::allowAnotherSend,
             onDownloadUpdate = model::downloadUpdate,

@@ -4,8 +4,10 @@
 //! once under its own stamp.
 
 use std::collections::BTreeSet;
+use std::path::PathBuf;
 use std::time::Duration;
 
+use base64::Engine;
 use tokio::io::{AsyncWriteExt, BufReader, ReadHalf, WriteHalf};
 use tokio::net::TcpStream;
 use tokio::sync::watch::Receiver;
@@ -18,6 +20,7 @@ use tsumugi_protocol::{
     Request, SPOKEN, Sight, Version, WorkSnapshot, agree, decode, encode,
 };
 
+use crate::OutgoingPrompt;
 use crate::reply::{Outcome, settled};
 use crate::sessions::{self, SessionDetail};
 
@@ -25,6 +28,8 @@ use crate::sessions::{self, SessionDetail};
 const STEP: Duration = Duration::from_secs(10);
 /// How long a reply's outcome is asked after, before it is told unknown.
 const OUTCOME: Duration = Duration::from_secs(30);
+// Base64 and the inner request envelope must fit the host's 1 MiB mutation limit.
+pub(crate) const MAX_PROMPT_IMAGE_BYTES: u32 = 750 * 1024;
 
 /// Why the phone is not connected.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -371,14 +376,20 @@ fn read_info(read: Result<Vec<u8>, tsumugi_net::Error>) -> Result<RemoteInfo, Li
 }
 
 /// A normal prompt, or a reply naming the wait it answers.
-pub fn submit(session: &str, agent: Agent, wait: Option<u64>, text: &str) -> Request {
+fn submit(
+    session: &str,
+    agent: Agent,
+    wait: Option<u64>,
+    text: &str,
+    images: Vec<PathBuf>,
+) -> Request {
     Request::Ask {
         asked: 1,
         ask: Box::new(Ask::SubmitPrompt {
             session: session.into(),
             agent,
             text: text.into(),
-            images: Vec::new(),
+            images,
             wait,
         }),
     }
@@ -388,13 +399,67 @@ pub fn submit(session: &str, agent: Agent, wait: Option<u64>, text: &str) -> Req
 pub async fn send_prompt(
     remote: &Remote,
     identity: &RemoteInfo,
-    request: Request,
-    still_current: impl FnOnce() -> bool,
+    prompt: &OutgoingPrompt,
+    agent: Agent,
+    mut still_current: impl FnMut() -> bool,
 ) -> Outcome {
-    match apply(remote, identity, request, still_current).await {
+    let applied = async {
+        let (mut work, epoch) = open_mutation(remote, identity).await?;
+        let mut paths = Vec::with_capacity(prompt.images.len());
+        for image in &prompt.images {
+            check_current(&mut still_current)?;
+            let path =
+                keep_image(&mut work, stamp(identity, epoch), &image.mime, &image.bytes).await?;
+            paths.push(path);
+        }
+        let request = submit(&prompt.session, agent, prompt.wait, &prompt.text, paths);
+        check_current(still_current)?;
+        apply(&mut work, stamp(identity, epoch), request)
+            .await
+            .map_err(unknown)
+    }
+    .await;
+    match applied {
         Ok(status) => settled(status),
         Err(outcome) => outcome,
     }
+}
+
+async fn keep_image(
+    work: &mut Work,
+    stamp: MutationStamp,
+    mime: &str,
+    bytes: &[u8],
+) -> Result<PathBuf, Outcome> {
+    if !matches!(mime, "image/png" | "image/jpeg") || bytes.is_empty() {
+        return Err(not_sent("The attachment is not a prepared image"));
+    }
+    if bytes.len() > MAX_PROMPT_IMAGE_BYTES as usize {
+        return Err(not_sent("The attachment is too large to upload"));
+    }
+    let data = base64::engine::general_purpose::STANDARD.encode(bytes);
+    let request = Request::Ask {
+        asked: 1,
+        ask: Box::new(Ask::KeepImage {
+            mime: mime.into(),
+            data,
+        }),
+    };
+    let status = apply(work, stamp, request)
+        .await
+        .map_err(|error| not_sent(format!("Could not upload the image: {error}")))?;
+    match status {
+        MutationState::Result { answer } => match *answer {
+            Answer::Kept { path } => return Ok(path),
+            Answer::Failed { text } => return Err(not_sent(text)),
+            _ => {}
+        },
+        MutationState::Rejected { text } => return Err(not_sent(text)),
+        _ => {}
+    }
+    Err(not_sent(
+        "The work machine did not confirm the image upload",
+    ))
 }
 
 pub async fn open_bot(
@@ -408,7 +473,15 @@ pub async fn open_bot(
         asked: 1,
         ask: Box::new(Ask::EnterBotChat { project, bot }),
     };
-    let outcome = match apply(remote, identity, request, still_current).await {
+    let applied = async {
+        let (mut work, epoch) = open_mutation(remote, identity).await?;
+        check_current(still_current)?;
+        apply(&mut work, stamp(identity, epoch), request)
+            .await
+            .map_err(unknown)
+    }
+    .await;
+    let outcome = match applied {
         Ok(MutationState::Result { answer }) => match *answer {
             Answer::BotChat { session } => return Ok(session),
             Answer::Failed { text } => return Err(text),
@@ -425,53 +498,58 @@ pub async fn open_bot(
     })
 }
 
-async fn apply(
-    remote: &Remote,
-    identity: &RemoteInfo,
-    request: Request,
-    still_current: impl FnOnce() -> bool,
-) -> Result<MutationState, Outcome> {
-    let not_sent = |error: LinkError| Outcome::NotSent {
+fn not_sent(why: impl ToString) -> Outcome {
+    Outcome::NotSent {
+        why: why.to_string(),
+    }
+}
+
+fn unknown(error: LinkError) -> Outcome {
+    Outcome::Unknown {
         why: error.to_string(),
-    };
-    let (mut work, hello) = match Work::open(remote).await {
-        Ok(opened) => opened,
-        Err(error) => return Err(not_sent(error)),
-    };
+    }
+}
+
+fn check_current(still_current: impl FnOnce() -> bool) -> Result<(), Outcome> {
+    if still_current() {
+        Ok(())
+    } else {
+        Err(not_sent("the session or connection changed before sending"))
+    }
+}
+
+async fn open_mutation(remote: &Remote, identity: &RemoteInfo) -> Result<(Work, u64), Outcome> {
+    let (mut work, hello) = Work::open(remote).await.map_err(not_sent)?;
     if !same_hosts(&hello, identity) {
-        return Err(not_sent(LinkError::Lost(
-            "the work or terminal host changed".into(),
-        )));
+        return Err(not_sent("the work or terminal host changed"));
     }
-    let epoch = match work.ask(Ask::MutationEpoch).await {
-        Ok(Answer::MutationEpoch { epoch }) => epoch,
-        Ok(_) => {
-            return Err(Outcome::NotSent {
-                why: "the work machine takes no replies from a phone".into(),
-            });
-        }
-        Err(error) => return Err(not_sent(error)),
+    let Answer::MutationEpoch { epoch } = work.ask(Ask::MutationEpoch).await.map_err(not_sent)?
+    else {
+        return Err(not_sent("the work machine takes no replies from a phone"));
     };
-    if !still_current() {
-        return Err(Outcome::NotSent {
-            why: "the session or connection changed before sending".into(),
-        });
-    }
-    let stamp = MutationStamp {
+    Ok((work, epoch))
+}
+
+fn stamp(identity: &RemoteInfo, epoch: u64) -> MutationStamp {
+    MutationStamp {
         instance: identity.instance.clone(),
         work: identity.work.generation.clone(),
         terminal: identity.terminal.generation.clone(),
         epoch,
         id: uuid::Uuid::new_v4().simple().to_string(),
-    };
+    }
+}
+
+async fn apply(
+    work: &mut Work,
+    stamp: MutationStamp,
+    request: Request,
+) -> Result<MutationState, LinkError> {
     let apply = Ask::Apply {
         stamp: stamp.clone(),
         request: Box::new(request),
     };
-    let unknown = |error: LinkError| Outcome::Unknown {
-        why: error.to_string(),
-    };
-    let asked = tokio::time::timeout(OUTCOME, async {
+    tokio::time::timeout(OUTCOME, async {
         let mut answer = work.ask(apply).await?;
         loop {
             match answer {
@@ -485,29 +563,25 @@ async fn apply(
                         })
                         .await?;
                 }
-                Answer::Mutation { status } => return Ok(Ok(status)),
-                // An answer other than an outcome: the host may have typed it.
+                Answer::Mutation { status } => return Ok(status),
                 _ => {
-                    return Ok(Err(Outcome::Unknown {
-                        why: "the work machine said nothing of the reply".into(),
-                    }));
+                    return Err(LinkError::Lost(
+                        "the work machine did not confirm the request".into(),
+                    ));
                 }
             }
         }
     })
-    .await;
-    match asked {
-        Ok(Ok(outcome)) => outcome,
-        Ok(Err(error)) => Err(unknown(error)),
-        Err(_) => Err(unknown(LinkError::Lost(
-            "the reply's outcome took too long".into(),
-        ))),
-    }
+    .await
+    .map_err(|_| LinkError::Lost("the work machine took too long to confirm the request".into()))?
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(unix)]
+    mod images;
     use tsumugi_model::State;
     use tsumugi_model::testing::session;
     use tsumugi_protocol::testing::{listed, patch, snapshot};
@@ -661,7 +735,8 @@ mod tests {
 
     #[test]
     fn a_normal_message_uses_submit_prompt_without_a_wait() {
-        let Request::Ask { ask, .. } = submit("a", Agent::Codex, None, "hi\nagain") else {
+        let Request::Ask { ask, .. } = submit("a", Agent::Codex, None, "hi\nagain", Vec::new())
+        else {
             panic!()
         };
         assert_eq!(
@@ -678,7 +753,8 @@ mod tests {
 
     #[test]
     fn a_reply_names_the_wait_it_answers_and_attaches_nothing() {
-        let Request::Ask { ask, .. } = submit("a", Agent::Codex, Some(7), "go on") else {
+        let Request::Ask { ask, .. } = submit("a", Agent::Codex, Some(7), "go on", Vec::new())
+        else {
             panic!()
         };
         assert_eq!(
