@@ -1,6 +1,7 @@
 //! Reach a work machine over a network through tsumugi's own connection.
 
 mod admin;
+mod android_update;
 mod discovery;
 mod gateway;
 mod key;
@@ -9,6 +10,7 @@ mod peers;
 mod tls;
 
 pub use admin::*;
+pub use android_update::{AndroidUpdate, MAX_ANDROID_APK_SIZE, publish_apk};
 pub use discovery::*;
 pub use gateway::*;
 pub use key::*;

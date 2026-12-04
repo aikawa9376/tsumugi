@@ -1,8 +1,11 @@
 package io.github.aikawa9376.tsumugi.android
 
 import android.app.Application
+import android.content.Intent
+import android.content.pm.PackageInstaller
 import android.net.wifi.WifiManager
 import android.os.Build
+import androidx.core.content.IntentCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import io.github.aikawa9376.tsumugi.core.BotProject
@@ -20,10 +23,13 @@ import io.github.aikawa9376.tsumugi.core.SessionEntry
 import io.github.aikawa9376.tsumugi.core.Standing
 import io.github.aikawa9376.tsumugi.core.Tailcat
 import io.github.aikawa9376.tsumugi.core.Task
+import io.github.aikawa9376.tsumugi.core.UpdateOffer
 import com.sun.jna.Library
 import com.sun.jna.Native
 import io.github.aikawa9376.tsumugi.core.WorkListener
 import io.github.aikawa9376.tsumugi.core.WorkWatch
+import java.io.File
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -39,6 +45,8 @@ sealed interface Pairing {
     data class Shown(val code: String, val mismatched: Boolean) : Pairing
     data class Failed(val why: String) : Pairing
 }
+
+enum class UpdateTransfer { Idle, Downloading, Ready, Installing }
 
 data class Screen(
     val phoneKey: String = "",
@@ -56,6 +64,8 @@ data class Screen(
     val drafts: Drafts = Drafts(),
     /** A pairing under way; none while none is. */
     val pairing: Pairing? = null,
+    val updateOffer: UpdateOffer? = null,
+    val updateTransfer: UpdateTransfer = UpdateTransfer.Idle,
     val problem: String? = null,
 )
 
@@ -89,8 +99,14 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
             if (enabled) lock?.acquire() else lock?.release()
         }
     }
+    private val installedVersion = installedVersion(application)
     private val state = MutableStateFlow(Screen(phoneKey = phone.key()))
     val screen: StateFlow<Screen> = state.asStateFlow()
+
+    private val confirmation = MutableStateFlow<Intent?>(null)
+    val installConfirmation: StateFlow<Intent?> = confirmation.asStateFlow()
+    private val updateInstaller = UpdateInstaller(application, ::installStatus)
+    private var readyUpdate: File? = null
 
     private var watching: WorkWatch? = null
     private var foreground = false
@@ -119,7 +135,15 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun clearWatch() {
-        state.update { it.copy(watchId = it.watchId + 1, standing = null, openingBot = false) }
+        state.update {
+            it.copy(
+                watchId = it.watchId + 1,
+                standing = null,
+                openingBot = false,
+                updateOffer = null,
+                updateTransfer = if (it.updateTransfer == UpdateTransfer.Downloading) UpdateTransfer.Idle else it.updateTransfer,
+            )
+        }
         watching?.stop()
         watching?.close()
         watching = null
@@ -131,7 +155,7 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
         val screen = state.value
         val key = screen.machine ?: return
         watching = try {
-            phone.watch(key, screen.session, multicast, Listener(screen.watchId))
+            phone.watch(key, screen.session, installedVersion.toULong(), multicast, Listener(screen.watchId))
         } catch (error: PhoneException) {
             state.update { it.copy(problem = error.message) }
             null
@@ -191,6 +215,10 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
     }
 
     private inner class Listener(private val watchId: Long) : WorkListener {
+        override fun updateAvailable(offer: UpdateOffer?) {
+            state.update { if (it.watchId == watchId) it.copy(updateOffer = offer) else it }
+        }
+
         override fun standing(standing: Standing) {
             val currentMachines = if (standing is Standing.Live && state.value.watchId == watchId) {
                 runCatching { phone.machines() }.getOrNull()
@@ -221,6 +249,95 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
                 } else screen
             }
         }
+    }
+
+    fun downloadUpdate() {
+        val watch = watching ?: return
+        val before = state.value
+        val offer = before.updateOffer ?: return
+        if (before.updateTransfer != UpdateTransfer.Idle) return
+        state.update { it.copy(updateTransfer = UpdateTransfer.Downloading) }
+        viewModelScope.launch {
+            var downloaded: File? = null
+            try {
+                val app = getApplication<Application>()
+                withContext(Dispatchers.IO) {
+                    val file = File.createTempFile("update-", ".apk", app.cacheDir)
+                    downloaded = file
+                    phone.downloadUpdate(watch, offer, file.path)
+                    verifyUpdate(app, file, offer.versionCode.toLong())
+                }
+                if (state.value.watchId != before.watchId) return@launch
+                readyUpdate = downloaded
+                downloaded = null
+                state.update { it.copy(updateTransfer = UpdateTransfer.Ready) }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                state.update {
+                    if (it.watchId == before.watchId) {
+                        it.copy(updateTransfer = UpdateTransfer.Idle, problem = error.message ?: "Could not download the update")
+                    } else it
+                }
+            } finally {
+                downloaded?.delete()
+            }
+        }
+    }
+
+    fun installUpdate() {
+        val apk = readyUpdate ?: return
+        if (state.value.updateTransfer != UpdateTransfer.Ready) return
+        state.update { it.copy(updateTransfer = UpdateTransfer.Installing) }
+        viewModelScope.launch {
+            try {
+                withContext(Dispatchers.IO) { updateInstaller.commit(apk) }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                if (!apk.isFile) discardUpdate()
+                state.update {
+                    it.copy(
+                        updateTransfer = if (readyUpdate == null) UpdateTransfer.Idle else UpdateTransfer.Ready,
+                        problem = error.message ?: "Could not start the installation",
+                    )
+                }
+            }
+        }
+    }
+
+    fun takeInstallConfirmation(): Intent? {
+        val intent = confirmation.value
+        confirmation.value = null
+        return intent
+    }
+
+    fun installConfirmationFailed() {
+        updateInstaller.abandon()
+        state.update { it.copy(updateTransfer = UpdateTransfer.Ready, problem = "Could not open Android's installation confirmation") }
+    }
+
+    private fun installStatus(intent: Intent) {
+        when (intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)) {
+            PackageInstaller.STATUS_PENDING_USER_ACTION -> {
+                val action = IntentCompat.getParcelableExtra(intent, Intent.EXTRA_INTENT, Intent::class.java)
+                if (action != null) confirmation.value = action else installConfirmationFailed()
+            }
+            PackageInstaller.STATUS_SUCCESS -> discardUpdate()
+            PackageInstaller.STATUS_FAILURE_ABORTED -> state.update { it.copy(updateTransfer = UpdateTransfer.Ready) }
+            else -> state.update {
+                it.copy(
+                    updateTransfer = UpdateTransfer.Ready,
+                    problem = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE) ?: "Android could not install the update",
+                )
+            }
+        }
+    }
+
+    private fun discardUpdate() {
+        readyUpdate?.delete()
+        readyUpdate = null
+        state.update { it.copy(updateTransfer = UpdateTransfer.Idle) }
     }
 
     fun edit(session: SessionKey, text: String) {
@@ -352,6 +469,8 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
     override fun onCleared() {
         stop()
         cancelPairing()
+        updateInstaller.close()
+        discardUpdate()
         phone.close()
     }
 }

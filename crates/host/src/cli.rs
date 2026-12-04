@@ -1,6 +1,7 @@
 //! What the `tsumugi` command was asked to do.
 
 use crate::paths::{DEFAULT_INSTANCE, INSTANCE_ENV, WORK_INSTANCE_ENV, is_instance};
+use std::path::PathBuf;
 
 /// What `tsumugi` does, by its arguments.
 #[derive(Debug, PartialEq, Eq)]
@@ -95,6 +96,10 @@ pub enum RemoteCommand {
     Devices,
     /// Forget the paired client whose fingerprint starts with this.
     Revoke(String),
+    PublishApk {
+        apk: PathBuf,
+        build_tools: PathBuf,
+    },
     /// Run the hosts and the gateway as the user's services.
     Enable {
         listen: Option<String>,
@@ -157,6 +162,16 @@ fn remote(args: &[String]) -> Option<Command> {
             advertise: true,
         },
         "disable" => RemoteCommand::Disable,
+        "publish-apk" => {
+            let [apk, build_tools, after @ ..] = rest else {
+                return None;
+            };
+            rest = after;
+            RemoteCommand::PublishApk {
+                apk: apk.into(),
+                build_tools: build_tools.into(),
+            }
+        }
         "revoke" => {
             let (prefix, after) = rest.split_first()?;
             rest = after;
@@ -360,7 +375,7 @@ impl Command {
     }
 }
 
-pub const USAGE: &str = "usage: tsumugi [[--instance <name>] [--new-window] | --version | connect [--check | discover | pair <address> [--name <name>] | ssh <host> [--port <port>] [--remote-port <port>] [--start] [--install] [--name <name>]]| discover | pair <address> [--name <name>]] | terminal … | ports [--worktree <dir> | --all] | browser … | mcp … | editor … | session … | issue <list|show|create|start|cancel|retry|close|reopen|delete> … | gate [--dir <path>] [--wait <seconds>] | cleanup [--dir <path>] [--remove] | worktree merge [--dir <path> | --branch <name>] [--check] [--stash | --commit] [--message <text>] [--close-issue] [--remove] [--resolve] | skills <list|get|install|update> … | daemon [stop | restart] [--force] | host [stop | restart] [--force] | remote <daemon|host|info|gateway [--listen <address>] [--no-advertise]|tailcat [--pair]|pair|devices|revoke <fingerprint>|enable [--listen <address>] [--no-advertise]|disable> [--instance <name>]]";
+pub const USAGE: &str = "usage: tsumugi [[--instance <name>] [--new-window] | --version | connect [--check | discover | pair <address> [--name <name>] | ssh <host> [--port <port>] [--remote-port <port>] [--start] [--install] [--name <name>]]| discover | pair <address> [--name <name>]] | terminal … | ports [--worktree <dir> | --all] | browser … | mcp … | editor … | session … | issue <list|show|create|start|cancel|retry|close|reopen|delete> … | gate [--dir <path>] [--wait <seconds>] | cleanup [--dir <path>] [--remove] | worktree merge [--dir <path> | --branch <name>] [--check] [--stash | --commit] [--message <text>] [--close-issue] [--remove] [--resolve] | skills <list|get|install|update> … | daemon [stop | restart] [--force] | host [stop | restart] [--force] | remote <daemon|host|info|gateway [--listen <address>] [--no-advertise]|tailcat [--pair]|pair|devices|revoke <fingerprint>|publish-apk <apk> <build-tools-dir>|enable [--listen <address>] [--no-advertise]|disable> [--instance <name>]]";
 
 /// The command `args` ask for; `None` for one tsumugi does not know, which
 /// must not open a window: a program that ran an older tsumugi's subcommand
@@ -901,6 +916,28 @@ mod tests {
             asked(&["remote", "gateway", "--no-advertise", "--no-advertise"]),
             None
         );
+    }
+
+    #[test]
+    fn publishing_an_android_apk_names_its_file_build_tools_and_instance() {
+        assert_eq!(
+            asked(&[
+                "remote",
+                "publish-apk",
+                "app.apk",
+                "/sdk/build-tools/37",
+                "--instance",
+                "work"
+            ]),
+            Some(Command::Remote {
+                operation: RemoteCommand::PublishApk {
+                    apk: "app.apk".into(),
+                    build_tools: "/sdk/build-tools/37".into(),
+                },
+                instance: Some("work".into()),
+            }),
+        );
+        assert_eq!(asked(&["remote", "publish-apk", "app.apk"]), None);
     }
 
     #[test]

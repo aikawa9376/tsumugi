@@ -2,6 +2,7 @@
 //! that reach it: a paired client sees the hosts' sockets as if they were
 //! local.
 
+use crate::android_update;
 use crate::pair::{PAIR_ALPN, Pairing, pairing_server_config};
 use crate::tls::{ALPN, client_config, peer_speaking, server_config};
 use crate::{Error, Fingerprint, Identity, Peers};
@@ -34,13 +35,26 @@ pub enum Channel {
     /// A TCP connection to a port on the work machine's own loopback,
     /// named by the two bytes that follow the channel.
     Port = b'p',
+    AndroidUpdateInfo = b'a',
+    AndroidUpdateApk = b'A',
 }
 
 impl Channel {
     fn from_byte(byte: u8) -> Option<Self> {
-        [Self::Info, Self::Work, Self::Terminal, Self::Port]
-            .into_iter()
-            .find(|channel| *channel as u8 == byte)
+        [
+            Self::Info,
+            Self::Work,
+            Self::Terminal,
+            Self::Port,
+            Self::AndroidUpdateInfo,
+            Self::AndroidUpdateApk,
+        ]
+        .into_iter()
+        .find(|channel| *channel as u8 == byte)
+    }
+
+    fn is_android_update(self) -> bool {
+        matches!(self, Self::AndroidUpdateInfo | Self::AndroidUpdateApk)
     }
 }
 
@@ -61,7 +75,9 @@ pub struct Gateway {
     work: Arc<rustls::ServerConfig>,
     pairing_config: Arc<rustls::ServerConfig>,
     pairing: Arc<Pairing>,
+    peers: Arc<dyn Peers>,
     hosts: Arc<dyn Hosts>,
+    android_apk: Option<PathBuf>,
     live: Mutex<HashMap<Fingerprint, watch::Sender<()>>>,
 }
 
@@ -71,12 +87,15 @@ impl Gateway {
         peers: Arc<dyn Peers>,
         pairing: Arc<Pairing>,
         hosts: Arc<dyn Hosts>,
+        android_apk: Option<PathBuf>,
     ) -> Result<Arc<Self>, Error> {
         Ok(Arc::new(Self {
-            work: server_config(identity, peers)?,
+            work: server_config(identity, peers.clone())?,
             pairing_config: pairing_server_config(identity)?,
             pairing,
+            peers,
             hosts,
+            android_apk,
             live: Mutex::default(),
         }))
     }
@@ -140,9 +159,15 @@ impl Gateway {
         .await
         .map_err(|_| Error::Protocol)??;
         let mut revoked = self.watch(peer);
+        // A peer can be revoked after its TLS handshake, before it names
+        // its channel and starts watching for the revocation.
+        if channel.is_android_update() && !self.peers.admits(&peer) {
+            return Err(Error::NotPaired);
+        }
         tokio::select! {
-            served = self.relay(stream, channel) => served,
+            biased;
             _ = revoked.changed() => Ok(()),
+            served = self.relay(stream, channel) => served,
         }
     }
 
@@ -176,13 +201,23 @@ impl Gateway {
             let _ = tokio::io::copy_bidirectional(&mut stream, &mut host).await;
             return Ok(());
         }
+        if channel.is_android_update() {
+            return Ok(android_update::serve(
+                stream,
+                self.android_apk.as_deref(),
+                channel == Channel::AndroidUpdateApk,
+            )
+            .await?);
+        }
         let hosts = self.hosts.current().map_err(|_| Error::Protocol)?;
         match channel {
             Channel::Info => {
                 stream.write_all(&hosts.info).await?;
                 stream.shutdown().await?;
             }
-            Channel::Port => unreachable!("served before the hosts are read"),
+            Channel::Port | Channel::AndroidUpdateInfo | Channel::AndroidUpdateApk => {
+                unreachable!("served before the hosts are read")
+            }
             Channel::Terminal => {
                 let mut host = tsumugi_sys::local::connect(&hosts.terminal).await?;
                 let _ = tokio::io::copy_bidirectional(&mut stream, &mut host).await;
@@ -425,6 +460,7 @@ mod tests {
         dir: tempfile::TempDir,
         lines: Arc<Mutex<Vec<String>>>,
         accepted: Arc<std::sync::atomic::AtomicUsize>,
+        reads: std::sync::atomic::AtomicUsize,
     }
 
     impl FakeHosts {
@@ -474,12 +510,14 @@ mod tests {
                 dir,
                 lines,
                 accepted,
+                reads: Default::default(),
             })
         }
     }
 
     impl Hosts for FakeHosts {
         fn current(&self) -> Result<HostsNow, String> {
+            self.reads.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
             Ok(HostsNow {
                 info: b"{\"instance\":\"default\"}".to_vec(),
                 work: self.dir.path().join("w"),
@@ -504,7 +542,14 @@ mod tests {
         let peers = Arc::new(PeerFile::open(state.path().join("peers.json")).unwrap());
         let pairing = Arc::new(Pairing::new(server.fingerprint(), peers.clone()));
         let hosts = FakeHosts::start();
-        let gateway = Gateway::new(&server, peers.clone(), pairing.clone(), hosts.clone()).unwrap();
+        let gateway = Gateway::new(
+            &server,
+            peers.clone(),
+            pairing.clone(),
+            hosts.clone(),
+            Some(state.path().join("android-apk")),
+        )
+        .unwrap();
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap().to_string();
         {
@@ -712,6 +757,108 @@ mod tests {
                 .load(std::sync::atomic::Ordering::SeqCst),
             0
         );
+    }
+
+    #[tokio::test]
+    async fn updates_are_served_only_to_paired_clients_without_consulting_the_work_host() {
+        let setup = setup().await;
+        let (_, remote) = paired(&setup);
+        assert_eq!(remote.android_update().await.unwrap(), None);
+        let apk = setup._state.path().join("android-apk");
+        let body = vec![b'a'; 2 * 64 * 1024 + 17];
+        let offer = crate::publish_apk(&apk, 2, body.as_slice()).unwrap();
+        let stranger = Remote::new(
+            Identity::generate().unwrap(),
+            setup.server.fingerprint(),
+            &setup.address,
+        );
+        assert!(stranger.android_update().await.is_err());
+        let output = setup._state.path().join("download.apk");
+        assert!(
+            stranger
+                .download_android_update(offer, &output)
+                .await
+                .is_err()
+        );
+        assert_eq!(remote.android_update().await.unwrap(), Some(offer));
+        remote
+            .download_android_update(offer, &output)
+            .await
+            .unwrap();
+        assert_eq!(std::fs::read(output).unwrap(), body);
+        assert_eq!(
+            setup.hosts.reads.load(std::sync::atomic::Ordering::SeqCst),
+            0
+        );
+    }
+
+    #[tokio::test]
+    async fn an_update_channel_opened_after_revocation_is_refused() {
+        #[derive(Debug)]
+        struct Admission {
+            paired: std::sync::atomic::AtomicBool,
+            verified: tokio::sync::Notify,
+        }
+        impl Peers for Admission {
+            fn admits(&self, _: &Fingerprint) -> bool {
+                let paired = self.paired.load(std::sync::atomic::Ordering::SeqCst);
+                self.verified.notify_one();
+                paired
+            }
+        }
+        let setup = setup().await;
+        let (client, _) = paired(&setup);
+        let admission = Arc::new(Admission {
+            paired: true.into(),
+            verified: tokio::sync::Notify::new(),
+        });
+        let apk = setup._state.path().join("android-apk");
+        crate::publish_apk(&apk, 2, &b"apk"[..]).unwrap();
+        let gateway = Gateway::new(
+            &setup.server,
+            admission.clone(),
+            setup.pairing.clone(),
+            setup.hosts.clone(),
+            Some(apk),
+        )
+        .unwrap();
+        let (near, far) = tokio::io::duplex(16 * 1024);
+        let serving = tokio::spawn({
+            let gateway = gateway.clone();
+            async move { gateway.serve(far).await }
+        });
+        let config = client_config(&client, setup.server.fingerprint()).unwrap();
+        let mut stream = crate::connect(config, near).await.unwrap();
+        admission.verified.notified().await;
+        admission
+            .paired
+            .store(false, std::sync::atomic::Ordering::SeqCst);
+        gateway.disconnect(&client.fingerprint());
+        stream
+            .write_u8(Channel::AndroidUpdateInfo as u8)
+            .await
+            .unwrap();
+        stream.flush().await.unwrap();
+        assert!(stream.read_u8().await.is_err());
+        assert!(matches!(serving.await.unwrap(), Err(Error::NotPaired)));
+    }
+
+    #[tokio::test]
+    async fn a_download_cannot_switch_to_an_update_published_after_its_offer() {
+        let setup = setup().await;
+        let (_, remote) = paired(&setup);
+        let apk = setup._state.path().join("android-apk");
+        crate::publish_apk(&apk, 2, &b"first"[..]).unwrap();
+        let offer = remote.android_update().await.unwrap().unwrap();
+        crate::publish_apk(&apk, 3, &b"second"[..]).unwrap();
+        let output = setup._state.path().join("download.apk");
+        assert!(
+            remote
+                .download_android_update(offer, &output)
+                .await
+                .is_err()
+        );
+        assert!(!output.exists());
     }
 
     #[tokio::test]

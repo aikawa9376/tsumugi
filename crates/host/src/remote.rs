@@ -258,6 +258,7 @@ pub fn cli(operation: RemoteCommand) -> i32 {
             | RemoteCommand::Pair
             | RemoteCommand::Devices
             | RemoteCommand::Revoke(_)
+            | RemoteCommand::PublishApk { .. }
     ) {
         return crate::gateway::cli(operation);
     }

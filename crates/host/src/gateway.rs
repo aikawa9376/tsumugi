@@ -1,7 +1,9 @@
 //! The gateway that lets paired clients reach this instance's hosts over the
 //! network, and the private socket its operator manages it through.
 
-use std::path::PathBuf;
+use std::io::{self, Read};
+use std::path::{Path, PathBuf};
+use std::process::Command;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
@@ -69,8 +71,14 @@ pub async fn start(
     let identity = Identity::load_or_create(&files.key).map_err(std::io::Error::other)?;
     let peers = Arc::new(PeerFile::open(&files.peers).map_err(std::io::Error::other)?);
     let pairing = Arc::new(Pairing::new(identity.fingerprint(), peers.clone()));
-    let gateway = Gateway::new(&identity, peers.clone(), pairing.clone(), hosts)
-        .map_err(std::io::Error::other)?;
+    let gateway = Gateway::new(
+        &identity,
+        peers.clone(),
+        pairing.clone(),
+        hosts,
+        Some(files.android_apk.clone()),
+    )
+    .map_err(std::io::Error::other)?;
     let mut tasks = Vec::new();
     let mut listening = Vec::new();
     for address in listen {
@@ -160,7 +168,7 @@ impl Hosts for Discovered {
     }
 }
 
-/// Runs `tsumugi remote gateway`, `pair`, `devices` or `revoke`.
+/// Runs the commands that serve and manage the paired gateway.
 pub fn cli(operation: crate::cli::RemoteCommand) -> i32 {
     use crate::cli::RemoteCommand;
     let dir = crate::remote::root();
@@ -178,10 +186,89 @@ pub fn cli(operation: crate::cli::RemoteCommand) -> i32 {
             RemoteCommand::Pair => block_on(pair(&files))?,
             RemoteCommand::Devices => devices(&files),
             RemoteCommand::Revoke(prefix) => block_on(revoke(&files, &prefix))?,
+            RemoteCommand::PublishApk { apk, build_tools } => {
+                publish_apk(&files.android_apk, &apk, &build_tools)?;
+                Ok(0)
+            }
             _ => unreachable!("not a gateway command"),
         }
     })();
     done.unwrap_or_else(|error| crate::cli::failed(error, 1))
+}
+
+fn publish_apk(publication: &Path, apk: &Path, tools: &Path) -> io::Result<()> {
+    // Verify a private snapshot so a concurrent build cannot replace the
+    // bytes between reading the metadata, checking the signer and publishing.
+    let dir = tempfile::tempdir_in(publication.parent().expect("gateway directory"))?;
+    let staged = dir.path().join("update.apk");
+    let mut input = std::fs::File::open(apk)?.take(tsumugi_net::MAX_ANDROID_APK_SIZE + 1);
+    let mut output = std::fs::File::create(&staged)?;
+    let size = io::copy(&mut input, &mut output)?;
+    drop(output);
+    if size > tsumugi_net::MAX_ANDROID_APK_SIZE {
+        return Err(io::Error::other("Android update is too large"));
+    }
+    let badging = build_tool(
+        Command::new(tools.join("aapt2"))
+            .args(["dump", "badging"])
+            .arg(&staged),
+        "aapt2",
+    )?;
+    let version_code = apk_version_code(&badging)?;
+    build_tool(
+        Command::new(tools.join("apksigner"))
+            .arg("verify")
+            .arg(&staged),
+        "apksigner",
+    )?;
+    let offer = tsumugi_net::publish_apk(publication, version_code, std::fs::File::open(&staged)?)?;
+    println!(
+        "Published Android version {} ({} bytes)",
+        offer.version_code, offer.size
+    );
+    Ok(())
+}
+
+fn build_tool(command: &mut Command, name: &str) -> io::Result<String> {
+    let output = command
+        .output()
+        .map_err(|err| io::Error::other(format!("cannot run {name}: {err}")))?;
+    if !output.status.success() {
+        return Err(io::Error::other(format!(
+            "{name} failed ({}): {}",
+            output.status,
+            String::from_utf8_lossy(&output.stderr).trim(),
+        )));
+    }
+    String::from_utf8(output.stdout).map_err(io::Error::other)
+}
+
+fn apk_version_code(badging: &str) -> io::Result<u32> {
+    const APP: &str = "io.github.aikawa9376.tsumugi.android";
+    let package = badging
+        .lines()
+        .find_map(|line| line.strip_prefix("package: "))
+        .ok_or_else(|| io::Error::other("APK has no package information"))?;
+    let attribute = |name: &str| {
+        package
+            .strip_prefix(name)
+            .or_else(|| {
+                package
+                    .split_once(&format!(" {name}"))
+                    .map(|(_, value)| value)
+            })
+            .and_then(|value| value.split_once('\'').map(|(value, _)| value))
+    };
+    if attribute("name='") != Some(APP)
+        || attribute("split='").is_some_and(|split| !split.is_empty())
+    {
+        return Err(io::Error::other(
+            "expected a standalone Tsumugi Android APK",
+        ));
+    }
+    attribute("versionCode='")
+        .and_then(|code| code.parse().ok())
+        .ok_or_else(|| io::Error::other("APK has no valid Android version code"))
 }
 
 async fn serve(

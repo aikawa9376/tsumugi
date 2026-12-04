@@ -1,6 +1,7 @@
 package io.github.aikawa9376.tsumugi.android
 
 import android.Manifest.permission.ACCESS_LOCAL_NETWORK
+import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.pm.PackageManager.PERMISSION_GRANTED
 import android.net.ConnectivityManager
@@ -21,7 +22,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.net.toUri
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleStartEffect
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     private val model: WorkModel by viewModels()
@@ -36,6 +41,14 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         localNetworkAllowed = canUseLocalNetwork()
         enableEdgeToEdge()
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                model.installConfirmation.collect {
+                    val confirmation = model.takeInstallConfirmation() ?: return@collect
+                    openInstallScreen(confirmation)
+                }
+            }
+        }
         setContent {
             TsumugiTheme {
                 if (localNetworkAllowed) {
@@ -63,7 +76,7 @@ class MainActivity : ComponentActivity() {
                             model.cancelPairing()
                         }
                     }
-                    App(model)
+                    App(model, onInstallUpdate = ::installUpdate)
                 } else {
                     PairingLayout(
                         title = "Local network access",
@@ -92,6 +105,24 @@ class MainActivity : ComponentActivity() {
     private fun canUseLocalNetwork(): Boolean =
         Build.VERSION.SDK_INT < Build.VERSION_CODES.CINNAMON_BUN ||
             checkSelfPermission(ACCESS_LOCAL_NETWORK) == PERMISSION_GRANTED
+
+    private fun installUpdate() {
+        if (packageManager.canRequestPackageInstalls()) {
+            model.installUpdate()
+        } else {
+            openInstallScreen(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, "package:$packageName".toUri()))
+        }
+    }
+
+    private fun openInstallScreen(intent: Intent) {
+        try {
+            startActivity(intent)
+        } catch (_: ActivityNotFoundException) {
+            model.installConfirmationFailed()
+        } catch (_: SecurityException) {
+            model.installConfirmationFailed()
+        }
+    }
 
     private fun openAppSettings() {
         startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, "package:$packageName".toUri()))

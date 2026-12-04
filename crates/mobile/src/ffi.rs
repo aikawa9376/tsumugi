@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use tokio::sync::watch;
 use tsumugi_model::Agent;
-use tsumugi_net::{Fingerprint, Identity, Remote};
+use tsumugi_net::{AndroidUpdate, Fingerprint, Identity, Remote};
 use tsumugi_protocol::RemoteInfo;
 
 use crate::link::{self, LinkError};
@@ -19,6 +19,7 @@ use crate::sessions::{self, BotProject, SessionDetail, SessionEntry};
 /// The longest a lost connection waits before it is tried again.
 const BACKOFF: Duration = Duration::from_secs(30);
 const DISCOVERY_WAIT: Duration = Duration::from_secs(3);
+const UPDATE_INTERVAL: Duration = Duration::from_secs(30);
 
 #[derive(Debug, thiserror::Error, uniffi::Error)]
 #[uniffi(flat_error)]
@@ -98,6 +99,28 @@ struct SelectedRoute {
     identity: RemoteInfo,
     generation: String,
     bridge: Option<Arc<Route>>,
+}
+
+struct UpdateRoute {
+    remote: Remote,
+    bridge: Option<Arc<Route>>,
+}
+
+#[derive(Clone, Debug, uniffi::Record)]
+pub struct UpdateOffer {
+    pub version_code: u32,
+    pub size: u64,
+    pub sha256: Vec<u8>,
+}
+
+impl From<AndroidUpdate> for UpdateOffer {
+    fn from(offer: AndroidUpdate) -> Self {
+        Self {
+            version_code: offer.version_code,
+            size: offer.size,
+            sha256: offer.sha256.to_vec(),
+        }
+    }
 }
 
 struct LiveWork {
@@ -208,6 +231,7 @@ impl From<Outcome> for ReplyOutcome {
 #[uniffi::export(with_foreign)]
 pub trait WorkListener: Send + Sync {
     fn standing(&self, standing: Standing);
+    fn update_available(&self, offer: Option<UpdateOffer>);
     fn work(
         &self,
         generation: String,
@@ -260,6 +284,7 @@ pub struct WorkWatch {
     key: Fingerprint,
     task: tokio::task::AbortHandle,
     selection: watch::Sender<Option<String>>,
+    update_routes: watch::Receiver<Option<Arc<UpdateRoute>>>,
     state: Arc<Mutex<WatchState>>,
 }
 
@@ -495,6 +520,7 @@ impl Phone {
         &self,
         key: String,
         session: Option<String>,
+        installed_version: u64,
         multicast: Arc<dyn Multicast>,
         listener: Arc<dyn WorkListener>,
     ) -> Result<Arc<WorkWatch>, PhoneError> {
@@ -507,11 +533,29 @@ impl Phone {
         let (selection, selected) = watch::channel(session);
         let state = Arc::new(Mutex::new(WatchState::default()));
         let current = state.clone();
-        let task = self.runtime.spawn(async move {
+        let (candidate, update_routes) = watch::channel::<Option<Arc<UpdateRoute>>>(None);
+        let routes = update_routes.clone();
+        let update_listener = listener.clone();
+        let work = async move {
             let mut backoff = Duration::from_secs(1);
             let mut route: Option<Arc<Route>> = None;
             loop {
                 listener.standing(Standing::Connecting);
+                candidate.send_if_modified(|previous| {
+                    if previous
+                        .as_ref()
+                        .is_some_and(|old| old.remote.address() == remote.address())
+                    {
+                        return false;
+                    }
+                    *previous = (!remote.address().is_empty()).then(|| {
+                        Arc::new(UpdateRoute {
+                            remote: remote.clone(),
+                            bridge: route.clone(),
+                        })
+                    });
+                    true
+                });
                 let mut live = false;
                 let mut error = if remote.address().is_empty() {
                     LinkError::Lost("No local address".into())
@@ -612,6 +656,9 @@ impl Phone {
                     listener.standing(Standing::Refused {
                         why: error.to_string(),
                     });
+                    // Keep the gateway route available for updates even if the
+                    // app and the work host share no protocol version.
+                    std::future::pending::<()>().await;
                     return;
                 }
                 let why = if matches!(error, LinkError::Lost(_)) {
@@ -623,13 +670,57 @@ impl Phone {
                 tokio::time::sleep(backoff).await;
                 backoff = (backoff * 2).min(BACKOFF);
             }
+        };
+        let task = self.runtime.spawn(async move {
+            tokio::join!(
+                work,
+                watch_updates(routes, installed_version, update_listener.as_ref())
+            );
         });
         Ok(Arc::new(WorkWatch {
             key,
             task: task.abort_handle(),
             selection,
+            update_routes,
             state,
         }))
+    }
+
+    /// Download the offered APK to the app's private cache. The caller
+    /// still verifies the package's signer before offering installation.
+    pub fn download_update(
+        &self,
+        watch: Arc<WorkWatch>,
+        offer: UpdateOffer,
+        output: String,
+    ) -> Result<(), PhoneError> {
+        let mut routes = watch.update_routes.clone();
+        let route = routes
+            .borrow_and_update()
+            .clone()
+            .ok_or_else(|| failed("No connection to the paired gateway"))?;
+        let offer = AndroidUpdate {
+            version_code: offer.version_code,
+            size: offer.size,
+            sha256: offer
+                .sha256
+                .try_into()
+                .map_err(|_| failed("Invalid APK hash"))?,
+        };
+        let output = PathBuf::from(output);
+        self.runtime.block_on(async {
+            tokio::select! {
+                biased;
+                _ = routes.wait_for(|_| false) => Err(failed("The update download was interrupted")),
+                result = route.remote.download_android_update(offer, &output) => result.map_err(|error| {
+                    if route.bridge.is_some() && error.to_string().contains("127.0.0.1:") {
+                        failed("Cannot reach the work machine through Tailcat")
+                    } else {
+                        failed(error)
+                    }
+                }),
+            }
+        })
     }
 
     /// Open the addressed bot via the view the user acted on.
@@ -719,6 +810,41 @@ impl Phone {
             self.replies.lock().unwrap().end(reply, &outcome);
         }
         outcome.into()
+    }
+}
+
+async fn watch_updates(
+    mut routes: watch::Receiver<Option<Arc<UpdateRoute>>>,
+    installed_version: u64,
+    listener: &dyn WorkListener,
+) {
+    let mut offered = None;
+    loop {
+        let route = routes.borrow_and_update().clone();
+        if offered.take().is_some() {
+            listener.update_available(None);
+        }
+        let next = tokio::select! {
+            biased;
+            next = routes.changed() => next,
+            _ = async {
+                if let Some(route) = route {
+                    loop {
+                        let offer = route.remote.android_update().await.ok().flatten()
+                            .filter(|offer| u64::from(offer.version_code) > installed_version);
+                        if offer != offered {
+                            offered = offer;
+                            listener.update_available(offer.map(Into::into));
+                        }
+                        tokio::time::sleep(UPDATE_INTERVAL).await;
+                    }
+                }
+                std::future::pending::<()>().await;
+            } => unreachable!("updates stay watched until the route changes"),
+        };
+        if next.is_err() {
+            return;
+        }
     }
 }
 

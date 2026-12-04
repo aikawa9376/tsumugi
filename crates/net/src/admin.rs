@@ -59,6 +59,7 @@ pub struct GatewayFiles {
     pub key: PathBuf,
     pub peers: PathBuf,
     pub admin: PathBuf,
+    pub android_apk: PathBuf,
 }
 
 impl GatewayFiles {
@@ -68,6 +69,7 @@ impl GatewayFiles {
             key: dir.join("gateway.key"),
             peers: dir.join("peers.json"),
             admin: dir.join("gateway.sock"),
+            android_apk: dir.join("android-apk"),
         }
     }
 }
