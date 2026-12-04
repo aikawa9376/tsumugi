@@ -63,6 +63,9 @@ import io.github.aikawa9376.tsumugi.core.TimelineTask
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 
+internal fun waitingInComposer(target: PromptTarget?, timeline: Boolean): Boolean =
+    target?.wait != null && !timeline
+
 @Composable
 internal fun SessionPane(
     screen: Screen,
@@ -88,6 +91,8 @@ internal fun SessionPane(
             return@BoxWithConstraints
         }
         val compactHeight = maxHeight < 340.dp
+        val target = session.target(selection, screen.generation)
+        val waitingInInput = waitingInComposer(target, timeline)
         Column(Modifier.fillMaxSize()) {
             Surface(color = MaterialTheme.colorScheme.surface) {
                 Column(
@@ -95,7 +100,7 @@ internal fun SessionPane(
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     if (showTitle) SessionTitle(session)
-                    SessionStatus(session)
+                    if (!waitingInInput) SessionStatus(session)
                     val prompt = session.prompt
                     if (prompt is Prompt.AtWindow) {
                         Text(
@@ -120,7 +125,6 @@ internal fun SessionPane(
                 }
             }
             if (!timeline) {
-                val target = session.target(selection, screen.generation)
                 val draft = screen.drafts[selection]
                 if (target != null || draft.text.isNotEmpty() || draft.images.isNotEmpty() ||
                     draft.preparingImage || draft.imageProblem != null || draft.sending || draft.delivery != null
@@ -128,7 +132,7 @@ internal fun SessionPane(
                     Composer(
                         draft = draft,
                         note = if (target == null) draft.delivery else screen.drafts.note(target),
-                        reply = target?.wait != null,
+                        reply = waitingInInput,
                         compactHeight = compactHeight,
                         canSend = target != null && screen.standing == Standing.Live && screen.drafts.canSend(target),
                         canAttach = screen.drafts.canAttach(selection),
@@ -431,7 +435,8 @@ private fun Composer(
                     OutlinedTextField(
                         value = draft.text,
                         onValueChange = onDraft,
-                        label = { Text(if (reply) "Reply" else "Message") },
+                        label = { Text(if (reply) "Reply · Waiting" else "Message") },
+                        trailingIcon = voiceInputIcon(draft.text, enabled = !draft.sending, onDraft = onDraft),
                         enabled = !draft.sending,
                         maxLines = if (compactHeight) 2 else 4,
                         shape = MaterialTheme.shapes.medium,

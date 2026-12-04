@@ -58,6 +58,12 @@ numbered wait names that wait, so the work host refuses it if another client
 answered it or the session moved on. Messages can also be sent when a session
 accepts its normal prompt outside a numbered wait.
 
+When a session can take a reply, the conversation's input field indicates
+that it is waiting. On a device with a speech recognizer, you can dictate in
+the device's language to add text to the draft and review it before sending.
+The app asks the recognizer to work offline. The recognizer may use its
+network service, depending on the provider.
+
 Use **Attach image** to choose an image from the photo picker or take a
 photo. The draft shows each attachment and lets you remove it before sending.
 You can send images with text or on their own. The app fits images to the
@@ -158,6 +164,9 @@ using the same signing key to begin receiving updates.
 - the Android core browses, reads and sends images to a session through the
   paired gateway
 - the phone lists bot names with their project and stable address
+- only a conversation with a reply target moves its waiting status into the input field
+- dictation appends the first usable result and preserves the existing draft
+- dictation respects existing whitespace and leaves a draft alone without a result
 - updates are served only to paired clients without consulting the work host
 - an update channel opened after revocation is refused
 - publication is monotonic and an open download keeps its original bytes
