@@ -77,6 +77,15 @@ paired connection. One phone-guided login can run at a time on the host.
 Login asks and answers stay out of the mutation ledger, snapshots and
 patches. The host drops the challenge when the attempt ends.
 
+## Issues in the work
+
+The work a host tells carries every local issue with its number, the one
+`tsumugi issue list` shows, which is never given to another issue. An issue
+saved from a paired phone is an ordinary save of an issue by an id its client
+chose, sent as an idempotent mutation request; the same id with the same
+request saves nothing twice, and with another request is refused. A host that
+sends no number sends 0.
+
 ## When the work host goes
 
 A window that loses its work host connects again, starting one where none
@@ -97,3 +106,5 @@ disk, the rest it reads again, and the sessions run on in the terminal host.
 - cancelling or timing out clears the challenge and releases the host to start another login
 - stopping the work host ends its pending login
 - a login program's raw error is kept out of the failure sent to the client
+- the work carries each local issue's number, and an older host's issues read as number 0
+- an issue saved twice by the same id is saved once
