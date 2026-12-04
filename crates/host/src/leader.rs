@@ -147,6 +147,7 @@ mod tests {
 
     fn issue(state: LocalIssueState) -> LocalIssue {
         LocalIssue {
+            number: 0,
             members: Vec::new(),
             project: None,
             id: "a".into(),

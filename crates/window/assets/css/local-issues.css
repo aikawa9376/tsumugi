@@ -3,6 +3,7 @@
 .local-issues-list { display: flex; flex-direction: column; gap: 8px; max-height: 34vh; overflow-y: auto; }
 .local-issue { padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; }
 .local-issue summary { cursor: pointer; }
+.issue-number { margin-right: 6px; color: var(--text-3); font-variant-numeric: tabular-nums; flex: none; }
 .local-issue-title { font-weight: 500; overflow-wrap: anywhere; }
 .local-issue-state { float: right; margin-left: 12px; color: var(--text-3); font-size: var(--ui-font-caption); }
 .local-issue-state.running, .local-issue-state.starting { color: var(--run); }

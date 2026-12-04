@@ -156,6 +156,7 @@ fn local_issues_are_listed_by_priority_and_then_in_the_order_they_were_saved() {
     use tsumugi_model::{LocalIssue, LocalIssueState, Priority};
     let tree = tree();
     let issue = |id: &str, priority| LocalIssue {
+        number: 0,
         members: Vec::new(),
         project: None,
         id: id.into(),
@@ -190,6 +191,7 @@ fn local_issues_share_the_issues_toggle_at_the_same_depth_as_github_issues() {
     use tsumugi_model::{LocalIssue, LocalIssueState};
     let tree = tree();
     let issue = LocalIssue {
+        number: 0,
         members: Vec::new(),
         project: None,
         id: "local-one".into(),
@@ -245,6 +247,7 @@ fn local_issues_share_the_issues_toggle_at_the_same_depth_as_github_issues() {
             ..Default::default()
         }]));
     let issues = [tsumugi_model::LocalIssue {
+        number: 0,
         members: Vec::new(),
         project: None,
         id: "local-one".into(),
@@ -587,6 +590,7 @@ fn a_listing_github_counts_empty_is_not_listed_unless_local_issues_fill_it() {
         "what was read, or failed to be, outweighs a count of none"
     );
     let issue = tsumugi_model::LocalIssue {
+        number: 0,
         members: Vec::new(),
         project: None,
         id: "local-web".into(),
@@ -1860,6 +1864,7 @@ fn project_and_task() -> (
         .repo("/web")
         .build();
     let task = tsumugi_model::LocalIssue {
+        number: 0,
         members: Vec::new(),
         id: "t1".into(),
         dir: TASK.into(),

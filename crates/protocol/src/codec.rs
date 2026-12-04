@@ -481,6 +481,7 @@ mod tests {
         });
         round_trips(TreeChange::LocalIssues {
             issues: vec![LocalIssue {
+                number: 0,
                 members: Vec::new(),
                 project: None,
                 id: new.id,
