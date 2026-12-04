@@ -629,7 +629,8 @@ mod tests {
             peers.clone(),
         ));
         let gateway =
-            tsumugi_net::Gateway::new(&server, peers, pairing.clone(), Arc::new(NoHosts)).unwrap();
+            tsumugi_net::Gateway::new(&server, peers, pairing.clone(), Arc::new(NoHosts), None)
+                .unwrap();
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap().to_string();
         let listening = tokio::spawn(async move {
@@ -705,7 +706,7 @@ mod tests {
             peers.clone(),
         ));
         let gateway =
-            tsumugi_net::Gateway::new(&server, peers, pairing, Arc::new(NoHosts)).unwrap();
+            tsumugi_net::Gateway::new(&server, peers, pairing, Arc::new(NoHosts), None).unwrap();
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap().to_string();
         let listening = tokio::spawn(async move {
