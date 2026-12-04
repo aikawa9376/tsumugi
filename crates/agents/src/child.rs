@@ -48,9 +48,21 @@ impl Conversation {
 /// output piped; `None` when it cannot be started or `talk` has not settled
 /// within `timeout`. The program is killed either way.
 pub(crate) async fn converse<T>(
+    started: Started,
+    dir: &Path,
+    timeout: Duration,
+    talk: impl AsyncFnOnce(&mut Conversation) -> Option<T>,
+) -> Option<T> {
+    converse_with_eof(started, dir, timeout, Duration::ZERO, talk).await
+}
+
+/// Run a conversation, then close the child's input and let it exit within
+/// `exit_timeout`. A zero exit timeout kills it immediately.
+pub(crate) async fn converse_with_eof<T>(
     (program, args, env): Started,
     dir: &Path,
     timeout: Duration,
+    exit_timeout: Duration,
     talk: impl AsyncFnOnce(&mut Conversation) -> Option<T>,
 ) -> Option<T> {
     let mut child = tokio::process::Command::new(program)
@@ -71,6 +83,20 @@ pub(crate) async fn converse<T>(
         .await
         .ok()
         .flatten();
+    if !exit_timeout.is_zero() {
+        let Conversation { stdin, mut stdout } = conversation;
+        drop(stdin);
+        let mut sink = tokio::io::sink();
+        let exit = async {
+            tokio::select! {
+                status = child.wait() => status,
+                _ = tokio::io::copy(&mut stdout, &mut sink) => child.wait().await,
+            }
+        };
+        if let Ok(Ok(_)) = tokio::time::timeout(exit_timeout, exit).await {
+            return got;
+        }
+    }
     let _ = child.start_kill();
     let _ = child.wait().await;
     got

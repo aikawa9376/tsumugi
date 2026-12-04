@@ -50,10 +50,9 @@ pub fn reply(line: &str) -> Reply {
     )
 }
 
-/// Ask Claude Code, started by `start`, which commands it offers in `dir`, giving up
-/// after `timeout`. The process is killed once it answers. `None` for every
-/// failure: the request is unversioned, and a release that changes it leaves
-/// `/` with nothing to offer rather than with a list of guesses.
+/// Ask Claude Code, started by `start`, which commands it offers in `dir`,
+/// waiting up to `timeout` for an answer. The request is unversioned, so
+/// a release that changes it can leave `/` with nothing to offer.
 pub async fn probe(
     start: impl FnOnce(Vec<String>) -> Started,
     dir: &Path,
@@ -191,11 +190,26 @@ mod tests {
     }
 
     #[tokio::test]
+    #[cfg_attr(windows, ignore = "fakes the agent with a shell script")]
+    async fn the_probe_lets_claude_code_finish_work_after_answering() {
+        let answer = answer();
+        let (dir, p) = program(
+            "claude",
+            &format!(
+                "IFS= read -r request\necho '{answer}'\nIFS= read -r line && exit 1\necho finished > completed"
+            ),
+        );
+
+        assert_eq!(ask(&p, Duration::from_secs(5)).await.unwrap().len(), 2);
+        assert!(dir.path().join("completed").is_file());
+    }
+
+    #[tokio::test]
     async fn a_program_that_does_not_answer_in_time_offers_nothing() {
         let (_dir, p) = program("claude", "exec sleep 30");
         let started = Instant::now();
         assert_eq!(ask(&p, Duration::from_millis(300)).await, None);
-        assert!(started.elapsed() < Duration::from_secs(5));
+        assert!(started.elapsed() < Duration::from_secs(10));
     }
 
     #[tokio::test]
