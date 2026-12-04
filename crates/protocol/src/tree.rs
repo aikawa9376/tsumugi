@@ -32,11 +32,6 @@ pub struct TreeSight {
 pub struct TreeWork {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub local_issues: Vec<tsumugi_model::LocalIssue>,
-    /// The number of each local issue, by its id: the short, stable one a
-    /// person types, which no other issue is given. An issue a host sent no
-    /// number for has none here.
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub issue_numbers: BTreeMap<String, u64>,
     /// The projects the user named, archived ones too.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub projects: Vec<tsumugi_model::project::Project>,
@@ -139,9 +134,6 @@ pub enum TreeChange {
     },
     LocalIssues {
         issues: Vec<tsumugi_model::LocalIssue>,
-        /// The number of each issue, by its id.
-        #[serde(default)]
-        numbers: BTreeMap<String, u64>,
     },
     Resources {
         resources: Vec<tsumugi_model::Resource>,
@@ -204,10 +196,7 @@ impl TreeWork {
     /// The tree's facts with `change` made; whether that changed them.
     pub fn apply(&mut self, change: TreeChange) -> bool {
         match change {
-            TreeChange::LocalIssues { issues, numbers } => {
-                let issues = set(&mut self.local_issues, issues);
-                set(&mut self.issue_numbers, numbers) | issues
-            }
+            TreeChange::LocalIssues { issues } => set(&mut self.local_issues, issues),
             TreeChange::Projects { projects } => set(&mut self.projects, projects),
             TreeChange::Syncs { syncs } => set(&mut self.syncs, syncs),
             TreeChange::Resources { resources } => set(&mut self.resources, resources),
@@ -364,34 +353,6 @@ mod tests {
         for (change, changed) in cases {
             assert_eq!(work.apply(change.clone()), changed, "{change:?}");
         }
-    }
-
-    #[test]
-    fn the_numbers_of_the_local_issues_are_kept_with_the_issues_and_change_with_them() {
-        let mut work = TreeWork::default();
-        let said = |numbers: &[(&str, u64)]| TreeChange::LocalIssues {
-            issues: Vec::new(),
-            numbers: numbers.iter().map(|(id, n)| ((*id).into(), *n)).collect(),
-        };
-        assert!(work.apply(said(&[("a", 4)])));
-        assert!(!work.apply(said(&[("a", 4)])));
-        assert!(work.apply(said(&[("a", 4), ("b", 7)])));
-        assert_eq!(work.issue_numbers["b"], 7);
-        assert!(work.apply(said(&[])));
-        assert!(work.issue_numbers.is_empty());
-    }
-
-    #[test]
-    fn a_change_from_a_host_that_sends_no_numbers_leaves_them_empty() {
-        let change: TreeChange =
-            serde_json::from_str(r#"{"type":"local_issues","issues":[]}"#).unwrap();
-        assert_eq!(
-            change,
-            TreeChange::LocalIssues {
-                issues: Vec::new(),
-                numbers: BTreeMap::new(),
-            }
-        );
     }
 
     #[test]

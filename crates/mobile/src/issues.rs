@@ -218,9 +218,8 @@ pub fn board(work: &WorkSnapshot) -> Board {
 }
 
 fn entry(work: &WorkSnapshot, issue: &LocalIssue) -> IssueEntry {
-    let number_of = |id: &str| work.tree.issue_numbers.get(id).copied().unwrap_or(0);
     IssueEntry {
-        number: number_of(&issue.id),
+        number: issue.number,
         id: issue.id.clone(),
         title: issue.title.clone(),
         body: issue.body.clone(),
@@ -230,7 +229,7 @@ fn entry(work: &WorkSnapshot, issue: &LocalIssue) -> IssueEntry {
         waiting_on: issue
             .waiting_on(&work.tree.local_issues)
             .into_iter()
-            .map(|waited| number_of(&waited.id))
+            .map(|waited| waited.number)
             .collect(),
         error: issue.error.clone(),
     }
@@ -459,6 +458,7 @@ mod tests {
     ) -> LocalIssue {
         LocalIssue {
             id: id.into(),
+            number: 0,
             dir: dir.into(),
             title: format!("Title of {id}"),
             body: String::new(),
@@ -495,12 +495,17 @@ mod tests {
         }
     }
 
-    fn work(issues: Vec<LocalIssue>, numbered: &[(&str, u64)]) -> WorkSnapshot {
+    /// The work with `issues`, each given the number `numbered` names by its id.
+    fn work(mut issues: Vec<LocalIssue>, numbered: &[(&str, u64)]) -> WorkSnapshot {
+        for issue in &mut issues {
+            issue.number = numbered
+                .iter()
+                .find_map(|(id, n)| (*id == issue.id).then_some(*n))
+                .unwrap_or(0);
+        }
         snapshot()
             .with(|work| {
                 work.tree.local_issues = issues;
-                work.tree.issue_numbers =
-                    numbered.iter().map(|(id, n)| ((*id).into(), *n)).collect();
                 work.tree.projects = vec![
                     project("api", "API").build(),
                     project("web", "Web").build(),

@@ -498,7 +498,6 @@ mod tests {
                 after: Vec::new(),
                 bot: None,
             }],
-            numbers: [("ffff".to_owned(), 12)].into(),
         });
     }
 
