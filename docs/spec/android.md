@@ -1,7 +1,7 @@
 # The Android app
 
 The Android app lets you browse the sessions on a work machine, read their
-timeline and conversation, and send text to a session. It is a paired client
+timeline and conversation, and send messages to a session. It is a paired client
 of the machine's gateway like any other
 ([paired work machines](remote-execution.md#paired-work-machines)), reached
 directly over the local network, a VPN you already run, or Tailcat over the
@@ -53,7 +53,7 @@ recorded. A question or permission dialog is answered at a window.
 
 ## Sending
 
-The app sends text through a running session's normal prompt. A reply to a
+The app sends messages through a running session's normal prompt. A reply to a
 numbered wait names that wait, so the work host refuses it if another client
 answered it or the session moved on. Messages can also be sent when a session
 accepts its normal prompt outside a numbered wait.
@@ -64,11 +64,20 @@ the device's language to add text to the draft and review it before sending.
 The app asks the recognizer to work offline. The recognizer may use its
 network service, depending on the provider.
 
+Use **Attach image** to choose an image from the photo picker or take a
+photo. The draft shows each attachment and lets you remove it before sending.
+You can send images with text or on their own. The app fits images to the
+upload limit on the device and sends a fresh copy without the original image
+metadata, including location. The work host passes them to the agent as it
+passes images attached in the window.
+
 The app keeps a draft for each session on each machine until the host confirms
 it was typed. It distinguishes a send that never reached the host, a refusal,
 and an unconfirmed outcome. The app never resends by itself. An unconfirmed
 reply cannot be sent again to the same wait. After an unconfirmed ordinary
 message, you can review the conversation and explicitly allow another send.
+If preparing an image or uploading it fails, the app shows the error. An
+upload failure leaves the prompt unsent and its draft available to retry.
 
 ## Bots
 
@@ -144,6 +153,16 @@ using the same signing key to begin receiving updates.
 
 ## Tests
 
+- images alone can be sent as messages or replies and removed from the draft
+- attachments stay with their draft until delivery is confirmed
+- the draft allows up to four images and locks them during a send
+- images fit within 2048 pixels on the longer edge without enlargement
+- uploads fit the work host's mutation limit and their kept paths are
+  submitted with the reply
+- a refused upload leaves the prompt unsent
+- a changed session after upload leaves the prompt unsent
+- the Android core browses, reads and sends images to a session through the
+  paired gateway
 - the phone lists bot names with their project and stable address
 - only a conversation with a reply target moves its waiting status into the input field
 - dictation appends the first usable result and preserves the existing draft

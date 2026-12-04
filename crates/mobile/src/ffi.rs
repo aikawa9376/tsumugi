@@ -199,6 +199,27 @@ pub enum PairStep {
     Mismatched,
 }
 
+#[derive(Debug, uniffi::Record)]
+pub struct PromptImage {
+    pub mime: String,
+    pub bytes: Vec<u8>,
+}
+
+#[uniffi::export]
+pub fn max_prompt_image_bytes() -> u32 {
+    link::MAX_PROMPT_IMAGE_BYTES
+}
+
+#[derive(Debug, uniffi::Record)]
+pub struct OutgoingPrompt {
+    pub generation: String,
+    pub session: String,
+    pub agent: String,
+    pub wait: Option<u64>,
+    pub text: String,
+    pub images: Vec<PromptImage>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
 pub enum ReplyOutcome {
     Sent,
@@ -752,23 +773,24 @@ impl Phone {
     }
 
     /// Send via the view the user acted on. Called off the main thread.
-    pub fn send_prompt(
-        &self,
-        watch: Arc<WorkWatch>,
-        generation: String,
-        session: String,
-        agent: String,
-        wait: Option<u64>,
-        text: String,
-    ) -> ReplyOutcome {
+    pub fn send_prompt(&self, watch: Arc<WorkWatch>, prompt: OutgoingPrompt) -> ReplyOutcome {
+        let OutgoingPrompt {
+            generation,
+            session,
+            agent,
+            wait,
+            text,
+            images,
+        } = &prompt;
+        let wait = *wait;
         let not_sent = |why: &str| ReplyOutcome::NotSent { why: why.into() };
-        let Some(route) = watch.route_for(&generation, &session, &agent, wait) else {
+        let Some(route) = watch.route_for(generation, session, agent, wait) else {
             return not_sent("the session or connection changed before sending");
         };
-        let Some(kind) = Agent::parse(&agent) else {
+        let Some(kind) = Agent::parse(agent) else {
             return not_sent("the session's agent cannot take the message");
         };
-        if text.trim().is_empty() {
+        if text.trim().is_empty() && images.is_empty() {
             return not_sent("the message is empty");
         }
         let reply = wait.map(|wait| ReplyKey {
@@ -785,14 +807,14 @@ impl Phone {
             };
         }
 
-        let request = link::submit(&session, kind, wait, &text);
         let mut outcome = self.runtime.block_on(link::send_prompt(
             &route.remote,
             &route.identity,
-            request,
+            &prompt,
+            kind,
             || {
                 watch
-                    .route_for(&generation, &session, &agent, wait)
+                    .route_for(generation, session, agent, wait)
                     .is_some_and(|live| Arc::ptr_eq(&live, &route))
             },
         ));
