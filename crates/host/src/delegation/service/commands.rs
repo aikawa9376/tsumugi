@@ -9,6 +9,7 @@ use tsumugi_term::tags;
 use super::Context;
 use super::serve::answer;
 use crate::delegation::{Code, Error, Result, Session, protocol};
+use crate::local_issues::{IssueQueue, TaskLaunch};
 use crate::starting::Stage;
 
 /// Save an issue for a directory, or as a task of the project the caller
@@ -102,6 +103,49 @@ pub(super) async fn create_local_issue(
     answer(saved?)
 }
 
+pub(super) async fn start_local_issue(
+    context: &Context,
+    asked: protocol::StartLocalIssue,
+) -> Result<Value> {
+    let queue = IssueQueue::new(&context.watched, context.root.clone(), context.settings()?);
+    let (number, issue) = queue
+        .start_saved_task(
+            asked.issue,
+            TaskLaunch {
+                leader: asked.launch,
+                worker: asked.worker,
+                bot: asked.bot,
+            },
+        )
+        .await?;
+    queued_issue(context, number, issue).await
+}
+
+pub(super) async fn start_task(context: &Context, asked: protocol::StartTask) -> Result<Value> {
+    let queue = IssueQueue::new(&context.watched, context.root.clone(), context.settings()?);
+    let issue = tsumugi_model::NewLocalIssue {
+        id: tsumugi_model::SessionId::new().to_string(),
+        dir: Default::default(),
+        title: asked.title,
+        body: asked.body,
+        project: Some(asked.project),
+        priority: asked.priority,
+        after: asked.after,
+        bot: asked.bot,
+    };
+    let (number, issue) = queue.start_task(issue, asked.launch, asked.worker).await?;
+    queued_issue(context, number, issue).await
+}
+
+async fn queued_issue(
+    context: &Context,
+    number: u64,
+    issue: tsumugi_model::LocalIssue,
+) -> Result<Value> {
+    let all = context.call(|store| store.numbered_local_issues()).await?;
+    Ok(serde_json::json!({"issue": crate::local_issues::view(number, &issue, &all)}))
+}
+
 /// The task of a project whose folder holds `dir`: the one its leader and
 /// workers work in.
 pub(super) fn task_holding(
@@ -192,9 +236,7 @@ pub(super) async fn order_local_issue(
     Ok(serde_json::json!({"issue": crate::local_issues::view(number, &issue, &all)}))
 }
 
-/// Close, reopen or cancel a local issue. Starting one authorizes an agent
-/// to work, and deleting one loses its request, so those stay with the
-/// user.
+/// Close, reopen or cancel a local issue.
 pub(super) async fn change_local_issue(
     context: &Context,
     action: tsumugi_model::LocalIssueAction,
@@ -204,10 +246,7 @@ pub(super) async fn change_local_issue(
     if !matches!(action, Action::Close | Action::Reopen | Action::Cancel) {
         return Err(Error::new(
             Code::Refused,
-            format!(
-                "An agent does not {} a local issue; the user does",
-                action.word()
-            ),
+            format!("This tool cannot {} a local issue", action.word()),
         ));
     }
     let (number, issue, all) = context

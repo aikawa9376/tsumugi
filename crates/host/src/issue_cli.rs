@@ -10,9 +10,11 @@ use tsumugi_model::{
 
 use crate::command::Output;
 use crate::delegation::{Code, Error};
+use crate::local_issues::{IssueQueue, TaskLaunch};
 use crate::watch::Watched;
 
-const USAGE: &str = "usage: tsumugi issue <list [--state <state>] [--dir <path>] [--project <project>] | show <issue> | create --title <title> [--body <text|->] [--dir <path> | --project <project>] [--priority <high|normal|low>] [--after <issue>]... | edit <issue> [--title <title>] [--body <text|->] [--priority <high|normal|low>] [--after <issue>|none]... | start <issue> [--attempt <profile>[:<model>]]... | cancel <issue> | retry <issue> | close <issue> | reopen <issue> | delete <issue> | add-repo <task> <alias> | sync <task> | unsync <task>> [--json] [--instance <name>]";
+const USAGE: &str = "usage: tsumugi issue <list [--state <state>] [--dir <path>] [--project <project>] | show <issue> | create --title <title> [--body <text|->] [--dir <path> | --project <project>] [--priority <high|normal|low>] [--after <issue>]... | edit <issue> [--title <title>] [--body <text|->] [--priority <high|normal|low>] [--after <issue>|none]... | start <issue> [--attempt <profile>[:<model>]]... | start <issue> [task launch options] | start --project <project> --title <title> [--body <text|->] [--priority <high|normal|low>] [--after <issue>]... [task launch options] | cancel <issue> | retry <issue> | close <issue> | reopen <issue> | delete <issue> | add-repo <task> <alias> | sync <task> | unsync <task>> [--json] [--instance <name>]
+task launch options: [--profile <profile>] [--model <model>] [--worker-profile <profile>] [--worker-model <model>] [--bot <bot>]";
 
 /// What `tsumugi issue` was asked.
 #[derive(Debug, PartialEq, Eq)]
@@ -49,6 +51,15 @@ enum What {
         after: Vec<String>,
     },
     Act(LocalIssueAction, String),
+    StartTask {
+        project: String,
+        title: String,
+        body: Option<String>,
+        priority: Option<Priority>,
+        after: Vec<String>,
+        launch: TaskLaunch,
+    },
+    StartSavedTask(String, TaskLaunch),
     /// Start the issue as one attempt for each of these.
     Try(String, Vec<TryAs>),
     /// Make the task's worktree of the repository its project knows by
@@ -64,6 +75,7 @@ fn parse(args: &[String]) -> Option<Asked> {
     let mut selector = None;
     let mut project = None;
     let mut tries = Vec::new();
+    let mut launch = TaskLaunch::default();
     let mut alias = None;
     let mut priority = None;
     let mut follows: Vec<String> = Vec::new();
@@ -83,14 +95,29 @@ fn parse(args: &[String]) -> Option<Asked> {
                 state = Some(LocalIssueState::parse(&value()?)?);
             }
             ("list" | "create", "--dir") if dir.is_none() => dir = Some(PathBuf::from(value()?)),
-            ("list" | "create", "--project") if project.is_none() => project = Some(value()?),
-            ("create" | "edit", "--title") if title.is_none() => title = Some(value()?),
-            ("create" | "edit", "--body") if body.is_none() => body = Some(value()?),
-            ("create" | "edit", "--priority") if priority.is_none() => {
+            ("list" | "create" | "start", "--project") if project.is_none() => {
+                project = Some(value()?)
+            }
+            ("create" | "edit" | "start", "--title") if title.is_none() => title = Some(value()?),
+            ("create" | "edit" | "start", "--body") if body.is_none() => body = Some(value()?),
+            ("create" | "edit" | "start", "--priority") if priority.is_none() => {
                 priority = Some(Priority::parse(&value()?)?);
             }
-            ("create" | "edit", "--after") => follows.push(value()?),
+            ("create" | "edit" | "start", "--after") => follows.push(value()?),
             ("start", "--attempt") => tries.push(TryAs::parse(&value()?)?),
+            ("start", "--profile") if launch.leader.profile.is_none() => {
+                launch.leader.profile = Some(value()?)
+            }
+            ("start", "--model") if launch.leader.model.is_none() => {
+                launch.leader.model = Some(value()?)
+            }
+            ("start", "--worker-profile") if launch.worker.profile.is_none() => {
+                launch.worker.profile = Some(value()?)
+            }
+            ("start", "--worker-model") if launch.worker.model.is_none() => {
+                launch.worker.model = Some(value()?)
+            }
+            ("start", "--bot") if launch.bot.is_none() => launch.bot = Some(value()?),
             (_, name) if name.starts_with("--") => return None,
             (
                 "show" | "edit" | "start" | "cancel" | "retry" | "close" | "reopen" | "delete"
@@ -138,6 +165,31 @@ fn parse(args: &[String]) -> Option<Asked> {
         "add-repo" => What::AddRepo(selector?, alias?),
         "sync" => What::Sync(selector?, true),
         "unsync" => What::Sync(selector?, false),
+        "start"
+            if project.is_some()
+                || title.is_some()
+                || body.is_some()
+                || priority.is_some()
+                || !follows.is_empty() =>
+        {
+            if selector.is_some() || !tries.is_empty() {
+                return None;
+            }
+            What::StartTask {
+                project: project?,
+                title: title?,
+                body,
+                priority,
+                after: follows,
+                launch,
+            }
+        }
+        "start" if launch != TaskLaunch::default() => {
+            if !tries.is_empty() {
+                return None;
+            }
+            What::StartSavedTask(selector?, launch)
+        }
         "start" if !tries.is_empty() => What::Try(selector?, tries),
         word => What::Act(LocalIssueAction::parse(word)?, selector?),
     };
@@ -151,7 +203,9 @@ pub fn cli(args: &[String]) -> i32 {
         return 2;
     };
     let input = match &asked.what {
-        What::Create { body, .. } | What::Edit { body, .. } if body.as_deref() == Some("-") => {
+        What::Create { body, .. } | What::Edit { body, .. } | What::StartTask { body, .. }
+            if body.as_deref() == Some("-") =>
+        {
             let mut text = String::new();
             if let Err(error) = std::io::Read::read_to_string(&mut std::io::stdin(), &mut text) {
                 eprintln!("tsumugi: cannot read the description: {error}");
@@ -298,11 +352,6 @@ async fn carry_out(
             priority,
             after,
         } => {
-            let body = match body.as_deref() {
-                Some("-") => input.unwrap_or_default(),
-                Some(text) => text.to_owned(),
-                None => String::new(),
-            };
             let id = tsumugi_model::SessionId::new().to_string();
             // A task's folder is the work host's to choose.
             let dir = match project {
@@ -313,7 +362,7 @@ async fn carry_out(
                 id,
                 dir,
                 title,
-                body,
+                body: description(body, input),
                 project,
                 priority: priority.unwrap_or_default(),
                 after,
@@ -330,6 +379,35 @@ async fn carry_out(
         What::Act(action, selector) => {
             let (number, issue) = crate::local_issues::act(watched, &selector, action).await?;
             Ok(Shown::Changed(action, number, issue))
+        }
+        What::StartTask {
+            project,
+            title,
+            body,
+            priority,
+            after,
+            launch,
+        } => {
+            let new = NewLocalIssue {
+                id: tsumugi_model::SessionId::new().to_string(),
+                dir: PathBuf::new(),
+                title,
+                body: description(body, input),
+                project: Some(project),
+                priority: priority.unwrap_or_default(),
+                after,
+                bot: launch.bot,
+            };
+            let (number, issue) = IssueQueue::local(watched)
+                .start_task(new, launch.leader, launch.worker)
+                .await?;
+            Ok(Shown::Changed(LocalIssueAction::Start, number, issue))
+        }
+        What::StartSavedTask(selector, launch) => {
+            let (number, issue) = IssueQueue::local(watched)
+                .start_saved_task(selector, launch)
+                .await?;
+            Ok(Shown::Changed(LocalIssueAction::Start, number, issue))
         }
         What::AddRepo(selector, alias) => {
             let settings = crate::settings::current();
@@ -362,6 +440,13 @@ async fn carry_out(
                 .map_err(|message| Error::new(Code::Refused, message))?;
             Ok(Shown::One(number, issue))
         }
+    }
+}
+
+fn description(body: Option<String>, input: Option<String>) -> String {
+    match body.as_deref() {
+        Some("-") => input.unwrap_or_default(),
+        _ => body.unwrap_or_default(),
     }
 }
 
@@ -512,6 +597,77 @@ mod tests {
     fn asked(words: &[&str]) -> Option<What> {
         let args: Vec<String> = words.iter().map(|w| w.to_string()).collect();
         parse(&args).map(|asked| asked.what)
+    }
+
+    #[test]
+    fn the_command_line_takes_launch_choices_for_a_saved_or_a_new_task() {
+        let choices = [
+            "--profile",
+            "codex",
+            "--model",
+            "gpt-5",
+            "--worker-profile",
+            "claude",
+            "--worker-model",
+            "opus",
+            "--bot",
+            "Reviewer",
+        ];
+        let saved = ["start", "7"];
+        let new = [
+            "start",
+            "--project",
+            "Shop",
+            "--title",
+            "Review",
+            "--body",
+            "-",
+            "--priority",
+            "high",
+            "--after",
+            "7",
+        ];
+        for target in [&saved[..], &new[..]] {
+            let mut words = target.to_vec();
+            words.extend(choices);
+            assert!(asked(&words).is_some(), "{words:?}");
+        }
+        assert!(asked(&["start", "7", "--worker-model", "opus"]).is_some());
+        assert_eq!(
+            asked(&["start", "7", "--project", "Shop", "--title", "Review"]),
+            None
+        );
+        assert_eq!(asked(&["start", "--title", "Review"]), None);
+        assert_eq!(asked(&["start", "7", "--body", "-"]), None);
+    }
+
+    #[test]
+    fn the_command_line_refuses_task_launch_options_with_attempts() {
+        for option in [
+            "--profile",
+            "--model",
+            "--worker-profile",
+            "--worker-model",
+            "--bot",
+        ] {
+            assert_eq!(
+                asked(&["start", "7", "--attempt", "codex", option, "value"]),
+                None
+            );
+        }
+        assert_eq!(
+            asked(&[
+                "start",
+                "--project",
+                "Shop",
+                "--title",
+                "Review",
+                "--attempt",
+                "codex"
+            ]),
+            None
+        );
+        assert!(asked(&["start", "7", "--attempt", "codex:gpt-5"]).is_some());
     }
 
     #[test]

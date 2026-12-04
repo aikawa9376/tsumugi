@@ -4,7 +4,8 @@ use std::path::{Path, PathBuf};
 
 use rusqlite::{OptionalExtension, TransactionBehavior, params};
 use tsumugi_model::{
-    LocalIssue, LocalIssueAction, LocalIssueState, NewLocalIssue, Session, SessionId, State, TryAs,
+    LocalIssue, LocalIssueAction, LocalIssueState, NewLocalIssue, Session, SessionId, Set, State,
+    TryAs,
 };
 
 use super::{Code, Error, Result, Store};
@@ -178,21 +179,7 @@ impl Store {
             )?;
         }
         if let (Some(project), Some(bot)) = (&new.project, &new.bot) {
-            let of: Option<String> = transaction
-                .query_row("SELECT project FROM bots WHERE id = ?1", [bot], |row| {
-                    row.get(0)
-                })
-                .optional()?;
-            if of.as_ref() != Some(project) {
-                return Err(Error::new(
-                    Code::Invalid,
-                    "A task is led only by a bot of its own project",
-                ));
-            }
-            transaction.execute(
-                "INSERT INTO task_bots (issue, bot) VALUES (?1, ?2)",
-                params![new.id, bot],
-            )?;
+            super::bots::set_task_bot(&transaction, &new.id, project, Set::To(bot))?;
         }
         if let Some((leader, worker)) = launches {
             transaction.execute(
@@ -491,6 +478,7 @@ impl Store {
         retry: bool,
         launch: TryAs,
         worker: TryAs,
+        bot: Set<&str>,
     ) -> Result<()> {
         let tx = self.connection.transaction()?;
         let allowed = if retry {
@@ -509,12 +497,15 @@ impl Store {
             ));
         }
         tx.execute("DELETE FROM issue_attempts WHERE issue = ?1", [id])?;
-        let project: bool = tx.query_row(
-            "SELECT EXISTS(SELECT 1 FROM task_projects WHERE issue = ?1)",
-            [id],
-            |row| row.get(0),
-        )?;
-        if project {
+        let project: Option<String> = tx
+            .query_row(
+                "SELECT project FROM task_projects WHERE issue = ?1",
+                [id],
+                |row| row.get(0),
+            )
+            .optional()?;
+        if let Some(project) = project {
+            super::bots::set_task_bot(&tx, id, &project, bot)?;
             tx.execute("INSERT INTO task_launches (issue, profile, model) VALUES (?1, ?2, ?3) ON CONFLICT(issue) DO UPDATE SET profile = excluded.profile, model = excluded.model", params![id, launch.profile, launch.model])?;
             tx.execute("INSERT INTO task_worker_launches (issue, profile, model) VALUES (?1, ?2, ?3) ON CONFLICT(issue) DO UPDATE SET profile = excluded.profile, model = excluded.model", params![id, worker.profile, worker.model])?;
         } else {
@@ -814,7 +805,7 @@ pub(super) fn followed(
 #[cfg(test)]
 mod tests {
     use super::super::*;
-    use tsumugi_model::{LocalIssueAction, LocalIssueState as State, NewLocalIssue, TryAs};
+    use tsumugi_model::{LocalIssueAction, LocalIssueState as State, NewLocalIssue, Set, TryAs};
 
     fn issue(dir: &str, title: &str) -> NewLocalIssue {
         NewLocalIssue {
@@ -948,18 +939,24 @@ mod tests {
         let launch = TryAs::parse("review:opus").unwrap();
         let worker = TryAs::parse("codex:gpt-5").unwrap();
         store
-            .start_local_issue_as(&saved.id, false, launch.clone(), worker.clone())
+            .start_local_issue_as(&saved.id, false, launch.clone(), worker.clone(), Set::Keep)
             .unwrap();
         assert_eq!(store.local_issue_launch(&saved.id).unwrap(), launch);
         assert!(
             store
-                .start_local_issue_as(&saved.id, false, TryAs::default(), TryAs::default())
+                .start_local_issue_as(
+                    &saved.id,
+                    false,
+                    TryAs::default(),
+                    TryAs::default(),
+                    Set::Keep
+                )
                 .is_err()
         );
         assert_eq!(store.local_issue_launch(&saved.id).unwrap(), launch);
         store.fail_local_issue(&saved.id, "failed").unwrap();
         store
-            .start_local_issue_as(&saved.id, true, TryAs::default(), worker)
+            .start_local_issue_as(&saved.id, true, TryAs::default(), worker, Set::Keep)
             .unwrap();
         assert_eq!(
             store.local_issue_launch(&saved.id).unwrap(),
@@ -974,7 +971,7 @@ mod tests {
         let leader = TryAs::parse("review:opus").unwrap();
         let worker = TryAs::parse("codex:gpt-5").unwrap();
         store
-            .start_local_issue_as(&task.id, false, leader.clone(), worker.clone())
+            .start_local_issue_as(&task.id, false, leader.clone(), worker.clone(), Set::Keep)
             .unwrap();
         assert_eq!(store.local_issue_launch(&task.id).unwrap(), leader);
         let kept: (Option<String>, Option<String>) = store

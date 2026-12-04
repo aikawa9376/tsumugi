@@ -140,7 +140,13 @@ tsumugi issue create --title <title> [--body <text|->] [--dir <path>]
                      [--priority <high|normal|low>] [--after <issue>]...
 tsumugi issue edit <issue> [--title <title>] [--body <text|->]
                    [--priority <high|normal|low>] [--after <issue>|none]...
-tsumugi issue start <issue> [--attempt <profile>]...
+tsumugi issue start <issue> [--attempt <profile>[:<model>]]...
+tsumugi issue start <issue> [--profile <profile>] [--model <model>]
+                    [--worker-profile <profile>] [--worker-model <model>] [--bot <bot>]
+tsumugi issue start --project <project> --title <title> [--body <text|->]
+                    [--priority <high|normal|low>] [--after <issue>]...
+                    [--profile <profile>] [--model <model>]
+                    [--worker-profile <profile>] [--worker-model <model>] [--bot <bot>]
 tsumugi issue cancel|retry|close|reopen|delete <issue>
 ```
 
@@ -159,6 +165,11 @@ typed. Active work cannot be closed or deleted, and the other changes the
 Issues window refuses are refused here. A failed command exits 1 and a command
 not understood exits 2.
 
+Starting a project task takes the leader's profile and model, the workers'
+profile and model, and a bot of that project for the leader. Give an issue
+to queue a saved task, or a project and a title to save and queue a new
+one. Task launch options and attempts are mutually exclusive.
+
 ## From an agent
 
 Each session's agent can list and read local issues, and close, reopen and
@@ -166,8 +177,15 @@ cancel them, as well as save them, with a priority and the issues they
 follow, and change those. An agent that works through the issues in turn
 reads them in the order the list gives: by priority, skipping those that
 wait on others. Reopening and cancelling never start work.
-Starting, retrying and deleting are for the user, from the Issues window or
-the command line.
+Retrying or deleting through the queue is for the user, from the Issues
+window or the command line.
+
+When the user asks, the agent can queue an open project task with
+`start_local_issue`, by its issue number or the start of its id, or save
+and queue a new task of a named project with `start_task`. Both take the
+leader's and workers' launch choices and a bot of the task's project.
+They return the queued issue. The task follows the usual queue, including
+the issues it waits for, and the caller has no supervisory role over it.
 
 An issue an agent saves for a directory inside a project's task folder, as
 the task's leader and workers do by default, is saved as a task of that
@@ -237,3 +255,9 @@ ends, but is itself never made to wait for a request already at work there.
 - Saving an issue or sending a task leaves no draft behind.
 - Each project keeps its own New Task draft.
 - A session started for an issue is named on its tab by the issue's title.
+- The MCP task tools act for the caller and offer the leader, worker and bot choices.
+- An agent queues an open project task by number or id prefix with its launch choices.
+- An agent saves and queues a new task in the project's own folder.
+- Task starts refuse directory issues and invalid launches before changing the queue.
+- The command line takes launch choices for a saved or a new task.
+- The command line refuses task launch options with attempts.

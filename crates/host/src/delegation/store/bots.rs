@@ -1,7 +1,7 @@
 //! The bots of each project, and the bot each task is led as. A bot's soul
 //! and memory are files of its home, which the work host keeps beside this.
 
-use rusqlite::{OptionalExtension, TransactionBehavior, params};
+use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use tsumugi_model::bot::{self, Bot};
 
 use super::{Code, Error, Result, Store};
@@ -157,42 +157,36 @@ impl Store {
             .execute("DELETE FROM bots WHERE id = ?1", [id])?;
         Ok(kept)
     }
+}
 
-    /// Lead the task `issue` as the bot of `bot`, or as no bot. The bot has
-    /// to be one of the task's project.
-    pub fn set_task_bot(&mut self, issue: &str, bot: Option<&str>) -> Result<()> {
-        let Some(bot) = bot else {
-            self.connection
-                .execute("DELETE FROM task_bots WHERE issue = ?1", [issue])?;
-            return Ok(());
-        };
-        let project: Option<String> = self
-            .connection
-            .query_row(
-                "SELECT project FROM task_projects WHERE issue = ?1",
-                [issue],
-                |row| row.get(0),
-            )
-            .optional()?;
-        let Some(project) = project else {
-            return Err(Error::new(
-                Code::Invalid,
-                "Only a task of a project is led by a bot",
-            ));
-        };
-        if self.bot(bot)?.project != project {
-            return Err(Error::new(
-                Code::Invalid,
-                "A task is led only by a bot of its own project",
-            ));
+pub(super) fn set_task_bot(
+    connection: &Connection,
+    issue: &str,
+    project: &str,
+    bot: tsumugi_model::Set<&str>,
+) -> Result<()> {
+    use tsumugi_model::Set;
+    match bot {
+        Set::Keep => {}
+        Set::Clear => {
+            connection.execute("DELETE FROM task_bots WHERE issue = ?1", [issue])?;
         }
-        self.connection.execute(
-            "INSERT INTO task_bots (issue, bot) VALUES (?1, ?2)
-             ON CONFLICT(issue) DO UPDATE SET bot = excluded.bot",
-            params![issue, bot],
-        )?;
-        Ok(())
+        Set::To(bot) => {
+            let changed = connection.execute(
+                "INSERT INTO task_bots (issue, bot)
+                 SELECT ?1, id FROM bots WHERE id = ?2 AND project = ?3
+                 ON CONFLICT(issue) DO UPDATE SET bot = excluded.bot",
+                params![issue, bot, project],
+            )?;
+            if changed != 1 {
+                return Err(Error::new(
+                    Code::Invalid,
+                    "A task is led only by a bot of its own project",
+                ));
+            }
+        }
     }
+    Ok(())
 }
 
 /// Refuse `name` when another bot of `project` than `except` goes by it.
@@ -402,8 +396,8 @@ mod tests {
             .unwrap();
         let led = |store: &Store| store.local_issue_named(&id).unwrap().1.bot;
         assert_eq!(led(&store).as_deref(), Some("b1"));
-        assert!(store.set_task_bot(&id, Some("b2")).is_err());
-        store.set_task_bot(&id, None).unwrap();
+        assert!(set_task_bot(&store.connection, &id, "p1", tsumugi_model::Set::To("b2")).is_err());
+        set_task_bot(&store.connection, &id, "p1", tsumugi_model::Set::Clear).unwrap();
         assert_eq!(led(&store), None);
     }
 }

@@ -56,6 +56,8 @@ pub enum Command {
     Context,
     StartSession(Start),
     CreateLocalIssue(CreateLocalIssue),
+    StartLocalIssue(StartLocalIssue),
+    StartTask(StartTask),
     /// The local issues of the environment.
     LocalIssues(LocalIssues),
     ReadLocalIssue(LocalIssueName),
@@ -136,6 +138,8 @@ impl Command {
             Self::StartSession(_)
                 | Self::BotChat(_)
                 | Self::CreateLocalIssue(_)
+                | Self::StartLocalIssue(_)
+                | Self::StartTask(_)
                 | Self::CloseLocalIssue(_)
                 | Self::ReopenLocalIssue(_)
                 | Self::CancelLocalIssue(_)
@@ -330,7 +334,7 @@ pub struct BrowserTabSwitch {
     pub index: usize,
 }
 
-/// Save work or research findings for the user to start later. Saved for a directory inside a project's task folder, as the task's leader and workers save by default, or for a named project, it is a task of that project, listed under its Issues.
+/// Save work or research findings as an open issue. Saved for a directory inside a project's task folder, as the task's leader and workers save by default, or for a named project, it is a task of that project, listed under its Issues.
 #[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CreateLocalIssue {
@@ -350,7 +354,49 @@ pub struct CreateLocalIssue {
     /// The project to save it for, by its name or id; the project of the task whose folder `dir` is in when omitted, and none outside a task.
     #[serde(default)]
     pub project: Option<String>,
-    /// A bot of that project (see `bots`), by its name or id, to lead the task as once the user starts it.
+    /// A bot of that project (see `bots`), by its name or id, to lead the task when it starts.
+    #[serde(default)]
+    pub bot: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct StartLocalIssue {
+    /// The open project task, by its issue number or the start of its id.
+    pub issue: String,
+    /// The leader's profile and model (see `models`). Defaults to the bot's launch or the host default.
+    #[serde(default)]
+    pub launch: tsumugi_model::TryAs,
+    /// The profile and model for supervised workers the leader starts in the task.
+    #[serde(default)]
+    pub worker: tsumugi_model::TryAs,
+    /// A bot of the task's project, by name, id or id prefix. Defaults to the bot already saved with the task.
+    #[serde(default)]
+    pub bot: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct StartTask {
+    /// The project the task belongs to, by name or id.
+    pub project: String,
+    /// The task's title, at most 25 characters.
+    pub title: String,
+    /// The request to give the task's leader.
+    pub body: String,
+    /// The task's priority, normal when omitted.
+    #[serde(default)]
+    pub priority: tsumugi_model::Priority,
+    /// The issues that must be finished before this task starts, by number or id prefix.
+    #[serde(default)]
+    pub after: Vec<String>,
+    /// The leader's profile and model (see `models`). Defaults to the bot's launch or the host default.
+    #[serde(default)]
+    pub launch: tsumugi_model::TryAs,
+    /// The profile and model for supervised workers the leader starts in the task.
+    #[serde(default)]
+    pub worker: tsumugi_model::TryAs,
+    /// A bot of this project to lead the task, by name, id or id prefix.
     #[serde(default)]
     pub bot: Option<String>,
 }

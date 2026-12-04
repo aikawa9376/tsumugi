@@ -898,7 +898,7 @@ async fn an_agent_changes_the_order_of_an_issue_but_a_loop_is_refused() {
 }
 
 #[tokio::test]
-async fn an_agent_closes_reopens_and_cancels_issues_but_never_starts_one() {
+async fn closing_reopening_and_cancelling_an_issue_leaves_it_out_of_the_queue() {
     use LocalIssueAction as Action;
     let (dir, context, caller, _) = conversation_watch("closing");
     let id = saved(&context, &caller, "kept", dir.path()).await;
@@ -1859,6 +1859,194 @@ fn filed(title: &str, dir: Option<&Path>, project: Option<&str>) -> protocol::Cr
         project: project.map(Into::into),
         bot: None,
     }
+}
+
+#[tokio::test]
+async fn an_agent_queues_an_open_project_task_by_number_or_id_prefix_with_its_launch_choices() {
+    use tsumugi_model::{LocalIssueState, TryAs};
+
+    let (dir, context, caller, _) = conversation_watch("queue");
+    in_a_task(&context, &caller, dir.path());
+    let id = context
+        .store
+        .lock()
+        .unwrap()
+        .local_issue_named("1")
+        .unwrap()
+        .1
+        .id;
+    for issue in ["1", &id[..12]] {
+        let queued = start_local_issue(
+            &context,
+            serde_json::from_value(json!({
+                "issue": issue,
+                "launch": {"profile": "codex", "model": "gpt-5"},
+                "worker": {"profile": "claude", "model": "opus"}
+            }))
+            .unwrap(),
+        )
+        .await
+        .unwrap();
+        assert_eq!(queued["issue"]["state"], "queued");
+        assert_eq!(queued["issue"]["project"], "p1");
+        assert_eq!(queued["issue"]["session"], Value::Null);
+        let mut store = context.store.lock().unwrap();
+        let task = store.local_issue_named(issue).unwrap().1;
+        assert_eq!(task.state, LocalIssueState::Queued);
+        assert_eq!(
+            store.local_issue_launch(&task.id).unwrap(),
+            TryAs::parse("codex:gpt-5").unwrap(),
+        );
+        store.begin_local_issue(&task.id).unwrap();
+        store.attach_local_issue(&task.id, caller.id).unwrap();
+        assert_eq!(
+            store.task_worker_launch(caller.id).unwrap(),
+            Some((task.dir, TryAs::parse("claude:opus").unwrap())),
+        );
+        store.fail_local_issue(&task.id, "test").unwrap();
+        store.reopen_local_issue(&task.id).unwrap();
+    }
+}
+
+#[tokio::test]
+async fn an_agent_saves_and_queues_a_new_task_in_the_projects_own_folder() {
+    let (dir, context, caller, _) = conversation_watch("queue");
+    in_a_task(&context, &caller, dir.path());
+    {
+        context
+            .store
+            .lock()
+            .unwrap()
+            .create_bot("b1", "p1", "Reviewer", "", None, None)
+            .unwrap();
+    }
+    let environment = crate::environment::Environment::at("task", dir.path()).unwrap();
+    let queued = crate::environment::run(
+        Some(environment),
+        start_task(
+            &context,
+            serde_json::from_value(json!({
+                "project": "EC", "title": "Review the cart", "body": "Check the total",
+                "priority": "high", "after": ["1"], "bot": "Reviewer"
+            }))
+            .unwrap(),
+        ),
+    )
+    .await
+    .unwrap();
+    assert_eq!(queued["issue"]["state"], "queued");
+    assert_eq!(queued["issue"]["waiting_on"], json!([1]));
+    let mut store = context.store.lock().unwrap();
+    let task = store
+        .local_issue_named(queued["issue"]["id"].as_str().unwrap())
+        .unwrap()
+        .1;
+    assert!(task.dir.ends_with(Path::new("p1/tasks").join(&task.id)));
+    assert!(task.dir.is_dir());
+    assert_eq!(task.bot.as_deref(), Some("b1"));
+    assert!(store.claim_local_issues().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn task_starts_refuse_directory_issues_and_invalid_launches_before_changing_the_queue() {
+    let (dir, context, caller, _) = conversation_watch("queue");
+    in_a_task(&context, &caller, dir.path());
+    create_local_issue(&context, &caller, filed("Directory issue", None, None))
+        .await
+        .unwrap();
+    for asked in [
+        json!({"issue": "2"}),
+        json!({"issue": "1", "launch": {"profile": "missing"}}),
+        json!({"issue": "1", "worker": {"model": " "}}),
+    ] {
+        assert!(
+            start_local_issue(&context, serde_json::from_value(asked).unwrap())
+                .await
+                .is_err()
+        );
+    }
+    let refused = start_task(
+        &context,
+        serde_json::from_value(json!({
+            "project": "EC", "title": "Review", "body": "", "worker": {"profile": "missing"}
+        }))
+        .unwrap(),
+    )
+    .await;
+    assert!(refused.is_err());
+    let issues = context.store.lock().unwrap().local_issues().unwrap();
+    assert_eq!(issues.len(), 2);
+    assert!(
+        issues
+            .iter()
+            .all(|issue| issue.state == tsumugi_model::LocalIssueState::Open)
+    );
+}
+
+#[tokio::test]
+async fn a_saved_task_keeps_its_bot_when_a_task_start_omits_it() {
+    let (dir, context, caller, _) = conversation_watch("queue");
+    in_a_task(&context, &caller, dir.path());
+    {
+        let mut store = context.store.lock().unwrap();
+        store
+            .create_bot("b1", "p1", "Reviewer", "", None, None)
+            .unwrap();
+        let id = store.local_issue_named("1").unwrap().1.id;
+        store
+            .start_local_issue_as(
+                &id,
+                false,
+                Default::default(),
+                Default::default(),
+                tsumugi_model::Set::To("b1"),
+            )
+            .unwrap();
+        store.cancel_local_issue(&id).unwrap();
+        store.reopen_local_issue(&id).unwrap();
+    }
+    let queued = start_local_issue(
+        &context,
+        serde_json::from_value(json!({"issue": "1"})).unwrap(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(queued["issue"]["bot"], "b1");
+}
+
+#[tokio::test]
+async fn a_refused_task_start_leaves_its_bot_unchanged() {
+    let (dir, context, caller, _) = conversation_watch("queue");
+    in_a_task(&context, &caller, dir.path());
+    {
+        let mut store = context.store.lock().unwrap();
+        store.create_project("p2", "Ops", "").unwrap();
+        store
+            .create_bot("b1", "p1", "Reviewer", "", None, None)
+            .unwrap();
+        store
+            .create_bot("b2", "p2", "Releaser", "", None, None)
+            .unwrap();
+        store
+            .create_bot("b3", "p1", "Another reviewer", "", None, None)
+            .unwrap();
+    }
+    let lead = |bot: &str| serde_json::from_value(json!({"issue": "1", "bot": bot})).unwrap();
+    assert!(start_local_issue(&context, lead("b2")).await.is_err());
+    start_local_issue(&context, lead("Reviewer")).await.unwrap();
+    assert!(
+        start_local_issue(&context, lead("Another reviewer"))
+            .await
+            .is_err()
+    );
+    let task = context
+        .store
+        .lock()
+        .unwrap()
+        .local_issue_named("1")
+        .unwrap()
+        .1;
+    assert_eq!(task.bot.as_deref(), Some("b1"));
 }
 
 #[tokio::test]
