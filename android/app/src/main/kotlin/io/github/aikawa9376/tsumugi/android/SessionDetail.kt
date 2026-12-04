@@ -2,6 +2,7 @@ package io.github.aikawa9376.tsumugi.android
 
 import android.text.format.DateUtils
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -13,10 +14,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
@@ -44,10 +47,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
 import io.github.aikawa9376.tsumugi.core.Conversation
 import io.github.aikawa9376.tsumugi.core.ConversationMessage
@@ -96,19 +101,7 @@ internal fun SessionPane(
                             style = MaterialTheme.typography.bodySmall,
                         )
                     }
-                    Row(
-                        Modifier.fillMaxWidth().selectableGroup(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        DetailTab(
-                            "Conversation", R.drawable.ic_message, selected = !timeline,
-                            modifier = Modifier.weight(1f), onClick = { timeline = false },
-                        )
-                        DetailTab(
-                            "Timeline", R.drawable.ic_timeline_event, selected = timeline,
-                            modifier = Modifier.weight(1f), onClick = { timeline = true },
-                        )
-                    }
+                    DetailTabs(timeline = timeline, onChange = { timeline = it })
                 }
             }
             HorizontalDivider()
@@ -145,9 +138,46 @@ internal fun SessionPane(
 }
 
 @Composable
+private fun DetailTabs(timeline: Boolean, onChange: (Boolean) -> Unit) {
+    val conversationLabel = "Conversation"
+    val timelineLabel = "Timeline"
+    val measurer = rememberTextMeasurer()
+    val style = MaterialTheme.typography.labelLarge
+    val density = LocalDensity.current
+    val conversationText = with(density) { measurer.measure(conversationLabel, style).size.width.toDp() }
+    val timelineText = with(density) { measurer.measure(timelineLabel, style).size.width.toDp() }
+
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val gap = 8.dp
+        val available = maxWidth - gap
+        val padding = 16.dp
+        val iconSpace = 24.dp
+        val showIcons = conversationText + timelineText + (padding + iconSpace) * 2 <= available
+        val extras = padding + if (showIcons) iconSpace else 0.dp
+        val conversationMin = conversationText + extras
+        val timelineMin = timelineText + extras
+        val conversationWidth = maxOf(conversationMin, minOf(available / 2, available - timelineMin))
+        val timelineWidth = maxOf(timelineMin, available - conversationWidth)
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).selectableGroup(),
+            horizontalArrangement = Arrangement.spacedBy(gap),
+        ) {
+            DetailTab(
+                conversationLabel, R.drawable.ic_message.takeIf { showIcons }, selected = !timeline,
+                modifier = Modifier.width(conversationWidth), onClick = { onChange(false) },
+            )
+            DetailTab(
+                timelineLabel, R.drawable.ic_timeline_event.takeIf { showIcons }, selected = timeline,
+                modifier = Modifier.width(timelineWidth), onClick = { onChange(true) },
+            )
+        }
+    }
+}
+
+@Composable
 private fun DetailTab(
     label: String,
-    icon: Int,
+    icon: Int?,
     selected: Boolean,
     modifier: Modifier,
     onClick: () -> Unit,
@@ -165,8 +195,8 @@ private fun DetailTab(
             horizontalArrangement = Arrangement.spacedBy(7.dp, Alignment.CenterHorizontally),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            WorkspaceIcon(icon, Modifier.size(17.dp))
-            Text(label, style = MaterialTheme.typography.labelLarge)
+            if (icon != null) WorkspaceIcon(icon, Modifier.size(17.dp))
+            Text(label, style = MaterialTheme.typography.labelLarge, softWrap = false)
         }
     }
 }
