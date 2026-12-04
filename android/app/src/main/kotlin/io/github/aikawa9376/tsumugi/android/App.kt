@@ -14,9 +14,11 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontFamily
@@ -25,6 +27,8 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.aikawa9376.tsumugi.core.MachineEntry
+import io.github.aikawa9376.tsumugi.core.Standing
+import kotlinx.coroutines.delay
 
 @Composable
 fun App(model: WorkModel, onInstallUpdate: () -> Unit) {
@@ -33,6 +37,36 @@ fun App(model: WorkModel, onInstallUpdate: () -> Unit) {
     var adding by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<MachineEntry?>(null) }
     val pairing = screen.pairing
+    val connected = screen.standing == Standing.Live
+    val attempt = screen.loginAttempt
+    var signingIn by rememberSaveable(screen.machine) { mutableStateOf(false) }
+    LaunchedEffect(screen.watchId, screen.workGeneration, connected) {
+        while (connected) {
+            model.refreshAgentLoginProfiles()
+            delay(60_000)
+        }
+    }
+    LaunchedEffect(screen.watchId, screen.workGeneration, connected, attempt?.key) {
+        while (connected && model.refreshAgentLogin()) delay(1_500)
+    }
+    if (signingIn && pairing == null && !adding) {
+        AgentLoginDialog(
+            profiles = screen.agentLoginProfiles,
+            attempt = attempt,
+            connected = connected,
+            onStart = model::startAgentLogin,
+            onSubmit = model::submitAgentLogin,
+            onCancel = model::cancelAgentLogin,
+            onClose = {
+                model.dismissAgentLoginResult()
+                signingIn = false
+            },
+            onDone = {
+                model.dismissAgentLoginResult()
+                signingIn = false
+            },
+        )
+    }
     when {
         pairing != null || adding || screen.machines.isEmpty() -> PairScreen(
             pairing = pairing,
@@ -60,6 +94,7 @@ fun App(model: WorkModel, onInstallUpdate: () -> Unit) {
             onAllowAnotherSend = model::allowAnotherSend,
             onDownloadUpdate = model::downloadUpdate,
             onInstallUpdate = onInstallUpdate,
+            onAgentLogin = { signingIn = true },
         )
     }
     editing?.let { machine ->

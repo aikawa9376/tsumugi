@@ -63,6 +63,20 @@ name the wait it answers; the host then types it only while the session
 still stands in that wait with its turn ended, and refuses it otherwise, so a
 wait answered from two places is answered once.
 
+## Phone-guided profile login
+
+Work protocol 21 adds asks to list supported profiles with their login
+standing, start a login for a profile, read its progress, supply a code and
+cancel it. The host accepts these asks on greeted, paired connections that
+negotiated the feature. A client negotiating version 20 can still use the
+rest of the work protocol.
+
+The client supplies a fresh, unguessable attempt key. The work host answers
+with the challenge only to an ask for that attempt, including after a fresh
+paired connection. One phone-guided login can run at a time on the host.
+Login asks and answers stay out of the mutation ledger, snapshots and
+patches. The host drops the challenge when the attempt ends.
+
 ## When the work host goes
 
 A window that loses its work host connects again, starting one where none
@@ -72,3 +86,14 @@ is not known to be done. The sessions' tools, which reach the work host
 apart from this protocol, wait a few seconds for a new one before they fail.
 Nothing of the work goes with a work host: what it keeps between runs is on
 disk, the rest it reads again, and the sessions run on in the terminal host.
+
+## Tests
+
+- phone login requires a greeted paired connection speaking the login version
+- login secrets cross the wire with redacted debug output and stay outside mutations
+- a fake Claude CLI receives one complete code in its profile's environment
+- a fake Codex CLI supplies a device code and takes completion from the browser
+- only the attempt that started the login can read it or stop it
+- cancelling or timing out clears the challenge and releases the host to start another login
+- stopping the work host ends its pending login
+- a login program's raw error is kept out of the failure sent to the client

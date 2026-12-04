@@ -79,6 +79,7 @@ pub struct Served {
     next: Arc<AtomicU64>,
     asks: Asks,
     mutations: crate::mutation::Service,
+    phone_login: crate::phone_login::Service,
     environments: Arc<tokio::sync::Mutex<HashMap<String, Served>>>,
     environment: Option<Arc<crate::environment::Environment>>,
 }
@@ -107,6 +108,7 @@ impl Served {
             next: Arc::new(AtomicU64::new(1)),
             asks,
             mutations: crate::mutation::Service::default(),
+            phone_login: crate::phone_login::Service::default(),
             environments: Arc::default(),
             environment: crate::environment::current(),
         }
@@ -149,6 +151,10 @@ impl Served {
         )
     }
 
+    pub(crate) async fn stop_phone_login(&self) {
+        self.phone_login.shutdown().await;
+    }
+
     /// The way to the host and the windows, for what keeps the work read.
     pub fn watched(&self) -> Watched {
         Watched::new(self.host.clone(), outbox(&self.windows))
@@ -183,7 +189,7 @@ impl Served {
         if remote {
             hello.mutation_epoch = Some(self.mutations.epoch());
         }
-        let mut greeted = false;
+        let mut negotiated = None;
         let _ = out.send(encode(&hello));
         let mut writer = crate::environment::spawn(async move {
             while let Some((line, _room)) = outgoing.recv().await {
@@ -220,7 +226,7 @@ impl Served {
                         break;
                     }
                     Op::Environment { id } => {
-                        if greeted || active.environment.is_some() {
+                        if negotiated.is_some() || active.environment.is_some() {
                             break;
                         }
                         let selected = self.environment(&id).await;
@@ -283,7 +289,7 @@ impl Served {
                         },
                         None => None,
                     };
-                    if remote && !greeted {
+                    if remote && negotiated.is_none() {
                         let _ = out.send(encode(&Event::Answer {
                             asked,
                             answer: Answer::Failed {
@@ -293,6 +299,26 @@ impl Served {
                         continue;
                     }
                     match *ask {
+                        Ask::PhoneLogin(request) => {
+                            let service = self.phone_login.clone();
+                            let out = out.clone();
+                            let mut gone = hung_up.subscribe();
+                            let allowed =
+                                remote && negotiated >= Some(tsumugi_protocol::PHONE_LOGIN);
+                            crate::environment::spawn(async move {
+                                let _permit = permit;
+                                let answer = if allowed {
+                                    tokio::select! {
+                                        answer = service.answer(request) => answer,
+                                        _ = gone.changed() => return,
+                                    }
+                                } else {
+                                    Answer::Failed { text: "phone login requires a paired connection speaking version 21 or newer".into() }
+                                };
+                                let _ = out.send(encode(&Event::Answer { asked, answer }));
+                            });
+                            continue;
+                        }
                         Ask::MutationEpoch => {
                             let _ = out.send(encode(&Event::Answer {
                                 asked,
@@ -379,9 +405,10 @@ impl Served {
                     // none before it.
                     let host = &mut *active.lock();
                     let sent = host.handle(window, request);
-                    let welcomed = sent
-                        .iter()
-                        .any(|(to, e)| *to == window && matches!(e, Event::Welcome { .. }));
+                    let welcomed = sent.iter().find_map(|(to, event)| match event {
+                        Event::Welcome { version } if *to == window => Some(*version),
+                        _ => None,
+                    });
                     let mut windows = active.windows();
                     for (to, event) in sent {
                         if to == window {
@@ -390,8 +417,8 @@ impl Served {
                             let _ = other.send(encode(&event));
                         }
                     }
-                    if welcomed {
-                        greeted = true;
+                    if let Some(version) = welcomed {
+                        negotiated = Some(version);
                         windows.insert(window, out.clone());
                     }
                 }

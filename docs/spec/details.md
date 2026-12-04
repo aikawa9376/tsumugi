@@ -156,7 +156,8 @@ window or such a row is described.
   limits, what is left of them for that login with a link to the agent's
   usage page, the login nearest its limits first. A login that is logged
   out, whose usage could not be read or that is set not to poll says so in
-  place of numbers ([below](#usage)).
+  place of numbers ([below](#usage)). A paired phone can
+  [sign in to a supported profile](android.md#agent-sign-in) on this machine.
 - **github** — the pull request or issue selected, or, of what a window shows,
   the pull request open for the branch its worktree has checked out, as last
   read: its title, a click on which opens it in Tsumugi as **github-show**

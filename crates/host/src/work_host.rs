@@ -122,7 +122,7 @@ impl WorkHostServer {
             let (stream, remote) = tokio::select! {
                 accepted = self.listener.accept() => match accepted {
                     Ok(stream) => (stream, false),
-                    Err(_) => return,
+                    Err(_) => break,
                 },
                 accepted = remote_accept() => match accepted {
                     Ok(stream) => (stream, true),
@@ -132,7 +132,7 @@ impl WorkHostServer {
                     let _ = for_paired.set(published);
                     continue;
                 }
-                _ = stopped.recv() => return,
+                _ = stopped.recv() => break,
             };
             let (hello, served, stop) = (hello.clone(), served.clone(), stop.clone());
             let Ok(permit) = permits.clone().try_acquire_owned() else {
@@ -144,6 +144,7 @@ impl WorkHostServer {
                 served.connection(stream, &hello, stop).await
             }));
         }
+        served.stop_phone_login().await;
     }
 }
 
@@ -748,15 +749,20 @@ mod tests {
     impl Peer {
         /// Connected to the host at `socket`, its hello read.
         async fn to(socket: &Path) -> Self {
+            let (peer, hello) = Self::connect(socket).await;
+            assert_eq!(hello, hello_of_ours());
+            peer
+        }
+
+        async fn connect(socket: &Path) -> (Self, Hello) {
             let stream = tsumugi_sys::local::connect(socket).await.unwrap();
             let (read, write) = tokio::io::split(stream);
             let mut peer = Self {
                 lines: BufReader::new(read).lines(),
                 write,
             };
-            let hello: Hello = decode(peer.line().await).unwrap();
-            assert_eq!(hello, hello_of_ours());
-            peer
+            let hello = decode(peer.line().await).unwrap();
+            (peer, hello)
         }
 
         async fn line(&mut self) -> String {
@@ -945,6 +951,68 @@ mod tests {
         );
         other.ask(&Request::Snapshot).await;
         assert!(matches!(other.told().await, Event::Snapshot(_)));
+    }
+
+    #[tokio::test]
+    async fn phone_login_requires_a_greeted_paired_connection_speaking_the_login_version() {
+        use tsumugi_protocol::{PHONE_LOGIN, PhoneLoginAsk, PhoneLoginProgress};
+
+        for (remote, version, allowed) in [
+            (false, Some(PHONE_LOGIN), false),
+            (true, None, false),
+            (true, Some(Version(20)), false),
+            (true, Some(PHONE_LOGIN), true),
+        ] {
+            let dir = short_dir();
+            let socket = dir.path().join("login.sock");
+            let listener = bind_private(&socket).unwrap();
+            let server = tokio::spawn(async move {
+                let stream = listener.accept().await.unwrap();
+                let (stop, _) = tokio::sync::mpsc::channel(1);
+                crate::environment::asked_remotely(
+                    remote,
+                    served().connection(stream, &hello_of("test", &[20, PHONE_LOGIN.0]), stop),
+                )
+                .await;
+            });
+            let (mut peer, hello) = Peer::connect(&socket).await;
+            assert_eq!(hello.mutation_epoch.is_some(), remote);
+            if let Some(version) = version {
+                peer.ask(&Request::Hello {
+                    versions: vec![version],
+                })
+                .await;
+                assert_eq!(peer.told().await, Event::Welcome { version });
+                assert!(matches!(peer.told().await, Event::Snapshot(_)));
+            }
+            peer.ask(&Request::Ask {
+                asked: 9,
+                ask: Box::new(Ask::PhoneLogin(PhoneLoginAsk::Read {
+                    attempt: "0123456789abcdef0123456789abcdef".into(),
+                })),
+            })
+            .await;
+            let answer = peer.told().await;
+            if allowed {
+                assert_eq!(
+                    answer,
+                    Event::Answer {
+                        asked: 9,
+                        answer: Answer::PhoneLogin(PhoneLoginProgress::Expired),
+                    }
+                );
+            } else {
+                assert!(matches!(
+                    answer,
+                    Event::Answer {
+                        asked: 9,
+                        answer: Answer::Failed { .. }
+                    }
+                ));
+            }
+            drop(peer);
+            server.await.unwrap();
+        }
     }
 
     #[tokio::test]

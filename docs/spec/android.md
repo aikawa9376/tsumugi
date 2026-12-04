@@ -51,6 +51,19 @@ original order, and the session's recorded timeline, including task status,
 progress and changes. What appears depends on what the session and its agent
 recorded. A question or permission dialog is answered at a window.
 
+## Agent sign-in
+
+The selected work machine tells the app which Claude Code and Codex profiles are
+signed out. Open **Agent sign-in** to choose one. The work machine runs the
+agent's login in that profile, even when it has no open session.
+
+Open the sign-in page in your browser. For Claude Code, paste the complete
+authorization code from the page into the app. For Codex, enter the one-time
+code shown in the app on the page. The app shows the result when you return.
+You can cancel an attempt from the app. An attempt expires after 15 minutes
+or when the work host exits. A short disconnection leaves time to return
+and continue the same attempt.
+
 ## Sending
 
 The app sends messages through a running session's normal prompt. A reply to a
@@ -152,6 +165,11 @@ An app built before the updater was added needs one in-place installation
 using the same signing key to begin receiving updates.
 
 ## Tests
+
+- a completed sign-in clears the challenge and stops polling the attempt
+- a sign-in for a previous machine or a previous attempt cannot update the current dialog
+- the same attempt can be checked after the app returns from the browser
+- the Android core signs in to a profile's own login across paired connections
 
 - images alone can be sent as messages or replies and removed from the draft
 - attachments stay with their draft until delivery is confirmed

@@ -16,8 +16,9 @@ use tsumugi_model::Agent;
 use tsumugi_net::{Channel, Remote};
 use tsumugi_protocol::client::Frames;
 use tsumugi_protocol::{
-    Answer, Ask, Change, DetailsChange, Event, Hello, MutationStamp, MutationState, RemoteInfo,
-    Request, SPOKEN, Sight, Version, WorkSnapshot, agree, decode, encode,
+    Answer, Ask, Change, DetailsChange, Event, Hello, MutationStamp, MutationState, PHONE_LOGIN,
+    PhoneLoginAsk, RemoteInfo, Request, SPOKEN, Sight, Version, WorkSnapshot, agree, decode,
+    encode,
 };
 
 use crate::OutgoingPrompt;
@@ -114,6 +115,7 @@ fn hello(
 pub struct Work {
     events: Frames<BufReader<ReadHalf<Stream>>>,
     requests: WriteHalf<Stream>,
+    version: Version,
 }
 
 impl Work {
@@ -123,6 +125,7 @@ impl Work {
         let mut work = Self {
             events: Frames::new(BufReader::new(read)),
             requests,
+            version: Version(0),
         };
         let hello = hello(tokio::time::timeout(STEP, work.events.next()).await)?;
         versions(SPOKEN, &hello.speaks)?;
@@ -132,7 +135,10 @@ impl Work {
         .await?;
         loop {
             match work.next_timed().await? {
-                Event::Welcome { .. } => return Ok((work, hello)),
+                Event::Welcome { version } => {
+                    work.version = version;
+                    return Ok((work, hello));
+                }
                 Event::Refused { versions: theirs } => {
                     return Err(versions(SPOKEN, &theirs)
                         .err()
@@ -496,6 +502,28 @@ pub async fn open_bot(
             "The work machine did not confirm that the Home Chat opened".into()
         }
     })
+}
+
+/// Ask the paired host directly. Login secrets do not enter the mutation path.
+pub async fn phone_login(
+    remote: &Remote,
+    identity: &RemoteInfo,
+    request: PhoneLoginAsk,
+    still_current: impl FnOnce() -> bool,
+) -> Result<Option<Answer>, String> {
+    let (mut work, hello) = Work::open(remote)
+        .await
+        .map_err(|error| error.to_string())?;
+    if hello.endpoint.as_ref() != Some(&identity.work) || !still_current() {
+        return Err("The connection changed before contacting the login program".into());
+    }
+    if work.version < PHONE_LOGIN {
+        return Ok(None);
+    }
+    work.ask(Ask::PhoneLogin(request))
+        .await
+        .map(Some)
+        .map_err(|error| error.to_string())
 }
 
 fn not_sent(why: impl ToString) -> Outcome {
