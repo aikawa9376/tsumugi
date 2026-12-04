@@ -27,7 +27,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.aikawa9376.tsumugi.core.MachineEntry
 
 @Composable
-fun App(model: WorkModel) {
+fun App(model: WorkModel, onInstallUpdate: () -> Unit) {
     val screen by model.screen.collectAsStateWithLifecycle()
     var adding by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<MachineEntry?>(null) }
@@ -55,6 +55,8 @@ fun App(model: WorkModel) {
             onDraft = model::edit,
             onSend = model::send,
             onAllowAnotherSend = model::allowAnotherSend,
+            onDownloadUpdate = model::downloadUpdate,
+            onInstallUpdate = onInstallUpdate,
         )
     }
     editing?.let { machine ->

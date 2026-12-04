@@ -101,6 +101,8 @@ fun WorkScreen(
     onDraft: (SessionKey, String) -> Unit,
     onSend: (PromptTarget) -> Unit,
     onAllowAnotherSend: (SessionKey) -> Unit,
+    onDownloadUpdate: () -> Unit,
+    onInstallUpdate: () -> Unit,
 ) {
     val machine = screen.machines.firstOrNull { it.key == screen.machine } ?: return
     val selection = screen.session?.let { SessionKey(machine.key, it) }
@@ -161,6 +163,7 @@ fun WorkScreen(
             Column(Modifier.padding(padding).consumeWindowInsets(padding).fillMaxSize()) {
                 HorizontalDivider()
                 StandingLine(screen.standing, screen.asOfMs)
+                UpdateLine(screen, onDownloadUpdate, onInstallUpdate)
                 if (screen.openingBot) LinearProgressIndicator(Modifier.fillMaxWidth())
                 Row(Modifier.weight(1f).fillMaxWidth()) {
                     if (!detailsOnly) {
@@ -202,6 +205,39 @@ fun WorkScreen(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun UpdateLine(screen: Screen, onDownload: () -> Unit, onInstall: () -> Unit) {
+    val transfer = screen.updateTransfer
+    if (transfer == UpdateTransfer.Idle && screen.updateOffer == null) return
+    Column(Modifier.fillMaxWidth()) {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                when (transfer) {
+                    UpdateTransfer.Idle -> "Android update available"
+                    UpdateTransfer.Downloading -> "Downloading update"
+                    UpdateTransfer.Ready -> "Update ready"
+                    UpdateTransfer.Installing -> "Waiting for Android to install the update"
+                },
+                Modifier.weight(1f),
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            when (transfer) {
+                UpdateTransfer.Idle -> TextButton(onClick = onDownload) { Text("Download update") }
+                UpdateTransfer.Ready -> TextButton(onClick = onInstall) { Text("Install update") }
+                UpdateTransfer.Downloading, UpdateTransfer.Installing -> Unit
+            }
+        }
+        if (transfer == UpdateTransfer.Downloading || transfer == UpdateTransfer.Installing) {
+            LinearProgressIndicator(Modifier.fillMaxWidth())
+        }
+        HorizontalDivider()
     }
 }
 

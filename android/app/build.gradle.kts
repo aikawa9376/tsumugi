@@ -1,3 +1,5 @@
+import java.time.Instant
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
@@ -18,6 +20,28 @@ val profile: String = findProperty("tsumugi.profile") as String? ?: "release"
 val rustLibs = layout.buildDirectory.dir("rust/jniLibs")
 val bindings = layout.buildDirectory.dir("generated/uniffi")
 
+// Distribution builds all use the install base's original key. Without
+// one, Gradle's debug key serves local builds and CI at version code 1.
+val updateKeystore = providers.environmentVariable("TSUMUGI_ANDROID_KEYSTORE").orNull?.let(::File)
+val requestedVersion = providers.gradleProperty("tsumugi.versionCode").orNull
+require(updateKeystore != null || requestedVersion == null) {
+    "tsumugi.versionCode requires TSUMUGI_ANDROID_KEYSTORE"
+}
+val appVersion = if (updateKeystore == null) {
+    1
+} else {
+    require(updateKeystore.isAbsolute && updateKeystore.isFile) {
+        "TSUMUGI_ANDROID_KEYSTORE must point to an existing keystore by absolute path"
+    }
+    val code = if (requestedVersion == null) {
+        Instant.now().epochSecond - 1_767_225_600L // 2026-01-01 UTC
+    } else {
+        requireNotNull(requestedVersion.toLongOrNull()) { "tsumugi.versionCode must be an integer" }
+    }
+    require(code in 2..2_100_000_000L) { "Android update version code is outside the supported range" }
+    code.toInt()
+}
+
 android {
     namespace = "io.github.aikawa9376.tsumugi.android"
     compileSdk {
@@ -29,7 +53,7 @@ android {
         applicationId = "io.github.aikawa9376.tsumugi.android"
         minSdk = 29
         targetSdk = 37
-        versionCode = 1
+        versionCode = appVersion
         versionName = "0.1.0"
         // Only the ABIs the Rust core is built for, of JNA's too.
         ndk {
@@ -37,9 +61,22 @@ android {
         }
     }
 
+    val updateSigning = updateKeystore?.let { keystore ->
+        signingConfigs.create("update") {
+            storeFile = keystore
+            storePassword = providers.environmentVariable("TSUMUGI_ANDROID_STORE_PASSWORD").orNull
+                ?: error("TSUMUGI_ANDROID_STORE_PASSWORD is required for distribution builds")
+            keyAlias = providers.environmentVariable("TSUMUGI_ANDROID_KEY_ALIAS").getOrElse("androiddebugkey")
+            keyPassword = providers.environmentVariable("TSUMUGI_ANDROID_KEY_PASSWORD").orNull ?: storePassword
+        }
+    }
     buildTypes {
+        debug {
+            if (updateSigning != null) signingConfig = updateSigning
+        }
         release {
             isMinifyEnabled = false
+            if (updateSigning != null) signingConfig = updateSigning
         }
     }
 
