@@ -265,7 +265,6 @@ pub(crate) fn launch_fields<'a>(
     let chosen_profile = chosen.map(|p| p.id.as_str()).unwrap_or_default();
     let chosen_model = launch.model.as_deref().unwrap_or_default();
     let model_profile = effective.id.clone();
-    let model_key = format!("{}:{}", effective.id, effective.agent().label());
     let fields = rsx! {
         div { class: "launch-form new-task-launch", role: "group", aria_labelledby: "{prefix}",
             h3 { class: "new-task-role", id: "{prefix}", "{role}" }
@@ -279,7 +278,7 @@ pub(crate) fn launch_fields<'a>(
                 }
             }
             label { r#for: "{prefix}-model", "Model" }
-            select { key: "{model_key}", id: "{prefix}-model", disabled: busy, onkeydown: field_key,
+            select { id: "{prefix}-model", disabled: busy, onkeydown: field_key,
                 value: "{chosen_model}",
                 onchange: move |e| {
                     let value = e.value();

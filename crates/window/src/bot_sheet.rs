@@ -171,7 +171,6 @@ fn Sheet(asked: tsumugi_core::overlay::BotSheet) -> Element {
         .unwrap_or_default();
     let chosen_model = model();
     let models = model_choices(offered, &chosen_model);
-    let model_key = format!("{}:{}", effective.id, effective.agent().label());
     rsx! {
         Dialog { kind: "local-issues-dialog", title, escapes: true, onclose: move |_| close(),
             div { class: "local-issues-body",
@@ -196,7 +195,7 @@ fn Sheet(asked: tsumugi_core::overlay::BotSheet) -> Element {
                         }
                     }
                     label { r#for: "bot-model", "Model" }
-                    select { key: "{model_key}", id: "bot-model", class: "adding-input", disabled: busy(), value: "{chosen_model}",
+                    select { id: "bot-model", class: "adding-input", disabled: busy(), value: "{chosen_model}",
                         onkeydown: field_key, onchange: move |e| model.set(e.value()),
                         option { value: "", selected: chosen_model.is_empty(), "Default" }
                         for (id, name) in models {
