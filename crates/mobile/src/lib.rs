@@ -10,6 +10,7 @@ pub mod machines;
 pub mod pairing;
 pub mod reply;
 pub mod sessions;
+pub mod usage;
 
 pub use agent_login::*;
 pub use ffi::*;

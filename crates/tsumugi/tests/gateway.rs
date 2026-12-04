@@ -491,11 +491,12 @@ fn the_android_core_browses_reads_and_sends_images_to_a_session_through_the_pair
         let remote = tsumugi_net::Remote::new(phone, server, gateway.address.clone());
         let info = link::info(&remote).await.unwrap();
         let (select, selected) = tokio::sync::watch::channel(None);
+        let (_usage, usage_wanted) = tokio::sync::watch::channel(false);
         let (told, mut updates) = tokio::sync::mpsc::unbounded_channel();
         let watching = {
             let (remote, info) = (remote.clone(), info.clone());
             tokio::spawn(async move {
-                link::watch(&remote, &info, selected, |shown| {
+                link::watch(&remote, &info, selected, usage_wanted, |shown| {
                     if let Some(shown) = shown {
                         let session = shown.work().tree.sessions().iter()
                             .find(|s| s.name == "phone-test").cloned();
@@ -795,6 +796,116 @@ via_shell = false
 }
 
 #[test]
+fn the_android_core_lists_the_profiles_with_usage_limits_and_reads_their_logins_through_the_paired_gateway()
+ {
+    use tsumugi_mobile::link;
+    use tsumugi_model::profile::LoginStanding;
+
+    let hosts = Hosts::new();
+    let root = hosts.0.path();
+    let script = root.join("fake-agent.sh");
+    // Only the Claude Code login that has no credentials is signed out; the
+    // others are not asked, or answer that they are in.
+    std::fs::write(
+        &script,
+        r#"
+case "$*" in
+    'auth status --json')
+        if [ -f "$CLAUDE_CONFIG_DIR/signed-in" ]; then
+            printf '%s\n' '{"loggedIn":true}'
+        else
+            printf '%s\n' '{"loggedIn":false}'
+            exit 1
+        fi ;;
+    *) exit 0 ;;
+esac
+"#,
+    )
+    .unwrap();
+    let settings = root.join("config/tsumugi");
+    std::fs::create_dir_all(&settings).unwrap();
+    let profile = |id: &str, agent: &str, home: Option<&str>, poll: bool| {
+        format!(
+            r#"[[profiles]]
+id = "{id}"
+name = "{id} name"
+agent = "{agent}"
+poll_usage = {poll}
+{home}
+[profiles.launch]
+command = ["/bin/sh", "{script}"]
+via_shell = false
+
+"#,
+            home = home.map(|h| format!("home = \"{h}\"")).unwrap_or_default(),
+            script = script.display(),
+        )
+    };
+    let signed_in = root.join("claude-in");
+    std::fs::create_dir_all(&signed_in).unwrap();
+    std::fs::write(signed_in.join("signed-in"), "").unwrap();
+    let signed_out = root.join("claude-out");
+    std::fs::write(
+        settings.join("settings.toml"),
+        format!(
+            "profile = \"in\"\n{}{}{}{}",
+            profile("in", "claude", signed_in.to_str(), true),
+            profile("out", "claude", signed_out.to_str(), true),
+            profile(
+                "off",
+                "claude",
+                Some(root.join("claude-off").to_str().unwrap()),
+                false
+            ),
+            profile("pi", "pi", None, true),
+        ),
+    )
+    .unwrap();
+    let gateway = gatewayed(&hosts, false);
+    let phone = tsumugi_net::Identity::generate().unwrap();
+    let peers = tsumugi_net::PeerFile::open(
+        root.join("state/tsumugi/instances/headless-test/remote/peers.json"),
+    )
+    .unwrap();
+    tsumugi_net::Enroll::enroll(&peers, phone.fingerprint(), "test phone").unwrap();
+    let remote = tsumugi_net::Remote::new(
+        phone,
+        gateway.server.parse().unwrap(),
+        gateway.address.clone(),
+    );
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    runtime.block_on(async {
+        let info = link::info(&remote).await.unwrap();
+        let profiles = link::usage_profiles(&remote, &info, || true)
+            .await
+            .unwrap()
+            .expect("this work host lists its profiles");
+        let by_id = |id: &str| {
+            profiles
+                .iter()
+                .find(|p| p.id.to_string() == id)
+                .unwrap_or_else(|| panic!("{id} is not listed in {profiles:?}"))
+        };
+        // The agent without limits is not listed, and the order is the
+        // settings'.
+        assert!(profiles.iter().all(|p| p.id.to_string() != "pi"));
+        assert_eq!(by_id("in").standing, LoginStanding::LoggedIn);
+        assert!(by_id("in").default && by_id("in").poll_usage);
+        assert_eq!(by_id("out").standing, LoginStanding::LoggedOut);
+        assert_eq!(
+            by_id("out").account.home.as_deref(),
+            Some(signed_out.as_path())
+        );
+        // A profile not polled is not even asked how its login stands.
+        assert!(!by_id("off").poll_usage);
+        assert_eq!(by_id("off").standing, LoginStanding::Unknown);
+    });
+}
+
+#[test]
 fn the_android_core_lists_saves_and_groups_issues_and_tasks_through_the_paired_gateway() {
     use tsumugi_mobile::issues::{GroupKind, IssueTarget, NewIssue, board, new_issue_id};
     use tsumugi_mobile::{link, reply::Outcome};
@@ -833,11 +944,12 @@ fn the_android_core_lists_saves_and_groups_issues_and_tasks_through_the_paired_g
         let remote = tsumugi_net::Remote::new(phone, server, gateway.address.clone());
         let info = link::info(&remote).await.unwrap();
         let (_select, selected) = tokio::sync::watch::channel(None);
+        let (_usage, usage_wanted) = tokio::sync::watch::channel(false);
         let (told, mut boards) = tokio::sync::mpsc::unbounded_channel();
         let watching = {
             let (remote, info) = (remote.clone(), info.clone());
             tokio::spawn(async move {
-                link::watch(&remote, &info, selected, |shown| {
+                link::watch(&remote, &info, selected, usage_wanted, |shown| {
                     if let Some(shown) = shown {
                         let _ = told.send(board(shown.work()));
                     }

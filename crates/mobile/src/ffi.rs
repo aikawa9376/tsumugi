@@ -16,6 +16,7 @@ use crate::machines::{self, Machine, Machines};
 use crate::pairing::{self, Step};
 use crate::reply::{Outcome, Replies, ReplyKey};
 use crate::sessions::{self, BotProject, SessionDetail, SessionEntry};
+use crate::usage::{self, AccountUsage, UsageProfileEntry};
 use crate::{AgentLoginAction, AgentLoginProfile, AgentLoginProgress};
 
 /// The longest a lost connection waits before it is tried again.
@@ -130,6 +131,7 @@ struct LiveWork {
     sessions: Vec<SessionEntry>,
     projects: Vec<BotProject>,
     board: Board,
+    usage: Vec<AccountUsage>,
 }
 
 #[derive(Default)]
@@ -352,6 +354,7 @@ pub struct WorkWatch {
     key: Fingerprint,
     task: tokio::task::AbortHandle,
     selection: watch::Sender<Option<String>>,
+    usage_shown: watch::Sender<bool>,
     update_routes: watch::Receiver<Option<Arc<UpdateRoute>>>,
     state: Arc<Mutex<WatchState>>,
 }
@@ -365,6 +368,23 @@ impl WorkWatch {
     /// The issues and tasks grouped under what they belong to, and how the
     /// machine stands, as of the work last told to the listener; none while
     /// not connected.
+    /// Say whether the Overview shows the agents' usage. The work host asks
+    /// the agents for their limits only while a client does.
+    pub fn show_usage(&self, shown: bool) {
+        self.usage_shown.send_replace(shown);
+    }
+
+    /// The limits the work host last told of each login; none while not
+    /// connected.
+    pub fn usage(&self) -> Option<Vec<AccountUsage>> {
+        self.state
+            .lock()
+            .unwrap()
+            .live
+            .as_ref()
+            .map(|live| live.usage.clone())
+    }
+
     pub fn board(&self) -> Option<Board> {
         self.state
             .lock()
@@ -644,6 +664,7 @@ impl Phone {
         let identity = self.identity.clone();
         let kept = self.machines.clone();
         let (selection, selected) = watch::channel(session);
+        let (usage_shown, usage_wanted) = watch::channel(false);
         let state = Arc::new(Mutex::new(WatchState::default()));
         let current = state.clone();
         let (candidate, update_routes) = watch::channel::<Option<Arc<UpdateRoute>>>(None);
@@ -684,40 +705,48 @@ impl Phone {
                                 identity: info,
                                 bridge: route.clone(),
                             });
-                            link::watch(&remote, &target.identity, selected.clone(), |shown| {
-                                let Some(shown) = shown else {
-                                    current.lock().unwrap().live = None;
-                                    live = false;
-                                    listener.standing(Standing::Connecting);
-                                    return;
-                                };
-                                let sessions = sessions::sessions(shown.work());
-                                let projects = sessions::bot_projects(shown.work());
-                                let board = issues::board(shown.work());
-                                {
-                                    let mut state = current.lock().unwrap();
-                                    if state.stopped {
+                            link::watch(
+                                &remote,
+                                &target.identity,
+                                selected.clone(),
+                                usage_wanted.clone(),
+                                |shown| {
+                                    let Some(shown) = shown else {
+                                        current.lock().unwrap().live = None;
+                                        live = false;
+                                        listener.standing(Standing::Connecting);
                                         return;
+                                    };
+                                    let sessions = sessions::sessions(shown.work());
+                                    let projects = sessions::bot_projects(shown.work());
+                                    let board = issues::board(shown.work());
+                                    let usage = usage::accounts(shown.work());
+                                    {
+                                        let mut state = current.lock().unwrap();
+                                        if state.stopped {
+                                            return;
+                                        }
+                                        state.live = Some(LiveWork {
+                                            route: target.clone(),
+                                            sessions: sessions.clone(),
+                                            projects: projects.clone(),
+                                            board,
+                                            usage,
+                                        });
                                     }
-                                    state.live = Some(LiveWork {
-                                        route: target.clone(),
-                                        sessions: sessions.clone(),
-                                        projects: projects.clone(),
-                                        board,
-                                    });
-                                }
-                                listener.work(
-                                    target.generation.clone(),
-                                    target.identity.work.generation.clone(),
-                                    sessions,
-                                    projects,
-                                    shown.take_detail().flatten(),
-                                );
-                                if !live {
-                                    live = true;
-                                    listener.standing(Standing::Live);
-                                }
-                            })
+                                    listener.work(
+                                        target.generation.clone(),
+                                        target.identity.work.generation.clone(),
+                                        sessions,
+                                        projects,
+                                        shown.take_detail().flatten(),
+                                    );
+                                    if !live {
+                                        live = true;
+                                        listener.standing(Standing::Live);
+                                    }
+                                },
+                            )
                             .await
                         }
                         Err(error) => error,
@@ -797,6 +826,7 @@ impl Phone {
             key,
             task: task.abort_handle(),
             selection,
+            usage_shown,
             update_routes,
             state,
         }))
@@ -853,6 +883,29 @@ impl Phone {
             None => Ok(None),
             _ => Err(failed("The work machine could not list agent sign-ins")),
         }
+    }
+
+    /// The profiles whose agent has usage limits, as the selected work host
+    /// lists them; none from a host too old to.
+    pub fn usage_profiles(
+        &self,
+        watch: Arc<WorkWatch>,
+        generation: String,
+    ) -> Result<Option<Vec<UsageProfileEntry>>, PhoneError> {
+        let route = watch
+            .route_for_login(&generation)
+            .ok_or_else(|| failed("The connection changed before listing the profiles"))?;
+        self.runtime
+            .block_on(link::usage_profiles(&route.remote, &route.identity, || {
+                watch
+                    .route_for_login(&generation)
+                    .is_some_and(|live| Arc::ptr_eq(&live, &route))
+            }))
+            .map(|profiles| profiles.map(|p| p.into_iter().map(Into::into).collect()))
+            .map_err(|why| {
+                let via_bridge = route.bridge.is_some() && why.contains("127.0.0.1:");
+                failed(connection_failure(why, via_bridge))
+            })
     }
 
     pub fn agent_login(

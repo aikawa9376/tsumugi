@@ -17,8 +17,8 @@ use tsumugi_net::{Channel, Remote};
 use tsumugi_protocol::client::Frames;
 use tsumugi_protocol::{
     Answer, Ask, Change, DetailsChange, Event, Hello, MutationStamp, MutationState, PHONE_LOGIN,
-    PhoneLoginAsk, QUESTION_ANSWER, QuestionAnswer, RemoteInfo, Request, SPOKEN, Sight, Version,
-    WorkSnapshot, agree, decode, encode,
+    PROFILE_USAGE, PhoneLoginAsk, QUESTION_ANSWER, QuestionAnswer, RemoteInfo, Request, SPOKEN,
+    Sight, Version, WorkSnapshot, agree, decode, encode,
 };
 
 mod issues;
@@ -210,6 +210,9 @@ pub struct Shown {
     work: WorkSnapshot,
     session: Option<String>,
     asked: Option<Sight>,
+    /// Whether the Overview lists the agents' usage, which the work host
+    /// reads only while one client shows it.
+    usage: bool,
     syncing: bool,
     detail_changed: bool,
 }
@@ -268,8 +271,25 @@ impl Shown {
         self.update_sight()
     }
 
+    /// Declare whether the agents' usage is shown, so that the work host asks
+    /// the agents for their limits only while it is.
+    pub fn show_usage(&mut self, shown: bool) -> Next {
+        if self.usage == shown {
+            return Next::Nothing;
+        }
+        self.usage = shown;
+        if self.syncing {
+            return Next::Nothing;
+        }
+        self.update_sight()
+    }
+
     fn update_sight(&mut self) -> Next {
-        let wanted = sight(self.session.clone(), sessions::conversations(&self.work));
+        let wanted = sight(
+            self.session.clone(),
+            sessions::conversations(&self.work),
+            self.usage,
+        );
         if self.asked.as_ref() == Some(&wanted) {
             return Next::Tell;
         }
@@ -298,12 +318,13 @@ impl Shown {
     }
 }
 
-fn sight(session: Option<String>, mut conversations: BTreeSet<String>) -> Sight {
+fn sight(session: Option<String>, mut conversations: BTreeSet<String>, usage: bool) -> Sight {
     conversations.extend(session.iter().cloned());
     Sight {
         details: session.is_some(),
         session,
         conversations,
+        agents: usage,
         ..Sight::default()
     }
 }
@@ -314,6 +335,7 @@ pub async fn watch(
     remote: &Remote,
     identity: &RemoteInfo,
     mut selection: Receiver<Option<String>>,
+    mut usage: Receiver<bool>,
     mut tell: impl FnMut(Option<&mut Shown>),
 ) -> LinkError {
     let (mut work, hello) = match Work::open(remote).await {
@@ -325,6 +347,7 @@ pub async fn watch(
     }
     let mut shown = Shown {
         session: selection.borrow_and_update().clone(),
+        usage: *usage.borrow_and_update(),
         syncing: true,
         ..Shown::default()
     };
@@ -336,6 +359,12 @@ pub async fn watch(
                     return LinkError::Lost("the phone stopped watching".into());
                 }
                 shown.select(selection.borrow_and_update().clone())
+            }
+            shown_usage = usage.changed() => {
+                if shown_usage.is_err() {
+                    return LinkError::Lost("the phone stopped watching".into());
+                }
+                shown.show_usage(*usage.borrow_and_update())
             }
             event = async {
                 if syncing { work.next_timed().await } else { work.next().await }
@@ -576,6 +605,30 @@ pub async fn phone_login(
         .map_err(|error| error.to_string())
 }
 
+/// The profiles whose agent has usage limits, as the work host lists them;
+/// none from a work host that predates the ask.
+pub async fn usage_profiles(
+    remote: &Remote,
+    identity: &RemoteInfo,
+    still_current: impl FnOnce() -> bool,
+) -> Result<Option<Vec<tsumugi_protocol::UsageProfile>>, String> {
+    let (mut work, hello) = Work::open(remote)
+        .await
+        .map_err(|error| error.to_string())?;
+    if hello.endpoint.as_ref() != Some(&identity.work) || !still_current() {
+        return Err("The connection changed before listing the profiles".into());
+    }
+    if work.version < PROFILE_USAGE {
+        return Ok(None);
+    }
+    match work.ask(Ask::UsageProfiles).await {
+        Ok(Answer::UsageProfiles { profiles }) => Ok(Some(profiles)),
+        Ok(Answer::Failed { text }) => Err(text),
+        Ok(_) => Err("The work machine did not list its profiles".into()),
+        Err(error) => Err(error.to_string()),
+    }
+}
+
 fn not_sent(why: impl ToString) -> Outcome {
     Outcome::NotSent {
         why: why.to_string(),
@@ -743,9 +796,51 @@ mod tests {
             *request,
             Request::Watch(Box::new(sight(
                 None,
-                ["a".to_string()].into_iter().collect()
+                ["a".to_string()].into_iter().collect(),
+                false
             )))
         );
+    }
+
+    #[test]
+    fn the_agents_are_in_sight_only_while_the_usage_is_shown() {
+        let mut shown = Shown::default();
+        shown.take(Event::Snapshot(Box::new(work_with(&[]))));
+
+        let watching = |next: Next| match next {
+            Next::Ask(request) => match *request {
+                Request::Watch(sight) => Some(sight.agents),
+                other => panic!("{other:?}"),
+            },
+            _ => None,
+        };
+        assert_eq!(watching(shown.show_usage(true)), Some(true));
+        assert_eq!(shown.show_usage(true), Next::Nothing);
+        // What the machine is read for besides stays as it was.
+        let Next::Ask(request) = shown.select(Some("opened".into())) else {
+            panic!()
+        };
+        let Request::Watch(sight) = *request else {
+            panic!()
+        };
+        assert!(sight.agents && sight.session.as_deref() == Some("opened"));
+        assert_eq!(watching(shown.show_usage(false)), Some(false));
+    }
+
+    #[test]
+    fn usage_shown_while_the_work_is_taken_again_is_declared_once_it_is() {
+        let mut shown = Shown {
+            syncing: true,
+            ..Shown::default()
+        };
+        assert_eq!(shown.show_usage(true), Next::Nothing);
+        let Next::Ask(request) = shown.take(Event::Snapshot(Box::new(work_with(&[])))) else {
+            panic!()
+        };
+        let Request::Watch(sight) = *request else {
+            panic!()
+        };
+        assert!(sight.agents);
     }
 
     #[test]
