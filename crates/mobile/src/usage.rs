@@ -1,5 +1,5 @@
-//! What the Overview shows of each agent profile's usage limits: the limits
-//! the work host keeps for every client, joined to the profiles it lists.
+//! What the Overview shows of the work machine's resources and of each agent
+//! profile's usage limits.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -45,6 +45,35 @@ pub struct AccountUsage {
     pub limits: Vec<RawLimit>,
     /// The last ask of the login's limits got no answer.
     pub unavailable: bool,
+}
+
+/// One resource of the work machine and its latest reading, when available.
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct SystemResource {
+    pub label: String,
+    /// The share used in percent.
+    pub used: Option<f32>,
+    pub note: String,
+}
+
+/// The resource readings in the work, once the host has sampled them.
+pub fn system_resources(work: &WorkSnapshot) -> Option<Vec<SystemResource>> {
+    let usage = work.details.system.as_ref()?;
+    Some(
+        [
+            ("CPU", usage.cpu, &usage.cpu_note),
+            ("GPU", usage.gpu, &usage.gpu_note),
+            ("Memory", usage.memory, &usage.memory_note),
+            ("Storage", usage.storage, &usage.storage_note),
+        ]
+        .into_iter()
+        .map(|(label, used, note)| SystemResource {
+            label: label.into(),
+            used,
+            note: note.clone(),
+        })
+        .collect(),
+    )
 }
 
 /// A limit as the agent reported it.

@@ -7,6 +7,7 @@ import io.github.aikawa9376.tsumugi.core.UsageLimit
 import io.github.aikawa9376.tsumugi.core.UsageProfileEntry
 import io.github.aikawa9376.tsumugi.core.UsageState
 import io.github.aikawa9376.tsumugi.core.profileUsage
+import kotlin.math.roundToInt
 
 /** What the work machine told of its profiles whose agent has usage limits. */
 sealed interface UsageProfiles {
@@ -39,6 +40,15 @@ internal fun limitTone(tone: LimitTone): StatusTone = when (tone) {
     LimitTone.NORMAL -> StatusTone.Working
     LimitTone.WARNING -> StatusTone.Attention
     LimitTone.CRITICAL -> StatusTone.Error
+}
+
+internal fun resourceValue(used: Float?): String = used?.let { "${it.roundToInt()}%" } ?: "N/A"
+
+/** System readings use the desktop details panel's warning thresholds. */
+internal fun resourceTone(used: Float): StatusTone = when {
+    used > 95f -> StatusTone.Error
+    used > 90f -> StatusTone.Attention
+    else -> StatusTone.Working
 }
 
 /** What a row says in place of numbers; empty where there are numbers. */

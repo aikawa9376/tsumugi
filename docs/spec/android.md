@@ -187,6 +187,11 @@ of numbers. The work machine asks the agents for their limits only while the
 Overview is open; leaving it stops that. A work machine that cannot list its
 profiles to a phone is said to need an update.
 
+**System usage** shows the work machine's CPU, GPU, memory and storage use,
+with the same readings and notes as the desktop details panel. The phone
+requests readings while the Overview is open. It keeps the last readings from
+that machine while disconnected and indicates when readings are unavailable.
+
 ## Connection
 
 The app connects while it is in front and lets the connection go when it is
@@ -315,3 +320,6 @@ using the same signing key to begin receiving updates.
 - the phone declares the agents in sight only while the overview is open
 - an older work machine is told apart from one with no profiles
 - the Android core lists the machine's profiles and reads their logins through the paired gateway
+- the machine's resources are requested only while the overview is open
+- system readings keep each percentage and note and distinguish missing from zero
+- a resource shows its rounded percentage or N/A and uses desktop warning thresholds

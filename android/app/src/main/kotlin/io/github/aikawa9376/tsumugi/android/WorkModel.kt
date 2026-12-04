@@ -36,6 +36,7 @@ import io.github.aikawa9376.tsumugi.core.ReplyOutcome
 import io.github.aikawa9376.tsumugi.core.SessionDetail
 import io.github.aikawa9376.tsumugi.core.SessionEntry
 import io.github.aikawa9376.tsumugi.core.Standing
+import io.github.aikawa9376.tsumugi.core.SystemResource
 import io.github.aikawa9376.tsumugi.core.Tailcat
 import io.github.aikawa9376.tsumugi.core.Task
 import io.github.aikawa9376.tsumugi.core.UpdateOffer
@@ -85,6 +86,7 @@ data class Screen(
     /** The limits the work machine last told of each login, and the profiles they belong to. */
     val usage: List<AccountUsage> = emptyList(),
     val usageProfiles: UsageProfiles = UsageProfiles.Asking,
+    val systemResources: List<SystemResource>? = null,
     val loginAttempts: Map<String, LoginAttempt> = emptyMap(),
     val openingBot: Boolean = false,
     val detail: SessionDetail? = null,
@@ -216,13 +218,14 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
             machine = key, session = null, sessions = emptyList(), botProjects = emptyList(), board = null, detail = null,
             standing = null, asOfMs = null, watchId = watchId + 1, generation = null,
             agentLoginProfiles = null, workGeneration = null, usage = emptyList(), usageProfiles = UsageProfiles.Asking,
+            systemResources = null,
         )
     }
 
-    /** Whether the Overview lists the agents' usage, which a new watch declares again. */
+    /** Whether the Overview shows agent and system usage, which a new watch declares again. */
     private var usageShown = false
 
-    /** Say whether the usage is shown: the work machine asks the agents for their limits only while it is. */
+    /** Request agent and system usage while the Overview is shown. */
     fun showUsage(shown: Boolean) {
         usageShown = shown
         watching?.showUsage(shown)
@@ -309,6 +312,7 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
             sessions: List<SessionEntry>,
             projects: List<BotProject>,
             detail: SessionDetail?,
+            systemResources: List<SystemResource>?,
         ) {
             state.update { screen ->
                 if (screen.watchId == watchId) {
@@ -329,6 +333,7 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
                         asOfMs = System.currentTimeMillis(), generation = generation, loginAttempts = attempts,
                         board = watching?.board() ?: screen.board,
                         usage = watching?.usage() ?: screen.usage,
+                        systemResources = systemResources,
                         workGeneration = workGeneration,
                         usageProfiles = screen.usageProfiles.takeIf { screen.workGeneration == workGeneration }
                             ?: UsageProfiles.Asking,

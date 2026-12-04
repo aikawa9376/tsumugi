@@ -16,7 +16,7 @@ use crate::machines::{self, Machine, Machines};
 use crate::pairing::{self, Step};
 use crate::reply::{Outcome, Replies, ReplyKey};
 use crate::sessions::{self, BotProject, SessionDetail, SessionEntry};
-use crate::usage::{self, AccountUsage, UsageProfileEntry};
+use crate::usage::{self, AccountUsage, SystemResource, UsageProfileEntry};
 use crate::{AgentLoginAction, AgentLoginProfile, AgentLoginProgress};
 
 /// The longest a lost connection waits before it is tried again.
@@ -308,6 +308,7 @@ pub trait WorkListener: Send + Sync {
         sessions: Vec<SessionEntry>,
         projects: Vec<BotProject>,
         detail: Option<SessionDetail>,
+        system_resources: Option<Vec<SystemResource>>,
     );
 }
 
@@ -365,11 +366,7 @@ impl WorkWatch {
         self.selection.send_replace(session);
     }
 
-    /// The issues and tasks grouped under what they belong to, and how the
-    /// machine stands, as of the work last told to the listener; none while
-    /// not connected.
-    /// Say whether the Overview shows the agents' usage. The work host asks
-    /// the agents for their limits only while a client does.
+    /// Say whether the Overview shows agent and system usage.
     pub fn show_usage(&self, shown: bool) {
         self.usage_shown.send_replace(shown);
     }
@@ -385,6 +382,9 @@ impl WorkWatch {
             .map(|live| live.usage.clone())
     }
 
+    /// The issues and tasks grouped under what they belong to, and how the
+    /// machine stands, as of the work last told to the listener; none while
+    /// not connected.
     pub fn board(&self) -> Option<Board> {
         self.state
             .lock()
@@ -740,6 +740,7 @@ impl Phone {
                                         sessions,
                                         projects,
                                         shown.take_detail().flatten(),
+                                        usage::system_resources(shown.work()),
                                     );
                                     if !live {
                                         live = true;

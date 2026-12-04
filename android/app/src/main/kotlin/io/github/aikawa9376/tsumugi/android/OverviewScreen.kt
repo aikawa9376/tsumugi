@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -42,6 +43,7 @@ import io.github.aikawa9376.tsumugi.core.LimitTone
 import io.github.aikawa9376.tsumugi.core.NeedsYou
 import io.github.aikawa9376.tsumugi.core.ProfileUsage
 import io.github.aikawa9376.tsumugi.core.Standing
+import io.github.aikawa9376.tsumugi.core.SystemResource
 import io.github.aikawa9376.tsumugi.core.UsageLimit
 import io.github.aikawa9376.tsumugi.core.ProjectStatus
 
@@ -54,7 +56,7 @@ internal fun OverviewScreen(
     modifier: Modifier = Modifier,
 ) {
     val overview = screen.board?.overview
-    // The work machine asks the agents for their limits only while this is shown.
+    // This screen declares agent and system usage together.
     DisposableEffect(Unit) {
         usage.show(true)
         onDispose { usage.show(false) }
@@ -109,6 +111,13 @@ internal fun OverviewScreen(
             }
             item(key = "usage") {
                 Panel("AI usage") { UsageRows(usageView(screen.usageProfiles, screen.usage, nowMs), nowMs) }
+            }
+            item(key = "system-usage") {
+                Panel("System usage") {
+                    val resources = screen.systemResources
+                    if (resources == null) Quiet("No system readings received.")
+                    else for (resource in resources) SystemResourceRow(resource)
+                }
             }
             for (project in overview.projects) {
                 item(key = "project/${project.id}") { ProjectPanel(project) }
@@ -250,7 +259,6 @@ private fun ProfileUsageRow(row: ProfileUsage, nowMs: Long) {
 private fun LimitBar(limit: UsageLimit, nowMs: Long) {
     val colors = LocalStatusColors.current
     val fill = colors.of(limitTone(limit.tone)).content
-    val track = colors.idle.container
     Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             Text(limit.label, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -260,18 +268,49 @@ private fun LimitBar(limit: UsageLimit, nowMs: Long) {
                 color = if (limit.tone == LimitTone.NORMAL) MaterialTheme.colorScheme.onSurface else fill,
             )
         }
-        Box(
-            Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp)).background(track)
-                .semantics { contentDescription = "${limit.label} ${limitNote(limit, nowMs)}" },
-        ) {
-            Box(
-                Modifier.fillMaxWidth((limit.used.toInt() / 100f).coerceIn(0f, 1f)).fillMaxHeight()
-                    .clip(RoundedCornerShape(4.dp)).background(fill),
-            )
-        }
+        UsageMeter(
+            limit.used.toInt() / 100f, fill,
+            Modifier.semantics { contentDescription = "${limit.label} ${limitNote(limit, nowMs)}" },
+        )
         Text(
             limitNote(limit, nowMs), style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
         )
+    }
+}
+
+@Composable
+private fun SystemResourceRow(resource: SystemResource) {
+    val used = resource.used
+    val colors = LocalStatusColors.current
+    val tone = used?.let(::resourceTone) ?: StatusTone.Working
+    val fill = colors.of(tone).content
+    val textColor = when {
+        used == null -> MaterialTheme.colorScheme.onSurfaceVariant
+        tone == StatusTone.Working -> MaterialTheme.colorScheme.onSurface
+        else -> fill
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text(resource.label, style = MaterialTheme.typography.labelLarge)
+            Text(resourceValue(used), style = MaterialTheme.typography.labelLarge, color = textColor)
+        }
+        if (used != null) UsageMeter(used / 100f, fill)
+        if (resource.note.isNotEmpty()) {
+            Text(
+                resource.note, style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+@Composable
+private fun UsageMeter(fraction: Float, fill: Color, modifier: Modifier = Modifier) {
+    val shape = RoundedCornerShape(4.dp)
+    Box(
+        modifier.fillMaxWidth().height(8.dp).clip(shape).background(LocalStatusColors.current.idle.container),
+    ) {
+        Box(Modifier.fillMaxWidth(fraction.coerceIn(0f, 1f)).fillMaxHeight().clip(shape).background(fill))
     }
 }
