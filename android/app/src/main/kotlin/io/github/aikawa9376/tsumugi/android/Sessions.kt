@@ -105,6 +105,7 @@ internal fun WorkScreen(
     onAllowAnotherSend: (SessionKey) -> Unit,
     onDownloadUpdate: () -> Unit,
     onInstallUpdate: () -> Unit,
+    onAgentLogin: () -> Unit,
 ) {
     val machine = screen.machines.firstOrNull { it.key == screen.machine } ?: return
     val selection = screen.session?.let { SessionKey(machine.key, it) }
@@ -166,6 +167,16 @@ internal fun WorkScreen(
                 HorizontalDivider()
                 StandingLine(screen.standing, screen.asOfMs)
                 UpdateLine(screen, onDownloadUpdate, onInstallUpdate)
+                if (screen.agentLoginProfiles != null || screen.loginAttempt != null) {
+                    val signedOut = screen.agentLoginProfiles.orEmpty().count { it.loggedOut }
+                    val label = when {
+                        screen.loginAttempt?.progress?.pending() == true -> "Agent sign-in in progress"
+                        signedOut == 1 -> "Agent sign-in · 1 profile signed out"
+                        signedOut > 1 -> "Agent sign-in · $signedOut profiles signed out"
+                        else -> "Agent sign-in"
+                    }
+                    TextButton(onClick = onAgentLogin) { Text(label) }
+                }
                 if (screen.openingBot) LinearProgressIndicator(Modifier.fillMaxWidth())
                 Row(Modifier.weight(1f).fillMaxWidth()) {
                     if (!detailsOnly) {

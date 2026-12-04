@@ -85,9 +85,10 @@ computer itself is never listed there.
 ## Execution configuration
 
 Work settings received from a host belong to its machine. Remote paths cannot
-be opened by local file tools, and remote account login must be performed on
-the work machine. Display and input preferences and the embedded prompt and
-reader Neovims stay on the client computer.
+be opened by local file tools. An agent's login program runs on the work
+machine. A paired phone can guide a [supported profile login](android.md#agent-sign-in)
+there using the phone's browser. Display and input preferences and the embedded
+prompt and reader Neovims stay on the client computer.
 
 `backend` is `local` or `native`. A local target has no other fields.
 A native target names a paired work machine by `address`, a host name or IP

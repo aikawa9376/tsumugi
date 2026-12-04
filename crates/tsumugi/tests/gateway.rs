@@ -617,3 +617,179 @@ fn the_android_core_browses_reads_and_sends_images_to_a_session_through_the_pair
         watching.abort();
     });
 }
+
+#[test]
+fn the_phone_can_sign_in_a_profiles_own_login_across_paired_connections() {
+    use tsumugi_mobile::link;
+    use tsumugi_model::profile::LoginStanding;
+    use tsumugi_protocol::{Answer, PhoneLoginAsk as Ask, PhoneLoginProgress as Progress};
+
+    let hosts = Hosts::new();
+    let root = hosts.0.path();
+    let script = root.join("fake-login.sh");
+    let login = root.join("claude-login");
+    let marker = login.join("signed-in");
+    std::fs::write(
+        &script,
+        r#"
+case "$*" in
+    'login status') exit 1 ;;
+    'auth status --json')
+        if [ -f "$CLAUDE_CONFIG_DIR/signed-in" ]; then
+            printf '%s\n' '{"loggedIn":true}'
+        else
+            printf '%s\n' '{"loggedIn":false}'
+            exit 1
+        fi ;;
+    'auth login')
+        [ "$CLAUDE_CONFIG_DIR" = "$EXPECT_LOGIN_DIR" ] || exit 2
+        printf "If the browser didn't open, visit:\nhttps://claude.ai/oauth/authorize?fake-state\n"
+        IFS= read -r code
+        [ "$code" = 'fake-authorization#fake-state' ] || exit 3
+        touch "$CLAUDE_CONFIG_DIR/signed-in" ;;
+    *) exit 4 ;;
+esac
+"#,
+    )
+    .unwrap();
+    let settings = root.join("config/tsumugi");
+    std::fs::create_dir_all(&settings).unwrap();
+    std::fs::write(
+        settings.join("settings.toml"),
+        format!(
+            r#"profile = "phone-test"
+[[profiles]]
+id = "phone-test"
+name = "Test Claude"
+agent = "claude"
+home = "{login}"
+[profiles.launch]
+command = ["/bin/sh", "{script}"]
+via_shell = false
+[profiles.launch.env]
+EXPECT_LOGIN_DIR = "{login}"
+
+[[profiles]]
+id = "phone-codex"
+name = "Test Codex"
+agent = "codex"
+[profiles.launch]
+command = ["/bin/sh", "{script}"]
+via_shell = false
+"#,
+            login = login.display(),
+            script = script.display(),
+        ),
+    )
+    .unwrap();
+    let gateway = gatewayed(&hosts, false);
+    let phone = tsumugi_net::Identity::generate().unwrap();
+    let stranger = tsumugi_net::Identity::generate().unwrap();
+    let peers = tsumugi_net::PeerFile::open(
+        root.join("state/tsumugi/instances/headless-test/remote/peers.json"),
+    )
+    .unwrap();
+    tsumugi_net::Enroll::enroll(&peers, phone.fingerprint(), "test phone").unwrap();
+    let server = gateway.server.parse().unwrap();
+    let remote = tsumugi_net::Remote::new(phone, server, gateway.address.clone());
+    let unpaired = tsumugi_net::Remote::new(stranger, server, gateway.address.clone());
+    let attempt = "1234567890abcdef1234567890abcdef";
+    let profile = "phone-test".parse().unwrap();
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    runtime.block_on(async {
+        let info = link::info(&remote).await.unwrap();
+        assert!(
+            link::phone_login(
+                &unpaired,
+                &info,
+                Ask::Read {
+                    attempt: attempt.into()
+                },
+                || true
+            )
+            .await
+            .is_err()
+        );
+        let ask = async |ask| {
+            link::phone_login(&remote, &info, ask, || true)
+                .await
+                .unwrap()
+                .unwrap()
+        };
+        let listed = |answer| match answer {
+            Answer::PhoneLoginProfiles { profiles } => profiles,
+            other => panic!("unexpected answer: {other:?}"),
+        };
+        let profiles = listed(ask(Ask::Profiles).await);
+        assert!(profiles.iter().any(|p| p.id == profile
+            && p.name == "Test Claude"
+            && p.standing == LoginStanding::LoggedOut));
+
+        assert_eq!(
+            ask(Ask::Start {
+                profile: profile.clone(),
+                attempt: attempt.into()
+            })
+            .await,
+            Answer::PhoneLogin(Progress::Preparing),
+        );
+        let read = async || {
+            ask(Ask::Read {
+                attempt: attempt.into(),
+            })
+            .await
+        };
+        let challenge = tokio::time::timeout(Duration::from_secs(10), async {
+            loop {
+                if let answer @ Answer::PhoneLogin(Progress::PasteCode { .. }) = read().await {
+                    break answer;
+                }
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+        })
+        .await
+        .unwrap();
+        assert_eq!(
+            challenge,
+            Answer::PhoneLogin(Progress::PasteCode {
+                url: "https://claude.ai/oauth/authorize?fake-state".into(),
+            })
+        );
+        assert_eq!(
+            ask(Ask::Read {
+                attempt: "1234567890abcdef1234567890abcdee".into()
+            })
+            .await,
+            Answer::PhoneLogin(Progress::Expired)
+        );
+        assert_eq!(
+            ask(Ask::Submit {
+                attempt: attempt.into(),
+                code: "fake-authorization#fake-state".into()
+            })
+            .await,
+            Answer::PhoneLogin(Progress::Verifying),
+        );
+        tokio::time::timeout(Duration::from_secs(10), async {
+            loop {
+                if read().await == Answer::PhoneLogin(Progress::Succeeded) {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+        })
+        .await
+        .unwrap();
+        assert!(marker.exists());
+        assert!(
+            listed(ask(Ask::Profiles).await)
+                .iter()
+                .any(|p| p.id == profile && p.standing == LoginStanding::LoggedIn)
+        );
+    });
+    let log = std::fs::read_to_string(gateway.log).unwrap();
+    assert!(!log.contains("fake-state") && !log.contains("fake-authorization"));
+}

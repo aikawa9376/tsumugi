@@ -2,6 +2,7 @@
 //! the pinned connection to the work protocol, which its Kotlin reaches
 //! through the bindings uniffi generates.
 
+mod agent_login;
 mod ffi;
 pub mod link;
 pub mod machines;
@@ -9,6 +10,7 @@ pub mod pairing;
 pub mod reply;
 pub mod sessions;
 
+pub use agent_login::*;
 pub use ffi::*;
 
 uniffi::setup_scaffolding!();

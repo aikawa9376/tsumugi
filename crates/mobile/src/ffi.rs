@@ -8,13 +8,14 @@ use std::time::Duration;
 use tokio::sync::watch;
 use tsumugi_model::Agent;
 use tsumugi_net::{AndroidUpdate, Fingerprint, Identity, Remote};
-use tsumugi_protocol::RemoteInfo;
+use tsumugi_protocol::{Answer, PhoneLoginAsk, RemoteInfo};
 
 use crate::link::{self, LinkError};
 use crate::machines::{self, Machine, Machines};
 use crate::pairing::{self, Step};
 use crate::reply::{Outcome, Replies, ReplyKey};
 use crate::sessions::{self, BotProject, SessionDetail, SessionEntry};
+use crate::{AgentLoginAction, AgentLoginProfile, AgentLoginProgress};
 
 /// The longest a lost connection waits before it is tried again.
 const BACKOFF: Duration = Duration::from_secs(30);
@@ -256,6 +257,7 @@ pub trait WorkListener: Send + Sync {
     fn work(
         &self,
         generation: String,
+        work_generation: String,
         sessions: Vec<SessionEntry>,
         projects: Vec<BotProject>,
         detail: Option<SessionDetail>,
@@ -330,6 +332,12 @@ impl Drop for WorkWatch {
 }
 
 impl WorkWatch {
+    fn route_for_login(&self, generation: &str) -> Option<Arc<SelectedRoute>> {
+        let state = self.state.lock().unwrap();
+        let live = state.live.as_ref()?;
+        (live.route.identity.work.generation == generation).then(|| live.route.clone())
+    }
+
     fn route_for_bot(
         &self,
         generation: &str,
@@ -614,6 +622,7 @@ impl Phone {
                                 }
                                 listener.work(
                                     target.generation.clone(),
+                                    target.identity.work.generation.clone(),
                                     sessions,
                                     projects,
                                     shown.take_detail().flatten(),
@@ -744,6 +753,39 @@ impl Phone {
         })
     }
 
+    /// Profiles the selected work host can sign in from a phone. Older hosts
+    /// continue to serve work and return no sign-in feature.
+    pub fn agent_login_profiles(
+        &self,
+        watch: Arc<WorkWatch>,
+        generation: String,
+    ) -> Result<Option<Vec<AgentLoginProfile>>, PhoneError> {
+        match self.login_ask(&watch, &generation, PhoneLoginAsk::Profiles)? {
+            Some(Answer::PhoneLoginProfiles { profiles }) => {
+                Ok(Some(profiles.into_iter().map(Into::into).collect()))
+            }
+            None => Ok(None),
+            _ => Err(failed("The work machine could not list agent sign-ins")),
+        }
+    }
+
+    pub fn agent_login(
+        &self,
+        watch: Arc<WorkWatch>,
+        generation: String,
+        attempt: String,
+        action: AgentLoginAction,
+    ) -> Result<AgentLoginProgress, PhoneError> {
+        let request = action.request(attempt).map_err(failed)?;
+        match self.login_ask(&watch, &generation, request)? {
+            Some(Answer::PhoneLogin(progress)) => Ok(progress.into()),
+            Some(Answer::Failed { text }) => Ok(AgentLoginProgress::Refused { why: text }),
+            _ => Err(failed(
+                "The work machine could not confirm the sign-in status",
+            )),
+        }
+    }
+
     /// Open the addressed bot via the view the user acted on.
     pub fn open_bot(
         &self,
@@ -832,6 +874,34 @@ impl Phone {
             self.replies.lock().unwrap().end(reply, &outcome);
         }
         outcome.into()
+    }
+}
+
+impl Phone {
+    fn login_ask(
+        &self,
+        watch: &WorkWatch,
+        generation: &str,
+        request: PhoneLoginAsk,
+    ) -> Result<Option<Answer>, PhoneError> {
+        let route = watch
+            .route_for_login(generation)
+            .ok_or_else(|| failed("The connection changed before contacting the login program"))?;
+        self.runtime
+            .block_on(link::phone_login(
+                &route.remote,
+                &route.identity,
+                request,
+                || {
+                    watch
+                        .route_for_login(generation)
+                        .is_some_and(|live| Arc::ptr_eq(&live, &route))
+                },
+            ))
+            .map_err(|why| {
+                let via_bridge = route.bridge.is_some() && why.contains("127.0.0.1:");
+                failed(connection_failure(why, via_bridge))
+            })
     }
 }
 

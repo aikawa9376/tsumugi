@@ -9,6 +9,9 @@ import android.os.Build
 import androidx.core.content.IntentCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import io.github.aikawa9376.tsumugi.core.AgentLoginAction
+import io.github.aikawa9376.tsumugi.core.AgentLoginProfile
+import io.github.aikawa9376.tsumugi.core.AgentLoginProgress
 import io.github.aikawa9376.tsumugi.core.BotProject
 import io.github.aikawa9376.tsumugi.core.DiscoveredMachine
 import io.github.aikawa9376.tsumugi.core.MachineEntry
@@ -34,12 +37,14 @@ import io.github.aikawa9376.tsumugi.core.WorkWatch
 import io.github.aikawa9376.tsumugi.core.maxPromptImageBytes
 import java.io.File
 import java.io.IOException
+import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -61,18 +66,24 @@ data class Screen(
     val standing: Standing? = null,
     val sessions: List<SessionEntry> = emptyList(),
     val botProjects: List<BotProject> = emptyList(),
+    val agentLoginProfiles: List<AgentLoginProfile>? = null,
+    val loginAttempts: Map<String, LoginAttempt> = emptyMap(),
     val openingBot: Boolean = false,
     val detail: SessionDetail? = null,
     val asOfMs: Long? = null,
     val watchId: Long = 0,
     val generation: String? = null,
+    val workGeneration: String? = null,
     val drafts: Drafts = Drafts(),
     /** A pairing under way; none while none is. */
     val pairing: Pairing? = null,
     val updateOffer: UpdateOffer? = null,
     val updateTransfer: UpdateTransfer = UpdateTransfer.Idle,
     val problem: String? = null,
-)
+) {
+    val loginAttempt: LoginAttempt?
+        get() = loginAttempts[machine]
+}
 
 fun SessionEntry.target(key: SessionKey, generation: String?): PromptTarget? {
     if (generation == null) return null
@@ -145,6 +156,8 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
                 watchId = it.watchId + 1,
                 standing = null,
                 openingBot = false,
+                agentLoginProfiles = null,
+                loginAttempts = it.loginAttempts.mapValues { (_, attempt) -> attempt.pause() },
                 updateOffer = null,
                 updateTransfer = if (it.updateTransfer == UpdateTransfer.Downloading) UpdateTransfer.Idle else it.updateTransfer,
             )
@@ -177,6 +190,7 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
         return copy(
             machine = key, session = null, sessions = emptyList(), botProjects = emptyList(), detail = null,
             standing = null, asOfMs = null, watchId = watchId + 1, generation = null,
+            agentLoginProfiles = null, workGeneration = null,
         )
     }
 
@@ -235,6 +249,7 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
 
         override fun work(
             generation: String,
+            workGeneration: String,
             sessions: List<SessionEntry>,
             projects: List<BotProject>,
             detail: SessionDetail?,
@@ -247,13 +262,120 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
                         sessions.any { it.session == selected } -> screen.detail
                         else -> null
                     }
+                    val login = screen.loginAttempt
+                    val attempts = if (login != null && login.progress.pending() && !login.uses(screen.machine, workGeneration)) {
+                        screen.loginAttempts + (login.machine to login.copy(
+                            progress = AgentLoginProgress.Expired, inFlight = false, problem = null,
+                        ))
+                    } else screen.loginAttempts
                     screen.copy(
                         sessions = sessions, botProjects = projects, detail = currentDetail,
-                        asOfMs = System.currentTimeMillis(), generation = generation,
+                        asOfMs = System.currentTimeMillis(), generation = generation, loginAttempts = attempts,
+                        workGeneration = workGeneration,
+                        agentLoginProfiles = screen.agentLoginProfiles.takeIf { screen.workGeneration == workGeneration },
                     )
                 } else screen
             }
         }
+    }
+
+    suspend fun refreshAgentLoginProfiles() {
+        val watch = watching ?: return
+        val before = state.value
+        val generation = before.workGeneration ?: return
+        if (before.standing != Standing.Live) return
+        val profiles = withContext(Dispatchers.IO) {
+            runCatching { phone.agentLoginProfiles(watch, generation) }
+        }.getOrElse { return }
+        state.update {
+            val justSignedIn = it.loginAttempt?.progress == AgentLoginProgress.Succeeded &&
+                before.loginAttempt?.progress != AgentLoginProgress.Succeeded
+            if (it.watchId == before.watchId && it.workGeneration == generation && !justSignedIn) {
+                it.copy(agentLoginProfiles = profiles)
+            } else it
+        }
+    }
+
+    fun startAgentLogin(profile: AgentLoginProfile) {
+        val before = state.value
+        val machine = before.machine ?: return
+        val generation = before.workGeneration ?: return
+        if (before.standing != Standing.Live || before.loginAttempt?.progress?.pending() == true ||
+            before.agentLoginProfiles?.any { it.id == profile.id && it.loggedOut } != true
+        ) return
+        val attempt = LoginAttempt(
+            machine, generation, profile.id, profile.name, UUID.randomUUID().toString().replace("-", ""),
+        )
+        sendAgentLogin(AgentLoginAction.Start(profile.id), attempt)
+    }
+
+    fun submitAgentLogin(code: String) = sendAgentLogin(AgentLoginAction.Submit(code))
+    fun cancelAgentLogin() = sendAgentLogin(AgentLoginAction.Cancel)
+
+    fun dismissAgentLoginResult() {
+        state.update { screen ->
+            val login = screen.loginAttempt ?: return@update screen
+            if (login.progress.pending()) screen else screen.copy(loginAttempts = screen.loginAttempts - login.machine)
+        }
+    }
+
+    private fun sendAgentLogin(action: AgentLoginAction, newAttempt: LoginAttempt? = null) {
+        val watch = watching ?: return
+        val screen = state.value
+        val attempt = newAttempt ?: screen.loginAttempt ?: return
+        if (screen.standing != Standing.Live || !attempt.uses(screen.machine, screen.workGeneration) ||
+            attempt.inFlight || !attempt.progress.pending()
+        ) return
+        val sending = attempt.copy(inFlight = true, problem = null)
+        val current = state.updateAndGet {
+            if (it.watchId != screen.watchId || it.standing != Standing.Live ||
+                !sending.uses(it.machine, it.workGeneration) || it.loginAttempt != screen.loginAttempt
+            ) it else it.copy(loginAttempts = it.loginAttempts + (sending.machine to sending))
+        }
+        if (current.loginAttempt == sending) {
+            viewModelScope.launch { askAgentLogin(watch, screen.watchId, sending, action) }
+        }
+    }
+
+    suspend fun refreshAgentLogin(): Boolean {
+        val watch = watching ?: return false
+        val screen = state.value
+        val attempt = screen.loginAttempt ?: return false
+        if (screen.standing != Standing.Live || !attempt.uses(screen.machine, screen.workGeneration) ||
+            !attempt.progress.pending()
+        ) return false
+        if (!attempt.inFlight) askAgentLogin(watch, screen.watchId, attempt, AgentLoginAction.Read)
+        return state.value.loginAttempt?.let { it.key == attempt.key && it.progress.pending() } == true
+    }
+
+    private suspend fun askAgentLogin(
+        watch: WorkWatch,
+        watchId: Long,
+        before: LoginAttempt,
+        action: AgentLoginAction,
+    ) {
+        val result = withContext(Dispatchers.IO) {
+            runCatching { phone.agentLogin(watch, before.generation, before.key, action) }
+        }
+        val received = result.getOrNull()
+        state.update { current ->
+            val attempt = current.loginAttempt ?: return@update current
+            if (current.watchId != watchId || !before.uses(current.machine, current.workGeneration) || attempt != before) {
+                return@update current
+            }
+            val next = when (received) {
+                null -> attempt.copy(inFlight = false)
+                is AgentLoginProgress.Refused -> if (action is AgentLoginAction.Start) {
+                    attempt.receive(before, AgentLoginProgress.Failed(received.why))
+                } else attempt.copy(inFlight = false, problem = received.why)
+                else -> attempt.receive(before, received)
+            }
+            val profiles = if (next.progress == AgentLoginProgress.Succeeded) {
+                current.agentLoginProfiles?.map { if (it.id == next.profile) it.copy(loggedOut = false) else it }
+            } else current.agentLoginProfiles
+            current.copy(loginAttempts = current.loginAttempts + (next.machine to next), agentLoginProfiles = profiles)
+        }
+        if (received == AgentLoginProgress.Succeeded) refreshAgentLoginProfiles()
     }
 
     fun downloadUpdate() {
