@@ -101,7 +101,9 @@ class SessionNotificationService : Service() {
         }
 
         override fun onLost(current: Network) {
-            if (observingNetwork && network.lost(current)) reconnect()
+            if (observingNetwork && network.lost(current)) {
+                for (watch in watchers.values) watch.stop()
+            }
         }
     }
 
@@ -111,7 +113,11 @@ class SessionNotificationService : Service() {
         manager.createNotificationChannels(
             listOf(
                 NotificationChannel(MONITOR_CHANNEL, "Background connection", NotificationManager.IMPORTANCE_LOW)
-                    .apply { setShowBadge(false) },
+                    .apply {
+                        setShowBadge(false)
+                        setSound(null, null)
+                        enableVibration(false)
+                    },
                 NotificationChannel(SESSION_CHANNEL, "Session alerts", NotificationManager.IMPORTANCE_DEFAULT),
             ),
         )
@@ -126,12 +132,12 @@ class SessionNotificationService : Service() {
                 .setContentIntent(activityIntent())
                 .build(),
         )
+        if (!observingNetwork) connectivity.activeNetwork?.let(network::available)
         if (!syncWatches(restartMachine = intent?.getStringExtra(BackgroundNotifications.RESTART_MACHINE))) {
             stopSelf(startId)
             return START_NOT_STICKY
         }
         if (!observingNetwork) {
-            connectivity.activeNetwork?.let(network::available)
             connectivity.registerDefaultNetworkCallback(networkCallback, handler)
             observingNetwork = true
         }
@@ -154,7 +160,7 @@ class SessionNotificationService : Service() {
             val watch = watchers.getOrPut(machine.key) { MachineWatch(machine.key) }
             val addressChanged = watch.machine?.address != machine.address
             watch.machine = machine
-            if (watch.watch == null || addressChanged || reconnect || machine.key == restartMachine) {
+            if (network.connected && (watch.watch == null || addressChanged || reconnect || machine.key == restartMachine)) {
                 watch.restart()
             }
         }
