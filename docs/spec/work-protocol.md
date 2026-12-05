@@ -47,6 +47,20 @@ Each window connected is told only of what it shows. A change one window
 makes, such as a session started, ended or renamed, reaches every window that
 shows it.
 
+## Session notifications
+
+Starting in work protocol 25, a client can greet the host as a session-state
+subscriber. The host welcomes it, sends the current session states and waits,
+and sends a fresh list when any of those entries changes. A ping on this
+connection gets a pong. Clients continue to use the ordinary work greeting
+with older hosts.
+
+### Tests
+
+- a session subscriber sees only changes to the states that can notify
+- a session subscriber's ping returns only a pong
+- a notification watch uses the lean greeting only with a host that speaks it
+
 ## Requests and asks
 
 What a window does to the work, it sends as a request, and the host's change

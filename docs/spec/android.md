@@ -219,8 +219,10 @@ finishes its turn. It uses the same session states as the badges. It skips the
 session you're viewing in the foreground. Tap an alert to open that session
 on its work machine.
 
-The service reconnects over the available route with increasing delays after
-failures. Alerts reflect the session states the app sees through the gateway.
+The service waits for a network when the phone is offline and reconnects over
+the available route with increasing delays after failures. Android can delay
+delivery in Doze. Alerts reflect the session states the app sees through the
+gateway.
 
 ## Connection
 
@@ -295,6 +297,7 @@ using the same signing key to begin receiving updates.
 - a selected foreground session stays quiet without deferring an alert
 - notification targets keep the machine and session together
 - the notification watch leaves conversation and usage reads to the foreground client
+- availability is lost only when the current default network is lost
 
 - a completed sign-in clears the challenge and stops polling the attempt
 - a sign-in for a previous machine or a previous attempt cannot update the current dialog
