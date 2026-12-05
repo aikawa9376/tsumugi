@@ -533,7 +533,7 @@ fn the_host_answers_hello_by_the_versions_both_speak() {
 #[test]
 fn a_session_subscriber_sees_only_changes_to_the_states_that_can_notify() {
     use tsumugi_model::{State, Wait};
-    use tsumugi_protocol::{SESSION_STATES, SessionState};
+    use tsumugi_protocol::SessionState;
 
     let mut host = two_windows("a", "b");
     let initial = host.handle(
@@ -546,7 +546,7 @@ fn a_session_subscriber_sees_only_changes_to_the_states_that_can_notify() {
         to(LONE, initial),
         [
             Event::Welcome {
-                version: SESSION_STATES
+                version: *SPOKEN.last().unwrap()
             },
             Event::SessionStates { sessions: None },
         ]
@@ -1224,4 +1224,110 @@ async fn a_window_that_leaves_fails_the_browser_command_it_was_handed() {
     host.leave(A);
     let failed = asked.await.unwrap().unwrap_err();
     assert!(failed.contains("window closed"), "{failed}");
+}
+
+fn keeps(id: &str, target: tsumugi_model::ScheduleTarget) -> tsumugi_model::Schedule {
+    tsumugi_model::Schedule {
+        id: id.into(),
+        number: 1,
+        name: id.into(),
+        prompt: String::new(),
+        dir: "/project".into(),
+        profile: None,
+        timezone: "UTC".into(),
+        cadence: tsumugi_model::Cadence::Daily { hour: 9, minute: 0 },
+        target,
+        enabled: true,
+        grace_minutes: 720,
+        next_ms: None,
+        last: None,
+        held_ms: None,
+    }
+}
+
+fn schedules(of: &Event) -> Vec<String> {
+    match of {
+        Event::Snapshot(work) => work.tree.schedules.iter().map(|s| s.id.clone()).collect(),
+        Event::Patch(patch) => patch
+            .changes
+            .iter()
+            .flat_map(|change| match change {
+                Change::Tree(TreeChange::Schedules { schedules }) => {
+                    schedules.iter().map(|s| s.id.clone()).collect()
+                }
+                _ => Vec::new(),
+            })
+            .collect(),
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn a_window_that_speaks_an_older_version_is_not_sent_a_memory_tidy_among_the_schedules() {
+    use tsumugi_protocol::SESSION_STATES;
+    let tidy = keeps(
+        "tidy",
+        tsumugi_model::ScheduleTarget::Tidy { bot: "b".into() },
+    );
+    let queue = keeps("queue", tsumugi_model::ScheduleTarget::Queue);
+    let both = TreeChange::Schedules {
+        schedules: vec![queue.clone(), tidy.clone()],
+    };
+    let mut host = Host::default();
+    host.record([both]);
+
+    let old = host.handle(A, hello(&[SESSION_STATES.0]));
+    assert_eq!(schedules(&old[1].1), ["queue"]);
+    assert_eq!(
+        host.handle(A, Request::Snapshot)
+            .iter()
+            .map(|(_, event)| schedules(event))
+            .collect::<Vec<_>>(),
+        [["queue"]]
+    );
+    let new = host.handle(B, hello(&SPOKEN.iter().map(|v| v.0).collect::<Vec<_>>()));
+    assert_eq!(schedules(&new[1].1), ["queue", "tidy"]);
+
+    // A later change reaches each window in the shape it can read.
+    let more = keeps("more", tsumugi_model::ScheduleTarget::Queue);
+    let later = TreeChange::Schedules {
+        schedules: vec![tidy.clone(), queue.clone(), more],
+    };
+    let sent = host.record([later]);
+    assert_eq!(schedules(&to(A, sent.clone())[0]), ["queue", "more"]);
+    assert_eq!(schedules(&to(B, sent)[0]), ["tidy", "queue", "more"]);
+
+    // A change only a newer window can read is not sent to an older one.
+    let only = TreeChange::Schedules {
+        schedules: vec![queue.clone(), tidy],
+    };
+    let sent = host.record([only]);
+    assert_eq!(schedules(&to(A, sent.clone())[0]), ["queue"]);
+    assert_eq!(schedules(&to(B, sent)[0]), ["queue", "tidy"]);
+    let sent = host.record([TreeChange::Schedules {
+        schedules: vec![
+            queue,
+            keeps(
+                "tidy",
+                tsumugi_model::ScheduleTarget::Tidy { bot: "c".into() },
+            ),
+        ],
+    }]);
+    assert!(to(A, sent.clone()).is_empty(), "nothing A can read changed");
+    assert_eq!(to(B, sent).len(), 1);
+}
+
+#[test]
+fn a_window_that_speaks_the_current_version_is_sent_every_schedule() {
+    let tidy = keeps(
+        "tidy",
+        tsumugi_model::ScheduleTarget::Tidy { bot: "b".into() },
+    );
+    let mut host = Host::default();
+    host.record([TreeChange::Schedules {
+        schedules: vec![tidy],
+    }]);
+    let current = SPOKEN.last().unwrap().0;
+    let opened = host.handle(A, hello(&[current]));
+    assert_eq!(schedules(&opened[1].1), ["tidy"]);
 }

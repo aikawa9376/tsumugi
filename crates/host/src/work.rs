@@ -10,7 +10,8 @@ use tsumugi_model::{Agent, Session, TerminalProgram, TerminalSession};
 use tsumugi_protocol::{
     AgentFacts, AgentsWork, Change, ConfigWork, DetailsChange, DetailsWork, Event, PastChange,
     PickChange, PlaceChange, PromptChange, RepositoryRead, Request, SESSION_STATES, SPOKEN,
-    SessionState, Sight, TreeChange, TreeWork, WorkPatch, WorkSnapshot, agree,
+    SessionState, Sight, TIDY_SCHEDULE, TreeChange, TreeWork, Version, WorkPatch, WorkSnapshot,
+    agree,
 };
 
 /// Everything the host holds of the work.
@@ -155,15 +156,30 @@ struct Shown {
     work: Work,
     seen: Seen,
     inputs: BTreeMap<u128, u64>,
+    /// Whether the window can read a memory tidy among the schedules.
+    reads_tidy: bool,
 }
 
 impl Shown {
-    fn new(work: Work) -> Self {
+    /// What a window that speaks `version` is first sent.
+    fn new(mut work: Work, version: Version) -> Self {
+        let reads_tidy = version >= TIDY_SCHEDULE;
+        if !reads_tidy {
+            hide_tidy(&mut work.0.tree.schedules);
+        }
         Self {
             work,
+            reads_tidy,
             ..Self::default()
         }
     }
+}
+
+/// Take from `schedules` the memory tidies. A window older than
+/// [`TIDY_SCHEDULE`] fails to read the snapshot or patch that holds one, and
+/// waits for the work it never gets.
+fn hide_tidy(schedules: &mut Vec<tsumugi_model::Schedule>) {
+    schedules.retain(|s| !matches!(s.target, tsumugi_model::ScheduleTarget::Tidy { .. }));
 }
 
 #[derive(Debug)]
@@ -353,7 +369,7 @@ impl Host {
             Request::Ping => Vec::new(),
             Request::Hello { versions } => match agree(SPOKEN, &versions) {
                 Some(version) => {
-                    let shown = Shown::new(self.work.common());
+                    let shown = Shown::new(self.work.common(), version);
                     let snapshot = shown.work.snapshot();
                     self.windows.insert(window, shown);
                     self.publish();
@@ -465,7 +481,7 @@ impl Host {
         let work = &self.work;
         self.windows
             .entry(window)
-            .or_insert_with(|| Shown::new(work.common()))
+            .or_insert_with(|| Shown::new(work.common(), *SPOKEN.last().unwrap()))
     }
 
     /// `window` shows `sight` now: what it no longer shows is dropped from
@@ -688,9 +704,19 @@ impl Host {
     /// `changes` made to the work `window` was sent, those that change it
     /// as its next patch.
     fn patch_window(&mut self, window: WindowId, changes: Vec<Change>) -> Option<Sent> {
-        let work = &mut self.windows.get_mut(&window)?.work;
+        let shown = self.windows.get_mut(&window)?;
+        let reads_tidy = shown.reads_tidy;
+        let work = &mut shown.work;
         let changes: Vec<Change> = changes
             .into_iter()
+            .map(|mut change| {
+                if let (false, Change::Tree(TreeChange::Schedules { schedules })) =
+                    (reads_tidy, &mut change)
+                {
+                    hide_tidy(schedules);
+                }
+                change
+            })
             .filter(|c| work.apply(c.clone()))
             .collect();
         if changes.is_empty() {

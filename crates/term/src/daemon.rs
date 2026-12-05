@@ -694,15 +694,46 @@ mod tests {
             if let Ok(text) = std::fs::read_to_string(&out)
                 && !text.trim().is_empty()
             {
-                let ids: Vec<&str> = text.split_whitespace().collect();
-                assert_eq!(ids[0], "1", "its parent is the system: {text}");
-                let own = std::process::id().to_string();
-                assert_ne!(ids[0], own);
+                let ids: Vec<u32> = text
+                    .split_whitespace()
+                    .map(|id| id.parse().unwrap())
+                    .collect();
+                let (parent, session) = (ids[0], ids[1]);
+                // The system is init, or the nearest ancestor that is a child
+                // subreaper, such as a systemd user manager, which takes
+                // orphans in init's place. Such a reaper is always an ancestor
+                // of this process, which started the program.
+                assert!(
+                    parent == 1 || ancestors(std::process::id()).contains(&parent),
+                    "its parent is the system: {text}"
+                );
+                assert_ne!(parent, std::process::id(), "not a child of this process");
+                // SAFETY: getsid(0) only queries the current process.
+                let ours = unsafe { libc::getsid(0) } as u32;
+                assert_ne!(session, ours, "a session of its own: {text}");
                 return;
             }
             std::thread::sleep(Duration::from_millis(50));
         }
         panic!("the program never ran");
+    }
+
+    /// The processes above `pid` in the tree, nearest first, as `ps` reports
+    /// them (/proc is not there on macOS).
+    #[cfg(unix)]
+    fn ancestors(pid: u32) -> Vec<u32> {
+        let mut found = Vec::new();
+        let mut at = pid;
+        while at > 1 {
+            let out = std::process::Command::new("ps")
+                .args(["-o", "ppid=", "-p", &at.to_string()])
+                .output()
+                .unwrap();
+            let parent: u32 = String::from_utf8_lossy(&out.stdout).trim().parse().unwrap();
+            found.push(parent);
+            at = parent;
+        }
+        found
     }
 
     #[cfg(unix)]
