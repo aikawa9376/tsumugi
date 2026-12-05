@@ -90,7 +90,7 @@ pub(crate) async fn create(
 /// Make `bot`'s home with its starter soul and memory, leaving a file there
 /// already as it is.
 fn furnish(bot: &Bot) -> std::io::Result<()> {
-    std::fs::create_dir_all(&bot.home)?;
+    std::fs::create_dir_all(bot.skills())?;
     for (path, text) in [
         (
             bot.soul(),
@@ -160,7 +160,26 @@ async fn published(watched: &Watched) -> crate::delegation::Result<()> {
 /// as they are now. `writable` says whether it can write its home.
 pub(crate) fn persona(bot: &Bot, writable: bool) -> String {
     let read = |path: PathBuf| std::fs::read_to_string(path).unwrap_or_default();
-    bot::instructions(bot, &read(bot.soul()), &read(bot.memory()), writable)
+    let mut told = bot::instructions(bot, &read(bot.soul()), &read(bot.memory()), writable);
+    told.push_str(&bot::skills_note(bot, &skills_of(bot)));
+    told
+}
+
+/// The skills in `bot`'s home, by name: each folder of its skills folder that
+/// holds a SKILL.md.
+fn skills_of(bot: &Bot) -> Vec<bot::Skill> {
+    let Ok(folders) = std::fs::read_dir(bot.skills()) else {
+        return Vec::new();
+    };
+    let mut skills: Vec<bot::Skill> = folders
+        .filter_map(Result::ok)
+        .filter_map(|folder| {
+            let path = folder.path().join(bot::SKILL);
+            bot::skill(&path, &std::fs::read_to_string(&path).ok()?)
+        })
+        .collect();
+    skills.sort_by(|a, b| a.name.cmp(&b.name));
+    skills
 }
 
 /// Whether a session of `agent` kept read-only can write a bot's home: only
@@ -431,6 +450,30 @@ mod tests {
         assert!(!soul.contains('<'), "no blank to fill: {soul}");
         assert_eq!(view(&bot)["role"], "reviewer");
         assert!(view(&Bot { role: None, ..bot })["role"].is_null());
+    }
+
+    #[test]
+    fn a_session_as_a_bot_is_told_its_own_skills_from_its_home() {
+        let dir = tempfile::tempdir().unwrap();
+        let bot = bot(&dir.path().join("p1/bots/b1"));
+        furnish(&bot).unwrap();
+        assert!(
+            bot.skills().is_dir(),
+            "a new home has an empty skills folder"
+        );
+        assert!(!persona(&bot, true).contains("skills of your own"));
+        let release = bot.skills().join("release");
+        std::fs::create_dir_all(&release).unwrap();
+        std::fs::write(
+            release.join("SKILL.md"),
+            "---\nname: release\ndescription: Cuts a release\n---\nSteps",
+        )
+        .unwrap();
+        std::fs::create_dir_all(bot.skills().join("empty")).unwrap();
+        std::fs::write(bot.skills().join("stray.md"), "x").unwrap();
+        let told = persona(&bot, true);
+        assert!(told.contains("release: Cuts a release"), "{told}");
+        assert!(!told.contains("empty") && !told.contains("stray"));
     }
 
     #[test]

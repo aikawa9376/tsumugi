@@ -57,6 +57,18 @@ kept read-only, so a task's leader can keep its memory. Only Claude Code's
 read-only sessions can be given that; a bot leading a task on another agent
 says what to remember instead of writing it.
 
+## A bot's own skills
+
+A bot's home holds a `skills` folder, empty when the bot is made, for the
+bot's own procedures: each a folder with a `SKILL.md` in the format agents
+read, with its name and when to use it in its front matter. The user and the
+bot's own sessions add and edit them as any file. Every session started as
+the bot is told which skills it has, with what each is for and where it
+lies, and reads one when its work fits. This is told in words to any agent,
+so it does not depend on the agent loading skills itself, and the skills are
+the bot's alone rather than installed for every session
+([skills](skills.md)).
+
 ## Home Chat
 
 A bot's Home Chat is its own session, started in its home with the bot's
@@ -299,6 +311,10 @@ claiming a review or lost confirmation, check its Home Chat and the
 - a bot is made from its project and changed reset or deleted from its row
 - a bot's soul and memory are told from other markdown files
 - each verb takes what it names and a project
+- a new bot's home has an empty skills folder
+- a skill is introduced by its front matter or its folder
+- a bot is told which skills it has and where they lie
+- a session as a bot is told its own skills from its home
 - a bot is made and changed with a role from the command line
 - the picker lists a projects bots and their soul and memory once typed
 - choosing a bot opens its home chat and its soul or memory as a file
