@@ -392,6 +392,16 @@ fn sight(session: Option<String>, mut conversations: BTreeSet<String>, usage: bo
 pub async fn watch(
     remote: &Remote,
     identity: &RemoteInfo,
+    selection: Receiver<Option<String>>,
+    usage: Receiver<bool>,
+    tell: impl FnMut(Option<&mut Shown>),
+) -> LinkError {
+    watch_with_mode(remote, identity, selection, usage, false, tell).await
+}
+
+pub(crate) async fn watch_with_mode(
+    remote: &Remote,
+    identity: &RemoteInfo,
     mut selection: Receiver<Option<String>>,
     mut usage: Receiver<bool>,
     notifications_only: bool,

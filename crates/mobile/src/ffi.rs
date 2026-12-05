@@ -733,7 +733,7 @@ impl Phone {
                                 identity: info,
                                 bridge: route.clone(),
                             });
-                            link::watch(
+                            link::watch_with_mode(
                                 &remote,
                                 &target.identity,
                                 selected.clone(),
