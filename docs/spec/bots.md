@@ -28,6 +28,21 @@ writes as any file; Tsumugi never rewrites them once made. `bot.delete`
 deletes a bot after asking, and its home with both files; the tasks it led
 stay.
 
+## Roles
+
+A bot may have a role, chosen in the sheet's Role menu when it is made or
+changed. Each role is a template of Markdown that ships with Tsumugi: the
+lead, reviewer, researcher, writer, ops and triage roles. A new bot made
+with a role gets its description, when none was typed, and the starting
+`SOUL.md` — purpose, persona and tone, boundaries — from the role's
+template, which the user then edits as any soul. Choosing a role in the
+sheet fills in the description at once, so it can be changed before the bot
+is made. A bot made without a role gets the blank headings; bots made
+before roles have none and work as they did.
+
+Changing a bot's role changes only the label kept with it, never its
+`SOUL.md`. The role is shown wherever bots are listed.
+
 ## What a bot is told
 
 Every session started as a bot is told first its soul, then its memory,
@@ -83,7 +98,7 @@ repository, task folder or bot home holds the caller's directory. Outside a
 project, only a bot's whole id names it.
 
 - **`bots`** lists a project's bots, each with its id, name, description,
-  profile and model, its home with its soul and memory, and the code of its
+  role, profile and model, its home with its soul and memory, and the code of its
   Home Chat while one runs.
 - **`bot_chat`** opens a bot's Home Chat as its row does, or as `bot.reset`
   does with `new`, opened by the caller, and answers with its session's id
@@ -109,14 +124,17 @@ project, only a bot's whole id names it.
 tsumugi bot list --project <project>
 tsumugi bot show <bot> --project <project>
 tsumugi bot create --project <project> --name <name> [--description <text>]
-    [--profile <profile>] [--model <model>]
+    [--role <role>] [--profile <profile>] [--model <model>]
 tsumugi bot edit <bot> --project <project> [--name <name>] [--description <text>]
+    [--role <role> | --no-role]
     [--profile <profile> | --default-profile] [--model <model> | --default-model]
+tsumugi bot roles
 tsumugi bot delete <bot> --project <project>
 tsumugi bot chat <bot> --project <project> [--new]
 ```
 
-`chat` opens the bot's Home Chat as its row does, and `--new` as `bot.reset`
+`roles` lists the roles with their descriptions; `--role` takes one of them,
+and an unknown role is refused. `chat` opens the bot's Home Chat as its row does, and `--new` as `bot.reset`
 does.
 
 ### Local external entry
@@ -258,6 +276,15 @@ claiming a review or lost confirmation, check its Home Chat and the
 - deleting a bot removes its home and nothing else
 - a new bot's home holds a soul and a memory and keeps them when made again
 - a new bot's soul has headings to fill and its purpose
+- every role's template has a name a description and the three soul sections
+- a role is found by its name in any case and an unknown role is refused
+- a new bot with a role starts from its template's soul and description
+- a typed description is kept above the template's purpose
+- a bot made without a role keeps the blank headings
+- changing a bot's role leaves its soul as it is
+- a bot is kept with its role and a bot from before has none
+- the role is shown in a bot's listing
+- the bot sheet offers the roles and fills in the description of the one chosen
 - a bot is told its soul then its memory their paths and to keep its memory curated
 - a session as a bot is told its soul and memory as they are now
 - an agent without instructions of a launch reads its persona first in its prompt
@@ -272,6 +299,7 @@ claiming a review or lost confirmation, check its Home Chat and the
 - a bot is made from its project and changed reset or deleted from its row
 - a bot's soul and memory are told from other markdown files
 - each verb takes what it names and a project
+- a bot is made and changed with a role from the command line
 - the picker lists a projects bots and their soul and memory once typed
 - choosing a bot opens its home chat and its soul or memory as a file
 - a session works in the project whose repository or task holds its directory
