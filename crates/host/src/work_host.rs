@@ -434,6 +434,7 @@ async fn serve(socket: &Path) -> Result<()> {
     crate::environment::spawn(async move {
         crate::terminal_host::start(&judged).await;
         crate::watch::start(started);
+        crate::cleanup::folders::start();
     });
     tokio::select! {
         () = server.serve(hello_of_ours(), served) => {}

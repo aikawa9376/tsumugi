@@ -284,6 +284,10 @@ async fn run(due: &[LocalIssue], issues: &[LocalIssue]) {
         }
         // The next listing publishes what changed.
     }
+    // The folders of the tasks whose worktrees all went go with them.
+    if let Err(error) = super::folders::sweep_now(true).await {
+        tracing::warn!(%error, "cannot sweep the tasks' folders");
+    }
 }
 
 #[cfg(test)]

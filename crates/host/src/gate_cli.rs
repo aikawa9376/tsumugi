@@ -1,14 +1,14 @@
 //! `tsumugi gate` and `tsumugi cleanup`: ask the work host to check the
 //! repository's latest commit with its gate, and to list and clear away the
-//! worktrees that are done with. The same asks the `request_gate` and
-//! `cleanup_worktrees` tools make for a session.
+//! worktrees that are done with, or the folders of tasks that are. The same
+//! asks the `request_gate` and `cleanup_worktrees` tools make for a session.
 
 use std::path::{Path, PathBuf};
 
 use crate::command::Output;
 
 const GATE_USAGE: &str = "usage: tsumugi gate [--dir <path>] [--wait <seconds>]";
-const CLEANUP_USAGE: &str = "usage: tsumugi cleanup [--dir <path>] [--remove]";
+const CLEANUP_USAGE: &str = "usage: tsumugi cleanup [--dir <path> | --tasks] [--remove]";
 
 /// What `tsumugi gate` or `tsumugi cleanup` was asked.
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -16,6 +16,8 @@ struct Asked {
     dir: Option<PathBuf>,
     wait: Option<u64>,
     remove: bool,
+    /// The folders of the tasks rather than a repository's worktrees.
+    tasks: bool,
 }
 
 fn parse(verb: &str, args: &[String]) -> Option<Asked> {
@@ -32,8 +34,12 @@ fn parse(verb: &str, args: &[String]) -> Option<Asked> {
             (_, "--dir") if asked.dir.is_none() => asked.dir = Some(PathBuf::from(value()?)),
             ("gate", "--wait") if asked.wait.is_none() => asked.wait = Some(value()?.parse().ok()?),
             ("cleanup", "--remove") if !asked.remove => asked.remove = true,
+            ("cleanup", "--tasks") if !asked.tasks => asked.tasks = true,
             _ => return None,
         }
+    }
+    if asked.tasks && asked.dir.is_some() {
+        return None;
     }
     Some(asked)
 }
@@ -90,6 +96,11 @@ pub(crate) async fn run(verb: &str, args: &[String], cwd: &Path) -> Output {
             }
             Err(error) => (Err(error.message), 1),
         }
+    } else if asked.tasks {
+        match crate::cleanup::folders::sweep_now(asked.remove).await {
+            Ok(swept) => (Ok(crate::cleanup::folders::told(&swept)), 0),
+            Err(error) => (Err(error), 1),
+        }
     } else {
         match crate::cleanup::ask(&daemon, settings, &dir, asked.remove).await {
             Ok(told) => (Ok(told), 0),
@@ -119,7 +130,8 @@ mod tests {
             Some(Asked {
                 dir: Some("api".into()),
                 wait: Some(30),
-                remove: false
+                remove: false,
+                tasks: false,
             })
         );
     }
@@ -128,6 +140,14 @@ mod tests {
     fn a_cleanup_only_lists_unless_it_is_told_to_remove() {
         assert!(!parse("cleanup", &[]).unwrap().remove);
         assert!(parse("cleanup", &words(&["--remove"])).unwrap().remove);
+    }
+
+    #[test]
+    fn a_cleanup_of_the_tasks_folders_takes_no_directory() {
+        let asked = parse("cleanup", &words(&["--tasks", "--remove"])).unwrap();
+        assert!(asked.tasks && asked.remove);
+        assert_eq!(parse("cleanup", &words(&["--tasks", "--dir", "api"])), None);
+        assert_eq!(parse("gate", &words(&["--tasks"])), None);
     }
 
     #[test]
