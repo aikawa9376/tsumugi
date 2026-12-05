@@ -30,17 +30,62 @@ stay.
 
 ## What a bot is told
 
-Every session started as a bot is told first its soul, then its memory,
-each as the file says when the session starts or resumes, with the path of
-each, and to keep its memory curated: durable facts, decisions, the user's
-preferences and lessons, rewritten rather than added to forever. It changes
-its soul only when the user asks. Where the agent takes instructions of a
+Every session started as a bot is told first its soul, then the first lines
+of its memory, each as the file says when the session starts or resumes, with
+the path of each, and to keep its memory curated: durable facts, decisions,
+the user's preferences and lessons, rewritten rather than added to forever. A
+memory longer than 200 lines is shown to its 200th, with how many more lines
+there are and where to read them. It changes its soul only when the user asks.
+A session of a bot that has fellow bots is also told who they are
+([fellow bots](#fellow-bots)). Where the agent takes instructions of a
 launch's own, they carry it; otherwise its first prompt does.
 
 A bot's home stays writable to its sessions even where they are otherwise
 kept read-only, so a task's leader can keep its memory. Only Claude Code's
 read-only sessions can be given that; a bot leading a task on another agent
 says what to remember instead of writing it.
+
+## Memory
+
+A bot's memory is its `MEMORY.md`, one fact to a line and short, with the
+detail those lines point to in `memory/<topic>.md` beside it and notes of
+work that has ended in `memory/journal/`. A new bot's home has the folders; a
+home made before keeps working without them.
+
+## Tidying the memory
+
+A bot's memory is tidied from time to time: a session of the bot, apart from
+its Home Chat, reads what its recent conversations taught it (its Home Chat's
+and those of the tasks it led, since the last tidy) and rewrites `MEMORY.md`
+short, merging what repeats, dropping what no longer holds, and moving detail
+into `memory/` files and notes of work that has ended into `memory/journal/`.
+The tidy session is shown like any session, and the user can stop it.
+
+A tidy writes the memory and nothing else the user wrote: a `SOUL.md` it
+changed is put back when it ends. The memory it replaced and what changed
+stay in the bot's home, the latest ten of them, for the user to read and
+restore by hand.
+
+A tidy does not start while the bot's Home Chat is in the middle of a turn or
+another tidy of the bot runs. Each bot is tidied once a night, between 03:00
+and 08:00 of the work machine, by a schedule made with the bot and enabled
+([schedules](schedules.md)); the user can pause, change or delete it as any
+schedule. A time that comes while the bot is busy waits for its turn to end
+within the schedule's grace, and is otherwise skipped like any missed time.
+A schedule the user deleted is not made again unless they turn the nightly
+tidy on.
+
+## Fellow bots
+
+A session of a bot is told the other bots of its project, each with its name
+and what it is for, and how to consult one: `bot_chat` with a message, then
+`wait` for the answer. A consulted bot reads who asks and is told to answer
+that session with a message, so the answer returns to the asker, and both
+Home Chats show what was said.
+
+An exchange that began with a consult is bounded: when two sessions have sent
+each other twelve messages within an hour, a further message between them is
+refused, saying to stop and tell the user what is still open.
 
 ## Home Chat
 
@@ -89,6 +134,9 @@ project, only a bot's whole id names it.
   does with `new`, opened by the caller, and answers with its session's id
   and code. A message given with it is sent to the Home Chat from the
   caller, as `send` sends one, so the caller can `wait` for an answer.
+- **`bot_tidy`** tidies a bot's memory now, in a session the caller opens,
+  and answers with its code. It is refused while the bot's Home Chat is in a
+  turn or another tidy of it runs.
 - **`start_session`** with `bot` starts the session as that bot, where and
   as it says otherwise: from the bot's soul and memory, and from its profile
   and model unless the start chooses others. Its home is writable as for
@@ -114,10 +162,13 @@ tsumugi bot edit <bot> --project <project> [--name <name>] [--description <text>
     [--profile <profile> | --default-profile] [--model <model> | --default-model]
 tsumugi bot delete <bot> --project <project>
 tsumugi bot chat <bot> --project <project> [--new]
+tsumugi bot tidy <bot> --project <project> [--last | --on | --off]
 ```
 
 `chat` opens the bot's Home Chat as its row does, and `--new` as `bot.reset`
-does.
+does. `tidy` tidies the bot's memory now; `--last` shows how the last tidy
+ended and what it changed, and `--on` and `--off` turn the nightly tidy on and
+off.
 
 ### Local external entry
 
@@ -259,6 +310,31 @@ claiming a review or lost confirmation, check its Home Chat and the
 - a new bot's home holds a soul and a memory and keeps them when made again
 - a new bot's soul has headings to fill and its purpose
 - a bot is told its soul then its memory their paths and to keep its memory curated
+- a bot is told only the first lines of a long memory and where the rest is
+- a bot is told how its memory is laid out
+- a new bot's home holds a soul and a memory and keeps them when made again
+- a tidy is told what to keep what to leave and the conversations to search
+- a tidy waits for its bot to finish a turn and for another tidy to end
+- a bot is free to tidy unless its home chat works or a tidy runs
+- a tidy keeps the memory it replaces and what changed
+- a tidy that changed the soul has it put back
+- only the latest tidies are kept
+- a bot is tidied nightly between three and eight at a minute its id picks
+- a bot gets its nightly tidy once and a schedule the user removed stays removed
+- the nightly tidy is turned off and on without a second schedule
+- deleting a bot removes the schedule that tidies it
+- a tidy due while its bot is free is started once and queues nothing
+- a tidy due while its bot is busy is held as one until the bot is free
+- a tidy missed past the grace is skipped and a gone bot pauses the schedule
+- a tidy schedule is never queued as an issue
+- a tidy schedule starts a tidy for a bot that exists and pauses for one that is gone
+- a tidy is started shown or turned on and off
+- the last tidy is shown with what it changed
+- a bot is told its fellow bots and how to ask one
+- a consulted bot is told who asks and how to answer
+- two sessions that began with a consult are stopped after a bounded exchange
+- an exchange that began with no consult is not bounded
+- an exchange of other sessions does not count and old turns age out
 - a session as a bot is told its soul and memory as they are now
 - an agent without instructions of a launch reads its persona first in its prompt
 - a read-only session's shell may write only the directories given it

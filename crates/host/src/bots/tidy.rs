@@ -527,7 +527,7 @@ async fn conversations_of(bot: &Bot, since_ms: u64) -> Vec<Past> {
             })
             .filter(|past| past.at_ms > since_ms)
             .collect();
-        found.sort_by(|a, b| b.at_ms.cmp(&a.at_ms));
+        found.sort_by_key(|past| std::cmp::Reverse(past.at_ms));
         found.truncate(CONVERSATIONS);
         found
     })
