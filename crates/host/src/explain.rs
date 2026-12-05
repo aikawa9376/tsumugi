@@ -4,7 +4,7 @@
 use std::time::Duration;
 
 use serde_json::{Value, json};
-use tsumugi_agents::{Judgement, Verdict};
+use tsumugi_agents::{Followed, Judgement, Verdict};
 use tsumugi_model::{Agent, StartupReadiness, State};
 
 use crate::watch::hold::Shown;
@@ -111,6 +111,9 @@ pub(crate) struct Explained {
     pub shown: Option<Shown>,
     /// Whether its transcript tells of a subagent it started still running.
     pub subagent_running: bool,
+    /// Whether its transcript tells of a question it asked of you that
+    /// still has no answer.
+    pub question_asked: bool,
     /// How long its screen has read idle under a report of working, once
     /// the report is taken as lost.
     pub lost: Option<Duration>,
@@ -144,7 +147,15 @@ impl Explained {
         if let Some(reported) = &self.reported {
             let reported = State::reported(&reported.state, reported.kind.as_deref());
             let seen = self.screen.as_ref().and_then(|s| s.value.clone());
-            return match sessions::standing(&reported, seen, self.lost, self.subagent_running) {
+            return match sessions::standing(
+                &reported,
+                seen,
+                self.lost,
+                Followed {
+                    running: self.subagent_running,
+                    asking: self.question_asked,
+                },
+            ) {
                 Some((state, Overrule::Screen | Overrule::Lost(_))) => (state, Source::Screen),
                 Some((state, Overrule::Transcript)) => (state, Source::Transcript),
                 None => (reported, Source::Reported),
@@ -206,6 +217,9 @@ impl Explained {
         if self.subagent_running {
             out.push("subagents: one still runs".into());
         }
+        if self.question_asked {
+            out.push("question: one it asked has no answer yet".into());
+        }
         let told = self.startup.value.map_or("nothing", readiness_key);
         out.push(format!(
             "startup: {told} {}",
@@ -247,6 +261,7 @@ impl Explained {
             })),
             "held": self.shown.as_ref().is_some_and(|shown| shown.held),
             "subagent_running": self.subagent_running,
+            "question_asked": self.question_asked,
             "report_lost_secs": self.lost.map(|idle| idle.as_secs()),
             "startup": {
                 "readiness": self.startup.value.map(readiness_key),
@@ -321,6 +336,7 @@ pub(crate) fn of_screen(agent: Agent, screen: &[String]) -> Explained {
         screen: Some(adapter.judge_state(screen)),
         shown: None,
         subagent_running: false,
+        question_asked: false,
         lost: None,
         startup: adapter.judge_startup(screen),
         start: None,
@@ -398,9 +414,9 @@ async fn of_session(asked: &str) -> Result<Explained, String> {
         let seen = judged.as_ref().and_then(|j| j.value.as_ref());
         crate::watch::stuck::working_report_lost(native.id, reported, seen)
     });
-    let subagent_running = match reported.as_ref().is_some_and(sessions::ended) {
-        true => crate::watch::behind::running(native.id, &c).await,
-        false => false,
+    let followed = match reported.as_ref().is_some_and(sessions::reads_past) {
+        true => crate::watch::behind::follow(native.id, &c).await,
+        false => Followed::default(),
     };
     let start = match c.delegation {
         Some(id) => crate::delegation::app::sessions(&crate::delegation::app::root())
@@ -433,7 +449,8 @@ async fn of_session(asked: &str) -> Result<Explained, String> {
         }),
         screen: judged,
         shown: crate::watch::hold::shown(native.id).filter(|_| reported.is_none() && read),
-        subagent_running,
+        subagent_running: followed.running,
+        question_asked: followed.asking,
         lost,
         startup: adapter.judge_startup(&screen),
         start,
@@ -612,6 +629,34 @@ mod tests {
         assert!(text.contains("\nstate: background (from transcript)\n"));
         assert!(text.contains("\nsubagents: one still runs\n"));
         assert_eq!(e.json()["subagent_running"], true);
+    }
+
+    #[test]
+    fn a_question_unanswered_behind_a_reported_end_of_turn_is_read_from_the_transcript() {
+        let mut e = explained(
+            Some(Reported {
+                state: "done".into(),
+                kind: None,
+                msg: None,
+            }),
+            None,
+        );
+        e.screen = of_screen(Agent::Claude, &recorded("input")).screen;
+        e.question_asked = true;
+        assert_eq!(
+            e.state(),
+            (
+                State::Waiting(tsumugi_model::Wait::Input),
+                Source::Transcript
+            )
+        );
+        let text = e.text();
+        assert!(
+            text.contains("\nstate: waiting (from transcript)\n"),
+            "{text}"
+        );
+        assert!(text.contains("\nquestion: one it asked has no answer yet\n"));
+        assert_eq!(e.json()["question_asked"], true);
     }
 
     #[test]

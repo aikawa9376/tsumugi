@@ -318,15 +318,23 @@ pub trait ConversationReader: Send {
     }
 }
 
-/// Whether work a session started still runs behind it, read anew on each
-/// call.
+/// What a session's transcript tells that its screen and its report may not.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Followed {
+    /// Work it started, such as a subagent, still runs.
+    pub running: bool,
+    /// A question it asked of the user has no answer yet.
+    pub asking: bool,
+}
+
+/// What follows the transcript of a session, read anew on each call.
 pub trait WorkBehind: Send {
-    fn running(&mut self) -> bool;
+    fn follow(&mut self) -> Followed;
 }
 
 impl WorkBehind for claude::subagents::Behind {
-    fn running(&mut self) -> bool {
-        claude::subagents::Behind::running(self)
+    fn follow(&mut self) -> Followed {
+        claude::subagents::Behind::follow(self)
     }
 }
 
@@ -523,7 +531,8 @@ pub trait AgentAdapter: Sync {
         None
     }
     /// What follows the work a session leaves running behind a turn that
-    /// ended, where its agent writes that work into its transcript.
+    /// ended, and the question it asks of the user, where its agent writes
+    /// them into its transcript.
     fn work_behind(
         &self,
         _context: &AgentContext,

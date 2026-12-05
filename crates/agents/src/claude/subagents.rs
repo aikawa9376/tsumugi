@@ -312,14 +312,17 @@ impl Subagents {
     }
 }
 
-/// Whether any subagent of a session still runs, read from its transcript as
-/// it grows: lighter than [`Subagents`], which also reads each subagent's own
+/// What the transcript of a session tells beyond its screen, read as it
+/// grows: whether a subagent still runs, and whether a question waits for its
+/// answer. Lighter than [`Subagents`], which also reads each subagent's own
 /// transcript, so that it can follow every session, not only those shown.
 #[derive(Debug)]
 pub struct Behind {
     path: PathBuf,
     tail: crate::tail::Tail,
     found: Collector,
+    /// The calls of the questions asked of the user, not yet answered.
+    asking: Vec<String>,
 }
 
 impl Behind {
@@ -329,30 +332,72 @@ impl Behind {
             path: transcript.to_path_buf(),
             tail: crate::tail::Tail::default(),
             found: Collector::default(),
+            asking: Vec::new(),
         }
     }
 
-    /// Take in what was written since the last read; whether a subagent
-    /// still runs. One that shrank or was replaced is read from its start.
-    pub fn running(&mut self) -> bool {
+    /// Take in what was written since the last read; what it tells now. One
+    /// that shrank or was replaced is read from its start.
+    pub fn follow(&mut self) -> crate::Followed {
         match self.tail.read(&self.path) {
             crate::tail::Tailed::Lines {
                 restarted, values, ..
             } => {
                 if restarted {
                     self.found = Collector::default();
+                    self.asking.clear();
                 }
                 for v in &values {
                     self.found.feed(v);
+                    self.question(v);
                 }
             }
-            crate::tail::Tailed::Missing => self.found = Collector::default(),
+            crate::tail::Tailed::Missing => {
+                self.found = Collector::default();
+                self.asking.clear();
+            }
             crate::tail::Tailed::Unreadable => {}
         }
-        self.found
-            .held
-            .iter()
-            .any(|h| h.agent.standing == Standing::Running)
+        crate::Followed {
+            running: self
+                .found
+                .held
+                .iter()
+                .any(|h| h.agent.standing == Standing::Running),
+            asking: !self.asking.is_empty(),
+        }
+    }
+
+    /// Whether a subagent still runs, as [`Behind::follow`] tells.
+    pub fn running(&mut self) -> bool {
+        self.follow().running
+    }
+
+    /// Take in one line: a question asked of the user stays until its call
+    /// comes back, with the answer or without, as dismissed.
+    fn question(&mut self, v: &Value) {
+        match v["type"].as_str() {
+            Some("assistant") => {
+                for item in items(v) {
+                    if item["type"].as_str() == Some("tool_use")
+                        && item["name"]
+                            .as_str()
+                            .is_some_and(|n| n.eq_ignore_ascii_case("AskUserQuestion"))
+                        && let Some(call) = item["id"].as_str()
+                    {
+                        self.asking.push(call.to_string());
+                    }
+                }
+            }
+            Some("user") => {
+                for item in items(v) {
+                    if let Some(call) = item["tool_use_id"].as_str() {
+                        self.asking.retain(|asked| asked != call);
+                    }
+                }
+            }
+            _ => {}
+        }
     }
 }
 
