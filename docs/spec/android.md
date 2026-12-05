@@ -334,7 +334,6 @@ using the same signing key to begin receiving updates.
 - a run counts the lines its edits added and removed and the calls that failed
 - a call's line says its kind, its verb and its target, and opens to what it was given and returned
 - an edit opens to a diff whose lines carry the language of their file
-- the window and the phone word a run the same
 - Markdown is read into headings, paragraphs, lists, quotes, tables, rules and code blocks
 - emphasis, strong text, strikethrough, inline code and links keep their style in a span
 - a list item keeps its marker and its depth, a task item its check, and a quote its depth
