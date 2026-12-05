@@ -1,6 +1,7 @@
 package io.github.aikawa9376.tsumugi.android
 
 import android.Manifest.permission.ACCESS_LOCAL_NETWORK
+import android.Manifest.permission.POST_NOTIFICATIONS
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.pm.PackageManager.PERMISSION_GRANTED
@@ -26,21 +27,39 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     private val model: WorkModel by viewModels()
     private var localNetworkAllowed by mutableStateOf(false)
     private var permissionNeedsSettings by mutableStateOf(false)
+    private var notificationsEnabled by mutableStateOf(false)
     private val requestLocalNetwork = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         localNetworkAllowed = granted
         permissionNeedsSettings = !granted && !shouldShowRequestPermissionRationale(ACCESS_LOCAL_NETWORK)
+        syncNotifications()
+    }
+    private val requestNotifications = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) setNotifications(true)
+    }
+    private val notificationSettings = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        if (canPostNotifications()) setNotifications(true)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         localNetworkAllowed = canUseLocalNetwork()
+        if (model.screen.value.notificationOpen == null) openNotification(intent)
         enableEdgeToEdge()
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                model.screen.map { screen -> screen.machines.map { it.key }.toSet() }
+                    .distinctUntilChanged()
+                    .collect { syncNotifications() }
+            }
+        }
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.RESUMED) {
                 model.installConfirmation.collect {
@@ -52,8 +71,6 @@ class MainActivity : ComponentActivity() {
         setContent {
             TsumugiTheme {
                 if (localNetworkAllowed) {
-                    // An app in the background loses its socket: the work is
-                    // taken again, whole, each time it comes to the front.
                     LifecycleStartEffect(model) {
                         val connectivity = getSystemService(ConnectivityManager::class.java)
                         val current = DefaultNetwork<Network>()
@@ -76,7 +93,12 @@ class MainActivity : ComponentActivity() {
                             model.cancelPairing()
                         }
                     }
-                    App(model, onInstallUpdate = ::installUpdate)
+                    App(
+                        model,
+                        onInstallUpdate = ::installUpdate,
+                        notifications = NotificationMenu(notificationsEnabled, ::toggleNotifications),
+                        onMachineEdited = { syncNotifications(restartMachine = it) },
+                    )
                 } else {
                     PairingLayout(
                         title = "Local network access",
@@ -100,11 +122,48 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         localNetworkAllowed = canUseLocalNetwork()
+        refreshNotificationSetting()
     }
 
-    private fun canUseLocalNetwork(): Boolean =
-        Build.VERSION.SDK_INT < Build.VERSION_CODES.CINNAMON_BUN ||
-            checkSelfPermission(ACCESS_LOCAL_NETWORK) == PERMISSION_GRANTED
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        openNotification(intent)
+    }
+
+    private fun openNotification(intent: Intent) {
+        intent.sessionNotificationTarget()?.let(model::openNotification)
+    }
+
+    private fun refreshNotificationSetting() {
+        notificationsEnabled = BackgroundNotifications.enabled(this) && canPostNotifications()
+    }
+
+    private fun syncNotifications(restartMachine: String? = null) {
+        BackgroundNotifications.sync(this, model.screen.value.machines.isNotEmpty(), restartMachine)
+    }
+
+    private fun setNotifications(enabled: Boolean) {
+        BackgroundNotifications.enable(this, enabled)
+        refreshNotificationSetting()
+        syncNotifications()
+    }
+
+    private fun toggleNotifications() {
+        when {
+            notificationsEnabled -> setNotifications(false)
+            canPostNotifications() -> setNotifications(true)
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                checkSelfPermission(POST_NOTIFICATIONS) != PERMISSION_GRANTED &&
+                (!BackgroundNotifications.asked(this) || shouldShowRequestPermissionRationale(POST_NOTIFICATIONS)) -> {
+                BackgroundNotifications.markAsked(this)
+                requestNotifications.launch(POST_NOTIFICATIONS)
+            }
+            else -> notificationSettings.launch(
+                Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName),
+            )
+        }
+    }
 
     private fun installUpdate() {
         if (packageManager.canRequestPackageInstalls()) {
