@@ -580,6 +580,44 @@ mod tests {
     }
 
     #[test]
+    fn a_bot_is_told_its_soul_memory_skills_connectors_then_fellows_in_that_order() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut bot = bot(&dir.path().join("p1/bots/b1"));
+        bot.connectors = vec!["slack".into()];
+        furnish(&bot).unwrap();
+        let release = bot.skills().join("release");
+        std::fs::create_dir_all(&release).unwrap();
+        std::fs::write(
+            release.join("SKILL.md"),
+            "---\nname: release\ndescription: Cuts a release\n---\nSteps",
+        )
+        .unwrap();
+        let fellow = Bot {
+            id: "b2".into(),
+            name: "Docs".into(),
+            ..bot.clone()
+        };
+        let told = told(&bot, true, Some(true), &[bot.clone(), fellow]);
+        let at = |said: &str| {
+            told.find(said)
+                .unwrap_or_else(|| panic!("{said} in {told}"))
+        };
+        assert!(
+            at("SOUL.md") < at("MEMORY.md")
+                && at("MEMORY.md") < at("skills of your own")
+                && at("skills of your own") < at("turned on these connectors")
+                && at("turned on these connectors") < at("Your fellow bots")
+        );
+        assert!(!told.contains("turned on these connectors") || told.contains("Slack"));
+        assert!(!super::told(&bot, true, None, &[]).contains("connectors"));
+        let without = super::told(&bot, true, Some(false), &[]);
+        assert!(
+            without.contains("tools are not available here"),
+            "{without}"
+        );
+    }
+
+    #[test]
     fn a_session_as_a_bot_is_told_its_own_skills_from_its_home() {
         let dir = tempfile::tempdir().unwrap();
         let bot = bot(&dir.path().join("p1/bots/b1"));

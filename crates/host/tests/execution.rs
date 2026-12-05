@@ -811,7 +811,12 @@ fn a_command_agent_cannot_be_kept_read_only() {
 fn with_connectors(agent: Agent) -> StartRequest {
     let mut request = request(agent, None);
     request.delegation = Some(recorded(None));
-    request.persona = Some("You are R.".into());
+    // The persona is made with the bot's, which knows whether its agent takes
+    // the connectors' servers.
+    request.persona = Some(format!(
+        "You are R.\n\n{}",
+        tsumugi_model::bot::connectors_told(&["slack".into()], agent == Agent::Claude)
+    ));
     request.connectors = Some(tsumugi_host::execution::BotConnectors {
         bot: "b1".into(),
         ids: vec!["slack".into()],
