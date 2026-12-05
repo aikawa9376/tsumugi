@@ -19,7 +19,8 @@ use tsumugi_protocol::client::Frames;
 use tsumugi_protocol::{
     Answer, Ask, Change, DetailsChange, Event, Hello, MutationStamp, MutationState, PHONE_LOGIN,
     PROFILE_USAGE, PhoneLoginAsk, QUESTION_ANSWER, QUESTIONS_ANSWER, QuestionAnswer, QuestionReply,
-    RemoteInfo, Request, SPOKEN, Sight, Version, WorkSnapshot, agree, decode, encode,
+    RemoteInfo, Request, SESSION_STATES, SPOKEN, SessionState, Sight, Version, WorkSnapshot, agree,
+    decode, encode,
 };
 
 mod issues;
@@ -28,7 +29,7 @@ pub use issues::create_issue;
 
 use crate::OutgoingPrompt;
 use crate::reply::{Outcome, settled};
-use crate::sessions::{self, SessionDetail};
+use crate::sessions::{self, SessionDetail, SessionEntry};
 
 /// How long a work host has to say hello, or to answer what it is asked.
 const STEP: Duration = Duration::from_secs(10);
@@ -127,6 +128,13 @@ pub struct Work {
 
 impl Work {
     pub async fn open(remote: &Remote) -> Result<(Self, Hello), LinkError> {
+        Self::open_watch(remote, false).await
+    }
+
+    async fn open_watch(
+        remote: &Remote,
+        notifications_only: bool,
+    ) -> Result<(Self, Hello), LinkError> {
         let stream = remote.open(Channel::Work).await?;
         let (read, requests) = tokio::io::split(stream);
         let mut work = Self {
@@ -136,10 +144,8 @@ impl Work {
         };
         let hello = hello(tokio::time::timeout(STEP, work.events.next()).await)?;
         versions(SPOKEN, &hello.speaks)?;
-        work.send(&Request::Hello {
-            versions: SPOKEN.to_vec(),
-        })
-        .await?;
+        work.send(&greeting(notifications_only, &hello.speaks))
+            .await?;
         loop {
             match work.next_timed().await? {
                 Event::Welcome { version } => {
@@ -187,11 +193,11 @@ impl Work {
             .map_err(|_| LinkError::Lost("the work host did not answer".into()))?
     }
 
-    async fn next_with_idle_probe(&mut self) -> Result<Event, LinkError> {
+    async fn next_with_keepalive(&mut self) -> Result<Event, LinkError> {
         match tokio::time::timeout(NOTIFICATION_IDLE, self.next()).await {
             Ok(event) => event,
             Err(_) => {
-                self.send(&Request::Snapshot).await?;
+                self.send(&Request::Ping).await?;
                 self.next_timed().await
             }
         }
@@ -213,6 +219,20 @@ impl Work {
     }
 }
 
+fn greeting(notifications_only: bool, versions: &[Version]) -> Request {
+    if notifications_only
+        && agree(SPOKEN, versions).is_some_and(|version| version >= SESSION_STATES)
+    {
+        Request::HelloSessionStates {
+            versions: SPOKEN.to_vec(),
+        }
+    } else {
+        Request::Hello {
+            versions: SPOKEN.to_vec(),
+        }
+    }
+}
+
 fn same_hosts(hello: &Hello, info: &RemoteInfo) -> bool {
     hello.endpoint.as_ref() == Some(&info.work) && hello.terminal.as_ref() == Some(&info.terminal)
 }
@@ -221,6 +241,7 @@ fn same_hosts(hello: &Hello, info: &RemoteInfo) -> bool {
 #[derive(Debug, Default)]
 pub struct Shown {
     work: WorkSnapshot,
+    session_states: Option<Vec<SessionState>>,
     session: Option<String>,
     asked: Option<Sight>,
     /// Whether the Overview shows agent and system usage.
@@ -323,6 +344,18 @@ impl Shown {
         &self.work
     }
 
+    pub fn notification_sessions(&self) -> Option<Vec<SessionEntry>> {
+        if let Some(states) = &self.session_states {
+            Some(sessions::notification_sessions(states))
+        } else {
+            self.work
+                .tree
+                .listed
+                .as_ref()
+                .map(|_| sessions::sessions(&self.work))
+        }
+    }
+
     /// An absent detail after a change clears a session no longer listed.
     pub fn take_detail(&mut self) -> Option<Option<SessionDetail>> {
         std::mem::take(&mut self.detail_changed).then(|| {
@@ -364,12 +397,15 @@ pub async fn watch(
     notifications_only: bool,
     mut tell: impl FnMut(Option<&mut Shown>),
 ) -> LinkError {
-    let (mut work, hello) = match Work::open(remote).await {
+    let (mut work, hello) = match Work::open_watch(remote, notifications_only).await {
         Ok(opened) => opened,
         Err(error) => return error,
     };
     if !same_hosts(&hello, identity) {
         return LinkError::Lost("the work or terminal host changed".into());
+    }
+    if notifications_only && work.version >= SESSION_STATES {
+        return watch_session_states(&mut work, tell).await;
     }
     let mut shown = Shown {
         session: selection.borrow_and_update().clone(),
@@ -394,13 +430,7 @@ pub async fn watch(
                 shown.show_usage(*usage.borrow_and_update())
             }
             event = async {
-                if syncing {
-                    work.next_timed().await
-                } else if notifications_only {
-                    work.next_with_idle_probe().await
-                } else {
-                    work.next().await
-                }
+                if syncing { work.next_timed().await } else { work.next().await }
             } => match event {
                 Ok(event) => shown.take(event),
                 Err(error) => return error,
@@ -422,6 +452,30 @@ pub async fn watch(
             }
         }
         tell(Some(&mut shown));
+    }
+}
+
+async fn watch_session_states(
+    work: &mut Work,
+    mut tell: impl FnMut(Option<&mut Shown>),
+) -> LinkError {
+    let mut shown = Shown::default();
+    let mut have_stream = false;
+    loop {
+        let event = if have_stream {
+            work.next_with_keepalive().await
+        } else {
+            work.next_timed().await
+        };
+        match event {
+            Ok(Event::SessionStates { sessions }) => {
+                have_stream = true;
+                shown.session_states = sessions;
+                tell(Some(&mut shown));
+            }
+            Ok(_) => {}
+            Err(error) => return error,
+        }
     }
 }
 
@@ -886,6 +940,22 @@ mod tests {
         assert_eq!(shown.work().tree.waits["a"], 2);
         assert_eq!(shown.show_usage(true), Next::Tell);
         assert_eq!(shown.select(Some("a".into())), Next::Tell);
+    }
+
+    #[test]
+    fn a_notification_watch_uses_the_lean_greeting_only_with_a_host_that_speaks_it() {
+        assert!(matches!(
+            greeting(true, &[Version(24)]),
+            Request::Hello { .. }
+        ));
+        assert!(matches!(
+            greeting(true, &[SESSION_STATES]),
+            Request::HelloSessionStates { .. }
+        ));
+        assert!(matches!(
+            greeting(false, &[SESSION_STATES]),
+            Request::Hello { .. }
+        ));
     }
 
     #[test]

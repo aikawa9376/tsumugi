@@ -747,11 +747,11 @@ impl Phone {
                                         return;
                                     };
                                     if notifications_only {
-                                        if shown.work().tree.listed.is_some() {
+                                        if let Some(sessions) = shown.notification_sessions() {
                                             listener.work(
                                                 target.generation.clone(),
                                                 target.identity.work.generation.clone(),
-                                                sessions::sessions(shown.work()),
+                                                sessions,
                                                 Vec::new(),
                                                 None,
                                                 None,
