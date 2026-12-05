@@ -1,0 +1,285 @@
+use super::*;
+
+fn said(role: Role, text: &str) -> Message {
+    Message {
+        role,
+        text: text.into(),
+        at_ms: Some(7),
+        thinking: false,
+        tool: None,
+    }
+}
+
+fn thought(text: &str) -> Message {
+    Message {
+        thinking: true,
+        ..said(Role::Assistant, text)
+    }
+}
+
+fn called(name: &str, input: &str, output: Option<&str>, failed: bool) -> Message {
+    Message {
+        tool: Some(Tool {
+            id: name.into(),
+            name: name.into(),
+            summary: serde_json::from_str::<serde_json::Value>(input)
+                .ok()
+                .and_then(|v| {
+                    v.as_object()?
+                        .values()
+                        .find_map(|v| v.as_str().and_then(|s| s.lines().next().map(String::from)))
+                })
+                .unwrap_or_default(),
+            input: input.into(),
+            output: output.map(Into::into),
+            failed,
+        }),
+        ..said(Role::Assistant, "")
+    }
+}
+
+fn work(part: &ConversationPart) -> (Option<&RunHeading>, &[RunItem]) {
+    match part {
+        ConversationPart::Work { heading, items, .. } => (heading.as_ref(), items),
+        other => panic!("not work: {other:?}"),
+    }
+}
+
+fn line(item: &RunItem) -> &CallLine {
+    match item {
+        RunItem::Call { call } => call,
+        other => panic!("not a call: {other:?}"),
+    }
+}
+
+const WAY: &str = r#"{"questions":[{"header":"Way","question":"Which way?","multiSelect":false,
+    "options":[{"label":"Fast","description":"quick"},{"label":"Slow","description":""}]}]}"#;
+
+#[test]
+fn a_conversation_reads_as_what_was_said_plans_questions_and_runs_of_work_between_them() {
+    let parts = read(
+        &[
+            said(Role::User, "Fix it"),
+            said(Role::Assistant, "  "),
+            thought("hm"),
+            called("Read", r#"{"file_path":"/r/a.rs"}"#, Some("x"), false),
+            called("AskUserQuestion", WAY, None, false),
+            called(
+                "TodoWrite",
+                r#"{"todos":[{"content":"Do","status":"completed"},{"content":"Next","status":"in_progress"},{"content":"Last","status":"pending"}]}"#,
+                Some("ok"),
+                false,
+            ),
+            said(Role::Assistant, "Done **now**"),
+        ],
+        false,
+    );
+    assert_eq!(parts.len(), 5);
+    assert!(
+        matches!(&parts[0], ConversationPart::Said { index: 0, user: true, text, at_ms: Some(7) } if text == "Fix it")
+    );
+    assert!(matches!(&parts[1], ConversationPart::Work { index: 2, .. }));
+    let ConversationPart::Asked {
+        index: 4,
+        questions,
+    } = &parts[2]
+    else {
+        panic!("{:?}", parts[2]);
+    };
+    assert_eq!(questions[0].options[0].about, "quick");
+    let ConversationPart::Plan {
+        steps,
+        failed: false,
+        ..
+    } = &parts[3]
+    else {
+        panic!("{:?}", parts[3]);
+    };
+    assert_eq!(
+        steps.iter().map(|s| s.state).collect::<Vec<_>>(),
+        [StepState::Done, StepState::Doing, StepState::Pending]
+    );
+    assert!(
+        matches!(&parts[4], ConversationPart::Said { user: false, text, .. } if text == "Done **now**")
+    );
+}
+
+#[test]
+fn the_thinking_and_calls_between_two_things_said_are_one_run_and_a_lone_call_is_one_line() {
+    let parts = read(
+        &[
+            said(Role::User, "Look"),
+            called("Read", r#"{"file_path":"/r/a.rs"}"#, Some("x"), false),
+            said(Role::Assistant, "Found it"),
+            thought("one"),
+            thought("two"),
+            called("Bash", r#"{"command":"ls"}"#, Some("a"), false),
+            called("Grep", r#"{"pattern":"x"}"#, Some("b"), false),
+        ],
+        false,
+    );
+    let (heading, items) = work(&parts[1]);
+    assert!(heading.is_none());
+    assert_eq!(items.len(), 1);
+    let (heading, items) = work(&parts[3]);
+    assert!(heading.is_some());
+    assert_eq!(items.len(), 3);
+    assert!(matches!(&items[0], RunItem::Thought { index: 3, text } if text == "one\n\ntwo"));
+}
+
+#[test]
+fn a_run_is_headed_by_what_its_calls_did_or_by_what_the_latest_call_is_doing_while_it_runs() {
+    let messages = [
+        said(Role::User, "Go"),
+        called("Read", r#"{"file_path":"/r/a.rs"}"#, Some("x"), false),
+        called("Read", r#"{"file_path":"/r/b.rs"}"#, Some("x"), false),
+        called("Bash", r#"{"command":"cargo test"}"#, None, false),
+    ];
+    let live = read(&messages, true);
+    let heading = work(&live[1]).0.unwrap();
+    assert_eq!(heading.state, WorkState::Running);
+    assert_eq!(heading.text, "Running cargo test");
+    let line = line(&work(&live[1]).1[2]);
+    assert_eq!(line.state, WorkState::Running);
+
+    let over = read(&messages, false);
+    let heading = work(&over[1]).0.unwrap();
+    assert_eq!(heading.state, WorkState::Done);
+    assert_eq!(heading.text, "Read 2 files and ran 1 command");
+    assert_eq!(heading.failed, 0);
+}
+
+#[test]
+fn a_run_counts_the_lines_its_edits_added_and_removed_and_the_calls_that_failed() {
+    let parts = read(
+        &[
+            called(
+                "Edit",
+                r#"{"file_path":"/r/a.rs","old_string":"a\nb","new_string":"a\nc\nd"}"#,
+                Some("ok"),
+                false,
+            ),
+            called("Bash", r#"{"command":"false"}"#, Some("boom"), true),
+            called("Bash", r#"{"command":"nope"}"#, Some("boom"), true),
+        ],
+        false,
+    );
+    let heading = work(&parts[0]).0.unwrap();
+    assert_eq!((heading.added, heading.removed), (2, 1));
+    assert_eq!(heading.failed, 2);
+    assert_eq!(heading.state, WorkState::Failed);
+    assert_eq!(heading.text, "Edited 1 file and ran 2 commands");
+}
+
+#[test]
+fn a_call_s_line_says_its_kind_its_verb_and_its_target_and_opens_to_what_it_was_given_and_returned()
+{
+    let parts = read(
+        &[
+            called(
+                "Bash",
+                r#"{"command":"cargo test -p tsumugi-mobile\n  --lib conversation","description":"Run the tests"}"#,
+                Some("ok"),
+                false,
+            ),
+            called("Read", r#"{"file_path":"/r/a.rs"}"#, Some(" "), false),
+            called("mcp__x__y", r#"{"a":"1","b":"2"}"#, Some("fail"), true),
+        ],
+        false,
+    );
+    let (_, items) = work(&parts[0]);
+    let command = line(&items[0]);
+    assert_eq!(command.kind, CallKind::Command);
+    assert_eq!(command.verb, "Ran");
+    assert!(matches!(&command.given, Given::Command { text } if text.starts_with("cargo test")));
+    assert_eq!(command.output.as_ref().unwrap().label, "Output");
+
+    let read = line(&items[1]);
+    assert_eq!(
+        (read.kind, read.verb.as_str(), read.target.as_str()),
+        (CallKind::Read, "Read", "a.rs")
+    );
+    assert_eq!(read.title, "/r/a.rs");
+    assert_eq!(read.given, Given::Nothing);
+    assert!(read.output.is_none(), "a blank output says nothing");
+
+    let other = line(&items[2]);
+    assert_eq!(other.state, WorkState::Failed);
+    assert!(matches!(&other.given, Given::Input { .. }));
+    assert_eq!(other.output.as_ref().unwrap().label, "Error");
+}
+
+#[test]
+fn an_edit_opens_to_a_diff_whose_lines_carry_the_language_of_their_file() {
+    let parts = read(
+        &[called(
+            "Edit",
+            r#"{"file_path":"/r/a.rs","old_string":"a\nb","new_string":"a\nc"}"#,
+            Some("ok"),
+            false,
+        )],
+        false,
+    );
+    let call = line(&work(&parts[0]).1[0]);
+    let Given::Diff { lines } = &call.given else {
+        panic!("{:?}", call.given);
+    };
+    assert_eq!(
+        lines
+            .iter()
+            .map(|l| (l.kind, l.text.as_str()))
+            .collect::<Vec<_>>(),
+        [
+            (DiffKind::Same, "a"),
+            (DiffKind::Removed, "b"),
+            (DiffKind::Added, "c")
+        ]
+    );
+    assert!(lines.iter().all(|l| l.language.as_deref() == Some("rust")));
+    assert_eq!((call.added, call.removed), (1, 1));
+}
+
+#[test]
+fn a_patch_changes_the_language_where_it_names_another_file() {
+    let patch = "*** Begin Patch\n*** Update File: a.py\n@@\n-x\n+y\n*** Update File: b.go\n-p\n+q\n*** End Patch";
+    let input = serde_json::json!({ "input": patch }).to_string();
+    let parts = read(&[called("apply_patch", &input, Some("ok"), false)], false);
+    let Given::Diff { lines } = &line(&work(&parts[0]).1[0]).given else {
+        panic!("not a diff");
+    };
+    let languages: Vec<_> = lines
+        .iter()
+        .filter(|l| l.kind != DiffKind::Gap)
+        .map(|l| l.language.as_deref())
+        .collect();
+    assert_eq!(
+        languages,
+        [Some("python"), Some("python"), Some("go"), Some("go")]
+    );
+    assert!(
+        lines
+            .iter()
+            .filter(|l| l.kind == DiffKind::Gap)
+            .all(|l| l.language.is_none())
+    );
+}
+
+#[test]
+fn a_question_in_the_conversation_carries_its_options_and_the_answer_given() {
+    let questions_of = |output: Option<&str>, failed: bool| match &read(
+        &[called("AskUserQuestion", WAY, output, failed)],
+        false,
+    )[0]
+    {
+        ConversationPart::Asked { questions, .. } => questions.clone(),
+        other => panic!("{other:?}"),
+    };
+    let asked = questions_of(None, false);
+    assert_eq!(asked[0].options[0].about, "quick");
+    assert_eq!(asked[0].answer, None);
+    assert!(!asked[0].dismissed);
+
+    let given = questions_of(Some(r#"User has answered: "Which way?"="Neither"."#), false);
+    assert_eq!(given[0].answer.as_deref(), Some("Neither"));
+    assert!(questions_of(None, true)[0].dismissed);
+}

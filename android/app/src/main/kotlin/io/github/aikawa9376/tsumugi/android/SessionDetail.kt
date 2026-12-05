@@ -17,15 +17,12 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.Button
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -34,15 +31,12 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.derivedStateOf
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
@@ -56,13 +50,11 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
 import io.github.aikawa9376.tsumugi.core.QuestionChoice
 import io.github.aikawa9376.tsumugi.core.Conversation
-import io.github.aikawa9376.tsumugi.core.ConversationMessage
 import io.github.aikawa9376.tsumugi.core.Prompt
 import io.github.aikawa9376.tsumugi.core.SessionEntry
 import io.github.aikawa9376.tsumugi.core.Standing
 import io.github.aikawa9376.tsumugi.core.TimelineTask
 import kotlin.math.roundToInt
-import kotlinx.coroutines.launch
 
 internal fun waitingInComposer(target: PromptTarget?, timeline: Boolean): Boolean =
     target?.wait != null && !timeline
@@ -222,111 +214,6 @@ private fun DetailTab(
 }
 
 @Composable
-private fun ConversationContent(conversation: Conversation?, agent: String, loading: Boolean) {
-    if (conversation == null || conversation.messages.isEmpty()) {
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            WorkspaceEmpty(R.drawable.ic_message, if (loading) "Loading conversation…" else "No conversation recorded")
-        }
-        return
-    }
-    key(conversation.id) {
-        val messages = conversation.messages
-        val list = rememberLazyListState(initialFirstVisibleItemIndex = messages.lastIndex)
-        val scope = rememberCoroutineScope()
-        val showLatest by remember(list, messages.lastIndex) {
-            derivedStateOf {
-                list.layoutInfo.visibleItemsInfo.lastOrNull()?.index?.let { it < messages.lastIndex } ?: false
-            }
-        }
-        Box(Modifier.fillMaxSize()) {
-            LazyColumn(
-                state = list,
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp),
-            ) {
-                itemsIndexed(messages, key = { index, _ -> index }) { _, message ->
-                    MessageCard(message, agent)
-                }
-            }
-            if (showLatest) {
-                FilledTonalButton(
-                    onClick = { scope.launch { list.scrollToItem(messages.lastIndex) } },
-                    modifier = Modifier.align(Alignment.BottomEnd).padding(12.dp),
-                ) {
-                    Text("Latest")
-                    WorkspaceIcon(R.drawable.ic_chevron_down, Modifier.padding(start = 5.dp).size(18.dp))
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun MessageCard(message: ConversationMessage, agent: String) {
-    val time = message.atMs?.let { recordedTime(it) }
-    val tool = message.tool
-    val colors = MaterialTheme.colorScheme
-    val container = when {
-        message.user -> colors.primaryContainer
-        tool != null || message.thinking -> colors.surfaceContainerLow
-        else -> colors.surface
-    }
-    Box(Modifier.fillMaxWidth(), contentAlignment = if (message.user) Alignment.TopEnd else Alignment.TopStart) {
-        Surface(
-            modifier = Modifier.fillMaxWidth(if (message.user) 0.86f else 1f),
-            shape = MaterialTheme.shapes.medium,
-            color = container,
-            border = if (message.user) null else BorderStroke(1.dp, colors.outlineVariant),
-        ) {
-            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    if (!message.user) WeaveMark(21.dp)
-                    Column(Modifier.weight(1f)) {
-                        Text(if (message.user) "You" else agent, style = MaterialTheme.typography.titleSmall)
-                        time?.let { Caption(it) }
-                    }
-                }
-                if (message.questions.isNotEmpty()) {
-                    QuestionCard(message.questions)
-                } else if (tool != null) {
-                    var expanded by rememberSaveable { mutableStateOf(false) }
-                    Text(
-                        tool.name + if (tool.failed) " · Failed" else "",
-                        style = MaterialTheme.typography.titleSmall,
-                        color = if (tool.failed) colors.error else colors.onSurface,
-                    )
-                    if (tool.summary.isNotEmpty()) SelectableText(tool.summary)
-                    TextButton(onClick = { expanded = !expanded }) {
-                        Text(if (expanded) "Hide tool details" else "Show tool details")
-                        WorkspaceIcon(
-                            R.drawable.ic_chevron_down,
-                            Modifier.padding(start = 6.dp).size(16.dp).rotate(if (expanded) 180f else 0f),
-                        )
-                    }
-                    if (expanded) {
-                        if (tool.input.isNotEmpty()) {
-                            Caption("Input")
-                            SelectableText(tool.input, monospace = true)
-                        }
-                        tool.output?.let {
-                            Caption("Output")
-                            SelectableText(it, monospace = true)
-                        }
-                    }
-                } else {
-                    if (message.thinking) Caption("Thinking")
-                    SelectableText(message.text)
-                }
-            }
-        }
-    }
-}
-
-@Composable
 private fun TimelineContent(tasks: List<TimelineTask>?, loading: Boolean) {
     if (tasks.isNullOrEmpty()) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -473,7 +360,7 @@ private fun Composer(
 private fun percent(value: Double): String = "${value.roundToInt()}%"
 
 @Composable
-private fun recordedTime(atMs: ULong): String = DateUtils.formatDateTime(
+internal fun recordedTime(atMs: ULong): String = DateUtils.formatDateTime(
     LocalContext.current, atMs.toLong(), DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_SHOW_TIME,
 )
 
@@ -489,7 +376,7 @@ private fun SelectableText(text: String, monospace: Boolean = false) {
 }
 
 @Composable
-private fun Caption(text: String) {
+internal fun Caption(text: String) {
     Text(
         text,
         style = MaterialTheme.typography.bodySmall,

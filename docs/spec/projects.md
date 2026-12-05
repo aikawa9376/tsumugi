@@ -158,8 +158,19 @@ waits. The worktrees
 of a task at work are never cleared away for another's ending, and archiving
 a project clears away nothing. A worktree cleared away is made anew from the
 repository's current commit if the task's leader, started again, asks for its
-repository again. The task's folder stays, so its leader can be started
-again in it.
+repository again.
+
+A task's folder goes once its task is over or deleted and nothing in it
+would be lost: when the task ends with every worktree in its folder
+cleared away, when it is deleted, and at the work host's start and
+regularly after. Each worktree in it is weighed as a cleanup weighs one and removed
+through git, with its branch when merged, before the folder goes. A folder
+stays while its task is saved, queued or at work, while a session or
+terminal works in it, while a worktree in it would lose work, and while it
+holds a repository that is not a worktree git lists; the work host's log
+says which stayed and why. A task started again after its folder went has
+it made anew. `tsumugi cleanup --tasks` lists the folders that could go
+and why each other stays; with `--remove` it takes away those that can go.
 
 ## Checking a task in the main checkouts
 
@@ -269,6 +280,19 @@ again until it is removed from the tree.
 - work a main checkout holds only while detached is not taken as merged
 - a task's worktree forgotten once it is gone is made anew
 - a task's worktree gone while its task is at work is made anew
+- the folders of every project's tasks are found and nothing else
+- a folder is kept for a task that is not over and let go by one that is
+- a folder of a task that no longer exists is kept by nothing
+- an issue not over whose directory is in a folder keeps it
+- a folder a session works in is in use
+- an ended task's folder with its merged worktree goes and the worktree through git
+- an orphan folder with nothing in it goes
+- a worktree with changes keeps its folder and says why
+- a worktree with unmerged commits keeps its folder
+- a repository that is no listed worktree keeps its folder
+- the folder of a task not over or in use is left untouched
+- a sweep not asked to remove only tells
+- a cleanup of the tasks' folders takes no directory
 - a failed task follows a leader started again in its folder
 - a read-only session names the sandbox programs missing from its path
 - trusting a folder marks it and keeps the rest of Claude Code's state

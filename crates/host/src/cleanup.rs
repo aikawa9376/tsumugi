@@ -301,6 +301,7 @@ pub async fn ask(
     Ok(told)
 }
 
+pub(crate) mod folders;
 pub(crate) mod tasks;
 
 #[cfg(test)]

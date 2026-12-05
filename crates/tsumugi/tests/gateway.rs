@@ -552,11 +552,11 @@ fn the_android_core_browses_reads_and_sends_images_to_a_session_through_the_pair
                 let (_, _, detail) = updates.recv().await.expect("the watch ended");
                 let Some(detail) = detail else { continue };
                 if let (Some(conversation), Some(timeline)) = (detail.conversation, detail.timeline)
-                    && conversation.messages.len() == 2 && timeline.len() == 1
+                    && conversation.parts.len() == 2 && timeline.len() == 1
                 {
                     assert_eq!(detail.session, session.id);
-                    assert_eq!(conversation.messages[0].text, "First line\nSecond line");
-                    assert_eq!(conversation.messages[1].text, "I'll work on it.");
+                    assert!(matches!(&conversation.parts[0], tsumugi_mobile::conversation::ConversationPart::Said { text, .. } if text == "First line\nSecond line"));
+                    assert!(matches!(&conversation.parts[1], tsumugi_mobile::conversation::ConversationPart::Said { text, .. } if text == "I'll work on it."));
                     assert_eq!(timeline[0].title, "Build the project");
                     assert_eq!(timeline[0].percent, 35.0);
                     break;

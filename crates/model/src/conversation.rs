@@ -1,5 +1,8 @@
 //! The human conversation, apart from the tools and instructions it ran with.
 
+pub mod runs;
+pub mod tools;
+
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

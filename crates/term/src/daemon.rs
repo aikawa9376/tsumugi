@@ -217,9 +217,15 @@ impl Daemon {
     pub async fn stop(&self) -> Result<bool> {
         self.require_local()?;
         // A daemon from before felis could be asked to stop, or one too busy
-        // to answer, is signalled instead.
-        stop_listening(&self.socket, || async {
-            self.ops().await?.daemon_stop(StopMode::Force).await?;
+        // to answer, is signalled instead. One that answers is given the time
+        // it takes its sessions down in: signalled meanwhile, it would end
+        // without killing a program that ignores the hangup, and leave it
+        // running with no daemon to stop it.
+        stop_listening_within(&self.socket, TAKING_DOWN, || async {
+            let mut ops = tokio::time::timeout(ASK_STOP, self.ops())
+                .await
+                .map_err(|_| Error::Protocol("the daemon did not answer".into()))??;
+            ops.daemon_stop(StopMode::Force).await?;
             Ok(())
         })
         .await
@@ -528,10 +534,22 @@ pub async fn stop_listening<F>(socket: &Path, ask: impl FnOnce() -> F) -> Result
 where
     F: std::future::Future<Output = Result<()>>,
 {
+    stop_listening_within(socket, ASK_STOP, ask).await
+}
+
+/// [`stop_listening`], giving `ask` up to `within` to be answered.
+async fn stop_listening_within<F>(
+    socket: &Path,
+    within: Duration,
+    ask: impl FnOnce() -> F,
+) -> Result<bool>
+where
+    F: std::future::Future<Output = Result<()>>,
+{
     let Some(pid) = listening(socket) else {
         return Ok(false);
     };
-    let asked = tokio::time::timeout(ASK_STOP, ask()).await;
+    let asked = tokio::time::timeout(within, ask()).await;
     if matches!(asked, Ok(Ok(()))) && gone(pid, STOPPING).await {
         return Ok(true);
     }
@@ -546,6 +564,12 @@ where
 
 /// How long a daemon is given to take the request to stop.
 const ASK_STOP: Duration = Duration::from_secs(2);
+
+/// How long a terminal host that took the request to stop is given to take
+/// its sessions down and answer. felis hangs up on each session's program
+/// in turn and kills one still running two seconds later, so a few programs
+/// that ignore the hangup take this long.
+const TAKING_DOWN: Duration = Duration::from_secs(15);
 
 /// How long a daemon asked or signalled to stop is given to end.
 const STOPPING: Duration = Duration::from_secs(3);

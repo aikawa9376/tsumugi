@@ -15,6 +15,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.github.aikawa9376.tsumugi.core.CallKind
+import io.github.aikawa9376.tsumugi.core.TokenKind
 
 private val light = lightColorScheme(
     primary = Color(0xFF125B53),
@@ -110,6 +112,95 @@ internal val darkStatusColors = StatusColors(
 
 internal val LocalStatusColors = staticCompositionLocalOf { lightStatusColors }
 
+/** What the conversation colours: each kind of work, a diff's lines and the words of code. */
+@Immutable
+internal class ConversationColors(
+    val command: Color,
+    val read: Color,
+    val edit: Color,
+    val search: Color,
+    val web: Color,
+    val agent: Color,
+    val plan: Color,
+    val success: Color,
+    val danger: Color,
+    val added: Color,
+    val removed: Color,
+    val addedBackground: Color,
+    val removedBackground: Color,
+    val comment: Color,
+    val string: Color,
+    val number: Color,
+    val keyword: Color,
+    val type: Color,
+) {
+    fun of(kind: CallKind, other: Color): Color = when (kind) {
+        CallKind.COMMAND -> command
+        CallKind.READ -> read
+        CallKind.EDIT -> edit
+        CallKind.SEARCH, CallKind.LIST -> search
+        CallKind.WEB -> web
+        CallKind.AGENT -> agent
+        CallKind.PLAN -> plan
+        CallKind.OTHER -> other
+    }
+
+    fun of(kind: TokenKind): Color? = when (kind) {
+        TokenKind.PLAIN -> null
+        TokenKind.COMMENT -> comment
+        TokenKind.STRING -> string
+        TokenKind.NUMBER -> number
+        TokenKind.KEYWORD -> keyword
+        TokenKind.TYPE -> type
+        TokenKind.ADDED -> added
+        TokenKind.REMOVED -> removed
+    }
+}
+
+internal val lightConversationColors = ConversationColors(
+    command = Color(0xFF7A45D1),
+    read = Color(0xFF0969DA),
+    edit = Color(0xFF9A6700),
+    search = Color(0xFF0550AE),
+    web = Color(0xFF0B6B8A),
+    agent = Color(0xFFBC4C00),
+    plan = Color(0xFF1A7F37),
+    success = Color(0xFF1A7F37),
+    danger = Color(0xFFCF222E),
+    added = Color(0xFF1A7F37),
+    removed = Color(0xFFCF222E),
+    addedBackground = Color(0x262DA44E),
+    removedBackground = Color(0x1FFA4549),
+    comment = Color(0xFF6E7781),
+    string = Color(0xFF0A3069),
+    number = Color(0xFF0550AE),
+    keyword = Color(0xFFCF222E),
+    type = Color(0xFF953800),
+)
+
+internal val darkConversationColors = ConversationColors(
+    command = Color(0xFFC9A6FF),
+    read = Color(0xFF79C0FF),
+    edit = Color(0xFFE3B341),
+    search = Color(0xFFA5D6FF),
+    web = Color(0xFF7DD3E8),
+    agent = Color(0xFFFFA657),
+    plan = Color(0xFF56D364),
+    success = Color(0xFF56D364),
+    danger = Color(0xFFFFB4AB),
+    added = Color(0xFF56D364),
+    removed = Color(0xFFFF9B94),
+    addedBackground = Color(0x332EA043),
+    removedBackground = Color(0x33F85149),
+    comment = Color(0xFF9AA6AF),
+    string = Color(0xFFA5D6FF),
+    number = Color(0xFF79C0FF),
+    keyword = Color(0xFFFF7B72),
+    type = Color(0xFFFFA657),
+)
+
+internal val LocalConversationColors = staticCompositionLocalOf { lightConversationColors }
+
 private val defaults = Typography()
 private val typography = defaults.copy(
     headlineLarge = defaults.headlineLarge.copy(fontWeight = FontWeight.SemiBold, letterSpacing = (-0.9).sp),
@@ -133,7 +224,10 @@ private val shapes = Shapes(
 @Composable
 fun TsumugiTheme(content: @Composable () -> Unit) {
     val darkTheme = isSystemInDarkTheme()
-    CompositionLocalProvider(LocalStatusColors provides if (darkTheme) darkStatusColors else lightStatusColors) {
+    CompositionLocalProvider(
+        LocalStatusColors provides if (darkTheme) darkStatusColors else lightStatusColors,
+        LocalConversationColors provides if (darkTheme) darkConversationColors else lightConversationColors,
+    ) {
         MaterialTheme(
             colorScheme = if (darkTheme) dark else light,
             typography = typography,

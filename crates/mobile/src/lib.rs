@@ -3,10 +3,13 @@
 //! through the bindings uniffi generates.
 
 mod agent_login;
+pub mod conversation;
 mod ffi;
+pub mod highlight;
 pub mod issues;
 pub mod link;
 pub mod machines;
+pub mod markdown;
 pub mod pairing;
 pub mod reply;
 pub mod sessions;
