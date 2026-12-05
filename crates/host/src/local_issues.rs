@@ -585,6 +585,12 @@ async fn start(issue: &tsumugi_model::LocalIssue) -> Result<(), String> {
         tracing::warn!(%error, dir = %issue.dir.display(), "could not mark the task's folder trusted");
     }
     let agent = context.agent();
+    let persona = match &bot {
+        Some(bot) => {
+            Some(crate::bots::persona(bot, crate::bots::writes_home_read_only(agent)).await)
+        }
+        None => None,
+    };
     let request = crate::execution::StartRequest {
         local_issue: Some(issue.id.clone()),
         agent: context.agent(),
@@ -593,9 +599,7 @@ async fn start(issue: &tsumugi_model::LocalIssue) -> Result<(), String> {
         name,
         name_given: true,
         prompt,
-        persona: bot
-            .as_ref()
-            .map(|bot| crate::bots::persona(bot, crate::bots::writes_home_read_only(agent))),
+        persona,
         writable: bot.iter().map(|bot| bot.home.clone()).collect(),
         permissions,
         env: crate::daemon::agent_env(),

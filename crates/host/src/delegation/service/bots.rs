@@ -176,6 +176,20 @@ pub(super) async fn bots(
         .await
 }
 
+/// What a bot's Home Chat reads of a consult: the question, and whom to
+/// answer and how.
+fn consult_body(caller: &Session, message: &str) -> String {
+    format!(
+        "{}\n\n---\n{} ({}) asks this and waits for your answer. Answer with `send` to {}, the \
+         whole answer in one message; ask back only what you cannot answer without. Do not reply \
+         to say you understood.",
+        message.trim(),
+        caller.name,
+        caller.code,
+        caller.code,
+    )
+}
+
 /// Open the Home Chat of the bot named, opened by the caller, and send it
 /// the caller's message.
 pub(super) async fn bot_chat(
@@ -190,8 +204,9 @@ pub(super) async fn bot_chat(
     let chat = opened.session;
     if let Some(message) = asked.message.filter(|m| !m.trim().is_empty()) {
         let (from, to) = (caller.id, chat.id);
+        let message = consult_body(caller, &message);
         context
-            .call(move |store| store.send(from, to, &message))
+            .call(move |store| store.consult(from, to, &message))
             .await?;
     }
     answer(serde_json::json!({
@@ -309,6 +324,16 @@ mod tests {
             start(serde_json::json!({"prompt": "go", "tier": "light"})),
             (None, None)
         );
+    }
+
+    #[test]
+    fn a_consulted_bot_is_told_who_asks_and_how_to_answer() {
+        let caller = crate::testing::record("Releaser").build();
+        let told = consult_body(&caller, "  What is the release flow?\n");
+        assert!(told.starts_with("What is the release flow?\n"), "{told}");
+        assert!(told.contains(&caller.code.to_string()), "{told}");
+        assert!(told.contains("`send`"), "{told}");
+        assert!(told.contains("Releaser"), "{told}");
     }
 
     #[test]
