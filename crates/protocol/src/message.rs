@@ -3,7 +3,7 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
-use tsumugi_model::{Agent, Process, Session, TerminalSession};
+use tsumugi_model::{Agent, Process, Rest, Session, State, TerminalSession};
 
 use crate::{Answer, Ask, Sight, Typing, Version, WorkPatch, WorkSnapshot};
 
@@ -13,6 +13,10 @@ use crate::{Answer, Ask, Sight, Typing, Version, WorkPatch, WorkSnapshot};
 pub enum Request {
     /// The first thing a window says: the versions it speaks.
     Hello { versions: Vec<Version> },
+    /// Greet the host as a subscriber to session states alone.
+    HelloSessionStates { versions: Vec<Version> },
+    /// Check that a quiet session-state stream still reaches the host.
+    Ping,
     /// Send the whole work again, as after losing track of the patches.
     Snapshot,
     /// Keep read what the window now shows, in place of what it showed.
@@ -125,6 +129,16 @@ pub struct ServedEnvironment {
     pub running: usize,
 }
 
+/// A session's identity and the state the host last listed for it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SessionState {
+    pub id: String,
+    pub name: String,
+    pub state: State,
+    pub rest: Option<Rest>,
+    pub wait: Option<u64>,
+}
+
 /// What the work host tells a window.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
@@ -133,6 +147,10 @@ pub enum Event {
     Welcome { version: Version },
     /// The host shares no version with the window; it speaks these.
     Refused { versions: Vec<Version> },
+    /// The notification stream's current view, absent until the host has listed sessions.
+    SessionStates { sessions: Option<Vec<SessionState>> },
+    /// The response to a session-state subscriber's ping.
+    Pong,
     /// The whole work, replacing what the window had.
     Snapshot(Box<WorkSnapshot>),
     /// A change to the work, in the order the host made it.

@@ -531,6 +531,85 @@ fn the_host_answers_hello_by_the_versions_both_speak() {
 }
 
 #[test]
+fn a_session_subscriber_sees_only_changes_to_the_states_that_can_notify() {
+    use tsumugi_model::{State, Wait};
+    use tsumugi_protocol::{SESSION_STATES, SessionState};
+
+    let mut host = two_windows("a", "b");
+    let initial = host.handle(
+        LONE,
+        Request::HelloSessionStates {
+            versions: SPOKEN.to_vec(),
+        },
+    );
+    assert_eq!(
+        to(LONE, initial),
+        [
+            Event::Welcome {
+                version: SESSION_STATES
+            },
+            Event::SessionStates { sessions: None },
+        ]
+    );
+
+    let state = State::Waiting(Wait::Permission);
+    let session: Session = session("a").state(state.clone()).into();
+    let waits = TreeChange::Waits {
+        waits: [("a".into(), 5)].into(),
+    };
+    let sent = host.record([
+        TreeChange::Listed {
+            listed: Box::new(listed().session(session.clone()).build()),
+        },
+        waits.clone(),
+    ]);
+    assert_eq!(
+        to(LONE, sent),
+        [Event::SessionStates {
+            sessions: Some(vec![SessionState {
+                id: session.id.clone(),
+                name: session.name.clone(),
+                state,
+                rest: None,
+                wait: Some(5),
+            }]),
+        }]
+    );
+
+    let sent = host.record([
+        TreeChange::Listed {
+            listed: Box::new(listed().session(session).kept("/other").build()),
+        },
+        waits,
+    ]);
+    assert!(to(LONE, sent.clone()).is_empty());
+    assert!(!to(B, sent).is_empty());
+    host.leave(LONE);
+    assert!(
+        to(
+            LONE,
+            host.record([TreeChange::Waits {
+                waits: Default::default()
+            }])
+        )
+        .is_empty()
+    );
+}
+
+#[test]
+fn a_session_subscriber_s_ping_returns_only_a_pong() {
+    let mut host = Host::default();
+    assert!(host.handle(LONE, Request::Ping).is_empty());
+    host.handle(
+        LONE,
+        Request::HelloSessionStates {
+            versions: SPOKEN.to_vec(),
+        },
+    );
+    assert_eq!(host.handle(LONE, Request::Ping), [(LONE, Event::Pong)]);
+}
+
+#[test]
 fn a_window_that_lost_track_is_sent_the_whole_work() {
     let (work, events) = scenario(
         Work(WorkSnapshot {

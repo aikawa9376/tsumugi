@@ -9,8 +9,8 @@ use tokio::sync::{mpsc, watch};
 use tsumugi_model::{Agent, Session, TerminalProgram, TerminalSession};
 use tsumugi_protocol::{
     AgentFacts, AgentsWork, Change, ConfigWork, DetailsChange, DetailsWork, Event, PastChange,
-    PickChange, PlaceChange, PromptChange, RepositoryRead, Request, SPOKEN, Sight, TreeChange,
-    TreeWork, WorkPatch, WorkSnapshot, agree,
+    PickChange, PlaceChange, PromptChange, RepositoryRead, Request, SESSION_STATES, SPOKEN,
+    SessionState, Sight, TreeChange, TreeWork, WorkPatch, WorkSnapshot, agree,
 };
 
 /// Everything the host holds of the work.
@@ -71,6 +71,29 @@ impl Work {
             config: self.0.config.clone(),
             ..WorkSnapshot::default()
         })
+    }
+
+    fn session_states(&self) -> Option<Vec<SessionState>> {
+        let listed = self.0.tree.listed.as_ref()?;
+        let mut sessions: Vec<_> = listed
+            .tree
+            .sessions()
+            .map(|(_, session)| SessionState {
+                id: session.id.clone(),
+                name: session.name.clone(),
+                state: session.state.clone(),
+                rest: session.rest,
+                wait: self
+                    .0
+                    .tree
+                    .waits
+                    .get(&session.id)
+                    .copied()
+                    .filter(|_| session.rest.is_none()),
+            })
+            .collect();
+        sessions.sort_by(|a, b| a.id.cmp(&b.id));
+        Some(sessions)
     }
 }
 
@@ -150,6 +173,7 @@ pub struct Host {
     work: Work,
     /// Each window the host serves.
     windows: BTreeMap<WindowId, Shown>,
+    session_watchers: BTreeSet<WindowId>,
     /// What every window shows, in the order the windows came, which the
     /// host keeps read.
     seen: watch::Sender<Vec<Seen>>,
@@ -198,6 +222,7 @@ impl Host {
         Self {
             work,
             windows: BTreeMap::new(),
+            session_watchers: BTreeSet::new(),
             seen: watch::Sender::new(Vec::new()),
             again: watch::Sender::new(0),
             relist: watch::Sender::new(0),
@@ -287,12 +312,45 @@ impl Host {
 
     /// What the host tells the windows for `request`, which `window` asked.
     pub fn handle(&mut self, window: WindowId, request: Request) -> Vec<Sent> {
-        if !matches!(request, Request::Hello { .. }) {
+        if self.session_watchers.contains(&window) {
+            return match request {
+                Request::Ping => vec![(window, Event::Pong)],
+                _ => Vec::new(),
+            };
+        }
+        if !matches!(
+            request,
+            Request::Hello { .. } | Request::HelloSessionStates { .. } | Request::Ping
+        ) {
             // A window that asks before it says hello is served all the
             // same, as one that shows nothing yet.
             self.shown(window);
         }
         match request {
+            Request::HelloSessionStates { versions } => {
+                let Some(version) =
+                    agree(SPOKEN, &versions).filter(|version| *version >= SESSION_STATES)
+                else {
+                    return vec![(
+                        window,
+                        Event::Refused {
+                            versions: vec![SESSION_STATES],
+                        },
+                    )];
+                };
+                self.leave(window);
+                self.session_watchers.insert(window);
+                vec![
+                    (window, Event::Welcome { version }),
+                    (
+                        window,
+                        Event::SessionStates {
+                            sessions: self.work.session_states(),
+                        },
+                    ),
+                ]
+            }
+            Request::Ping => Vec::new(),
             Request::Hello { versions } => match agree(SPOKEN, &versions) {
                 Some(version) => {
                     let shown = Shown::new(self.work.common());
@@ -391,6 +449,7 @@ impl Host {
     /// The window `window` is gone: nothing more is read for what it showed
     /// alone, and what it typed no longer counts.
     pub fn leave(&mut self, window: WindowId) {
+        self.session_watchers.remove(&window);
         self.browser.window_left(window);
         if self.windows.remove(&window).is_none() {
             return;
@@ -556,6 +615,11 @@ impl Host {
         let relisted = shared
             .iter()
             .any(|c| matches!(c, Change::Tree(TreeChange::Listed { .. })));
+        let waits_changed = shared
+            .iter()
+            .any(|c| matches!(c, Change::Tree(TreeChange::Waits { .. })));
+        let previous_states = (!self.session_watchers.is_empty() && (relisted || waits_changed))
+            .then(|| self.work.session_states());
         self.patch_shared(shared);
         if relisted {
             self.relisted();
@@ -566,7 +630,8 @@ impl Host {
             .filter(|(_, w)| to(&w.seen.sight))
             .map(|(id, _)| *id)
             .collect();
-        ids.into_iter()
+        let mut sent: Vec<_> = ids
+            .into_iter()
             .filter_map(|id| {
                 let sight = &self.windows[&id].seen.sight;
                 let shown = changes
@@ -576,7 +641,15 @@ impl Host {
                     .collect();
                 self.patch_window(id, shown)
             })
-            .collect()
+            .collect();
+        if let Some(before) = previous_states {
+            let after = self.work.session_states();
+            if before != after {
+                let event = Event::SessionStates { sessions: after };
+                sent.extend(self.session_watchers.iter().map(|id| (*id, event.clone())));
+            }
+        }
+        sent
     }
 
     /// `changes` read for what `window` alone asked, as its next patch.
