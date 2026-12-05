@@ -2,10 +2,12 @@
 
 use std::collections::BTreeSet;
 
-use tsumugi_model::conversation::{Message, Role, Tool, answers};
+use tsumugi_model::conversation::Role;
 use tsumugi_model::timeline::{Status, Task, Timeline};
 use tsumugi_model::{Agent, Rest, Session, State, Wait};
 use tsumugi_protocol::{TranscriptRead, WorkSnapshot};
+
+use crate::conversation::{self, Conversation};
 
 const SAID: usize = 400;
 
@@ -206,7 +208,7 @@ fn pending_question(read: &TranscriptRead) -> Option<PendingQuestion> {
     })
 }
 
-fn option((label, about): (String, String)) -> QuestionOption {
+pub(crate) fn option((label, about): (String, String)) -> QuestionOption {
     QuestionOption { label, about }
 }
 
@@ -244,89 +246,6 @@ pub struct SessionDetail {
     pub session: String,
     pub conversation: Option<Conversation>,
     pub timeline: Option<Vec<TimelineTask>>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
-pub struct Conversation {
-    pub id: String,
-    pub messages: Vec<ConversationMessage>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
-pub struct ConversationMessage {
-    pub user: bool,
-    pub text: String,
-    pub at_ms: Option<u64>,
-    pub thinking: bool,
-    pub tool: Option<ConversationTool>,
-    /// The questions the message asks the user, when it is a call that does.
-    pub questions: Vec<ConversationQuestion>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
-pub struct ConversationQuestion {
-    pub header: String,
-    pub text: String,
-    pub options: Vec<QuestionOption>,
-    pub multiple: bool,
-    /// What the user answered once they did: an option's label, labels joined
-    /// by `, `, or words of their own.
-    pub answer: Option<String>,
-    /// The question was dismissed, or the session moved on without it.
-    pub dismissed: bool,
-}
-
-impl From<&Message> for ConversationMessage {
-    fn from(message: &Message) -> Self {
-        Self {
-            user: message.role == Role::User,
-            text: message.text.clone(),
-            at_ms: message.at_ms,
-            thinking: message.thinking,
-            tool: message.tool.as_ref().map(ConversationTool::from),
-            questions: message.tool.as_ref().map(questions).unwrap_or_default(),
-        }
-    }
-}
-
-fn questions(tool: &Tool) -> Vec<ConversationQuestion> {
-    let given = tool.output.as_deref().map(answers).unwrap_or_default();
-    tool.questions()
-        .unwrap_or_default()
-        .into_iter()
-        .map(|question| ConversationQuestion {
-            answer: given
-                .iter()
-                .find(|(text, _)| *text == question.text)
-                .map(|(_, answer)| answer.clone()),
-            dismissed: tool.failed,
-            header: question.header,
-            text: question.text,
-            options: question.options.into_iter().map(option).collect(),
-            multiple: question.multiple,
-        })
-        .collect()
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
-pub struct ConversationTool {
-    pub name: String,
-    pub summary: String,
-    pub input: String,
-    pub output: Option<String>,
-    pub failed: bool,
-}
-
-impl From<&Tool> for ConversationTool {
-    fn from(tool: &Tool) -> Self {
-        Self {
-            name: tool.name.clone(),
-            summary: tool.summary.clone(),
-            input: tool.input.clone(),
-            output: tool.output.clone(),
-            failed: tool.failed,
-        }
-    }
 }
 
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
@@ -405,17 +324,22 @@ fn timeline_tasks(timeline: &Timeline) -> Vec<TimelineTask> {
     tasks
 }
 
+/// Whether the session is at its turn, whose last calls may still run.
+fn at_turn(session: &Session) -> bool {
+    session.rest.is_none()
+        && matches!(
+            session.state,
+            State::Working | State::Waiting(_) | State::Starting
+        )
+}
+
 pub(crate) fn detail(work: &WorkSnapshot, id: &str) -> Option<SessionDetail> {
     let session = find(work, id)?;
     Some(SessionDetail {
         session: id.into(),
         conversation: transcript(work, session).map(|read| Conversation {
             id: read.id.clone(),
-            messages: read
-                .messages
-                .iter()
-                .map(ConversationMessage::from)
-                .collect(),
+            parts: conversation::read(&read.messages, at_turn(session)),
         }),
         timeline: work
             .details
@@ -429,6 +353,7 @@ pub(crate) fn detail(work: &WorkSnapshot, id: &str) -> Option<SessionDetail> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::conversation::{ConversationPart, RunItem};
     use tsumugi_model::conversation::{Message, Tool};
     use tsumugi_model::testing::session;
     use tsumugi_model::timeline::{Entry, Op, Status};
@@ -614,14 +539,22 @@ mod tests {
         );
 
         let detail = detail(&work, "a").unwrap();
-        let messages = detail.conversation.unwrap().messages;
-        assert_eq!(messages[0].text, full);
-        assert!(messages[1].thinking);
-        assert_eq!(
-            messages[2].tool.as_ref().unwrap().output.as_deref(),
-            Some("output")
+        let parts = detail.conversation.unwrap().parts;
+        assert!(
+            matches!(&parts[0], ConversationPart::Said { user: true, text, .. } if *text == full)
         );
-        assert_eq!(messages[3].text, "done");
+        let ConversationPart::Work { items, heading, .. } = &parts[1] else {
+            panic!("the thinking and the call are one run");
+        };
+        assert_eq!(items.len(), 2);
+        assert_eq!(heading.as_ref().unwrap().text, "Thought, read 1 file");
+        let RunItem::Call { call } = &items[1] else {
+            panic!("the call follows the thinking");
+        };
+        assert_eq!(call.output.as_ref().unwrap().text, "output");
+        assert!(
+            matches!(&parts[2], ConversationPart::Said { user: false, text, .. } if text == "done")
+        );
         let tasks = detail.timeline.unwrap();
         assert!((tasks[0].percent - 30.0).abs() < 1e-9);
         assert_eq!(tasks[1].depth, 1);
@@ -722,28 +655,5 @@ mod tests {
             asking(WAY, Some(r#""Which way?"="Fast""#)),
         );
         assert!(matches!(answered[0].prompt, Prompt::AtWindow { .. }));
-    }
-
-    #[test]
-    fn a_question_in_the_conversation_carries_its_options_and_the_answer_given() {
-        let asked = ConversationMessage::from(&asking(WAY, None));
-        assert_eq!(asked.questions.len(), 1);
-        assert_eq!(asked.questions[0].options[0].about, "quick");
-        assert_eq!(asked.questions[0].answer, None);
-        assert!(!asked.questions[0].dismissed);
-
-        let given = ConversationMessage::from(&asking(
-            WAY,
-            Some(r#"User has answered: "Which way?"="Neither"."#),
-        ));
-        assert_eq!(given.questions[0].answer.as_deref(), Some("Neither"));
-
-        let mut failed = asking(WAY, None);
-        failed.tool.as_mut().unwrap().failed = true;
-        assert!(ConversationMessage::from(&failed).questions[0].dismissed);
-
-        let mut other = asking(WAY, None);
-        other.tool.as_mut().unwrap().name = "Bash".into();
-        assert!(ConversationMessage::from(&other).questions.is_empty());
     }
 }

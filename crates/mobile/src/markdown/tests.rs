@@ -1,0 +1,173 @@
+use super::*;
+
+fn blocks(text: &str) -> Vec<MarkdownBlock> {
+    markdown(text.into())
+}
+
+fn spans(block: &MarkdownBlock) -> &[Span] {
+    match &block.kind {
+        BlockKind::Paragraph { spans } | BlockKind::Heading { spans, .. } => spans,
+        other => panic!("not text: {other:?}"),
+    }
+}
+
+fn plain(text: &str) -> Span {
+    Span {
+        text: text.into(),
+        ..Span::default()
+    }
+}
+
+#[test]
+fn markdown_is_read_into_headings_paragraphs_lists_quotes_tables_rules_and_code_blocks() {
+    let read = blocks(
+        "# Title\n\nSome words.\n\n- a\n- b\n\n> quoted\n\n---\n\n```rust\nfn main() {}\n```\n\n| h |\n|---|\n| c |\n",
+    );
+    let kinds: Vec<&str> = read
+        .iter()
+        .map(|b| match b.kind {
+            BlockKind::Heading { .. } => "heading",
+            BlockKind::Paragraph { .. } => "paragraph",
+            BlockKind::Code { .. } => "code",
+            BlockKind::Table { .. } => "table",
+            BlockKind::Rule => "rule",
+        })
+        .collect();
+    assert_eq!(
+        kinds,
+        [
+            "heading",
+            "paragraph",
+            "paragraph",
+            "paragraph",
+            "paragraph",
+            "rule",
+            "code",
+            "table"
+        ]
+    );
+    assert!(matches!(read[0].kind, BlockKind::Heading { level: 1, .. }));
+    assert_eq!(read[4].quote, 1);
+    let BlockKind::Code { language, text } = &read[6].kind else {
+        panic!();
+    };
+    assert_eq!(
+        (language.as_deref(), text.as_str()),
+        (Some("rust"), "fn main() {}")
+    );
+}
+
+#[test]
+fn emphasis_strong_text_strikethrough_inline_code_and_links_keep_their_style_in_a_span() {
+    let read = blocks("a **b** *c* ~~d~~ `e` [f](https://x.dev/y) ***g***");
+    let spans = spans(&read[0]);
+    let by = |text: &str| {
+        spans
+            .iter()
+            .find(|s| s.text == text)
+            .unwrap_or_else(|| panic!("{text}: {spans:?}"))
+    };
+    assert_eq!(spans[0], plain("a "));
+    assert!(by("b").bold && !by("b").italic);
+    assert!(by("c").italic && !by("c").bold);
+    assert!(by("d").strike);
+    assert!(by("e").code);
+    assert_eq!(by("f").link.as_deref(), Some("https://x.dev/y"));
+    assert!(by("g").bold && by("g").italic);
+}
+
+#[test]
+fn a_list_item_keeps_its_marker_and_its_depth_a_task_item_its_check_and_a_quote_its_depth() {
+    let read = blocks("1. one\n2. two\n   - inner\n\n- [x] done\n- [ ] todo\n\n> a\n>\n> > b\n");
+    let marks: Vec<(Option<&str>, u8, u8, String)> = read
+        .iter()
+        .map(|b| {
+            (
+                b.marker.as_deref(),
+                b.indent,
+                b.quote,
+                spans(b).iter().map(|s| s.text.as_str()).collect(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        marks,
+        [
+            (Some("1."), 1, 0, "one".into()),
+            (Some("2."), 1, 0, "two".into()),
+            (Some("•"), 2, 0, "inner".into()),
+            (Some("☑"), 1, 0, "done".into()),
+            (Some("☐"), 1, 0, "todo".into()),
+            (None, 0, 1, "a".into()),
+            (None, 0, 2, "b".into()),
+        ]
+    );
+}
+
+#[test]
+fn a_second_paragraph_in_an_item_has_no_marker_and_a_code_block_in_one_keeps_its_depth() {
+    let read = blocks("- first\n\n  second\n\n  ```sh\n  ls\n  ```\n- next\n");
+    assert_eq!(
+        read.iter()
+            .map(|b| (b.marker.as_deref(), b.indent))
+            .collect::<Vec<_>>(),
+        [(Some("•"), 1), (None, 1), (None, 1), (Some("•"), 1)]
+    );
+}
+
+#[test]
+fn a_table_keeps_its_alignment_header_and_rows() {
+    let read = blocks("| a | b | c |\n|:--|:-:|--:|\n| 1 | **2** | 3 |\n| 4 | 5 | 6 |\n");
+    let BlockKind::Table {
+        align,
+        header,
+        rows,
+    } = &read[0].kind
+    else {
+        panic!("{:?}", read[0]);
+    };
+    assert_eq!(
+        align,
+        &[ColumnAlign::Start, ColumnAlign::Center, ColumnAlign::End]
+    );
+    assert_eq!(header.cells.len(), 3);
+    assert_eq!(header.cells[1].spans, [plain("b")]);
+    assert_eq!(rows.len(), 2);
+    assert!(rows[0].cells[1].spans[0].bold);
+}
+
+#[test]
+fn text_that_is_not_markdown_stays_as_written() {
+    assert_eq!(blocks(""), []);
+    let read = blocks("just words\nover two lines");
+    assert_eq!(spans(&read[0]), [plain("just words over two lines")]);
+    let read = blocks("a <b>tag</b> & 1 < 2");
+    assert_eq!(
+        spans(&read[0])
+            .iter()
+            .map(|s| s.text.as_str())
+            .collect::<String>(),
+        "a <b>tag</b> & 1 < 2"
+    );
+}
+
+#[test]
+fn a_bare_web_address_in_text_is_a_link() {
+    let read =
+        blocks("See https://example.com/a?b=1, and (http://x.dev/y). Not xhttps://no or https://");
+    let spans = spans(&read[0]);
+    let links: Vec<_> = spans.iter().filter_map(|s| s.link.as_deref()).collect();
+    assert_eq!(links, ["https://example.com/a?b=1", "http://x.dev/y"]);
+    assert_eq!(
+        spans.iter().map(|s| s.text.as_str()).collect::<String>(),
+        "See https://example.com/a?b=1, and (http://x.dev/y). Not xhttps://no or https://"
+    );
+}
+
+#[test]
+fn an_address_inside_a_link_or_code_is_not_linked_again() {
+    let read = blocks("[https://a.dev](https://b.dev) and `https://c.dev`");
+    let spans = spans(&read[0]);
+    assert_eq!(spans[0].link.as_deref(), Some("https://b.dev"));
+    assert!(spans.iter().find(|s| s.code).unwrap().link.is_none());
+}

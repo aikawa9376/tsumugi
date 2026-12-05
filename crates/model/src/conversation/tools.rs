@@ -1,8 +1,8 @@
 //! What a tool call did, read from its name and input: the kind of work it
 //! was, the words its line says, the edit it made, the plan it wrote.
 
+use super::Tool;
 use serde_json::Value;
-use tsumugi_model::conversation::Tool;
 
 /// The kind of work a call did, whichever agent named its tool.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -34,22 +34,6 @@ impl Kind {
             "task" | "agent" | "spawn_agent" => Kind::Agent,
             "todowrite" | "update_plan" | "todo_write" => Kind::Plan,
             _ => Kind::Other,
-        }
-    }
-
-    /// The icon its line is drawn with, as Tabler names it.
-    pub fn icon(self) -> tsumugi_core::icons::Icon {
-        use tsumugi_core::icons::Icon;
-        match self {
-            Kind::Command => Icon::Terminal2,
-            Kind::Read => Icon::File,
-            Kind::Edit => Icon::FilePencil,
-            Kind::Search => Icon::Search,
-            Kind::List => Icon::FolderSearch,
-            Kind::Web => Icon::World,
-            Kind::Agent => Icon::UsersGroup,
-            Kind::Plan => Icon::ListTree,
-            Kind::Other => Icon::Dots,
         }
     }
 
@@ -517,7 +501,7 @@ pub fn sentence(tools: &[&Tool]) -> String {
         .unwrap_or_default()
 }
 
-pub use tsumugi_model::conversation::{Question, answers};
+pub use super::{Question, answers};
 
 /// The questions a call asked the user, when it asked them.
 pub fn questions(tool: &Tool) -> Option<Vec<Question>> {

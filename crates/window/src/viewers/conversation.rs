@@ -1,12 +1,11 @@
 //! A conversation read in order: the user's words in bubbles, the replies as
 //! prose, and the work between them folded into one line a run.
 
-mod tools;
-
 use tsumugi_core::icons::Icon;
+use tsumugi_model::conversation::runs::{self, Item, Part, RunState};
+use tsumugi_model::conversation::tools::{self, Change, Kind, Phase, Question, Step};
 use tsumugi_model::conversation::{Message, Role, Tool};
 
-use self::tools::{Change, Kind, Phase, Question, Step};
 use super::{escape, render_post};
 
 pub fn conversation_update_script(id: &str, message: &str) -> String {
@@ -14,36 +13,19 @@ pub fn conversation_update_script(id: &str, message: &str) -> String {
     format!("{{const id = {id:?}; const message = {message}; {script}}}")
 }
 
-/// What the conversation is drawn as, one after another.
-enum Part<'a> {
-    Said(usize, &'a Message),
-    Plan(usize, &'a Tool, Vec<(Step, String)>),
-    Asked(usize, &'a Tool, Vec<Question>),
-    /// The thinking and the calls between two things said.
-    Work(Vec<(usize, &'a Message)>),
-}
-
-fn parts(messages: &[Message]) -> Vec<Part<'_>> {
-    let mut out: Vec<Part> = Vec::new();
-    for (i, m) in messages.iter().enumerate() {
-        if let Some((tool, steps)) = m.tool.as_ref().and_then(|t| Some((t, tools::plan(t)?))) {
-            out.push(Part::Plan(i, tool, steps));
-        } else if let Some((tool, asked)) = m
-            .tool
-            .as_ref()
-            .and_then(|t| Some((t, tools::questions(t)?)))
-        {
-            out.push(Part::Asked(i, tool, asked));
-        } else if m.tool.is_some() || m.thinking {
-            match out.last_mut() {
-                Some(Part::Work(work)) => work.push((i, m)),
-                _ => out.push(Part::Work(vec![(i, m)])),
-            }
-        } else if !m.text.trim().is_empty() {
-            out.push(Part::Said(i, m));
-        }
+/// The icon a kind of call's line is drawn with, as Tabler names it.
+fn kind_icon(kind: Kind) -> Icon {
+    match kind {
+        Kind::Command => Icon::Terminal2,
+        Kind::Read => Icon::File,
+        Kind::Edit => Icon::FilePencil,
+        Kind::Search => Icon::Search,
+        Kind::List => Icon::FolderSearch,
+        Kind::Web => Icon::World,
+        Kind::Agent => Icon::UsersGroup,
+        Kind::Plan => Icon::ListTree,
+        Kind::Other => Icon::Dots,
     }
-    out
 }
 
 /// The conversation as the page draws it. `working`: the session is still
@@ -53,7 +35,7 @@ pub fn conversation_fragment(messages: &[Message], working: bool) -> String {
     if messages.is_empty() {
         return "<p class=\"conversation-empty\">No conversation yet.</p>".into();
     }
-    let parts = parts(messages);
+    let parts = runs::parts(messages);
     let last = parts.len().saturating_sub(1);
     let mut out = String::new();
     // When the turn under way began and when it last said or did anything.
@@ -144,66 +126,35 @@ fn said(m: &Message, index: usize) -> String {
 /// else one folded line telling all of it, which opens to a line each.
 fn run(work: &[(usize, &Message)], live: bool) -> String {
     let lines = lines(work, live);
-    let calls: Vec<&Tool> = work.iter().filter_map(|(_, m)| m.tool.as_ref()).collect();
-    let thought = work.iter().any(|(_, m)| m.thinking);
     if lines.len() == 1 {
         return lines.into_iter().next().unwrap_or_default();
     }
-    let phases: Vec<Phase> = calls.iter().map(|t| Phase::of(t, live)).collect();
-    let running = calls
-        .iter()
-        .rev()
-        .find(|t| Phase::of(t, live) == Phase::Running);
-    let (state, heading) = match running {
-        Some(tool) => {
-            let line = tools::line(tool, Phase::Running);
-            (
-                "running",
-                format!("{} {}", line.verb, line.target).trim().to_string(),
-            )
-        }
-        None => {
-            let mut heading = tools::sentence(&calls);
-            if thought {
-                heading = if heading.is_empty() {
-                    "Thought".into()
-                } else {
-                    let mut chars = heading.chars();
-                    let first = chars.next().map(|c| c.to_lowercase().to_string());
-                    format!("Thought, {}{}", first.unwrap_or_default(), chars.as_str())
-                };
-            }
-            let state = if phases.contains(&Phase::Failed) {
-                "failed"
-            } else {
-                "done"
-            };
-            (state, heading)
-        }
+    let heading = runs::heading(work, live);
+    let state = match heading.state {
+        RunState::Running => "running",
+        RunState::Failed => "failed",
+        RunState::Done => "done",
     };
-    let (added, removed) = calls
-        .iter()
-        .filter_map(|t| tools::edit(t))
-        .map(|c| tools::counts(&c))
-        .fold((0, 0), |(a, r), (x, y)| (a + x, r + y));
-    let counts = counts(added, removed);
-    let failed = phases.iter().filter(|p| **p == Phase::Failed).count();
-    let failed = if failed > 0 && running.is_none() {
-        format!("<span class=\"conversation-run-failed\">{failed} failed</span>")
+    let counts = counts(heading.added, heading.removed);
+    let failed = if heading.failed > 0 {
+        format!(
+            "<span class=\"conversation-run-failed\">{} failed</span>",
+            heading.failed
+        )
     } else {
         String::new()
     };
-    let mark = match state {
-        "running" => icon(Icon::Loader),
-        "failed" => icon(Icon::AlertTriangle),
-        _ => icon(Icon::Check),
+    let mark = match heading.state {
+        RunState::Running => icon(Icon::Loader),
+        RunState::Failed => icon(Icon::AlertTriangle),
+        RunState::Done => icon(Icon::Check),
     };
     format!(
         "<details class=\"conversation-run {state}\" data-progress=\"run-{}\">\
         <summary>{mark}<span class=\"conversation-run-heading\">{}</span>{counts}{failed}{}</summary>\
         <div class=\"conversation-run-lines\">{}</div></details>",
         work[0].0,
-        escape(&heading),
+        escape(&heading.text),
         icon(Icon::ChevronRight),
         lines.concat(),
     )
@@ -211,31 +162,20 @@ fn run(work: &[(usize, &Message)], live: bool) -> String {
 
 /// A line for each thing the work did: thinking that follows on, as one.
 fn lines(work: &[(usize, &Message)], live: bool) -> Vec<String> {
-    let mut out = Vec::new();
-    let mut at = 0;
-    while at < work.len() {
-        let (index, m) = work[at];
-        if let Some(tool) = &m.tool {
-            out.push(call(tool, index, live));
-            at += 1;
-            continue;
-        }
-        let end = work[at..]
-            .iter()
-            .position(|(_, m)| !m.thinking || m.tool.is_some())
-            .map_or(work.len(), |n| at + n);
-        let text: Vec<&str> = work[at..end].iter().map(|(_, m)| m.text.as_str()).collect();
-        out.push(format!(
-            "<details class=\"conversation-thought\" data-progress=\"thought-{index}\">\
-            <summary>{}<span class=\"conversation-tool-verb\">Thought</span>{}</summary>\
-            <div class=\"conversation-thought-text markdown-body\">{}</div></details>",
-            icon(Icon::Message),
-            icon(Icon::ChevronRight),
-            render_post(&text.join("\n\n")),
-        ));
-        at = end;
-    }
-    out
+    runs::items(work)
+        .into_iter()
+        .map(|item| match item {
+            Item::Call { index, tool } => call(tool, index, live),
+            Item::Thought { index, text } => format!(
+                "<details class=\"conversation-thought\" data-progress=\"thought-{index}\">\
+                <summary>{}<span class=\"conversation-tool-verb\">Thought</span>{}</summary>\
+                <div class=\"conversation-thought-text markdown-body\">{}</div></details>",
+                icon(Icon::Message),
+                icon(Icon::ChevronRight),
+                render_post(&text),
+            ),
+        })
+        .collect()
 }
 
 /// A tool call as one line telling what it did, which opens to what it was
@@ -253,7 +193,7 @@ fn call(tool: &Tool, index: usize, live: bool) -> String {
     let mark = match phase {
         Phase::Running => icon(Icon::Loader),
         Phase::Failed => icon(Icon::X),
-        Phase::Done => icon(kind.icon()),
+        Phase::Done => icon(kind_icon(kind)),
     };
     let given = match (&edit, tools::command(tool)) {
         (Some(changes), _) => diff(changes, tools::edited_file(tool).as_deref()),

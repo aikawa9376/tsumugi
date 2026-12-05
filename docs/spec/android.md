@@ -62,6 +62,21 @@ original order, and the session's recorded timeline, including task status,
 progress and changes. What appears depends on what the session and its agent
 recorded.
 
+The conversation reads as the window's
+([reading a conversation](content.md#reading-a-conversation)) does. What the
+user and the agent said, and what the agent thought, is drawn as Markdown:
+headings, emphasis, inline code, lists, quotes, tables, links and fenced code
+blocks, which are set in monospace and coloured by their language. A link opens
+when tapped, and the text of a message can be selected and copied. The thinking
+and the tool calls between two things said fold into one line that tells what
+they did, such as the files read and the commands run, with the lines the edits
+changed and the calls that failed; while the latest runs, the line tells what it
+is doing. Opening the line shows a line for each call, saying what it did to
+what and coloured by the kind of work, and a call opens to the command it ran,
+the edit it made as a diff, or what it was given, and to what it returned. A
+single thing done is one line without a heading. A plan is a checklist. The
+light and the dark theme each have colours of their own for them.
+
 A question with options that Claude Code asks is drawn in the conversation as
 its question and numbered options, and afterwards with what was answered.
 While the session waits on a question that takes one option, the app shows the
@@ -313,6 +328,20 @@ using the same signing key to begin receiving updates.
 - a single-choice question waiting on the user is offered with its options
 - a question the phone cannot press is left to a window
 
+- a conversation reads as what was said, plans, questions and runs of work between them
+- the thinking and calls between two things said are one run, and a lone call is one line
+- a run is headed by what its calls did, or by what the latest call is doing while it runs
+- a run counts the lines its edits added and removed and the calls that failed
+- a call's line says its kind, its verb and its target, and opens to what it was given and returned
+- an edit opens to a diff whose lines carry the language of their file
+- Markdown is read into headings, paragraphs, lists, quotes, tables, rules and code blocks
+- emphasis, strong text, strikethrough, inline code and links keep their style in a span
+- a list item keeps its marker and its depth, a task item its check, and a quote its depth
+- a table keeps its alignment, header and rows
+- text that is not Markdown stays as written
+- a code block is coloured by comments, strings, numbers and keywords of its language, and left plain in a language not known
+- a bare web address in text is a link
+
 - the overview's usage lists each profile with limits, the login nearest its limits first and those without numbers after
 - a profile that is signed out, not polled, unread or whose ask failed says so in place of numbers
 - a limit past its reset is shown as reset, and a limit is toned by its severity and by being high
@@ -323,3 +352,10 @@ using the same signing key to begin receiving updates.
 - the machine's resources are requested only while the overview is open
 - system readings keep each percentage and note and distinguish missing from zero
 - a resource shows its rounded percentage or N/A and uses desktop warning thresholds
+
+- a part of the conversation is kept by the message it begins at, so a longer conversation keeps what is open
+- a plan counts the steps done, and an edit tells the lines it added and removed
+- every kind of work has an icon and a colour of its own in the light and the dark theme
+- every coloured word of code has a colour of its own in both themes and plain text has none
+- code keeps its text whatever it is coloured by
+- only a web or mail address is opened when tapped

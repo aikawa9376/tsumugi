@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -40,8 +41,9 @@ internal fun WorkspaceIcon(
     @DrawableRes icon: Int,
     modifier: Modifier = Modifier,
     description: String? = null,
+    tint: Color = LocalContentColor.current,
 ) {
-    Icon(painterResource(icon), contentDescription = description, modifier = modifier)
+    Icon(painterResource(icon), contentDescription = description, modifier = modifier, tint = tint)
 }
 
 @Composable
