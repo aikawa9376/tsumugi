@@ -2,7 +2,7 @@
 //! by pressing the number its dialog draws for the answer.
 
 use tsumugi_model::{Agent, State, Wait};
-use tsumugi_protocol::{Answer, QuestionAnswer, Typing};
+use tsumugi_protocol::{Answer, QuestionAnswer, QuestionReply, Typing};
 
 use crate::{daemon, sessions};
 
@@ -36,16 +36,114 @@ pub(super) fn typing(answer: &QuestionAnswer) -> Result<Vec<Typing>, String> {
     }
 }
 
+/// How long the dialog is left to draw the question it moved on to before
+/// the next key is pressed.
+const MOVE_MS: u64 = 250;
+
+/// The steps that answer every question of a dialog, as `replies` say, and
+/// submit it, or why they cannot be pressed.
+///
+/// A question that takes one option is answered by its number, which moves the
+/// dialog on at once; one that takes several has each option ticked by its
+/// number and is left by going down past the row for words of one's own to the
+/// row that moves on. A dialog of one question that takes one option ends
+/// there; any other ends on a review whose first row submits it.
+pub(super) fn typings(replies: &[QuestionReply]) -> Result<Vec<Typing>, String> {
+    let Some(last) = replies.last() else {
+        return Err("the answer holds no question".into());
+    };
+    let mut steps = Vec::new();
+    for (at, reply) in replies.iter().enumerate() {
+        if at > 0 {
+            steps.push(Typing::Pause { ms: MOVE_MS });
+        }
+        steps.extend(question(reply)?);
+    }
+    if replies.len() > 1 || last.multiple {
+        steps.push(Typing::Pause { ms: MOVE_MS });
+        steps.push(Typing::Key { name: "1".into() });
+    }
+    Ok(steps)
+}
+
+fn question(reply: &QuestionReply) -> Result<Vec<Typing>, String> {
+    let key = |name: &str| Typing::Key { name: name.into() };
+    let options = reply.options;
+    if !(1..=8).contains(&options) {
+        return Err("a dialog draws one to eight options".into());
+    }
+    let own = match reply.own.as_deref() {
+        Some(text) if text.trim().is_empty() => return Err("the answer is empty".into()),
+        own => own,
+    };
+    let numbered = |number: u8| match number {
+        1..=9 => Ok(key(&number.to_string())),
+        _ => Err("a dialog numbers its answers from 1 to 9".to_string()),
+    };
+    if !reply.multiple {
+        return match (reply.picked.as_slice(), own) {
+            ([number], None) if (1..=options).contains(number) => Ok(vec![numbered(*number)?]),
+            ([], Some(text)) => Ok(vec![
+                numbered(options + 1)?,
+                Typing::Pause { ms: FIELD_MS },
+                Typing::Paste { text: text.into() },
+                key("Enter"),
+            ]),
+            _ => Err("a question that takes one option is answered by one or by words".into()),
+        };
+    }
+    let mut picked = reply.picked.clone();
+    picked.sort_unstable();
+    picked.dedup();
+    if picked.iter().any(|number| !(1..=options).contains(number)) {
+        return Err("a dialog does not draw that option".into());
+    }
+    if picked.is_empty() && own.is_none() {
+        return Err("a question is answered with nothing".into());
+    }
+    let mut steps = picked
+        .into_iter()
+        .map(|number| numbered(number))
+        .collect::<Result<Vec<_>, _>>()?;
+    let down = |times: usize| std::iter::repeat_n(key("ArrowDown"), times);
+    match own {
+        Some(text) => {
+            steps.extend(down(usize::from(options)));
+            steps.push(Typing::Pause { ms: FIELD_MS });
+            steps.push(Typing::Paste { text: text.into() });
+            steps.extend(down(1));
+        }
+        None => steps.extend(down(usize::from(options) + 1)),
+    }
+    steps.push(key("Enter"));
+    Ok(steps)
+}
+
+pub(super) async fn answer_questions(
+    session: &str,
+    agent: Agent,
+    wait: u64,
+    replies: &[QuestionReply],
+) -> Result<Answer, String> {
+    let steps = typings(replies)?;
+    press(session, agent, wait, &steps).await
+}
+
 pub(super) async fn answer_question(
     session: &str,
     agent: Agent,
     wait: u64,
     answer: &QuestionAnswer,
 ) -> Result<Answer, String> {
+    let steps = typing(answer)?;
+    press(session, agent, wait, &steps).await
+}
+
+/// Press `steps` into the dialog of `session` while it still stands in `wait`.
+async fn press(session: &str, agent: Agent, wait: u64, steps: &[Typing]) -> Result<Answer, String> {
     if agent != Agent::Claude {
         return Err("only Claude Code's questions can be answered from a phone".into());
     }
-    let steps = typing(answer)?;
     let id = sessions::id_of(session).ok_or("invalid session ID")?;
     let listed = daemon::daemon()
         .sessions()
@@ -65,7 +163,7 @@ pub(super) async fn answer_question(
     if !crate::waits::take_question(session, wait) {
         return Err("the session no longer waits for this answer".into());
     }
-    match super::type_prompt(id, &steps).await {
+    match super::type_prompt(id, steps).await {
         Ok(()) => Ok(Answer::Done),
         Err(text) => Ok(Answer::Unconfirmed { text }),
     }
@@ -104,6 +202,130 @@ mod tests {
                 name: "Enter".into()
             }
         );
+    }
+
+    fn reply(multiple: bool, options: u8, picked: &[u8], own: Option<&str>) -> QuestionReply {
+        QuestionReply {
+            multiple,
+            options,
+            picked: picked.to_vec(),
+            own: own.map(String::from),
+        }
+    }
+
+    fn key(name: &str) -> Typing {
+        Typing::Key { name: name.into() }
+    }
+
+    fn down(times: usize) -> Vec<Typing> {
+        vec![key("ArrowDown"); times]
+    }
+
+    fn without_pauses(steps: Vec<Typing>) -> Vec<Typing> {
+        steps
+            .into_iter()
+            .filter(|step| !matches!(step, Typing::Pause { .. }))
+            .collect()
+    }
+
+    #[test]
+    fn a_question_that_takes_several_options_is_answered_by_ticking_each_and_moving_on() {
+        let steps = without_pauses(typings(&[reply(true, 3, &[3, 1], None)]).unwrap());
+        let mut want = vec![key("1"), key("3")];
+        // Past the options and the row for words of one's own, to the row
+        // that moves on, which here submits the question's tab.
+        want.extend(down(4));
+        want.extend([key("Enter"), key("1")]);
+        assert_eq!(steps, want);
+    }
+
+    #[test]
+    fn the_words_of_ones_own_in_a_question_that_takes_several_options_are_written_on_the_row_after_them()
+     {
+        let steps = typings(&[reply(true, 2, &[2], Some("teal\nblue"))]).unwrap();
+        let mut want = vec![key("2")];
+        want.extend(down(2));
+        let at = steps
+            .iter()
+            .position(|step| matches!(step, Typing::Paste { .. }))
+            .unwrap();
+        assert_eq!(without_pauses(steps[..at].to_vec()), want);
+        assert_eq!(
+            steps[at],
+            Typing::Paste {
+                text: "teal\nblue".into()
+            }
+        );
+        // The words alone may be the answer; the row that moves on is one
+        // below the words'.
+        let words = without_pauses(typings(&[reply(true, 2, &[], Some("x"))]).unwrap());
+        assert_eq!(
+            words,
+            [
+                down(2),
+                vec![
+                    Typing::Paste { text: "x".into() },
+                    key("ArrowDown"),
+                    key("Enter"),
+                    key("1")
+                ]
+            ]
+            .concat()
+        );
+    }
+
+    #[test]
+    fn a_dialog_with_several_questions_is_answered_question_by_question_and_submitted_after_the_last()
+     {
+        let steps = typings(&[
+            reply(false, 2, &[2], None),
+            reply(true, 2, &[1], None),
+            reply(false, 2, &[], Some("huge")),
+        ])
+        .unwrap();
+        let mut want = vec![key("2"), key("1")];
+        want.extend(down(3));
+        want.push(key("Enter"));
+        want.extend([
+            key("3"),
+            Typing::Paste {
+                text: "huge".into(),
+            },
+            key("Enter"),
+            key("1"),
+        ]);
+        assert_eq!(without_pauses(steps.clone()), want);
+        // The dialog gets time to draw the next question before it is pressed.
+        assert!(matches!(steps[1], Typing::Pause { .. }));
+    }
+
+    #[test]
+    fn a_single_question_that_takes_one_option_is_answered_without_a_submit() {
+        assert_eq!(
+            typings(&[reply(false, 4, &[3], None)]).unwrap(),
+            [key("3")]
+        );
+        let own = without_pauses(typings(&[reply(false, 4, &[], Some("so"))]).unwrap());
+        assert_eq!(
+            own,
+            [key("5"), Typing::Paste { text: "so".into() }, key("Enter")]
+        );
+    }
+
+    #[test]
+    fn an_answer_with_no_question_a_question_answered_with_nothing_or_twice_and_a_number_not_drawn_are_refused()
+     {
+        let refused = |replies: &[QuestionReply]| typings(replies).is_err();
+        assert!(refused(&[]));
+        assert!(refused(&[reply(false, 2, &[], None)]));
+        assert!(refused(&[reply(true, 2, &[], None)]));
+        assert!(refused(&[reply(false, 2, &[1], Some("both"))]));
+        assert!(refused(&[reply(false, 2, &[1, 2], None)]));
+        assert!(refused(&[reply(true, 2, &[3], None)]));
+        assert!(refused(&[reply(true, 2, &[0], None)]));
+        assert!(refused(&[reply(false, 9, &[], Some("no row 10"))]));
+        assert!(refused(&[reply(true, 2, &[1], Some("  "))]));
+        assert!(refused(&[reply(false, 0, &[1], None)]));
     }
 
     #[test]

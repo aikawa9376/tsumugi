@@ -269,6 +269,12 @@ async fn answer(watched: &Watched, judged: &watch::Sender<Judged>, ask: Ask) -> 
             wait,
             answer,
         } => question::answer_question(&session, agent, wait, &answer).await,
+        Ask::AnswerQuestions {
+            session,
+            agent,
+            wait,
+            replies,
+        } => question::answer_questions(&session, agent, wait, &replies).await,
         Ask::StartSession(start) => start_session(watched, *start).await,
         Ask::StartTerminal(start) => start_terminal(watched, *start).await,
         Ask::TerminalHost => terminal_host::judged(judged.subscribe())
