@@ -122,12 +122,7 @@ async fn a_daemon_told_to_stop_drains_while_it_takes_its_sessions_down() {
     let mut spawn = sh(r#"trap '' HUP TERM; echo $$ > "$0"; while :; do sleep 1; done"#);
     spawn.args.push(told.to_string_lossy().into_owned());
     daemon.spawn(spawn).await.unwrap();
-    for _ in 0..200 {
-        if told.exists() {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(20)).await;
-    }
+    let program = Killed(told_pid(&told).await);
     let stopping = tokio::spawn({
         let daemon = Daemon::new(&socket);
         async move { daemon.stop().await }
@@ -146,6 +141,36 @@ async fn a_daemon_told_to_stop_drains_while_it_takes_its_sessions_down() {
     }
     stopping.await.unwrap().unwrap();
     assert!(seen, "the daemon was never seen draining");
+    assert!(
+        until_gone(program.0).await,
+        "the program that ignores hangups outlived its daemon"
+    );
+}
+
+/// The process id a session's program wrote to `told`, once it has.
+async fn told_pid(told: &Path) -> u32 {
+    for _ in 0..200 {
+        if let Some(pid) = std::fs::read_to_string(told)
+            .ok()
+            .and_then(|t| t.trim().parse::<u32>().ok())
+        {
+            return pid;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    panic!("the session's program never ran");
+}
+
+/// A program killed when the test ends however it ends, so one a failed
+/// test leaves running does not outlive it.
+struct Killed(u32);
+
+impl Drop for Killed {
+    fn drop(&mut self) {
+        if tsumugi_sys::process::alive(self.0) {
+            tsumugi_sys::process::kill(self.0);
+        }
+    }
 }
 
 #[tokio::test]

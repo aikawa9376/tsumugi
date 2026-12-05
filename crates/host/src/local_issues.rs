@@ -318,7 +318,10 @@ pub(crate) async fn reopen(watched: &Watched, id: String) -> Result<Answer, Stri
 }
 
 pub(crate) async fn delete(watched: &Watched, id: String) -> Result<Answer, String> {
-    edit(watched, move |store| store.delete_local_issue(&id)).await
+    let answer = edit(watched, move |store| store.delete_local_issue(&id)).await?;
+    // A deleted task's folder goes once nothing in it would be lost.
+    crate::cleanup::folders::soon();
+    Ok(answer)
 }
 
 pub(crate) async fn edit_saved(
@@ -566,6 +569,12 @@ async fn start(issue: &tsumugi_model::LocalIssue) -> Result<(), String> {
             tsumugi_model::AgentPermissions::Default,
         ),
     };
+    // A task started again after it was over may have had its folder taken
+    // away with nothing in it to lose; it is made anew.
+    if project.is_some() {
+        std::fs::create_dir_all(&issue.dir)
+            .map_err(|error| format!("cannot make {}: {error}", issue.dir.display()))?;
+    }
     // A task's folder is new, and its leader would wait on Claude Code's
     // trust dialog before it reads the request.
     if project.is_some()
