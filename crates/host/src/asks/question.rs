@@ -103,7 +103,7 @@ fn question(reply: &QuestionReply) -> Result<Vec<Typing>, String> {
     }
     let mut steps = picked
         .into_iter()
-        .map(|number| numbered(number))
+        .map(numbered)
         .collect::<Result<Vec<_>, _>>()?;
     let down = |times: usize| std::iter::repeat_n(key("ArrowDown"), times);
     match own {
@@ -301,10 +301,7 @@ mod tests {
 
     #[test]
     fn a_single_question_that_takes_one_option_is_answered_without_a_submit() {
-        assert_eq!(
-            typings(&[reply(false, 4, &[3], None)]).unwrap(),
-            [key("3")]
-        );
+        assert_eq!(typings(&[reply(false, 4, &[3], None)]).unwrap(), [key("3")]);
         let own = without_pauses(typings(&[reply(false, 4, &[], Some("so"))]).unwrap());
         assert_eq!(
             own,

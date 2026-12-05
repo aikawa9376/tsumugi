@@ -18,8 +18,8 @@ use tsumugi_net::{Channel, Remote};
 use tsumugi_protocol::client::Frames;
 use tsumugi_protocol::{
     Answer, Ask, Change, DetailsChange, Event, Hello, MutationStamp, MutationState, PHONE_LOGIN,
-    PROFILE_USAGE, PhoneLoginAsk, QUESTION_ANSWER, QUESTIONS_ANSWER, QuestionAnswer, QuestionReply, RemoteInfo, Request, SPOKEN,
-    Sight, Version, WorkSnapshot, agree, decode, encode,
+    PROFILE_USAGE, PhoneLoginAsk, QUESTION_ANSWER, QUESTIONS_ANSWER, QuestionAnswer, QuestionReply,
+    RemoteInfo, Request, SPOKEN, Sight, Version, WorkSnapshot, agree, decode, encode,
 };
 
 mod issues;
@@ -515,8 +515,7 @@ fn answer(
         }
     } else {
         return Err(
-            "the work machine is too old to take an answer from a phone; answer at a window"
-                .into(),
+            "the work machine is too old to take an answer from a phone; answer at a window".into(),
         );
     };
     Ok(Request::Ask {
@@ -1066,14 +1065,9 @@ mod tests {
     #[test]
     fn an_answer_names_the_wait_it_answers() {
         let replies = vec![reply(true, 3, &[1, 3], None), reply(false, 2, &[2], None)];
-        let Request::Ask { ask, .. } = answer(
-            QUESTIONS_ANSWER,
-            "a",
-            Agent::Claude,
-            7,
-            replies.clone(),
-        )
-        .unwrap() else {
+        let Request::Ask { ask, .. } =
+            answer(QUESTIONS_ANSWER, "a", Agent::Claude, 7, replies.clone()).unwrap()
+        else {
             panic!()
         };
         assert_eq!(
@@ -1088,8 +1082,8 @@ mod tests {
     }
 
     #[test]
-    fn an_answer_to_a_single_question_that_takes_one_option_still_reaches_a_work_machine_that_speaks_only_the_earlier_ask(
-    ) {
+    fn an_answer_to_a_single_question_that_takes_one_option_still_reaches_a_work_machine_that_speaks_only_the_earlier_ask()
+     {
         let ask = |replies| {
             let Request::Ask { ask, .. } =
                 answer(QUESTION_ANSWER, "a", Agent::Claude, 7, replies).unwrap()
@@ -1126,7 +1120,25 @@ mod tests {
             assert!(answer(QUESTION_ANSWER, "a", Agent::Claude, 7, replies.clone()).is_err());
             assert!(answer(PROFILE_USAGE, "a", Agent::Claude, 7, replies).is_err());
         }
-        assert!(answer(PROFILE_USAGE, "a", Agent::Claude, 7, vec![reply(false, 2, &[1], None)]).is_ok());
-        assert!(answer(Version(20), "a", Agent::Claude, 7, vec![reply(false, 2, &[1], None)]).is_err());
+        assert!(
+            answer(
+                PROFILE_USAGE,
+                "a",
+                Agent::Claude,
+                7,
+                vec![reply(false, 2, &[1], None)]
+            )
+            .is_ok()
+        );
+        assert!(
+            answer(
+                Version(20),
+                "a",
+                Agent::Claude,
+                7,
+                vec![reply(false, 2, &[1], None)]
+            )
+            .is_err()
+        );
     }
 }

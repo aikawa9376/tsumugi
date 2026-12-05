@@ -15,7 +15,9 @@ use crate::link::{self, LinkError};
 use crate::machines::{self, Machine, Machines};
 use crate::pairing::{self, Step};
 use crate::reply::{Outcome, Replies, ReplyKey};
-use crate::sessions::{self, BotProject, PendingQuestion, QuestionChoice, SessionDetail, SessionEntry};
+use crate::sessions::{
+    self, BotProject, PendingQuestion, QuestionChoice, SessionDetail, SessionEntry,
+};
 use crate::usage::{self, AccountUsage, SystemResource, UsageProfileEntry};
 use crate::{AgentLoginAction, AgentLoginProfile, AgentLoginProgress};
 

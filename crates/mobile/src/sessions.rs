@@ -159,7 +159,12 @@ impl SessionEntry {
 
     /// The questions this session asks in the wait `wait`, which a choice for
     /// that wait answers.
-    pub(crate) fn asking(&self, session: &str, agent: &str, wait: u64) -> Option<&[PendingQuestion]> {
+    pub(crate) fn asking(
+        &self,
+        session: &str,
+        agent: &str,
+        wait: u64,
+    ) -> Option<&[PendingQuestion]> {
         match &self.prompt {
             Prompt::Question {
                 wait: number,
@@ -826,7 +831,8 @@ mod tests {
     #[test]
     fn the_answers_sent_say_how_each_question_takes_its_options_and_what_was_chosen_for_it() {
         let asked = [pending(false, 2), pending(true, 3)];
-        let replies = replies(&asked, &[chose(&[2], None), chose(&[1, 3], Some(" teal "))]).unwrap();
+        let replies =
+            replies(&asked, &[chose(&[2], None), chose(&[1, 3], Some(" teal "))]).unwrap();
         assert_eq!(
             replies,
             [
