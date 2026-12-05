@@ -15,7 +15,7 @@ import io.github.aikawa9376.tsumugi.core.AgentLoginProfile
 import io.github.aikawa9376.tsumugi.core.AgentLoginProgress
 import io.github.aikawa9376.tsumugi.core.Board
 import io.github.aikawa9376.tsumugi.core.BotProject
-import io.github.aikawa9376.tsumugi.core.Choice
+import io.github.aikawa9376.tsumugi.core.QuestionChoice
 import io.github.aikawa9376.tsumugi.core.DiscoveredMachine
 import io.github.aikawa9376.tsumugi.core.GroupKind
 import io.github.aikawa9376.tsumugi.core.IssueGroup
@@ -607,8 +607,8 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    /** Answer the question `session` waits on, once, by choosing an option or writing words of one's own. */
-    fun choose(session: SessionKey, wait: ULong, choice: Choice) {
+    /** Answer the questions `session` waits on, once, by what was chosen or written for each. */
+    fun choose(session: SessionKey, wait: ULong, choices: List<QuestionChoice>) {
         val watch = watching ?: return
         val screen = state.value
         val entry = screen.sessions.firstOrNull { it.session == session.session } ?: return
@@ -619,7 +619,7 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
             screen.choices[session]?.sending == true
         ) return
         state.update { it.copy(choices = it.choices + (session to ChoiceStatus(wait, sending = true))) }
-        val outgoing = OutgoingChoice(generation, entry.session, entry.agentKey, wait, choice)
+        val outgoing = OutgoingChoice(generation, entry.session, entry.agentKey, wait, choices)
         viewModelScope.launch {
             val note = withContext(Dispatchers.IO) {
                 try {

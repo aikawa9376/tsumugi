@@ -73,7 +73,7 @@ pub struct PendingQuestion {
 pub struct QuestionChoice {
     /// The numbers of the options chosen, from 1: one where the question
     /// takes one option.
-    pub picked: Vec<u8>,
+    pub picked: Vec<u32>,
     /// Words of their own, in place of the one option or besides the several.
     pub own: Option<String>,
 }
@@ -107,7 +107,11 @@ pub(crate) fn replies(
             Ok(QuestionReply {
                 multiple: question.multiple,
                 options: u8::try_from(question.options.len()).map_err(|_| "too many options")?,
-                picked: choice.picked.clone(),
+                picked: choice
+                    .picked
+                    .iter()
+                    .map(|number| u8::try_from(*number).map_err(|_| "a number no dialog draws"))
+                    .collect::<Result<_, _>>()?,
                 own,
             })
         })
@@ -821,7 +825,7 @@ mod tests {
         }
     }
 
-    fn chose(picked: &[u8], own: Option<&str>) -> QuestionChoice {
+    fn chose(picked: &[u32], own: Option<&str>) -> QuestionChoice {
         QuestionChoice {
             picked: picked.to_vec(),
             own: own.map(Into::into),

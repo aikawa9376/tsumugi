@@ -14,7 +14,7 @@ class SessionStatusTest {
             session("waiting", Prompt.AtWindow("waiting for input")) to "Waiting for input",
             session("waiting", Prompt.AtWindow("a login")) to "Waiting for a login",
             session("done", Prompt.Reply(3uL)) to "Waiting for your reply",
-            session("waiting", Prompt.Question(3uL, PendingQuestion("", "Which?", emptyList()))) to "Waiting for your answer",
+            session("waiting", Prompt.Question(3uL, listOf(PendingQuestion("", "Which?", emptyList(), false)))) to "Waiting for your answer",
         )
         for ((entry, label) in cases) {
             assertEquals(SessionStatusInfo(label, StatusTone.Attention), sessionStatus(entry))

@@ -1,29 +1,74 @@
 package io.github.aikawa9376.tsumugi.android
 
-import io.github.aikawa9376.tsumugi.core.Choice
 import io.github.aikawa9376.tsumugi.core.ConversationQuestion
 import io.github.aikawa9376.tsumugi.core.PendingQuestion
+import io.github.aikawa9376.tsumugi.core.QuestionChoice
 import io.github.aikawa9376.tsumugi.core.QuestionOption
 import io.github.aikawa9376.tsumugi.core.ReplyOutcome
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class QuestionsTest {
     private val options = listOf(QuestionOption("Fast", "quick"), QuestionOption("Slow", ""))
-    private val pending = PendingQuestion("Way", "Which way?", options)
+    private val pending = PendingQuestion("Way", "Which way?", options, multiple = false)
+    private val extras = PendingQuestion(
+        "Extras", "Which extras?",
+        listOf(QuestionOption("A", ""), QuestionOption("B", ""), QuestionOption("C", "")),
+        multiple = true,
+    )
 
     @Test
     fun an_option_is_chosen_by_the_number_the_dialog_draws_for_it() {
-        assertEquals(Choice.Option(1u), optionChoice(pending, 0))
-        assertEquals(Choice.Option(2u), optionChoice(pending, 1))
-        assertNull(optionChoice(pending, 2))
+        assertEquals(QuestionChoice(listOf(1u), null), choiceOf(pending, ticked(pending, QuestionDraft(), 0)))
+        assertEquals(QuestionChoice(listOf(2u), null), choiceOf(pending, ticked(pending, QuestionDraft(), 1)))
+        // An option the question does not draw is not ticked.
+        assertEquals(QuestionDraft(), ticked(pending, QuestionDraft(), 2))
+        // A question that takes one option keeps the last one chosen.
+        assertEquals(setOf(1), ticked(pending, ticked(pending, QuestionDraft(), 0), 1).picked)
     }
 
     @Test
-    fun the_users_own_words_go_under_the_number_after_the_options() {
-        assertEquals(Choice.Own(3u, "neither"), writeOwn(pending, "  neither "))
-        assertNull(writeOwn(pending, "  "))
+    fun a_question_that_takes_several_options_is_answered_by_ticking_options() {
+        val ticked = ticked(extras, ticked(extras, ticked(extras, QuestionDraft(), 2), 0), 1)
+        assertEquals(QuestionChoice(listOf(1u, 2u, 3u), null), choiceOf(extras, ticked))
+        val unticked = ticked(extras, ticked, 1)
+        assertEquals(QuestionChoice(listOf(1u, 3u), null), choiceOf(extras, unticked))
+    }
+
+    @Test
+    fun the_users_own_words_replace_the_one_option_and_join_the_several() {
+        val one = worded(pending, ticked(pending, QuestionDraft(), 0), "  neither ")
+        assertEquals(QuestionChoice(emptyList(), "neither"), choiceOf(pending, one))
+        // Choosing an option again drops the words.
+        assertEquals(QuestionChoice(listOf(2u), null), choiceOf(pending, ticked(pending, one, 1)))
+        val several = worded(extras, ticked(extras, QuestionDraft(), 1), "teal")
+        assertEquals(QuestionChoice(listOf(2u), "teal"), choiceOf(extras, several))
+    }
+
+    @Test
+    fun a_question_left_unanswered_or_answered_with_nothing_is_not_sent() {
+        assertNull(choiceOf(pending, QuestionDraft()))
+        assertNull(choiceOf(pending, worded(pending, QuestionDraft(), "  ")))
+        assertNull(choiceOf(extras, ticked(extras, ticked(extras, QuestionDraft(), 1), 1)))
+        assertNull(choicesOf(listOf(pending, extras), listOf(ticked(pending, QuestionDraft(), 0))))
+        assertNull(choicesOf(listOf(pending, extras), listOf(ticked(pending, QuestionDraft(), 0), QuestionDraft())))
+    }
+
+    @Test
+    fun a_calls_questions_are_answered_in_turn_and_sent_once_the_last_is_chosen() {
+        val first = ticked(pending, QuestionDraft(), 1)
+        val second = ticked(extras, QuestionDraft(), 0)
+        assertEquals(
+            listOf(QuestionChoice(listOf(2u), null), QuestionChoice(listOf(1u), null)),
+            choicesOf(listOf(pending, extras), listOf(first, second)),
+        )
+        // A lone question that takes one option is sent by choosing it; any other waits for the user to go on.
+        assertTrue(sentByChoosing(listOf(pending)))
+        assertFalse(sentByChoosing(listOf(extras)))
+        assertFalse(sentByChoosing(listOf(pending, pending)))
     }
 
     @Test
