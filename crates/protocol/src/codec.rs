@@ -436,6 +436,11 @@ mod tests {
             profile: None,
             model: None,
         });
+        round_trips(Ask::SetBotConnector {
+            id: "b1".into(),
+            connector: "slack".into(),
+            on: true,
+        });
         round_trips(Ask::OpenBotChat {
             id: "b1".into(),
             fresh: true,

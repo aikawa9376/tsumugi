@@ -83,6 +83,11 @@ const BOTS: &str = "CREATE TABLE IF NOT EXISTS bots (
      CREATE TABLE IF NOT EXISTS task_bots (
          issue TEXT PRIMARY KEY REFERENCES local_issues(id) ON DELETE CASCADE,
          bot TEXT NOT NULL
+     );
+     CREATE TABLE IF NOT EXISTS bot_connectors (
+         bot TEXT NOT NULL REFERENCES bots(id) ON DELETE CASCADE,
+         connector TEXT NOT NULL,
+         PRIMARY KEY (bot, connector)
      );";
 
 const MIGRATIONS: &[&str] = &[

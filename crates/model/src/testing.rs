@@ -399,6 +399,7 @@ impl ProjectBuilder {
             role: None,
             profile: None,
             model: None,
+            connectors: Vec::new(),
             home: home.into(),
         });
         self

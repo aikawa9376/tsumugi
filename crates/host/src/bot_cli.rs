@@ -11,7 +11,7 @@ use crate::delegation::Error;
 use crate::delegation::store::BotChange;
 use crate::watch::Watched;
 
-const USAGE: &str = "usage: tsumugi bot <list | roles | show <bot> | create --name <name> [--description <text>] [--role <role>] [--profile <profile>] [--model <model>] | edit <bot> [--name <name>] [--description <text>] [--role <role> | --no-role] [--profile <profile> | --default-profile] [--model <model> | --default-model] | delete <bot> | chat <bot> [--new] | tidy <bot> [--last | --on | --off] | prompt <bot-id> [--slack-reply] | reply-draft <bot-id> --session <session-id> --reference <reference> [--slack-reply]> --project <project> [--json] [--instance <name>]";
+const USAGE: &str = "usage: tsumugi bot <list | roles | show <bot> | create --name <name> [--description <text>] [--role <role>] [--profile <profile>] [--model <model>] | edit <bot> [--name <name>] [--description <text>] [--role <role> | --no-role] [--profile <profile> | --default-profile] [--model <model> | --default-model] | delete <bot> | chat <bot> [--new] | tidy <bot> [--last | --on | --off] | prompt <bot-id> [--slack-reply] | reply-draft <bot-id> --session <session-id> --reference <reference> [--slack-reply] | connector …> --project <project> [--json] [--instance <name>]";
 
 #[derive(Debug, PartialEq, Eq)]
 struct Asked {
@@ -170,6 +170,11 @@ fn parse(args: &[String]) -> Option<Asked> {
 
 /// `tsumugi bot <args>`. Returns the process exit code.
 pub fn cli(args: &[String]) -> i32 {
+    if let Some((verb, rest)) = args.split_first()
+        && verb == "connector"
+    {
+        return crate::bot_connector_cli::cli(rest, args);
+    }
     let Some(parsed) = parse(args) else {
         eprintln!("{USAGE}");
         return 2;
@@ -194,6 +199,11 @@ pub fn cli(args: &[String]) -> i32 {
 
 /// `tsumugi bot <args>` as the work host runs it.
 pub(crate) async fn run(watched: &Watched, args: &[String], input: Option<String>) -> Output {
+    if let Some((verb, rest)) = args.split_first()
+        && verb == "connector"
+    {
+        return crate::bot_connector_cli::run(watched, rest, input).await;
+    }
     let Some(asked) = parse(args) else {
         return Output {
             wrote: Err(USAGE.into()),
@@ -470,6 +480,9 @@ fn detail(bot: &Bot) -> String {
         bot.soul().display(),
         bot.memory().display()
     ));
+    if !bot.connectors.is_empty() {
+        text.push_str(&format!("\nconnectors: {}", bot.connectors.join(", ")));
+    }
     text
 }
 
@@ -626,6 +639,7 @@ mod tests {
             name: "Reviewer".into(),
             description: String::new(),
             role: Some("reviewer".into()),
+            connectors: Vec::new(),
             profile: None,
             model: None,
             home: "/h".into(),
@@ -652,6 +666,7 @@ mod tests {
             role: None,
             profile: Some("claude".into()),
             model: Some("opus".into()),
+            connectors: Vec::new(),
             home: "/data/projects/p1/bots/0123456789abcdef".into(),
         };
         assert_eq!(line(&bot), "01234567  Reviewer  [claude:opus]");
@@ -704,6 +719,7 @@ mod tests {
             profile: None,
             model: None,
             role: None,
+            connectors: Vec::new(),
             home: "/h".into(),
         };
         let last = crate::bots::tidy::Last {

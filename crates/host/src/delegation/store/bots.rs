@@ -3,6 +3,7 @@
 
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use tsumugi_model::bot::{self, Bot};
+use tsumugi_model::connector;
 
 use super::{Code, Error, Result, Store};
 
@@ -95,20 +96,63 @@ impl Store {
              WHERE project = ?1 ORDER BY seq",
         )?;
         let rows = query.query_map([project], read)?;
-        rows.collect::<std::result::Result<_, _>>()
-            .map_err(Into::into)
+        let mut bots: Vec<Bot> = rows.collect::<std::result::Result<_, _>>()?;
+        for bot in &mut bots {
+            bot.connectors = self.connectors_of(&bot.id)?;
+        }
+        Ok(bots)
     }
 
     /// The bot of `id`.
     pub fn bot(&self, id: &str) -> Result<Bot> {
-        self.connection
+        let mut bot = self
+            .connection
             .query_row(
                 "SELECT id, project, name, description, profile, model, role FROM bots WHERE id = ?1",
                 [id],
                 read,
             )
             .optional()?
-            .ok_or_else(|| Error::new(Code::NotFound, format!("No bot has the id {id}")))
+            .ok_or_else(|| Error::new(Code::NotFound, format!("No bot has the id {id}")))?;
+        bot.connectors = self.connectors_of(id)?;
+        Ok(bot)
+    }
+
+    /// The connectors turned on for the bot of `id`, in the catalog's order.
+    fn connectors_of(&self, id: &str) -> Result<Vec<String>> {
+        let mut query = self
+            .connection
+            .prepare("SELECT connector FROM bot_connectors WHERE bot = ?1")?;
+        let mut on: Vec<String> = query
+            .query_map([id], |row| row.get(0))?
+            .collect::<std::result::Result<_, _>>()?;
+        on.retain(|id| connector::find(id).is_some());
+        on.sort_by_key(|id| connector::CATALOG.iter().position(|c| c.id == id));
+        Ok(on)
+    }
+
+    /// Turn the connector `connector` on or off for the bot of `id`; either
+    /// is a no-op when it is so already.
+    pub fn set_bot_connector(&mut self, id: &str, connector: &str, on: bool) -> Result<Bot> {
+        if connector::find(connector).is_none() {
+            return Err(Error::new(
+                Code::Invalid,
+                format!("No connector is called {connector}"),
+            ));
+        }
+        self.bot(id)?;
+        if on {
+            self.connection.execute(
+                "INSERT OR IGNORE INTO bot_connectors (bot, connector) VALUES (?1, ?2)",
+                params![id, connector],
+            )?;
+        } else {
+            self.connection.execute(
+                "DELETE FROM bot_connectors WHERE bot = ?1 AND connector = ?2",
+                params![id, connector],
+            )?;
+        }
+        self.bot(id)
     }
 
     /// The bot `selector` names in the project `project` names.
@@ -181,6 +225,9 @@ impl Store {
         for schedule in self.tidy_schedules(id)? {
             self.delete_schedule(&schedule.id)?;
         }
+        // Foreign keys may be off on this connection; do not rely on a cascade.
+        self.connection
+            .execute("DELETE FROM bot_connectors WHERE bot = ?1", [id])?;
         self.connection
             .execute("DELETE FROM bots WHERE id = ?1", [id])?;
         Ok(kept)
@@ -268,6 +315,7 @@ fn read(row: &rusqlite::Row<'_>) -> rusqlite::Result<Bot> {
         profile: row.get(4)?,
         model: row.get(5)?,
         role: row.get(6)?,
+        connectors: Vec::new(),
         home: Default::default(),
     })
 }
@@ -519,5 +567,52 @@ mod tests {
         assert!(set_task_bot(&store.connection, &id, "p1", tsumugi_model::Set::To("b2")).is_err());
         set_task_bot(&store.connection, &id, "p1", tsumugi_model::Set::Clear).unwrap();
         assert_eq!(led(&store), None);
+    }
+
+    #[test]
+    fn a_bot_has_no_connector_until_it_is_enabled_and_enabling_twice_changes_nothing() {
+        let (_dir, mut store) = store();
+        project(&mut store, "p1");
+        store.create_bot("b1", "p1", "R", "", None, None).unwrap();
+        assert!(store.bot("b1").unwrap().connectors.is_empty());
+        store.set_bot_connector("b1", "google", true).unwrap();
+        store.set_bot_connector("b1", "slack", true).unwrap();
+        let again = store.set_bot_connector("b1", "slack", true).unwrap();
+        // The catalog's order, not the order they were turned on in.
+        assert_eq!(again.connectors, ["slack", "google"]);
+        assert_eq!(store.bots("p1").unwrap()[0].connectors, ["slack", "google"]);
+        let off = store.set_bot_connector("b1", "slack", false).unwrap();
+        assert_eq!(off.connectors, ["google"]);
+        assert_eq!(
+            store
+                .set_bot_connector("b1", "slack", false)
+                .unwrap()
+                .connectors,
+            ["google"]
+        );
+    }
+
+    #[test]
+    fn an_unknown_connector_is_refused() {
+        let (_dir, mut store) = store();
+        project(&mut store, "p1");
+        store.create_bot("b1", "p1", "R", "", None, None).unwrap();
+        let error = store.set_bot_connector("b1", "jira", true).unwrap_err();
+        assert_eq!(error.code, Code::Invalid);
+        assert!(store.set_bot_connector("nobody", "slack", true).is_err());
+    }
+
+    #[test]
+    fn deleting_a_bot_forgets_its_connectors() {
+        let (_dir, mut store) = store();
+        project(&mut store, "p1");
+        store.create_bot("b1", "p1", "R", "", None, None).unwrap();
+        store.set_bot_connector("b1", "slack", true).unwrap();
+        store.delete_bot("b1").unwrap();
+        let left: i64 = store
+            .connection
+            .query_row("SELECT COUNT(*) FROM bot_connectors", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(left, 0);
     }
 }

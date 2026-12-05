@@ -126,6 +126,22 @@ fn Sheet(asked: tsumugi_core::overlay::BotSheet) -> Element {
             }
         }
     };
+    let connector_toggle = {
+        let ask = ask.clone();
+        move |connector: &'static str| {
+            let mut ask = ask.clone();
+            move |event: Event<FormData>| {
+                ask(
+                    Ask::SetBotConnector {
+                        id: id(),
+                        connector: connector.to_owned(),
+                        on: event.checked(),
+                    },
+                    None,
+                );
+            }
+        }
+    };
     let reset = {
         let mut ask = ask.clone();
         move |_| {
@@ -228,6 +244,19 @@ fn Sheet(asked: tsumugi_core::overlay::BotSheet) -> Element {
                     div { class: "local-issue-actions",
                         Button { kind: "primary", disabled: busy() || name().trim().is_empty(), onclick: save,
                             if made { "Save" } else { "Make bot" }
+                        }
+                    }
+                }
+                if made {
+                    div { class: "local-issue-form",
+                        p { class: "adding-note", "Connectors give this bot's Claude Code sessions tools in other services. Each needs its own sign-in: run `tsumugi bot connector client` and `login` in a terminal." }
+                        for found in tsumugi_model::connector::CATALOG.iter() {
+                            label { key: "{found.id}", title: "{found.summary}",
+                                input { r#type: "checkbox", disabled: busy(),
+                                    checked: kept.as_ref().is_some_and(|b| b.connectors.iter().any(|c| c == found.id)),
+                                    onchange: connector_toggle(found.id) }
+                                " {found.label}"
+                            }
                         }
                     }
                 }

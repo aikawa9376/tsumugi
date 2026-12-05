@@ -1282,7 +1282,11 @@ async fn launch(
         // session only where its agent's sandbox lets one directory be.
         let writes = request.permissions != tsumugi_model::AgentPermissions::ReadOnly
             || crate::bots::writes_home_read_only(agent);
-        request.persona = Some(crate::bots::persona(bot, writes).await);
+        request.persona = Some(
+            crate::bots::persona_with(bot, writes, Some(agent == tsumugi_model::Agent::Claude))
+                .await,
+        );
+        request.connectors = crate::bots::connectors(bot);
         request.writable = vec![bot.home.clone()];
     }
     request.env = crate::daemon::agent_env();

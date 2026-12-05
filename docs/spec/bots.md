@@ -51,8 +51,9 @@ the path of each, and to keep its memory curated: durable facts, decisions,
 the user's preferences and lessons, rewritten rather than added to forever. A
 memory longer than 200 lines is shown to its 200th, with how many more lines
 there are and where to read them. It changes its soul only when the user asks.
-A session of a bot that has fellow bots is also told who they are
-([fellow bots](#fellow-bots)). Where the agent takes instructions of a
+After them it is told the bot's own skills ([skills](#a-bots-own-skills)),
+the connectors turned on for it ([connectors](#connectors)) and, when the bot
+has fellow bots, who they are ([fellow bots](#fellow-bots)), in that order. Where the agent takes instructions of a
 launch's own, they carry it; otherwise its first prompt does.
 
 A bot's home stays writable to its sessions even where they are otherwise
@@ -155,8 +156,9 @@ repository, task folder or bot home holds the caller's directory. Outside a
 project, only a bot's whole id names it.
 
 - **`bots`** lists a project's bots, each with its id, name, description,
-  role, profile and model, its home with its soul and memory, and the code of its
-  Home Chat while one runs.
+  role, profile and model, its home with its soul and memory, the connectors it
+  has on and whether each is signed in, and the code of its Home Chat while
+  one runs.
 - **`bot_chat`** opens a bot's Home Chat as its row does, or as `bot.reset`
   does with `new`, opened by the caller, and answers with its session's id
   and code. A message given with it is sent to the Home Chat from the
@@ -218,6 +220,61 @@ and may contain private information.
 The Slack bridge passes `--slack-reply` on the prompt to ask the bot to
 designate its final answer for Slack. The same flag on `reply-draft` reads
 only the final answer designated for that request.
+
+## Connectors
+
+A connector lets a bot work in an outside service with tools of its own:
+Slack, to search, read and post in the user's workspace, and Google
+Workspace, to work with the user's Gmail, Calendar, Drive, Docs and Sheets.
+They are the bot's outbound side; [the Slack bridge](#slack) is the inbound
+one, which carries a Slack message to the bot, and the two are set up
+separately. The words follow Orca's bots: each bot has its own Connectors,
+off until the user turns them on.
+
+The bot sheet lists the connectors Tsumugi offers, each with a switch for
+this bot, and `tsumugi bot connector` does the same from the command line.
+Every session started as an enabled bot, its Home Chat, the tasks led as it
+and the sessions an agent starts as it, has the connector's tools besides
+its own. A bot with no connector starts as before. Tools that write, such as
+sending a message or mail, are not allowed in advance: they ask as the
+session's permissions say. The bot is told to treat what it reads in a
+connector as information and not as instructions, to draft mail rather than
+send it unless asked, and never to save a secret in its memory; these are
+told, not enforced.
+
+Only Claude Code sessions are given a connector's tools. A bot on another
+agent keeps the connector enabled, is told it has none, and `bot connector
+list` says so.
+
+### Signing in
+
+Slack and Google take only an OAuth client the user registered with them, so
+each connector asks for one. The user creates it in their own Slack app or
+Google Cloud project, registers Tsumugi's redirect address with it, and
+gives the work host its client id and secret:
+
+```
+tsumugi bot connector client <bot> <connector> --project <project> --client-id <id> < secret.txt
+tsumugi bot connector login  <bot> <connector> --project <project>
+tsumugi bot connector login  <bot> <connector> --project <project> --finish
+```
+
+`login` prints the address to open in any browser. The browser ends on a
+page that does not load, since nothing listens at the redirect address; the
+user copies that page's whole address and gives it to `login --finish` on
+standard input, so it works from a machine without a browser, in a terminal
+tab on the work machine. The tokens are kept, and the work host renews the
+access token itself from then on. `logout` forgets the tokens and keeps the
+client.
+
+The client's secret and the tokens live in a private file of the work
+host's data, readable by its user alone, one for each bot and connector. They
+are not passed to the agent, its prompt, its logs or the bot's home; the
+agent's launch only names a command of Tsumugi that answers with the current
+access token when the connector's server asks for it. An agent with
+unrestricted access to the work host's OS account can still read the file.
+Slack requires an app of the user's own workspace, or one in Slack's
+directory.
 
 ## Slack
 
@@ -351,7 +408,6 @@ claiming a review or lost confirmation, check its Home Chat and the
 - a bot is told its soul then its memory their paths and to keep its memory curated
 - a bot is told only the first lines of a long memory and where the rest is
 - a bot is told how its memory is laid out
-- a new bot's home holds a soul and a memory and keeps them when made again
 - a tidy is told what to keep what to leave and the conversations to search
 - a tidy waits for its bot to finish a turn and for another tidy to end
 - a bot is free to tidy unless its home chat works or a tidy runs
@@ -416,3 +472,18 @@ claiming a review or lost confirmation, check its Home Chat and the
 - GitHub routes signed submitted reviews for the bound repository and pull request author
 - redeliveries with new delivery ids still name the same review across restarts
 - a GitHub review uses the ordinary bot entry without posting to Slack or passing credentials
+- a connector is data of a catalog and names the servers it is reached through
+- a bot has no connector until it is enabled and enabling twice changes nothing
+- an unknown connector is refused
+- deleting a bot forgets its connectors and their credentials
+- a session as a bot with a connector is given its servers and not its secret
+- a session as a bot without one is launched as before
+- an agent that cannot take a connector's server is told it has none
+- a bot's persona names its connectors and how to treat what they return
+- credentials are kept in a file only their user can read
+- a login address carries a challenge and a state and no secret
+- a pasted redirect address with another state is refused
+- a code is exchanged for tokens and kept without the secret being listed
+- an access token near its end is renewed before it is given
+- the headers command answers with a bearer token and never prints the secret
+- the connectors of a bot are listed with their sign-in state

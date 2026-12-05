@@ -642,6 +642,7 @@ mod tests {
             profile: None,
             model: None,
             role: None,
+            connectors: Vec::new(),
             home: home.to_path_buf(),
         }
     }

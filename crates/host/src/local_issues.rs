@@ -601,6 +601,7 @@ async fn start(issue: &tsumugi_model::LocalIssue) -> Result<(), String> {
         prompt,
         persona,
         writable: bot.iter().map(|bot| bot.home.clone()).collect(),
+        connectors: bot.as_ref().and_then(crate::bots::connectors),
         permissions,
         env: crate::daemon::agent_env(),
         started_ms: tsumugi_model::time::now_ms(),
@@ -674,6 +675,7 @@ mod tests {
             role: None,
             profile: Some("claude".into()),
             model: Some("opus".into()),
+            connectors: Vec::new(),
             home: Default::default(),
         };
         let chosen = TryAs {
