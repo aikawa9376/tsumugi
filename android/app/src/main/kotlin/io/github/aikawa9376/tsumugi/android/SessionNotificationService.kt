@@ -132,7 +132,6 @@ class SessionNotificationService : Service() {
                 .setContentIntent(activityIntent())
                 .build(),
         )
-        if (!observingNetwork) connectivity.activeNetwork?.let(network::available)
         if (!syncWatches(restartMachine = intent?.getStringExtra(BackgroundNotifications.RESTART_MACHINE))) {
             stopSelf(startId)
             return START_NOT_STICKY
