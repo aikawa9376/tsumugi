@@ -57,6 +57,7 @@ pub(crate) async fn create(
     project: String,
     name: String,
     description: String,
+    role: Option<String>,
     profile: Option<String>,
     model: Option<String>,
 ) -> crate::delegation::Result<Bot> {
@@ -64,13 +65,15 @@ pub(crate) async fn create(
         return Err(Error::new(Code::Invalid, "A bot needs an id Tsumugi made"));
     }
     refuse_profile(profile.as_deref())?;
+    let description = bot::described(&description, role.as_deref());
     let made = with_store(&root(), move |store| {
         let project = store.project_named(&project)?;
-        store.create_bot(
+        store.create_bot_as(
             &id,
             &project.id,
             &name,
             &description,
+            role.as_deref(),
             profile.as_deref(),
             model.as_deref(),
         )
@@ -87,9 +90,12 @@ pub(crate) async fn create(
 /// Make `bot`'s home with its starter soul and memory, leaving a file there
 /// already as it is.
 fn furnish(bot: &Bot) -> std::io::Result<()> {
-    std::fs::create_dir_all(&bot.home)?;
+    std::fs::create_dir_all(bot.skills())?;
     for (path, text) in [
-        (bot.soul(), bot::starter_soul(&bot.name, &bot.description)),
+        (
+            bot.soul(),
+            bot::starter_soul(&bot.name, &bot.description, bot.role.as_deref()),
+        ),
         (bot.memory(), bot::starter_memory(&bot.name)),
     ] {
         match std::fs::OpenOptions::new()
@@ -154,7 +160,26 @@ async fn published(watched: &Watched) -> crate::delegation::Result<()> {
 /// as they are now. `writable` says whether it can write its home.
 pub(crate) fn persona(bot: &Bot, writable: bool) -> String {
     let read = |path: PathBuf| std::fs::read_to_string(path).unwrap_or_default();
-    bot::instructions(bot, &read(bot.soul()), &read(bot.memory()), writable)
+    let mut told = bot::instructions(bot, &read(bot.soul()), &read(bot.memory()), writable);
+    told.push_str(&bot::skills_note(bot, &skills_of(bot)));
+    told
+}
+
+/// The skills in `bot`'s home, by name: each folder of its skills folder that
+/// holds a SKILL.md.
+fn skills_of(bot: &Bot) -> Vec<bot::Skill> {
+    let Ok(folders) = std::fs::read_dir(bot.skills()) else {
+        return Vec::new();
+    };
+    let mut skills: Vec<bot::Skill> = folders
+        .filter_map(Result::ok)
+        .filter_map(|folder| {
+            let path = folder.path().join(bot::SKILL);
+            bot::skill(&path, &std::fs::read_to_string(&path).ok()?)
+        })
+        .collect();
+    skills.sort_by(|a, b| a.name.cmp(&b.name));
+    skills
 }
 
 /// Whether a session of `agent` kept read-only can write a bot's home: only
@@ -359,6 +384,7 @@ pub(crate) fn view(bot: &Bot) -> serde_json::Value {
         "project": bot.project,
         "name": bot.name,
         "description": bot.description,
+        "role": bot.role,
         "profile": bot.profile,
         "model": bot.model,
         "home": bot.home,
@@ -377,6 +403,7 @@ mod tests {
             project: "p1".into(),
             name: "Reviewer".into(),
             description: "Reviews".into(),
+            role: None,
             profile: None,
             model: None,
             home: home.to_path_buf(),
@@ -407,6 +434,46 @@ mod tests {
         std::fs::write(bot.memory(), "kept").unwrap();
         furnish(&bot).unwrap();
         assert_eq!(std::fs::read_to_string(bot.memory()).unwrap(), "kept");
+    }
+
+    #[test]
+    fn a_new_bot_with_a_role_starts_from_its_template_s_soul_and_description() {
+        let dir = tempfile::tempdir().unwrap();
+        let bot = Bot {
+            role: Some("reviewer".into()),
+            description: bot::described("", Some("reviewer")),
+            ..bot(&dir.path().join("p1/bots/b1"))
+        };
+        furnish(&bot).unwrap();
+        let soul = std::fs::read_to_string(bot.soul()).unwrap();
+        assert!(soul.contains("# Reviewer") && soul.contains("Review changes before they land"));
+        assert!(!soul.contains('<'), "no blank to fill: {soul}");
+        assert_eq!(view(&bot)["role"], "reviewer");
+        assert!(view(&Bot { role: None, ..bot })["role"].is_null());
+    }
+
+    #[test]
+    fn a_session_as_a_bot_is_told_its_own_skills_from_its_home() {
+        let dir = tempfile::tempdir().unwrap();
+        let bot = bot(&dir.path().join("p1/bots/b1"));
+        furnish(&bot).unwrap();
+        assert!(
+            bot.skills().is_dir(),
+            "a new home has an empty skills folder"
+        );
+        assert!(!persona(&bot, true).contains("skills of your own"));
+        let release = bot.skills().join("release");
+        std::fs::create_dir_all(&release).unwrap();
+        std::fs::write(
+            release.join("SKILL.md"),
+            "---\nname: release\ndescription: Cuts a release\n---\nSteps",
+        )
+        .unwrap();
+        std::fs::create_dir_all(bot.skills().join("empty")).unwrap();
+        std::fs::write(bot.skills().join("stray.md"), "x").unwrap();
+        let told = persona(&bot, true);
+        assert!(told.contains("release: Cuts a release"), "{told}");
+        assert!(!told.contains("empty") && !told.contains("stray"));
     }
 
     #[test]

@@ -424,7 +424,16 @@ mod tests {
             project: "p1".into(),
             name: "Reviewer".into(),
             description: String::new(),
+            role: Some("reviewer".into()),
             profile: Some("claude".into()),
+            model: None,
+        });
+        round_trips(Ask::EditBot {
+            id: "b1".into(),
+            name: "Reviewer".into(),
+            description: String::new(),
+            role: None,
+            profile: None,
             model: None,
         });
         round_trips(Ask::OpenBotChat {

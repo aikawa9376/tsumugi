@@ -13,7 +13,7 @@ use tsumugi_model::{Agent, AgentPermissions, Exit, Rest, SessionCode, TerminalSe
 use super::{Code, Error, Message, MessageId, Readiness, Result, Session, SessionId};
 use crate::settings::Settings;
 
-const SCHEMA_VERSION: i64 = 31;
+const SCHEMA_VERSION: i64 = 32;
 
 mod attempts;
 mod bots;
@@ -1164,6 +1164,8 @@ fn migrate(connection: &mut Connection) -> Result<()> {
             migrate_priorities(&transaction)?;
         } else if schema == 30 {
             transaction.execute_batch(BOTS)?;
+        } else if schema == 31 {
+            migrate_bot_roles(&transaction)?;
         } else if let Some(step) = usize::try_from(schema - 1)
             .ok()
             .and_then(|at| MIGRATIONS.get(at))
@@ -1199,6 +1201,20 @@ fn migrate_priorities(db: &Connection) -> Result<()> {
              PRIMARY KEY (issue, after)
          );",
     )?;
+    Ok(())
+}
+
+/// A bot may have a role. The column is added only when missing, since a
+/// database brought back to an older version replays this step.
+fn migrate_bot_roles(db: &Connection) -> Result<()> {
+    let has_role = db.query_row(
+        "SELECT EXISTS(SELECT 1 FROM pragma_table_info('bots') WHERE name = 'role')",
+        [],
+        |row| row.get::<_, bool>(0),
+    )?;
+    if !has_role {
+        db.execute_batch("ALTER TABLE bots ADD COLUMN role TEXT;")?;
+    }
     Ok(())
 }
 

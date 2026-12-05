@@ -188,22 +188,34 @@ async fn answer(watched: &Watched, judged: &watch::Sender<Judged>, ask: Ask) -> 
             project,
             name,
             description,
+            role,
             profile,
             model,
-        } => crate::bots::create(watched, id, project, name, description, profile, model)
-            .await
-            .map(|_| Answer::Done)
-            .map_err(|error| error.message),
+        } => crate::bots::create(
+            watched,
+            id,
+            project,
+            name,
+            description,
+            role,
+            profile,
+            model,
+        )
+        .await
+        .map(|_| Answer::Done)
+        .map_err(|error| error.message),
         Ask::EditBot {
             id,
             name,
             description,
+            role,
             profile,
             model,
         } => {
             let change = crate::delegation::store::BotChange {
                 name: Some(name),
                 description: Some(description),
+                role: Some(role),
                 profile: Some(profile),
                 model: Some(model),
             };
