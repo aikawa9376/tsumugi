@@ -43,6 +43,12 @@ the last change it holds, so a window applies each patch on top of the one
 before it. A window that finds a number missing asks for the whole work
 again, and takes what follows the new snapshot.
 
+A window is never sent what its version cannot read: a work host leaves out
+of the work what a window that speaks an older version does not know, so that
+a window one version behind still shows the rest. A window that is sent work
+it cannot read says so and stops, instead of waiting for work that will not
+come.
+
 Each window connected is told only of what it shows. A change one window
 makes, such as a session started, ended or renamed, reaches every window that
 shows it.
@@ -60,6 +66,10 @@ with older hosts.
 - a session subscriber sees only changes to the states that can notify
 - a session subscriber's ping returns only a pong
 - a notification watch uses the lean greeting only with a host that speaks it
+- a window that speaks an older version is not sent a memory tidy among the schedules
+- a window that speaks the current version is sent every schedule
+- a snapshot or patch that cannot be read is told as an app too old for the host
+- an event of a kind the window does not know is skipped
 
 ## Requests and asks
 

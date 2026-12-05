@@ -178,7 +178,7 @@ impl Work {
         loop {
             match self.events.next().await? {
                 Some(line) => {
-                    if let Ok(event) = decode(&line) {
+                    if let Some(event) = read(&line)? {
                         return Ok(event);
                     }
                 }
@@ -216,6 +216,29 @@ impl Work {
                 return Ok(answer);
             }
         }
+    }
+}
+
+/// The event `line` tells, or none for one of a kind this app does not know,
+/// which a newer host may send. The work itself is not skippable: an app that
+/// cannot read a snapshot or a patch would wait for work that never comes.
+fn read(line: &str) -> Result<Option<Event>, LinkError> {
+    if let Ok(event) = decode(line) {
+        return Ok(Some(event));
+    }
+    let carries_work = serde_json::from_str::<serde_json::Value>(line)
+        .ok()
+        .and_then(|value| {
+            value
+                .get("type")?
+                .as_str()
+                .map(|t| matches!(t, "snapshot" | "patch"))
+        })
+        .unwrap_or(false);
+    if carries_work {
+        Err(LinkError::AppTooOld)
+    } else {
+        Ok(None)
     }
 }
 
@@ -855,6 +878,25 @@ mod tests {
         assert_eq!(versions(&[v(9)], &[v(10)]), Err(LinkError::AppTooOld));
         assert_eq!(versions(&[v(9)], &[v(8)]), Err(LinkError::HostTooOld));
         assert_eq!(versions(&[v(9)], &[]), Err(LinkError::HostTooOld));
+    }
+
+    #[test]
+    fn a_snapshot_or_patch_that_cannot_be_read_is_told_as_an_app_too_old_for_the_host() {
+        let work = encode(&Event::Snapshot(Box::new(work_with(&[("a", 1)]))));
+        assert!(matches!(read(&work), Ok(Some(Event::Snapshot(_)))));
+        for line in [
+            r#"{"type":"snapshot","seq":"nonsense"}"#,
+            r#"{"type":"patch","seq":1,"changes":[{"tree":{"kind":"no_such_change"}}]}"#,
+        ] {
+            assert_eq!(read(line).unwrap_err(), LinkError::AppTooOld, "{line}");
+        }
+        assert!(!LinkError::AppTooOld.passing());
+    }
+
+    #[test]
+    fn an_event_of_a_kind_the_window_does_not_know_is_skipped() {
+        assert_eq!(read(r#"{"type":"from_the_future","x":1}"#), Ok(None));
+        assert_eq!(read("not json"), Ok(None));
     }
 
     #[test]

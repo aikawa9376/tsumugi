@@ -23,6 +23,10 @@ pub const QUESTIONS_ANSWER: Version = Version(24);
 /// The first work protocol with a passive session-state stream.
 pub const SESSION_STATES: Version = Version(25);
 
+/// The first work protocol whose schedules can be a memory tidy. A host sends
+/// an older window the rest of the schedules, since it cannot read one.
+pub const TIDY_SCHEDULE: Version = Version(26);
+
 /// The versions this build speaks, oldest first.
 pub const SPOKEN: &[Version] = &[
     Version(20),
@@ -31,6 +35,7 @@ pub const SPOKEN: &[Version] = &[
     PROFILE_USAGE,
     QUESTIONS_ANSWER,
     SESSION_STATES,
+    TIDY_SCHEDULE,
 ];
 
 /// The version two peers work in: the newest both speak, or none.
