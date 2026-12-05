@@ -488,6 +488,7 @@ fn line(schedule: &Schedule) -> String {
     let last = schedule.last.as_ref().map_or("-", outcome_word);
     let wakes = match &schedule.target {
         ScheduleTarget::Session { code } => format!("  -> {code}"),
+        ScheduleTarget::Tidy { .. } => "  -> memory tidy".to_owned(),
         ScheduleTarget::Queue => String::new(),
     };
     let held = if schedule.held_ms.is_some() {
@@ -537,6 +538,9 @@ fn detail(schedule: &Schedule) -> String {
             schedule.profile.as_deref().unwrap_or("default")
         )),
         ScheduleTarget::Session { code } => text.push_str(&format!("\nwakes: session {code}")),
+        ScheduleTarget::Tidy { bot } => {
+            text.push_str(&format!("\ntidies: the memory of bot {bot}"))
+        }
     }
     text.push_str(&format!(
         "\nmissed-run grace: {} min",

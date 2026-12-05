@@ -4,7 +4,9 @@ A schedule asks an agent for the same work again and again. The work host
 keeps it and, each time it is due, queues its prompt as a local issue in the
 schedule's working directory, so the request waits its turn and runs as any
 other local issue does ([local issues](local-issues.md)). A schedule can instead
-wake a session that is already running ([waking a session](#waking-a-session)).
+wake a session that is already running ([waking a session](#waking-a-session)),
+or tidy a bot's memory ([bots](bots.md#tidying-the-memory)), which waits
+for the bot to be free as a tick waits for its session.
 Closing a window does not stop a schedule; the host runs it for as long as it
 runs.
 
@@ -18,7 +20,8 @@ minutes, from 5 minutes to 24 hours, counted from the Unix epoch so that the
 times are the same in every zone. Cron expressions, RRULEs, retries and checks
 before a run are not read.
 
-A schedule is always made paused. Enabling it allows its times from that moment
+A schedule is always made paused, except the nightly tidy made with a bot
+([bots](bots.md#tidying-the-memory)). Enabling it allows its times from that moment
 on; a time that passed before it was enabled, or while it was paused, never
 runs. Saving a local issue never gives it a schedule, and a schedule never
 starts anything by itself while it is paused. Changing a schedule's cadence or

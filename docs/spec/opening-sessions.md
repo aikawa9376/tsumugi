@@ -141,8 +141,9 @@ cannot act as another.
   and **`cancel_local_issue`** save, list, read, order, close, reopen and
   cancel local issues of the machine ([local issues](local-issues.md#from-an-agent)).
   An agent cannot start, retry or delete one.
-- **`bots`** lists a project's bots, and **`bot_chat`** opens a bot's Home
-  Chat, with a message for it if given ([bots](bots.md#from-an-agent)).
+- **`bots`** lists a project's bots, **`bot_chat`** opens a bot's Home
+  Chat, with a message for it if given, and **`bot_tidy`** tidies a bot's
+  memory ([bots](bots.md#from-an-agent)).
 - **`sessions`** lists the sessions Tsumugi runs, each with its id, code, name,
   workspace, the directory it runs in, how it stands and which session opened
   it. It can be narrowed to one repository or directory.

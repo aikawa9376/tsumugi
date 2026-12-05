@@ -10,6 +10,7 @@ mod clone;
 mod code;
 mod command;
 pub mod config;
+pub mod connector;
 pub mod conversation;
 pub mod cost;
 pub mod daemon;

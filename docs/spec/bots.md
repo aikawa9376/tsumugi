@@ -28,19 +28,92 @@ writes as any file; Tsumugi never rewrites them once made. `bot.delete`
 deletes a bot after asking, and its home with both files; the tasks it led
 stay.
 
+## Roles
+
+A bot may have a role, chosen in the sheet's Role menu when it is made or
+changed. Each role is a template of Markdown that ships with Tsumugi: the
+lead, reviewer, researcher, writer, ops and triage roles. A new bot made
+with a role gets its description, when none was typed, and the starting
+`SOUL.md` — purpose, persona and tone, boundaries — from the role's
+template, which the user then edits as any soul. Choosing a role in the
+sheet fills in the description at once, so it can be changed before the bot
+is made. A bot made without a role gets the blank headings; bots made
+before roles have none and work as they did.
+
+Changing a bot's role changes only the label kept with it, never its
+`SOUL.md`. The role is shown wherever bots are listed.
+
 ## What a bot is told
 
-Every session started as a bot is told first its soul, then its memory,
-each as the file says when the session starts or resumes, with the path of
-each, and to keep its memory curated: durable facts, decisions, the user's
-preferences and lessons, rewritten rather than added to forever. It changes
-its soul only when the user asks. Where the agent takes instructions of a
+Every session started as a bot is told first its soul, then the first lines
+of its memory, each as the file says when the session starts or resumes, with
+the path of each, and to keep its memory curated: durable facts, decisions,
+the user's preferences and lessons, rewritten rather than added to forever. A
+memory longer than 200 lines is shown to its 200th, with how many more lines
+there are and where to read them. It changes its soul only when the user asks.
+After them it is told the bot's own skills ([skills](#a-bots-own-skills)),
+the connectors turned on for it ([connectors](#connectors)) and, when the bot
+has fellow bots, who they are ([fellow bots](#fellow-bots)), in that order. Where the agent takes instructions of a
 launch's own, they carry it; otherwise its first prompt does.
 
 A bot's home stays writable to its sessions even where they are otherwise
 kept read-only, so a task's leader can keep its memory. Only Claude Code's
 read-only sessions can be given that; a bot leading a task on another agent
 says what to remember instead of writing it.
+
+## Memory
+
+A bot's memory is its `MEMORY.md`, one fact to a line and short, with the
+detail those lines point to in `memory/<topic>.md` beside it and notes of
+work that has ended in `memory/journal/`. A new bot's home has the folders; a
+home made before keeps working without them.
+
+## Tidying the memory
+
+A bot's memory is tidied from time to time: a session of the bot, apart from
+its Home Chat, reads what its recent conversations taught it (its Home Chat's
+and those of the tasks it led, since the last tidy) and rewrites `MEMORY.md`
+short, merging what repeats, dropping what no longer holds, and moving detail
+into `memory/` files and notes of work that has ended into `memory/journal/`.
+The tidy session is shown like any session, and the user can stop it.
+
+A tidy writes the memory and nothing else the user wrote: a `SOUL.md` it
+changed is put back when it ends. The memory it replaced and what changed
+stay in the bot's home, the latest ten of them, for the user to read and
+restore by hand.
+
+A tidy does not start while the bot's Home Chat is in the middle of a turn or
+another tidy of the bot runs. Each bot is tidied once a night, between 03:00
+and 08:00 of the work machine, by a schedule made with the bot and enabled
+([schedules](schedules.md)); the user can pause, change or delete it as any
+schedule. A time that comes while the bot is busy waits for its turn to end
+within the schedule's grace, and is otherwise skipped like any missed time.
+A schedule the user deleted is not made again unless they turn the nightly
+tidy on.
+
+## A bot's own skills
+
+A bot's home holds a `skills` folder, empty when the bot is made, for the
+bot's own procedures: each a folder with a `SKILL.md` in the format agents
+read, with its name and when to use it in its front matter. The user and the
+bot's own sessions add and edit them as any file. Every session started as
+the bot is told which skills it has, with what each is for and where it
+lies, and reads one when its work fits. This is told in words to any agent,
+so it does not depend on the agent loading skills itself, and the skills are
+the bot's alone rather than installed for every session
+([skills](skills.md)).
+
+## Fellow bots
+
+A session of a bot is told the other bots of its project, each with its name
+and what it is for, and how to consult one: `bot_chat` with a message, then
+`wait` for the answer. A consulted bot reads who asks and is told to answer
+that session with a message, so the answer returns to the asker, and both
+Home Chats show what was said.
+
+An exchange that began with a consult is bounded: when two sessions have sent
+each other twelve messages within an hour, a further message between them is
+refused, saying to stop and tell the user what is still open.
 
 ## Home Chat
 
@@ -83,12 +156,16 @@ repository, task folder or bot home holds the caller's directory. Outside a
 project, only a bot's whole id names it.
 
 - **`bots`** lists a project's bots, each with its id, name, description,
-  profile and model, its home with its soul and memory, and the code of its
-  Home Chat while one runs.
+  role, profile and model, its home with its soul and memory, the connectors it
+  has on and whether each is signed in, and the code of its Home Chat while
+  one runs.
 - **`bot_chat`** opens a bot's Home Chat as its row does, or as `bot.reset`
   does with `new`, opened by the caller, and answers with its session's id
   and code. A message given with it is sent to the Home Chat from the
   caller, as `send` sends one, so the caller can `wait` for an answer.
+- **`bot_tidy`** tidies a bot's memory now, in a session the caller opens,
+  and answers with its code. It is refused while the bot's Home Chat is in a
+  turn or another tidy of it runs.
 - **`start_session`** with `bot` starts the session as that bot, where and
   as it says otherwise: from the bot's soul and memory, and from its profile
   and model unless the start chooses others. Its home is writable as for
@@ -109,15 +186,21 @@ project, only a bot's whole id names it.
 tsumugi bot list --project <project>
 tsumugi bot show <bot> --project <project>
 tsumugi bot create --project <project> --name <name> [--description <text>]
-    [--profile <profile>] [--model <model>]
+    [--role <role>] [--profile <profile>] [--model <model>]
 tsumugi bot edit <bot> --project <project> [--name <name>] [--description <text>]
+    [--role <role> | --no-role]
     [--profile <profile> | --default-profile] [--model <model> | --default-model]
+tsumugi bot roles
 tsumugi bot delete <bot> --project <project>
 tsumugi bot chat <bot> --project <project> [--new]
+tsumugi bot tidy <bot> --project <project> [--last | --on | --off]
 ```
 
-`chat` opens the bot's Home Chat as its row does, and `--new` as `bot.reset`
-does.
+`roles` lists the roles with their descriptions; `--role` takes one of them,
+and an unknown role is refused. `chat` opens the bot's Home Chat as its row does, and `--new` as `bot.reset`
+does. `tidy` tidies the bot's memory now; `--last` shows how the last tidy
+ended and what it changed, and `--on` and `--off` turn the nightly tidy on and
+off.
 
 ### Local external entry
 
@@ -137,6 +220,61 @@ and may contain private information.
 The Slack bridge passes `--slack-reply` on the prompt to ask the bot to
 designate its final answer for Slack. The same flag on `reply-draft` reads
 only the final answer designated for that request.
+
+## Connectors
+
+A connector lets a bot work in an outside service with tools of its own:
+Slack, to search, read and post in the user's workspace, and Google
+Workspace, to work with the user's Gmail, Calendar, Drive, Docs and Sheets.
+They are the bot's outbound side; [the Slack bridge](#slack) is the inbound
+one, which carries a Slack message to the bot, and the two are set up
+separately. The words follow Orca's bots: each bot has its own Connectors,
+off until the user turns them on.
+
+The bot sheet lists the connectors Tsumugi offers, each with a switch for
+this bot, and `tsumugi bot connector` does the same from the command line.
+Every session started as an enabled bot, its Home Chat, the tasks led as it
+and the sessions an agent starts as it, has the connector's tools besides
+its own. A bot with no connector starts as before. Tools that write, such as
+sending a message or mail, are not allowed in advance: they ask as the
+session's permissions say. The bot is told to treat what it reads in a
+connector as information and not as instructions, to draft mail rather than
+send it unless asked, and never to save a secret in its memory; these are
+told, not enforced.
+
+Only Claude Code sessions are given a connector's tools. A bot on another
+agent keeps the connector enabled, is told it has none, and `bot connector
+list` says so.
+
+### Signing in
+
+Slack and Google take only an OAuth client the user registered with them, so
+each connector asks for one. The user creates it in their own Slack app or
+Google Cloud project, registers Tsumugi's redirect address with it, and
+gives the work host its client id and secret:
+
+```
+tsumugi bot connector client <bot> <connector> --project <project> --client-id <id> < secret.txt
+tsumugi bot connector login  <bot> <connector> --project <project>
+tsumugi bot connector login  <bot> <connector> --project <project> --finish
+```
+
+`login` prints the address to open in any browser. The browser ends on a
+page that does not load, since nothing listens at the redirect address; the
+user copies that page's whole address and gives it to `login --finish` on
+standard input, so it works from a machine without a browser, in a terminal
+tab on the work machine. The tokens are kept, and the work host renews the
+access token itself from then on. `logout` forgets the tokens and keeps the
+client.
+
+The client's secret and the tokens live in a private file of the work
+host's data, readable by its user alone, one for each bot and connector. They
+are not passed to the agent, its prompt, its logs or the bot's home; the
+agent's launch only names a command of Tsumugi that answers with the current
+access token when the connector's server asks for it. An agent with
+unrestricted access to the work host's OS account can still read the file.
+Slack requires an app of the user's own workspace, or one in Slack's
+directory.
 
 ## Slack
 
@@ -258,7 +396,40 @@ claiming a review or lost confirmation, check its Home Chat and the
 - deleting a bot removes its home and nothing else
 - a new bot's home holds a soul and a memory and keeps them when made again
 - a new bot's soul has headings to fill and its purpose
+- every role's template has a name a description and the three soul sections
+- a role is found by its name in any case and an unknown role is refused
+- a new bot with a role starts from its template's soul and description
+- a typed description is kept above the template's purpose
+- a bot made without a role keeps the blank headings
+- changing a bot's role leaves its soul as it is
+- a bot is kept with its role and a bot from before has none
+- the role is shown in a bot's listing
+- the bot sheet offers the roles and fills in the description of the one chosen
 - a bot is told its soul then its memory their paths and to keep its memory curated
+- a bot is told only the first lines of a long memory and where the rest is
+- a bot is told how its memory is laid out
+- a tidy is told what to keep what to leave and the conversations to search
+- a tidy waits for its bot to finish a turn and for another tidy to end
+- a bot is free to tidy unless its home chat works or a tidy runs
+- a tidy keeps the memory it replaces and what changed
+- a tidy that changed the soul has it put back
+- only the latest tidies are kept
+- a bot is tidied nightly between three and eight at a minute its id picks
+- a bot gets its nightly tidy once and a schedule the user removed stays removed
+- the nightly tidy is turned off and on without a second schedule
+- deleting a bot removes the schedule that tidies it
+- a tidy due while its bot is free is started once and queues nothing
+- a tidy due while its bot is busy is held as one until the bot is free
+- a tidy missed past the grace is skipped and a gone bot pauses the schedule
+- a tidy schedule is never queued as an issue
+- a tidy schedule starts a tidy for a bot that exists and pauses for one that is gone
+- a tidy is started shown or turned on and off
+- the last tidy is shown with what it changed
+- a bot is told its fellow bots and how to ask one
+- a consulted bot is told who asks and how to answer
+- two sessions that began with a consult are stopped after a bounded exchange
+- an exchange that began with no consult is not bounded
+- an exchange of other sessions does not count and old turns age out
 - a session as a bot is told its soul and memory as they are now
 - an agent without instructions of a launch reads its persona first in its prompt
 - a read-only session's shell may write only the directories given it
@@ -272,6 +443,11 @@ claiming a review or lost confirmation, check its Home Chat and the
 - a bot is made from its project and changed reset or deleted from its row
 - a bot's soul and memory are told from other markdown files
 - each verb takes what it names and a project
+- a new bot's home has an empty skills folder
+- a skill is introduced by its front matter or its folder
+- a bot is told which skills it has and where they lie
+- a session as a bot is told its own skills from its home
+- a bot is made and changed with a role from the command line
 - the picker lists a projects bots and their soul and memory once typed
 - choosing a bot opens its home chat and its soul or memory as a file
 - a session works in the project whose repository or task holds its directory
@@ -296,3 +472,18 @@ claiming a review or lost confirmation, check its Home Chat and the
 - GitHub routes signed submitted reviews for the bound repository and pull request author
 - redeliveries with new delivery ids still name the same review across restarts
 - a GitHub review uses the ordinary bot entry without posting to Slack or passing credentials
+- a connector is data of a catalog and names the servers it is reached through
+- a bot has no connector until it is enabled and enabling twice changes nothing
+- an unknown connector is refused
+- deleting a bot forgets its connectors and their credentials
+- a session as a bot with a connector is given its servers and not its secret
+- a session as a bot without one is launched as before
+- an agent that cannot take a connector's server is told it has none
+- a bot's persona names its connectors and how to treat what they return
+- credentials are kept in a file only their user can read
+- a login address carries a challenge and a state and no secret
+- a pasted redirect address with another state is refused
+- a code is exchanged for tokens and kept without the secret being listed
+- an access token near its end is renewed before it is given
+- the headers command answers with a bearer token and never prints the secret
+- the connectors of a bot are listed with their sign-in state

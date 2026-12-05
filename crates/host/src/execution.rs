@@ -84,6 +84,15 @@ pub struct StartRequest {
     pub persona: Option<String>,
     /// Directories it may write though it is kept read-only: a bot's home.
     pub writable: Vec<PathBuf>,
+    /// The connectors of the bot it starts as, whose servers it is given.
+    pub connectors: Option<BotConnectors>,
+}
+
+/// The connectors turned on for a bot, by id, with the bot's own.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BotConnectors {
+    pub bot: String,
+    pub ids: Vec<String>,
 }
 
 pub use tsumugi_model::ModelSource;
@@ -304,6 +313,12 @@ pub fn resolve(
         ));
     }
     let adapter = agents::adapter(request.agent);
+    // Only Claude Code's launch takes a connector's server; the persona told
+    // the others they have none.
+    let given = request
+        .connectors
+        .take()
+        .filter(|c| !c.ids.is_empty() && request.agent == Agent::Claude);
     // A conversation Claude Code never wrote cannot be resumed: it ended
     // before its first prompt was sent. It is started again under its id.
     let unsaved = !request.fork
@@ -333,6 +348,13 @@ pub fn resolve(
             .unwrap_or_else(|| adapter.conversation()),
     };
     let mut args = adapter.integration_args(tsumugi_program, &crate::paths::instance_state());
+    if let Some(connectors) = given {
+        args.extend(crate::connectors::claude_args(
+            tsumugi_program,
+            &connectors.bot,
+            &connectors.ids,
+        ));
+    }
     if let Some(delegation) = &request.delegation {
         args.extend(delegation.args(request.agent, tsumugi_program));
         let scratch = crate::scratch::holds(

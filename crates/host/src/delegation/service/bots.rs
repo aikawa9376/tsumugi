@@ -176,6 +176,20 @@ pub(super) async fn bots(
         .await
 }
 
+/// What a bot's Home Chat reads of a consult: the question, and whom to
+/// answer and how.
+fn consult_body(caller: &Session, message: &str) -> String {
+    format!(
+        "{}\n\n---\n{} ({}) asks this and waits for your answer. Answer with `send` to {}, the \
+         whole answer in one message; ask back only what you cannot answer without. Do not reply \
+         to say you understood.",
+        message.trim(),
+        caller.name,
+        caller.code,
+        caller.code,
+    )
+}
+
 /// Open the Home Chat of the bot named, opened by the caller, and send it
 /// the caller's message.
 pub(super) async fn bot_chat(
@@ -190,8 +204,9 @@ pub(super) async fn bot_chat(
     let chat = opened.session;
     if let Some(message) = asked.message.filter(|m| !m.trim().is_empty()) {
         let (from, to) = (caller.id, chat.id);
+        let message = consult_body(caller, &message);
         context
-            .call(move |store| store.send(from, to, &message))
+            .call(move |store| store.consult(from, to, &message))
             .await?;
     }
     answer(serde_json::json!({
@@ -200,6 +215,20 @@ pub(super) async fn bot_chat(
         "id": chat.id,
         "code": chat.code,
         "name": chat.name,
+    }))
+}
+
+/// Tidy the memory of the bot named, in a session the caller opens.
+pub(super) async fn bot_tidy(
+    context: &Context,
+    caller: &Session,
+    asked: protocol::BotTidy,
+) -> Result<Value> {
+    let bot = named_for(context, caller, asked.project, asked.bot).await?;
+    let tidy = crate::bots::tidy::start(&context.watched, bot.id.clone(), Some(caller.id)).await?;
+    answer(serde_json::json!({
+        "bot": crate::bots::view(&bot),
+        "tidy": {"id": tidy.id, "code": tidy.code, "name": tidy.name},
     }))
 }
 
@@ -288,8 +317,10 @@ mod tests {
             project: "p1".into(),
             name: "Reviewer".into(),
             description: String::new(),
+            role: None,
             profile: Some("codex".into()),
             model: Some("gpt-5".into()),
+            connectors: Vec::new(),
             home: PathBuf::new(),
         };
         let start = |json: serde_json::Value| {
@@ -312,14 +343,26 @@ mod tests {
     }
 
     #[test]
+    fn a_consulted_bot_is_told_who_asks_and_how_to_answer() {
+        let caller = crate::testing::record("Releaser").build();
+        let told = consult_body(&caller, "  What is the release flow?\n");
+        assert!(told.starts_with("What is the release flow?\n"), "{told}");
+        assert!(told.contains(&caller.code.to_string()), "{told}");
+        assert!(told.contains("`send`"), "{told}");
+        assert!(told.contains("Releaser"), "{told}");
+    }
+
+    #[test]
     fn a_project_lists_its_bots_with_the_home_chat_that_runs() {
         let bot = Bot {
             id: "b1".into(),
             project: "p1".into(),
             name: "Reviewer".into(),
             description: String::new(),
+            role: None,
             profile: None,
             model: None,
+            connectors: Vec::new(),
             home: "/data/projects/p1/bots/b1".into(),
         };
         let chat = crate::testing::record("Reviewer")

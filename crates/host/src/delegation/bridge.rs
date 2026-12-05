@@ -131,13 +131,18 @@ fn tools() -> Vec<Value> {
         ),
         tool(
             "bots",
-            "List the bots of your project, or of the `project` named: agents the project keeps with a name, a purpose and a memory of their own, each with its id, description, profile and model, its home with its SOUL.md and MEMORY.md, and the code of its Home Chat while one runs. Hand a bot a part of your work that fits its purpose: write to its Home Chat with `bot_chat`, or start a session as it with `start_session` and `bot`.",
+            "List the bots of your project, or of the `project` named: agents the project keeps with a name, a purpose and a memory of their own, each with its id, description, role, profile and model, its home with its SOUL.md and MEMORY.md, and the code of its Home Chat while one runs. Hand a bot a part of your work that fits its purpose: write to its Home Chat with `bot_chat`, or start a session as it with `start_session` and `bot`.",
             schemars::schema_for!(super::protocol::Bots),
         ),
         tool(
             "bot_chat",
-            "Open a bot's Home Chat, its own session in its home, as the user does from its row: the one running, else its last conversation resumed, else a new one; `new` starts a new conversation. Give `message` to send it what you ask of it; it answers with the Home Chat's code, to `send` it more and to `wait` for its reply. A bot is named by its name or id, in your project unless you name another.",
+            "Open a bot's Home Chat, its own session in its home, as the user does from its row: the one running, else its last conversation resumed, else a new one; `new` starts a new conversation. Give `message` to send it what you ask of it; it answers with the Home Chat's code, to `send` it more and to `wait` for its reply. A bot is named by its name or id, in your project unless you name another. To consult a fellow bot, ask one question with everything it needs and `wait` for its answer, which it sends you as a message; two sessions that consult each other are stopped after twelve messages in an hour, and then you tell the user what is still open.",
             schemars::schema_for!(super::protocol::BotChat),
+        ),
+        tool(
+            "bot_tidy",
+            "Tidy a bot's memory now, as its nightly tidy does: a session of the bot reads what its recent conversations taught it and rewrites its MEMORY.md short, moving detail into memory/ files. It writes nothing else; the memory it replaced and what changed are kept in the bot's home, in its tidy folder. Refused while the bot's Home Chat is in the middle of a turn or another tidy of it runs. Answers with the tidy session's code. Do it only when the user asks you to.",
+            schemars::schema_for!(super::protocol::BotTidy),
         ),
         tool(
             "add_resource",
@@ -388,6 +393,7 @@ fn command(name: &str, arguments: Value) -> std::result::Result<Command, String>
         }
         "bots" => Command::Bots(serde_json::from_value(arguments).map_err(parsed)?),
         "bot_chat" => Command::BotChat(serde_json::from_value(arguments).map_err(parsed)?),
+        "bot_tidy" => Command::BotTidy(serde_json::from_value(arguments).map_err(parsed)?),
         "resources" => Command::Resources(serde_json::from_value(arguments).map_err(parsed)?),
         "add_task_repository" => {
             Command::AddTaskRepository(serde_json::from_value(arguments).map_err(parsed)?)
@@ -1532,6 +1538,7 @@ mod tests {
                 "resources",
                 "bots",
                 "bot_chat",
+                "bot_tidy",
                 "add_resource",
                 "remove_resource",
                 "send",

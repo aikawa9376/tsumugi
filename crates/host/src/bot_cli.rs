@@ -11,7 +11,7 @@ use crate::delegation::Error;
 use crate::delegation::store::BotChange;
 use crate::watch::Watched;
 
-const USAGE: &str = "usage: tsumugi bot <list | show <bot> | create --name <name> [--description <text>] [--profile <profile>] [--model <model>] | edit <bot> [--name <name>] [--description <text>] [--profile <profile> | --default-profile] [--model <model> | --default-model] | delete <bot> | chat <bot> [--new] | prompt <bot-id> [--slack-reply] | reply-draft <bot-id> --session <session-id> --reference <reference> [--slack-reply]> --project <project> [--json] [--instance <name>]";
+const USAGE: &str = "usage: tsumugi bot <list | roles | show <bot> | create --name <name> [--description <text>] [--role <role>] [--profile <profile>] [--model <model>] | edit <bot> [--name <name>] [--description <text>] [--role <role> | --no-role] [--profile <profile> | --default-profile] [--model <model> | --default-model] | delete <bot> | chat <bot> [--new] | tidy <bot> [--last | --on | --off] | prompt <bot-id> [--slack-reply] | reply-draft <bot-id> --session <session-id> --reference <reference> [--slack-reply] | connector …> --project <project> [--json] [--instance <name>]";
 
 #[derive(Debug, PartialEq, Eq)]
 struct Asked {
@@ -23,10 +23,12 @@ struct Asked {
 #[derive(Debug, PartialEq, Eq)]
 enum What {
     List,
+    Roles,
     Show(String),
     Create {
         name: String,
         description: Option<String>,
+        role: Option<String>,
         profile: Option<String>,
         model: Option<String>,
     },
@@ -35,6 +37,12 @@ enum What {
     Chat {
         bot: String,
         fresh: bool,
+    },
+    /// Tidy the bot's memory now, show what the last tidy changed, or turn
+    /// its nightly tidy on or off.
+    Tidy {
+        bot: String,
+        mode: Tidying,
     },
     Prompt {
         bot: String,
@@ -48,13 +56,23 @@ enum What {
     },
 }
 
+/// What `tidy` does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Tidying {
+    Now,
+    Last,
+    Nightly(bool),
+}
+
 fn parse(args: &[String]) -> Option<Asked> {
     let (verb, mut rest) = args.split_first()?;
     let (mut json, mut fresh) = (false, false);
+    let mut tidying: Option<Tidying> = None;
     let mut slack_reply = false;
     let mut project = None;
     let (mut session, mut reference) = (None, None);
     let (mut name, mut description) = (None, None);
+    let mut role: Option<Option<String>> = None;
     let (mut profile, mut model): (Option<Option<String>>, Option<Option<String>>) = (None, None);
     let mut words: Vec<String> = Vec::new();
     while let Some((word, after)) = rest.split_first() {
@@ -74,6 +92,8 @@ fn parse(args: &[String]) -> Option<Asked> {
             ("create" | "edit", "--description") if description.is_none() => {
                 description = Some(value()?);
             }
+            ("create" | "edit", "--role") if role.is_none() => role = Some(Some(value()?)),
+            ("edit", "--no-role") if role.is_none() => role = Some(None),
             ("create" | "edit", "--profile") if profile.is_none() => {
                 profile = Some(Some(value()?));
             }
@@ -81,6 +101,9 @@ fn parse(args: &[String]) -> Option<Asked> {
             ("edit", "--default-profile") if profile.is_none() => profile = Some(None),
             ("edit", "--default-model") if model.is_none() => model = Some(None),
             ("chat", "--new") if !fresh => fresh = true,
+            ("tidy", "--last") if tidying.is_none() => tidying = Some(Tidying::Last),
+            ("tidy", "--on") if tidying.is_none() => tidying = Some(Tidying::Nightly(true)),
+            ("tidy", "--off") if tidying.is_none() => tidying = Some(Tidying::Nightly(false)),
             ("reply-draft", "--session") if session.is_none() => session = Some(value()?),
             ("reply-draft", "--reference") if reference.is_none() => reference = Some(value()?),
             ("prompt" | "reply-draft", "--slack-reply") if !slack_reply => slack_reply = true,
@@ -90,21 +113,28 @@ fn parse(args: &[String]) -> Option<Asked> {
     }
     let what = match (verb.as_str(), words.as_slice()) {
         ("list", []) => What::List,
+        ("roles", []) => What::Roles,
         ("show", [bot]) => What::Show(bot.clone()),
         ("create", []) => What::Create {
             name: name?,
             description,
+            role: role.flatten(),
             profile: profile.flatten(),
             model: model.flatten(),
         },
         ("edit", [bot])
-            if name.is_some() || description.is_some() || profile.is_some() || model.is_some() =>
+            if name.is_some()
+                || description.is_some()
+                || role.is_some()
+                || profile.is_some()
+                || model.is_some() =>
         {
             What::Edit(
                 bot.clone(),
                 BotChange {
                     name,
                     description,
+                    role,
                     profile,
                     model,
                 },
@@ -114,6 +144,10 @@ fn parse(args: &[String]) -> Option<Asked> {
         ("chat", [bot]) => What::Chat {
             bot: bot.clone(),
             fresh,
+        },
+        ("tidy", [bot]) => What::Tidy {
+            bot: bot.clone(),
+            mode: tidying.unwrap_or(Tidying::Now),
         },
         ("prompt", [bot]) => What::Prompt {
             bot: bot.clone(),
@@ -136,6 +170,11 @@ fn parse(args: &[String]) -> Option<Asked> {
 
 /// `tsumugi bot <args>`. Returns the process exit code.
 pub fn cli(args: &[String]) -> i32 {
+    if let Some((verb, rest)) = args.split_first()
+        && verb == "connector"
+    {
+        return crate::bot_connector_cli::cli(rest, args);
+    }
     let Some(parsed) = parse(args) else {
         eprintln!("{USAGE}");
         return 2;
@@ -160,6 +199,11 @@ pub fn cli(args: &[String]) -> i32 {
 
 /// `tsumugi bot <args>` as the work host runs it.
 pub(crate) async fn run(watched: &Watched, args: &[String], input: Option<String>) -> Output {
+    if let Some((verb, rest)) = args.split_first()
+        && verb == "connector"
+    {
+        return crate::bot_connector_cli::run(watched, rest, input).await;
+    }
     let Some(asked) = parse(args) else {
         return Output {
             wrote: Err(USAGE.into()),
@@ -169,7 +213,14 @@ pub(crate) async fn run(watched: &Watched, args: &[String], input: Option<String
     };
     let effects_possible = !matches!(
         asked.what,
-        What::List | What::Show(_) | What::ReplyDraft { .. }
+        What::List
+            | What::Roles
+            | What::Show(_)
+            | What::ReplyDraft { .. }
+            | What::Tidy {
+                mode: Tidying::Last,
+                ..
+            }
     );
     let json = asked.json;
     match carry_out(watched, asked.project, asked.what, input).await {
@@ -196,11 +247,18 @@ pub(crate) async fn run(watched: &Watched, args: &[String], input: Option<String
 
 enum Shown {
     All(Vec<Bot>),
+    Roles,
     One(Bot),
     Gone(Bot),
     Chat(Bot, crate::bots::Chat),
     Prompt(crate::bots::Delivered),
     ReplyDraft(Option<String>),
+    /// A tidy started, as the session it is.
+    Tidy(Bot, tsumugi_model::SessionCode),
+    /// How the last tidy ended, and what it changed.
+    TidyLast(Bot, Option<(crate::bots::tidy::Last, String)>),
+    /// Whether the nightly tidy is on now.
+    Nightly(Bot, bool),
 }
 
 async fn carry_out(
@@ -224,10 +282,12 @@ async fn carry_out(
             bots::homed(&mut found, &crate::projects::projects_root());
             Shown::All(found.bots)
         }
+        What::Roles => Shown::Roles,
         What::Show(bot) => Shown::One(bots::named(project, bot).await?),
         What::Create {
             name,
             description,
+            role,
             profile,
             model,
         } => Shown::One(
@@ -237,6 +297,7 @@ async fn carry_out(
                 project,
                 name,
                 description.unwrap_or_default(),
+                role,
                 profile,
                 model,
             )
@@ -254,6 +315,31 @@ async fn carry_out(
             let found = bots::named(project, bot).await?;
             let opened = bots::open_chat(watched, found.id.clone(), fresh, None).await?;
             Shown::Chat(found, opened.chat)
+        }
+        What::Tidy { bot, mode } => {
+            let found = bots::named(project, bot).await?;
+            match mode {
+                Tidying::Now => {
+                    let chat = bots::tidy::start(watched, found.id.clone(), None).await?;
+                    Shown::Tidy(found, chat.code)
+                }
+                Tidying::Last => {
+                    let last = bots::tidy::last(&found)
+                        .map(|last| (last, bots::tidy::last_diff(&found).unwrap_or_default()));
+                    Shown::TidyLast(found, last)
+                }
+                Tidying::Nightly(on) => {
+                    let id = found.clone();
+                    with_store(&root(), move |store| {
+                        bots::tidy::set_nightly(store, &id, on, tsumugi_model::time::now_ms())
+                    })
+                    .await?;
+                    crate::schedules::publish(watched)
+                        .await
+                        .map_err(Error::storage)?;
+                    Shown::Nightly(found, on)
+                }
+            }
         }
         What::Prompt { bot, slack_reply } => Shown::Prompt(
             bots::prompt(
@@ -284,17 +370,35 @@ fn render(shown: &Shown, json: bool) -> String {
     if json {
         let result = match shown {
             Shown::All(all) => json!({"bots": all.iter().map(view).collect::<Vec<_>>()}),
+            Shown::Roles => json!({"roles": roles_view()}),
             Shown::One(bot) => json!({"bot": view(bot)}),
             Shown::Gone(bot) => json!({"deleted": view(bot)}),
             Shown::Chat(bot, chat) => json!({"bot": view(bot), "chat": chat.word()}),
             Shown::Prompt(delivery) => json!(delivery),
             Shown::ReplyDraft(text) => json!({"text": text}),
+            Shown::Tidy(bot, code) => json!({"bot": view(bot), "tidy": {"code": code}}),
+            Shown::TidyLast(bot, last) => json!({
+                "bot": view(bot),
+                "last": last.as_ref().map(|(last, diff)| json!({
+                    "started_ms": last.started_ms,
+                    "ended_ms": last.ended_ms,
+                    "changed": last.changed,
+                    "soul_restored": last.soul_restored,
+                    "diff": diff,
+                })),
+            }),
+            Shown::Nightly(bot, on) => json!({"bot": view(bot), "nightly_tidy": on}),
         };
         return json!({"ok": true, "result": result}).to_string();
     }
     match shown {
         Shown::All(all) if all.is_empty() => "No bots".into(),
         Shown::All(all) => all.iter().map(line).collect::<Vec<_>>().join("\n"),
+        Shown::Roles => tsumugi_model::bot::roles()
+            .iter()
+            .map(|role| format!("{}  {}", role.id, role.description))
+            .collect::<Vec<_>>()
+            .join("\n"),
         Shown::One(bot) => detail(bot),
         Shown::Gone(bot) => format!("Deleted {} and its home", bot.name),
         Shown::Chat(bot, Chat::Running(_)) => format!("{}'s Home Chat runs already", bot.name),
@@ -305,7 +409,41 @@ fn render(shown: &Shown, json: bool) -> String {
             delivery.code, delivery.reference
         ),
         Shown::ReplyDraft(text) => text.clone().unwrap_or_else(|| "No reply available".into()),
+        Shown::Tidy(bot, code) => {
+            format!("Started tidying {}'s memory in session {code}", bot.name)
+        }
+        Shown::TidyLast(bot, None) => format!("{} has not been tidied yet", bot.name),
+        Shown::TidyLast(bot, Some((last, diff))) => {
+            let mut text = format!(
+                "The last tidy of {}'s memory {}",
+                bot.name,
+                if last.changed {
+                    "changed it:"
+                } else {
+                    "changed nothing"
+                }
+            );
+            if last.soul_restored {
+                text.push_str("\nIt changed SOUL.md, which was put back.");
+            }
+            if !diff.is_empty() {
+                text.push('\n');
+                text.push_str(diff.trim_end());
+            }
+            text
+        }
+        Shown::Nightly(bot, true) => format!("{}'s memory is tidied each night", bot.name),
+        Shown::Nightly(bot, false) => {
+            format!("{}'s memory is no longer tidied each night", bot.name)
+        }
     }
+}
+
+fn roles_view() -> Vec<serde_json::Value> {
+    tsumugi_model::bot::roles()
+        .iter()
+        .map(|r| json!({"id": r.id, "name": r.name, "description": r.description}))
+        .collect()
 }
 
 fn launch(bot: &Bot) -> String {
@@ -318,15 +456,22 @@ fn launch(bot: &Bot) -> String {
 
 fn line(bot: &Bot) -> String {
     format!(
-        "{}  {}  [{}]",
+        "{}  {}{}  [{}]",
         &bot.id[..bot.id.len().min(8)],
         bot.name,
+        bot.role
+            .as_deref()
+            .map(|role| format!(" ({role})"))
+            .unwrap_or_default(),
         launch(bot)
     )
 }
 
 fn detail(bot: &Bot) -> String {
     let mut text = format!("{}\nid: {}\nstarts as: {}", bot.name, bot.id, launch(bot));
+    if let Some(role) = &bot.role {
+        text.push_str(&format!("\nrole: {role}"));
+    }
     if !bot.description.is_empty() {
         text.push_str(&format!("\n\n{}", bot.description));
     }
@@ -335,6 +480,9 @@ fn detail(bot: &Bot) -> String {
         bot.soul().display(),
         bot.memory().display()
     ));
+    if !bot.connectors.is_empty() {
+        text.push_str(&format!("\nconnectors: {}", bot.connectors.join(", ")));
+    }
     text
 }
 
@@ -370,6 +518,7 @@ mod tests {
             Some(What::Create {
                 name: "Reviewer".into(),
                 description: None,
+                role: None,
                 profile: Some("claude".into()),
                 model: Some("opus".into())
             })
@@ -432,14 +581,92 @@ mod tests {
     }
 
     #[test]
+    fn a_bot_is_made_and_changed_with_a_role_from_the_command_line() {
+        assert_eq!(asked(&["roles", "--project", "ec"]), Some(What::Roles));
+        assert_eq!(
+            asked(&[
+                "create",
+                "--project",
+                "ec",
+                "--name",
+                "R",
+                "--role",
+                "reviewer"
+            ]),
+            Some(What::Create {
+                name: "R".into(),
+                description: None,
+                role: Some("reviewer".into()),
+                profile: None,
+                model: None,
+            })
+        );
+        assert_eq!(
+            asked(&["edit", "rev", "--project", "ec", "--role", "ops"]),
+            Some(What::Edit(
+                "rev".into(),
+                BotChange {
+                    role: Some(Some("ops".into())),
+                    ..Default::default()
+                }
+            ))
+        );
+        assert_eq!(
+            asked(&["edit", "rev", "--project", "ec", "--no-role"]),
+            Some(What::Edit(
+                "rev".into(),
+                BotChange {
+                    role: Some(None),
+                    ..Default::default()
+                }
+            ))
+        );
+        assert_eq!(
+            asked(&["create", "--project", "ec", "--name", "R", "--no-role"]),
+            None
+        );
+        assert_eq!(
+            asked(&["edit", "rev", "--project", "ec", "--role", "a", "--no-role"]),
+            None
+        );
+    }
+
+    #[test]
+    fn the_role_is_shown_in_a_bot_s_listing() {
+        let bot = Bot {
+            id: "0123456789abcdef".into(),
+            project: "p1".into(),
+            name: "Reviewer".into(),
+            description: String::new(),
+            role: Some("reviewer".into()),
+            connectors: Vec::new(),
+            profile: None,
+            model: None,
+            home: "/h".into(),
+        };
+        assert_eq!(
+            line(&bot),
+            "01234567  Reviewer (reviewer)  [default profile]"
+        );
+        assert!(detail(&bot).contains("role: reviewer"));
+        let listed = render(&Shown::Roles, false);
+        assert!(listed.contains("reviewer  Reviews changes"), "{listed}");
+        let json: serde_json::Value =
+            serde_json::from_str(&render(&Shown::One(bot), true)).unwrap();
+        assert_eq!(json["result"]["bot"]["role"], "reviewer");
+    }
+
+    #[test]
     fn a_bot_is_shown_with_its_launch_and_files() {
         let bot = Bot {
             id: "0123456789abcdef".into(),
             project: "p1".into(),
             name: "Reviewer".into(),
             description: "Reviews".into(),
+            role: None,
             profile: Some("claude".into()),
             model: Some("opus".into()),
+            connectors: Vec::new(),
             home: "/data/projects/p1/bots/0123456789abcdef".into(),
         };
         assert_eq!(line(&bot), "01234567  Reviewer  [claude:opus]");
@@ -449,5 +676,67 @@ mod tests {
         let json: serde_json::Value =
             serde_json::from_str(&render(&Shown::One(bot), true)).unwrap();
         assert_eq!(json["result"]["bot"]["name"], "Reviewer");
+    }
+
+    #[test]
+    fn a_tidy_is_started_shown_or_turned_on_and_off() {
+        let tidy = |mode| {
+            Some(What::Tidy {
+                bot: "rev".into(),
+                mode,
+            })
+        };
+        assert_eq!(
+            asked(&["tidy", "rev", "--project", "ec"]),
+            tidy(Tidying::Now)
+        );
+        assert_eq!(
+            asked(&["tidy", "rev", "--project", "ec", "--last"]),
+            tidy(Tidying::Last)
+        );
+        assert_eq!(
+            asked(&["tidy", "rev", "--project", "ec", "--off"]),
+            tidy(Tidying::Nightly(false))
+        );
+        assert_eq!(
+            asked(&["tidy", "rev", "--project", "ec", "--on"]),
+            tidy(Tidying::Nightly(true))
+        );
+        assert_eq!(
+            asked(&["tidy", "rev", "--project", "ec", "--on", "--off"]),
+            None
+        );
+        assert_eq!(asked(&["chat", "rev", "--project", "ec", "--off"]), None);
+    }
+
+    #[test]
+    fn the_last_tidy_is_shown_with_what_it_changed() {
+        let bot = Bot {
+            id: "b1".into(),
+            project: "p1".into(),
+            name: "Reviewer".into(),
+            description: String::new(),
+            profile: None,
+            model: None,
+            role: None,
+            connectors: Vec::new(),
+            home: "/h".into(),
+        };
+        let last = crate::bots::tidy::Last {
+            started_ms: 1,
+            ended_ms: 2,
+            changed: true,
+            soul_restored: true,
+        };
+        let shown = render(
+            &Shown::TidyLast(bot.clone(), Some((last, "- a\n+ b\n".into()))),
+            false,
+        );
+        assert!(
+            shown.contains("changed it") && shown.contains("- a\n+ b"),
+            "{shown}"
+        );
+        assert!(shown.contains("SOUL.md"), "{shown}");
+        assert!(render(&Shown::TidyLast(bot, None), false).contains("not been tidied"));
     }
 }

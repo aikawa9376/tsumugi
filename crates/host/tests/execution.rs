@@ -807,3 +807,53 @@ fn a_command_agent_cannot_be_kept_read_only() {
     .unwrap_err();
     assert!(error.contains("read-only"), "{error}");
 }
+
+fn with_connectors(agent: Agent) -> StartRequest {
+    let mut request = request(agent, None);
+    request.delegation = Some(recorded(None));
+    // The persona is made with the bot's, which knows whether its agent takes
+    // the connectors' servers.
+    request.persona = Some(format!(
+        "You are R.\n\n{}",
+        tsumugi_model::bot::connectors_told(&["slack".into()], agent == Agent::Claude)
+    ));
+    request.connectors = Some(tsumugi_host::execution::BotConnectors {
+        bot: "b1".into(),
+        ids: vec!["slack".into()],
+    });
+    request
+}
+
+#[test]
+fn claude_code_as_a_bot_with_a_connector_is_given_its_server_and_never_a_secret() {
+    let launch = resolve(
+        &Settings::default(),
+        with_connectors(Agent::Claude),
+        Path::new("/bin/tsumugi"),
+    )
+    .unwrap();
+    let all = launch.spawn.args.join("\n");
+    assert!(all.contains("https://mcp.slack.com/mcp"), "{all}");
+    assert!(
+        all.contains("/bin/tsumugi bot connector headers b1 slack"),
+        "{all}"
+    );
+    assert!(
+        all.contains("act as the user"),
+        "its persona names the connectors: {all}"
+    );
+    assert!(!all.contains("Bearer"), "{all}");
+}
+
+#[test]
+fn an_agent_that_cannot_take_a_connectors_server_is_launched_without_it_and_told_so() {
+    let launch = resolve(
+        &Settings::default(),
+        with_connectors(Agent::Codex),
+        Path::new("/bin/tsumugi"),
+    )
+    .unwrap();
+    let all = launch.spawn.args.join("\n");
+    assert!(!all.contains("mcp.slack.com"), "{all}");
+    assert!(all.contains("tools are not available here"), "{all}");
+}

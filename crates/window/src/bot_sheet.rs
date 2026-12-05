@@ -51,6 +51,7 @@ fn Sheet(asked: tsumugi_core::overlay::BotSheet) -> Element {
             .map(|b| b.description.clone())
             .unwrap_or_default()
     });
+    let mut role = use_signal(|| kept.as_ref().and_then(|b| b.role.clone()));
     let mut profile = use_signal(|| kept.as_ref().and_then(|b| b.profile.clone()));
     let mut model = use_signal(|| {
         kept.as_ref()
@@ -97,6 +98,7 @@ fn Sheet(asked: tsumugi_core::overlay::BotSheet) -> Element {
                     id: id(),
                     name: name(),
                     description: description(),
+                    role: role(),
                     profile: profile(),
                     model,
                 }
@@ -106,6 +108,7 @@ fn Sheet(asked: tsumugi_core::overlay::BotSheet) -> Element {
                     project: project.clone(),
                     name: name(),
                     description: description(),
+                    role: role(),
                     profile: profile(),
                     model,
                 }
@@ -120,6 +123,22 @@ fn Sheet(asked: tsumugi_core::overlay::BotSheet) -> Element {
             move |_| {
                 app.dispatch(Msg::BotSheetClose);
                 app.dispatch(Msg::OpenFile(environment.clone(), path.clone()));
+            }
+        }
+    };
+    let connector_toggle = {
+        let ask = ask.clone();
+        move |connector: &'static str| {
+            let mut ask = ask.clone();
+            move |event: Event<FormData>| {
+                ask(
+                    Ask::SetBotConnector {
+                        id: id(),
+                        connector: connector.to_owned(),
+                        on: event.checked(),
+                    },
+                    None,
+                );
             }
         }
     };
@@ -159,6 +178,7 @@ fn Sheet(asked: tsumugi_core::overlay::BotSheet) -> Element {
     } else {
         format!("New Bot · {project_name}")
     };
+    let chosen_role = role().unwrap_or_default();
     let chosen = profile().unwrap_or_default();
     let effective = profiles
         .iter()
@@ -182,6 +202,25 @@ fn Sheet(asked: tsumugi_core::overlay::BotSheet) -> Element {
                     label { r#for: "bot-description", "Description" }
                     textarea { id: "bot-description", class: "adding-input", value: "{description}", disabled: busy(),
                         rows: 2, onkeydown: field_key, oninput: move |e| description.set(e.value()) }
+                    label { r#for: "bot-role", "Role" }
+                    select { id: "bot-role", class: "adding-input", disabled: busy(), value: "{chosen_role}",
+                        onkeydown: field_key,
+                        onchange: move |e| {
+                            let value = e.value();
+                            let next = (!value.is_empty()).then_some(value);
+                            if !made {
+                                description.set(prefilled(&description(), role().as_deref(), next.as_deref()));
+                            }
+                            role.set(next);
+                        },
+                        option { value: "", selected: chosen_role.is_empty(), "None" }
+                        for r in tsumugi_model::bot::roles() {
+                            option { key: "{r.id}", value: "{r.id}", selected: r.id == chosen_role, title: "{r.description}", "{r.name}" }
+                        }
+                        if !chosen_role.is_empty() && tsumugi_model::bot::role(&chosen_role).is_none() {
+                            option { value: "{chosen_role}", selected: true, "{chosen_role}" }
+                        }
+                    }
                     label { r#for: "bot-profile", "Agent" }
                     select { id: "bot-profile", class: "adding-input", disabled: busy(), value: "{chosen}",
                         onchange: move |e| {
@@ -208,6 +247,19 @@ fn Sheet(asked: tsumugi_core::overlay::BotSheet) -> Element {
                         }
                     }
                 }
+                if made {
+                    div { class: "local-issue-form",
+                        p { class: "adding-note", "Connectors give this bot's Claude Code sessions tools in other services. Each needs its own sign-in: run `tsumugi bot connector client` and `login` in a terminal." }
+                        for found in tsumugi_model::connector::CATALOG.iter() {
+                            label { key: "{found.id}", title: "{found.summary}",
+                                input { r#type: "checkbox", disabled: busy(),
+                                    checked: kept.as_ref().is_some_and(|b| b.connectors.iter().any(|c| c == found.id)),
+                                    onchange: connector_toggle(found.id) }
+                                " {found.label}"
+                            }
+                        }
+                    }
+                }
                 if let Some(bot) = kept.clone() {
                     div { class: "local-issue-actions",
                         Button { onclick: open(bot.soul()), disabled: busy(), "Open SOUL.md" }
@@ -222,6 +274,21 @@ fn Sheet(asked: tsumugi_core::overlay::BotSheet) -> Element {
                 }
             }
         }
+    }
+}
+
+/// The description after the role changes from `before` to `after`: the one
+/// typed stays unless it is empty or is the previous role's own, which the
+/// new role's replaces, so a description the user wrote is never lost.
+fn prefilled(typed: &str, before: Option<&str>, after: Option<&str>) -> String {
+    let own = |role: Option<&str>| {
+        role.and_then(tsumugi_model::bot::role)
+            .map(|role| role.description)
+    };
+    if typed.trim().is_empty() || own(before).is_some_and(|d| d == typed.trim()) {
+        own(after).unwrap_or_default().to_owned()
+    } else {
+        typed.to_owned()
     }
 }
 
@@ -250,6 +317,17 @@ mod tests {
             description: String::new(),
             resolved: None,
         }
+    }
+
+    #[test]
+    fn the_bot_sheet_offers_the_roles_and_fills_in_the_description_of_the_one_chosen() {
+        let reviewer = tsumugi_model::bot::role("reviewer").unwrap().description;
+        let ops = tsumugi_model::bot::role("ops").unwrap().description;
+        assert_eq!(prefilled("", None, Some("reviewer")), reviewer);
+        assert_eq!(prefilled(reviewer, Some("reviewer"), Some("ops")), ops);
+        assert_eq!(prefilled(reviewer, Some("reviewer"), None), "");
+        assert_eq!(prefilled("Mine", Some("reviewer"), Some("ops")), "Mine");
+        assert_eq!(prefilled("Mine", None, Some("ops")), "Mine");
     }
 
     #[test]

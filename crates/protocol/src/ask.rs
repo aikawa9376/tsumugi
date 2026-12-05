@@ -191,6 +191,10 @@ pub enum Ask {
         project: String,
         name: String,
         description: String,
+        /// One of the roles every work host knows; its template fills the
+        /// soul and an empty description.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        role: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         profile: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -202,10 +206,19 @@ pub enum Ask {
         id: String,
         name: String,
         description: String,
+        /// No role takes the bot's role away; the soul is never changed.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        role: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         profile: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         model: Option<String>,
+    },
+    /// Turn the connector `connector` on or off for the bot of `id`.
+    SetBotConnector {
+        id: String,
+        connector: String,
+        on: bool,
     },
     /// Keep the bot of `id` no more, and remove its home.
     DeleteBot {

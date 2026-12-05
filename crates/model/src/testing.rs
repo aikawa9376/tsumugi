@@ -396,8 +396,10 @@ impl ProjectBuilder {
             project: self.0.id.clone(),
             name: name.into(),
             description: String::new(),
+            role: None,
             profile: None,
             model: None,
+            connectors: Vec::new(),
             home: home.into(),
         });
         self

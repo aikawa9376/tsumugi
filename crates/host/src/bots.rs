@@ -13,6 +13,7 @@ use crate::delegation::{Code, Error, Session};
 use crate::watch::Watched;
 
 mod external;
+pub(crate) mod tidy;
 pub(crate) use external::{Delivered, MAX_MESSAGE, accepts_external_prompt, draft, prompt};
 
 /// `project` with each of its bots' homes filled in, under `projects`.
@@ -57,6 +58,7 @@ pub(crate) async fn create(
     project: String,
     name: String,
     description: String,
+    role: Option<String>,
     profile: Option<String>,
     model: Option<String>,
 ) -> crate::delegation::Result<Bot> {
@@ -64,13 +66,15 @@ pub(crate) async fn create(
         return Err(Error::new(Code::Invalid, "A bot needs an id Tsumugi made"));
     }
     refuse_profile(profile.as_deref())?;
+    let description = bot::described(&description, role.as_deref());
     let made = with_store(&root(), move |store| {
         let project = store.project_named(&project)?;
-        store.create_bot(
+        store.create_bot_as(
             &id,
             &project.id,
             &name,
             &description,
+            role.as_deref(),
             profile.as_deref(),
             model.as_deref(),
         )
@@ -80,16 +84,33 @@ pub(crate) async fn create(
     if let Err(error) = furnish(&made) {
         tracing::warn!(%error, home = %made.home.display(), "cannot make the bot's home");
     }
+    // Its memory is tidied each night unless the user turns that off.
+    let tidied = made.clone();
+    let now_ms = tsumugi_model::time::now_ms();
+    if let Err(error) = with_store(&root(), move |store| {
+        tidy::schedule_nightly(store, &tidied, now_ms)
+    })
+    .await
+    {
+        tracing::warn!(%error, bot = %made.name, "cannot schedule the bot's nightly tidy");
+    }
     published(watched).await?;
+    if let Err(error) = crate::schedules::publish(watched).await {
+        tracing::warn!(%error, "cannot show the schedules");
+    }
     Ok(made)
 }
 
 /// Make `bot`'s home with its starter soul and memory, leaving a file there
 /// already as it is.
 fn furnish(bot: &Bot) -> std::io::Result<()> {
-    std::fs::create_dir_all(&bot.home)?;
+    std::fs::create_dir_all(bot.skills())?;
+    std::fs::create_dir_all(bot.journal())?;
     for (path, text) in [
-        (bot.soul(), bot::starter_soul(&bot.name, &bot.description)),
+        (
+            bot.soul(),
+            bot::starter_soul(&bot.name, &bot.description, bot.role.as_deref()),
+        ),
         (bot.memory(), bot::starter_memory(&bot.name)),
     ] {
         match std::fs::OpenOptions::new()
@@ -125,7 +146,11 @@ pub(crate) async fn delete(watched: &Watched, id: String) -> crate::delegation::
     let bot = known(id.clone()).await?;
     with_store(&root(), move |store| store.delete_bot(&id)).await?;
     remove_home(&crate::projects::projects_root(), &bot);
+    crate::connectors::forget_bot(&crate::connectors::root(), &bot.id);
     published(watched).await?;
+    if let Err(error) = crate::schedules::publish(watched).await {
+        tracing::warn!(%error, "cannot show the schedules");
+    }
     Ok(bot)
 }
 
@@ -152,9 +177,66 @@ async fn published(watched: &Watched) -> crate::delegation::Result<()> {
 
 /// What a session started as `bot` is told first, from its soul and memory
 /// as they are now. `writable` says whether it can write its home.
-pub(crate) fn persona(bot: &Bot, writable: bool) -> String {
+pub(crate) async fn persona(bot: &Bot, writable: bool) -> String {
+    persona_with(bot, writable, None).await
+}
+
+/// `persona`, also telling of the bot's connectors; `connectors` says whether
+/// the session has their tools, `None` when it is told nothing of them.
+pub(crate) async fn persona_with(bot: &Bot, writable: bool, connectors: Option<bool>) -> String {
+    let fellows = match fellows_of(bot).await {
+        Ok(fellows) => fellows,
+        Err(error) => {
+            tracing::warn!(%error, bot = %bot.name, "cannot list the fellow bots to tell");
+            Vec::new()
+        }
+    };
+    told(bot, writable, connectors, &fellows)
+}
+
+/// What `persona_with` says, given the bots of `bot`'s project.
+fn told(bot: &Bot, writable: bool, connectors: Option<bool>, project_bots: &[Bot]) -> String {
     let read = |path: PathBuf| std::fs::read_to_string(path).unwrap_or_default();
-    bot::instructions(bot, &read(bot.soul()), &read(bot.memory()), writable)
+    let mut told = bot::instructions(bot, &read(bot.soul()), &read(bot.memory()), writable);
+    told.push_str(&bot::skills_note(bot, &skills_of(bot)));
+    if let Some(given) = connectors {
+        let note = bot::connectors_told(&bot.connectors, given);
+        if !note.is_empty() {
+            told.push_str("\n\n");
+            told.push_str(&note);
+        }
+    }
+    let fellows = bot::fellows(bot, project_bots);
+    if !fellows.is_empty() {
+        told.push_str("\n\n");
+        told.push_str(&fellows);
+    }
+    told
+}
+
+/// The skills in `bot`'s home, by name: each folder of its skills folder that
+/// holds a SKILL.md.
+fn skills_of(bot: &Bot) -> Vec<bot::Skill> {
+    let Ok(folders) = std::fs::read_dir(bot.skills()) else {
+        return Vec::new();
+    };
+    let mut skills: Vec<bot::Skill> = folders
+        .filter_map(Result::ok)
+        .filter_map(|folder| {
+            let path = folder.path().join(bot::SKILL);
+            bot::skill(&path, &std::fs::read_to_string(&path).ok()?)
+        })
+        .collect();
+    skills.sort_by(|a, b| a.name.cmp(&b.name));
+    skills
+}
+
+/// The bots of `bot`'s project, homed.
+async fn fellows_of(bot: &Bot) -> crate::delegation::Result<Vec<Bot>> {
+    let project = bot.project.clone();
+    let mut project = with_store(&root(), move |store| store.project(&project)).await?;
+    homed(&mut project, &crate::projects::projects_root());
+    Ok(project.bots)
 }
 
 /// Whether a session of `agent` kept read-only can write a bot's home: only
@@ -321,7 +403,15 @@ pub(crate) async fn open_chat(
     };
     request.name = bot.name.clone();
     request.name_given = true;
-    request.persona = Some(persona(&bot, true));
+    request.persona = Some(
+        persona_with(
+            &bot,
+            true,
+            Some(request.agent == tsumugi_model::Agent::Claude),
+        )
+        .await,
+    );
+    request.connectors = connectors(&bot);
     request.permissions = AgentPermissions::Default;
     request.env = crate::daemon::agent_env();
     request.started_ms = tsumugi_model::time::now_ms();
@@ -352,13 +442,71 @@ pub(crate) async fn open_chat(
     Ok(Opened { chat, session })
 }
 
+/// The agent a bot's sessions start from, when its profile can start one.
+pub(crate) fn agent_of(bot: &Bot) -> Option<tsumugi_model::Agent> {
+    let profile = bot
+        .profile
+        .as_deref()
+        .map(str::parse::<tsumugi_model::profile::ProfileId>)
+        .transpose()
+        .ok()?;
+    crate::programs::starting(&crate::settings::current(), None, profile.as_ref())
+        .ok()
+        .map(|context| context.agent())
+}
+
+/// The connectors of `bot` for a session started as it; none when it has
+/// none turned on.
+pub(crate) fn connectors(bot: &Bot) -> Option<crate::execution::BotConnectors> {
+    (!bot.connectors.is_empty()).then(|| crate::execution::BotConnectors {
+        bot: bot.id.clone(),
+        ids: bot.connectors.clone(),
+    })
+}
+
+/// Turn the connector `connector` on or off for the bot of `id`.
+pub(crate) async fn set_connector(
+    watched: &Watched,
+    id: String,
+    connector: String,
+    on: bool,
+) -> crate::delegation::Result<Bot> {
+    let changed = with_store(&root(), move |store| {
+        store.set_bot_connector(&id, &connector, on)
+    })
+    .await?;
+    published(watched).await?;
+    known(changed.id).await
+}
+
 /// What a bot says of itself to a command or an agent.
 pub(crate) fn view(bot: &Bot) -> serde_json::Value {
+    view_in(bot, &crate::connectors::root())
+}
+
+/// [`view`], with the sign-ins kept in `dir`.
+fn view_in(bot: &Bot, dir: &Path) -> serde_json::Value {
+    let mut view = view_of(bot);
+    if !bot.connectors.is_empty() {
+        view["connectors"] = bot
+            .connectors
+            .iter()
+            .map(|id| {
+                let status = crate::connectors::status(dir, &bot.id, id);
+                serde_json::json!({"id": id, "signed_in": status.signed_in})
+            })
+            .collect();
+    }
+    view
+}
+
+fn view_of(bot: &Bot) -> serde_json::Value {
     serde_json::json!({
         "id": bot.id,
         "project": bot.project,
         "name": bot.name,
         "description": bot.description,
+        "role": bot.role,
         "profile": bot.profile,
         "model": bot.model,
         "home": bot.home,
@@ -377,8 +525,10 @@ mod tests {
             project: "p1".into(),
             name: "Reviewer".into(),
             description: "Reviews".into(),
+            role: None,
             profile: None,
             model: None,
+            connectors: Vec::new(),
             home: home.to_path_buf(),
         }
     }
@@ -404,9 +554,91 @@ mod tests {
         let soul = std::fs::read_to_string(bot.soul()).unwrap();
         assert!(soul.contains("# Reviewer") && soul.contains("Reviews"));
         assert!(bot.memory().is_file());
+        assert!(
+            bot.journal().is_dir(),
+            "the memory's details have their folders"
+        );
         std::fs::write(bot.memory(), "kept").unwrap();
         furnish(&bot).unwrap();
         assert_eq!(std::fs::read_to_string(bot.memory()).unwrap(), "kept");
+    }
+
+    #[test]
+    fn a_new_bot_with_a_role_starts_from_its_template_s_soul_and_description() {
+        let dir = tempfile::tempdir().unwrap();
+        let bot = Bot {
+            role: Some("reviewer".into()),
+            description: bot::described("", Some("reviewer")),
+            ..bot(&dir.path().join("p1/bots/b1"))
+        };
+        furnish(&bot).unwrap();
+        let soul = std::fs::read_to_string(bot.soul()).unwrap();
+        assert!(soul.contains("# Reviewer") && soul.contains("Review changes before they land"));
+        assert!(!soul.contains('<'), "no blank to fill: {soul}");
+        assert_eq!(view(&bot)["role"], "reviewer");
+        assert!(view(&Bot { role: None, ..bot })["role"].is_null());
+    }
+
+    #[test]
+    fn a_bot_is_told_its_soul_memory_skills_connectors_then_fellows_in_that_order() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut bot = bot(&dir.path().join("p1/bots/b1"));
+        bot.connectors = vec!["slack".into()];
+        furnish(&bot).unwrap();
+        let release = bot.skills().join("release");
+        std::fs::create_dir_all(&release).unwrap();
+        std::fs::write(
+            release.join("SKILL.md"),
+            "---\nname: release\ndescription: Cuts a release\n---\nSteps",
+        )
+        .unwrap();
+        let fellow = Bot {
+            id: "b2".into(),
+            name: "Docs".into(),
+            ..bot.clone()
+        };
+        let told = told(&bot, true, Some(true), &[bot.clone(), fellow]);
+        let at = |said: &str| {
+            told.find(said)
+                .unwrap_or_else(|| panic!("{said} in {told}"))
+        };
+        assert!(
+            at("SOUL.md") < at("MEMORY.md")
+                && at("MEMORY.md") < at("skills of your own")
+                && at("skills of your own") < at("turned on these connectors")
+                && at("turned on these connectors") < at("Your fellow bots")
+        );
+        assert!(!told.contains("turned on these connectors") || told.contains("Slack"));
+        assert!(!super::told(&bot, true, None, &[]).contains("connectors"));
+        let without = super::told(&bot, true, Some(false), &[]);
+        assert!(
+            without.contains("tools are not available here"),
+            "{without}"
+        );
+    }
+
+    #[test]
+    fn a_session_as_a_bot_is_told_its_own_skills_from_its_home() {
+        let dir = tempfile::tempdir().unwrap();
+        let bot = bot(&dir.path().join("p1/bots/b1"));
+        furnish(&bot).unwrap();
+        assert!(
+            bot.skills().is_dir(),
+            "a new home has an empty skills folder"
+        );
+        assert!(!told(&bot, true, None, &[]).contains("skills of your own"));
+        let release = bot.skills().join("release");
+        std::fs::create_dir_all(&release).unwrap();
+        std::fs::write(
+            release.join("SKILL.md"),
+            "---\nname: release\ndescription: Cuts a release\n---\nSteps",
+        )
+        .unwrap();
+        std::fs::create_dir_all(bot.skills().join("empty")).unwrap();
+        std::fs::write(bot.skills().join("stray.md"), "x").unwrap();
+        let told = told(&bot, true, None, &[]);
+        assert!(told.contains("release: Cuts a release"), "{told}");
+        assert!(!told.contains("empty") && !told.contains("stray"));
     }
 
     #[test]
@@ -430,7 +662,7 @@ mod tests {
         let bot = bot(dir.path());
         std::fs::write(bot.soul(), "Be terse.").unwrap();
         std::fs::write(bot.memory(), "Tabs, not spaces.").unwrap();
-        let told = persona(&bot, true);
+        let told = told(&bot, true, None, &[]);
         assert!(told.find("Be terse.").unwrap() < told.find("Tabs, not spaces.").unwrap());
     }
 
@@ -480,5 +712,26 @@ mod tests {
         ] {
             assert!(addressed(&store, project, bot).is_err());
         }
+    }
+
+    #[test]
+    fn the_connectors_of_a_bot_are_listed_with_their_sign_in_state() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut bot = bot(Path::new("/home"));
+        assert!(view_in(&bot, dir.path()).get("connectors").is_none());
+        bot.connectors = vec!["slack".into(), "google".into()];
+        crate::connectors::set_client(dir.path(), &bot.id, "google", "i", "s").unwrap();
+        let listed = view_in(&bot, dir.path());
+        assert_eq!(
+            listed["connectors"],
+            serde_json::json!([
+                {"id": "slack", "signed_in": false},
+                {"id": "google", "signed_in": false},
+            ])
+        );
+        assert!(
+            !listed.to_string().contains("\"s\""),
+            "no secret in {listed}"
+        );
     }
 }
