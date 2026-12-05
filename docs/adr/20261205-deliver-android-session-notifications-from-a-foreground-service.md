@@ -48,3 +48,5 @@ have their own channel.
 - Older hosts still deliver through their passive common work stream. The
   phone does not periodically fetch snapshots to test these connections, so
   a silent drop can go unnoticed until the network changes or the socket fails.
+- Tailcat can still exchange its own transport maintenance traffic, such as
+  DERP keepalives. The work-stream interval only controls work-protocol pings.
