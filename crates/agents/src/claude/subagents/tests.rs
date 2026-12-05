@@ -113,6 +113,57 @@ fn a_transcript_tells_as_it_grows_whether_a_subagent_still_runs_behind_it() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+fn question(call: &str, name: &str, at: &str) -> String {
+    format!(
+        r#"{{"parentUuid":"b898","isSidechain":false,"message":{{"role":"assistant","content":[{{"type":"tool_use","id":"{call}","name":"{name}","input":{{"questions":[{{"question":"Which?","header":"Pick","options":[{{"label":"A","description":"a"}}],"multiSelect":false}}]}}}}],"stop_reason":"tool_use"}},"type":"assistant","uuid":"c1","timestamp":"{at}","sessionId":"e16c"}}"#
+    )
+}
+
+fn answer(call: &str, at: &str) -> String {
+    format!(
+        r#"{{"parentUuid":"c1","isSidechain":false,"type":"user","message":{{"role":"user","content":[{{"tool_use_id":"{call}","type":"tool_result","content":"User has answered: \"Which?\"=\"A\"."}}]}},"uuid":"c2","timestamp":"{at}","sessionId":"e16c"}}"#
+    )
+}
+
+#[test]
+fn a_transcript_tells_as_it_grows_whether_a_question_still_waits_for_its_answer() {
+    let dir = std::env::temp_dir().join(format!("tsumugi-asking-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("talk.jsonl");
+    let mut behind = Behind::new(&path);
+    let line = |text: String| format!("{text}\n");
+    assert!(!behind.follow().asking, "no transcript yet");
+    crate::testing::append(&path, &line(launch("toolu_a", "Survey", T0)));
+    assert!(!behind.follow().asking, "another tool asks nothing");
+    crate::testing::append(&path, &line(question("toolu_q", "AskUserQuestion", T1)));
+    let followed = behind.follow();
+    assert!(followed.asking);
+    assert!(followed.running, "what else it started is told as before");
+    assert!(behind.follow().asking, "read again with nothing new");
+    crate::testing::append(&path, &line(answer("toolu_q", T2)));
+    assert!(!behind.follow().asking);
+    crate::testing::append(&path, &line(question("toolu_r", "AskUserQuestion", T3)));
+    assert!(behind.follow().asking, "a later question asks anew");
+    crate::testing::append(&path, &line(answer("toolu_r", T3)));
+    assert!(
+        !behind.follow().asking,
+        "so does dismissing it, which is answered too"
+    );
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn a_tool_that_merely_resembles_a_question_asks_nothing() {
+    let dir = std::env::temp_dir().join(format!("tsumugi-asking-other-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("talk.jsonl");
+    crate::testing::append(&path, &format!("{}\n", question("toolu_q", "Bash", T1)));
+    assert!(!Behind::new(&path).follow().asking);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 #[test]
 fn a_subagent_launched_runs_named_by_its_description_kind_and_prompt() {
     let got = read(&[

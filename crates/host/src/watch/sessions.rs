@@ -5,7 +5,8 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-use tsumugi_model::{Session, State, TerminalSession, Tree, Worktree, build};
+use tsumugi_agents::Followed;
+use tsumugi_model::{Session, State, TerminalSession, Tree, Wait, Worktree, build};
 use tsumugi_protocol::{Listed, TreeChange};
 use tsumugi_term::Daemon;
 
@@ -315,8 +316,11 @@ pub async fn read_sessions(
                             .as_ref()
                             .and_then(|screen| adapter.screen_state(screen));
                         let lost = super::stuck::working_report_lost(s.id, &c.state, seen.as_ref());
-                        let running = ended(&c.state) && super::behind::running(s.id, &c).await;
-                        standing(&c.state, seen, lost, running).map(|(state, _)| state)
+                        let followed = match reads_past(&c.state) {
+                            true => super::behind::follow(s.id, &c).await,
+                            false => Followed::default(),
+                        };
+                        standing(&c.state, seen, lost, followed).map(|(state, _)| state)
                     }
                     false => super::hold::settled(
                         s.id,
@@ -429,15 +433,19 @@ pub(crate) enum Overrule {
 
 /// How a session whose program reports `reported` stands, and why, when it
 /// stands otherwise: its screen reads as `seen`, has read idle under a
-/// report of working for `lost` once the report is taken as lost, and a
-/// subagent it started is `running` or not. None when the report stands.
+/// report of working for `lost` once the report is taken as lost, and its
+/// transcript tells `followed`. None when the report stands.
 /// The tree and `tsumugi session explain` both judge by this.
 pub(crate) fn standing(
     reported: &State,
     seen: Option<State>,
     lost: Option<Duration>,
-    running: bool,
+    followed: Followed,
 ) -> Option<(State, Overrule)> {
+    if followed.asking && reads_past(reported) {
+        // Asked in its own dialog, which its program may not report.
+        return Some((State::Waiting(Wait::Input), Overrule::Transcript));
+    }
     if let Some(state) = seen.and_then(|seen| past(reported, seen)) {
         return Some((state, Overrule::Screen));
     }
@@ -445,7 +453,7 @@ pub(crate) fn standing(
         // Its turn ended, and the report that says so was lost.
         return Some((State::Done, Overrule::Lost(idle)));
     }
-    behind(reported, running).map(|state| (state, Overrule::Transcript))
+    behind(reported, followed.running).map(|state| (state, Overrule::Transcript))
 }
 
 /// What a session whose program reports `reported` stands as, now that its
@@ -453,8 +461,8 @@ pub(crate) fn standing(
 /// [`past_report`] tells.
 fn past(reported: &State, seen: State) -> Option<State> {
     match (reported, &seen) {
-        (State::Working, State::Waiting(_)) => Some(seen),
-        (reported, State::Background) if ended(reported) => Some(seen),
+        (reported, State::Waiting(_)) if reads_past(reported) => Some(seen),
+        (reported, State::Working | State::Background) if ended(reported) => Some(seen),
         _ => None,
     }
 }
@@ -473,11 +481,13 @@ pub(crate) fn ended(reported: &State) -> bool {
 
 /// How a session stands whose program reports `reported`, when `adapter`
 /// reads on its `screen` what the report does not tell: a request that waits
-/// on the user while the report says it works, as a report of working that
-/// the program never followed up would hide the request; or work still
-/// running behind a turn the report says ended, which brings the session
-/// back once it ends. A dialog the user opened, such as a picker, asks
-/// nothing of them and leaves the report standing.
+/// on the user while the report says it works or that its turn ended, as a
+/// report the program never followed up would hide the request; a turn that
+/// works under a report that the last one ended, as one that began with no
+/// prompt of the user's, a notification say, is reported by no one; or work
+/// still running behind a turn the report says ended, which brings the
+/// session back once it ends. A dialog the user opened, such as a picker,
+/// asks nothing of them and leaves the report standing.
 #[cfg(test)]
 fn past_report(
     reported: &State,
@@ -656,12 +666,48 @@ mod tests {
     }
 
     #[test]
-    fn a_request_on_screen_wins_over_no_report_but_working() {
+    fn a_request_on_screen_wins_over_a_report_that_the_turn_ended() {
         let opencode = tsumugi_agents::adapter(Agent::OpenCode);
-        for reported in [State::Idle, State::Done, State::Failed] {
+        for reported in [State::Idle, State::Done] {
+            assert!(
+                matches!(
+                    past_report(&reported, opencode, &screen("opencode-permission")),
+                    Some(State::Waiting(_))
+                ),
+                "{reported:?}"
+            );
+        }
+        assert_eq!(
+            past_report(&State::Failed, opencode, &screen("opencode-permission")),
+            None,
+            "a failure stands"
+        );
+    }
+
+    #[test]
+    fn a_turn_working_on_screen_wins_over_a_report_that_the_previous_one_ended() {
+        let claude = tsumugi_agents::adapter(Agent::Claude);
+        for reported in [State::Idle, State::Done] {
             assert_eq!(
-                past_report(&reported, opencode, &screen("opencode-permission")),
+                past_report(&reported, claude, &screen("working")),
+                Some(State::Working),
+                "{reported:?}"
+            );
+            assert_eq!(
+                past_report(&reported, claude, &screen("model-while-working")),
+                None,
+                "a picker opened while it works is no turn: {reported:?}"
+            );
+            assert_eq!(
+                past_report(&reported, claude, &screen("after-a-reply")),
                 None
+            );
+        }
+        for reported in [State::Failed, State::Waiting(tsumugi_model::Wait::Input)] {
+            assert_eq!(
+                past_report(&reported, claude, &screen("working")),
+                None,
+                "{reported:?}"
             );
         }
     }
@@ -707,11 +753,55 @@ mod tests {
     }
 
     #[test]
+    fn a_question_unanswered_in_the_transcript_stands_the_session_waiting_on_you() {
+        use tsumugi_model::Wait;
+        let asking = Followed {
+            asking: true,
+            running: false,
+        };
+        for reported in [State::Working, State::Done, State::Idle] {
+            assert_eq!(
+                standing(&reported, None, None, asking),
+                Some((State::Waiting(Wait::Input), Overrule::Transcript)),
+                "{reported:?}"
+            );
+        }
+        assert_eq!(
+            standing(
+                &State::Done,
+                Some(State::Background),
+                None,
+                Followed {
+                    asking: true,
+                    running: true
+                }
+            ),
+            Some((State::Waiting(Wait::Input), Overrule::Transcript)),
+            "a question outweighs work running behind it"
+        );
+        for reported in [State::Failed, State::Waiting(Wait::Permission)] {
+            assert_eq!(
+                standing(&reported, None, None, asking),
+                None,
+                "{reported:?}"
+            );
+        }
+    }
+
+    #[test]
     fn a_report_set_aside_is_set_aside_for_one_reason() {
         use tsumugi_model::Wait;
         let (idle, lost) = (Some(State::Idle), Some(Duration::from_secs(23)));
         let at = |reported: State, seen: Option<State>, lost, running| {
-            standing(&reported, seen, lost, running)
+            standing(
+                &reported,
+                seen,
+                lost,
+                Followed {
+                    running,
+                    asking: false,
+                },
+            )
         };
 
         assert_eq!(
@@ -727,6 +817,19 @@ mod tests {
                 false
             ),
             Some((State::Waiting(Wait::Input), Overrule::Screen))
+        );
+        assert_eq!(
+            at(
+                State::Done,
+                Some(State::Waiting(Wait::Permission)),
+                None,
+                false
+            ),
+            Some((State::Waiting(Wait::Permission), Overrule::Screen))
+        );
+        assert_eq!(
+            at(State::Done, Some(State::Working), None, false),
+            Some((State::Working, Overrule::Screen))
         );
         assert_eq!(
             at(State::Done, Some(State::Background), None, true),
