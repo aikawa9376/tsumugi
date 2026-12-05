@@ -230,6 +230,27 @@ pub(crate) fn last_diff(bot: &Bot) -> Option<String> {
     std::fs::read_to_string(kept_diff(bot, last.started_ms)).ok()
 }
 
+/// How the memory of `bot` is tidied, as the window shows it.
+pub(crate) fn read(
+    store: &crate::delegation::store::Store,
+    bot: &Bot,
+) -> crate::delegation::Result<tsumugi_protocol::BotTidy> {
+    Ok(tsumugi_protocol::BotTidy {
+        nightly: store
+            .tidy_schedules(&bot.id)?
+            .iter()
+            .any(|schedule| schedule.enabled),
+        running: running(bot).is_some(),
+        last: last(bot).map(|last| tsumugi_protocol::BotTidyLast {
+            started_ms: last.started_ms,
+            ended_ms: last.ended_ms,
+            changed: last.changed,
+            soul_restored: last.soul_restored,
+        }),
+        diff: last_diff(bot).unwrap_or_default(),
+    })
+}
+
 /// Settle the tidy of `bot` that has ended: put the soul back if it changed,
 /// write what the memory lost and gained, and note how it ended.
 pub(crate) fn finish(bot: &Bot, now_ms: u64) -> std::io::Result<Finished> {
@@ -815,6 +836,35 @@ mod tests {
         store.delete_schedule(&schedules[0].id).unwrap();
         set_nightly(&mut store, &bot, true, 4).unwrap();
         assert_eq!(store.tidy_schedules("b1").unwrap().len(), 1);
+    }
+
+    #[test]
+    fn the_tidy_of_a_bot_is_read_as_nightly_running_and_how_the_last_ended() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut store =
+            crate::delegation::store::Store::open(&dir.path().join("state.sqlite3")).unwrap();
+        let bot = bot(dir.path());
+        let before = read(&store, &bot).unwrap();
+        assert_eq!(
+            (before.nightly, before.running, before.last),
+            (false, false, None)
+        );
+        schedule_nightly(&mut store, &bot, 1).unwrap();
+        assert!(read(&store, &bot).unwrap().nightly);
+        set_nightly(&mut store, &bot, false, 2).unwrap();
+        assert!(!read(&store, &bot).unwrap().nightly);
+        begin(&bot, SessionId::new(), 10).unwrap();
+        assert!(read(&store, &bot).unwrap().running);
+        std::fs::write(bot.memory(), "changed\n").unwrap();
+        finish(&bot, 20).unwrap();
+        let after = read(&store, &bot).unwrap();
+        assert!(!after.running);
+        let last = after.last.unwrap();
+        assert_eq!(
+            (last.started_ms, last.ended_ms, last.changed),
+            (10, 20, true)
+        );
+        assert!(after.diff.contains("changed"), "{}", after.diff);
     }
 
     #[test]

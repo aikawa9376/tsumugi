@@ -276,6 +276,7 @@ fn a_project_s_headings_and_tasks_offer_what_their_keys_do_there() {
             Action::CursorGo,
             Action::BotEdit,
             Action::BotReset,
+            Action::BotTidy,
             Action::BotDelete
         ]
     );

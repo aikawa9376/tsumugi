@@ -479,6 +479,28 @@ pub(crate) async fn set_connector(
     known(changed.id).await
 }
 
+/// Turn the nightly tidy of the bot of `id` on or off, and show the change.
+pub(crate) async fn set_nightly_tidy(
+    watched: &Watched,
+    id: String,
+    on: bool,
+) -> crate::delegation::Result<()> {
+    let bot = known(id).await?;
+    with_store(&root(), move |store| {
+        tidy::set_nightly(store, &bot, on, tsumugi_model::time::now_ms())
+    })
+    .await?;
+    crate::schedules::publish(watched)
+        .await
+        .map_err(Error::storage)
+}
+
+/// How the memory of the bot of `id` is tidied.
+pub(crate) async fn tidy_state(id: String) -> crate::delegation::Result<tsumugi_protocol::BotTidy> {
+    let bot = known(id).await?;
+    with_store(&root(), move |store| tidy::read(store, &bot)).await
+}
+
 /// What a bot says of itself to a command or an agent.
 pub(crate) fn view(bot: &Bot) -> serde_json::Value {
     view_in(bot, &crate::connectors::root())

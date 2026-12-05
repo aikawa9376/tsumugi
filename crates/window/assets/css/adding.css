@@ -24,6 +24,8 @@
   color: var(--text); font: var(--ui-font-small) var(--mono); outline: none; }
 .adding-input:focus { border-color: var(--input-focus); }
 .adding-note { margin: 0; color: var(--text-2); }
+.bot-tidy-diff { margin: 0; max-height: 240px; overflow: auto; padding: 8px 10px; border-radius: 6px; background: var(--raised);
+  color: var(--text-2); font: var(--ui-font-caption) var(--mono); white-space: pre-wrap; }
 .adding-waiting { display: flex; align-items: center; gap: 8px; }
 .adding-spinner { width: 9px; height: 9px; border-radius: 50%; border: 1.5px solid var(--run); border-right-color: transparent; animation: adding-spin 1.2s linear infinite; }
 @keyframes adding-spin { to { transform: rotate(360deg); } }

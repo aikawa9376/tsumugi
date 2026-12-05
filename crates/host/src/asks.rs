@@ -48,6 +48,7 @@ async fn answer(watched: &Watched, judged: &watch::Sender<Judged>, ask: Ask) -> 
             | Ask::Clone { .. }
             | Ask::BringBack { .. }
             | Ask::OpenBotChat { .. }
+            | Ask::TidyBot { .. }
             | Ask::EnterBotChat { .. }
             | Ask::Run { .. }
     ) {
@@ -230,6 +231,18 @@ async fn answer(watched: &Watched, judged: &watch::Sender<Judged>, ask: Ask) -> 
                 .map(|_| Answer::Done)
                 .map_err(|error| error.message)
         }
+        Ask::TidyBot { id } => crate::bots::tidy::start(watched, id, None)
+            .await
+            .map(|_| Answer::Done)
+            .map_err(|error| error.message),
+        Ask::SetBotTidy { id, on } => crate::bots::set_nightly_tidy(watched, id, on)
+            .await
+            .map(|()| Answer::Done)
+            .map_err(|error| error.message),
+        Ask::ReadBotTidy { id } => crate::bots::tidy_state(id)
+            .await
+            .map(|tidy| Answer::BotTidy { tidy })
+            .map_err(|error| error.message),
         Ask::DeleteBot { id } => crate::bots::delete(watched, id)
             .await
             .map(|_| Answer::Done)

@@ -32,6 +32,7 @@ impl Ask {
                 | Self::TerminalHost
                 | Self::PathEntries { .. }
                 | Self::PastPreview { .. }
+                | Self::ReadBotTidy { .. }
                 | Self::Drafts
                 | Self::Review { .. }
                 | Self::LineThreads { .. }
