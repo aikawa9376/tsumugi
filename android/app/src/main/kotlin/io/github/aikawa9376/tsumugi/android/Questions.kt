@@ -3,12 +3,18 @@ package io.github.aikawa9376.tsumugi.android
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -17,31 +23,67 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import io.github.aikawa9376.tsumugi.core.Choice
 import io.github.aikawa9376.tsumugi.core.ConversationQuestion
 import io.github.aikawa9376.tsumugi.core.PendingQuestion
+import io.github.aikawa9376.tsumugi.core.QuestionChoice
 import io.github.aikawa9376.tsumugi.core.QuestionOption
 import io.github.aikawa9376.tsumugi.core.ReplyOutcome
 
 /** What became of an answer the user chose, as the panel shows it. */
 data class ChoiceStatus(val wait: ULong, val sending: Boolean = false, val note: String? = null)
 
-/** The number a dialog draws for an answer of the user's own: it follows the options. */
-internal fun ownNumber(question: PendingQuestion): UByte = (question.options.size + 1).toUByte()
+/** What is chosen or written so far for one question: the indexes of its options ticked, and words of one's own. */
+data class QuestionDraft(val picked: Set<Int> = emptySet(), val own: String = "")
 
-internal fun optionChoice(question: PendingQuestion, index: Int): Choice? =
-    if (index in question.options.indices) Choice.Option((index + 1).toUByte()) else null
+/**
+ * The draft with option [index] ticked: one that takes one option keeps only that one and drops words of one's
+ * own, one that takes several toggles it.
+ */
+internal fun ticked(question: PendingQuestion, draft: QuestionDraft, index: Int): QuestionDraft = when {
+    index !in question.options.indices -> draft
+    question.multiple -> draft.copy(picked = if (index in draft.picked) draft.picked - index else draft.picked + index)
+    else -> QuestionDraft(setOf(index))
+}
 
-internal fun writeOwn(question: PendingQuestion, text: String): Choice? =
-    text.trim().takeIf(String::isNotEmpty)?.let { Choice.Own(ownNumber(question), it) }
+/** The draft with [text] written: for a question that takes one option it replaces the option chosen. */
+internal fun worded(question: PendingQuestion, draft: QuestionDraft, text: String): QuestionDraft =
+    if (question.multiple) draft.copy(own = text) else QuestionDraft(emptySet(), text)
+
+/** What the draft chooses, the options by the numbers the dialog draws for them; none while it chooses nothing. */
+internal fun choiceOf(question: PendingQuestion, draft: QuestionDraft): QuestionChoice? {
+    val picked = draft.picked.filter { it in question.options.indices }.sorted().map { (it + 1).toUInt() }
+    val own = draft.own.trim().takeIf(String::isNotEmpty)
+    return if (picked.isEmpty() && own == null) null else QuestionChoice(picked, own)
+}
+
+/** What every question of the call is answered with, or none while one of them is not. */
+internal fun choicesOf(questions: List<PendingQuestion>, drafts: List<QuestionDraft>): List<QuestionChoice>? {
+    if (drafts.size != questions.size) return null
+    return questions.zip(drafts).map { (question, draft) -> choiceOf(question, draft) ?: return null }
+}
+
+/** Whether choosing an option is all the call is answered by: one question that takes one option. */
+internal fun sentByChoosing(questions: List<PendingQuestion>): Boolean =
+    questions.size == 1 && !questions[0].multiple
+
+private val draftsSaver = listSaver<List<QuestionDraft>, String>(
+    save = { drafts -> drafts.flatMap { listOf(it.picked.sorted().joinToString(","), it.own) } },
+    restore = { saved ->
+        saved.chunked(2).map { (picked, own) ->
+            QuestionDraft(picked.split(",").mapNotNull(String::toIntOrNull).toSet(), own)
+        }
+    },
+)
 
 /** What to tell the user of an answer that did not go as chosen; none when it did. */
 internal fun choiceNote(outcome: ReplyOutcome): String? = when (outcome) {
@@ -63,59 +105,94 @@ internal fun pickedOptions(question: ConversationQuestion): Set<String> {
 internal fun ownAnswer(question: ConversationQuestion): String? =
     question.answer?.takeIf { it.isNotEmpty() && pickedOptions(question).isEmpty() }
 
-/** The question a session waits on, its options as buttons, and a field for an answer of one's own. */
+/**
+ * The questions a session waits on, one after another: a question that takes one option shows its options as
+ * buttons, one that takes several shows checkboxes, and each has a field for an answer of one's own. The answers
+ * are sent together once the last question is answered.
+ */
 @Composable
 internal fun QuestionPanel(
-    question: PendingQuestion,
+    questions: List<PendingQuestion>,
     status: ChoiceStatus?,
     connected: Boolean,
-    onChoose: (Choice) -> Unit,
+    onChoose: (List<QuestionChoice>) -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
     val enabled = connected && status?.sending != true
-    var own by rememberSaveable(question.text) { mutableStateOf("") }
+    val key = questions.joinToString("\u0000") { it.text }
+    var drafts by rememberSaveable(key, stateSaver = draftsSaver) {
+        mutableStateOf(List(questions.size) { QuestionDraft() })
+    }
+    var step by rememberSaveable(key) { mutableStateOf(0) }
+    val at = step.coerceIn(0, questions.lastIndex)
+    val question = questions[at]
+    val draft = drafts.getOrElse(at) { QuestionDraft() }
+    val last = at == questions.lastIndex
+    fun draftAt(index: Int, to: QuestionDraft) {
+        drafts = List(questions.size) { if (it == index) to else drafts.getOrElse(it) { QuestionDraft() } }
+    }
+    fun goOn(drafted: List<QuestionDraft>) {
+        if (last) choicesOf(questions, drafted)?.let(onChoose) else step = at + 1
+    }
     Surface(color = colors.surface) {
-        Column {
-            Column(
-                Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                if (question.header.isNotEmpty()) QuestionTag(question.header)
+        Column(
+            Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            if (questions.size > 1) {
                 Text(
-                    question.text, Modifier.semantics { heading() },
-                    style = MaterialTheme.typography.titleMedium,
+                    "Question ${at + 1} of ${questions.size}", style = MaterialTheme.typography.labelMedium,
+                    color = colors.onSurfaceVariant,
                 )
-                question.options.forEachIndexed { index, option ->
-                    OptionButton(index + 1, option, enabled) { optionChoice(question, index)?.let(onChoose) }
+            }
+            if (question.header.isNotEmpty()) QuestionTag(question.header)
+            Text(
+                question.text, Modifier.semantics { heading() },
+                style = MaterialTheme.typography.titleMedium,
+            )
+            question.options.forEachIndexed { index, option ->
+                if (question.multiple) {
+                    OptionCheckbox(index + 1, option, index in draft.picked, enabled) {
+                        draftAt(at, ticked(question, draft, index))
+                    }
+                } else {
+                    OptionButton(index + 1, option, index in draft.picked, enabled) {
+                        val chosen = ticked(question, draft, index)
+                        draftAt(at, chosen)
+                        goOn(List(questions.size) { if (it == at) chosen else drafts.getOrElse(it) { QuestionDraft() } })
+                    }
                 }
-                Row(
-                    Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.Bottom,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    OutlinedTextField(
-                        value = own,
-                        onValueChange = { own = it },
-                        label = { Text("Or write your own answer") },
-                        enabled = enabled,
-                        maxLines = 3,
-                        shape = MaterialTheme.shapes.medium,
-                        modifier = Modifier.weight(1f),
-                    )
-                    Button(
-                        onClick = { writeOwn(question, own)?.let(onChoose) },
-                        enabled = enabled && own.isNotBlank(),
-                        modifier = Modifier.padding(bottom = 4.dp),
-                    ) { Text(if (status?.sending == true) "Sending…" else "Send") }
+            }
+            OutlinedTextField(
+                value = draft.own,
+                onValueChange = { draftAt(at, worded(question, draft, it)) },
+                label = { Text(if (question.multiple) "Also write your own" else "Or write your own answer") },
+                enabled = enabled,
+                maxLines = 3,
+                shape = MaterialTheme.shapes.medium,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (at > 0) {
+                    OutlinedButton(onClick = { step = at - 1 }, enabled = enabled) { Text("Back") }
                 }
-                status?.note?.let {
-                    Surface(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = MaterialTheme.shapes.small,
-                        color = colors.errorContainer,
-                        contentColor = colors.onErrorContainer,
-                    ) { Text(it, Modifier.padding(10.dp), style = MaterialTheme.typography.bodySmall) }
-                }
+                Button(
+                    onClick = { goOn(drafts) },
+                    enabled = enabled && choiceOf(question, draft) != null,
+                ) { Text(if (status?.sending == true) "Sending…" else if (last) "Send" else "Next") }
+            }
+            status?.note?.let {
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = MaterialTheme.shapes.small,
+                    color = colors.errorContainer,
+                    contentColor = colors.onErrorContainer,
+                ) { Text(it, Modifier.padding(10.dp), style = MaterialTheme.typography.bodySmall) }
             }
         }
     }
@@ -133,28 +210,56 @@ private fun QuestionTag(text: String) {
 }
 
 @Composable
-private fun OptionButton(number: Int, option: QuestionOption, enabled: Boolean, onClick: () -> Unit) {
-    OutlinedButton(
-        onClick = onClick,
-        enabled = enabled,
-        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-        shape = MaterialTheme.shapes.medium,
-    ) {
+private fun OptionButton(number: Int, option: QuestionOption, picked: Boolean, enabled: Boolean, onClick: () -> Unit) {
+    val content: @Composable () -> Unit = {
         Row(
             Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             OptionNumber(number, picked = false)
-            Column(Modifier.weight(1f)) {
-                Text(option.label, style = MaterialTheme.typography.labelLarge)
-                if (option.about.isNotEmpty()) {
-                    Text(
-                        option.about, style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
+            OptionText(option)
+        }
+    }
+    val modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).semantics { selected = picked }
+    if (picked) {
+        FilledTonalButton(onClick, modifier, enabled, shape = MaterialTheme.shapes.medium) { content() }
+    } else {
+        OutlinedButton(onClick, modifier, enabled, shape = MaterialTheme.shapes.medium) { content() }
+    }
+}
+
+@Composable
+private fun OptionCheckbox(number: Int, option: QuestionOption, picked: Boolean, enabled: Boolean, onToggle: () -> Unit) {
+    Surface(
+        shape = MaterialTheme.shapes.medium,
+        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        color = if (picked) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surface,
+        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(
+            value = picked, enabled = enabled, role = Role.Checkbox, onValueChange = { onToggle() },
+        ),
+    ) {
+        Row(
+            Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Checkbox(checked = picked, onCheckedChange = null, enabled = enabled)
+            OptionNumber(number, picked = false)
+            OptionText(option)
+        }
+    }
+}
+
+@Composable
+private fun RowScope.OptionText(option: QuestionOption) {
+    Column(Modifier.weight(1f)) {
+        Text(option.label, style = MaterialTheme.typography.labelLarge)
+        if (option.about.isNotEmpty()) {
+            Text(
+                option.about, style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
     }
 }

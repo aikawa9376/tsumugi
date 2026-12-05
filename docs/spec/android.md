@@ -79,10 +79,16 @@ light and the dark theme each have colours of their own for them.
 
 A question with options that Claude Code asks is drawn in the conversation as
 its question and numbered options, and afterwards with what was answered.
-While the session waits on a question that takes one option, the app shows the
-options as buttons and a field for words of your own, and presses your choice
-in the session's dialog. Any other question, and a permission dialog, is
-answered at a window; the session says so.
+While the session waits on questions with options, the app shows each
+question with its options and a field for words of your own. A question that
+takes one option shows its options as buttons; one that takes several shows
+them as checkboxes, which you tick before you go on. A call that asks several
+questions is answered one question after another, with each answer kept until
+the last is chosen, and then sent at once; the work host presses it into the
+session's dialog question by question and submits the dialog. A question
+without options, and a permission dialog, is answered at a window; the session
+says so. A work machine too old for the answer says so when you send it, and
+the question stays to be answered at a window.
 
 ## Agent sign-in
 
@@ -325,8 +331,14 @@ using the same signing key to begin receiving updates.
 - an option is chosen by the number its dialog draws, and words of one's own go under the number after the options
 - an answer that did not reach the session is told, and one that did is not
 - a question in the conversation marks the options picked and keeps words written by the user
-- a single-choice question waiting on the user is offered with its options
+- a question waiting on the user is offered with its options, one question or several
 - a question the phone cannot press is left to a window
+- a question that takes several options is answered by ticking options, and one that takes one by choosing one
+- a call's questions are answered in turn and sent once the last is chosen
+- a question left unanswered or answered with nothing is not sent
+- the answers sent say how each question takes its options and what was chosen for it
+- an answer to a single question that takes one option still reaches a work machine that speaks only the earlier ask
+- an answer the older work machine cannot take is told and not sent
 
 - a conversation reads as what was said, plans, questions and runs of work between them
 - the thinking and calls between two things said are one run, and a lone call is one line

@@ -75,7 +75,7 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.github.aikawa9376.tsumugi.core.BotProject
-import io.github.aikawa9376.tsumugi.core.Choice
+import io.github.aikawa9376.tsumugi.core.QuestionChoice
 import io.github.aikawa9376.tsumugi.core.IssueEntry
 import io.github.aikawa9376.tsumugi.core.IssueGroup
 import io.github.aikawa9376.tsumugi.core.MachineEntry
@@ -132,7 +132,7 @@ internal fun WorkScreen(
     onAllowAnotherSend: (SessionKey) -> Unit,
     onDownloadUpdate: () -> Unit,
     onInstallUpdate: () -> Unit,
-    onChoose: (SessionKey, ULong, Choice) -> Unit,
+    onChoose: (SessionKey, ULong, List<QuestionChoice>) -> Unit,
     onAgentLogin: () -> Unit,
 ) {
     val machine = screen.machines.firstOrNull { it.key == screen.machine } ?: return
@@ -243,7 +243,7 @@ private fun WorkContent(
     onRemoveImage: (SessionKey, DraftImage) -> Unit,
     onSend: (PromptTarget) -> Unit,
     onAllowAnotherSend: (SessionKey) -> Unit,
-    onChoose: (SessionKey, ULong, Choice) -> Unit,
+    onChoose: (SessionKey, ULong, List<QuestionChoice>) -> Unit,
     onDownloadUpdate: () -> Unit,
     onInstallUpdate: () -> Unit,
     onAgentLogin: () -> Unit,

@@ -16,8 +16,18 @@ pub const QUESTION_ANSWER: Version = Version(22);
 /// has usage limits.
 pub const PROFILE_USAGE: Version = Version(23);
 
+/// The first work protocol with the ask that answers every question of a call,
+/// the ones that take several options among them.
+pub const QUESTIONS_ANSWER: Version = Version(24);
+
 /// The versions this build speaks, oldest first.
-pub const SPOKEN: &[Version] = &[Version(20), PHONE_LOGIN, QUESTION_ANSWER, PROFILE_USAGE];
+pub const SPOKEN: &[Version] = &[
+    Version(20),
+    PHONE_LOGIN,
+    QUESTION_ANSWER,
+    PROFILE_USAGE,
+    QUESTIONS_ANSWER,
+];
 
 /// The version two peers work in: the newest both speak, or none.
 pub fn agree(ours: &[Version], theirs: &[Version]) -> Option<Version> {
@@ -159,6 +169,20 @@ fn clients_without_question_answers_can_still_speak_to_the_work_host() {
         Some(QUESTION_ANSWER)
     );
     assert!(QUESTION_ANSWER > PHONE_LOGIN);
+}
+
+#[cfg(test)]
+#[test]
+fn clients_without_the_answer_to_several_questions_can_still_speak_to_the_work_host() {
+    assert_eq!(
+        agree(SPOKEN, &[QUESTION_ANSWER, PROFILE_USAGE]),
+        Some(PROFILE_USAGE)
+    );
+    assert_eq!(
+        agree(SPOKEN, &[PROFILE_USAGE, QUESTIONS_ANSWER]),
+        Some(QUESTIONS_ANSWER)
+    );
+    assert!(QUESTIONS_ANSWER > PROFILE_USAGE);
 }
 
 #[cfg(test)]

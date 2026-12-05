@@ -1510,6 +1510,34 @@ mod tests {
     }
 
     #[test]
+    fn an_answer_to_several_questions_names_its_wait_and_round_trips() {
+        let ask = crate::Ask::AnswerQuestions {
+            session: "a".into(),
+            agent: tsumugi_model::Agent::Claude,
+            wait: 7,
+            replies: vec![
+                crate::QuestionReply {
+                    multiple: true,
+                    options: 3,
+                    picked: vec![1, 3],
+                    own: Some("日本語".into()),
+                },
+                crate::QuestionReply {
+                    multiple: false,
+                    options: 2,
+                    picked: vec![2],
+                    own: None,
+                },
+            ],
+        };
+        assert!(ask.mutates());
+        round_trips(Request::Ask {
+            asked: 1,
+            ask: Box::new(ask),
+        });
+    }
+
+    #[test]
     fn a_line_that_is_not_a_message_is_an_error() {
         assert!(decode::<Request>("{\"type\":\"no_such\"}").is_err());
         assert!(decode::<Event>("not json").is_err());

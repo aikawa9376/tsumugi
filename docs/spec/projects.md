@@ -108,8 +108,10 @@ the task's folder, on a branch of the task's own named after its title,
 from the repository's current commit, and sets it up as any new worktree is
 ([worktree setup](worktree-setup.md)); the primary checkout and its
 uncommitted changes are left as they are. A repository asked for again is
-handed back as it is, one being made is not made a second time, and one that
-failed is tried again. A repository the project does not have is refused:
+handed back as it is, one being made is not made a second time, one that
+failed is tried again, and one whose worktree is gone since, merged away or
+cleared while the task is still at work, is made anew from the repository's
+current commit. A repository the project does not have is refused:
 only the user adds repositories to a project. So is one on another machine
 than this computer, which a task cannot take yet. The leader then has workers
 change those worktrees and reports to the user what changed in each.
@@ -277,6 +279,7 @@ again until it is removed from the tree.
 - work merged into the main checkout goes though no remote has it
 - work a main checkout holds only while detached is not taken as merged
 - a task's worktree forgotten once it is gone is made anew
+- a task's worktree gone while its task is at work is made anew
 - the folders of every project's tasks are found and nothing else
 - a folder is kept for a task that is not over and let go by one that is
 - a folder of a task that no longer exists is kept by nothing

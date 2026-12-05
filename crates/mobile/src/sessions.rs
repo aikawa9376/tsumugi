@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 use tsumugi_model::conversation::Role;
 use tsumugi_model::timeline::{Status, Task, Timeline};
 use tsumugi_model::{Agent, Rest, Session, State, Wait};
-use tsumugi_protocol::{TranscriptRead, WorkSnapshot};
+use tsumugi_protocol::{QuestionReply, TranscriptRead, WorkSnapshot};
 
 use crate::conversation::{self, Conversation};
 
@@ -66,6 +66,58 @@ pub struct PendingQuestion {
     pub header: String,
     pub text: String,
     pub options: Vec<QuestionOption>,
+    /// The question takes several options rather than one.
+    pub multiple: bool,
+}
+
+/// What the user chose for one question of the call a session waits on.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct QuestionChoice {
+    /// The numbers of the options chosen, from 1: one where the question
+    /// takes one option.
+    pub picked: Vec<u32>,
+    /// Words of their own, in place of the one option or besides the several.
+    pub own: Option<String>,
+}
+
+/// The replies that answer `questions` with `choices`, one for each, or why
+/// they cannot be sent.
+pub(crate) fn replies(
+    questions: &[PendingQuestion],
+    choices: &[QuestionChoice],
+) -> Result<Vec<QuestionReply>, String> {
+    if questions.is_empty() || questions.len() != choices.len() {
+        return Err("the answer does not match the questions asked".into());
+    }
+    questions
+        .iter()
+        .zip(choices)
+        .map(|(question, choice)| {
+            let own = choice
+                .own
+                .as_deref()
+                .map(str::trim)
+                .filter(|text| !text.is_empty())
+                .map(String::from);
+            let chosen = choice.picked.len() + usize::from(own.is_some());
+            if chosen == 0 {
+                return Err(format!("choose an answer to \"{}\"", question.text));
+            }
+            if !question.multiple && chosen > 1 {
+                return Err(format!("\"{}\" takes one answer", question.text));
+            }
+            Ok(QuestionReply {
+                multiple: question.multiple,
+                options: u8::try_from(question.options.len()).map_err(|_| "too many options")?,
+                picked: choice
+                    .picked
+                    .iter()
+                    .map(|number| u8::try_from(*number).map_err(|_| "a number no dialog draws"))
+                    .collect::<Result<_, _>>()?,
+                own,
+            })
+        })
+        .collect()
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
@@ -74,11 +126,11 @@ pub enum Prompt {
     Reply {
         wait: u64,
     },
-    /// A question with options, answered by choosing one or by writing an
-    /// answer of one's own.
+    /// The questions of a call, each with options, answered by choosing one
+    /// or several or by writing an answer of one's own.
     Question {
         wait: u64,
-        question: PendingQuestion,
+        questions: Vec<PendingQuestion>,
     },
     AtWindow {
         asks: String,
@@ -111,12 +163,23 @@ impl SessionEntry {
             }
     }
 
-    /// Whether a choice for the wait `wait` answers the question this session
-    /// asks.
-    pub(crate) fn takes_choice(&self, session: &str, agent: &str, wait: u64) -> bool {
-        self.session == session
-            && self.agent_key == agent
-            && matches!(self.prompt, Prompt::Question { wait: number, .. } if number == wait)
+    /// The questions this session asks in the wait `wait`, which a choice for
+    /// that wait answers.
+    pub(crate) fn asking(
+        &self,
+        session: &str,
+        agent: &str,
+        wait: u64,
+    ) -> Option<&[PendingQuestion]> {
+        match &self.prompt {
+            Prompt::Question {
+                wait: number,
+                questions,
+            } if self.session == session && self.agent_key == agent && *number == wait => {
+                Some(questions)
+            }
+            _ => None,
+        }
     }
 }
 
@@ -168,10 +231,10 @@ fn prompt(session: &Session, wait: Option<u64>, read: Option<&TranscriptRead>) -
     }
     match (&session.state, wait) {
         (State::Waiting(Wait::Input), Some(number)) if session.agent == Agent::Claude => {
-            match read.and_then(pending_question) {
-                Some(question) => Prompt::Question {
+            match read.and_then(pending_questions) {
+                Some(questions) => Prompt::Question {
                     wait: number,
-                    question,
+                    questions,
                 },
                 None => Prompt::AtWindow {
                     asks: Wait::Input.to_string(),
@@ -189,23 +252,28 @@ fn prompt(session: &Session, wait: Option<u64>, read: Option<&TranscriptRead>) -
     }
 }
 
-/// The one single-choice question the conversation ends with, still without
-/// an answer, when its options fit the numbers a dialog draws.
-fn pending_question(read: &TranscriptRead) -> Option<PendingQuestion> {
+/// The questions of the call the conversation ends with, still without an
+/// answer, when the options of each fit the numbers a dialog draws.
+fn pending_questions(read: &TranscriptRead) -> Option<Vec<PendingQuestion>> {
     let tool = read
         .messages
         .last()?
         .tool
         .as_ref()
         .filter(|t| t.asks_still())?;
-    let [question] = tool.questions()?.try_into().ok()?;
-    ((1..=MOST_OPTIONS).contains(&question.options.len()) && !question.multiple).then(|| {
-        PendingQuestion {
-            header: question.header,
-            text: question.text,
-            options: question.options.into_iter().map(option).collect(),
-        }
-    })
+    tool.questions()?
+        .into_iter()
+        .map(|question| {
+            (1..=MOST_OPTIONS)
+                .contains(&question.options.len())
+                .then(|| PendingQuestion {
+                    header: question.header,
+                    text: question.text,
+                    options: question.options.into_iter().map(option).collect(),
+                    multiple: question.multiple,
+                })
+        })
+        .collect()
 }
 
 pub(crate) fn option((label, about): (String, String)) -> QuestionOption {
@@ -612,17 +680,36 @@ mod tests {
         sessions(&work)
     }
 
+    const SEVERAL: &str = r#"{"questions":[
+        {"header":"Way","question":"Which way?","multiSelect":false,
+         "options":[{"label":"Fast","description":"quick"},{"label":"Slow","description":""}]},
+        {"header":"Extras","question":"Which extras?","multiSelect":true,
+         "options":[{"label":"A","description":""},{"label":"B","description":""},{"label":"C","description":""}]}]}"#;
+
     #[test]
-    fn a_single_choice_question_waiting_on_the_user_is_offered_with_its_options() {
-        let entries = waiting_on(State::Waiting(Wait::Input), asking(WAY, None));
-        let Prompt::Question { wait, question } = &entries[0].prompt else {
+    fn a_question_waiting_on_the_user_is_offered_with_its_options_one_question_or_several() {
+        let entries = waiting_on(State::Waiting(Wait::Input), asking(SEVERAL, None));
+        let Prompt::Question { questions, .. } = &entries[0].prompt else {
             panic!("{:?}", entries[0].prompt);
+        };
+        assert_eq!(questions.len(), 2);
+        assert_eq!(questions[1].text, "Which extras?");
+        assert!(!questions[0].multiple && questions[1].multiple);
+        assert_eq!(questions[1].options.len(), 3);
+
+        let entries = waiting_on(State::Waiting(Wait::Input), asking(WAY, None));
+        let Prompt::Question { wait, questions } = &entries[0].prompt else {
+            panic!("{:?}", entries[0].prompt);
+        };
+        let [question] = questions.as_slice() else {
+            panic!("{questions:?}");
         };
         assert_eq!(*wait, 5);
         assert_eq!(question.text, "Which way?");
         assert_eq!(question.options[1].label, "Slow");
-        assert!(entries[0].takes_choice("a", "claude", 5));
-        assert!(!entries[0].takes_choice("a", "claude", 6));
+        assert!(entries[0].asking("a", "claude", 5).is_some());
+        assert!(entries[0].asking("a", "claude", 6).is_none());
+        assert!(entries[0].asking("b", "claude", 5).is_none());
         assert!(!entries[0].accepts("a", "claude", Some(5)));
     }
 
@@ -636,8 +723,8 @@ mod tests {
                 .join(",")
         );
         let cases = [
-            ("several questions", r#"{"questions":[{"question":"a","options":[{"label":"x"}]},{"question":"b","options":[{"label":"y"}]}]}"#.to_string()),
-            ("several answers", WAY.replace("false", "true")),
+            ("one of several questions without options", r#"{"questions":[{"question":"a","options":[{"label":"x"}]},{"question":"b","options":[]}]}"#.to_string()),
+            ("one of several questions with too many", SEVERAL.replace(r#"{"label":"C","description":""}"#, &(1..=8).map(|n| format!(r#"{{"label":"{n}"}}"#)).collect::<Vec<_>>().join(","))),
             ("more options than numbers", many),
             ("no options", r#"{"questions":[{"question":"?","options":[]}]}"#.into()),
         ];
@@ -655,5 +742,60 @@ mod tests {
             asking(WAY, Some(r#""Which way?"="Fast""#)),
         );
         assert!(matches!(answered[0].prompt, Prompt::AtWindow { .. }));
+    }
+
+    fn pending(multiple: bool, options: usize) -> PendingQuestion {
+        PendingQuestion {
+            header: String::new(),
+            text: "?".into(),
+            options: (0..options)
+                .map(|n| QuestionOption {
+                    label: n.to_string(),
+                    about: String::new(),
+                })
+                .collect(),
+            multiple,
+        }
+    }
+
+    fn chose(picked: &[u32], own: Option<&str>) -> QuestionChoice {
+        QuestionChoice {
+            picked: picked.to_vec(),
+            own: own.map(Into::into),
+        }
+    }
+
+    #[test]
+    fn the_answers_sent_say_how_each_question_takes_its_options_and_what_was_chosen_for_it() {
+        let asked = [pending(false, 2), pending(true, 3)];
+        let replies =
+            replies(&asked, &[chose(&[2], None), chose(&[1, 3], Some(" teal "))]).unwrap();
+        assert_eq!(
+            replies,
+            [
+                QuestionReply {
+                    multiple: false,
+                    options: 2,
+                    picked: vec![2],
+                    own: None
+                },
+                QuestionReply {
+                    multiple: true,
+                    options: 3,
+                    picked: vec![1, 3],
+                    own: Some("teal".into())
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn a_question_left_unanswered_or_answered_with_nothing_is_not_sent() {
+        let asked = [pending(false, 2), pending(true, 3)];
+        assert!(replies(&asked, &[chose(&[2], None)]).is_err());
+        assert!(replies(&asked, &[chose(&[2], None), chose(&[], None)]).is_err());
+        assert!(replies(&asked, &[chose(&[], Some("  ")), chose(&[1], None)]).is_err());
+        assert!(replies(&asked, &[chose(&[1, 2], None), chose(&[1], None)]).is_err());
+        assert!(replies(&[], &[]).is_err());
     }
 }

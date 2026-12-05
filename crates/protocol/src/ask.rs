@@ -269,6 +269,16 @@ pub enum Ask {
         wait: u64,
         answer: crate::QuestionAnswer,
     },
+    /// Answer every question of the call that `session`, whose agent is
+    /// `agent`, waits on as the tree's waits number it by `wait`, each as its
+    /// reply says, and submit the dialog. Like the answer to one question it
+    /// is pressed only while the session still stands in that wait.
+    AnswerQuestions {
+        session: String,
+        agent: Agent,
+        wait: u64,
+        replies: Vec<crate::QuestionReply>,
+    },
     /// Start a session with its program held back until the session is
     /// released.
     StartSession(Box<SessionStart>),

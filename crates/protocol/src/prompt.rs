@@ -70,6 +70,23 @@ pub enum QuestionAnswer {
     Own { number: u8, text: String },
 }
 
+/// How one question of a call is answered, the call's questions in the order
+/// the dialog draws them.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct QuestionReply {
+    /// The question takes several options, each ticked, rather than one.
+    pub multiple: bool,
+    /// How many options the dialog draws for it; the row for words of the
+    /// user's own follows them.
+    pub options: u8,
+    /// The numbers the dialog draws for the options chosen, from `1`.
+    #[serde(default)]
+    pub picked: Vec<u8>,
+    /// Words of the user's own, written on the row after the options.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub own: Option<String>,
+}
+
 /// How a prompt is typed into a session of the agent it goes to, composed
 /// for the request numbered `asked`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
