@@ -425,8 +425,12 @@ status, or what it reported was lost as its terminal was reset, its screen
 supplies the state instead: its visible
 activity and requests for approval or input, read by the agent's
 [screen rules](screen-rules.md), which a set of your own may replace. A request
-for approval or input on its screen wins over a report that it is working. A
-report that it is working that its screen has contradicted for good, by showing
+for approval or input on its screen wins over a report that it is working or
+that its turn ended, and so does a question it asked you in its conversation
+that you have not answered yet. A turn working on its screen wins over a report
+that the turn before it ended, so a turn that began without a prompt of yours,
+as a finished background task or a message calls one up, shows as working.
+A report that it is working that its screen has contradicted for good, by showing
 the agent at its prompt for some seconds without a break, is taken as lost, and
 the session shows as done.
 Work it started, such as subagents or shells, still running after a report
@@ -449,7 +453,7 @@ turn as done.
 came from: what its program reported, or the rule its screen was read by and
 the rows that rule went by, or that no rule's sign was shown and a default was
 taken; that a report of working was taken as lost, and how long the screen
-has shown the prompt under it; how its start stands and how long until it counts as stalled; the
+has shown the prompt under it; that a question it asked you has no answer yet; how its start stands and how long until it counts as stalled; the
 screen rules in force, and why a set of yours was set aside; and the last rows
 of its screen. The session is named by its id, its code or its name, and `--json` prints
 the same as JSON. `tsumugi session explain --file <path>
