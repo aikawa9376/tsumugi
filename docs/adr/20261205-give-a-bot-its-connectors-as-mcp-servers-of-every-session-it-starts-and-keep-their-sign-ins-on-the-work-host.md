@@ -1,0 +1,60 @@
+# Give a bot its connectors as MCP servers of every session it starts and keep their sign-ins on the work host
+
+Status: Accepted
+
+## Context
+
+Orca's bots have a Connectors tab: the user turns Slack or Google on for one
+bot, and what that bot does in those apps then goes through its own sign-in.
+Slack and Google both publish remote MCP servers of their own, which accept
+only an OAuth client the user registered (they take no dynamic client
+registration), and the OAuth clients agents carry cannot be handed a client
+secret for one launch: Claude Code takes it only once, into its own store,
+when a server is added for good.
+
+## Decision
+
+A connector is an entry of a catalog Tsumugi ships: an outside service and
+the official remote MCP servers it is reached through. The user enables
+connectors per bot. Every session started as that bot is launched with the
+servers of its connectors added, so the bot has the same tools wherever it
+runs.
+
+The work host, not the agent, holds the sign-in. The user registers an OAuth
+client of their own with the service and gives its id and secret to the work
+host, which keeps them with the tokens in its private data. The agent is
+handed only the way to ask the work host for the current access token, never
+the secret or the token itself in its launch, its prompt or its logs.
+
+A bot with no connector starts as it did. A connector reaches the agents
+whose adapters can take such a server; for the others it is not given, and
+Tsumugi says so rather than starting them without it.
+
+## Alternatives considered
+
+- **Let each agent run the OAuth login itself.** The official servers need a
+  client secret that Claude Code can only be given when a server is added
+  for good, which would put the servers into every session of the user, not
+  the bot's.
+- **Community servers run locally with tokens in their environment.** They
+  put long-lived tokens in a process environment and are kept by people
+  other than the services' owners; the official servers are maintained by
+  the services themselves.
+- **Keep the secrets in the bot's home with its soul and memory.** The bot's
+  sessions write that folder and the user edits it; a secret there would end
+  up in a conversation.
+- **Run Orca's way: a cloud relays the sign-in.** Tsumugi has no cloud, and
+  the user's own computer reaching the service directly is the property
+  Orca's Google connector has.
+
+## Consequences
+
+- The user needs an OAuth client of their own in Slack and Google, as in
+  Orca's Google connector.
+- Tokens refresh without the user once signed in, as long as the service
+  honours the refresh token.
+- The secret and tokens are as private as the work host's account: an agent
+  with unrestricted access to that account can read them, as with any
+  credential file there.
+- More connectors, or more agents, are added to the catalog and the launch
+  without a change in how a bot, its sign-in or its sessions work.
