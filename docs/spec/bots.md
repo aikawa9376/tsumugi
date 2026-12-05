@@ -91,6 +91,12 @@ within the schedule's grace, and is otherwise skipped like any missed time.
 A schedule the user deleted is not made again unless they turn the nightly
 tidy on.
 
+The bot's sheet shows whether the nightly tidy is on and turns it on or off,
+starts a tidy now, and shows what the last tidy changed, as the lines the
+memory lost and gained, with how it ended. `bot.tidy` starts a tidy of the
+bot selected in the tree as the sheet's button does; a tidy that is refused
+tells why.
+
 ## A bot's own skills
 
 A bot's home holds a `skills` folder, empty when the bot is made, for the
@@ -425,6 +431,9 @@ claiming a review or lost confirmation, check its Home Chat and the
 - a tidy schedule starts a tidy for a bot that exists and pauses for one that is gone
 - a tidy is started shown or turned on and off
 - the last tidy is shown with what it changed
+- the tidy of a bot is read as whether it is nightly, whether one runs and how the last ended
+- the nightly tidy is turned on and off from an ask
+- a tidy is started from the bot's row
 - a bot is told its fellow bots and how to ask one
 - a consulted bot is told who asks and how to answer
 - two sessions that began with a consult are stopped after a bounded exchange

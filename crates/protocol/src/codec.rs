@@ -441,6 +441,27 @@ mod tests {
             connector: "slack".into(),
             on: true,
         });
+        round_trips(Ask::TidyBot { id: "b1".into() });
+        round_trips(Ask::SetBotTidy {
+            id: "b1".into(),
+            on: false,
+        });
+        let state = Ask::ReadBotTidy { id: "b1".into() };
+        assert!(!state.mutates());
+        round_trips(state);
+        round_trips(crate::Answer::BotTidy {
+            tidy: crate::BotTidy {
+                nightly: true,
+                running: false,
+                last: Some(crate::BotTidyLast {
+                    started_ms: 1,
+                    ended_ms: 2,
+                    changed: true,
+                    soul_restored: false,
+                }),
+                diff: "- a\n+ b\n".into(),
+            },
+        });
         round_trips(Ask::OpenBotChat {
             id: "b1".into(),
             fresh: true,

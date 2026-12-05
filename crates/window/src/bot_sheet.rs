@@ -61,6 +61,28 @@ fn Sheet(asked: tsumugi_core::overlay::BotSheet) -> Element {
     let mut busy = use_signal(|| false);
     let mut error = use_signal(|| None::<String>);
     let made = kept.is_some();
+    let mut refresh = use_signal(|| 0u32);
+    let mut show_diff = use_signal(|| false);
+    let tidy = use_resource({
+        let environment = environment.clone();
+        move || {
+            refresh();
+            let environment = environment.clone();
+            async move {
+                if !made {
+                    return None;
+                }
+                match app
+                    .ask_in(&environment, Ask::ReadBotTidy { id: id() })
+                    .await
+                {
+                    Answer::BotTidy { tidy } => Some(tidy),
+                    _ => None,
+                }
+            }
+        }
+    });
+    let tidy = tidy.read().clone().flatten();
     let close = move || app.dispatch(Msg::BotSheetClose);
     let ask = {
         let environment = environment.clone();
@@ -140,6 +162,27 @@ fn Sheet(asked: tsumugi_core::overlay::BotSheet) -> Element {
                     None,
                 );
             }
+        }
+    };
+    let nightly_toggle = {
+        let mut ask = ask.clone();
+        move |event: Event<FormData>| {
+            ask(
+                Ask::SetBotTidy {
+                    id: id(),
+                    on: event.checked(),
+                },
+                Some(Box::new(move || refresh += 1)),
+            );
+        }
+    };
+    let tidy_now = {
+        let mut ask = ask.clone();
+        move |_| {
+            ask(
+                Ask::TidyBot { id: id() },
+                Some(Box::new(move || refresh += 1)),
+            );
         }
     };
     let reset = {
@@ -260,6 +303,33 @@ fn Sheet(asked: tsumugi_core::overlay::BotSheet) -> Element {
                         }
                     }
                 }
+                if made {
+                    div { class: "local-issue-form",
+                        p { class: "adding-note", "The memory is tidied in a session of its own: MEMORY.md is rewritten short and what it replaced is kept in the bot's home." }
+                        label {
+                            input { r#type: "checkbox", disabled: busy() || tidy.is_none(),
+                                checked: tidy.as_ref().is_some_and(|t| t.nightly),
+                                onchange: nightly_toggle }
+                            " Tidy the memory each night"
+                        }
+                        div { class: "local-issue-actions",
+                            Button { onclick: tidy_now, disabled: busy() || tidy.as_ref().is_some_and(|t| t.running),
+                                if tidy.as_ref().is_some_and(|t| t.running) { "Tidying…" } else { "Tidy now" }
+                            }
+                            if tidy.as_ref().is_some_and(|t| t.last.is_some()) {
+                                Button { onclick: move |_| show_diff.set(!show_diff()),
+                                    if show_diff() { "Hide last tidy" } else { "Show last tidy" }
+                                }
+                            }
+                        }
+                        if show_diff() && let Some(last) = tidy.as_ref().and_then(|t| t.last.as_ref().map(|l| (l, &t.diff))) {
+                            p { class: "adding-note", "{tidied(last.0)}" }
+                            if !last.1.is_empty() {
+                                pre { class: "bot-tidy-diff", "{last.1}" }
+                            }
+                        }
+                    }
+                }
                 if let Some(bot) = kept.clone() {
                     div { class: "local-issue-actions",
                         Button { onclick: open(bot.soul()), disabled: busy(), "Open SOUL.md" }
@@ -275,6 +345,19 @@ fn Sheet(asked: tsumugi_core::overlay::BotSheet) -> Element {
             }
         }
     }
+}
+
+/// How the last tidy ended, in a line.
+fn tidied(last: &tsumugi_protocol::BotTidyLast) -> String {
+    let mut text = if last.changed {
+        "The last tidy changed the memory:".to_owned()
+    } else {
+        "The last tidy changed nothing.".to_owned()
+    };
+    if last.soul_restored {
+        text.push_str(" It changed SOUL.md, which was put back.");
+    }
+    text
 }
 
 /// The description after the role changes from `before` to `after`: the one
@@ -328,6 +411,25 @@ mod tests {
         assert_eq!(prefilled(reviewer, Some("reviewer"), None), "");
         assert_eq!(prefilled("Mine", Some("reviewer"), Some("ops")), "Mine");
         assert_eq!(prefilled("Mine", None, Some("ops")), "Mine");
+    }
+
+    #[test]
+    fn the_last_tidy_is_told_with_whether_the_soul_was_put_back() {
+        let last = |changed, soul_restored| tsumugi_protocol::BotTidyLast {
+            started_ms: 1,
+            ended_ms: 2,
+            changed,
+            soul_restored,
+        };
+        assert_eq!(
+            tidied(&last(true, false)),
+            "The last tidy changed the memory:"
+        );
+        assert_eq!(
+            tidied(&last(false, false)),
+            "The last tidy changed nothing."
+        );
+        assert!(tidied(&last(false, true)).ends_with("SOUL.md, which was put back."));
     }
 
     #[test]

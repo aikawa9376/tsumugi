@@ -144,6 +144,7 @@ pub fn entries(
             (Action::CursorGo, "Open Home Chat"),
             offer(Action::BotEdit),
             offer(Action::BotReset),
+            offer(Action::BotTidy),
             offer(Action::BotDelete),
         ],
         Target::Row(Item::ProjectPart(_, _, ProjectPart::Repositories)) => vec![

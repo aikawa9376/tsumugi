@@ -220,6 +220,19 @@ pub enum Ask {
         connector: String,
         on: bool,
     },
+    /// Tidy the memory of the bot of `id` now, in a session of its own.
+    TidyBot {
+        id: String,
+    },
+    /// Turn the nightly tidy of the bot of `id` on or off.
+    SetBotTidy {
+        id: String,
+        on: bool,
+    },
+    /// Read how the memory of the bot of `id` is tidied.
+    ReadBotTidy {
+        id: String,
+    },
     /// Keep the bot of `id` no more, and remove its home.
     DeleteBot {
         id: String,
@@ -733,6 +746,30 @@ impl Ask {
     }
 }
 
+/// How the memory of a bot is tidied.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BotTidy {
+    /// Whether its nightly tidy is on.
+    pub nightly: bool,
+    /// Whether a tidy of it runs.
+    pub running: bool,
+    /// How the last tidy ended; none before the first.
+    pub last: Option<BotTidyLast>,
+    /// What the last tidy changed, as a diff; empty when nothing.
+    pub diff: String,
+}
+
+/// How a tidy of a bot's memory ended.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BotTidyLast {
+    pub started_ms: u64,
+    pub ended_ms: u64,
+    /// Whether the memory is not what it was.
+    pub changed: bool,
+    /// Whether the soul had to be put back.
+    pub soul_restored: bool,
+}
+
 /// What came of an ask.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
@@ -753,6 +790,10 @@ pub enum Answer {
     /// What the conversation says; none when the host cannot read it.
     PastPreview {
         preview: Option<tsumugi_model::Preview>,
+    },
+    /// How a bot's memory is tidied.
+    BotTidy {
+        tidy: BotTidy,
     },
     Mutation {
         status: crate::MutationState,

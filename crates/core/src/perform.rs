@@ -904,6 +904,13 @@ pub(crate) fn perform(
             }],
             None => Vec::new(),
         },
+        Action::BotTidy => match bot_here(state, cur.filter(|_| on_list)) {
+            Some((environment, _, id)) => vec![Effect::ChangeProject {
+                environment,
+                ask: tsumugi_protocol::Ask::TidyBot { id },
+            }],
+            None => Vec::new(),
+        },
         Action::BotDelete => match bot_here(state, cur.filter(|_| on_list)) {
             Some((environment, project, id)) => {
                 let name = crate::tree::listed_bot(state.hosts.work(&environment), &project, &id)

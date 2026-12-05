@@ -361,6 +361,14 @@ fn a_bot_is_made_from_its_project_and_changed_reset_or_deleted_from_its_row() {
             },
         }]
     );
+    let tidying = on_bot().send(perform(Action::BotTidy));
+    assert_eq!(
+        tidying.last_effects(),
+        [Effect::ChangeProject {
+            environment: here(),
+            ask: tsumugi_protocol::Ask::TidyBot { id: "b1".into() },
+        }]
+    );
     let deleting = on_bot().send(perform(Action::BotDelete));
     assert!(matches!(
         deleting.state().overlays.confirm.as_ref(),
