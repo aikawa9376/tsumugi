@@ -4,7 +4,6 @@ import android.app.Application
 import android.content.Intent
 import android.content.pm.PackageInstaller
 import android.graphics.ImageDecoder
-import android.net.wifi.WifiManager
 import android.os.Build
 import androidx.core.content.IntentCompat
 import androidx.lifecycle.AndroidViewModel
@@ -22,13 +21,11 @@ import io.github.aikawa9376.tsumugi.core.IssueGroup
 import io.github.aikawa9376.tsumugi.core.IssueOutcome
 import io.github.aikawa9376.tsumugi.core.IssueTarget
 import io.github.aikawa9376.tsumugi.core.MachineEntry
-import io.github.aikawa9376.tsumugi.core.Multicast
 import io.github.aikawa9376.tsumugi.core.NewIssue
 import io.github.aikawa9376.tsumugi.core.OutgoingChoice
 import io.github.aikawa9376.tsumugi.core.OutgoingPrompt
 import io.github.aikawa9376.tsumugi.core.PairListener
 import io.github.aikawa9376.tsumugi.core.PairStep
-import io.github.aikawa9376.tsumugi.core.Phone
 import io.github.aikawa9376.tsumugi.core.PhoneException
 import io.github.aikawa9376.tsumugi.core.Prompt
 import io.github.aikawa9376.tsumugi.core.PromptImage
@@ -37,11 +34,8 @@ import io.github.aikawa9376.tsumugi.core.SessionDetail
 import io.github.aikawa9376.tsumugi.core.SessionEntry
 import io.github.aikawa9376.tsumugi.core.Standing
 import io.github.aikawa9376.tsumugi.core.SystemResource
-import io.github.aikawa9376.tsumugi.core.Tailcat
 import io.github.aikawa9376.tsumugi.core.Task
 import io.github.aikawa9376.tsumugi.core.UpdateOffer
-import com.sun.jna.Library
-import com.sun.jna.Native
 import io.github.aikawa9376.tsumugi.core.WorkListener
 import io.github.aikawa9376.tsumugi.core.WorkWatch
 import io.github.aikawa9376.tsumugi.core.maxPromptImageBytes
@@ -75,6 +69,7 @@ data class Screen(
     val machines: List<MachineEntry> = emptyList(),
     val machine: String? = null,
     val session: String? = null,
+    val notificationOpen: String? = null,
     val standing: Standing? = null,
     val sessions: List<SessionEntry> = emptyList(),
     val botProjects: List<BotProject> = emptyList(),
@@ -116,27 +111,10 @@ fun SessionEntry.target(key: SessionKey, generation: String?): PromptTarget? {
     }
 }
 
-interface TailcatLibrary : Library {
-    fun TailcatStart(address: String): Int
-    fun TailcatStop(port: Int)
-}
-
 class WorkModel(application: Application) : AndroidViewModel(application) {
-    private val nativeTailcat = Native.load("tailcat", TailcatLibrary::class.java)
-    private val tailcat = object : Tailcat {
-        override fun start(address: String): UShort = nativeTailcat.TailcatStart(address).toUShort()
-        override fun stop(port: UShort) = nativeTailcat.TailcatStop(port.toInt())
-    }
-    private val phone = Phone(application.filesDir.resolve("tsumugi").path, tailcat)
-    private val multicast = object : Multicast {
-        private val lock = application.getSystemService(WifiManager::class.java)
-            ?.createMulticastLock("tsumugi.discovery")
-            ?.apply { setReferenceCounted(true) }
-
-        override fun listening(enabled: Boolean) {
-            if (enabled) lock?.acquire() else lock?.release()
-        }
-    }
+    private val work = application as TsumugiApplication
+    private val phone = work.phone
+    private val multicast = work.multicast
     private val installedVersion = installedVersion(application)
     private val state = MutableStateFlow(Screen(phoneKey = phone.key()))
     val screen: StateFlow<Screen> = state.asStateFlow()
@@ -255,6 +233,21 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
             } else it
         }
         watching?.select(state.value.session)
+    }
+
+    internal fun openNotification(target: SessionKey) {
+        val before = state.value
+        if (before.machines.none { it.key == target.machine }) return
+        val navigation = UUID.randomUUID().toString()
+        state.update {
+            val shown = it.showMachine(target.machine)
+            shown.copy(
+                session = target.session,
+                detail = shown.detail?.takeIf { detail -> detail.session == target.session },
+                notificationOpen = navigation,
+            )
+        }
+        if (before.machine == target.machine) watching?.select(target.session) else restartWatch()
     }
 
     /** Open a bot's Home Chat, with `prefill` as its draft when the draft has no words yet. */
@@ -781,6 +774,5 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
         cancelPairing()
         updateInstaller.close()
         discardUpdate()
-        phone.close()
     }
 }

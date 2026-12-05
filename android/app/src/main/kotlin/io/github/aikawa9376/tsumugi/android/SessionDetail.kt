@@ -79,7 +79,8 @@ internal fun SessionPane(
     BoxWithConstraints(modifier) {
         if (session == null) {
             WorkspaceEmpty(
-                R.drawable.ic_message, "This session is no longer listed",
+                R.drawable.ic_message,
+                if (screen.asOfMs == null) "Waiting for the session list…" else "This session is no longer listed",
                 modifier = Modifier.align(Alignment.Center),
             )
             return@BoxWithConstraints

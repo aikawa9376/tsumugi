@@ -20,6 +20,9 @@ pub const PROFILE_USAGE: Version = Version(23);
 /// the ones that take several options among them.
 pub const QUESTIONS_ANSWER: Version = Version(24);
 
+/// The first work protocol with a passive session-state stream.
+pub const SESSION_STATES: Version = Version(25);
+
 /// The versions this build speaks, oldest first.
 pub const SPOKEN: &[Version] = &[
     Version(20),
@@ -27,6 +30,7 @@ pub const SPOKEN: &[Version] = &[
     QUESTION_ANSWER,
     PROFILE_USAGE,
     QUESTIONS_ANSWER,
+    SESSION_STATES,
 ];
 
 /// The version two peers work in: the newest both speak, or none.

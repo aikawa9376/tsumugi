@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 use tsumugi_model::conversation::Role;
 use tsumugi_model::timeline::{Status, Task, Timeline};
 use tsumugi_model::{Agent, Rest, Session, State, Wait};
-use tsumugi_protocol::{QuestionReply, TranscriptRead, WorkSnapshot};
+use tsumugi_protocol::{QuestionReply, SessionState, TranscriptRead, WorkSnapshot};
 
 use crate::conversation::{self, Conversation};
 
@@ -204,14 +204,14 @@ pub fn sessions(work: &WorkSnapshot) -> Vec<SessionEntry> {
                 workspace: workspace.into(),
                 agent: session.agent.label().into(),
                 agent_key: session.agent.key().into(),
-                state: match session.rest {
-                    Some(Rest::Exited) => "exited",
-                    Some(Rest::Hibernated) => "sleeping",
-                    None => session.state.word(),
-                }
-                .into(),
+                state: status_word(&session.state, session.rest).into(),
                 wait,
-                prompt: prompt(session, wait, read),
+                prompt: prompt(
+                    &session.state,
+                    session.rest,
+                    wait,
+                    read.filter(|_| session.agent == Agent::Claude),
+                ),
                 last_user: read.and_then(|read| last(read, Role::User)),
                 last_agent: read.and_then(|read| last(read, Role::Assistant)),
             }
@@ -221,26 +221,55 @@ pub fn sessions(work: &WorkSnapshot) -> Vec<SessionEntry> {
     sessions
 }
 
+pub fn notification_sessions(states: &[SessionState]) -> Vec<SessionEntry> {
+    states
+        .iter()
+        .map(|entry| SessionEntry {
+            session: entry.id.clone(),
+            name: entry.name.clone(),
+            workspace: String::new(),
+            agent: String::new(),
+            agent_key: String::new(),
+            state: status_word(&entry.state, entry.rest).into(),
+            wait: entry.wait,
+            prompt: prompt(&entry.state, entry.rest, entry.wait, None),
+            last_user: None,
+            last_agent: None,
+        })
+        .collect()
+}
+
+fn status_word(state: &State, rest: Option<Rest>) -> &'static str {
+    match rest {
+        Some(Rest::Exited) => "exited",
+        Some(Rest::Hibernated) => "sleeping",
+        None => state.word(),
+    }
+}
+
 pub(crate) fn conversations(work: &WorkSnapshot) -> BTreeSet<String> {
     work.tree.waits.keys().cloned().collect()
 }
 
-fn prompt(session: &Session, wait: Option<u64>, read: Option<&TranscriptRead>) -> Prompt {
-    if session.rest.is_some() {
+fn prompt(
+    state: &State,
+    rest: Option<Rest>,
+    wait: Option<u64>,
+    read: Option<&TranscriptRead>,
+) -> Prompt {
+    if rest.is_some() {
         return Prompt::Unavailable;
     }
-    match (&session.state, wait) {
-        (State::Waiting(Wait::Input), Some(number)) if session.agent == Agent::Claude => {
-            match read.and_then(pending_questions) {
-                Some(questions) => Prompt::Question {
-                    wait: number,
-                    questions,
-                },
-                None => Prompt::AtWindow {
-                    asks: Wait::Input.to_string(),
-                },
-            }
-        }
+    match (state, wait) {
+        (State::Waiting(Wait::Input), Some(number)) => match read.and_then(pending_questions) {
+            Some(questions) => Prompt::Question {
+                wait: number,
+                questions,
+            },
+            None => Prompt::AtWindow {
+                asks: Wait::Input.to_string(),
+            },
+        },
         (State::Waiting(wait), _) => Prompt::AtWindow {
             asks: wait.to_string(),
         },

@@ -23,6 +23,7 @@ use crate::{AgentLoginAction, AgentLoginProfile, AgentLoginProgress};
 
 /// The longest a lost connection waits before it is tried again.
 const BACKOFF: Duration = Duration::from_secs(30);
+const NOTIFICATION_BACKOFF: Duration = Duration::from_secs(300);
 const DISCOVERY_WAIT: Duration = Duration::from_secs(3);
 const UPDATE_INTERVAL: Duration = Duration::from_secs(30);
 
@@ -343,7 +344,7 @@ impl Drop for Task {
     }
 }
 
-/// One foreground watch, bound to a paired machine for its lifetime.
+/// One watch, bound to a paired machine for its lifetime.
 #[derive(uniffi::Object)]
 pub struct WorkWatch {
     key: Fingerprint,
@@ -655,6 +656,35 @@ impl Phone {
         multicast: Arc<dyn Multicast>,
         listener: Arc<dyn WorkListener>,
     ) -> Result<Arc<WorkWatch>, PhoneError> {
+        self.watch_machine(key, session, Some(installed_version), multicast, listener)
+    }
+
+    /// Watch session states without requesting conversations, usage or updates.
+    pub fn watch_sessions(
+        &self,
+        key: String,
+        multicast: Arc<dyn Multicast>,
+        listener: Arc<dyn WorkListener>,
+    ) -> Result<Arc<WorkWatch>, PhoneError> {
+        self.watch_machine(key, None, None, multicast, listener)
+    }
+}
+
+impl Phone {
+    fn watch_machine(
+        &self,
+        key: String,
+        session: Option<String>,
+        installed_version: Option<u64>,
+        multicast: Arc<dyn Multicast>,
+        listener: Arc<dyn WorkListener>,
+    ) -> Result<Arc<WorkWatch>, PhoneError> {
+        let notifications_only = installed_version.is_none();
+        let max_backoff = if notifications_only {
+            NOTIFICATION_BACKOFF
+        } else {
+            BACKOFF
+        };
         let key = self::key(&key)?;
         let machine = self.machines.lock().unwrap().get(&key).map_err(failed)?;
         let mut remote = Remote::new(self.identity.clone(), key, machine.address.clone());
@@ -703,11 +733,12 @@ impl Phone {
                                 identity: info,
                                 bridge: route.clone(),
                             });
-                            link::watch(
+                            link::watch_with_mode(
                                 &remote,
                                 &target.identity,
                                 selected.clone(),
                                 usage_wanted.clone(),
+                                notifications_only,
                                 |shown| {
                                     let Some(shown) = shown else {
                                         current.lock().unwrap().live = None;
@@ -715,6 +746,20 @@ impl Phone {
                                         listener.standing(Standing::Connecting);
                                         return;
                                     };
+                                    if notifications_only {
+                                        if let Some(sessions) = shown.notification_sessions() {
+                                            listener.work(
+                                                target.generation.clone(),
+                                                target.identity.work.generation.clone(),
+                                                sessions,
+                                                Vec::new(),
+                                                None,
+                                                None,
+                                            );
+                                            live = true;
+                                        }
+                                        return;
+                                    }
                                     let sessions = sessions::sessions(shown.work());
                                     let projects = sessions::bot_projects(shown.work());
                                     let board = issues::board(shown.work());
@@ -812,14 +857,18 @@ impl Phone {
                 };
                 listener.standing(Standing::Lost { why });
                 tokio::time::sleep(backoff).await;
-                backoff = (backoff * 2).min(BACKOFF);
+                backoff = (backoff * 2).min(max_backoff);
             }
         };
         let task = self.runtime.spawn(async move {
-            tokio::join!(
-                work,
-                watch_updates(routes, installed_version, update_listener.as_ref())
-            );
+            if let Some(version) = installed_version {
+                tokio::join!(
+                    work,
+                    watch_updates(routes, version, update_listener.as_ref())
+                );
+            } else {
+                work.await;
+            }
         });
         Ok(Arc::new(WorkWatch {
             key,
@@ -830,7 +879,10 @@ impl Phone {
             state,
         }))
     }
+}
 
+#[uniffi::export]
+impl Phone {
     /// Download the offered APK to the app's private cache. The caller
     /// still verifies the package's signer before offering installation.
     pub fn download_update(

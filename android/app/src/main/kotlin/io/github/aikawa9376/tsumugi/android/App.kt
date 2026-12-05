@@ -30,8 +30,15 @@ import io.github.aikawa9376.tsumugi.core.MachineEntry
 import io.github.aikawa9376.tsumugi.core.Standing
 import kotlinx.coroutines.delay
 
+internal data class NotificationMenu(val enabled: Boolean, val toggle: () -> Unit)
+
 @Composable
-fun App(model: WorkModel, onInstallUpdate: () -> Unit) {
+internal fun App(
+    model: WorkModel,
+    onInstallUpdate: () -> Unit,
+    notifications: NotificationMenu,
+    onMachineEdited: (String) -> Unit,
+) {
     val screen by model.screen.collectAsStateWithLifecycle()
     val pickImage = rememberImagePicker(model)
     var adding by remember { mutableStateOf(false) }
@@ -40,6 +47,16 @@ fun App(model: WorkModel, onInstallUpdate: () -> Unit) {
     val connected = screen.standing == Standing.Live
     val attempt = screen.loginAttempt
     var signingIn by rememberSaveable(screen.machine) { mutableStateOf(false) }
+    var handledNotification by rememberSaveable { mutableStateOf<String?>(null) }
+    LaunchedEffect(screen.notificationOpen) {
+        if (screen.notificationOpen != null && screen.notificationOpen != handledNotification) {
+            handledNotification = screen.notificationOpen
+            adding = false
+            editing = null
+            signingIn = false
+            if (pairing != null) model.cancelPairing()
+        }
+    }
     LaunchedEffect(screen.watchId, screen.workGeneration, connected) {
         while (connected) {
             model.refreshAgentLoginProfiles()
@@ -104,6 +121,7 @@ fun App(model: WorkModel, onInstallUpdate: () -> Unit) {
             onDownloadUpdate = model::downloadUpdate,
             onInstallUpdate = onInstallUpdate,
             onAgentLogin = { signingIn = true },
+            notifications = notifications,
         )
     }
     editing?.let { machine ->
@@ -114,10 +132,12 @@ fun App(model: WorkModel, onInstallUpdate: () -> Unit) {
                 model.rename(machine.key, name)
                 model.readdress(machine.key, address)
                 model.setTailcat(machine.key, tailcat)
+                onMachineEdited(machine.key)
                 editing = null
             },
             onForget = {
                 model.forget(machine.key)
+                onMachineEdited(machine.key)
                 editing = null
             },
             onDismiss = { editing = null },

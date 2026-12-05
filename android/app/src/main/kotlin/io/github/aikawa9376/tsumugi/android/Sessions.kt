@@ -62,6 +62,7 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
@@ -74,6 +75,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import io.github.aikawa9376.tsumugi.core.BotProject
 import io.github.aikawa9376.tsumugi.core.QuestionChoice
 import io.github.aikawa9376.tsumugi.core.IssueEntry
@@ -134,6 +136,7 @@ internal fun WorkScreen(
     onInstallUpdate: () -> Unit,
     onChoose: (SessionKey, ULong, List<QuestionChoice>) -> Unit,
     onAgentLogin: () -> Unit,
+    notifications: NotificationMenu,
 ) {
     val machine = screen.machines.firstOrNull { it.key == screen.machine } ?: return
     val selection = screen.session?.let { SessionKey(machine.key, it) }
@@ -152,6 +155,25 @@ internal fun WorkScreen(
 
     val drawer = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
+    var handledNotification by rememberSaveable { mutableStateOf<String?>(null) }
+    LaunchedEffect(screen.notificationOpen) {
+        if (screen.notificationOpen != null && screen.notificationOpen != handledNotification) {
+            handledNotification = screen.notificationOpen
+            view = WorkView.Sessions
+            choosingBot = false
+            asking = null
+            focus.clearFocus()
+            drawer.close()
+        }
+    }
+    val app = LocalContext.current.applicationContext as TsumugiApplication
+    val viewing = selection.takeIf { selected != null && view == WorkView.Sessions && !drawer.isOpen }
+    LifecycleResumeEffect(viewing) {
+        app.visibleSession = viewing
+        onPauseOrDispose {
+            if (app.visibleSession == viewing) app.visibleSession = null
+        }
+    }
     BackHandler(enabled = drawer.isOpen) { scope.launch { drawer.close() } }
     BackHandler(enabled = view != WorkView.Sessions && !drawer.isOpen) { view = WorkView.Sessions }
     BackHandler(enabled = selection != null && view == WorkView.Sessions && !drawer.isOpen) { open(null) }
@@ -208,7 +230,7 @@ internal fun WorkScreen(
                 onOpenDrawer = { scope.launch { drawer.open() } },
                 onEdit, onBots = { choosingBot = true },
                 onDraft, onPickImage, onRemoveImage, onSend, onAllowAnotherSend, onChoose,
-                onDownloadUpdate, onInstallUpdate, onAgentLogin,
+                onDownloadUpdate, onInstallUpdate, onAgentLogin, notifications,
             )
         }
     }
@@ -247,6 +269,7 @@ private fun WorkContent(
     onDownloadUpdate: () -> Unit,
     onInstallUpdate: () -> Unit,
     onAgentLogin: () -> Unit,
+    notifications: NotificationMenu,
 ) {
     BoxWithConstraints(
         Modifier.fillMaxSize()
@@ -274,7 +297,7 @@ private fun WorkContent(
                     TsumugiBar(
                         machine, screen.standing,
                         agentLogin = agentLoginMenu(screen.agentLoginProfiles, screen.loginAttempt),
-                        onOpenDrawer, onEdit = { onEdit(machine) }, onAgentLogin,
+                        onOpenDrawer, onEdit = { onEdit(machine) }, onAgentLogin, notifications,
                     )
                 }
             },
@@ -429,6 +452,7 @@ private fun TsumugiBar(
     onOpenDrawer: () -> Unit,
     onEdit: () -> Unit,
     onAgentLogin: () -> Unit,
+    notifications: NotificationMenu,
 ) {
     var menu by remember { mutableStateOf(false) }
     val colors = MaterialTheme.colorScheme
@@ -483,6 +507,13 @@ private fun TsumugiBar(
                         menu = false
                         onEdit()
                     })
+                    DropdownMenuItem(
+                        text = { Text(if (notifications.enabled) "Turn off background notifications" else "Enable background notifications") },
+                        onClick = {
+                            menu = false
+                            notifications.toggle()
+                        },
+                    )
                 }
             }
         },

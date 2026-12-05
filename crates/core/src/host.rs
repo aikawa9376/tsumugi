@@ -226,7 +226,12 @@ fn receive(environment: &EnvironmentId, host: &mut Host, event: Event) -> Vec<Ef
         }
         // Told the window as a whole, not its link; an answer goes to
         // what asked.
-        Event::Told(_) | Event::Type { .. } | Event::Answer { .. } | Event::Browser(_) => {}
+        Event::Told(_)
+        | Event::Type { .. }
+        | Event::Answer { .. }
+        | Event::Browser(_)
+        | Event::SessionStates { .. }
+        | Event::Pong => {}
     }
     Vec::new()
 }
