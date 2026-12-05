@@ -147,6 +147,7 @@ fn ScheduleRow(
     let place = match &schedule.target {
         ScheduleTarget::Queue => schedule.dir.display().to_string(),
         ScheduleTarget::Session { code } => format!("wakes session {code}"),
+        ScheduleTarget::Tidy { .. } => "tidies a bot's memory".to_owned(),
     };
     let held = schedule.held_ms.map(|ms| time::ago(now.saturating_sub(ms)));
     let enable = !schedule.enabled;

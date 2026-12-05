@@ -47,7 +47,7 @@ pub(crate) fn fire_due(
 ) -> crate::delegation::Result<Vec<(Schedule, ScheduleRun)>> {
     let mut settled = Vec::new();
     for (schedule, cursor) in store.due_schedules()? {
-        if matches!(schedule.target, ScheduleTarget::Session { .. }) {
+        if !matches!(schedule.target, ScheduleTarget::Queue) {
             continue;
         }
         let Some(due) =
@@ -109,7 +109,7 @@ pub(crate) async fn wake(shown: &[tsumugi_model::Session]) -> Result<(), String>
 /// Whether `schedule` can queue a request on this machine now.
 pub(crate) fn ready(schedule: &Schedule) -> Result<(), String> {
     // A schedule that wakes a session needs neither a directory nor a profile.
-    if matches!(schedule.target, ScheduleTarget::Session { .. }) {
+    if !matches!(schedule.target, ScheduleTarget::Queue) {
         return Ok(());
     }
     if !schedule.dir.is_dir() {
@@ -218,7 +218,7 @@ pub(crate) async fn run_by_name(
     let done = with_store(&root(), move |store| {
         let (_, schedule) = store.schedule_named(&selector)?;
         let now = tsumugi_model::time::now_ms();
-        let run = if matches!(schedule.target, ScheduleTarget::Session { .. }) {
+        let run = if !matches!(schedule.target, ScheduleTarget::Queue) {
             store.hold_tick(&schedule.id, now)?;
             None
         } else {

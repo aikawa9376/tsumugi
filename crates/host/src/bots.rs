@@ -13,6 +13,7 @@ use crate::delegation::{Code, Error, Session};
 use crate::watch::Watched;
 
 mod external;
+pub(crate) mod tidy;
 pub(crate) use external::{Delivered, MAX_MESSAGE, accepts_external_prompt, draft, prompt};
 
 /// `project` with each of its bots' homes filled in, under `projects`.
