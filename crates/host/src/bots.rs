@@ -13,6 +13,7 @@ use crate::delegation::{Code, Error, Session};
 use crate::watch::Watched;
 
 mod external;
+pub(crate) mod tidy;
 pub(crate) use external::{Delivered, MAX_MESSAGE, accepts_external_prompt, draft, prompt};
 
 /// `project` with each of its bots' homes filled in, under `projects`.
@@ -83,7 +84,20 @@ pub(crate) async fn create(
     if let Err(error) = furnish(&made) {
         tracing::warn!(%error, home = %made.home.display(), "cannot make the bot's home");
     }
+    // Its memory is tidied each night unless the user turns that off.
+    let tidied = made.clone();
+    let now_ms = tsumugi_model::time::now_ms();
+    if let Err(error) = with_store(&root(), move |store| {
+        tidy::schedule_nightly(store, &tidied, now_ms)
+    })
+    .await
+    {
+        tracing::warn!(%error, bot = %made.name, "cannot schedule the bot's nightly tidy");
+    }
     published(watched).await?;
+    if let Err(error) = crate::schedules::publish(watched).await {
+        tracing::warn!(%error, "cannot show the schedules");
+    }
     Ok(made)
 }
 
@@ -91,6 +105,7 @@ pub(crate) async fn create(
 /// already as it is.
 fn furnish(bot: &Bot) -> std::io::Result<()> {
     std::fs::create_dir_all(bot.skills())?;
+    std::fs::create_dir_all(bot.journal())?;
     for (path, text) in [
         (
             bot.soul(),
@@ -132,6 +147,9 @@ pub(crate) async fn delete(watched: &Watched, id: String) -> crate::delegation::
     with_store(&root(), move |store| store.delete_bot(&id)).await?;
     remove_home(&crate::projects::projects_root(), &bot);
     published(watched).await?;
+    if let Err(error) = crate::schedules::publish(watched).await {
+        tracing::warn!(%error, "cannot show the schedules");
+    }
     Ok(bot)
 }
 
@@ -158,10 +176,27 @@ async fn published(watched: &Watched) -> crate::delegation::Result<()> {
 
 /// What a session started as `bot` is told first, from its soul and memory
 /// as they are now. `writable` says whether it can write its home.
-pub(crate) fn persona(bot: &Bot, writable: bool) -> String {
+pub(crate) async fn persona(bot: &Bot, writable: bool) -> String {
+    let fellows = match fellows_of(bot).await {
+        Ok(fellows) => fellows,
+        Err(error) => {
+            tracing::warn!(%error, bot = %bot.name, "cannot list the fellow bots to tell");
+            Vec::new()
+        }
+    };
+    told(bot, writable, &fellows)
+}
+
+/// What `persona` says, given the bots of `bot`'s project.
+fn told(bot: &Bot, writable: bool, project_bots: &[Bot]) -> String {
     let read = |path: PathBuf| std::fs::read_to_string(path).unwrap_or_default();
     let mut told = bot::instructions(bot, &read(bot.soul()), &read(bot.memory()), writable);
     told.push_str(&bot::skills_note(bot, &skills_of(bot)));
+    let fellows = bot::fellows(bot, project_bots);
+    if !fellows.is_empty() {
+        told.push_str("\n\n");
+        told.push_str(&fellows);
+    }
     told
 }
 
@@ -180,6 +215,14 @@ fn skills_of(bot: &Bot) -> Vec<bot::Skill> {
         .collect();
     skills.sort_by(|a, b| a.name.cmp(&b.name));
     skills
+}
+
+/// The bots of `bot`'s project, homed.
+async fn fellows_of(bot: &Bot) -> crate::delegation::Result<Vec<Bot>> {
+    let project = bot.project.clone();
+    let mut project = with_store(&root(), move |store| store.project(&project)).await?;
+    homed(&mut project, &crate::projects::projects_root());
+    Ok(project.bots)
 }
 
 /// Whether a session of `agent` kept read-only can write a bot's home: only
@@ -346,7 +389,7 @@ pub(crate) async fn open_chat(
     };
     request.name = bot.name.clone();
     request.name_given = true;
-    request.persona = Some(persona(&bot, true));
+    request.persona = Some(persona(&bot, true).await);
     request.permissions = AgentPermissions::Default;
     request.env = crate::daemon::agent_env();
     request.started_ms = tsumugi_model::time::now_ms();
@@ -431,6 +474,10 @@ mod tests {
         let soul = std::fs::read_to_string(bot.soul()).unwrap();
         assert!(soul.contains("# Reviewer") && soul.contains("Reviews"));
         assert!(bot.memory().is_file());
+        assert!(
+            bot.journal().is_dir(),
+            "the memory's details have their folders"
+        );
         std::fs::write(bot.memory(), "kept").unwrap();
         furnish(&bot).unwrap();
         assert_eq!(std::fs::read_to_string(bot.memory()).unwrap(), "kept");
@@ -497,7 +544,7 @@ mod tests {
         let bot = bot(dir.path());
         std::fs::write(bot.soul(), "Be terse.").unwrap();
         std::fs::write(bot.memory(), "Tabs, not spaces.").unwrap();
-        let told = persona(&bot, true);
+        let told = told(&bot, true, &[]);
         assert!(told.find("Be terse.").unwrap() < told.find("Tabs, not spaces.").unwrap());
     }
 

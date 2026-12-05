@@ -16,6 +16,14 @@ pub const MAX_NAME: usize = 64;
 pub const SOUL: &str = "SOUL.md";
 /// The file of a bot's home that it keeps what it learned in.
 pub const MEMORY: &str = "MEMORY.md";
+/// The folder of a bot's home that holds the detail its MEMORY.md points to,
+/// one file for each topic.
+pub const MEMORY_DIR: &str = "memory";
+/// The folder of `MEMORY_DIR` that holds notes of work that has ended.
+pub const JOURNAL: &str = "journal";
+/// How many lines of its MEMORY.md a session is told; the rest it reads when
+/// it needs them.
+pub const MEMORY_HEAD: usize = 200;
 
 /// The folder of a bot's home that holds its own skills, one folder each.
 pub const SKILLS: &str = "skills";
@@ -96,6 +104,16 @@ impl Bot {
     /// The folder its own skills are in.
     pub fn skills(&self) -> PathBuf {
         self.home.join(SKILLS)
+}
+
+    /// The folder of the details its MEMORY.md points to.
+    pub fn memory_dir(&self) -> PathBuf {
+        self.home.join(MEMORY_DIR)
+    }
+
+    /// The folder of notes of work that has ended.
+    pub fn journal(&self) -> PathBuf {
+        self.memory_dir().join(JOURNAL)
     }
 
     /// Whether `dir` is this bot's home, where its Home Chat runs.
@@ -188,6 +206,7 @@ pub fn starter_memory(name: &str) -> String {
 /// how to keep its memory. `writable` says whether it can write its home,
 /// which a session kept from writing may not.
 pub fn instructions(bot: &Bot, soul: &str, memory: &str, writable: bool) -> String {
+    let (head, more) = memory_head(memory);
     let mut told = format!(
         "You are the bot \"{}\" of this project. Your soul says who you are; follow it.\n\n\
          <soul path=\"{}\">\n{}\n</soul>\n\n\
@@ -196,14 +215,23 @@ pub fn instructions(bot: &Bot, soul: &str, memory: &str, writable: bool) -> Stri
         bot.soul().display(),
         soul.trim_end(),
         bot.memory().display(),
-        memory.trim_end(),
+        head.trim_end(),
     );
-    told.push_str(
+    if more > 0 {
+        told.push_str(&format!(
+            "{more} more lines of your memory are not shown; read {} when you need them.\n\n",
+            bot.memory().display()
+        ));
+    }
+    told.push_str(&format!(
         "Keep your memory curated: when you learn a durable fact, a decision, a preference of the \
-         user or a lesson, write it into your MEMORY.md. Keep it short: rewrite and merge entries \
-         rather than appending forever, and drop what no longer holds. Change your SOUL.md only \
-         when the user asks you to.",
-    );
+         user or a lesson, write it into your MEMORY.md, one fact per line. Keep it short: rewrite \
+         and merge entries rather than appending forever, and drop what no longer holds. Put detail \
+         that does not fit a line in {dir}/<topic>.md and point to it from MEMORY.md, and notes of \
+         work that has ended in {dir}/{journal}/. Change your SOUL.md only when the user asks you to.",
+        dir = MEMORY_DIR,
+        journal = JOURNAL,
+    ));
     if writable {
         told.push_str(
             " Your session may be kept from writing elsewhere, and your editing tools may be \
@@ -239,6 +267,41 @@ pub fn skills_note(bot: &Bot, skills: &[Skill]) -> String {
         ));
     }
     note
+}
+
+/// The first [`MEMORY_HEAD`] lines of `memory`, and how many lines come after.
+pub fn memory_head(memory: &str) -> (String, usize) {
+    let lines: Vec<&str> = memory.lines().collect();
+    if lines.len() <= MEMORY_HEAD {
+        return (memory.to_owned(), 0);
+    }
+    (lines[..MEMORY_HEAD].join("\n"), lines.len() - MEMORY_HEAD)
+}
+
+/// What a session of `bot` is told of the other bots of its project, `all`
+/// being every bot of the project, and how to ask one; nothing when it has
+/// no fellow.
+pub fn fellows(bot: &Bot, all: &[Bot]) -> String {
+    let others: Vec<&Bot> = all.iter().filter(|other| other.id != bot.id).collect();
+    if others.is_empty() {
+        return String::new();
+    }
+    let mut told =
+        String::from("Your fellow bots in this project, each with a purpose of its own:\n");
+    for other in others {
+        match other.description.trim() {
+            "" => told.push_str(&format!("- {}\n", other.name)),
+            description => told.push_str(&format!("- {}: {}\n", other.name, description)),
+        }
+    }
+    told.push_str(
+        "When the work needs what one of them knows, ask it with `bot_chat` (its name as `bot`, \
+         your question as `message`), then `wait` for its answer, which reaches you as a message. \
+         Ask one question at a time with everything it needs, and do not answer a fellow's \
+         answer with a question of your own unless it leaves the work stuck. \
+         When the exchange is refused as too long, tell the user instead of trying again.",
+    );
+    told
 }
 
 #[cfg(test)]
@@ -403,5 +466,65 @@ mod tests {
         let unwritable = instructions(&bot(), "", "", false);
         assert!(unwritable.contains("cannot write your home"));
         assert!(!unwritable.contains("through your shell"));
+    }
+
+    #[test]
+    fn a_bot_is_told_only_the_first_lines_of_a_long_memory_and_where_the_rest_is() {
+        let memory: String = (1..=250).map(|n| format!("fact {n}\n")).collect();
+        let told = instructions(&bot(), "", &memory, true);
+        assert!(told.contains("fact 200\n"), "{told}");
+        assert!(!told.contains("fact 201"), "{told}");
+        assert!(told.contains("50 more lines"), "{told}");
+        assert!(told.contains("/data/projects/p1/bots/b1/MEMORY.md"));
+        let short = instructions(&bot(), "", "fact 1\nfact 2\n", true);
+        assert!(!short.contains("more lines"), "{short}");
+    }
+
+    #[test]
+    fn a_bot_is_told_how_its_memory_is_laid_out() {
+        let told = instructions(&bot(), "", "", true);
+        for said in ["one fact per line", "memory/<topic>.md", "memory/journal/"] {
+            assert!(told.contains(said), "{said} in {told}");
+        }
+        assert_eq!(
+            bot().memory_dir(),
+            PathBuf::from("/data/projects/p1/bots/b1/memory")
+        );
+        assert_eq!(
+            bot().journal(),
+            PathBuf::from("/data/projects/p1/bots/b1/memory/journal")
+        );
+    }
+
+    #[test]
+    fn a_bot_is_told_its_fellow_bots_and_how_to_ask_one() {
+        let other = |name: &str, description: &str| Bot {
+            id: format!("id-{name}"),
+            name: name.into(),
+            description: description.into(),
+            ..bot()
+        };
+        let told = fellows(
+            &bot(),
+            &[
+                bot(),
+                other("Releaser", "Knows the release process"),
+                other("Docs", ""),
+            ],
+        );
+        assert!(
+            told.contains("Releaser: Knows the release process"),
+            "{told}"
+        );
+        assert!(told.contains("Docs"), "{told}");
+        assert!(
+            !told.contains("Reviewer"),
+            "a bot is not its own fellow: {told}"
+        );
+        assert!(
+            told.contains("`bot_chat`") && told.contains("`wait`"),
+            "{told}"
+        );
+        assert_eq!(fellows(&bot(), &[bot()]), "", "a bot alone is told nothing");
     }
 }

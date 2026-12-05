@@ -311,7 +311,7 @@ impl Store {
         };
         if !schedule.enabled
             || cursor >= due_ms
-            || matches!(schedule.target, ScheduleTarget::Session { .. })
+            || !matches!(schedule.target, ScheduleTarget::Queue)
         {
             return Ok(None);
         }
@@ -370,10 +370,10 @@ impl Store {
         let Some((schedule, _)) = found else {
             return Err(Error::new(Code::NotFound, "The schedule is gone"));
         };
-        if matches!(schedule.target, ScheduleTarget::Session { .. }) {
+        if !matches!(schedule.target, ScheduleTarget::Queue) {
             return Err(Error::new(
                 Code::Invalid,
-                "This schedule ticks a session; it queues no request",
+                "This schedule ticks a session or starts a tidy; it queues no request",
             ));
         }
         let (outcome, note) = decide(&transaction, &schedule, ready)?;
@@ -408,7 +408,7 @@ impl Store {
             .read_schedules()?
             .into_iter()
             .filter(|(schedule, _)| {
-                matches!(schedule.target, ScheduleTarget::Session { .. })
+                !matches!(schedule.target, ScheduleTarget::Queue)
                     && (schedule.enabled || schedule.held_ms.is_some())
             })
             .collect())
@@ -429,14 +429,19 @@ impl Store {
             )
             .optional()?
             .ok_or_else(|| Error::new(Code::NotFound, "The schedule is gone"))?;
-        let ScheduleTarget::Session { code } = &schedule.target else {
-            return Err(Error::new(
-                Code::Invalid,
-                "This schedule queues requests; it has no session to tick",
-            ));
-        };
-        if live_session(&transaction, code)?.is_none() {
-            return Err(Error::new(Code::Invalid, gone(&schedule, code)));
+        match &schedule.target {
+            ScheduleTarget::Session { code } => {
+                if live_session(&transaction, code)?.is_none() {
+                    return Err(Error::new(Code::Invalid, gone(&schedule, code)));
+                }
+            }
+            ScheduleTarget::Tidy { .. } => {}
+            ScheduleTarget::Queue => {
+                return Err(Error::new(
+                    Code::Invalid,
+                    "This schedule queues requests; it has no session to tick",
+                ));
+            }
         }
         if schedule.held_ms.is_some() {
             return Err(Error::new(
@@ -486,77 +491,191 @@ impl Store {
             return Ok(None);
         }
         let Some(recipient) = live_session(&transaction, code)? else {
-            transaction.execute("UPDATE schedules SET enabled = 0 WHERE id = ?1", [id])?;
-            transaction.execute("DELETE FROM schedule_ticks WHERE schedule = ?1", [id])?;
-            let run = ScheduleRun {
-                due_ms: now_ms,
-                at_ms: now_ms,
-                outcome: RunOutcome::Failed,
-                issue: None,
-                note: Some(gone(&schedule, code)),
-            };
-            record(&transaction, id, &run)?;
+            let note = gone(&schedule, code);
+            let run = pause_gone(&transaction, id, now_ms, note)?;
             transaction.commit()?;
             return Ok(Some(run));
         };
-        let mut held = schedule.held_ms;
-        let mut settled = None;
-        if let Some(due) = due_ms.filter(|due| schedule.enabled && cursor < *due) {
-            transaction.execute(
-                "UPDATE schedules SET cursor_ms = ?2 WHERE id = ?1",
-                params![id, due as i64],
-            )?;
-            let late = now_ms.saturating_sub(due);
-            if late > u64::from(schedule.grace_minutes) * 60_000 {
-                let run = ScheduleRun {
-                    due_ms: due,
-                    at_ms: now_ms,
-                    outcome: RunOutcome::SkippedMissed,
-                    issue: None,
-                    note: Some(format!(
-                        "Due {} min before the host saw it; a schedule runs a missed time only within {} min",
-                        late / 60_000,
-                        schedule.grace_minutes
-                    )),
-                };
-                record(&transaction, id, &run)?;
-                settled = Some(run);
-            } else {
-                held = Some(due);
-            }
-        }
-        if let Some(due) = held
-            && waits(recipient.id)
-            && !tick_waits(&transaction, recipient.id)?
-        {
-            insert_tick(&transaction, recipient.id, &tick_body(&schedule))?;
-            let held_for = now_ms.saturating_sub(due) / 60_000;
-            let run = ScheduleRun {
-                due_ms: due,
-                at_ms: now_ms,
-                outcome: RunOutcome::Delivered,
-                issue: None,
-                note: (held_for > 0)
-                    .then(|| format!("Held {held_for} min until the session waited for input")),
-            };
-            record(&transaction, id, &run)?;
-            settled = Some(run);
-            held = None;
-        }
-        if held != schedule.held_ms {
-            match held {
-                Some(ms) => transaction.execute(
-                    "INSERT OR REPLACE INTO schedule_ticks (schedule, held_ms) VALUES (?1, ?2)",
-                    params![id, ms as i64],
-                )?,
-                None => {
-                    transaction.execute("DELETE FROM schedule_ticks WHERE schedule = ?1", [id])?
-                }
-            };
-        }
+        let ready = waits(recipient.id) && !tick_waits(&transaction, recipient.id)?;
+        let settled = settle_held(
+            &transaction,
+            &schedule,
+            cursor,
+            (due_ms, now_ms),
+            ready,
+            |t| insert_tick(t, recipient.id, &tick_body(&schedule)).map(|_| ()),
+        )?;
         transaction.commit()?;
         Ok(settled)
     }
+
+    /// Record that the time the schedule `id` just handed over could not be
+    /// carried out, and why.
+    pub fn fail_schedule_run(&mut self, id: &str, now_ms: u64, note: String) -> Result<()> {
+        let transaction = self
+            .connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let run = ScheduleRun {
+            due_ms: now_ms,
+            at_ms: now_ms,
+            outcome: RunOutcome::Failed,
+            issue: None,
+            note: Some(note),
+        };
+        record(&transaction, id, &run)?;
+        transaction.commit()?;
+        Ok(())
+    }
+
+    /// The schedules that tidy the memory of the bot of `bot`.
+    pub fn tidy_schedules(&self, bot: &str) -> Result<Vec<Schedule>> {
+        Ok(self
+            .numbered_schedules()?
+            .into_iter()
+            .map(|(_, schedule)| schedule)
+            .filter(|schedule| matches!(&schedule.target, ScheduleTarget::Tidy { bot: of } if of == bot))
+            .collect())
+    }
+
+    /// Look at the schedule `id` that tidies a bot's memory, at `now_ms`, with
+    /// the time `due_ms` it newly came due, if it did. `bot_free` says whether
+    /// the bot it names can be tidied now: none when the bot is gone, which
+    /// pauses the schedule. A time that comes due is held as one tidy until
+    /// the bot is free; says how it was settled when it was, which is when the
+    /// caller is to start the tidy for a [`RunOutcome::Delivered`] one.
+    pub fn settle_tidy(
+        &mut self,
+        id: &str,
+        due_ms: Option<u64>,
+        now_ms: u64,
+        bot_free: &dyn Fn(&str) -> Option<bool>,
+    ) -> Result<Option<ScheduleRun>> {
+        let transaction = self
+            .connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let found = transaction
+            .query_row(
+                &format!("SELECT {COLUMNS} FROM schedules s WHERE s.id = ?1"),
+                [id],
+                schedule_row,
+            )
+            .optional()?;
+        let Some((schedule, cursor)) = found else {
+            return Ok(None);
+        };
+        let ScheduleTarget::Tidy { bot } = &schedule.target else {
+            return Ok(None);
+        };
+        if !schedule.enabled && schedule.held_ms.is_none() {
+            return Ok(None);
+        }
+        let Some(free) = bot_free(bot) else {
+            let note = format!(
+                "The bot is gone, so the schedule is paused; delete it with `tsumugi schedule remove {}`",
+                schedule.number
+            );
+            let run = pause_gone(&transaction, id, now_ms, note)?;
+            transaction.commit()?;
+            return Ok(Some(run));
+        };
+        let settled = settle_held(
+            &transaction,
+            &schedule,
+            cursor,
+            (due_ms, now_ms),
+            free,
+            |_| Ok(()),
+        )?;
+        transaction.commit()?;
+        Ok(settled)
+    }
+}
+
+/// Pause the schedule `id` whose target is gone, and record why.
+fn pause_gone(
+    transaction: &rusqlite::Transaction<'_>,
+    id: &str,
+    now_ms: u64,
+    note: String,
+) -> Result<ScheduleRun> {
+    transaction.execute("UPDATE schedules SET enabled = 0 WHERE id = ?1", [id])?;
+    transaction.execute("DELETE FROM schedule_ticks WHERE schedule = ?1", [id])?;
+    let run = ScheduleRun {
+        due_ms: now_ms,
+        at_ms: now_ms,
+        outcome: RunOutcome::Failed,
+        issue: None,
+        note: Some(note),
+    };
+    record(transaction, id, &run)?;
+    Ok(run)
+}
+
+/// The held-tick rule both kinds of schedule that wait for their target
+/// follow: a time that comes due is held as the one tick in place of any
+/// held before it, handed over by `deliver` once `ready`, and a time missed
+/// past the grace is skipped. Says how a time was settled when one was.
+fn settle_held(
+    transaction: &rusqlite::Transaction<'_>,
+    schedule: &Schedule,
+    cursor: u64,
+    (due_ms, now_ms): (Option<u64>, u64),
+    ready: bool,
+    deliver: impl FnOnce(&rusqlite::Transaction<'_>) -> Result<()>,
+) -> Result<Option<ScheduleRun>> {
+    let id = schedule.id.as_str();
+    let mut held = schedule.held_ms;
+    let mut settled = None;
+    if let Some(due) = due_ms.filter(|due| schedule.enabled && cursor < *due) {
+        transaction.execute(
+            "UPDATE schedules SET cursor_ms = ?2 WHERE id = ?1",
+            params![id, due as i64],
+        )?;
+        let late = now_ms.saturating_sub(due);
+        if late > u64::from(schedule.grace_minutes) * 60_000 {
+            let run = ScheduleRun {
+                due_ms: due,
+                at_ms: now_ms,
+                outcome: RunOutcome::SkippedMissed,
+                issue: None,
+                note: Some(format!(
+                    "Due {} min before the host saw it; a schedule runs a missed time only within {} min",
+                    late / 60_000,
+                    schedule.grace_minutes
+                )),
+            };
+            record(transaction, id, &run)?;
+            settled = Some(run);
+        } else {
+            held = Some(due);
+        }
+    }
+    if let Some(due) = held
+        && ready
+    {
+        deliver(transaction)?;
+        let held_for = now_ms.saturating_sub(due) / 60_000;
+        let run = ScheduleRun {
+            due_ms: due,
+            at_ms: now_ms,
+            outcome: RunOutcome::Delivered,
+            issue: None,
+            note: (held_for > 0).then(|| format!("Held {held_for} min until its target was free")),
+        };
+        record(transaction, id, &run)?;
+        settled = Some(run);
+        held = None;
+    }
+    if held != schedule.held_ms {
+        match held {
+            Some(ms) => transaction.execute(
+                "INSERT OR REPLACE INTO schedule_ticks (schedule, held_ms) VALUES (?1, ?2)",
+                params![id, ms as i64],
+            )?,
+            None => transaction.execute("DELETE FROM schedule_ticks WHERE schedule = ?1", [id])?,
+        };
+    }
+    Ok(settled)
 }
 
 fn schedule_row(row: &Row<'_>) -> rusqlite::Result<(Schedule, u64)> {
@@ -1007,6 +1126,112 @@ mod tests {
             bodies.push(message.body);
         }
         bodies
+    }
+
+    /// A schedule enabled at `now` that tidies the bot `bot` every 30 minutes.
+    fn tidying(store: &mut Store, bot: &str, now: u64) -> String {
+        let mut schedule = new("Tidy");
+        schedule.cadence = Cadence::Every { minutes: 30 };
+        schedule.target = ScheduleTarget::Tidy { bot: bot.into() };
+        let id = schedule.id.clone();
+        store.add_schedule(schedule).unwrap();
+        store.set_schedule_enabled(&id, true, now).unwrap();
+        id
+    }
+
+    fn free(_: &str) -> Option<bool> {
+        Some(true)
+    }
+
+    fn busy(_: &str) -> Option<bool> {
+        Some(false)
+    }
+
+    fn gone_bot(_: &str) -> Option<bool> {
+        None
+    }
+
+    #[test]
+    fn a_tidy_due_while_its_bot_is_free_is_started_once_and_queues_nothing() {
+        let (_directory, mut store) = store();
+        let id = tidying(&mut store, "b1", 0);
+        let run = store
+            .settle_tidy(&id, Some(30 * MINUTE), 30 * MINUTE, &free)
+            .unwrap()
+            .unwrap();
+        assert_eq!(run.outcome, RunOutcome::Delivered);
+        assert!(run.issue.is_none() && store.local_issues().unwrap().is_empty());
+        assert_eq!(
+            store
+                .settle_tidy(&id, Some(30 * MINUTE), 31 * MINUTE, &free)
+                .unwrap(),
+            None,
+            "a time is settled once"
+        );
+        assert_eq!(
+            store.settle_tidy(&id, None, 32 * MINUTE, &free).unwrap(),
+            None
+        );
+    }
+
+    #[test]
+    fn a_tidy_due_while_its_bot_is_busy_is_held_as_one_until_the_bot_is_free() {
+        let (_directory, mut store) = store();
+        let id = tidying(&mut store, "b1", 0);
+        for step in 1..=3 {
+            let at = step * 30 * MINUTE;
+            assert_eq!(store.settle_tidy(&id, Some(at), at, &busy).unwrap(), None);
+        }
+        let (_, held) = store.schedule_named(&id).unwrap();
+        assert_eq!(held.held_ms, Some(90 * MINUTE));
+        let run = store
+            .settle_tidy(&id, None, 100 * MINUTE, &free)
+            .unwrap()
+            .unwrap();
+        assert_eq!(run.outcome, RunOutcome::Delivered);
+        assert_eq!(run.due_ms, 90 * MINUTE);
+        assert_eq!(
+            store.settle_tidy(&id, None, 110 * MINUTE, &free).unwrap(),
+            None
+        );
+    }
+
+    #[test]
+    fn a_tidy_missed_past_the_grace_is_skipped_and_a_gone_bot_pauses_the_schedule() {
+        let (_directory, mut store) = store();
+        let id = tidying(&mut store, "b1", 0);
+        let late = 30 * MINUTE + u64::from(DEFAULT_GRACE_MINUTES) * MINUTE + MINUTE;
+        let run = store
+            .settle_tidy(&id, Some(30 * MINUTE), late, &free)
+            .unwrap()
+            .unwrap();
+        assert_eq!(run.outcome, RunOutcome::SkippedMissed);
+        let run = store
+            .settle_tidy(&id, None, late + MINUTE, &gone_bot)
+            .unwrap()
+            .unwrap();
+        assert_eq!(run.outcome, RunOutcome::Failed);
+        let (_, kept) = store.schedule_named(&id).unwrap();
+        assert!(!kept.enabled, "the schedule is paused");
+        assert!(run.note.unwrap().contains("gone"));
+    }
+
+    #[test]
+    fn a_tidy_schedule_is_never_queued_as_an_issue() {
+        let (_directory, mut store) = store();
+        let id = tidying(&mut store, "b1", 0);
+        assert!(
+            store
+                .run_schedule_now(&id, MINUTE, Ok(()))
+                .is_err_and(|e| e.code == Code::Invalid)
+        );
+        assert_eq!(
+            store.settle_schedule(&id, MINUTE, MINUTE, Ok(())).unwrap(),
+            None
+        );
+        store.hold_tick(&id, MINUTE).unwrap();
+        let (_, held) = store.schedule_named(&id).unwrap();
+        assert_eq!(held.held_ms, Some(MINUTE), "run now holds a tidy");
     }
 
     #[test]

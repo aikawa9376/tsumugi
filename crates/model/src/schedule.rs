@@ -189,6 +189,9 @@ pub enum ScheduleTarget {
     Queue,
     /// Hand the prompt to a session that is running, when it waits for input.
     Session { code: String },
+    /// Start a tidy of the memory of the bot of this id, once its Home Chat is
+    /// not in a turn.
+    Tidy { bot: String },
 }
 
 /// A schedule to keep. It is kept disabled.

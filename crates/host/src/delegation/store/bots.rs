@@ -178,6 +178,9 @@ impl Store {
     /// led keep its id.
     pub fn delete_bot(&mut self, id: &str) -> Result<Bot> {
         let kept = self.bot(id)?;
+        for schedule in self.tidy_schedules(id)? {
+            self.delete_schedule(&schedule.id)?;
+        }
         self.connection
             .execute("DELETE FROM bots WHERE id = ?1", [id])?;
         Ok(kept)
@@ -474,6 +477,20 @@ mod tests {
         assert_eq!(store.delete_bot("b1").unwrap().name, "R");
         assert!(store.bots("p1").unwrap().is_empty());
         assert_eq!(store.delete_bot("b1").unwrap_err().code, Code::NotFound);
+    }
+
+    #[test]
+    fn deleting_a_bot_removes_the_schedule_that_tidies_it() {
+        let (dir, mut store) = store();
+        project(&mut store, "p1");
+        store.create_bot("b1", "p1", "R", "", None, None).unwrap();
+        let home = dir.path().to_path_buf();
+        let bot = store.bot("b1").unwrap();
+        let bot = tsumugi_model::bot::Bot { home, ..bot };
+        assert!(crate::bots::tidy::schedule_nightly(&mut store, &bot, 1).unwrap());
+        assert_eq!(store.tidy_schedules("b1").unwrap().len(), 1);
+        store.delete_bot("b1").unwrap();
+        assert!(store.tidy_schedules("b1").unwrap().is_empty());
     }
 
     #[test]

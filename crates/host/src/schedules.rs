@@ -1,7 +1,9 @@
 //! The schedules the work host runs by itself: each time one is due it queues
 //! an ordinary local issue, whether or not any window is open, and the
 //! windows are told how the schedules stand.
-use tsumugi_model::{NewSchedule, Schedule, ScheduleEdit, ScheduleRun, ScheduleTarget, State};
+use tsumugi_model::{
+    NewSchedule, RunOutcome, Schedule, ScheduleEdit, ScheduleRun, ScheduleTarget, State,
+};
 use tsumugi_protocol::{Answer, TreeChange};
 
 use crate::delegation::Error;
@@ -47,7 +49,7 @@ pub(crate) fn fire_due(
 ) -> crate::delegation::Result<Vec<(Schedule, ScheduleRun)>> {
     let mut settled = Vec::new();
     for (schedule, cursor) in store.due_schedules()? {
-        if matches!(schedule.target, ScheduleTarget::Session { .. }) {
+        if !matches!(schedule.target, ScheduleTarget::Queue) {
             continue;
         }
         let Some(due) =
@@ -76,20 +78,64 @@ pub(crate) fn wake_due(
             .find(|shown| shown.delegation == Some(id))
             .is_some_and(|shown| matches!(shown.state, State::Idle | State::Done))
     };
+    let free = tidies_free(store, shown)?;
+    let bot_free = |bot: &str| free.get(bot).copied();
     let mut settled = Vec::new();
     for (schedule, cursor) in store.tick_schedules()? {
         let due =
             crate::schedule_time::latest_in(&schedule.timezone, &schedule.cadence, cursor, now_ms);
-        if let Some(run) = store.settle_tick(&schedule.id, due, now_ms, &waits)? {
+        let run = match &schedule.target {
+            ScheduleTarget::Session { .. } => {
+                store.settle_tick(&schedule.id, due, now_ms, &waits)?
+            }
+            ScheduleTarget::Tidy { .. } => {
+                store.settle_tidy(&schedule.id, due, now_ms, &bot_free)?
+            }
+            ScheduleTarget::Queue => None,
+        };
+        if let Some(run) = run {
             settled.push((schedule, run));
         }
     }
     Ok(settled)
 }
 
+/// For each bot a schedule tidies that still exists, whether it can be tidied
+/// now.
+fn tidies_free(
+    store: &Store,
+    shown: &[tsumugi_model::Session],
+) -> crate::delegation::Result<std::collections::HashMap<String, bool>> {
+    let tidied: Vec<String> = store
+        .tick_schedules()?
+        .into_iter()
+        .filter_map(|(schedule, _)| match schedule.target {
+            ScheduleTarget::Tidy { bot } => Some(bot),
+            _ => None,
+        })
+        .collect();
+    if tidied.is_empty() {
+        return Ok(Default::default());
+    }
+    let records = store.sessions()?;
+    let projects = crate::projects::projects_root();
+    let mut free = std::collections::HashMap::new();
+    for id in tidied {
+        if let Ok(mut bot) = store.bot(&id) {
+            bot.home = tsumugi_model::bot::home(&projects, &bot.project, &bot.id);
+            let can = crate::bots::tidy::free(&bot, &records, shown);
+            free.insert(id, can);
+        }
+    }
+    Ok(free)
+}
+
 /// Wake the sessions whose schedules are due. What it settles is shown to the
 /// windows with the schedules the watch publishes next.
-pub(crate) async fn wake(shown: &[tsumugi_model::Session]) -> Result<(), String> {
+pub(crate) async fn wake(
+    watched: &Watched,
+    shown: &[tsumugi_model::Session],
+) -> Result<(), String> {
     let shown = shown.to_vec();
     let now_ms = tsumugi_model::time::now_ms();
     let settled = with_store(&root(), move |store| wake_due(store, now_ms, &shown))
@@ -100,8 +146,19 @@ pub(crate) async fn wake(shown: &[tsumugi_model::Session]) -> Result<(), String>
             schedule = %schedule.name,
             outcome = run.outcome.word(),
             note = run.note.as_deref().unwrap_or(""),
-            "a schedule woke a session"
+            "a schedule woke a session or a tidy"
         );
+        if let ScheduleTarget::Tidy { bot } = &schedule.target
+            && run.outcome == RunOutcome::Delivered
+            && let Err(error) = crate::bots::tidy::start(watched, bot.clone(), None).await
+        {
+            tracing::warn!(schedule = %schedule.name, error = %error.message, "cannot start a scheduled tidy");
+            let (id, note) = (schedule.id.clone(), error.message);
+            let _ = with_store(&root(), move |store| {
+                store.fail_schedule_run(&id, tsumugi_model::time::now_ms(), note)
+            })
+            .await;
+        }
     }
     Ok(())
 }
@@ -109,7 +166,7 @@ pub(crate) async fn wake(shown: &[tsumugi_model::Session]) -> Result<(), String>
 /// Whether `schedule` can queue a request on this machine now.
 pub(crate) fn ready(schedule: &Schedule) -> Result<(), String> {
     // A schedule that wakes a session needs neither a directory nor a profile.
-    if matches!(schedule.target, ScheduleTarget::Session { .. }) {
+    if !matches!(schedule.target, ScheduleTarget::Queue) {
         return Ok(());
     }
     if !schedule.dir.is_dir() {
@@ -218,7 +275,7 @@ pub(crate) async fn run_by_name(
     let done = with_store(&root(), move |store| {
         let (_, schedule) = store.schedule_named(&selector)?;
         let now = tsumugi_model::time::now_ms();
-        let run = if matches!(schedule.target, ScheduleTarget::Session { .. }) {
+        let run = if !matches!(schedule.target, ScheduleTarget::Queue) {
             store.hold_tick(&schedule.id, now)?;
             None
         } else {
@@ -563,5 +620,44 @@ mod tests {
             ready(&schedule(&std::env::temp_dir().to_string_lossy(), None)),
             Ok(())
         );
+    }
+
+    #[test]
+    fn a_tidy_schedule_starts_a_tidy_for_a_bot_that_exists_and_pauses_for_one_that_is_gone() {
+        let (_dir, mut store) = store();
+        store.create_project("p1", "EC", "").unwrap();
+        store
+            .create_bot("b1", "p1", "Reviewer", "", None, None)
+            .unwrap();
+        let mut ids = Vec::new();
+        for bot in ["b1", "gone"] {
+            let new = NewSchedule {
+                id: SessionId::new().to_string(),
+                name: format!("Tidy {bot}"),
+                prompt: "Tidy".into(),
+                dir: std::env::temp_dir(),
+                profile: None,
+                timezone: "UTC".into(),
+                cadence: Cadence::Every { minutes: 30 },
+                target: ScheduleTarget::Tidy { bot: bot.into() },
+                grace_minutes: DEFAULT_GRACE_MINUTES,
+            };
+            ids.push(new.id.clone());
+            store.add_schedule(new).unwrap();
+            store
+                .set_schedule_enabled(ids.last().unwrap(), true, 0)
+                .unwrap();
+        }
+        let settled = wake_due(&mut store, 30 * 60_000, &[]).unwrap();
+        let outcome = |name: &str| {
+            settled
+                .iter()
+                .find(|(schedule, _)| schedule.name == name)
+                .map(|(_, run)| run.outcome)
+        };
+        assert_eq!(outcome("Tidy b1"), Some(RunOutcome::Delivered));
+        assert_eq!(outcome("Tidy gone"), Some(RunOutcome::Failed));
+        let (_, gone) = store.schedule_named(&ids[1]).unwrap();
+        assert!(!gone.enabled);
     }
 }

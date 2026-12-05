@@ -73,6 +73,8 @@ pub enum Command {
     Bots(Bots),
     /// Open a bot's Home Chat, with a message for it.
     BotChat(BotChat),
+    /// Tidy a bot's memory now.
+    BotTidy(BotTidy),
     AddResource(AddResource),
     RemoveResource(RemoveResource),
     Send(Send),
@@ -137,6 +139,7 @@ impl Command {
             self,
             Self::StartSession(_)
                 | Self::BotChat(_)
+                | Self::BotTidy(_)
                 | Self::CreateLocalIssue(_)
                 | Self::StartLocalIssue(_)
                 | Self::StartTask(_)
@@ -425,6 +428,17 @@ pub struct BotChat {
     /// Start a new conversation instead of resuming the last; refused while one runs.
     #[serde(default)]
     pub new: bool,
+}
+
+/// Tidy a bot's memory now.
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct BotTidy {
+    /// The bot, by its name, its id or the start of its id, as `bots` lists them.
+    pub bot: String,
+    /// The bot's project, by its name or id; the one you work in when omitted.
+    #[serde(default)]
+    pub project: Option<String>,
 }
 
 /// List the local issues of this environment.

@@ -871,6 +871,16 @@ impl Store {
     }
 
     pub fn send(&mut self, from: SessionId, to: SessionId, body: &str) -> Result<MessageId> {
+        self.send_kind(from, to, "message", body)
+    }
+
+    fn send_kind(
+        &mut self,
+        from: SessionId,
+        to: SessionId,
+        kind: &str,
+        body: &str,
+    ) -> Result<MessageId> {
         if from == to {
             return Err(Error::new(Code::Invalid, "a session cannot message itself"));
         }
@@ -885,9 +895,34 @@ impl Store {
                 format!("{} has ended and cannot be sent to", recipient.name),
             ));
         }
-        let id = insert(&transaction, from, to, body)?;
+        // A consult is itself a turn of the exchange it begins or goes on with.
+        let turns = exchanged(&transaction, from, to, super::now_ms())?;
+        if turns >= EXCHANGE_LIMIT {
+            return Err(Error::new(
+                Code::Refused,
+                format!(
+                    "{} and you have exchanged {turns} messages in the last hour, which is as many as a consult may take; \
+                     stop here and tell the user what is still open",
+                    recipient.name
+                ),
+            ));
+        }
+        let id = insert_kind(&transaction, from, to, kind, body)?;
         transaction.commit()?;
         Ok(id)
+    }
+
+    /// Send a consult: a message that begins an exchange between two sessions,
+    /// which is bounded (see [`EXCHANGE_LIMIT`]).
+    pub fn consult(&mut self, from: SessionId, to: SessionId, body: &str) -> Result<MessageId> {
+        self.send_kind(from, to, "consult", body)
+    }
+
+    /// How many messages the two sessions sent each other since
+    /// `now_ms - EXCHANGE_WINDOW_MS`, when the first of them was a consult;
+    /// none when no consult began their exchange in that time.
+    pub fn exchanged(&self, a: SessionId, b: SessionId, now_ms: u64) -> Result<u64> {
+        exchanged(&self.connection, a, b, now_ms)
     }
 
     /// The oldest message waiting for `recipient` while it runs.
@@ -1085,6 +1120,29 @@ fn known(connection: &Connection, id: SessionId) -> Result<Session> {
     session(connection, id)?.ok_or_else(|| Error::new(Code::NotFound, "the session is unknown"))
 }
 
+/// How many messages two sessions may send each other, in either direction,
+/// within [`EXCHANGE_WINDOW_MS`] of an exchange that a consult began.
+pub(crate) const EXCHANGE_LIMIT: u64 = 12;
+/// How long an exchange between two sessions is counted.
+pub(crate) const EXCHANGE_WINDOW_MS: u64 = 60 * 60 * 1000;
+
+/// The messages `a` and `b` sent each other within the window ending at
+/// `now_ms`, counted only when a consult is among them.
+fn exchanged(connection: &Connection, a: SessionId, b: SessionId, now_ms: u64) -> Result<u64> {
+    let since = now_ms.saturating_sub(EXCHANGE_WINDOW_MS) as i64;
+    let (turns, consults): (i64, i64) = connection.query_row(
+        "SELECT COUNT(*), COALESCE(SUM(kind = 'consult'), 0) FROM messages
+         WHERE sent_ms >= ?3 AND ((sender = ?1 AND recipient = ?2) OR (sender = ?2 AND recipient = ?1))",
+        params![a.to_string(), b.to_string(), since],
+        |row| Ok((row.get(0)?, row.get(1)?)),
+    )?;
+    Ok(if consults > 0 {
+        turns.unsigned_abs()
+    } else {
+        0
+    })
+}
+
 const MESSAGE_COLUMNS: &str = "id, sender, recipient, body, sent_ms, delivered";
 
 fn read_message(row: &rusqlite::Row<'_>) -> rusqlite::Result<Result<Message>> {
@@ -1106,15 +1164,6 @@ fn read_message(row: &rusqlite::Row<'_>) -> rusqlite::Result<Result<Message>> {
             delivered,
         })
     })())
-}
-
-fn insert(
-    connection: &Connection,
-    sender: SessionId,
-    recipient: SessionId,
-    body: &str,
-) -> Result<MessageId> {
-    insert_kind(connection, sender, recipient, "message", body)
 }
 
 /// A tick of a schedule, sent by no session.
@@ -1438,6 +1487,55 @@ mod tests {
 
         assert_eq!(bodies(&mut store, b), ["first", "second"]);
         assert_eq!(bodies(&mut store, a), Vec::<String>::new());
+    }
+
+    #[test]
+    fn two_sessions_that_began_with_a_consult_are_stopped_after_a_bounded_exchange() {
+        let (_dir, mut store) = store();
+        let a = register(&mut store, None, "a");
+        let b = register(&mut store, None, "b");
+        store.consult(a, b, "what is the release flow?").unwrap();
+        for n in 1..EXCHANGE_LIMIT {
+            let (from, to) = if n % 2 == 1 { (b, a) } else { (a, b) };
+            store.send(from, to, &format!("turn {n}")).unwrap();
+        }
+        // The last turn of the exchange is the limit; both ways are refused.
+        for (from, to) in [(a, b), (b, a)] {
+            assert_eq!(
+                store.send(from, to, "again").unwrap_err().code,
+                Code::Refused
+            );
+            assert_eq!(
+                store.consult(from, to, "again").unwrap_err().code,
+                Code::Refused
+            );
+        }
+    }
+
+    #[test]
+    fn an_exchange_that_began_with_no_consult_is_not_bounded() {
+        let (_dir, mut store) = store();
+        let a = register(&mut store, None, "a");
+        let b = register(&mut store, None, "b");
+        for _ in 0..(EXCHANGE_LIMIT * 2) {
+            store.send(a, b, "progress").unwrap();
+        }
+    }
+
+    #[test]
+    fn an_exchange_of_other_sessions_does_not_count_and_old_turns_age_out() {
+        let (_dir, mut store) = store();
+        let a = register(&mut store, None, "a");
+        let b = register(&mut store, None, "b");
+        let c = register(&mut store, None, "c");
+        for _ in 0..EXCHANGE_LIMIT {
+            store.consult(a, b, "q").unwrap();
+        }
+        assert!(store.consult(a, b, "q").is_err());
+        // a and c are not the pair a and b are.
+        store.consult(a, c, "q").unwrap();
+        let later = crate::delegation::now_ms() + EXCHANGE_WINDOW_MS + 1;
+        assert_eq!(store.exchanged(a, b, later).unwrap(), 0);
     }
 
     #[test]
