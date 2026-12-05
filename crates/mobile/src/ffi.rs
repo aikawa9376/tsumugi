@@ -8,14 +8,14 @@ use std::time::Duration;
 use tokio::sync::watch;
 use tsumugi_model::Agent;
 use tsumugi_net::{AndroidUpdate, Fingerprint, Identity, Remote};
-use tsumugi_protocol::{Answer, PhoneLoginAsk, QuestionAnswer, RemoteInfo};
+use tsumugi_protocol::{Answer, PhoneLoginAsk, RemoteInfo};
 
 use crate::issues::{self, Board, NewIssue};
 use crate::link::{self, LinkError};
 use crate::machines::{self, Machine, Machines};
 use crate::pairing::{self, Step};
 use crate::reply::{Outcome, Replies, ReplyKey};
-use crate::sessions::{self, BotProject, SessionDetail, SessionEntry};
+use crate::sessions::{self, BotProject, PendingQuestion, QuestionChoice, SessionDetail, SessionEntry};
 use crate::usage::{self, AccountUsage, SystemResource, UsageProfileEntry};
 use crate::{AgentLoginAction, AgentLoginProfile, AgentLoginProgress};
 
@@ -225,22 +225,14 @@ pub struct OutgoingPrompt {
     pub images: Vec<PromptImage>,
 }
 
-/// What the user chose for a question with options.
-#[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
-pub enum Choice {
-    /// The option drawn under this number, from 1.
-    Option { number: u8 },
-    /// Words of their own, under the number drawn after the options.
-    Own { number: u8, text: String },
-}
-
 #[derive(Debug, uniffi::Record)]
 pub struct OutgoingChoice {
     pub generation: String,
     pub session: String,
     pub agent: String,
     pub wait: u64,
-    pub choice: Choice,
+    /// What was chosen for each question of the call, in the order asked.
+    pub choices: Vec<QuestionChoice>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
@@ -434,24 +426,28 @@ impl WorkWatch {
             .then(|| live.route.clone())
     }
 
+    /// The route the question `session` waits on is answered by, with the
+    /// questions the session asks.
     fn route_for_choice(
         &self,
         generation: &str,
         session: &str,
         agent: &str,
         wait: u64,
-    ) -> Option<Arc<SelectedRoute>> {
+    ) -> Option<(Arc<SelectedRoute>, Vec<PendingQuestion>)> {
         if self.selection.borrow().as_deref() != Some(session) {
             return None;
         }
         let state = self.state.lock().unwrap();
         let live = state.live.as_ref()?;
-        (live.route.generation == generation
-            && live
-                .sessions
-                .iter()
-                .any(|entry| entry.takes_choice(session, agent, wait)))
-        .then(|| live.route.clone())
+        if live.route.generation != generation {
+            return None;
+        }
+        let questions = live
+            .sessions
+            .iter()
+            .find_map(|entry| entry.asking(session, agent, wait))?;
+        Some((live.route.clone(), questions.to_vec()))
     }
 
     fn route_for(
@@ -962,18 +958,19 @@ impl Phone {
             session,
             agent,
             wait,
-            choice,
+            choices,
         } = choice;
         let not_sent = |why: &str| ReplyOutcome::NotSent { why: why.into() };
-        let Some(route) = watch.route_for_choice(&generation, &session, &agent, wait) else {
+        let Some((route, questions)) = watch.route_for_choice(&generation, &session, &agent, wait)
+        else {
             return not_sent("the question or connection changed before answering");
         };
         let Some(kind) = Agent::parse(&agent) else {
             return not_sent("the session's agent cannot take the answer");
         };
-        let answer = match choice {
-            Choice::Option { number } => QuestionAnswer::Option { number },
-            Choice::Own { number, text } => QuestionAnswer::Own { number, text },
+        let answers = match sessions::replies(&questions, &choices) {
+            Ok(answers) => answers,
+            Err(why) => return not_sent(&why),
         };
         let reply = ReplyKey {
             machine: watch.key,
@@ -992,11 +989,11 @@ impl Phone {
             &session,
             kind,
             wait,
-            answer,
+            answers,
             || {
                 watch
                     .route_for_choice(&generation, &session, &agent, wait)
-                    .is_some_and(|live| Arc::ptr_eq(&live, &route))
+                    .is_some_and(|(live, _)| Arc::ptr_eq(&live, &route))
             },
         ));
         self.replies.lock().unwrap().end(reply, &outcome);

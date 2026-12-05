@@ -18,7 +18,7 @@ use tsumugi_net::{Channel, Remote};
 use tsumugi_protocol::client::Frames;
 use tsumugi_protocol::{
     Answer, Ask, Change, DetailsChange, Event, Hello, MutationStamp, MutationState, PHONE_LOGIN,
-    PROFILE_USAGE, PhoneLoginAsk, QUESTION_ANSWER, QuestionAnswer, RemoteInfo, Request, SPOKEN,
+    PROFILE_USAGE, PhoneLoginAsk, QUESTION_ANSWER, QUESTIONS_ANSWER, QuestionAnswer, QuestionReply, RemoteInfo, Request, SPOKEN,
     Sight, Version, WorkSnapshot, agree, decode, encode,
 };
 
@@ -473,17 +473,56 @@ pub async fn send_prompt(
     }
 }
 
-/// The ask that presses `answer` for the wait `wait` of `session`.
-fn answer(session: &str, agent: Agent, wait: u64, answer: QuestionAnswer) -> Request {
-    Request::Ask {
-        asked: 1,
-        ask: Box::new(Ask::AnswerQuestion {
+/// The ask that presses `replies` for the wait `wait` of `session`, in the
+/// work protocol `version`, or why that version cannot take them: one that
+/// speaks only the first answer takes a single question that takes one option.
+fn answer(
+    version: Version,
+    session: &str,
+    agent: Agent,
+    wait: u64,
+    replies: Vec<QuestionReply>,
+) -> Result<Request, String> {
+    let ask = if version >= QUESTIONS_ANSWER {
+        Ask::AnswerQuestions {
+            session: session.into(),
+            agent,
+            wait,
+            replies,
+        }
+    } else if version >= QUESTION_ANSWER {
+        let answer = match replies.as_slice() {
+            [reply] if !reply.multiple => match (reply.picked.as_slice(), &reply.own) {
+                ([number], None) => QuestionAnswer::Option { number: *number },
+                ([], Some(text)) => QuestionAnswer::Own {
+                    number: reply.options.saturating_add(1),
+                    text: text.clone(),
+                },
+                _ => return Err("the answer holds nothing to press".into()),
+            },
+            _ => {
+                return Err(
+                    "the work machine is too old to take this answer from a phone; answer at a window"
+                        .into(),
+                );
+            }
+        };
+        Ask::AnswerQuestion {
             session: session.into(),
             agent,
             wait,
             answer,
-        }),
-    }
+        }
+    } else {
+        return Err(
+            "the work machine is too old to take an answer from a phone; answer at a window"
+                .into(),
+        );
+    };
+    Ok(Request::Ask {
+        asked: 1,
+        ask: Box::new(ask),
+    })
 }
 
 /// Answer a question once, to the host whose work the user saw.
@@ -493,24 +532,17 @@ pub async fn send_answer(
     session: &str,
     agent: Agent,
     wait: u64,
-    choice: QuestionAnswer,
+    replies: Vec<QuestionReply>,
     still_current: impl FnOnce() -> bool,
 ) -> Outcome {
     let applied = async {
         let (mut work, epoch) = open_mutation(remote, identity).await?;
-        if work.version < QUESTION_ANSWER {
-            return Err(not_sent(
-                "the work machine is too old to take an answer from a phone; answer at a window",
-            ));
-        }
+        let request =
+            answer(work.version, session, agent, wait, replies).map_err(|why| not_sent(&why))?;
         check_current(still_current)?;
-        apply(
-            &mut work,
-            stamp(identity, epoch),
-            answer(session, agent, wait, choice),
-        )
-        .await
-        .map_err(unknown)
+        apply(&mut work, stamp(identity, epoch), request)
+            .await
+            .map_err(unknown)
     }
     .await;
     match applied {
@@ -1022,21 +1054,79 @@ mod tests {
         );
     }
 
+    fn reply(multiple: bool, options: u8, picked: &[u8], own: Option<&str>) -> QuestionReply {
+        QuestionReply {
+            multiple,
+            options,
+            picked: picked.to_vec(),
+            own: own.map(Into::into),
+        }
+    }
+
     #[test]
     fn an_answer_names_the_wait_it_answers() {
-        let Request::Ask { ask, .. } =
-            answer("a", Agent::Claude, 7, QuestionAnswer::Option { number: 2 })
-        else {
+        let replies = vec![reply(true, 3, &[1, 3], None), reply(false, 2, &[2], None)];
+        let Request::Ask { ask, .. } = answer(
+            QUESTIONS_ANSWER,
+            "a",
+            Agent::Claude,
+            7,
+            replies.clone(),
+        )
+        .unwrap() else {
             panic!()
         };
         assert_eq!(
             *ask,
-            Ask::AnswerQuestion {
+            Ask::AnswerQuestions {
                 session: "a".into(),
                 agent: Agent::Claude,
                 wait: 7,
-                answer: QuestionAnswer::Option { number: 2 },
+                replies,
             }
         );
+    }
+
+    #[test]
+    fn an_answer_to_a_single_question_that_takes_one_option_still_reaches_a_work_machine_that_speaks_only_the_earlier_ask(
+    ) {
+        let ask = |replies| {
+            let Request::Ask { ask, .. } =
+                answer(QUESTION_ANSWER, "a", Agent::Claude, 7, replies).unwrap()
+            else {
+                panic!()
+            };
+            *ask
+        };
+        let one = |answer| Ask::AnswerQuestion {
+            session: "a".into(),
+            agent: Agent::Claude,
+            wait: 7,
+            answer,
+        };
+        assert_eq!(
+            ask(vec![reply(false, 2, &[2], None)]),
+            one(QuestionAnswer::Option { number: 2 })
+        );
+        assert_eq!(
+            ask(vec![reply(false, 2, &[], Some("neither"))]),
+            one(QuestionAnswer::Own {
+                number: 3,
+                text: "neither".into()
+            })
+        );
+    }
+
+    #[test]
+    fn an_answer_the_older_work_machine_cannot_take_is_told_and_not_sent() {
+        for replies in [
+            vec![reply(true, 2, &[1], None)],
+            vec![reply(false, 2, &[1], None), reply(false, 2, &[2], None)],
+        ] {
+            assert!(answer(QUESTION_ANSWER, "a", Agent::Claude, 7, replies.clone()).is_err());
+            assert!(answer(PROFILE_USAGE, "a", Agent::Claude, 7, replies).is_err());
+        }
+        assert!(answer(PROFILE_USAGE, "a", Agent::Claude, 7, vec![reply(false, 2, &[1], None)]).is_ok());
+        assert!(answer(Version(20), "a", Agent::Claude, 7, vec![reply(false, 2, &[1], None)]).is_err());
     }
 }
