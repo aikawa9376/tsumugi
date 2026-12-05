@@ -143,16 +143,7 @@ from the same session view you use for other agents.
 Open **Issues** from the drawer to see the [local issues](local-issues.md) and
 [project tasks](projects.md#tasks) of the selected machine. A switch at the top
 shows all of them, only project tasks, or only the issues of repositories and
-directories. Each issue shows its number, the one #68  open       /home/aikawa/workspace/tsumugi  agentのターンごとにworktreeのチェックポイントを取り、そこへ巻き戻す
-#72  open       /home/aikawa/workspace/tsumugi  会話を文脈ごと別のagentに引き継ぐ
-#73  open       /home/aikawa/workspace/tsumugi  worktreeのセッションをコンテナの中で動かす
-#111  open       /home/aikawa/workspace/tsumugi  Claude Code（と Codex）のターン終了をフックでワークホストに知らせる
-#125  open       /home/aikawa/.local/share/projects/3270d1fe-4c7b-4d33-a80b-31889d6016c1/tasks/2adbcb91-22bc-4e8c-b2e5-256cfaa2710f  bots: スケジュール実行
-#133  open       /home/aikawa/.local/share/projects/3270d1fe-4c7b-4d33-a80b-31889d6016c1/tasks/790d55e7-9ac9-49ef-8426-8e10bd281835  Tailcatを常駐サービス化
-#134  done · unmerged  /home/aikawa/.local/share/projects/3270d1fe-4c7b-4d33-a80b-31889d6016c1/tasks/da709825-6fd8-47b8-b65b-4457a597aa59  android app
-#135  open       /home/aikawa/.local/share/projects/3270d1fe-4c7b-4d33-a80b-31889d6016c1/tasks/26ebe376-ac25-4e91-9798-3a9175632c45  taskがらみにworktree
-#114  open       /home/aikawa/workspace/tsumugi  詳細パネルからマシンの状態（再接続・ペアリング・プロファイル）へ行けるようにする  [low]
-#120  open       /home/aikawa/workspace/tsumugi  term: subreaper 下で失敗するテスト  [low] shows,
+directories. Each issue shows its number, the one `tsumugi issue list` shows,
 big enough to read at a glance, so you can tell a bot "do issue 12" and mean
 the issue on the screen. Beside it are its title, its state in the colour a
 session's status of that kind has, its priority when it is not normal, and the
@@ -162,7 +153,9 @@ Issues are grouped under what they belong to: a project, for its tasks, or a
 repository or directory on the work machine. A group's header says which it
 is, with an icon and a word, and has its own **+**. A project that has no task
 yet, and a repository the machine runs sessions in, are groups too, so a first
-issue can be added there; an archived project takes no new one and shows no
+issue can be added there. The folders the work machine keeps inside a
+project's own folder, its tasks' folders and its bots' homes, are not
+repositories of their own and make no group; an archived project takes no new one and shows no
 **+**.
 
 **+** opens a sheet that takes a title and a request and saves an open issue in
@@ -298,6 +291,7 @@ using the same signing key to begin receiving updates.
 - the phone lists bot names with their project and stable address
 - the phone lists issues and tasks with their numbers, grouped under their project or directory
 - a group that holds no issue yet can take one, an archived project cannot
+- the folders kept in a project's folder, its tasks' and its bots' homes, make no group of their own
 - issues sort by priority and then by number
 - the overview counts sessions by state and names those waiting on the user
 - the overview counts each project's tasks by state and lists the running and waiting ones

@@ -285,7 +285,7 @@ fn groups(work: &WorkSnapshot) -> Vec<IssueGroup> {
         .listed
         .iter()
         .flat_map(|listed| listed.tree.workspaces.iter())
-        .filter(|workspace| !workspace.scratch)
+        .filter(|workspace| !workspace.scratch && !kept_by_a_project(work, &workspace.root))
         .collect();
     let mut directories: BTreeMap<PathBuf, (String, Vec<&LocalIssue>)> = workspaces
         .iter()
@@ -327,6 +327,16 @@ fn groups(work: &WorkSnapshot) -> Vec<IssueGroup> {
         });
     }
     groups
+}
+
+/// Whether `root` lies in a folder the work host keeps for a project, as
+/// its tasks' folders and its bots' homes do: listed under the project and
+/// its bots, never as a repository of its own.
+fn kept_by_a_project(work: &WorkSnapshot, root: &Path) -> bool {
+    work.tree
+        .projects
+        .iter()
+        .any(|project| !project.folder.as_os_str().is_empty() && root.starts_with(&project.folder))
 }
 
 fn project_group(work: &WorkSnapshot, project: &Project, tasks: Vec<&LocalIssue>) -> IssueGroup {
@@ -623,6 +633,27 @@ mod tests {
             None,
             "an archived project with no task is not listed"
         );
+    }
+
+    #[test]
+    fn the_folders_kept_in_a_project_s_folder_make_no_group_of_their_own() {
+        let mut work = work(Vec::new(), &[]);
+        work.tree.projects[0].folder = "/data/projects/api".into();
+        let listed = work.tree.listed.as_mut().unwrap();
+        listed.tree.workspaces.extend([
+            workspace("/data/projects/api/tasks/t1/tsumugi", "tsumugi", false),
+            workspace("/data/projects/api/bots/b1", "b1", false),
+            workspace("/data/projects/api/tasks/t2", "t2", false),
+        ]);
+
+        let groups = board(&work).groups;
+
+        let directories: Vec<_> = groups
+            .iter()
+            .filter(|g| g.kind == GroupKind::Directory)
+            .map(|g| g.directory.as_deref().unwrap())
+            .collect();
+        assert_eq!(directories, ["/code/tsumugi"]);
     }
 
     #[test]
