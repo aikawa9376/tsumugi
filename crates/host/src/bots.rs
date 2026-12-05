@@ -57,6 +57,7 @@ pub(crate) async fn create(
     project: String,
     name: String,
     description: String,
+    role: Option<String>,
     profile: Option<String>,
     model: Option<String>,
 ) -> crate::delegation::Result<Bot> {
@@ -64,13 +65,15 @@ pub(crate) async fn create(
         return Err(Error::new(Code::Invalid, "A bot needs an id Tsumugi made"));
     }
     refuse_profile(profile.as_deref())?;
+    let description = bot::described(&description, role.as_deref());
     let made = with_store(&root(), move |store| {
         let project = store.project_named(&project)?;
-        store.create_bot(
+        store.create_bot_as(
             &id,
             &project.id,
             &name,
             &description,
+            role.as_deref(),
             profile.as_deref(),
             model.as_deref(),
         )
@@ -89,7 +92,10 @@ pub(crate) async fn create(
 fn furnish(bot: &Bot) -> std::io::Result<()> {
     std::fs::create_dir_all(&bot.home)?;
     for (path, text) in [
-        (bot.soul(), bot::starter_soul(&bot.name, &bot.description)),
+        (
+            bot.soul(),
+            bot::starter_soul(&bot.name, &bot.description, bot.role.as_deref()),
+        ),
         (bot.memory(), bot::starter_memory(&bot.name)),
     ] {
         match std::fs::OpenOptions::new()
@@ -359,6 +365,7 @@ pub(crate) fn view(bot: &Bot) -> serde_json::Value {
         "project": bot.project,
         "name": bot.name,
         "description": bot.description,
+        "role": bot.role,
         "profile": bot.profile,
         "model": bot.model,
         "home": bot.home,
@@ -377,6 +384,7 @@ mod tests {
             project: "p1".into(),
             name: "Reviewer".into(),
             description: "Reviews".into(),
+            role: None,
             profile: None,
             model: None,
             home: home.to_path_buf(),
@@ -407,6 +415,22 @@ mod tests {
         std::fs::write(bot.memory(), "kept").unwrap();
         furnish(&bot).unwrap();
         assert_eq!(std::fs::read_to_string(bot.memory()).unwrap(), "kept");
+    }
+
+    #[test]
+    fn a_new_bot_with_a_role_starts_from_its_template_s_soul_and_description() {
+        let dir = tempfile::tempdir().unwrap();
+        let bot = Bot {
+            role: Some("reviewer".into()),
+            description: bot::described("", Some("reviewer")),
+            ..bot(&dir.path().join("p1/bots/b1"))
+        };
+        furnish(&bot).unwrap();
+        let soul = std::fs::read_to_string(bot.soul()).unwrap();
+        assert!(soul.contains("# Reviewer") && soul.contains("Review changes before they land"));
+        assert!(!soul.contains('<'), "no blank to fill: {soul}");
+        assert_eq!(view(&bot)["role"], "reviewer");
+        assert!(view(&Bot { role: None, ..bot })["role"].is_null());
     }
 
     #[test]

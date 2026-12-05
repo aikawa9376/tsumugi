@@ -667,6 +667,7 @@ mod tests {
             project: "p1".into(),
             name: "Reviewer".into(),
             description: String::new(),
+            role: None,
             profile: Some("claude".into()),
             model: Some("opus".into()),
             home: Default::default(),

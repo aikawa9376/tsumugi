@@ -11,7 +11,7 @@ use crate::delegation::Error;
 use crate::delegation::store::BotChange;
 use crate::watch::Watched;
 
-const USAGE: &str = "usage: tsumugi bot <list | show <bot> | create --name <name> [--description <text>] [--profile <profile>] [--model <model>] | edit <bot> [--name <name>] [--description <text>] [--profile <profile> | --default-profile] [--model <model> | --default-model] | delete <bot> | chat <bot> [--new] | prompt <bot-id> [--slack-reply] | reply-draft <bot-id> --session <session-id> --reference <reference> [--slack-reply]> --project <project> [--json] [--instance <name>]";
+const USAGE: &str = "usage: tsumugi bot <list | roles | show <bot> | create --name <name> [--description <text>] [--role <role>] [--profile <profile>] [--model <model>] | edit <bot> [--name <name>] [--description <text>] [--role <role> | --no-role] [--profile <profile> | --default-profile] [--model <model> | --default-model] | delete <bot> | chat <bot> [--new] | prompt <bot-id> [--slack-reply] | reply-draft <bot-id> --session <session-id> --reference <reference> [--slack-reply]> --project <project> [--json] [--instance <name>]";
 
 #[derive(Debug, PartialEq, Eq)]
 struct Asked {
@@ -23,10 +23,12 @@ struct Asked {
 #[derive(Debug, PartialEq, Eq)]
 enum What {
     List,
+    Roles,
     Show(String),
     Create {
         name: String,
         description: Option<String>,
+        role: Option<String>,
         profile: Option<String>,
         model: Option<String>,
     },
@@ -55,6 +57,7 @@ fn parse(args: &[String]) -> Option<Asked> {
     let mut project = None;
     let (mut session, mut reference) = (None, None);
     let (mut name, mut description) = (None, None);
+    let mut role: Option<Option<String>> = None;
     let (mut profile, mut model): (Option<Option<String>>, Option<Option<String>>) = (None, None);
     let mut words: Vec<String> = Vec::new();
     while let Some((word, after)) = rest.split_first() {
@@ -74,6 +77,8 @@ fn parse(args: &[String]) -> Option<Asked> {
             ("create" | "edit", "--description") if description.is_none() => {
                 description = Some(value()?);
             }
+            ("create" | "edit", "--role") if role.is_none() => role = Some(Some(value()?)),
+            ("edit", "--no-role") if role.is_none() => role = Some(None),
             ("create" | "edit", "--profile") if profile.is_none() => {
                 profile = Some(Some(value()?));
             }
@@ -90,21 +95,28 @@ fn parse(args: &[String]) -> Option<Asked> {
     }
     let what = match (verb.as_str(), words.as_slice()) {
         ("list", []) => What::List,
+        ("roles", []) => What::Roles,
         ("show", [bot]) => What::Show(bot.clone()),
         ("create", []) => What::Create {
             name: name?,
             description,
+            role: role.flatten(),
             profile: profile.flatten(),
             model: model.flatten(),
         },
         ("edit", [bot])
-            if name.is_some() || description.is_some() || profile.is_some() || model.is_some() =>
+            if name.is_some()
+                || description.is_some()
+                || role.is_some()
+                || profile.is_some()
+                || model.is_some() =>
         {
             What::Edit(
                 bot.clone(),
                 BotChange {
                     name,
                     description,
+                    role,
                     profile,
                     model,
                 },
@@ -169,7 +181,7 @@ pub(crate) async fn run(watched: &Watched, args: &[String], input: Option<String
     };
     let effects_possible = !matches!(
         asked.what,
-        What::List | What::Show(_) | What::ReplyDraft { .. }
+        What::List | What::Roles | What::Show(_) | What::ReplyDraft { .. }
     );
     let json = asked.json;
     match carry_out(watched, asked.project, asked.what, input).await {
@@ -196,6 +208,7 @@ pub(crate) async fn run(watched: &Watched, args: &[String], input: Option<String
 
 enum Shown {
     All(Vec<Bot>),
+    Roles,
     One(Bot),
     Gone(Bot),
     Chat(Bot, crate::bots::Chat),
@@ -224,10 +237,12 @@ async fn carry_out(
             bots::homed(&mut found, &crate::projects::projects_root());
             Shown::All(found.bots)
         }
+        What::Roles => Shown::Roles,
         What::Show(bot) => Shown::One(bots::named(project, bot).await?),
         What::Create {
             name,
             description,
+            role,
             profile,
             model,
         } => Shown::One(
@@ -237,6 +252,7 @@ async fn carry_out(
                 project,
                 name,
                 description.unwrap_or_default(),
+                role,
                 profile,
                 model,
             )
@@ -284,6 +300,7 @@ fn render(shown: &Shown, json: bool) -> String {
     if json {
         let result = match shown {
             Shown::All(all) => json!({"bots": all.iter().map(view).collect::<Vec<_>>()}),
+            Shown::Roles => json!({"roles": roles_view()}),
             Shown::One(bot) => json!({"bot": view(bot)}),
             Shown::Gone(bot) => json!({"deleted": view(bot)}),
             Shown::Chat(bot, chat) => json!({"bot": view(bot), "chat": chat.word()}),
@@ -295,6 +312,11 @@ fn render(shown: &Shown, json: bool) -> String {
     match shown {
         Shown::All(all) if all.is_empty() => "No bots".into(),
         Shown::All(all) => all.iter().map(line).collect::<Vec<_>>().join("\n"),
+        Shown::Roles => tsumugi_model::bot::roles()
+            .iter()
+            .map(|role| format!("{}  {}", role.id, role.description))
+            .collect::<Vec<_>>()
+            .join("\n"),
         Shown::One(bot) => detail(bot),
         Shown::Gone(bot) => format!("Deleted {} and its home", bot.name),
         Shown::Chat(bot, Chat::Running(_)) => format!("{}'s Home Chat runs already", bot.name),
@@ -308,6 +330,13 @@ fn render(shown: &Shown, json: bool) -> String {
     }
 }
 
+fn roles_view() -> Vec<serde_json::Value> {
+    tsumugi_model::bot::roles()
+        .iter()
+        .map(|r| json!({"id": r.id, "name": r.name, "description": r.description}))
+        .collect()
+}
+
 fn launch(bot: &Bot) -> String {
     let profile = bot.profile.as_deref().unwrap_or("default profile");
     match &bot.model {
@@ -318,15 +347,22 @@ fn launch(bot: &Bot) -> String {
 
 fn line(bot: &Bot) -> String {
     format!(
-        "{}  {}  [{}]",
+        "{}  {}{}  [{}]",
         &bot.id[..bot.id.len().min(8)],
         bot.name,
+        bot.role
+            .as_deref()
+            .map(|role| format!(" ({role})"))
+            .unwrap_or_default(),
         launch(bot)
     )
 }
 
 fn detail(bot: &Bot) -> String {
     let mut text = format!("{}\nid: {}\nstarts as: {}", bot.name, bot.id, launch(bot));
+    if let Some(role) = &bot.role {
+        text.push_str(&format!("\nrole: {role}"));
+    }
     if !bot.description.is_empty() {
         text.push_str(&format!("\n\n{}", bot.description));
     }
@@ -370,6 +406,7 @@ mod tests {
             Some(What::Create {
                 name: "Reviewer".into(),
                 description: None,
+                role: None,
                 profile: Some("claude".into()),
                 model: Some("opus".into())
             })
@@ -432,12 +469,88 @@ mod tests {
     }
 
     #[test]
+    fn a_bot_is_made_and_changed_with_a_role_from_the_command_line() {
+        assert_eq!(asked(&["roles", "--project", "ec"]), Some(What::Roles));
+        assert_eq!(
+            asked(&[
+                "create",
+                "--project",
+                "ec",
+                "--name",
+                "R",
+                "--role",
+                "reviewer"
+            ]),
+            Some(What::Create {
+                name: "R".into(),
+                description: None,
+                role: Some("reviewer".into()),
+                profile: None,
+                model: None,
+            })
+        );
+        assert_eq!(
+            asked(&["edit", "rev", "--project", "ec", "--role", "ops"]),
+            Some(What::Edit(
+                "rev".into(),
+                BotChange {
+                    role: Some(Some("ops".into())),
+                    ..Default::default()
+                }
+            ))
+        );
+        assert_eq!(
+            asked(&["edit", "rev", "--project", "ec", "--no-role"]),
+            Some(What::Edit(
+                "rev".into(),
+                BotChange {
+                    role: Some(None),
+                    ..Default::default()
+                }
+            ))
+        );
+        assert_eq!(
+            asked(&["create", "--project", "ec", "--name", "R", "--no-role"]),
+            None
+        );
+        assert_eq!(
+            asked(&["edit", "rev", "--project", "ec", "--role", "a", "--no-role"]),
+            None
+        );
+    }
+
+    #[test]
+    fn the_role_is_shown_in_a_bot_s_listing() {
+        let bot = Bot {
+            id: "0123456789abcdef".into(),
+            project: "p1".into(),
+            name: "Reviewer".into(),
+            description: String::new(),
+            role: Some("reviewer".into()),
+            profile: None,
+            model: None,
+            home: "/h".into(),
+        };
+        assert_eq!(
+            line(&bot),
+            "01234567  Reviewer (reviewer)  [default profile]"
+        );
+        assert!(detail(&bot).contains("role: reviewer"));
+        let listed = render(&Shown::Roles, false);
+        assert!(listed.contains("reviewer  Reviews changes"), "{listed}");
+        let json: serde_json::Value =
+            serde_json::from_str(&render(&Shown::One(bot), true)).unwrap();
+        assert_eq!(json["result"]["bot"]["role"], "reviewer");
+    }
+
+    #[test]
     fn a_bot_is_shown_with_its_launch_and_files() {
         let bot = Bot {
             id: "0123456789abcdef".into(),
             project: "p1".into(),
             name: "Reviewer".into(),
             description: "Reviews".into(),
+            role: None,
             profile: Some("claude".into()),
             model: Some("opus".into()),
             home: "/data/projects/p1/bots/0123456789abcdef".into(),

@@ -131,7 +131,7 @@ fn tools() -> Vec<Value> {
         ),
         tool(
             "bots",
-            "List the bots of your project, or of the `project` named: agents the project keeps with a name, a purpose and a memory of their own, each with its id, description, profile and model, its home with its SOUL.md and MEMORY.md, and the code of its Home Chat while one runs. Hand a bot a part of your work that fits its purpose: write to its Home Chat with `bot_chat`, or start a session as it with `start_session` and `bot`.",
+            "List the bots of your project, or of the `project` named: agents the project keeps with a name, a purpose and a memory of their own, each with its id, description, role, profile and model, its home with its SOUL.md and MEMORY.md, and the code of its Home Chat while one runs. Hand a bot a part of your work that fits its purpose: write to its Home Chat with `bot_chat`, or start a session as it with `start_session` and `bot`.",
             schemars::schema_for!(super::protocol::Bots),
         ),
         tool(

@@ -5,6 +5,9 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
+mod roles;
+pub use roles::{Role, refuse_role, role, roles};
+
 /// The longest a bot's name may be.
 pub const MAX_NAME: usize = 64;
 
@@ -25,6 +28,10 @@ pub struct Bot {
     pub name: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub description: String,
+    /// What it is for, by the id of one of [`roles`]; none for a bot made
+    /// without one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub role: Option<String>,
     /// The agent profile its sessions start from; the default when none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub profile: Option<String>,
@@ -90,12 +97,37 @@ pub fn refuse_description(description: &str) -> Option<&'static str> {
     crate::project::refuse_description(description)
 }
 
-/// The SOUL.md a new bot called `name` is given, for the user to fill in.
-pub fn starter_soul(name: &str, description: &str) -> String {
-    let purpose = if description.trim().is_empty() {
+/// The description a new bot is given: the one typed, else its role's.
+pub fn described(given: &str, role_id: Option<&str>) -> String {
+    let given = given.trim();
+    if !given.is_empty() {
+        return given.to_owned();
+    }
+    role_id
+        .and_then(role)
+        .map_or_else(String::new, |role| role.description.to_owned())
+}
+
+/// The SOUL.md a new bot called `name` is given: its role's sections when it
+/// has a role, with the description typed above the role's purpose, else
+/// headings for the user to fill in.
+pub fn starter_soul(name: &str, description: &str, role_id: Option<&str>) -> String {
+    let description = description.trim();
+    if let Some(role) = role_id.and_then(role) {
+        let mut soul = role.soul.to_owned();
+        if !description.is_empty() && description != role.description {
+            soul = soul.replacen(
+                "## Purpose\n\n",
+                &format!("## Purpose\n\n{description}\n\n"),
+                1,
+            );
+        }
+        return format!("# {name}\n\n{soul}");
+    }
+    let purpose = if description.is_empty() {
         "<What this bot is for, and what it is not for.>".to_owned()
     } else {
-        description.trim().to_owned()
+        description.to_owned()
     };
     format!(
         "# {name}\n\n\
@@ -156,6 +188,7 @@ mod tests {
             project: "p1".into(),
             name: "Reviewer".into(),
             description: String::new(),
+            role: None,
             profile: None,
             model: None,
             home: "/data/projects/p1/bots/b1".into(),
@@ -202,7 +235,7 @@ mod tests {
 
     #[test]
     fn a_new_bot_s_soul_has_headings_to_fill_and_its_purpose() {
-        let soul = starter_soul("Reviewer", "Reviews pull requests");
+        let soul = starter_soul("Reviewer", "Reviews pull requests", None);
         for heading in [
             "# Reviewer",
             "## Purpose",
@@ -213,6 +246,40 @@ mod tests {
         }
         assert!(soul.contains("Reviews pull requests"));
         assert!(starter_memory("Reviewer").starts_with("# "));
+    }
+
+    #[test]
+    fn a_new_bot_with_a_role_starts_from_its_template_s_soul_and_description() {
+        let soul = starter_soul("Rev", "", Some("reviewer"));
+        assert!(soul.starts_with("# Rev\n\n## Purpose\n\n"), "{soul}");
+        assert!(soul.contains("## Persona and tone") && soul.contains("## Boundaries"));
+        assert!(!soul.contains('<'));
+        let reviewer = role("reviewer").unwrap();
+        assert_eq!(described("", Some("reviewer")), reviewer.description);
+        assert_eq!(described("  Mine ", Some("reviewer")), "Mine");
+        assert_eq!(described("", None), "");
+        assert_eq!(described("", Some("unknown")), "");
+    }
+
+    #[test]
+    fn a_typed_description_is_kept_above_the_template_s_purpose() {
+        let soul = starter_soul("Rev", "Reviews the API repo", Some("reviewer"));
+        let typed = soul.find("Reviews the API repo").unwrap();
+        let template = soul.find("Review changes before they land").unwrap();
+        assert!(soul.find("## Purpose").unwrap() < typed && typed < template);
+        let same = starter_soul(
+            "Rev",
+            role("reviewer").unwrap().description,
+            Some("reviewer"),
+        );
+        assert_eq!(same, starter_soul("Rev", "", Some("reviewer")));
+    }
+
+    #[test]
+    fn a_bot_made_without_a_role_keeps_the_blank_headings() {
+        let soul = starter_soul("Rev", "", None);
+        assert!(soul.contains("<What this bot is for"), "{soul}");
+        assert_eq!(starter_soul("Rev", "", Some("unknown")), soul);
     }
 
     #[test]
