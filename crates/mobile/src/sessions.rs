@@ -22,6 +22,8 @@ pub struct BotProject {
 pub struct BotEntry {
     pub id: String,
     pub name: String,
+    /// The name of the role the bot was made for; none for a bot without one.
+    pub role: Option<String>,
 }
 
 pub fn bot_projects(work: &WorkSnapshot) -> Vec<BotProject> {
@@ -38,6 +40,11 @@ pub fn bot_projects(work: &WorkSnapshot) -> Vec<BotProject> {
                 .map(|bot| BotEntry {
                     id: bot.id.clone(),
                     name: bot.name.clone(),
+                    role: bot
+                        .role
+                        .as_deref()
+                        .and_then(tsumugi_model::bot::role)
+                        .map(|role| role.name.to_owned()),
                 })
                 .collect(),
         })
@@ -482,6 +489,27 @@ mod tests {
         assert!(has_bot(&projects, "web", "b"));
         assert!(!has_bot(&projects, "api", "b"));
         assert!(!has_bot(&projects, "API", "Reviewer"));
+    }
+
+    #[test]
+    fn the_phone_lists_each_bot_s_role_by_its_name_and_none_for_a_bot_without_one_or_with_one_it_does_not_know()
+     {
+        use tsumugi_model::testing::project;
+        let mut project = project("api", "API")
+            .bot("a", "Rev", "/bots/a")
+            .bot("b", "Plain", "/bots/b")
+            .bot("c", "Odd", "/bots/c")
+            .build();
+        project.bots[0].role = Some("reviewer".into());
+        project.bots[2].role = Some("from-a-newer-host".into());
+        let work = snapshot()
+            .with(|work| work.tree.projects = vec![project])
+            .build();
+        let bots = &bot_projects(&work)[0].bots;
+        let reviewer = tsumugi_model::bot::role("reviewer").unwrap();
+        assert_eq!(bots[0].role.as_deref(), Some(reviewer.name));
+        assert_eq!(bots[1].role, None);
+        assert_eq!(bots[2].role, None);
     }
 
     #[test]

@@ -134,7 +134,8 @@ upload failure leaves the prompt unsent and its draft available to retry.
 ## Bots
 
 On a connected work machine, open **Bots** from the session list or the drawer and choose a
-project's bot by name. The work machine opens its [Home Chat](bots.md#home-chat),
+project's bot by name; a bot made for a role shows the role's name beside its
+own. The work machine opens its [Home Chat](bots.md#home-chat),
 starting or resuming it when needed. Read its conversation and send a prompt
 from the same session view you use for other agents.
 
@@ -315,6 +316,7 @@ using the same signing key to begin receiving updates.
 - the Android core browses, reads and sends images to a session through the
   paired gateway
 - the phone lists bot names with their project and stable address
+- the phone lists each bot's role by its name, and none for a bot without one or with a role it does not know
 - the phone lists issues and tasks with their numbers, grouped under their project or directory
 - a group that holds no issue yet can take one, an archived project cannot
 - the folders kept in a project's folder, its tasks' and its bots' homes, make no group of their own

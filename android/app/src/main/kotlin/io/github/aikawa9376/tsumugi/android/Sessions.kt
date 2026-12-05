@@ -426,6 +426,7 @@ private fun BotChooser(
                             ) {
                                 ListItem(
                                     leadingContent = { WorkspaceIcon(R.drawable.ic_bot, Modifier.size(20.dp)) },
+                                    supportingContent = bot.role?.let { role -> @Composable { Text(role) } },
                                     trailingContent = { WorkspaceIcon(R.drawable.ic_arrow_right, Modifier.size(18.dp)) },
                                     colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surface),
                                     modifier = Modifier.clickable(enabled = connected, role = Role.Button) {
