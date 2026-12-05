@@ -641,6 +641,7 @@ mod tests {
             description: String::new(),
             profile: None,
             model: None,
+            role: None,
             home: home.to_path_buf(),
         }
     }

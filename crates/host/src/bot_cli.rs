@@ -703,6 +703,7 @@ mod tests {
             description: String::new(),
             profile: None,
             model: None,
+            role: None,
             home: "/h".into(),
         };
         let last = crate::bots::tidy::Last {

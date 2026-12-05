@@ -508,7 +508,7 @@ mod tests {
             bot.skills().is_dir(),
             "a new home has an empty skills folder"
         );
-        assert!(!persona(&bot, true).contains("skills of your own"));
+        assert!(!told(&bot, true, &[]).contains("skills of your own"));
         let release = bot.skills().join("release");
         std::fs::create_dir_all(&release).unwrap();
         std::fs::write(
@@ -518,7 +518,7 @@ mod tests {
         .unwrap();
         std::fs::create_dir_all(bot.skills().join("empty")).unwrap();
         std::fs::write(bot.skills().join("stray.md"), "x").unwrap();
-        let told = persona(&bot, true);
+        let told = told(&bot, true, &[]);
         assert!(told.contains("release: Cuts a release"), "{told}");
         assert!(!told.contains("empty") && !told.contains("stray"));
     }
