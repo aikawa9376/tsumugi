@@ -290,6 +290,7 @@ mod tests {
             description: String::new(),
             profile: Some("codex".into()),
             model: Some("gpt-5".into()),
+            connectors: Vec::new(),
             home: PathBuf::new(),
         };
         let start = |json: serde_json::Value| {
@@ -320,6 +321,7 @@ mod tests {
             description: String::new(),
             profile: None,
             model: None,
+            connectors: Vec::new(),
             home: "/data/projects/p1/bots/b1".into(),
         };
         let chat = crate::testing::record("Reviewer")

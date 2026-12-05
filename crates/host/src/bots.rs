@@ -125,6 +125,7 @@ pub(crate) async fn delete(watched: &Watched, id: String) -> crate::delegation::
     let bot = known(id.clone()).await?;
     with_store(&root(), move |store| store.delete_bot(&id)).await?;
     remove_home(&crate::projects::projects_root(), &bot);
+    crate::connectors::forget_bot(&crate::connectors::root(), &bot.id);
     published(watched).await?;
     Ok(bot)
 }
@@ -322,6 +323,7 @@ pub(crate) async fn open_chat(
     request.name = bot.name.clone();
     request.name_given = true;
     request.persona = Some(persona(&bot, true));
+    request.connectors = connectors(&bot);
     request.permissions = AgentPermissions::Default;
     request.env = crate::daemon::agent_env();
     request.started_ms = tsumugi_model::time::now_ms();
@@ -352,8 +354,61 @@ pub(crate) async fn open_chat(
     Ok(Opened { chat, session })
 }
 
+/// The agent a bot's sessions start from, when its profile can start one.
+pub(crate) fn agent_of(bot: &Bot) -> Option<tsumugi_model::Agent> {
+    let profile = bot
+        .profile
+        .as_deref()
+        .map(str::parse::<tsumugi_model::profile::ProfileId>)
+        .transpose()
+        .ok()?;
+    crate::programs::starting(&crate::settings::current(), None, profile.as_ref())
+        .ok()
+        .map(|context| context.agent())
+}
+
+/// The connectors of `bot` for a session started as it; none when it has
+/// none turned on.
+pub(crate) fn connectors(bot: &Bot) -> Option<crate::execution::BotConnectors> {
+    (!bot.connectors.is_empty()).then(|| crate::execution::BotConnectors {
+        bot: bot.id.clone(),
+        ids: bot.connectors.clone(),
+    })
+}
+
+/// Turn the connector `connector` on or off for the bot of `id`.
+pub(crate) async fn set_connector(
+    watched: &Watched,
+    id: String,
+    connector: String,
+    on: bool,
+) -> crate::delegation::Result<Bot> {
+    let changed = with_store(&root(), move |store| {
+        store.set_bot_connector(&id, &connector, on)
+    })
+    .await?;
+    published(watched).await?;
+    known(changed.id).await
+}
+
 /// What a bot says of itself to a command or an agent.
 pub(crate) fn view(bot: &Bot) -> serde_json::Value {
+    let mut view = view_of(bot);
+    if !bot.connectors.is_empty() {
+        let dir = crate::connectors::root();
+        view["connectors"] = bot
+            .connectors
+            .iter()
+            .map(|id| {
+                let status = crate::connectors::status(&dir, &bot.id, id);
+                serde_json::json!({"id": id, "signed_in": status.signed_in})
+            })
+            .collect();
+    }
+    view
+}
+
+fn view_of(bot: &Bot) -> serde_json::Value {
     serde_json::json!({
         "id": bot.id,
         "project": bot.project,
@@ -379,6 +434,7 @@ mod tests {
             description: "Reviews".into(),
             profile: None,
             model: None,
+            connectors: Vec::new(),
             home: home.to_path_buf(),
         }
     }
