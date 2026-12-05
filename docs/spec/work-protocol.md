@@ -74,6 +74,18 @@ question, and refuses it otherwise, so a question answered from two places is
 answered once. A client negotiating an older version can still use the rest of
 the work protocol.
 
+Work protocol 24 adds an ask that answers every question of a call at
+once. It names the session and the wait as the first does, and for each
+question in the order the dialog draws them: whether the question takes
+several options, how many options the dialog draws for it, the numbers of the
+options chosen, and words of the user's own. The host presses the dialog's keys
+question by question, ticking each option of a question that takes several and
+moving on, and submits the dialog after the last, under the same condition as
+the first ask: only while the session still stands in that wait. It refuses an answer with no question, a question
+answered with nothing or with both a choice and words where it takes one, a
+number the dialog does not draw, and words with nothing in them. A host of
+version 22 or 23 knows only the first ask.
+
 ## Profiles with usage limits
 
 Work protocol 23 adds an ask that lists the profiles whose agent has usage
@@ -131,8 +143,15 @@ disk, the rest it reads again, and the sessions run on in the terminal host.
 - clients without question answers can still speak to the work host
 - only a choice for the current question of a session asking one answers it
 - a question answered once takes no second answer
+- an answer to several questions names its wait and reads back as it was sent
+- clients without the answer to several questions can still speak to the work host
 - an option is pressed by its number alone, and one's own words are pasted under the number drawn for them and entered
 - a number a dialog does not draw and empty words are refused
+- a question that takes several options is answered by ticking each and moving on
+- the words of one's own in a question that takes several options are written on the row after its options and kept
+- a dialog with several questions is answered question by question and submitted after the last
+- a single question that takes one option is answered without a submit
+- an answer with no question, a question answered with nothing or with both a choice and words, and a number the dialog does not draw are refused
 - the work carries each local issue's number, and an older host's issues read as number 0
 - an issue saved twice by the same id is saved once
 
