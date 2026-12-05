@@ -538,7 +538,9 @@ fn detail(schedule: &Schedule) -> String {
             schedule.profile.as_deref().unwrap_or("default")
         )),
         ScheduleTarget::Session { code } => text.push_str(&format!("\nwakes: session {code}")),
-        ScheduleTarget::Tidy { bot } => text.push_str(&format!("\ntidies: the memory of bot {bot}")),
+        ScheduleTarget::Tidy { bot } => {
+            text.push_str(&format!("\ntidies: the memory of bot {bot}"))
+        }
     }
     text.push_str(&format!(
         "\nmissed-run grace: {} min",

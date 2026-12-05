@@ -81,7 +81,20 @@ pub(crate) async fn create(
     if let Err(error) = furnish(&made) {
         tracing::warn!(%error, home = %made.home.display(), "cannot make the bot's home");
     }
+    // Its memory is tidied each night unless the user turns that off.
+    let tidied = made.clone();
+    let now_ms = tsumugi_model::time::now_ms();
+    if let Err(error) = with_store(&root(), move |store| {
+        tidy::schedule_nightly(store, &tidied, now_ms)
+    })
+    .await
+    {
+        tracing::warn!(%error, bot = %made.name, "cannot schedule the bot's nightly tidy");
+    }
     published(watched).await?;
+    if let Err(error) = crate::schedules::publish(watched).await {
+        tracing::warn!(%error, "cannot show the schedules");
+    }
     Ok(made)
 }
 
@@ -127,6 +140,9 @@ pub(crate) async fn delete(watched: &Watched, id: String) -> crate::delegation::
     with_store(&root(), move |store| store.delete_bot(&id)).await?;
     remove_home(&crate::projects::projects_root(), &bot);
     published(watched).await?;
+    if let Err(error) = crate::schedules::publish(watched).await {
+        tracing::warn!(%error, "cannot show the schedules");
+    }
     Ok(bot)
 }
 

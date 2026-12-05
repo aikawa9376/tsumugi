@@ -497,11 +497,44 @@ impl Store {
             return Ok(Some(run));
         };
         let ready = waits(recipient.id) && !tick_waits(&transaction, recipient.id)?;
-        let settled = settle_held(&transaction, &schedule, cursor, (due_ms, now_ms), ready, |t| {
-            insert_tick(t, recipient.id, &tick_body(&schedule)).map(|_| ())
-        })?;
+        let settled = settle_held(
+            &transaction,
+            &schedule,
+            cursor,
+            (due_ms, now_ms),
+            ready,
+            |t| insert_tick(t, recipient.id, &tick_body(&schedule)).map(|_| ()),
+        )?;
         transaction.commit()?;
         Ok(settled)
+    }
+
+    /// Record that the time the schedule `id` just handed over could not be
+    /// carried out, and why.
+    pub fn fail_schedule_run(&mut self, id: &str, now_ms: u64, note: String) -> Result<()> {
+        let transaction = self
+            .connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let run = ScheduleRun {
+            due_ms: now_ms,
+            at_ms: now_ms,
+            outcome: RunOutcome::Failed,
+            issue: None,
+            note: Some(note),
+        };
+        record(&transaction, id, &run)?;
+        transaction.commit()?;
+        Ok(())
+    }
+
+    /// The schedules that tidy the memory of the bot of `bot`.
+    pub fn tidy_schedules(&self, bot: &str) -> Result<Vec<Schedule>> {
+        Ok(self
+            .numbered_schedules()?
+            .into_iter()
+            .map(|(_, schedule)| schedule)
+            .filter(|schedule| matches!(&schedule.target, ScheduleTarget::Tidy { bot: of } if of == bot))
+            .collect())
     }
 
     /// Look at the schedule `id` that tidies a bot's memory, at `now_ms`, with
@@ -545,9 +578,14 @@ impl Store {
             transaction.commit()?;
             return Ok(Some(run));
         };
-        let settled = settle_held(&transaction, &schedule, cursor, (due_ms, now_ms), free, |_| {
-            Ok(())
-        })?;
+        let settled = settle_held(
+            &transaction,
+            &schedule,
+            cursor,
+            (due_ms, now_ms),
+            free,
+            |_| Ok(()),
+        )?;
         transaction.commit()?;
         Ok(settled)
     }
@@ -1188,9 +1226,7 @@ mod tests {
                 .is_err_and(|e| e.code == Code::Invalid)
         );
         assert_eq!(
-            store
-                .settle_schedule(&id, MINUTE, MINUTE, Ok(()))
-                .unwrap(),
+            store.settle_schedule(&id, MINUTE, MINUTE, Ok(())).unwrap(),
             None
         );
         store.hold_tick(&id, MINUTE).unwrap();
