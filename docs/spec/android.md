@@ -352,3 +352,10 @@ using the same signing key to begin receiving updates.
 - the machine's resources are requested only while the overview is open
 - system readings keep each percentage and note and distinguish missing from zero
 - a resource shows its rounded percentage or N/A and uses desktop warning thresholds
+
+- a part of the conversation is kept by the message it begins at, so a longer conversation keeps what is open
+- a plan counts the steps done, and an edit tells the lines it added and removed
+- every kind of work has an icon and a colour of its own in the light and the dark theme
+- every coloured word of code has a colour of its own in both themes and plain text has none
+- code keeps its text whatever it is coloured by
+- only a web or mail address is opened when tapped
