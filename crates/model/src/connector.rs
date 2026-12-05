@@ -195,6 +195,11 @@ mod tests {
                 .scope()
                 .contains("https://www.googleapis.com/auth/gmail.readonly")
         );
-        assert!(find("slack").unwrap().scope().starts_with("search:read.public "));
+        assert!(
+            find("slack")
+                .unwrap()
+                .scope()
+                .starts_with("search:read.public ")
+        );
     }
 }

@@ -393,14 +393,18 @@ pub(crate) async fn set_connector(
 
 /// What a bot says of itself to a command or an agent.
 pub(crate) fn view(bot: &Bot) -> serde_json::Value {
+    view_in(bot, &crate::connectors::root())
+}
+
+/// [`view`], with the sign-ins kept in `dir`.
+fn view_in(bot: &Bot, dir: &Path) -> serde_json::Value {
     let mut view = view_of(bot);
     if !bot.connectors.is_empty() {
-        let dir = crate::connectors::root();
         view["connectors"] = bot
             .connectors
             .iter()
             .map(|id| {
-                let status = crate::connectors::status(&dir, &bot.id, id);
+                let status = crate::connectors::status(dir, &bot.id, id);
                 serde_json::json!({"id": id, "signed_in": status.signed_in})
             })
             .collect();
@@ -536,5 +540,26 @@ mod tests {
         ] {
             assert!(addressed(&store, project, bot).is_err());
         }
+    }
+
+    #[test]
+    fn the_connectors_of_a_bot_are_listed_with_their_sign_in_state() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut bot = bot(Path::new("/home"));
+        assert!(view_in(&bot, dir.path()).get("connectors").is_none());
+        bot.connectors = vec!["slack".into(), "google".into()];
+        crate::connectors::set_client(dir.path(), &bot.id, "google", "i", "s").unwrap();
+        let listed = view_in(&bot, dir.path());
+        assert_eq!(
+            listed["connectors"],
+            serde_json::json!([
+                {"id": "slack", "signed_in": false},
+                {"id": "google", "signed_in": false},
+            ])
+        );
+        assert!(
+            !listed.to_string().contains("\"s\""),
+            "no secret in {listed}"
+        );
     }
 }

@@ -46,10 +46,7 @@ struct Asked {
 impl What {
     /// Whether standard input carries its secret or address.
     fn reads_input(&self) -> bool {
-        matches!(
-            self,
-            What::Client { .. } | What::Login { finish: true, .. }
-        )
+        matches!(self, What::Client { .. } | What::Login { finish: true, .. })
     }
 }
 
@@ -350,14 +347,26 @@ mod tests {
             asked(&["list", "rev", "--project", "ec"]),
             Some(What::List("rev".into()))
         );
-        assert_eq!(asked(&["list", "rev"]), None, "a bot is always of a project");
+        assert_eq!(
+            asked(&["list", "rev"]),
+            None,
+            "a bot is always of a project"
+        );
         assert_eq!(
             asked(&["enable", "rev", "slack", "--project", "ec"]),
             Some(What::Enable("rev".into(), "slack".into()))
         );
         assert_eq!(asked(&["enable", "rev", "--project", "ec"]), None);
         assert_eq!(
-            asked(&["client", "rev", "google", "--project", "ec", "--client-id", "i"]),
+            asked(&[
+                "client",
+                "rev",
+                "google",
+                "--project",
+                "ec",
+                "--client-id",
+                "i"
+            ]),
             Some(What::Client {
                 bot: "rev".into(),
                 connector: "google".into(),
@@ -373,7 +382,10 @@ mod tests {
                 finish: true
             })
         );
-        assert_eq!(asked(&["login", "rev", "slack", "--project", "ec", "--bogus"]), None);
+        assert_eq!(
+            asked(&["login", "rev", "slack", "--project", "ec", "--bogus"]),
+            None
+        );
     }
 
     #[test]
@@ -390,8 +402,23 @@ mod tests {
             let args: Vec<String> = words.iter().map(|w| w.to_string()).collect();
             parse(&args).unwrap().what.reads_input()
         };
-        assert!(reads(&["client", "b", "slack", "--project", "p", "--client-id", "i"]));
-        assert!(reads(&["login", "b", "slack", "--project", "p", "--finish"]));
+        assert!(reads(&[
+            "client",
+            "b",
+            "slack",
+            "--project",
+            "p",
+            "--client-id",
+            "i"
+        ]));
+        assert!(reads(&[
+            "login",
+            "b",
+            "slack",
+            "--project",
+            "p",
+            "--finish"
+        ]));
         assert!(!reads(&["login", "b", "slack", "--project", "p"]));
         assert!(!reads(&["list", "b", "--project", "p"]));
     }

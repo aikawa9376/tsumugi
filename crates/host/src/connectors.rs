@@ -135,7 +135,11 @@ pub(crate) fn sign_out(dir: &Path, bot: &str, connector: &str) -> Result<(), Str
 /// begins a login. It carries the client's id, never its secret.
 pub(crate) fn login_url(dir: &Path, bot: &str, found: &Connector) -> Result<String, String> {
     let mut kept = load(dir, bot, found.id);
-    let Some(client) = kept.client_id.clone().filter(|_| kept.client_secret.is_some()) else {
+    let Some(client) = kept
+        .client_id
+        .clone()
+        .filter(|_| kept.client_secret.is_some())
+    else {
         return Err(format!(
             "Give {} an OAuth client first: tsumugi bot connector client <bot> {} --client-id <id> < secret",
             found.label, found.id
@@ -209,7 +213,11 @@ pub(crate) fn finish_login(
         ("client_secret", &secret),
         ("code_verifier", &pending.verifier),
     ]);
-    kept.tokens = Some(tokens_of(&post(found.oauth.token_url, &body)?, None, now_ms)?);
+    kept.tokens = Some(tokens_of(
+        &post(found.oauth.token_url, &body)?,
+        None,
+        now_ms,
+    )?);
     save(dir, bot, found.id, &kept)
 }
 
@@ -308,11 +316,7 @@ pub(crate) fn headers_for(bot: &str, connector: &str) -> Result<String, String> 
     Ok(headers(&token))
 }
 
-fn tokens_of(
-    reply: &str,
-    kept_refresh: Option<String>,
-    now_ms: u64,
-) -> Result<Tokens, String> {
+fn tokens_of(reply: &str, kept_refresh: Option<String>, now_ms: u64) -> Result<Tokens, String> {
     let reply: serde_json::Value =
         serde_json::from_str(reply).map_err(|_| "The service's answer was not understood")?;
     let said = |key: &str| {
@@ -614,7 +618,9 @@ mod tests {
                 signed_in: true
             }
         );
-        let token = access_token(dir.path(), "b1", &found, 2_000, &|_, _| panic!("no renewal"));
+        let token = access_token(dir.path(), "b1", &found, 2_000, &|_, _| {
+            panic!("no renewal")
+        });
         assert_eq!(token.unwrap(), "xoxp-1");
         sign_out(dir.path(), "b1", "slack").unwrap();
         assert!(!status(dir.path(), "b1", "slack").signed_in);
@@ -629,8 +635,7 @@ mod tests {
         let found = at(&url);
         let address = login_url(dir.path(), "b1", &found).unwrap();
         let redirected = format!("x://y/?code=c&state={}", state_of(&address));
-        let error =
-            finish_login(dir.path(), "b1", &found, &redirected, 0, &post_form).unwrap_err();
+        let error = finish_login(dir.path(), "b1", &found, &redirected, 0, &post_form).unwrap_err();
         assert!(error.contains("invalid_code"), "{error}");
         assert!(!status(dir.path(), "b1", "slack").signed_in);
     }

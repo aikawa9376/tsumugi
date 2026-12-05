@@ -464,7 +464,10 @@ mod tests {
         let off = store.set_bot_connector("b1", "slack", false).unwrap();
         assert_eq!(off.connectors, ["google"]);
         assert_eq!(
-            store.set_bot_connector("b1", "slack", false).unwrap().connectors,
+            store
+                .set_bot_connector("b1", "slack", false)
+                .unwrap()
+                .connectors,
             ["google"]
         );
     }

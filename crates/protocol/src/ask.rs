@@ -207,6 +207,12 @@ pub enum Ask {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         model: Option<String>,
     },
+    /// Turn the connector `connector` on or off for the bot of `id`.
+    SetBotConnector {
+        id: String,
+        connector: String,
+        on: bool,
+    },
     /// Keep the bot of `id` no more, and remove its home.
     DeleteBot {
         id: String,

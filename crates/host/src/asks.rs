@@ -212,6 +212,12 @@ async fn answer(watched: &Watched, judged: &watch::Sender<Judged>, ask: Ask) -> 
                 .map(|_| Answer::Done)
                 .map_err(|error| error.message)
         }
+        Ask::SetBotConnector { id, connector, on } => {
+            crate::bots::set_connector(watched, id, connector, on)
+                .await
+                .map(|_| Answer::Done)
+                .map_err(|error| error.message)
+        }
         Ask::DeleteBot { id } => crate::bots::delete(watched, id)
             .await
             .map(|_| Answer::Done)

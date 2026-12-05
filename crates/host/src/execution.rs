@@ -315,10 +315,7 @@ pub fn resolve(
     let adapter = agents::adapter(request.agent);
     // Only Claude Code's launch takes a connector's server; the others are
     // told they have none.
-    let connectors = request
-        .connectors
-        .take()
-        .filter(|c| !c.ids.is_empty());
+    let connectors = request.connectors.take().filter(|c| !c.ids.is_empty());
     let given = connectors
         .as_ref()
         .filter(|_| request.agent == Agent::Claude);
