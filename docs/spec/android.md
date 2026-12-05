@@ -6,7 +6,7 @@ of the machine's gateway like any other
 ([paired work machines](remote-execution.md#paired-work-machines)), reached
 directly over the local network, a VPN you already run, or Tailcat over the
 internet. Tailcat is built into the app and needs no separate VPN or account.
-The app needs no push service and opens no public port.
+The app opens no public port.
 
 ## Pairing
 
@@ -206,12 +206,27 @@ with the same readings and notes as the desktop details panel. The phone
 requests readings while the Overview is open. It keeps the last readings from
 that machine while disconnected and indicates when readings are unavailable.
 
+## Notifications
+
+Enable **Background notifications** from the top bar's menu. With permission
+to post notifications, the app keeps listening to paired work machines while
+it is closed and shows an ongoing notification. The same menu turns it off.
+Forgetting the last machine also stops the service. You can keep using the
+app if you deny notification permission.
+
+The app posts a local notification when a session starts waiting on you or
+finishes its turn. It uses the same session states as the badges. It skips the
+session you're viewing in the foreground. Tap an alert to open that session
+on its work machine.
+
+The service reconnects over the available route with increasing delays after
+failures. Alerts reflect the session states the app sees through the gateway.
+
 ## Connection
 
-The app connects while it is in front and lets the connection go when it is
-not; it keeps nothing running in the background and tells you of nothing
-while closed. Each time it comes to the front, or after losing the connection,
-it takes the whole work again and resumes reading the selected session. The app
+The app reads the selected session while it is in front. Each time it comes
+to the front, or after losing the connection, it takes the whole work again
+and resumes reading the selected session. The app
 also reconnects when Android changes the default network. While disconnected,
 it shows the work it last received and how long ago that was.
 
@@ -272,6 +287,14 @@ An app built before the updater was added needs one in-place installation
 using the same signing key to begin receiving updates.
 
 ## Tests
+
+- the first listing for a work host sets the baseline for notifications
+- notifications follow permission, question, reply and done transitions
+- repeated listings and a change in how the same answer is shown stay quiet
+- a new numbered wait can notify after a reconnect
+- a selected foreground session stays quiet without deferring an alert
+- notification targets keep the machine and session together
+- the notification watch leaves conversation and usage reads to the foreground client
 
 - a completed sign-in clears the challenge and stops polling the attempt
 - a sign-in for a previous machine or a previous attempt cannot update the current dialog
