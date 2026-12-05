@@ -32,6 +32,8 @@ use crate::sessions::{self, SessionDetail};
 
 /// How long a work host has to say hello, or to answer what it is asked.
 const STEP: Duration = Duration::from_secs(10);
+/// Probe a quiet notification stream to detect a silently dropped route.
+const NOTIFICATION_IDLE: Duration = Duration::from_secs(300);
 /// How long a reply's outcome is asked after, before it is told unknown.
 const OUTCOME: Duration = Duration::from_secs(30);
 // Base64 and the inner request envelope must fit the host's 1 MiB mutation limit.
@@ -185,6 +187,16 @@ impl Work {
             .map_err(|_| LinkError::Lost("the work host did not answer".into()))?
     }
 
+    async fn next_with_idle_probe(&mut self) -> Result<Event, LinkError> {
+        match tokio::time::timeout(NOTIFICATION_IDLE, self.next()).await {
+            Ok(event) => event,
+            Err(_) => {
+                self.send(&Request::Snapshot).await?;
+                self.next_timed().await
+            }
+        }
+    }
+
     /// What the host answers `ask`, asked as the only ask on this
     /// connection.
     async fn ask(&mut self, ask: Ask) -> Result<Answer, LinkError> {
@@ -213,6 +225,7 @@ pub struct Shown {
     asked: Option<Sight>,
     /// Whether the Overview shows agent and system usage.
     usage: bool,
+    notifications_only: bool,
     syncing: bool,
     detail_changed: bool,
 }
@@ -284,6 +297,9 @@ impl Shown {
     }
 
     fn update_sight(&mut self) -> Next {
+        if self.notifications_only {
+            return Next::Tell;
+        }
         let wanted = sight(
             self.session.clone(),
             sessions::conversations(&self.work),
@@ -345,6 +361,7 @@ pub async fn watch(
     identity: &RemoteInfo,
     mut selection: Receiver<Option<String>>,
     mut usage: Receiver<bool>,
+    notifications_only: bool,
     mut tell: impl FnMut(Option<&mut Shown>),
 ) -> LinkError {
     let (mut work, hello) = match Work::open(remote).await {
@@ -357,6 +374,7 @@ pub async fn watch(
     let mut shown = Shown {
         session: selection.borrow_and_update().clone(),
         usage: *usage.borrow_and_update(),
+        notifications_only,
         syncing: true,
         ..Shown::default()
     };
@@ -376,7 +394,13 @@ pub async fn watch(
                 shown.show_usage(*usage.borrow_and_update())
             }
             event = async {
-                if syncing { work.next_timed().await } else { work.next().await }
+                if syncing {
+                    work.next_timed().await
+                } else if notifications_only {
+                    work.next_with_idle_probe().await
+                } else {
+                    work.next().await
+                }
             } => match event {
                 Ok(event) => shown.take(event),
                 Err(error) => return error,
@@ -842,6 +866,26 @@ mod tests {
                 false
             )))
         );
+    }
+
+    #[test]
+    fn the_notification_watch_leaves_conversation_and_usage_reads_to_the_foreground_client() {
+        let mut shown = Shown {
+            notifications_only: true,
+            ..Shown::default()
+        };
+
+        assert_eq!(
+            shown.take(Event::Snapshot(Box::new(work_with(&[("a", 1)])))),
+            Next::Tell
+        );
+        assert_eq!(
+            shown.take(Event::Patch(patch(6).change(waits(&[("a", 2)])).build())),
+            Next::Tell
+        );
+        assert_eq!(shown.work().tree.waits["a"], 2);
+        assert_eq!(shown.show_usage(true), Next::Tell);
+        assert_eq!(shown.select(Some("a".into())), Next::Tell);
     }
 
     #[test]
