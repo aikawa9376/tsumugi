@@ -233,7 +233,8 @@ impl Store {
     /// Claim the worktree of the repository `alias` for the task `issue`, at
     /// `path` on `branch`: one made already is handed back as it is, one that
     /// failed is claimed again, and one being made is refused, so the same
-    /// worktree is never made twice.
+    /// worktree is never made twice. One made but gone since is claimed to be
+    /// made anew.
     pub fn claim_task_member(
         &mut self,
         issue: &str,
@@ -253,13 +254,30 @@ impl Store {
             )
             .optional()?;
         let claim = match kept {
-            Some(kept) if kept.ready => {
+            Some(kept) if kept.ready && kept.path.exists() => {
                 // Its task is at work again, so it is no longer left behind.
                 transaction.execute(
                     "UPDATE task_members SET kept = NULL WHERE issue = ?1 AND alias = ?2",
                     params![issue, alias],
                 )?;
                 Claim::Ready(TaskMember { kept: None, ..kept })
+            }
+            Some(kept) if kept.ready => {
+                // Merged away or cleared since, while its task is still at
+                // work: it is made anew, as a worktree never made is.
+                transaction.execute(
+                    "UPDATE task_members
+                     SET ready = 0, base = '', error = NULL, kept = NULL
+                     WHERE issue = ?1 AND alias = ?2",
+                    params![issue, alias],
+                )?;
+                Claim::Make(TaskMember {
+                    base: String::new(),
+                    ready: false,
+                    error: None,
+                    kept: None,
+                    ..kept
+                })
             }
             Some(kept) if kept.error.is_none() => {
                 return Err(Error::new(
@@ -424,9 +442,9 @@ mod tests {
 
     #[test]
     fn a_task_s_worktree_is_made_once_and_handed_back_once_it_is() {
-        let (_dir, mut store) = store();
+        let (dir, mut store) = store();
         let id = task(&mut store);
-        let at = Path::new("/tasks/t1/api");
+        let at = dir.path();
         let Claim::Make(claimed) = store
             .claim_task_member(&id, "api", at, "tsumugi/x")
             .unwrap()
@@ -447,6 +465,40 @@ mod tests {
         );
         let (_, issue) = store.local_issue_named(&id).unwrap();
         assert_eq!(issue.members, [made]);
+    }
+
+    #[test]
+    fn a_task_s_worktree_gone_while_its_task_is_at_work_is_made_anew() {
+        let (dir, mut store) = store();
+        let id = task(&mut store);
+        let at = dir.path().join("api");
+        std::fs::create_dir(&at).unwrap();
+        store
+            .claim_task_member(&id, "api", &at, "tsumugi/x")
+            .unwrap();
+        store.settle_task_member(&id, "api", Ok("abc")).unwrap();
+        assert!(matches!(
+            store
+                .claim_task_member(&id, "api", &at, "tsumugi/x")
+                .unwrap(),
+            Claim::Ready(_)
+        ));
+
+        std::fs::remove_dir(&at).unwrap();
+
+        let Claim::Make(claimed) = store
+            .claim_task_member(&id, "api", &at, "tsumugi/x")
+            .unwrap()
+        else {
+            panic!("a worktree that is gone is made anew");
+        };
+        assert!(!claimed.ready);
+        assert_eq!(claimed.path, at);
+        // Being made again, it is not made twice.
+        let busy = store.claim_task_member(&id, "api", &at, "tsumugi/x");
+        assert_eq!(busy.unwrap_err().code, Code::Refused);
+        let made = store.settle_task_member(&id, "api", Ok("def")).unwrap();
+        assert_eq!(made.base, "def");
     }
 
     #[test]
@@ -472,9 +524,9 @@ mod tests {
 
     #[test]
     fn a_task_s_worktree_left_behind_says_why_until_its_task_works_again() {
-        let (_dir, mut store) = store();
+        let (dir, mut store) = store();
         let id = task(&mut store);
-        let at = Path::new("/tasks/t1/api");
+        let at = dir.path();
         store
             .claim_task_member(&id, "api", at, "tsumugi/x")
             .unwrap();
