@@ -13,7 +13,7 @@ use tsumugi_model::{Agent, AgentPermissions, Exit, Rest, SessionCode, TerminalSe
 use super::{Code, Error, Message, MessageId, Readiness, Result, Session, SessionId};
 use crate::settings::Settings;
 
-const SCHEMA_VERSION: i64 = 32;
+const SCHEMA_VERSION: i64 = 33;
 
 mod attempts;
 mod bots;
@@ -1220,6 +1220,10 @@ fn migrate(connection: &mut Connection) -> Result<()> {
             transaction.execute_batch(BOTS)?;
         } else if schema == 31 {
             migrate_bot_roles(&transaction)?;
+        } else if schema == 32 {
+            // Databases made at 31 before bots kept connectors skipped the
+            // step that creates their table; make it for them.
+            transaction.execute_batch(BOTS)?;
         } else if let Some(step) = usize::try_from(schema - 1)
             .ok()
             .and_then(|at| MIGRATIONS.get(at))
@@ -1261,6 +1265,7 @@ fn migrate_priorities(db: &Connection) -> Result<()> {
 /// A bot may have a role. The column is added only when missing, since a
 /// database brought back to an older version replays this step.
 fn migrate_bot_roles(db: &Connection) -> Result<()> {
+    db.execute_batch(BOTS)?;
     let has_role = db.query_row(
         "SELECT EXISTS(SELECT 1 FROM pragma_table_info('bots') WHERE name = 'role')",
         [],
@@ -1750,6 +1755,33 @@ mod tests {
             assert!(db.prepare("SELECT id, project, name FROM bots").is_ok());
             assert!(db.prepare("SELECT issue, bot FROM task_bots").is_ok());
             assert_eq!(schema(&db).unwrap(), SCHEMA_VERSION);
+        }
+    }
+
+    #[test]
+    fn a_database_past_the_bots_step_gains_the_connectors_it_missed() {
+        for version in [31, 32] {
+            let mut db = Connection::open_in_memory().unwrap();
+            db.pragma_update(None, "foreign_keys", true).unwrap();
+            db.execute_batch(SCHEMA).unwrap();
+            db.pragma_update(None, "user_version", 1).unwrap();
+            migrate(&mut db).unwrap();
+            // What a database made before bots kept roles and connectors holds.
+            db.execute_batch("DROP TABLE bot_connectors;").unwrap();
+            if version == 31 {
+                db.execute_batch("ALTER TABLE bots DROP COLUMN role;")
+                    .unwrap();
+            }
+            db.pragma_update(None, "user_version", version).unwrap();
+
+            migrate(&mut db).unwrap();
+
+            assert_eq!(schema(&db).unwrap(), SCHEMA_VERSION);
+            assert!(db.prepare("SELECT role FROM bots").is_ok());
+            assert!(
+                db.prepare("SELECT bot, connector FROM bot_connectors")
+                    .is_ok()
+            );
         }
     }
 
