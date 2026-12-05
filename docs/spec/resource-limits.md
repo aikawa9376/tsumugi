@@ -45,6 +45,10 @@ change made after the list was drawn keeps its worktree. A branch is deleted
 with its worktree only when `cleanup_branches` is set, and only when it is
 merged.
 
+`tsumugi cleanup --tasks` does the same for the folders of the projects'
+tasks ([projects](projects.md#the-leader)): a folder goes only with its task
+over or deleted and every worktree in it done with.
+
 Deleting a worktree that has something to lose stays your decision, made from
 the tree where the loss is told
 ([worktrees](tree.md#making-and-deleting-worktrees)).
