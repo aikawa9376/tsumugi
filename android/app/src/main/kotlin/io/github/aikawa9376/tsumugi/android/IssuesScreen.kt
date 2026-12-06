@@ -58,11 +58,13 @@ import io.github.aikawa9376.tsumugi.core.maxTaskTitleChars
 
 /** What the issues screen asks of the model, for the group an issue is written in. */
 internal class IssueActions(
-    val open: (IssueGroup) -> Unit,
-    val edit: (IssueGroup, String?, String?) -> Unit,
-    val save: (IssueGroup) -> Unit,
-    val saveAsNew: (IssueGroup) -> Unit,
-    val discard: (IssueGroup) -> Unit,
+    val open: (IssueSlot) -> Unit,
+    val edit: (IssueSlot, String?, String?) -> Unit,
+    val save: (IssueSlot) -> Unit,
+    val saveAsNew: (IssueSlot) -> Unit,
+    val discard: (IssueSlot) -> Unit,
+    val pickImage: (IssueSlot, ImageSource) -> Unit,
+    val removeImage: (IssueSlot, DraftImage) -> Unit,
 )
 
 @Composable
@@ -112,8 +114,9 @@ internal fun IssuesScreen(
                 for (group in groups) {
                     item(key = "group/${group.kind}/${group.key}") {
                         GroupHeader(group, enabled = live, Modifier.padding(top = 10.dp)) {
-                            actions.open(group)
-                            composing = issueDraftKey(machine, group.kind, group.key)
+                            val slot = IssueSlot(group)
+                            actions.open(slot)
+                            composing = slot.key(machine)
                         }
                     }
                     if (group.issues.isEmpty()) {
@@ -133,10 +136,10 @@ internal fun IssuesScreen(
         }
     }
 
-    val written = board?.groups?.firstOrNull { issueDraftKey(machine, it.kind, it.key) == composing }
+    val written = board?.let { slotWritten(machine, it, composing) }
     if (written != null) {
         ComposeSheet(
-            group = written,
+            slot = written,
             draft = screen.issueDrafts[composing!!],
             connected = live,
             actions = actions,
@@ -145,8 +148,28 @@ internal fun IssuesScreen(
     }
     val shown = viewing?.let { id -> board?.let { found(it, id) } }
     if (shown != null) {
-        IssueDetailSheet(shown.first, shown.second, live, onAskBot, onClose = { viewing = null })
+        IssueDetailSheet(
+            shown.first, shown.second, live, onAskBot,
+            onEdit = {
+                val slot = IssueSlot(shown.first, shown.second)
+                actions.open(slot)
+                composing = slot.key(machine)
+                viewing = null
+            },
+            onClose = { viewing = null },
+        )
     }
+}
+
+/** The new issue or the edit being written under `key`, while the group still takes it and the issue is still open. */
+private fun slotWritten(machine: String, board: Board, key: String?): IssueSlot? {
+    if (key == null) return null
+    for (group in board.groups) {
+        if (issueDraftKey(machine, group.kind, group.key) == key) return IssueSlot(group)
+        val issue = group.issues.firstOrNull { it.editable() && issueEditKey(machine, it.id) == key }
+        if (issue != null) return IssueSlot(group, issue)
+    }
+    return null
 }
 
 private fun found(board: Board, id: String): Pair<IssueGroup, IssueEntry>? =
@@ -253,6 +276,7 @@ private fun IssueDetailSheet(
     issue: IssueEntry,
     connected: Boolean,
     onAskBot: (IssueGroup, IssueEntry) -> Unit,
+    onEdit: () -> Unit,
     onClose: () -> Unit,
 ) {
     ModalBottomSheet(onDismissRequest = onClose, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
@@ -291,6 +315,12 @@ private fun IssueDetailSheet(
                 "A bot starts it on the work machine. Nothing is sent until you send the message.",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            if (issue.editable()) {
+                OutlinedButton(onClick = onEdit, enabled = connected, modifier = Modifier.fillMaxWidth()) {
+                    WorkspaceIcon(R.drawable.ic_pencil, Modifier.size(18.dp))
+                    Text("Edit", Modifier.padding(start = 8.dp))
+                }
+            }
         }
     }
 }
@@ -298,7 +328,7 @@ private fun IssueDetailSheet(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ComposeSheet(
-    group: IssueGroup,
+    slot: IssueSlot,
     draft: IssueDraft?,
     connected: Boolean,
     actions: IssueActions,
@@ -309,12 +339,14 @@ private fun ComposeSheet(
     LaunchedEffect(draft == null) {
         if (draft != null) seen = true else if (seen) onClose()
     }
+    val group = slot.group
+    val editing = slot.issue != null
     val task = group.kind == GroupKind.PROJECT
     val most = remember { maxTaskTitleChars().toInt() }
     val shown = draft ?: IssueDraft("")
     val left = titleLeft(shown.title, group.kind, most)
     val unsure = shown.note is IssueNote.Unknown
-    val locked = shown.sending || unsure || draft == null
+    val locked = shown.locked || draft == null
     val canSave = connected && draft != null && shown.savable(group.kind, most)
     ModalBottomSheet(onDismissRequest = onClose, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(
@@ -323,12 +355,13 @@ private fun ComposeSheet(
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Text(
-                "${if (task) "New task" else "New issue"} in ${group.name}",
+                slot.issue?.let { "Edit ${issueTag(it) ?: it.title}" }
+                    ?: "${if (task) "New task" else "New issue"} in ${group.name}",
                 Modifier.semantics { heading() }, style = MaterialTheme.typography.titleLarge,
             )
             OutlinedTextField(
                 value = shown.title,
-                onValueChange = { actions.edit(group, it, null) },
+                onValueChange = { actions.edit(slot, it, null) },
                 label = { Text("Title") },
                 singleLine = true,
                 readOnly = locked,
@@ -340,13 +373,24 @@ private fun ComposeSheet(
             )
             OutlinedTextField(
                 value = shown.body,
-                onValueChange = { actions.edit(group, null, it) },
+                onValueChange = { actions.edit(slot, null, it) },
                 label = { Text("Request") },
                 minLines = 4,
                 maxLines = 10,
                 readOnly = locked,
                 modifier = Modifier.fillMaxWidth(),
             )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                AttachImageButton(
+                    enabled = draft != null && draft.attachments.canAttach(draft.locked),
+                    onPick = { actions.pickImage(slot, it) },
+                )
+                Text(
+                    "Images are saved on the work machine and named in the request.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            ComposerImages(shown.attachments, shown.locked, compactHeight = false) { actions.removeImage(slot, it) }
             shown.note?.let { note ->
                 val (words, color) = when (note) {
                     is IssueNote.NotSaved -> "Not saved. ${note.why}" to MaterialTheme.colorScheme.error
@@ -364,17 +408,17 @@ private fun ComposeSheet(
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 TextButton(
                     onClick = {
-                        actions.discard(group)
+                        actions.discard(slot)
                         onClose()
                     },
                     enabled = !shown.sending,
                 ) { Text("Discard") }
                 Box(Modifier.weight(1f))
                 if (unsure) {
-                    OutlinedButton(onClick = { actions.saveAsNew(group) }) { Text("Save as new") }
-                    FilledTonalButton(onClick = { actions.save(group) }, enabled = canSave) { Text("Ask again") }
+                    if (!editing) OutlinedButton(onClick = { actions.saveAsNew(slot) }) { Text("Save as new") }
+                    FilledTonalButton(onClick = { actions.save(slot) }, enabled = canSave) { Text("Ask again") }
                 } else {
-                    Button(onClick = { actions.save(group) }, enabled = canSave) {
+                    Button(onClick = { actions.save(slot) }, enabled = canSave) {
                         Text(if (shown.sending) "Saving…" else "Save")
                     }
                 }

@@ -94,4 +94,73 @@ class IssueDraftsTest {
         assertTrue(can("a".repeat(26), GroupKind.DIRECTORY))
         assertFalse(IssueDrafts().canSave(key, GroupKind.PROJECT, 25))
     }
+
+    private val edit = issueEditKey("machine", "issue-9")
+    private val picture = DraftImage("image/jpeg", byteArrayOf(1))
+
+    @Test
+    fun an_edit_starts_from_the_words_of_the_issue_and_keeps_what_was_changed_until_it_is_saved() {
+        val drafts = IssueDrafts().openedEdit(edit, "issue-9", "Old title", "Old words")
+        assertEquals("issue-9", drafts[edit]?.id)
+        assertEquals("Old title", drafts[edit]?.title)
+        assertEquals("Old words", drafts[edit]?.body)
+
+        val changed = drafts.edited(edit, title = "New title")
+        assertEquals("New title", changed[edit]?.title)
+        val reopened = changed.openedEdit(edit, "issue-9", "Old title", "Older words")
+        assertEquals("what was changed stays", "New title", reopened[edit]?.title)
+        assertEquals("Old words", reopened[edit]?.body)
+        assertNull(reopened.settled(edit, IssueOutcome.Saved)[edit])
+    }
+
+    @Test
+    fun an_edit_that_may_have_been_saved_is_asked_again_with_the_same_words() {
+        val unsure = IssueDrafts().openedEdit(edit, "issue-9", "Title", "Words")
+            .sending(edit).settled(edit, IssueOutcome.Unknown("lost"))
+        assertEquals(unsure, unsure.edited(edit, title = "Other"))
+        assertTrue(unsure.canSave(edit, GroupKind.DIRECTORY, 25))
+        assertEquals("issue-9", unsure[edit]?.id)
+    }
+
+    @Test
+    fun an_issue_takes_up_to_four_images_and_the_same_picture_only_once() {
+        val images = (1..5).map { DraftImage("image/jpeg", byteArrayOf(it.toByte())) }
+        val full = images.fold(written()) { drafts, image -> drafts.attach(key, image) }
+        assertEquals(images.take(4), full[key]?.attachments?.images)
+        assertFalse(full.canAttach(key))
+
+        val once = written().attach(key, picture).preparingImage(key).attach(key, DraftImage("image/jpeg", byteArrayOf(1)))
+        assertEquals(listOf(picture), once[key]?.attachments?.images)
+        assertEquals("This image is already attached", once[key]?.attachments?.problem)
+    }
+
+    @Test
+    fun an_issue_waits_for_the_image_being_prepared_before_it_is_saved() {
+        val preparing = written().preparingImage(key)
+        assertFalse(preparing.canSave(key, GroupKind.DIRECTORY, 25))
+        assertTrue(preparing.attach(key, picture).canSave(key, GroupKind.DIRECTORY, 25))
+        assertTrue(preparing.imageFailed(key, "no").canSave(key, GroupKind.DIRECTORY, 25))
+        assertEquals("no", preparing.imageFailed(key, "no")[key]?.attachments?.problem)
+    }
+
+    @Test
+    fun the_images_of_an_issue_are_locked_while_it_is_sent_or_may_already_be_saved_and_go_when_it_is_saved() {
+        val ready = written().attach(key, picture)
+        val sending = ready.sending(key)
+        assertFalse(sending.canAttach(key))
+        assertEquals(sending, sending.removeImage(key, picture))
+        val unsure = sending.settled(key, IssueOutcome.Unknown("lost"))
+        assertFalse(unsure.canAttach(key))
+        assertEquals(listOf(picture), unsure.removeImage(key, picture)[key]?.attachments?.images)
+        assertEquals(listOf(picture), sending.settled(key, IssueOutcome.NotSaved("offline"))[key]?.attachments?.images)
+        assertTrue(ready.removeImage(key, picture)[key]?.attachments?.images?.isEmpty() == true)
+        assertNull(sending.settled(key, IssueOutcome.Saved)[key])
+    }
+
+    @Test
+    fun an_image_that_arrives_after_the_issue_was_sent_is_left_out() {
+        val late = written().preparingImage(key).sending(key).attach(key, picture)
+        assertTrue(late[key]?.attachments?.images?.isEmpty() == true)
+        assertFalse(late[key]?.attachments?.preparing == true)
+    }
 }

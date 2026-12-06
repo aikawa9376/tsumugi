@@ -6,6 +6,30 @@ data class PromptTarget(val session: SessionKey, val generation: String, val wai
 
 class DraftImage(val mime: String, val bytes: ByteArray)
 
+/** The pictures written into a message or an issue, the one being prepared, and why one was left out. */
+data class Attachments(
+    val images: List<DraftImage> = emptyList(),
+    val preparing: Boolean = false,
+    val problem: String? = null,
+) {
+    fun canAttach(locked: Boolean): Boolean = !locked && !preparing && images.size < MaxPromptImages
+
+    fun prepare() = copy(preparing = true, problem = null)
+
+    /** `image` taken in, unless what it is attached to is already on its way, is full or holds it. */
+    fun attach(image: DraftImage, locked: Boolean): Attachments = when {
+        locked || images.size >= MaxPromptImages -> copy(preparing = false)
+        images.any { kept -> kept.mime == image.mime && kept.bytes.contentEquals(image.bytes) } ->
+            copy(preparing = false, problem = "This image is already attached")
+        else -> copy(images = images + image, preparing = false, problem = null)
+    }
+
+    fun failed(message: String) = copy(preparing = false, problem = message)
+
+    fun remove(image: DraftImage, locked: Boolean): Attachments =
+        if (locked) this else copy(images = images - image, problem = null)
+}
+
 sealed interface Delivery {
     data object Sent : Delivery
     data class NotSent(val why: String) : Delivery
@@ -25,6 +49,15 @@ data class Draft(
 ) {
     val canAllowAnotherSend: Boolean
         get() = deliveryTarget?.wait == null && delivery is Delivery.Unknown
+
+    val attachments: Attachments
+        get() = Attachments(images, preparingImage, imageProblem)
+
+    fun with(attachments: Attachments) = copy(
+        images = attachments.images,
+        preparingImage = attachments.preparing,
+        imageProblem = attachments.problem,
+    )
 }
 
 /** Drafts and in-flight sends endure changes in selection, connection, and wait. */
@@ -44,31 +77,20 @@ class Drafts(private val bySession: Map<SessionKey, Draft> = emptyMap()) {
         if (it.sending || it.text.isNotBlank()) it else it.copy(text = text)
     }
 
-    fun canAttach(session: SessionKey): Boolean = get(session).let {
-        !it.sending && !it.preparingImage && it.images.size < MaxPromptImages
-    }
+    fun canAttach(session: SessionKey): Boolean = get(session).let { it.attachments.canAttach(it.sending) }
 
-    fun preparingImage(session: SessionKey) = change(session) {
-        it.copy(preparingImage = true, imageProblem = null)
-    }
+    fun preparingImage(session: SessionKey) = change(session) { it.with(it.attachments.prepare()) }
 
     fun attach(session: SessionKey, image: DraftImage) = change(session) {
-        when {
-            // The prompt is already on its way without it.
-            it.sending -> it.copy(preparingImage = false)
-            it.images.size >= MaxPromptImages -> it.copy(preparingImage = false)
-            it.images.any { kept -> kept.mime == image.mime && kept.bytes.contentEquals(image.bytes) } ->
-                it.copy(preparingImage = false, imageProblem = "This image is already attached")
-            else -> it.copy(images = it.images + image, preparingImage = false, imageProblem = null)
-        }
+        it.with(it.attachments.attach(image, locked = it.sending))
     }
 
     fun imageFailed(session: SessionKey, message: String) = change(session) {
-        it.copy(preparingImage = false, imageProblem = message)
+        it.with(it.attachments.failed(message))
     }
 
     fun removeImage(session: SessionKey, image: DraftImage) = change(session) {
-        if (it.sending) it else it.copy(images = it.images - image, imageProblem = null)
+        it.with(it.attachments.remove(image, locked = it.sending))
     }
 
     fun sending(target: PromptTarget) = change(target.session) {

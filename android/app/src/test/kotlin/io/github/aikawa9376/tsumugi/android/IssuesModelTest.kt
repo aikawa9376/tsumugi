@@ -102,4 +102,26 @@ class IssuesModelTest {
             issueRows(IssueCounts(open = 0u, queued = 2u, running = 0u, waiting = 0u, done = 0u, failed = 1u, closed = 0u)),
         )
     }
+
+    @Test
+    fun only_an_open_issue_can_be_edited() {
+        assertTrue(entry(1u, "open").editable())
+        for (state in listOf("queued", "running", "waiting", "done", "failed", "closed", "cancelled")) {
+            assertFalse(state, entry(2u, state).editable())
+        }
+    }
+
+    @Test
+    fun an_edit_and_a_new_issue_of_one_group_are_written_apart_and_an_edit_of_another_machine_is_another_edit() {
+        val api = group(GroupKind.PROJECT, "api")
+        val issue = entry(3u)
+        val keys = listOf(
+            IssueSlot(api).key("m"),
+            IssueSlot(api, issue).key("m"),
+            IssueSlot(api, entry(4u)).key("m"),
+            IssueSlot(api, issue).key("other"),
+        )
+        assertEquals(keys.size, keys.toSet().size)
+        assertEquals(issueDraftKey("m", GroupKind.PROJECT, "api"), IssueSlot(api).key("m"))
+    }
 }
