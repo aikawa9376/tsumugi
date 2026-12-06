@@ -313,12 +313,12 @@ pub fn resolve(
         ));
     }
     let adapter = agents::adapter(request.agent);
-    // Only Claude Code's launch takes a connector's server; the persona told
-    // the others they have none.
+    // Only the launches of agents that can take a connector's server are
+    // given it; the persona told the others they have none.
     let given = request
         .connectors
         .take()
-        .filter(|c| !c.ids.is_empty() && request.agent == Agent::Claude);
+        .filter(|c| !c.ids.is_empty() && tsumugi_model::connector::taken_by(request.agent));
     // A conversation Claude Code never wrote cannot be resumed: it ended
     // before its first prompt was sent. It is started again under its id.
     let unsaved = !request.fork
@@ -349,11 +349,19 @@ pub fn resolve(
     };
     let mut args = adapter.integration_args(tsumugi_program, &crate::paths::instance_state());
     if let Some(connectors) = given {
-        args.extend(crate::connectors::claude_args(
-            tsumugi_program,
-            &connectors.bot,
-            &connectors.ids,
-        ));
+        let (bot, ids) = (&connectors.bot, &connectors.ids);
+        args.extend(match request.agent {
+            Agent::Codex => {
+                crate::connectors::codex_args(tsumugi_program, &crate::connectors::root(), bot, ids)
+            }
+            Agent::OpenCode => crate::connectors::opencode_args(
+                tsumugi_program,
+                &crate::connectors::root(),
+                bot,
+                ids,
+            ),
+            _ => crate::connectors::claude_args(tsumugi_program, bot, ids),
+        });
     }
     if let Some(delegation) = &request.delegation {
         args.extend(delegation.args(request.agent, tsumugi_program));

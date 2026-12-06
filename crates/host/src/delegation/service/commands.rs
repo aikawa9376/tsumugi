@@ -1283,7 +1283,7 @@ async fn launch(
         let writes = request.permissions != tsumugi_model::AgentPermissions::ReadOnly
             || crate::bots::writes_home_read_only(agent);
         request.persona = Some(
-            crate::bots::persona_with(bot, writes, Some(agent == tsumugi_model::Agent::Claude))
+            crate::bots::persona_with(bot, writes, Some(tsumugi_model::connector::taken_by(agent)))
                 .await,
         );
         request.connectors = crate::bots::connectors(bot);
