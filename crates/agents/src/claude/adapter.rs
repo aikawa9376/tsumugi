@@ -232,6 +232,12 @@ impl ConversationReader for ClaudeConversation {
     fn stats(&self) -> tsumugi_model::ConversationStats {
         self.0.stats()
     }
+    fn pictures(&mut self) -> crate::links::Pictures {
+        self.0.pictures()
+    }
+    fn queued(&self) -> Vec<String> {
+        self.0.queued()
+    }
     fn read(&mut self) -> super::links::Links {
         self.0.read(&|p: &Path| p.is_file());
         self.0.links()

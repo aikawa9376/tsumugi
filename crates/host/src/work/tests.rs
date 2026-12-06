@@ -179,6 +179,7 @@ fn transcripts_follow_visible_conversations_even_with_the_details_panel_closed()
         transcript: tsumugi_protocol::TranscriptRead {
             id: format!("{id}-conversation"),
             messages: vec![],
+            ..Default::default()
         },
     };
     let sent = host.record([transcript("b"), transcript("c")]);

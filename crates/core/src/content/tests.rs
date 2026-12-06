@@ -390,6 +390,7 @@ fn conversation_is_not_shown_after_its_session_continues_in_another_provider_thr
             transcript: tsumugi_protocol::TranscriptRead {
                 id: "old".into(),
                 messages: vec![],
+                ..Default::default()
             },
         });
     assert!(conversation_read(&run.state().hosts, &tab).is_some());

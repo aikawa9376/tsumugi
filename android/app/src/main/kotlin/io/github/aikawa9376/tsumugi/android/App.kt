@@ -14,6 +14,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -102,32 +103,37 @@ internal fun App(
             },
             onDone = { adding = false },
         )
-        else -> WorkScreen(
-            screen = screen,
-            onSelect = model::select,
-            onAdd = { adding = true },
-            onEdit = { editing = it },
-            onOpen = model::openSession,
-            onOpenBot = model::openBot,
-            usageActions = UsageActions(model::showUsage, model::refreshUsageProfiles),
-            issueActions = IssueActions(
-                open = model::openIssueDraft,
-                edit = model::editIssue,
-                save = model::saveIssue,
-                saveAsNew = model::saveIssueAsNew,
-                discard = model::discardIssue,
-            ),
-            onDraft = model::edit,
-            onPickImage = pickImage,
-            onRemoveImage = model::removeImage,
-            onSend = model::send,
-            onAllowAnotherSend = model::allowAnotherSend,
-            onChoose = model::choose,
-            onDownloadUpdate = model::downloadUpdate,
-            onInstallUpdate = onInstallUpdate,
-            onAgentLogin = { signingIn = true },
-            notifications = notifications,
-        )
+        else -> CompositionLocalProvider(
+            LocalPictures provides remember(model) { PictureLoader { path, whole -> model.picture(path, whole) } },
+            LocalSendQueuedNow provides model::sendQueuedNow,
+        ) {
+            WorkScreen(
+                screen = screen,
+                onSelect = model::select,
+                onAdd = { adding = true },
+                onEdit = { editing = it },
+                onOpen = model::openSession,
+                onOpenBot = model::openBot,
+                usageActions = UsageActions(model::showUsage, model::refreshUsageProfiles),
+                issueActions = IssueActions(
+                    open = model::openIssueDraft,
+                    edit = model::editIssue,
+                    save = model::saveIssue,
+                    saveAsNew = model::saveIssueAsNew,
+                    discard = model::discardIssue,
+                ),
+                onDraft = model::edit,
+                onPickImage = pickImage,
+                onRemoveImage = model::removeImage,
+                onSend = model::send,
+                onAllowAnotherSend = model::allowAnotherSend,
+                onChoose = model::choose,
+                onDownloadUpdate = model::downloadUpdate,
+                onInstallUpdate = onInstallUpdate,
+                onAgentLogin = { signingIn = true },
+                notifications = notifications,
+            )
+        }
     }
     editing?.let { machine ->
         MachineDialog(

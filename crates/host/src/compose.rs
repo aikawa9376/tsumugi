@@ -3,6 +3,7 @@
 //! takes them, pasted or named in the prompt.
 
 use std::path::PathBuf;
+use std::time::{Duration, Instant};
 
 use tsumugi_model::Agent;
 use tsumugi_protocol::{Composed, Typing};
@@ -76,6 +77,71 @@ pub fn compose(asked: u64, agent: Agent, text: &str, images: &[PathBuf]) -> Comp
         shell: command.is_some(),
         image_missing: images.iter().any(|path| !path.is_file()),
         typing,
+    }
+}
+
+/// The number of the newest image the screen of a session shows as a chip,
+/// `[Image #7]`, which Claude Code gives each image it takes in.
+pub fn newest_image_number(screen: &[String]) -> Option<u32> {
+    screen
+        .iter()
+        .flat_map(|line| line.split("[Image #").skip(1))
+        .filter_map(|rest| rest.split(']').next()?.parse::<u32>().ok())
+        .max()
+}
+
+/// How the typing of a prompt divides where the program is to be waited on:
+/// the steps that paste each image, and the rest. Only Claude Code is known
+/// to draw a chip when it takes an image in; waiting on another that draws
+/// none would only delay it.
+pub fn image_pastes<'a>(
+    agent: Agent,
+    shell: bool,
+    images: &[PathBuf],
+    typing: &'a [Typing],
+) -> (Vec<&'a [Typing]>, &'a [Typing]) {
+    if shell || agent != Agent::Claude {
+        return (Vec::new(), typing);
+    }
+    let pastes = tsumugi_agents::adapter(agent).image_pastes(images).len();
+    let (images, rest) = typing.split_at((pastes * 2).min(typing.len()));
+    (images.chunks(2).collect(), rest)
+}
+
+/// Whether the screen of Claude Code shows a message waiting in its queue,
+/// which it marks with the key that sends it now.
+pub fn queue_waits(screen: &[String]) -> bool {
+    screen
+        .iter()
+        .any(|line| line.contains("ctrl+enter to send now"))
+}
+
+/// How long an image pasted is waited for to show as a chip before the
+/// prompt goes on without it.
+pub const CHIP_WAIT: Duration = Duration::from_secs(10);
+
+/// Wait until `screen` shows an image numbered above `above`, which the
+/// program has then taken in: Enter pressed before that sends the prompt
+/// without the image, which stays in the input for the next one. The number
+/// shown, or none when none showed within `limit`.
+pub async fn wait_for_chip<Read>(
+    mut screen: impl FnMut() -> Read,
+    above: Option<u32>,
+    limit: Duration,
+) -> Option<u32>
+where
+    Read: Future<Output = Vec<String>>,
+{
+    let started = Instant::now();
+    loop {
+        let shown = newest_image_number(&screen().await);
+        if shown > above {
+            return shown;
+        }
+        if started.elapsed() >= limit {
+            return None;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
     }
 }
 
@@ -161,6 +227,76 @@ mod tests {
         assert_eq!(pause(&small), IMAGE_MS);
         // Claude Code took half a second to read a 3 MB screenshot.
         assert!(pause(&large) >= 750, "{}", pause(&large));
+    }
+
+    #[test]
+    fn a_queued_message_is_told_by_the_key_claude_code_draws_for_it() {
+        let screen = |lines: &[&str]| lines.iter().map(|l| l.to_string()).collect::<Vec<_>>();
+        assert!(queue_waits(&screen(&[
+            "❯ say one",
+            "  ⎿  Queued · ctrl+enter to send now"
+        ])));
+        assert!(!queue_waits(&screen(&[
+            "❯ Press up to edit queued messages"
+        ])));
+    }
+
+    #[test]
+    fn the_newest_image_chip_on_a_screen_is_found() {
+        let screen = |lines: &[&str]| lines.iter().map(|l| l.to_string()).collect::<Vec<_>>();
+        assert_eq!(newest_image_number(&screen(&["> hello"])), None);
+        assert_eq!(
+            newest_image_number(&screen(&["> [Image #6] [Image #12]look", "  [Image #7]"])),
+            Some(12)
+        );
+        assert_eq!(
+            newest_image_number(&screen(&["[Image #x]", "[Image #"])),
+            None
+        );
+    }
+
+    #[test]
+    fn the_steps_that_paste_images_are_told_apart_from_the_rest() {
+        let images = vec![PathBuf::from("/tmp/a.png"), PathBuf::from("/tmp/b.png")];
+        let composed = compose(1, Agent::Claude, "look", &images);
+        let (pastes, rest) = image_pastes(Agent::Claude, composed.shell, &images, &composed.typing);
+        assert_eq!(pastes.len(), 2);
+        assert_eq!(pastes[1][0], paste("\"/tmp/b.png\""));
+        assert_eq!(rest[0], paste("look"));
+        // Only Claude Code is known to draw a chip, and words alone have none.
+        let (pastes, rest) = image_pastes(Agent::Codex, false, &images, &composed.typing);
+        assert!(pastes.is_empty());
+        assert_eq!(rest.len(), composed.typing.len());
+        let (pastes, _) = image_pastes(Agent::Claude, false, &[], &composed.typing);
+        assert!(pastes.is_empty());
+    }
+
+    #[tokio::test]
+    async fn enter_waits_until_the_image_pasted_shows_as_a_chip() {
+        let calls = std::cell::Cell::new(0);
+        let shown = wait_for_chip(
+            || {
+                calls.set(calls.get() + 1);
+                let chip = if calls.get() < 3 {
+                    "[Image #6]"
+                } else {
+                    "[Image #7]"
+                };
+                std::future::ready(vec![format!("> {chip}")])
+            },
+            Some(6),
+            Duration::from_secs(5),
+        )
+        .await;
+        assert_eq!(shown, Some(7));
+        assert_eq!(calls.get(), 3);
+        let never = wait_for_chip(
+            || std::future::ready(vec!["> [Image #6]".to_string()]),
+            Some(6),
+            Duration::from_millis(120),
+        )
+        .await;
+        assert_eq!(never, None, "the prompt goes on when no chip shows");
     }
 
     #[test]

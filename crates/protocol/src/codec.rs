@@ -1545,6 +1545,19 @@ mod tests {
     }
 
     #[test]
+    fn sending_the_queue_now_names_its_session_and_round_trips() {
+        let ask = crate::Ask::SendQueuedNow {
+            session: "a".into(),
+            agent: tsumugi_model::Agent::Claude,
+        };
+        assert!(ask.mutates());
+        round_trips(Request::Ask {
+            asked: 1,
+            ask: Box::new(ask),
+        });
+    }
+
+    #[test]
     fn an_answer_to_several_questions_names_its_wait_and_round_trips() {
         let ask = crate::Ask::AnswerQuestions {
             session: "a".into(),

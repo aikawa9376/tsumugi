@@ -93,6 +93,12 @@ the edit it made as a diff, or what it was given, and to what it returned. A
 single thing done is one line without a heading. A plan is a checklist. The
 light and the dark theme each have colours of their own for them.
 
+A message of yours that carried pictures shows them as small thumbnails in
+its bubble, in place of the `[Image #7]` words the agent wrote for them.
+Tapping one opens it over the whole screen, where pinching zooms and a double
+tap zooms in and out. Pictures show only from a work machine that sends them;
+an older one leaves the words.
+
 A question with options that Claude Code asks is drawn in the conversation as
 its question and numbered options, and afterwards with what was answered.
 While the session waits on questions with options, the app shows each
@@ -138,6 +144,12 @@ You can send images with text or on their own. The app fits images to the
 upload limit on the device and sends a fresh copy without the original image
 metadata, including location. The work host passes them to the agent as it
 passes images attached in the window.
+
+When the session is working and Claude Code holds messages you sent to take
+in at its next step, a line above the input field tells how many are queued.
+Tapping it lists them, a line each. **Send now** stops what Claude is doing
+and sends every queued message at once, as Claude Code's own key for it does;
+it cannot send one alone. A work machine too old to do it says so.
 
 The app keeps a draft for each session on each machine until the host confirms
 it was typed. It distinguishes a send that never reached the host, a refusal,
@@ -337,6 +349,10 @@ using the same signing key to begin receiving updates.
 - attachments stay with their draft until delivery is confirmed
 - the draft allows up to four images and locks them during a send
 - images fit within 2048 pixels on the longer edge without enlargement
+- the same picture is not attached twice to a draft, and a draft cannot be sent while an image is being prepared
+- a message's pictures, and the queued messages, come with the session's detail; the queue only while the session works
+- queued messages are listed a line each and sent now only while connected and once at a time
+- a picture's bytes are kept until they outgrow the cache, and a zoomed picture moves only to its edges
 - uploads fit the work host's mutation limit and their kept paths are
   submitted with the reply
 - a refused upload leaves the prompt unsent

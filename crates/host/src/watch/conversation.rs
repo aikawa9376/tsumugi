@@ -46,7 +46,14 @@ pub(super) async fn watch(mut watched: Watched) {
             let read = crate::environment::spawn_blocking(move || {
                 let mut reader = reader;
                 let (links, stats) = sample_conversation(&mut *reader, overview);
-                let messages = transcript.then(|| reader.messages());
+                let messages = transcript.then(|| {
+                    let messages = reader.messages();
+                    let pictures = crate::transcript_pictures::kept(
+                        &crate::transcript_pictures::dir(),
+                        reader.pictures(),
+                    );
+                    (messages, pictures, reader.queued())
+                });
                 let links = links.map(|mut links| {
                     pictures::refresh_thumbs(&mut links.images, &mut kept);
                     links
@@ -64,12 +71,14 @@ pub(super) async fn watch(mut watched: Watched) {
                         stats,
                     },
                 }];
-                if let Some(messages) = messages {
+                if let Some((messages, pictures, queued)) = messages {
                     changes.push(DetailsChange::Transcript {
                         session: s.id.clone(),
                         transcript: TranscriptRead {
                             id: s.session_id.clone(),
                             messages,
+                            pictures,
+                            queued,
                         },
                     });
                 }

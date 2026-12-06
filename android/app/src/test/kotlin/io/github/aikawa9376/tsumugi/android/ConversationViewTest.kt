@@ -15,7 +15,7 @@ import org.junit.Test
 class ConversationViewTest {
     @Test
     fun a_part_is_kept_by_the_message_it_begins_at_so_a_longer_conversation_keeps_what_is_open() {
-        val said = ConversationPart.Said(4u, true, "x", null)
+        val said = ConversationPart.Said(4u, true, "x", null, emptyList())
         val work = ConversationPart.Work(5u, null, emptyList())
         assertEquals(listOf(4L, 5L), listOf(said, work).map(::partKey))
     }

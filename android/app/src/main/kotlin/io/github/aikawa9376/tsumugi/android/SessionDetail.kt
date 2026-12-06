@@ -131,6 +131,17 @@ internal fun SessionPane(
                     onChoose = { onChoose(selection, asked.wait, it) },
                 )
             } else if (!timeline) {
+                val queued = detail?.queued.orEmpty()
+                if (queued.isNotEmpty()) {
+                    HorizontalDivider()
+                    val sendQueuedNow = LocalSendQueuedNow.current
+                    QueuePanel(
+                        queued = queued,
+                        send = screen.queueSends[selection],
+                        canSend = screen.queueSends.canSend(selection, queued, screen.standing == Standing.Live),
+                        onSendNow = { sendQueuedNow(selection) },
+                    )
+                }
                 val draft = screen.drafts[selection]
                 if (target != null || draft.text.isNotEmpty() || draft.images.isNotEmpty() ||
                     draft.preparingImage || draft.imageProblem != null || draft.sending || draft.delivery != null

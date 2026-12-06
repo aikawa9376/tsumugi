@@ -27,6 +27,10 @@ pub const SESSION_STATES: Version = Version(25);
 /// an older window the rest of the schedules, since it cannot read one.
 pub const TIDY_SCHEDULE: Version = Version(26);
 
+/// The first work protocol with the ask that sends a session's queued
+/// messages now.
+pub const QUEUE_NOW: Version = Version(27);
+
 /// The versions this build speaks, oldest first.
 pub const SPOKEN: &[Version] = &[
     Version(20),
@@ -36,6 +40,7 @@ pub const SPOKEN: &[Version] = &[
     QUESTIONS_ANSWER,
     SESSION_STATES,
     TIDY_SCHEDULE,
+    QUEUE_NOW,
 ];
 
 /// The version two peers work in: the newest both speak, or none.
@@ -192,6 +197,13 @@ fn clients_without_the_answer_to_several_questions_can_still_speak_to_the_work_h
         Some(QUESTIONS_ANSWER)
     );
     assert!(QUESTIONS_ANSWER > PROFILE_USAGE);
+}
+
+#[cfg(test)]
+#[test]
+fn clients_without_the_queue_ask_can_still_speak_to_the_work_host() {
+    assert_eq!(agree(SPOKEN, &[TIDY_SCHEDULE]), Some(TIDY_SCHEDULE));
+    assert!(QUEUE_NOW > TIDY_SCHEDULE);
 }
 
 #[cfg(test)]

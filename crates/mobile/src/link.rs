@@ -18,9 +18,9 @@ use tsumugi_net::{Channel, Remote};
 use tsumugi_protocol::client::Frames;
 use tsumugi_protocol::{
     Answer, Ask, Change, DetailsChange, Event, Hello, MutationStamp, MutationState, PHONE_LOGIN,
-    PROFILE_USAGE, PhoneLoginAsk, QUESTION_ANSWER, QUESTIONS_ANSWER, QuestionAnswer, QuestionReply,
-    RemoteInfo, Request, SESSION_STATES, SPOKEN, SessionState, Sight, Version, WorkSnapshot, agree,
-    decode, encode,
+    PROFILE_USAGE, PhoneLoginAsk, QUESTION_ANSWER, QUESTIONS_ANSWER, QUEUE_NOW, QuestionAnswer,
+    QuestionReply, RemoteInfo, Request, SESSION_STATES, SPOKEN, SessionState, Sight, Version,
+    WorkSnapshot, agree, decode, encode,
 };
 
 mod issues;
@@ -635,6 +635,41 @@ fn answer(
     })
 }
 
+/// Send the messages waiting in a session's queue now, once, to the host
+/// whose work the user saw. A host older than [`QUEUE_NOW`] has no ask for it.
+pub async fn send_queued_now(
+    remote: &Remote,
+    identity: &RemoteInfo,
+    session: &str,
+    agent: Agent,
+    still_current: impl FnOnce() -> bool,
+) -> Outcome {
+    let applied = async {
+        let (mut work, epoch) = open_mutation(remote, identity).await?;
+        if work.version < QUEUE_NOW {
+            return Err(not_sent(
+                "the work machine is too old to send queued messages now; update it",
+            ));
+        }
+        let request = Request::Ask {
+            asked: 1,
+            ask: Box::new(Ask::SendQueuedNow {
+                session: session.into(),
+                agent,
+            }),
+        };
+        check_current(still_current)?;
+        apply(&mut work, stamp(identity, epoch), request)
+            .await
+            .map_err(unknown)
+    }
+    .await;
+    match applied {
+        Ok(status) => settled(status),
+        Err(outcome) => outcome,
+    }
+}
+
 /// Answer a question once, to the host whose work the user saw.
 pub async fn send_answer(
     remote: &Remote,
@@ -780,6 +815,38 @@ pub async fn usage_profiles(
     }
 }
 
+/// The bytes of a `data:` URL the work host made of an image, with its kind.
+fn from_data_url(url: &str) -> Option<Vec<u8>> {
+    let (head, data) = url.strip_prefix("data:")?.split_once(',')?;
+    if !head.ends_with(";base64") {
+        return None;
+    }
+    base64::engine::general_purpose::STANDARD.decode(data).ok()
+}
+
+/// An image on the work machine, as its bytes: whole, or as the small copy a
+/// list draws. None when the host cannot read or show it.
+pub async fn picture(
+    remote: &Remote,
+    identity: &RemoteInfo,
+    path: std::path::PathBuf,
+    whole: bool,
+    still_current: impl FnOnce() -> bool,
+) -> Result<Option<Vec<u8>>, String> {
+    let (mut work, hello) = Work::open(remote)
+        .await
+        .map_err(|error| error.to_string())?;
+    if hello.endpoint.as_ref() != Some(&identity.work) || !still_current() {
+        return Err("The connection changed before the picture was read".into());
+    }
+    match work.ask(Ask::Picture { path, whole }).await {
+        Ok(Answer::Picture { url }) => Ok(url.as_deref().and_then(from_data_url)),
+        Ok(Answer::Failed { text }) => Err(text),
+        Ok(_) => Err("The work machine did not send the picture".into()),
+        Err(error) => Err(error.to_string()),
+    }
+}
+
 fn not_sent(why: impl ToString) -> Outcome {
     Outcome::NotSent {
         why: why.to_string(),
@@ -861,6 +928,22 @@ async fn apply(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_image_the_host_sends_as_a_data_url_is_read_as_its_bytes() {
+        assert_eq!(
+            from_data_url("data:image/png;base64,iVBORw0KGgo="),
+            Some(b"\x89PNG\r\n\x1a\n".to_vec())
+        );
+        for refused in [
+            "",
+            "image/png;base64,AAAA",
+            "data:image/png,AAAA",
+            "data:x;base64,!!",
+        ] {
+            assert_eq!(from_data_url(refused), None, "{refused}");
+        }
+    }
 
     #[cfg(unix)]
     mod images;

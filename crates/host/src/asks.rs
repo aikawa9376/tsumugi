@@ -20,7 +20,7 @@ use crate::serve::Asks;
 use crate::terminal_host::{self, Judged};
 use crate::watch::Watched;
 use crate::work_host::tsumugi_program;
-use crate::{daemon, held, pasted, programs, sessions, settings};
+use crate::{compose, daemon, held, pasted, programs, sessions, settings};
 
 mod clone;
 mod logins;
@@ -294,6 +294,7 @@ async fn answer(watched: &Watched, judged: &watch::Sender<Judged>, ask: Ask) -> 
             images,
             wait,
         } => submit_prompt(&session, agent, &text, &images, wait, false).await,
+        Ask::SendQueuedNow { session, agent } => send_queued_now(&session, agent).await,
         Ask::AnswerQuestion {
             session,
             agent,
@@ -692,9 +693,56 @@ pub(crate) async fn submit_prompt(
         Some(_) => {}
         None => crate::waits::answered(session),
     }
-    match type_prompt(id, &composed.typing).await {
+    // A phone sends a prompt as soon as its images are kept, and Claude Code
+    // reads each one after it is pasted: the words and Enter follow only once
+    // it shows it took the image in, or the image would join the next prompt.
+    let (pastes, rest) =
+        crate::compose::image_pastes(agent, composed.shell, images, &composed.typing);
+    let mut taken = compose::newest_image_number(&screen);
+    for paste in pastes {
+        if let Err(text) = type_prompt(id, paste).await {
+            return Ok(Answer::Unconfirmed { text });
+        }
+        let shown = compose::wait_for_chip(
+            || async { daemon.visible(id).await.unwrap_or_default() },
+            taken,
+            compose::CHIP_WAIT,
+        )
+        .await;
+        taken = shown.or(taken);
+    }
+    match type_prompt(id, rest).await {
         Ok(()) => Ok(Answer::Done),
         Err(text) => Ok(Answer::Unconfirmed { text }),
+    }
+}
+
+/// Send the messages waiting in `session`'s queue now, pressing the key
+/// Claude Code draws for it: it leaves what it was doing and takes every
+/// queued message in at once, so there is nothing to send one at a time.
+async fn send_queued_now(session: &str, agent: tsumugi_model::Agent) -> Result<Answer, String> {
+    if agent != tsumugi_model::Agent::Claude {
+        return Err("only Claude Code has a queue to send from".into());
+    }
+    let id = sessions::id_of(session).ok_or("invalid session ID")?;
+    let daemon = daemon::daemon();
+    let listed = daemon.sessions().await.map_err(|e| e.to_string())?;
+    let actual = sessions::agents(&listed)
+        .find(|s| s.id == session)
+        .ok_or("the session no longer exists")?;
+    if actual.agent != agent {
+        return Err("the session's agent does not match".into());
+    }
+    let screen = daemon.visible(id).await.map_err(|e| e.to_string())?;
+    if !crate::compose::queue_waits(&screen) {
+        return Err("no message waits in the queue any more".into());
+    }
+    let key = tsumugi_model::Key::new("Enter").ctrl();
+    match daemon.input(id, &[tsumugi_term::Input::Key(key)]).await {
+        Ok(()) => Ok(Answer::Done),
+        Err(error) => Ok(Answer::Unconfirmed {
+            text: error.to_string(),
+        }),
     }
 }
 

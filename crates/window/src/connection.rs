@@ -516,6 +516,7 @@ fn label(request: &tsumugi_protocol::Request) -> String {
         Request::Ask { ask, .. } => match ask.as_ref() {
             Ask::StartSession(start) => format!("Start session: {}", start.name),
             Ask::SubmitPrompt { .. } => "Send prompt".into(),
+            Ask::SendQueuedNow { .. } => "Send queued messages now".into(),
             Ask::AnswerQuestion { .. } | Ask::AnswerQuestions { .. } => "Answer a question".into(),
             Ask::StartTerminal(start) => format!("Open terminal: {}", start.name),
             Ask::KeepDrafts(_) => "Save drafts".into(),

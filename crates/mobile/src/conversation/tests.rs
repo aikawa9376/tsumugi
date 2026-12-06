@@ -76,7 +76,7 @@ fn a_conversation_reads_as_what_was_said_plans_questions_and_runs_of_work_betwee
     );
     assert_eq!(parts.len(), 5);
     assert!(
-        matches!(&parts[0], ConversationPart::Said { index: 0, user: true, text, at_ms: Some(7) } if text == "Fix it")
+        matches!(&parts[0], ConversationPart::Said { index: 0, user: true, text, at_ms: Some(7), .. } if text == "Fix it")
     );
     assert!(matches!(&parts[1], ConversationPart::Work { index: 2, .. }));
     let ConversationPart::Asked {

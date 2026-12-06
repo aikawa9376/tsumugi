@@ -132,4 +132,33 @@ class DraftsTest {
         assertFalse(ready.canAttach(session))
         assertEquals(listOf(images[0]), ready.removeImage(session, images[0]).attach(session, images[1])[session].images)
     }
+
+    @Test
+    fun a_prompt_waits_for_the_image_being_prepared_and_the_same_picture_is_not_attached_twice() {
+        val drafts = Drafts().edit(session, "look").preparingImage(session)
+        assertFalse(drafts.canSend(message))
+        assertFalse(drafts.canAttach(session))
+
+        val first = DraftImage("image/jpeg", byteArrayOf(1, 2))
+        val attached = drafts.attach(session, first)
+        assertTrue(attached.canSend(message))
+        // A second pick of the same picture adds nothing, and says so.
+        val again = attached.preparingImage(session).attach(session, DraftImage("image/jpeg", byteArrayOf(1, 2)))
+        assertEquals(listOf(first), again[session].images)
+        assertEquals("This image is already attached", again[session].imageProblem)
+        assertTrue(again.canSend(message))
+        // Another picture is its own attachment.
+        val other = DraftImage("image/jpeg", byteArrayOf(3))
+        assertEquals(listOf(first, other), again.preparingImage(session).attach(session, other)[session].images)
+    }
+
+    @Test
+    fun an_image_that_arrives_after_the_send_began_is_left_out_and_blocks_nothing_after() {
+        val failed = Drafts().edit(session, "look").preparingImage(session).sending(message)
+            .attach(session, DraftImage("image/jpeg", byteArrayOf(1)))
+            .settled(message, Delivery.NotSent("offline"))
+        assertTrue(failed[session].images.isEmpty())
+        assertFalse(failed[session].preparingImage)
+        assertTrue(failed.canSend(message))
+    }
 }
