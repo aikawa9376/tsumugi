@@ -13,6 +13,7 @@ class NotificationTransitionsTest {
     private val question = session("waiting", Prompt.Question(2uL, emptyList()), 2uL)
     private val reply = session("done", Prompt.Reply(3uL), 3uL)
     private val done = session("done")
+    private val reported = session("done", Prompt.Message)
 
     @Test
     fun the_first_listing_for_a_work_host_sets_the_baseline_for_notifications() {
@@ -28,7 +29,26 @@ class NotificationTransitionsTest {
         assertEquals("Turn finished · Waiting for your reply", listing(reply).single().status)
         assertEquals(emptyList<SessionAlert>(), listing(done))
         assertEquals(emptyList<SessionAlert>(), listing(session("awaiting")))
-        assertEquals("Done", listing(done).single().status)
+        assertEquals("Turn finished", listing(done).single().status)
+    }
+
+    @Test
+    fun a_turn_waiting_for_a_reply_notifies_as_a_question_and_one_that_reported_as_a_turn_ending() {
+        val asksOnly = NotificationKinds()
+        listing(working, kinds = asksOnly)
+        assertEquals("Turn finished · Waiting for your reply", listing(reply, kinds = asksOnly).single().status)
+        listing(working, kinds = asksOnly)
+        assertEquals(emptyList<SessionAlert>(), listing(reported, kinds = asksOnly))
+        listing(working, kinds = asksOnly)
+        assertEquals("Turn finished", listing(reported, kinds = NotificationKinds(asks = false, turn = true)).single().status)
+    }
+
+    @Test
+    fun a_report_the_host_later_judges_to_wait_for_a_reply_notifies_once_as_a_question() {
+        listing(working)
+        assertEquals(1, listing(reported).size)
+        assertEquals("Turn finished · Waiting for your reply", listing(reply).single().status)
+        assertEquals(emptyList<SessionAlert>(), listing(reply))
     }
 
     @Test
@@ -70,13 +90,13 @@ class NotificationTransitionsTest {
     fun only_the_kinds_switched_on_notify_and_a_change_made_while_a_kind_was_off_stays_quiet_later() {
         val asksOnly = NotificationKinds()
         listing(working, kinds = asksOnly)
-        assertEquals(emptyList<SessionAlert>(), listing(reply, kinds = asksOnly))
-        assertEquals(emptyList<SessionAlert>(), listing(reply, kinds = everything))
+        assertEquals(emptyList<SessionAlert>(), listing(reported, kinds = asksOnly))
+        assertEquals(emptyList<SessionAlert>(), listing(reported, kinds = everything))
         assertEquals(1, listing(permission, kinds = asksOnly).size)
         listing(working, kinds = asksOnly)
         assertEquals(emptyList<SessionAlert>(), listing(permission, kinds = NotificationKinds(asks = false)))
         listing(working)
-        assertEquals(1, listing(reply, kinds = NotificationKinds(asks = false, turn = true)).size)
+        assertEquals(1, listing(reported, kinds = NotificationKinds(asks = false, turn = true)).size)
     }
 
     @Test
@@ -98,6 +118,11 @@ class NotificationTransitionsTest {
         assertEquals(
             emptyList<SessionAlert>(),
             tracker.take("host", listOf(lead, worker("done", Prompt.Reply(4uL), 4uL)), null, others),
+        )
+        tracker.take("host", listOf(lead, worker("working")), null, reports)
+        assertEquals(
+            "Turn finished · Reporting to Leader",
+            tracker.take("host", listOf(lead, worker("done", Prompt.Message)), null, reports).single().status,
         )
         assertEquals(
             "Failed · worker of Leader",

@@ -34,8 +34,10 @@ class SessionTreeTest {
         val reports = testSession("reports", "done", Prompt.Reply(5uL), 5uL, lead)
         val userStarted = testSession("mine", "done", Prompt.Reply(6uL), 6uL)
         val unavailable = testSession("updating", "done", Prompt.Unavailable, 7uL, lead)
+        val reported = testSession("reported", "done", Prompt.Message)
         assertEquals(false, needsUser(reports))
         assertEquals(false, needsUser(unavailable))
+        assertEquals(false, needsUser(reported))
         assertEquals(true, needsUser(userStarted))
         assertEquals(true, needsUser(testSession("q", "waiting", Prompt.Question(1uL, emptyList()), 1uL, lead)))
         val (waiting, _) = sessionSections(listOf(lead, reports, userStarted))
@@ -77,8 +79,8 @@ class SessionTreeTest {
             sessionStatus(testSession("w", "waiting", Prompt.Question(1uL, emptyList()), 1uL, lead)),
         )
         assertEquals(
-            SessionStatusInfo("Done", StatusTone.Done),
-            sessionStatus(testSession("w", "done", parent = lead)),
+            SessionStatusInfo("Reporting to Leader", StatusTone.Idle),
+            sessionStatus(testSession("w", "done", Prompt.Message, parent = lead)),
         )
     }
 }

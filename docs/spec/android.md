@@ -38,13 +38,15 @@ revoke` or Settings on the work machine does.
 
 The app lists the sessions on the selected machine and calls out those waiting
 on you as a group. It shows the last words of you and your agent where the host
-reads them. A session waits on you when its turn ends or when it asks a
-question or for permission. A sleeping or exited session can still be read
-while the work host lists it.
+reads them. A session waits on you when its turn ends waiting for your reply or
+when it asks a question or for permission. A turn that ended with a report,
+which the work host judges ([how a session stands](sessions.md#how-a-session-stands)),
+is idle: it is not among those waiting on you and not counted. A sleeping or
+exited session can still be read while the work host lists it.
 
 Each session shows how it stands in a compact coloured badge beside its name,
 in the list and above its conversation: what it waits for, such as permission,
-an answer or a reply; working; done; idle; failed or exited. A status is worded
+an answer or a reply; working; idle; failed or exited. A status is worded
 rather than drawn as an icon because what a session waits for takes words to
 tell apart. Working is blue, waiting on you amber, done green, idle muted, and
 failed or exited red, in the light and the dark theme.
@@ -58,8 +60,8 @@ not folded: it has a row of its own among those waiting on you, which says
 whose worker it is. A session's conversation names the sessions that opened it,
 each a link to that session, and offers the workers it opened.
 
-A worker whose turn ended or that waits for a reply does not wait on you: its
-report goes to the session that opened it. Its badge says so in the idle
+A worker whose turn ended, whether with a report or waiting for a reply, does
+not wait on you: its report goes to the session that opened it. Its badge says so in the idle
 colour, and it is neither among those waiting on you nor counted in the drawer
 nor notified. A question or a permission dialog of a worker still waits on
 you, and so does the turn of a session the user started. A work machine too
@@ -270,8 +272,9 @@ app if you deny notification permission.
 The app posts a local notification when a session starts something you chose
 to hear about. The top bar's menu opens **Notification settings**, which
 switches on or off, each on its own: a question or a permission request,
-which is on to begin with and which a worker's also is; a session you started
-finishing its turn; a session failing; and a worker finishing its turn or
+which is on to begin with and which a worker's also is, and so is a session you
+started ending its turn waiting for your reply; a session you started ending
+its turn with a report; a session failing; and a worker finishing its turn or
 failing, which says where the worker reports. The last three are off to begin
 with, so the app speaks only when something is waiting on you, as
 [Sessions](#sessions) tells. A session that changes while a kind is off stays
@@ -353,6 +356,8 @@ using the same signing key to begin receiving updates.
 
 - the first listing for a work host sets the baseline for notifications
 - notifications follow permission, question, reply and done transitions
+- a turn waiting for a reply notifies as a question, and one that reported as a turn ending
+- a report the host later judges to wait for a reply notifies once as a question
 - only the kinds switched on notify, and a session that changed while a kind was off stays quiet when it is switched on
 - a worker's turn ending or failing notifies only as a worker's report, and its question or permission request as any question
 - a session failing notifies once
@@ -423,6 +428,9 @@ using the same signing key to begin receiving updates.
 
 - a session's status is worded by what it waits for, and toned by whether it works, waits on you, is done, is idle or has failed
 - a worker's turn ending or reply is badged by whom it reports to in the idle tone, and its question is still waiting on you
+- a turn that ended with a report is idle and one that waits for a reply is not
+- a turn that only reported is a message to send and waits on no one, and a host that does not judge leaves every turn waiting
+- the notification stream tells a turn that only reported from one that waits for a reply
 - the sessions are rows for those that opened none, with the workers folded into the row of the session that opened them
 - a worker that asks has a row of its own among those waiting on you, and one that reports does not wait on you
 - a session whose opener is not listed, or that would open itself, is a row of its own

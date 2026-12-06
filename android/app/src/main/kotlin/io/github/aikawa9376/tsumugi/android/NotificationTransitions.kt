@@ -71,7 +71,8 @@ internal class NotificationTransitions(private val machine: String) {
         is Prompt.AtWindow -> prompt.asks
         is Prompt.Reply -> "done"
         else -> when (entry.state) {
-            "done" -> "done"
+            // Told from a turn that waits for a reply, which it may turn out to be.
+            "done" -> if (entry.prompt is Prompt.Message) "reported" else "done"
             "failed" -> "failed"
             else -> null
         }
@@ -82,6 +83,7 @@ internal class NotificationTransitions(private val machine: String) {
         return when {
             entry.prompt is Prompt.Question || entry.prompt is Prompt.AtWindow -> NotificationLevel.Asks
             worker -> NotificationLevel.Workers
+            entry.prompt is Prompt.Reply -> NotificationLevel.Asks
             entry.state == "failed" -> NotificationLevel.Failed
             else -> NotificationLevel.Turn
         }
@@ -90,7 +92,8 @@ internal class NotificationTransitions(private val machine: String) {
     private fun statusOf(entry: SessionEntry): String {
         val badge = sessionStatus(entry).label
         return when {
-            entry.prompt is Prompt.Reply -> "Turn finished · $badge"
+            entry.prompt is Prompt.Reply || entry.state == "done" ->
+                if (entry.prompt !is Prompt.Reply && entry.parent == null) "Turn finished" else "Turn finished · $badge"
             levelOf(entry) == NotificationLevel.Workers && entry.prompt !is Prompt.AtWindow &&
                 entry.prompt !is Prompt.Question -> "$badge · worker of ${entry.parentName.orEmpty().ifEmpty { "its opener" }}"
             else -> badge
