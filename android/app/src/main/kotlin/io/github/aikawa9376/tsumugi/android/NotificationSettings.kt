@@ -24,7 +24,7 @@ private data class KindRow(val level: NotificationLevel, val title: String, val 
 
 private val kindRows = listOf(
     KindRow(NotificationLevel.Asks, "Questions and permission", "A session asks you something, or asks to run something."),
-    KindRow(NotificationLevel.Turn, "Turn finished", "A session you started finished its turn and waits for your reply."),
+    KindRow(NotificationLevel.Turn, "Turn finished", "A session you started finished its turn with a report. One that ends asking you counts as a question."),
     KindRow(NotificationLevel.Failed, "Failed", "A session you started failed."),
     KindRow(NotificationLevel.Workers, "Workers' reports", "A worker finished its turn or failed. Its questions always count as questions."),
 )
