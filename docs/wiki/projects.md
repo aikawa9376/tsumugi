@@ -40,11 +40,11 @@ tsumugi project list | show <project>
 
 | 見出し | 入るもの |
 | --- | --- |
-| Tasks | 始めたタスク。リーダー、タスクのフォルダーで動いているもの、その中の worktree とそこで動くもの。ボットが率いるタスクはボットの名前が出る |
+| Tasks | 始めたタスク（終わったものも、✕ で外すまで残る）。リーダー、タスクのフォルダーで動いているもの、その中の worktree とそこで動くもの。ボットが率いるタスクはボットの名前が出る |
 | Bots | プロジェクトの[ボット](bots.md)と、その Home Chat |
 | Repositories | 各リポジトリを、主チェックアウト（ブランチ・動いているもの・ファイル・issue・リソース）で。続けて、タスク以外で作った worktree。別マシンのものはそのマークが付く |
 | Resources | プロジェクト全体のリソース |
-| Issues | 保存したが始めていないタスク。始めずに閉じたものも |
+| Issues | 保存したが始めていないタスク。始めずに閉じたものも（✕ で外すまで残る） |
 
 リポジトリの行は、そのプロジェクトのタスクが何件それを触っているかも出します（同じファイルを変えるかもしれないため。Tsumugi が止めたり混ぜたりはしません）。タスクのフォルダーとその中の worktree は、リポジトリ側には出ず、タスクの下にだけ出ます。ヘッダーなどでタスクのフォルダーを指すときは、フォルダー名ではなくタスクの題名で表示されます。
 
@@ -63,7 +63,8 @@ tsumugi project list | show <project>
 | 保存したタスクを始める | Issues の中の行で `g s`（**Start task**）。同じリーダーとワーカーの選択が出る |
 | 保存したタスクの依頼を直す | その行を開く → 始める前なら編集できる |
 | 止める | タスクの行で右クリック → **Stop task**（確認あり。リーダーとフォルダー・worktree の中のセッションとターミナルが終わる。フォルダーと worktree は残る） |
-| 消す | 右クリック → **Delete task**（何も動いていないとき。動いていれば先に止める） |
+| 一覧から外す | 行の **✕**、または右クリック → **Hide task**（何も動いていないとき。動いていれば先に止める）。状態も依頼もそのままで、消えはしない。reopen や再度の start で一覧に戻る |
+| 消す | タスクの詳細（Start task で開く）の **Delete issue**、または `tsumugi issue delete <番号>`。行の ✕ では消えない |
 | コマンドで保存 | `tsumugi issue create --project <project> --title <題名> [--body <本文>]` |
 | コマンドで一覧 | `tsumugi issue list --project <project>` |
 
@@ -172,19 +173,29 @@ issue の状態は、どれか 1 つでも動いていれば作業中、全部�
 - 閉じた issue は依頼が残るので、Reopen できます（Reopen しても、Start を押すまで保存されたままです）。動いている issue は、終わるまで閉じることも消すこともできません。消しても、そのセッションは残ります。
 - [スケジュール](agents.md#スケジュール)が入れた issue は、普通の issue で、どのスケジュールが作ったかが出ます。
 
+### 一覧から外す
+
+どの状態の issue も（done や closed も）、**✕ を押すまで** ウィンドウとアプリの一覧に残ります。状態は印で見分けます。
+
+- 行の **✕**（プロジェクトのタスクの行も）は、その issue を一覧から外すだけです。状態・依頼・セッション・優先度・待っている相手はそのままで、**消えません**。アプリの行の ✕ や詳細の **Hide** も同じで、ワークホストが覚えるので、ウィンドウにもアプリにも同じように効きます。
+- 動いている issue（starting / running / waiting）は外せません。
+- 外した issue を reopen する、または retry・start などで動かし直すと、一覧に戻ります。close や cancel では戻りません。外しても、キューの順序（待っている相手）は変わりません。
+- 外したものは `tsumugi issue list --hidden` で見え、`tsumugi issue unhide <番号>` で戻せます。
+- 本当に消すのは、詳細の **Delete issue** か `tsumugi issue delete` だけです。
+
 ### コマンドから
 
 ```sh
-tsumugi issue list [--state <state>] [--dir <path>] [--project <project>]
+tsumugi issue list [--state <state>] [--dir <path>] [--project <project>] [--hidden]
 tsumugi issue show <番号>
 tsumugi issue create --title <題名> [--body <本文|->] [--dir <path>] \
                      [--priority <high|normal|low>] [--after <番号>]...
 tsumugi issue edit <番号> [--title …] [--body …] [--priority …] [--after <番号>|none]...
 tsumugi issue start <番号> [--attempt <profile>[:<model>]]...
-tsumugi issue cancel|retry|close|reopen|delete <番号>
+tsumugi issue cancel|retry|close|reopen|hide|unhide|delete <番号>
 ```
 
-どれも `--json` が使えます。番号は削除されても他の issue に使い回されません。番号の代わりに、ID の先頭でも指せます。
+どれも `--json` が使えます。`list` は ✕ で外した issue を出さず、`--hidden` を付けると外したものだけを出します。`unhide` で戻せます。番号は削除されても他の issue に使い回されません。番号の代わりに、ID の先頭でも指せます。
 
 ## エージェントにタスクを始めてもらう
 
