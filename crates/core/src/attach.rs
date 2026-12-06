@@ -50,22 +50,7 @@ pub fn is_picture(path: &Path) -> bool {
     !is_address(path) && crate::prompt::images::is_image(path)
 }
 
-/// `text` with each of `references` named on a line of its own below it,
-/// for whoever reads it to open itself.
-pub fn with_references(text: &str, references: &[PathBuf]) -> String {
-    if references.is_empty() {
-        return text.to_string();
-    }
-    let named: Vec<String> = references
-        .iter()
-        .map(|r| r.to_string_lossy().into_owned())
-        .collect();
-    let text = text.trim_end();
-    match text.is_empty() {
-        true => named.join("\n"),
-        false => format!("{text}\n\n{}", named.join("\n")),
-    }
-}
+pub use tsumugi_model::references::with_references;
 
 /// What typed into the link field is attached: an address, or a path, as
 /// typed; none for nothing.

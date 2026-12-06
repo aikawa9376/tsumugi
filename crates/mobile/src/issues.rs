@@ -9,6 +9,8 @@ use tsumugi_model::project::{Project, task_title};
 use tsumugi_model::{LocalIssue, LocalIssueState, NewLocalIssue, Priority, SessionId, State};
 use tsumugi_protocol::WorkSnapshot;
 
+use crate::PromptImage;
+
 /// What a group of issues belongs to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
 pub enum GroupKind {
@@ -141,6 +143,21 @@ pub struct NewIssue {
     pub target: IssueTarget,
     pub title: String,
     pub body: String,
+    /// Kept on the work machine before the issue is saved, and named below
+    /// its request.
+    pub images: Vec<PromptImage>,
+}
+
+/// New words for an issue that is still open.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct IssueChange {
+    /// The issue's id, as the board lists it.
+    pub id: String,
+    pub title: String,
+    pub body: String,
+    /// Kept on the work machine before the words are changed, and named
+    /// below them.
+    pub images: Vec<PromptImage>,
 }
 
 /// An id for an issue about to be saved.
@@ -197,7 +214,42 @@ impl NewIssue {
     }
 }
 
+impl IssueChange {
+    /// The title the work host is asked to set, once `board` lists the issue
+    /// and it is still open.
+    pub fn request(&self, board: &Board) -> Result<String, String> {
+        let Some((group, _)) = board.open_issue(&self.id) else {
+            return Err("The issue is not open any more".into());
+        };
+        let title = self.title.trim();
+        if title.is_empty() {
+            return Err("The issue needs a title".into());
+        }
+        if title.len() > 256 || self.body.len() > 65536 {
+            return Err("The title or the request is too long".into());
+        }
+        if group.kind == GroupKind::Project && task_title(title).is_none() {
+            return Err(format!(
+                "A task's title is 1–{} characters; say the rest in its request",
+                tsumugi_model::project::TASK_TITLE_CHARS
+            ));
+        }
+        Ok(title.into())
+    }
+}
+
 impl Board {
+    /// The issue `id` and its group, while it is open.
+    pub(crate) fn open_issue(&self, id: &str) -> Option<(&IssueGroup, &IssueEntry)> {
+        self.groups.iter().find_map(|group| {
+            group
+                .issues
+                .iter()
+                .find(|issue| issue.id == id && issue.state == "open")
+                .map(|issue| (group, issue))
+        })
+    }
+
     /// Whether one of the groups shown takes an issue for `target`.
     pub(crate) fn takes(&self, target: &IssueTarget) -> bool {
         self.groups.iter().any(|group| {
@@ -882,7 +934,47 @@ mod tests {
             target,
             title: title.into(),
             body: "Why".into(),
+            images: Vec::new(),
         }
+    }
+
+    fn change(id: &str, title: &str) -> IssueChange {
+        IssueChange {
+            id: id.into(),
+            title: title.into(),
+            body: "Why".into(),
+            images: Vec::new(),
+        }
+    }
+
+    /// An open task of `api`, an open issue of the repository, and one that is done.
+    fn editable() -> Board {
+        board(&work(
+            vec![
+                issue(
+                    "t1",
+                    "/data/api/t1",
+                    Some("api"),
+                    LocalIssueState::Open,
+                    Priority::Normal,
+                ),
+                issue(
+                    "i1",
+                    "/code/tsumugi",
+                    None,
+                    LocalIssueState::Open,
+                    Priority::Normal,
+                ),
+                issue(
+                    "i2",
+                    "/code/tsumugi",
+                    None,
+                    LocalIssueState::Queued,
+                    Priority::Normal,
+                ),
+            ],
+            &[],
+        ))
     }
 
     fn api() -> IssueTarget {
@@ -956,5 +1048,30 @@ mod tests {
             .request(&board)
             .is_err()
         );
+    }
+
+    #[test]
+    fn an_open_issue_s_title_is_changed_trimmed_and_a_task_keeps_its_title_limit() {
+        let board = editable();
+
+        assert_eq!(
+            change("t1", "  Fix login  ").request(&board),
+            Ok("Fix login".to_string())
+        );
+        assert!(change("t1", &"あ".repeat(25)).request(&board).is_ok());
+        assert!(change("t1", &"あ".repeat(26)).request(&board).is_err());
+        assert!(
+            change("i1", &"a".repeat(100)).request(&board).is_ok(),
+            "an issue of a directory has no such limit"
+        );
+        assert!(change("t1", "   ").request(&board).is_err());
+    }
+
+    #[test]
+    fn an_issue_that_is_not_open_or_not_listed_is_not_edited_by_the_phone() {
+        let board = editable();
+
+        assert!(change("i2", "Fix").request(&board).is_err());
+        assert!(change("nope", "Fix").request(&board).is_err());
     }
 }

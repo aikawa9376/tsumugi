@@ -25,7 +25,7 @@ use tsumugi_protocol::{
 
 mod issues;
 
-pub use issues::create_issue;
+pub use issues::{create_issue, edit_issue};
 
 use crate::OutgoingPrompt;
 use crate::reply::{Outcome, settled};
@@ -947,6 +947,8 @@ mod tests {
 
     #[cfg(unix)]
     mod images;
+    #[cfg(unix)]
+    mod issues;
     use tsumugi_model::State;
     use tsumugi_model::testing::session;
     use tsumugi_protocol::testing::{listed, patch, snapshot};
