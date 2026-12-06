@@ -246,7 +246,7 @@ pub fn sessions(work: &WorkSnapshot) -> Vec<SessionEntry> {
 /// Whether a session in `state` whose host judged its end of turn as
 /// `judged` waits for the user's reply, as far as its turn ended: a host
 /// that does not judge leaves every turn that ended waiting.
-fn waits_for_reply(state: &State, judged: Option<bool>) -> bool {
+pub(crate) fn waits_for_reply(state: &State, judged: Option<bool>) -> bool {
     *state != State::Done || judged.unwrap_or(true)
 }
 

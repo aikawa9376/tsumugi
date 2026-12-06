@@ -442,12 +442,20 @@ fn overview(work: &WorkSnapshot) -> Overview {
                     None
                 }
                 State::Done => {
-                    counts.done += 1;
-                    // A worker's turn ending is reported to the session that
-                    // opened it, not to the user.
-                    (work.tree.waits.contains_key(&session.id)
-                        && listed.tree.opener(session).is_none())
-                    .then(|| "its turn ended".to_owned())
+                    let judged = work.tree.replies.as_ref().map(|r| r.contains(&session.id));
+                    // A turn that ended with a report waits for no reply: the
+                    // session stands idle, as its badge says.
+                    if !crate::sessions::waits_for_reply(&session.state, judged) {
+                        counts.idle += 1;
+                        None
+                    } else {
+                        counts.done += 1;
+                        // A worker's turn ending is reported to the session that
+                        // opened it, not to the user.
+                        (work.tree.waits.contains_key(&session.id)
+                            && listed.tree.opener(session).is_none())
+                        .then(|| "waits for your reply".to_owned())
+                    }
                 }
                 State::Failed => {
                     counts.failed += 1;
@@ -833,10 +841,31 @@ mod tests {
             needs,
             [
                 ("Permission", "permission prompt", "tsumugi"),
-                ("Turn ended", "its turn ended", "tsumugi"),
+                ("Turn ended", "waits for your reply", "tsumugi"),
                 ("Broken", "failed", "tsumugi"),
             ]
         );
+    }
+
+    #[test]
+    fn the_overview_counts_a_turn_that_ended_with_a_report_as_idle_and_names_only_one_that_waits_for_a_reply()
+     {
+        let mut work = work(Vec::new(), &[]);
+        let sessions = [
+            session("asked").name("Asked").state(State::Done),
+            session("reported").name("Reported").state(State::Done),
+        ];
+        work.tree.listed.as_mut().unwrap().tree.workspaces[0].worktrees[0].sessions =
+            sessions.into_iter().map(Into::into).collect();
+        work.tree.waits.insert("asked".into(), 3);
+        work.tree.waits.insert("reported".into(), 4);
+        work.tree.replies = Some(["asked".to_string()].into_iter().collect());
+
+        let overview = board(&work).overview;
+
+        assert_eq!((overview.sessions.done, overview.sessions.idle), (1, 1));
+        let needs: Vec<_> = overview.needs_you.iter().map(|n| n.name.as_str()).collect();
+        assert_eq!(needs, ["Asked"]);
     }
 
     #[test]

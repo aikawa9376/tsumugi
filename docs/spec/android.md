@@ -241,7 +241,9 @@ sessions are working, waiting on you, done, idle, failed or asleep, those
 waiting on you by name, which opens the session when chosen, and for each
 project how many of its tasks are open, queued, running, waiting, done or
 failed, with the ones running or waiting by number and title, and the issues
-of repositories and directories counted the same way. The drawer says how many
+of repositories and directories counted the same way. A session whose turn
+ended with a report that waits for no reply counts as idle there, as its badge
+says, and is not among those waiting on you. The drawer says how many
 sessions wait on you beside **Overview**. The screen is made from the work the
 app already holds, so it changes as that does and shows the last work received
 while disconnected.
@@ -439,6 +441,7 @@ using the same signing key to begin receiving updates.
 - the host tells a session subscriber which listed session opened each session, and reads the states of a host that does not
 - the phone names the listed session that opened each session, in the list and in the notification stream
 - the overview leaves out a worker whose turn ended but not one that asks
+- the overview counts a turn that ended with a report as idle and names only one that waits for a reply
 - every status tone has a colour of its own in the light and the dark theme
 - the drawer lists the screens, then the machines with the selected one marked, and Bots only opens while connected
 - the drawer marks the screen in front and says how many sessions wait on the user
