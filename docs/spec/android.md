@@ -78,6 +78,13 @@ original order, and the session's recorded timeline, including task status,
 progress and changes. What appears depends on what the session and its agent
 recorded.
 
+The conversation and the timeline are two pages of the open session. Icon
+buttons beside the workers the session opened switch between them, and so does
+swiping the content sideways; content that scrolls sideways itself, such as a
+code block, takes the drag first. Each page keeps its scroll position while the
+other is shown. The buttons are named Conversation and Timeline, and the one
+shown is announced as selected.
+
 The conversation reads as the window's
 ([reading a conversation](content.md#reading-a-conversation)) does. What the
 user and the agent said, and what the agent thought, is drawn as Markdown:
@@ -401,6 +408,7 @@ using the same signing key to begin receiving updates.
 - a bot chosen for an issue opens with the text in its draft, unless the draft holds words already
 - the overview rows leave out what is zero and name what waits on the user
 - only a conversation with a reply target moves its waiting status into the input field
+- the detail has a conversation page then a timeline page, and an index beyond them keeps the nearest
 - dictation appends the first usable result and preserves the existing draft
 - dictation respects existing whitespace and leaves a draft alone without a result
 - updates are served only to paired clients without consulting the work host
