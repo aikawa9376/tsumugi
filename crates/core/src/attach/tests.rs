@@ -113,6 +113,8 @@ fn the_attach_actions_are_for_a_form_open_before_the_prompt() {
             selected: None,
             leader: false,
             attached: Vec::new(),
+            editing: None,
+            edit_attached: Vec::new(),
         })
     });
     assert_eq!(asking(issues.state()), Some(Input::LocalIssue));
@@ -295,4 +297,98 @@ fn a_file_other_than_an_image_dropped_on_the_prompt_is_attached_as_it_is() {
             Effect::PromptAttach(vec!["/plan.md".into()]),
         ]
     );
+}
+
+/// The issue sheet open on one issue, with its edit begun when `editing`.
+fn editing_issue(editing: Option<&str>) -> Scenario {
+    Scenario::new()
+        .with_state(|state| {
+            state.overlays.local_issues = Some(crate::overlay::LocalIssues {
+                place: crate::tree::Place::at(&here(), "/w"),
+                selected: None,
+                leader: false,
+                attached: Vec::new(),
+                editing: None,
+                edit_attached: Vec::new(),
+            })
+        })
+        .send(Msg::IssueEdit(editing.map(str::to_string)))
+}
+
+fn edit_attached(run: &Scenario) -> Vec<PathBuf> {
+    super::attached(run.state(), Input::IssueEdit).to_vec()
+}
+
+#[test]
+fn an_issue_edit_takes_the_attach_actions_before_the_new_issue_form() {
+    assert_eq!(
+        asking(editing_issue(Some("a")).state()),
+        Some(Input::IssueEdit)
+    );
+    assert_eq!(asking(editing_issue(None).state()), Some(Input::LocalIssue));
+    assert_eq!(
+        asks(&perform(editing_issue(Some("a")), Action::AttachMenu)),
+        [Effect::OpenAttachMenu(Input::IssueEdit)]
+    );
+}
+
+#[test]
+fn an_issue_edit_keeps_what_is_pasted_dropped_or_attached_for_itself() {
+    let run = editing_issue(Some("a")).send(Msg::ImagePasted {
+        mime: "image/png".into(),
+        data: "AAAA".into(),
+    });
+    assert_eq!(
+        asks(&run),
+        [Effect::KeepAttachment {
+            into: Input::IssueEdit,
+            mime: "image/png".into(),
+            data: "AAAA".into(),
+        }]
+    );
+    let run = editing_issue(Some("a"))
+        .send(Msg::FilesDropped(vec!["/plan.md".into()]))
+        .send(Msg::Attach {
+            into: Input::IssueEdit,
+            paths: vec!["https://example.com".into()],
+        });
+    assert_eq!(
+        edit_attached(&run),
+        [
+            PathBuf::from("/plan.md"),
+            PathBuf::from("https://example.com")
+        ]
+    );
+    let run = run.send(Msg::Detach {
+        from: Input::IssueEdit,
+        path: "/plan.md".into(),
+    });
+    assert_eq!(edit_attached(&run), [PathBuf::from("https://example.com")]);
+    // The new issue's own attachments are left alone.
+    assert!(super::attached(run.state(), Input::LocalIssue).is_empty());
+}
+
+#[test]
+fn ending_an_edit_or_beginning_another_lets_its_attachments_go() {
+    let attached = |run: Scenario| {
+        run.send(Msg::Attach {
+            into: Input::IssueEdit,
+            paths: vec!["/plan.md".into()],
+        })
+    };
+    let ended = attached(editing_issue(Some("a"))).send(Msg::IssueEdit(None));
+    assert!(edit_attached(&ended).is_empty());
+    let other = attached(editing_issue(Some("a"))).send(Msg::IssueEdit(Some("b".into())));
+    assert!(edit_attached(&other).is_empty());
+    assert_eq!(
+        other
+            .state()
+            .overlays
+            .local_issues
+            .as_ref()
+            .and_then(|sheet| sheet.editing.as_deref()),
+        Some("b")
+    );
+    let closed = attached(editing_issue(Some("a"))).send(Msg::LocalIssuesClose);
+    assert!(closed.state().overlays.local_issues.is_none());
 }

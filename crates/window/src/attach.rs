@@ -51,7 +51,7 @@ fn environment_of(app: AppCtx, input: Input) -> EnvironmentId {
     let overlays = app.overlays.peek();
     match input {
         Input::NewTask => overlays.new_task.as_ref().map(|t| t.environment.clone()),
-        Input::LocalIssue => overlays
+        Input::LocalIssue | Input::IssueEdit => overlays
             .local_issues
             .as_ref()
             .map(|l| l.place.environment.clone()),
@@ -78,7 +78,7 @@ fn attach_kept(app: AppCtx, input: Input, answer: Answer) {
 pub(crate) fn keep(app: AppCtx, input: Input, mime: String, data: String) {
     let ask = match input {
         Input::Prompt => Ask::KeepImage { mime, data },
-        Input::NewTask | Input::LocalIssue => Ask::KeepAttachment { mime, data },
+        Input::NewTask | Input::LocalIssue | Input::IssueEdit => Ask::KeepAttachment { mime, data },
     };
     let kept = app.ask_in(&environment_of(app, input), ask);
     spawn(async move { attach_kept(app, input, kept.await) });

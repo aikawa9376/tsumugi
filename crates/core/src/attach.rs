@@ -1,6 +1,6 @@
-//! Attaching to what is written: the prompt, a new task's request and a new
-//! local issue's description each take screenshots, files and links from
-//! their `+` menu. Images go to the prompt as images; everything else, and
+//! Attaching to what is written: the prompt, a new task's request, a new
+//! local issue's description and an issue's edit each take screenshots,
+//! files and links from their `+` menu. Images go to the prompt as images; everything else, and
 //! everything attached to a form, is named in the text as a reference once
 //! it is sent or saved.
 
@@ -20,6 +20,8 @@ pub enum Input {
     NewTask,
     /// The description of the new issue the Local Issues form writes.
     LocalIssue,
+    /// The description of the issue being edited in the Local Issues sheet.
+    IssueEdit,
 }
 
 impl Input {
@@ -30,6 +32,7 @@ impl Input {
             Input::Prompt => "attach-prompt",
             Input::NewTask => "attach-new-task",
             Input::LocalIssue => "attach-local-issue",
+            Input::IssueEdit => "attach-issue-edit",
         }
     }
 }
@@ -78,12 +81,13 @@ pub fn asking(state: &ViewState) -> Option<Input> {
     if overlays.new_task.is_some() {
         return Some(Input::NewTask);
     }
-    if overlays
-        .local_issues
-        .as_ref()
-        .is_some_and(|l| l.selected.is_none() && !l.leader)
-    {
-        return Some(Input::LocalIssue);
+    if let Some(sheet) = overlays.local_issues.as_ref().filter(|l| !l.leader) {
+        if sheet.editing.is_some() {
+            return Some(Input::IssueEdit);
+        }
+        if sheet.selected.is_none() {
+            return Some(Input::LocalIssue);
+        }
     }
     shows_prompt(state.content.active()).then_some(Input::Prompt)
 }
@@ -102,6 +106,10 @@ pub fn attached(state: &ViewState, input: Input) -> &[PathBuf] {
             .local_issues
             .as_ref()
             .map_or(&[][..], |l| l.attached.as_slice()),
+        Input::IssueEdit => overlays
+            .local_issues
+            .as_ref()
+            .map_or(&[][..], |l| l.edit_attached.as_slice()),
     }
 }
 
@@ -111,6 +119,7 @@ fn attached_mut(state: &mut ViewState, input: Input) -> Option<&mut Vec<PathBuf>
         Input::Prompt => None,
         Input::NewTask => overlays.new_task.as_mut().map(|t| &mut t.attached),
         Input::LocalIssue => overlays.local_issues.as_mut().map(|l| &mut l.attached),
+        Input::IssueEdit => overlays.local_issues.as_mut().map(|l| &mut l.edit_attached),
     }
 }
 

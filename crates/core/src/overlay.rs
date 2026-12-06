@@ -125,6 +125,11 @@ pub struct LocalIssues {
     /// What is attached to the new issue's description, named in it once
     /// it is saved.
     pub attached: Vec<std::path::PathBuf>,
+    /// The issue whose title and description are being edited; one at a time.
+    pub editing: Option<String>,
+    /// What is attached to that edit, named below the description once it is
+    /// saved. It is not kept when the edit ends.
+    pub edit_attached: Vec<std::path::PathBuf>,
 }
 
 /// The sheet of the resources a project keeps, opened on the place whose

@@ -629,6 +629,8 @@ pub(crate) fn open_row(
                 selected: Some(id),
                 leader: false,
                 attached: Vec::new(),
+                editing: None,
+                edit_attached: Vec::new(),
             });
             return Vec::new();
         }

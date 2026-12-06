@@ -279,13 +279,33 @@ fn IssueRow(
     mutate: EventHandler<Ask>,
 ) -> Element {
     let app = use_context::<AppCtx>();
-    let mut editing = use_signal(|| false);
+    let (editing, edit_attached) = {
+        let overlays = app.overlays.read();
+        let sheet = overlays.local_issues.as_ref();
+        (
+            sheet.is_some_and(|sheet| sheet.editing.as_deref() == Some(issue.id.as_str())),
+            sheet
+                .map(|sheet| sheet.edit_attached.clone())
+                .unwrap_or_default(),
+        )
+    };
     let mut edit_title = use_signal(|| issue.title.clone());
     let mut edit_body = use_signal(|| issue.body.clone());
     let mut edit_busy = use_signal(|| false);
     let mut edit_error = use_signal(|| None::<String>);
     let edit_id = issue.id.clone();
+    let edit_id_open = issue.id.clone();
     let edit_environment = environment.clone();
+    let attach_environment = environment.clone();
+    let edit_key = move |event: Event<KeyboardData>| {
+        event.stop_propagation();
+        if let Some(key) = crate::keys::of_field(&event)
+            && crate::attach::opens_menu(app, &key)
+        {
+            event.prevent_default();
+            crate::attach::open_menu(app, Input::IssueEdit);
+        }
+    };
     let original_title = issue.title.clone();
     let original_body = issue.body.clone();
     let state = issue.standing();
@@ -301,24 +321,25 @@ fn IssueRow(
     let delete_id = issue.id.clone();
     rsx! {
         div { class: "local-issue",
-            if editing() {
+            if editing {
                 div { class: "local-issue-form",
                     label { "Title" }
                     input { class: "adding-input", value: "{edit_title}", disabled: edit_busy(),
-                        onkeydown: move |e| e.stop_propagation(), oninput: move |e| edit_title.set(e.value()) }
+                        onkeydown: edit_key, oninput: move |e| edit_title.set(e.value()) }
                     label { "Description" }
                     textarea { class: "local-issue-description", value: "{edit_body}", rows: 5, disabled: edit_busy(),
-                        onkeydown: move |e| e.stop_propagation(), oninput: move |e| edit_body.set(e.value()) }
+                        onkeydown: edit_key, oninput: move |e| edit_body.set(e.value()) }
+                    crate::attach::FormAttachments { input: Input::IssueEdit, environment: attach_environment, paths: edit_attached.clone() }
                     if let Some(text) = edit_error() { p { class: "adding-error", role: "alert", "{text}" } }
                     div { class: "local-issue-actions",
-                        Button { disabled: edit_busy(), onclick: move |_| { editing.set(false); edit_error.set(None); }, "Cancel" }
+                        Button { disabled: edit_busy(), onclick: move |_| { app.dispatch(Msg::IssueEdit(None)); edit_error.set(None); }, "Cancel" }
                         Button { kind: "primary", disabled: edit_busy() || edit_title().trim().is_empty(), onclick: move |_| {
                             edit_busy.set(true);
                             edit_error.set(None);
-                            let answer = app.ask_in(&edit_environment, Ask::EditLocalIssue { id: edit_id.clone(), title: Some(edit_title()), body: Some(edit_body()) });
+                            let answer = app.ask_in(&edit_environment, Ask::EditLocalIssue { id: edit_id.clone(), title: Some(edit_title()), body: Some(with_references(&edit_body(), &edit_attached)) });
                             spawn(async move {
                                 match answer.await {
-                                    Answer::Done => editing.set(false),
+                                    Answer::Done => app.dispatch(Msg::IssueEdit(None)),
                                     Answer::Failed { text } | Answer::Unconfirmed { text } => edit_error.set(Some(text)),
                                     _ => edit_error.set(Some("The work host did not confirm the issue change".into())),
                                 }
@@ -361,17 +382,17 @@ fn IssueRow(
             if !issue.attempts.is_empty() {
                 attempts::Attempts { environment: environment.clone(), issue: issue.clone() }
             }
-            if !editing() && matches!(issue.state, LocalIssueState::Open | LocalIssueState::Failed | LocalIssueState::Cancelled) {
+            if !editing && matches!(issue.state, LocalIssueState::Open | LocalIssueState::Failed | LocalIssueState::Cancelled) {
                 StartForm { environment: environment.clone(), issue: issue.clone(), busy, mutate }
                 attempts::TryForm { environment: environment.clone(), issue: issue.id.clone(), busy, mutate }
             }
-            if !editing() {
+            if !editing {
             div { class: "local-issue-actions",
                 PrioritySelect { id: "issue-{issue.id}-priority", current: issue.priority, disabled: busy,
                     onkeydown: |e: Event<KeyboardData>| e.stop_propagation(),
                     onpick: move |picked| mutate.call(Ask::OrderLocalIssue { id: priority_id.clone(), priority: Some(picked), after: None }) }
                 if issue.state == LocalIssueState::Open {
-                    Button { disabled: busy, onclick: move |_| { edit_title.set(original_title.clone()); edit_body.set(original_body.clone()); editing.set(true); }, "Edit" }
+                    Button { disabled: busy, onclick: move |_| { edit_title.set(original_title.clone()); edit_body.set(original_body.clone()); app.dispatch(Msg::IssueEdit(Some(edit_id_open.clone()))); }, "Edit" }
                 }
                 if let Some(session) = issue.session {
                     Button { onclick: move |_| {

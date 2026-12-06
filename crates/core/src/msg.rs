@@ -43,6 +43,9 @@ pub enum Msg {
     /// The board's search field took the keys, or gave them back.
     BoardSearching(bool),
     LocalIssuesClose,
+    /// The issue of this id is edited from now, or none is: what was attached
+    /// to an edit before lets go.
+    IssueEdit(Option<String>),
     /// The words of the issue sheet's form as they stand, kept for when the
     /// sheet is opened again.
     IssueDraft {
