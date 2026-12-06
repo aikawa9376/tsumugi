@@ -27,7 +27,7 @@ class SessionStatusTest {
             "working" to (StatusTone.Working to "Working"),
             "background" to (StatusTone.Working to "Working"),
             "starting" to (StatusTone.Working to "Starting"),
-            "done" to (StatusTone.Done to "Done"),
+            "done" to (StatusTone.Idle to "Idle"),
             "idle" to (StatusTone.Idle to "Idle"),
             "sleeping" to (StatusTone.Idle to "Sleeping"),
             "failed" to (StatusTone.Error to "Failed"),
@@ -37,6 +37,14 @@ class SessionStatusTest {
             val (tone, label) = expected
             assertEquals(state, SessionStatusInfo(label, tone), sessionStatus(session(state, Prompt.Message)))
         }
+    }
+
+    @Test
+    fun a_turn_that_ended_with_a_report_is_idle_and_one_that_waits_for_a_reply_is_not() {
+        val reports = session("done", Prompt.Message)
+        assertEquals(SessionStatusInfo("Idle", StatusTone.Idle), sessionStatus(reports))
+        val asks = session("done", Prompt.Reply(3uL))
+        assertEquals(SessionStatusInfo("Waiting for your reply", StatusTone.Attention), sessionStatus(asks))
     }
 
     @Test

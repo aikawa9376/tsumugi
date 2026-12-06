@@ -34,7 +34,11 @@ internal fun sessionStatus(session: SessionEntry): SessionStatusInfo {
                 null -> SessionStatusInfo("Awaiting", attention)
                 else -> SessionStatusInfo("Waiting on $lead", StatusTone.Idle)
             }
-            "done" -> SessionStatusInfo("Done", StatusTone.Done)
+            // A turn that ended with a report waits for no one.
+            "done" -> when (lead) {
+                null -> SessionStatusInfo("Idle", StatusTone.Idle)
+                else -> SessionStatusInfo("Reporting to $lead", StatusTone.Idle)
+            }
             "failed" -> SessionStatusInfo("Failed", StatusTone.Error)
             "exited" -> SessionStatusInfo("Exited", StatusTone.Error)
             "idle" -> SessionStatusInfo("Idle", StatusTone.Idle)

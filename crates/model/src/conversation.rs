@@ -1,5 +1,6 @@
 //! The human conversation, apart from the tools and instructions it ran with.
 
+pub mod reply;
 pub mod runs;
 pub mod tools;
 

@@ -56,6 +56,32 @@ mod tests {
     }
 
     #[test]
+    fn the_waits_are_told_with_or_without_the_replies_among_them() {
+        // What a host that does not judge sends, and what an older reader
+        // makes of what one that does.
+        let old: TreeChange = decode(r#"{"type":"waits","waits":{"a":3}}"#).unwrap();
+        assert_eq!(
+            old,
+            TreeChange::Waits {
+                waits: [("a".to_string(), 3)].into(),
+                replies: None
+            }
+        );
+        let new = encode(&TreeChange::Waits {
+            waits: [("a".to_string(), 3)].into(),
+            replies: Some(["a".to_string()].into()),
+        });
+        let value: serde_json::Value = serde_json::from_str(&new).unwrap();
+        assert_eq!(value["waits"], serde_json::json!({"a": 3}));
+        assert_eq!(value["replies"], serde_json::json!(["a"]));
+        let without = encode(&TreeChange::Waits {
+            waits: Default::default(),
+            replies: None,
+        });
+        assert!(!without.contains("replies"), "{without}");
+    }
+
+    #[test]
     fn a_new_task_can_be_queued_with_its_leader_and_worker_launches() {
         use crate::Ask;
         let wire = r#"{"type":"start_task","issue":{"id":"task","dir":"","title":"Review","body":"Read it","project":"project"},"launch":{"profile":"review","model":"example-model"},"worker":{"profile":"implement"}}"#;
@@ -502,6 +528,11 @@ mod tests {
         });
         round_trips(TreeChange::Waits {
             waits: [("ffff".to_string(), 3)].into_iter().collect(),
+            replies: None,
+        });
+        round_trips(TreeChange::Waits {
+            waits: [("ffff".to_string(), 3)].into_iter().collect(),
+            replies: Some(["ffff".to_string()].into_iter().collect()),
         });
         round_trips(TreeChange::Notices {
             notices: vec![tsumugi_model::Notice {

@@ -137,6 +137,11 @@ pub struct SessionState {
     pub state: State,
     pub rest: Option<Rest>,
     pub wait: Option<u64>,
+    /// Whether the turn that ended waits for the user's reply, as the host
+    /// judged it; none from a host that does not, and for a session whose
+    /// turn did not end.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reply: Option<bool>,
     /// The listed session that opened this one. It is left out when none did,
     /// so a window that does not know it reads what it always read.
     #[serde(default, skip_serializing_if = "Option::is_none")]

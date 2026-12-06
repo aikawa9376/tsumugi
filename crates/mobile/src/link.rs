@@ -1027,6 +1027,7 @@ mod tests {
     fn waits(ids: &[(&str, u64)]) -> TreeChange {
         TreeChange::Waits {
             waits: ids.iter().map(|(id, n)| (id.to_string(), *n)).collect(),
+            replies: None,
         }
     }
 

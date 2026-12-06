@@ -103,6 +103,10 @@ cannot act as another.
   **`merge_worktree`** merges a finished worktree's branch into the main
   checkout, or with `check` reads how that stands
   ([integrating a finished branch](leader-mode.md#integrating-a-finished-branch)).
+- **`await_reply`** says that the turn the caller ends waits for the user's
+  reply: it asked them something in words. It takes nothing and is called in
+  that turn; a later turn is judged on its own
+  ([how a session stands](sessions.md#how-a-session-stands)).
 - **`rename_session`** names the caller's own session anew
   ([renaming](sessions.md#renaming-a-session)), and returns the name it
   took, numbered when another session has it. It is refused for a name you

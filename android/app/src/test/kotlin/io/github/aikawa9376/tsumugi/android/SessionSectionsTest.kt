@@ -16,8 +16,8 @@ class SessionSectionsTest {
 
         val (waiting, other) = sessionSections(listOf(running, reply, dialog, updating, sleeping))
 
-        assertEquals(listOf(reply, dialog, updating), waiting)
-        assertEquals(listOf(running, sleeping), other)
+        assertEquals(listOf(reply, dialog), waiting)
+        assertEquals(listOf(running, updating, sleeping), other)
     }
 
     private fun session(id: String, prompt: Prompt, wait: ULong? = null) = SessionEntry(

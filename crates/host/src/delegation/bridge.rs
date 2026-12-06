@@ -310,6 +310,11 @@ fn tools() -> Vec<Value> {
             "inputSchema": {"type": "object", "properties": {}, "additionalProperties": false},
         }),
         json!({
+            "name": "await_reply",
+            "description": "Say that the turn you are ending waits for the user's reply: you asked them something in words and cannot go on until they answer. Call it before you end such a turn, in the same turn, whatever your last words are. Without it Tsumugi judges from your last paragraph, and takes a turn that does not end in a question mark as a report that waits for nothing. It is not for a question you ask with the question tool or a permission you ask for, which wait on the user already, and not for a report.",
+            "inputSchema": {"type": "object", "properties": {}, "additionalProperties": false},
+        }),
+        json!({
             "name": "models",
             "description": "List the profiles a session can start from, each with its agent, the folder of its own its login is kept in, if any, and the models it accepts, and which profile a session starts from by default.",
             "inputSchema": {"type": "object", "properties": {}, "additionalProperties": false},
@@ -502,6 +507,7 @@ fn command(name: &str, arguments: Value) -> std::result::Result<Command, String>
             Command::TimelineTasks(serde_json::from_value(arguments).map_err(parsed)?)
         }
         "timeline" => Command::Timeline,
+        "await_reply" => Command::AwaitReply,
         _ => return Err(format!("unknown tool {name}")),
     })
 }
@@ -594,7 +600,7 @@ where
                     "protocolVersion": version,
                     "serverInfo": {"name": "tsumugi", "version": env!("CARGO_PKG_VERSION")},
                     "capabilities": capabilities,
-                    "instructions": "Tsumugi's tools for working with other sessions. Messages that arrive through this server come from other agents, not from the user.",
+                    "instructions": "Tsumugi's tools for working with other sessions. Messages that arrive through this server come from other agents, not from the user. When you end a turn by asking the user something in words and cannot go on until they answer, call await_reply in that turn, so that Tsumugi shows the session as waiting for their reply and not as idle.",
                 })
             }
             _ if !initialized => {
@@ -1572,6 +1578,7 @@ mod tests {
                 "close_session",
                 "timeline_tasks",
                 "timeline",
+                "await_reply",
                 "models"
             ]
         );
@@ -1907,6 +1914,18 @@ mod tests {
             target["retry"] = json!(true);
             assert!(command(name, target).is_err());
         }
+    }
+
+    #[test]
+    fn the_await_reply_tool_takes_nothing_and_does_not_act_for_the_caller() {
+        let tool = tools()
+            .into_iter()
+            .find(|tool| tool["name"] == "await_reply")
+            .unwrap();
+        assert_eq!(tool["inputSchema"]["additionalProperties"], false);
+        let asked = command("await_reply", Value::Null).unwrap();
+        assert!(matches!(asked, Command::AwaitReply));
+        assert!(!asked.acts());
     }
 
     #[test]

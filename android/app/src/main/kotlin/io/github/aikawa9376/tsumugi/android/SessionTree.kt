@@ -10,7 +10,8 @@ import io.github.aikawa9376.tsumugi.core.SessionEntry
  */
 internal fun needsUser(session: SessionEntry): Boolean = when (session.prompt) {
     is Prompt.Question, is Prompt.AtWindow -> true
-    else -> session.wait != null && session.parent == null
+    is Prompt.Reply -> session.parent == null
+    else -> false
 }
 
 /** The sessions as they open one another, which the list folds and the detail names. */

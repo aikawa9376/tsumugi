@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
 use tokio::sync::{mpsc, watch};
-use tsumugi_model::{Agent, Session, TerminalProgram, TerminalSession};
+use tsumugi_model::{Agent, Session, State, TerminalProgram, TerminalSession};
 use tsumugi_protocol::{
     AgentFacts, AgentsWork, Change, ConfigWork, DetailsChange, DetailsWork, Event, PastChange,
     PickChange, PlaceChange, PromptChange, RepositoryRead, Request, SESSION_STATES, SPOKEN,
@@ -91,6 +91,10 @@ impl Work {
                     .get(&session.id)
                     .copied()
                     .filter(|_| session.rest.is_none()),
+                reply: self.0.tree.replies.as_ref().and_then(|replies| {
+                    (session.state == State::Done && session.rest.is_none())
+                        .then(|| replies.contains(&session.id))
+                }),
                 parent: listed.tree.opener(session).map(|opener| opener.id.clone()),
             })
             .collect();

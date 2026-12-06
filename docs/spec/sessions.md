@@ -459,6 +459,16 @@ of its screen. The session is named by its id, its code or its name, and `--json
 the same as JSON. `tsumugi session explain --file <path>
 --agent <agent>` reads a screen kept in a file as that agent's.
 
+Of the sessions whose turn ended, the work host tells those that wait for your
+reply from those that only reported. A turn waits for your reply when its agent
+called `await_reply` in that turn, or, without it, when the last paragraph of
+its last words ends with a question mark. Every other turn that ended is a
+report, which a phone shows as idle, outside what waits on you; a window marks
+it done, as below. The
+host reads the conversation of every agent it can read, and never takes a
+session whose conversation it cannot read for one that waits. A question or a
+permission dialog waits on you as it always did, whatever the agent said.
+
 A session whose turn has finished is marked done, with a check, in the tree
 and in the strip of a window showing it, until it is viewed in this window;
 viewed, it shows as idle. A later turn finished out of view is marked done
