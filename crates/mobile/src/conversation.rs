@@ -273,7 +273,7 @@ fn call(tool: &Tool, index: usize, live: bool) -> CallLine {
             Kind::Web => CallKind::Web,
             Kind::Agent => CallKind::Agent,
             Kind::Plan => CallKind::Plan,
-            Kind::Other => CallKind::Other,
+            Kind::Notice | Kind::Other => CallKind::Other,
         },
         state: match phase {
             Phase::Running => WorkState::Running,

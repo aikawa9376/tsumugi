@@ -91,6 +91,7 @@ impl Work {
                     .get(&session.id)
                     .copied()
                     .filter(|_| session.rest.is_none()),
+                parent: listed.tree.opener(session).map(|opener| opener.id.clone()),
             })
             .collect();
         sessions.sort_by(|a, b| a.id.cmp(&b.id));

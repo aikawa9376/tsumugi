@@ -128,7 +128,7 @@ impl Collector {
         }
         // Text Claude Code put in the user's turn, as a skill's or a
         // command's, is not what was said.
-        if v["isMeta"].as_bool() == Some(true) {
+        if v["isMeta"].as_bool() == Some(true) || from_the_system(v) {
             return;
         }
         if !assistant && origin["kind"].as_str() != Some("peer") {
@@ -501,3 +501,10 @@ pub(crate) fn file_call(id: &str, name: &str, path: Option<&str>) -> Option<Valu
 
 #[cfg(test)]
 pub(crate) mod tests;
+
+/// Whether Claude Code put `record` in the user's turn itself, as the
+/// notice that a background task ended: neither said by the user nor a
+/// prompt of theirs.
+pub(crate) fn from_the_system(record: &Value) -> bool {
+    record["promptSource"] == "system" || record["origin"]["kind"] == "task-notification"
+}

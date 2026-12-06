@@ -15,6 +15,9 @@ pub enum Kind {
     Web,
     Agent,
     Plan,
+    /// A notice Claude Code put in the session's turn, as a background
+    /// task's end.
+    Notice,
     Other,
 }
 
@@ -33,6 +36,7 @@ impl Kind {
             "webfetch" | "websearch" | "web_search" | "web_fetch" | "fetch" => Kind::Web,
             "task" | "agent" | "spawn_agent" => Kind::Agent,
             "todowrite" | "update_plan" | "todo_write" => Kind::Plan,
+            NOTICE => Kind::Notice,
             _ => Kind::Other,
         }
     }
@@ -48,6 +52,7 @@ impl Kind {
             Kind::Web => "web",
             Kind::Agent => "agent",
             Kind::Plan => "plan",
+            Kind::Notice => "notice",
             Kind::Other => "other",
         }
     }
@@ -68,6 +73,7 @@ impl Kind {
                 "Updated the plan",
                 "Tried to update the plan",
             ],
+            Kind::Notice => ["Waiting", "Notified", "Notified"],
             Kind::Other => ["Using", "Used", "Tried to use"],
         }
     }
@@ -83,10 +89,15 @@ impl Kind {
             Kind::Web => ("fetched 1 page", "fetched {} pages"),
             Kind::Agent => ("ran 1 agent", "ran {} agents"),
             Kind::Plan => ("updated the plan", "updated the plan {} times"),
+            Kind::Notice => ("got 1 notice", "got {} notices"),
             Kind::Other => ("used 1 tool", "used {} tools"),
         }
     }
 }
+
+/// The name a notice is kept under as a call, lower-cased as [`Kind::of`]
+/// reads names.
+pub const NOTICE: &str = "task_notification";
 
 /// Where a call stands.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

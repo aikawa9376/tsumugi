@@ -32,6 +32,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.key
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -72,8 +73,10 @@ internal fun SessionPane(
     onSend: (PromptTarget) -> Unit,
     onAllowAnotherSend: (SessionKey) -> Unit,
     onChoose: (SessionKey, ULong, List<QuestionChoice>) -> Unit,
+    onOpenSession: (String) -> Unit,
 ) {
     val detail = screen.detail?.takeIf { it.session == selection.session }
+    val tree = remember(screen.sessions) { SessionTree(screen.sessions) }
     var timeline by rememberSaveable { mutableStateOf(false) }
     val readingState = rememberSaveableStateHolder()
     BoxWithConstraints(modifier) {
@@ -95,6 +98,7 @@ internal fun SessionPane(
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     if (showTitle) SessionTitle(session)
+                    SessionRelations(tree, session, onOpenSession)
                     if (session.prompt is Prompt.AtWindow) {
                         Text(
                             "Answer this at a window.", color = MaterialTheme.colorScheme.onSurfaceVariant,

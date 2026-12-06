@@ -1,0 +1,67 @@
+package io.github.aikawa9376.tsumugi.android
+
+import io.github.aikawa9376.tsumugi.core.Prompt
+import io.github.aikawa9376.tsumugi.core.SessionEntry
+
+/**
+ * Whether the session waits on the user. A worker's turn ending is reported to
+ * the session that opened it; only its question or permission dialog is the
+ * user's to answer.
+ */
+internal fun needsUser(session: SessionEntry): Boolean = when (session.prompt) {
+    is Prompt.Question, is Prompt.AtWindow -> true
+    else -> session.wait != null && session.parent == null
+}
+
+/** The sessions as they open one another, which the list folds and the detail names. */
+internal class SessionTree(sessions: List<SessionEntry>) {
+    private val all = sessions
+    private val byId = sessions.associateBy { it.session }
+
+    /** The listed session that opened [session], unless that would make it its own opener. */
+    fun opener(session: SessionEntry): SessionEntry? {
+        val opener = session.parent?.let(byId::get) ?: return null
+        var next: SessionEntry? = opener
+        val seen = mutableSetOf(session.session)
+        while (next != null) {
+            if (!seen.add(next.session)) return null
+            next = next.parent?.let(byId::get)
+        }
+        return opener
+    }
+
+    /** The sessions that opened [session], from the first to the last. */
+    fun path(session: SessionEntry): List<SessionEntry> {
+        val path = ArrayDeque<SessionEntry>()
+        var next = opener(session)
+        while (next != null) {
+            path.addFirst(next)
+            next = opener(next)
+        }
+        return path.toList()
+    }
+
+    /** The sessions [session] opened, in the order of the list. */
+    fun workers(session: SessionEntry): List<SessionEntry> =
+        all.filter { it.session != session.session && opener(it)?.session == session.session }
+
+    /** The workers the row of [session] folds: those that wait on the user have rows of their own. */
+    fun folded(session: SessionEntry): List<SessionEntry> = workers(session).filterNot(::needsUser)
+
+    /** The sessions that opened none, and so are the rows of the list. */
+    fun roots(): List<SessionEntry> = all.filter { opener(it) == null }
+}
+
+/** The sessions waiting on the user, then the rest of the rows the list shows. */
+internal fun sessionSections(sessions: List<SessionEntry>): Pair<List<SessionEntry>, List<SessionEntry>> {
+    val tree = SessionTree(sessions)
+    return sessions.filter(::needsUser) to tree.roots().filterNot(::needsUser)
+}
+
+/** The sessions that opened one, as the words after its `↳`; a long line keeps its last names. */
+internal fun lineage(path: List<SessionEntry>): String {
+    val kept = path.takeLast(MOST_NAMES).map { it.name }
+    return (if (path.size > MOST_NAMES) listOf("…") + kept else kept).joinToString(" › ")
+}
+
+private const val MOST_NAMES = 2

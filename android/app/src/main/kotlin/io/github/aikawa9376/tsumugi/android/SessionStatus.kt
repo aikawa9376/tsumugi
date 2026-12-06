@@ -18,14 +18,22 @@ private fun waitingFor(asks: String): String = when (asks) {
 
 internal fun sessionStatus(session: SessionEntry): SessionStatusInfo {
     val attention = StatusTone.Attention
+    // A worker answers to the session that opened it, not to the user.
+    val lead = session.parent?.let { session.parentName.orEmpty().ifEmpty { "its opener" } }
     return when (val prompt = session.prompt) {
         is Prompt.AtWindow -> SessionStatusInfo(waitingFor(prompt.asks), attention)
         is Prompt.Question -> SessionStatusInfo("Waiting for your answer", attention)
-        is Prompt.Reply -> SessionStatusInfo("Waiting for your reply", attention)
+        is Prompt.Reply -> when (lead) {
+            null -> SessionStatusInfo("Waiting for your reply", attention)
+            else -> SessionStatusInfo("Reporting to $lead", StatusTone.Idle)
+        }
         else -> when (session.state) {
             "working", "background" -> SessionStatusInfo("Working", StatusTone.Working)
             "starting" -> SessionStatusInfo("Starting", StatusTone.Working)
-            "awaiting" -> SessionStatusInfo("Awaiting", attention)
+            "awaiting" -> when (lead) {
+                null -> SessionStatusInfo("Awaiting", attention)
+                else -> SessionStatusInfo("Waiting on $lead", StatusTone.Idle)
+            }
             "done" -> SessionStatusInfo("Done", StatusTone.Done)
             "failed" -> SessionStatusInfo("Failed", StatusTone.Error)
             "exited" -> SessionStatusInfo("Exited", StatusTone.Error)
