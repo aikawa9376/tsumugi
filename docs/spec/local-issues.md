@@ -68,9 +68,25 @@ A schedule can queue issues on a timetable ([schedules](schedules.md)); an issue
 Closing an issue preserves its request so it can be reopened later.
 Completed or closed issues can be reopened for another round of work; reopening
 leaves them saved until Start is pressed. The details offer these actions and
-deletion. The list also offers deletion with its X button. Deleting an issue
-removes the saved request but leaves its session intact; active work must finish
-before its issue can be closed or deleted.
+deletion. Deleting an issue removes the saved request but leaves its session
+intact; active work must finish before its issue can be closed or deleted. The
+list never deletes: its X button takes the issue off the lists.
+
+## Taking an issue off the lists
+
+Every issue stays in the lists of the window and the phone, in whatever state,
+until it is taken off; a done or closed one is told from the rest by its mark
+and its state, not by being left out. The X button on an issue's row, or on a
+project task's row, takes the issue off, and the details offer **Hide** for the
+same. Taking an issue off changes nothing of it but that: its state, request,
+session, priority and what it follows stay, and what it follows still holds it
+back. An issue at work cannot be taken off.
+
+The work host keeps what was taken off, so the window, the phone and the
+command line list the same issues. An issue taken off is listed again when it
+is reopened or worked again, whoever does it. The command line lists what was
+taken off and puts an issue back ([from the command line](#from-the-command-line));
+the lists of the window and the phone do not show them.
 
 Restarting the work host retains issues and follows sessions already started.
 A start interrupted before it can be confirmed is not silently repeated.
@@ -148,7 +164,7 @@ running work host of the machine, starting it where none runs; every
 window sees the change as it does one made there.
 
 ```
-tsumugi issue list [--state <state>] [--dir <path>]
+tsumugi issue list [--state <state>] [--dir <path>] [--hidden]
 tsumugi issue show <issue>
 tsumugi issue create --title <title> [--body <text|->] [--dir <path>]
                      [--priority <high|normal|low>] [--after <issue>]...
@@ -161,7 +177,7 @@ tsumugi issue start --project <project> --title <title> [--body <text|->]
                     [--priority <high|normal|low>] [--after <issue>]...
                     [--profile <profile>] [--model <model>]
                     [--worker-profile <profile>] [--worker-model <model>] [--bot <bot>]
-tsumugi issue cancel|retry|close|reopen|delete <issue>
+tsumugi issue cancel|retry|close|reopen|hide|unhide|delete <issue>
 ```
 
 Each takes `--json`, which prints `{"ok":true,"result":…}`, or on failure
@@ -176,8 +192,10 @@ open, as in the window; `start` with `--attempt` starts the issue as those
 attempts, one for each time it is given; `create` takes the description from `--body`, or from
 standard input for `-`, and the directory from `--dir`, or else where it is
 typed. Active work cannot be closed or deleted, and the other changes the
-Issues window refuses are refused here. A failed command exits 1 and a command
-not understood exits 2.
+Issues window refuses are refused here. `list` leaves out the issues taken
+off the lists, and with `--hidden` lists only those; `hide` takes an issue off
+and `unhide` puts it back. A failed command exits 1 and a command not
+understood exits 2.
 
 Starting a project task takes the leader's profile and model, the workers'
 profile and model, and a bot of that project for the leader. Give an issue
@@ -187,8 +205,9 @@ one. Task launch options and attempts are mutually exclusive.
 ## From an agent
 
 Each session's agent can list and read local issues, and close, reopen and
-cancel them, as well as save them, with a priority and the issues they
-follow, and change those. An agent that works through the issues in turn
+cancel them, take them off the lists and put them back, as well as save them,
+with a priority and the issues they follow, and change those. Its list leaves
+out the issues taken off unless it asks for them. An agent that works through the issues in turn
 reads them in the order the list gives: by priority, skipping those that
 wait on others. Reopening and cancelling never start work.
 Retrying or deleting through the queue is for the user, from the Issues
@@ -284,3 +303,15 @@ ends, but is itself never made to wait for a request already at work there.
 - Task starts refuse directory issues and invalid launches before changing the queue.
 - The command line takes launch choices for a saved or a new task.
 - The command line refuses task launch options with attempts.
+- Every issue stays listed, whatever its state, until it is taken off, and a
+  database from before taking off lists every issue.
+- Taking an issue off changes nothing of it but that, and leaves the queue as
+  it was.
+- An issue at work cannot be taken off, and a refused one stays listed.
+- An issue taken off is listed again when it is reopened, retried, started or
+  taken up by a session, and not when it is closed or cancelled.
+- The list of the command line and the agents leaves out the issues taken off,
+  lists only those with `--hidden`, and `unhide` puts one back.
+- The X button of an issue's row and of a project task's row takes it off and
+  deletes nothing; deleting is offered by the details and the command line.
+- A window or phone that cannot read the flag is not sent the issues taken off.

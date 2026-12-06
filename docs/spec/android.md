@@ -231,6 +231,13 @@ stays with the issue until it is saved, and an edit the app cannot tell was
 saved is asked again, which changes nothing a second time. The work machine
 refuses an edit of an issue that is no longer open, and the sheet says so.
 
+Each issue row has an **✕** and the issue's details have **Hide**, which take
+the issue off the app's lists and the window's, as the X button of the window's
+rows does ([taking an issue off the lists](local-issues.md#taking-an-issue-off-the-lists)).
+An issue at work shows both disabled. A work machine too old to take issues
+off refuses, and the app says it needs updating. The issue is not deleted and
+can be put back from the command line.
+
 The app does not start, queue, cancel, close or delete an issue. To have one
 worked, ask a project's bot.
 
@@ -412,6 +419,9 @@ using the same signing key to begin receiving updates.
 - a refused upload saves no issue
 - an open issue's title and request are changed through the work host's edit ask, and a task keeps its title limit
 - an issue that is not open, or not listed, is not edited by the phone, and a refused edit says why
+- an issue taken off the lists is not listed by the phone, and one reopened is listed again
+- the ✕ of an issue's row and Hide in its details take it off through the work host's ask, and are disabled while it is at work
+- a work host that cannot take issues off is not asked, and the app says it needs updating
 - an edit that may have been saved is asked again with nothing changed twice
 - an open issue shows Edit, which opens its words in the sheet, and the sheet takes images as a message does
 - what was changed in an issue stays with it until it is saved
