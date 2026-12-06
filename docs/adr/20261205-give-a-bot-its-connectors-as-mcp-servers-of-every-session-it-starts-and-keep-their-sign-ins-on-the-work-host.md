@@ -30,6 +30,12 @@ A bot with no connector starts as it did. A connector reaches the agents
 whose adapters can take such a server; for the others it is not given, and
 Tsumugi says so rather than starting them without it.
 
+The token is asked for each time it is used, so the sign-in outlasts any one
+token. An agent whose MCP client can run a command for a remote server's
+headers is given that command. An agent that can name the headers only once
+for its run is given a local server of Tsumugi instead, which carries its
+messages to the remote one.
+
 ## Alternatives considered
 
 - **Let each agent run the OAuth login itself.** The official servers need a
@@ -43,6 +49,9 @@ Tsumugi says so rather than starting them without it.
 - **Keep the secrets in the bot's home with its soul and memory.** The bot's
   sessions write that folder and the user edits it; a secret there would end
   up in a conversation.
+- **Write the token into the headers of an agent that cannot ask again.**
+  The token would be in its launch, which the decision keeps it out of, and
+  would end within the hour in a session that lasts longer.
 - **Run Orca's way: a cloud relays the sign-in.** Tsumugi has no cloud, and
   the user's own computer reaching the service directly is the property
   Orca's Google connector has.
@@ -56,5 +65,7 @@ Tsumugi says so rather than starting them without it.
 - The secret and tokens are as private as the work host's account: an agent
   with unrestricted access to that account can read them, as with any
   credential file there.
+- A local server of Tsumugi stands between such an agent and the service,
+  and ends with the agent.
 - More connectors, or more agents, are added to the catalog and the launch
   without a change in how a bot, its sign-in or its sessions work.

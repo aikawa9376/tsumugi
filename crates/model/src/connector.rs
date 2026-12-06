@@ -36,6 +36,16 @@ pub struct Connector {
     pub registration: &'static str,
 }
 
+/// Whether a session of `agent` is given the servers of a bot's connectors:
+/// those whose MCP clients take a remote server, with a token that is asked
+/// for as the server needs it or a local server that asks for it.
+pub fn taken_by(agent: crate::Agent) -> bool {
+    matches!(
+        agent,
+        crate::Agent::Claude | crate::Agent::Codex | crate::Agent::OpenCode
+    )
+}
+
 /// Where the sign-in's browser ends. Nothing listens there: the user copies
 /// the address the browser stopped at, so no browser is needed on the work
 /// machine.
@@ -176,6 +186,17 @@ mod tests {
             }
             assert!(connector.oauth.authorize_url.starts_with("https://"));
             assert!(connector.oauth.token_url.starts_with("https://"));
+        }
+    }
+
+    #[test]
+    fn only_agents_that_can_take_a_server_with_a_fresh_token_are_given_connectors() {
+        use crate::Agent;
+        for agent in [Agent::Claude, Agent::Codex, Agent::OpenCode] {
+            assert!(taken_by(agent), "{agent:?}");
+        }
+        for agent in [Agent::Pi, Agent::Cursor, Agent::Generic] {
+            assert!(!taken_by(agent), "{agent:?}");
         }
     }
 

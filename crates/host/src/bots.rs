@@ -407,7 +407,7 @@ pub(crate) async fn open_chat(
         persona_with(
             &bot,
             true,
-            Some(request.agent == tsumugi_model::Agent::Claude),
+            Some(tsumugi_model::connector::taken_by(request.agent)),
         )
         .await,
     );
