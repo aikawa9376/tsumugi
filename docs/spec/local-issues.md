@@ -81,6 +81,10 @@ window connected to it sees the same work.
 An open issue's title and description can be edited from its details or
 with `tsumugi issue edit <issue> [--title <title>] [--body <text|->]`.
 Saving keeps its other details; cancelling leaves the request unchanged.
+Editing in the window takes attachments as the form for a new issue does,
+from its `+`, a pasted image or dropped files, and saving names them below
+the edited description the same way; what is attached is not kept once the
+edit ends.
 
 ## Trying an issue several ways
 
@@ -263,6 +267,9 @@ ends, but is itself never made to wait for a request already at work there.
 - Closing the issue sheet or New Task keeps the words and attachments typed
   into it, for the next time it opens.
 - Saving an issue or sending a task leaves no draft behind.
+- Editing an issue takes the attach actions, pasted images and dropped files
+  for the edit, and ending the edit lets them go.
+- Only one issue is edited at a time, and what is attached belongs to it.
 - Each project keeps its own New Task draft.
 - A session started for an issue is named on its tab by the issue's title.
 - The work host tells the window each issue's number, the one the command

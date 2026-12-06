@@ -31,6 +31,8 @@ pub(crate) fn show_issue(
         selected: Some(id),
         leader: false,
         attached: Vec::new(),
+        editing: None,
+        edit_attached: Vec::new(),
     });
     Vec::new()
 }
@@ -44,6 +46,8 @@ fn show(state: &mut ViewState, leader: bool) -> Vec<Effect> {
             selected: None,
             leader,
             attached: Vec::new(),
+            editing: None,
+            edit_attached: Vec::new(),
         },
     )
 }

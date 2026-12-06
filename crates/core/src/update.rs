@@ -71,6 +71,13 @@ pub fn update(state: &mut ViewState, msg: Msg) -> Vec<Effect> {
             crate::form_drafts::put_away_issues(state);
             Vec::new()
         }
+        Msg::IssueEdit(id) => {
+            if let Some(sheet) = state.overlays.local_issues.as_mut() {
+                sheet.editing = id;
+                sheet.edit_attached.clear();
+            }
+            Vec::new()
+        }
         Msg::IssueDraft { id, title, body } => {
             crate::form_drafts::type_issue(state, id, title, body);
             Vec::new()
