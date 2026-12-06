@@ -1,15 +1,23 @@
 /* One line however many tabs there are, so the console keeps its height; the rest scrolls sideways. */
-.tabs { display: flex; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; align-items: center; gap: 4px; padding: 8px 10px; border-bottom: 1px solid var(--line); flex: none; }
+.tabs { display: flex; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; align-items: center; gap: 2px; padding: 8px 10px 4px; flex: none; }
 .tabs::-webkit-scrollbar { display: none; }
 .github-screen { position: absolute; inset: 0 0 var(--composer, 0px); display: flex; }
 .conversation-screen { position: absolute; inset: 0 0 var(--composer, 0px); display: flex; flex-direction: column; background: var(--ground); }
-.conversation-heading { display: flex; align-items: center; gap: 12px; padding: 8px 16px; border-bottom: 1px solid var(--line); font-size: var(--ui-font-small); color: var(--text); }
+.conversation-heading { display: flex; align-items: center; gap: 12px; padding: 8px 16px; font-size: var(--ui-font-small); color: var(--text); }
 .conversation-hint { flex: 1; color: var(--text-3); }
-.conversation-heading button { padding: 3px 10px; background: var(--raised); border: 1px solid var(--line); border-radius: 5px; color: var(--text-2); cursor: pointer; font: inherit; }
+.conversation-heading button { padding: 3px 10px; background: var(--raised); border: 0; border-radius: 5px; color: var(--text-2); cursor: pointer; font: inherit; }
 .tabs > * { flex: none; }
-.tab { white-space: nowrap; display: inline-flex; align-items: center; gap: 8px; height: 34px; padding: 0 12px; border-radius: 7px; color: var(--text-2); cursor: default; }
-.tab.active { background: var(--select); color: var(--text); font-weight: 500; }
+/* The tab shown is filled and bold; the others are quiet text, with no box. Conversations come first,
+   their icons in the accent, and the tools stand a little apart after them in grey. */
+.tab { white-space: nowrap; display: inline-flex; align-items: center; gap: 7px; height: 32px; padding: 0 11px; border-radius: 6px; color: var(--text-3); cursor: default; }
+.tab:hover { background: var(--raised); color: var(--text-2); }
+.tab.active { background: var(--select); color: var(--text); font-weight: 600; }
+.tab.apart { margin-left: 18px; }
+.tab.conversation .place-mark { color: var(--run); }
+.tab.tool .place-mark, .tab .shell-mark { color: var(--text-3); }
 .tab.active .shell-mark, .tab.active .place-mark { color: var(--text-2); }
+.tab.active.conversation .place-mark { color: var(--run); }
+.tab-number { opacity: 0.7; }
 .tab.shell { font-family: var(--mono); font-size: var(--ui-font-small); }
 .tabs-where { color: var(--text-3); font-size: var(--ui-font-small); margin-right: 6px; font-family: var(--mono); }
 .tab-number { color: var(--text-3); font-family: var(--mono); font-size: var(--ui-font-caption); font-weight: 400; }
@@ -18,10 +26,12 @@
 /* The content's windows lie where their shares put them, a little apart. */
 .content-windows { flex: 1; min-height: 0; position: relative; }
 .content-windows > .console { position: absolute; inset: 0; }
-.win { position: absolute; display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
-.win.focused { border-color: var(--focus-frame); }
+/* Windows are not framed: split ones are parted by one thin line, and the one with the keys
+   has a bar on its strip's top edge, as a panel has. */
+.win { position: absolute; display: flex; flex-direction: column; overflow: hidden; }
+.content-windows:has(.win ~ .win) .win.focused .win-bar { box-shadow: inset 0 2px 0 var(--focus-frame); }
 .win-viewer { flex: 1; min-height: 0; display: flex; }
-.win-bar { flex: none; display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 10px; border-bottom: 1px solid var(--line); color: var(--text-2); font-size: var(--ui-font-small); white-space: nowrap; overflow: hidden; }
+.win-bar { flex: none; display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 10px; color: var(--text-3); font-size: var(--ui-font-small); white-space: nowrap; overflow: hidden; }
 .win.focused .win-bar { color: var(--text); background: var(--raised); }
 .win-name { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .win.focused .win-name { font-weight: 500; }
@@ -30,6 +40,9 @@
 .win-border { position: absolute; z-index: 2; }
 .win-border.row { width: 6px; margin-left: -3px; cursor: col-resize; }
 .win-border.column { height: 6px; margin-top: -3px; cursor: row-resize; }
+.win-border::after { content: ""; position: absolute; background: var(--divider); }
+.win-border.row::after { top: 0; bottom: 0; left: 2px; width: 1px; }
+.win-border.column::after { left: 0; right: 0; top: 2px; height: 1px; }
 .app-body.dragging.rows, .app-body.dragging.rows * { cursor: row-resize !important; }
 /* A window being dragged: each window takes the pointer over it, shading the side it would drop onto. */
 .app-body.moving, .app-body.moving * { cursor: grabbing !important; user-select: none; }
@@ -49,7 +62,7 @@
 .review-actions { display: flex; gap: 8px; padding: 8px; flex-wrap: wrap; }
 .review-actions button, .diff-review-toolbar button { cursor: pointer; color: var(--text); background: var(--raised); border: 1px solid var(--line); border-radius: 4px; padding: 5px 9px; }
 .diff-review { display: flex; flex-direction: column; flex: 1; min-height: 0; overflow: hidden; }
-.diff-review-toolbar { display: flex; align-items: center; flex-shrink: 0; border-bottom: 1px solid var(--line); }
+.diff-review-toolbar { display: flex; align-items: center; flex-shrink: 0; }
 .diff-changes { display: flex; align-items: center; gap: 4px; margin-right: 8px; }
 .diff-compare { min-width: 14em; }
 .diff-review-scroll { flex: 1; overflow: auto; padding: 12px; }
@@ -64,7 +77,7 @@
 /* A diff tab: the files changed beside the diff, which can be hidden, and long lines that scroll across or wrap. */
 .diff-review-toolbar button.on { border-color: var(--focus-border); }
 .diff-body { display: flex; flex: 1; min-height: 0; }
-.diff-files { flex: none; width: 260px; min-width: 120px; max-width: 60%; overflow: auto; resize: horizontal; border-right: 1px solid var(--line); padding: 4px 0; direction: ltr; }
+.diff-files { flex: none; width: 260px; min-width: 120px; max-width: 60%; overflow: auto; resize: horizontal; background: var(--side); padding: 4px 0; direction: ltr; }
 .diff-files-empty { padding: 8px; color: var(--text-3); }
 .diff-file-row { display: flex; width: 100%; gap: 8px; padding: 3px 8px; text-align: left; color: inherit; background: none; border: 0; cursor: pointer; font: inherit; font-size: var(--ui-font-small); }
 .diff-file-row:hover { background: var(--select); }
@@ -83,24 +96,24 @@
 .pic-stack input[type=range] { width: 100%; max-width: 480px; }
 /* The agent board: a column for each lane, a card for each session. */
 .board { display: flex; flex-direction: column; flex: 1; min-height: 0; overflow: hidden; }
-.board-bar { display: flex; align-items: center; gap: 8px; flex-shrink: 0; padding: 8px 12px; border-bottom: 1px solid var(--line); }
+.board-bar { display: flex; align-items: center; gap: 8px; flex-shrink: 0; padding: 8px 12px; }
 .board-title { font-weight: 600; }
 .board-total { color: var(--text-3); font-size: var(--ui-font-small); margin-right: auto; }
 .board-search { display: flex; align-items: center; gap: 6px; padding: 3px 8px; border: 1px solid var(--line); border-radius: 4px; color: var(--text-3); }
 .board-search:focus-within { border-color: var(--focus-border); }
 .board-search-input { width: 220px; color: var(--text); background: none; border: 0; outline: 0; font: inherit; }
-.board-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; flex-shrink: 0; padding: 6px 12px; border-bottom: 1px solid var(--line); }
+.board-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; flex-shrink: 0; padding: 6px 12px; }
 .board-chips-gap { width: 8px; }
 .board-chip { display: inline-flex; align-items: center; gap: 5px; cursor: pointer; color: var(--text-2); background: var(--raised); border: 1px solid var(--line); border-radius: 999px; padding: 2px 9px; font: inherit; font-size: var(--ui-font-small); }
 .board-chip.on { color: var(--text); border-color: var(--focus-border); }
 .board-chip-count { color: var(--text-3); font-size: var(--ui-font-caption); }
 .board-lanes { display: flex; flex: 1; min-height: 0; gap: 10px; padding: 10px 12px; overflow-x: auto; }
-.board-lane { display: flex; flex-direction: column; flex: 1 1 0; min-width: 240px; min-height: 0; border: 1px solid var(--line); border-radius: 8px; }
+.board-lane { display: flex; flex-direction: column; flex: 1 1 0; min-width: 240px; min-height: 0; background: var(--side); border-radius: 8px; }
 .board-lane-head { display: flex; align-items: center; gap: 8px; padding: 7px 10px; color: var(--text-3); font-size: var(--ui-font-small); text-transform: uppercase; letter-spacing: 0.05em; }
 .board-lane-count { margin-left: auto; padding: 0 6px; border-radius: 999px; background: var(--raised); }
 .board-cards { display: flex; flex-direction: column; gap: 8px; flex: 1; min-height: 0; overflow-y: auto; padding: 0 8px 8px; }
 .board-none { margin: 0; padding: 4px; color: var(--text-3); font-size: var(--ui-font-small); }
-.board-card { display: flex; flex-direction: column; gap: 5px; padding: 8px 10px; cursor: pointer; border: 1px solid var(--line); border-radius: 8px; background: var(--raised); }
+.board-card { display: flex; flex-direction: column; gap: 5px; padding: 8px 10px; cursor: pointer; border: 1px solid transparent; border-radius: 8px; background: var(--raised); }
 .board-card:hover { background: var(--select); }
 .board-card.needs { border-color: var(--wait); }
 .board-card.done { border-color: var(--done); }
@@ -120,5 +133,5 @@
 .board-card-foot { display: flex; align-items: center; gap: 8px; color: var(--text-3); font-size: var(--ui-font-small); }
 .board-card-where { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .board-card-age { flex: none; font-variant-numeric: tabular-nums; }
-.diff-files-count { padding:4px 8px; color:var(--text-3); font-size:var(--ui-font-small); border-bottom:1px solid var(--line); }
+.diff-files-count { padding:4px 8px; color:var(--text-3); font-size:var(--ui-font-small); }
 .diff-file-viewed { margin-left:auto; color:var(--done); }

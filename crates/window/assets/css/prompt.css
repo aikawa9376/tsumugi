@@ -1,4 +1,4 @@
-.prompt { position: absolute; left: 14px; right: 14px; bottom: 14px; background: var(--raised); border: 1px solid var(--line-strong);
+.prompt { position: absolute; left: 14px; right: 14px; bottom: 14px; background: var(--raised); border: 1px solid transparent;
   border-radius: 10px; box-shadow: 0 -6px 30px var(--shadow); }
 .prompt.focused { border-color: var(--focus-border); }
 /* Claude Code's bash mode, in its pink. */

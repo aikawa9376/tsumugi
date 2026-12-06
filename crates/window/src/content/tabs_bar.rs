@@ -114,10 +114,18 @@ pub(super) fn TabsBar(
         .map(|(place, at)| (place, at, rows[at].clone()))
         .collect();
     let hosts = app.hosts.read();
+    let groups: Vec<bool> = laid
+        .iter()
+        .map(|(_, _, row)| row.0.is_conversation())
+        .collect();
     let tabs: Vec<Element> = laid
         .into_iter()
-        .map(|(place, at, (tab, name, code, state, mark, count, focused))| {
+        .enumerate()
+        .map(|(n, (place, at, (tab, name, code, state, mark, count, focused)))| {
             let is_active = at == shown_at;
+            let conversation_tab = groups[n];
+            // The first tab of the other group stands a little apart.
+            let apart = n > 0 && groups[n - 1] != conversation_tab;
             let shell = match &tab {
                 Tab::Terminal(environment, id) => Some(runs_of(
                     tree_view::terminals(hosts.work(environment)),
@@ -127,6 +135,8 @@ pub(super) fn TabsBar(
             };
             let class = [
                 Some("tab"),
+                Some(if conversation_tab { "conversation" } else { "tool" }),
+                apart.then_some("apart"),
                 is_active.then_some("active"),
                 shell.is_some().then_some("shell"),
                 (dropping == Some(Some(DropAt::Tab(at)))).then_some("drop"),
@@ -153,12 +163,11 @@ pub(super) fn TabsBar(
                     onmousemove: move |e: Event<MouseData>| hover(app, e, place, dragging),
                     oncontextmenu: menu_opener(app, target),
                     span { class: "tab-number", "{number}" }
+                    if let Some(runs) = shell { TerminalMark { runs } }
+                    else { PlaceMark { icon: kind_icon(&tab), size: 13 } }
                     if let Some((g, icon, tip)) = glyph_class {
                         StateGlyph { class: g, icon, size: 13, title: tip }
                     }
-                    if let Some(runs) = shell { TerminalMark { runs } }
-                    if matches!(tab, Tab::Draft { .. }) { PlaceMark { icon: Icon::MessagePlus, size: 13 } }
-                    if matches!(tab, Tab::Browser { .. }) { PlaceMark { icon: Icon::World, size: 13 } }
                     if let (Tab::Session(environment, id), true) = (&tab, is_active) {
                         SessionName {
                             environment: environment.clone(), id: id.clone(), name: name.clone(), place: RenamePlace::Tab,
@@ -168,7 +177,9 @@ pub(super) fn TabsBar(
                         span { class: "tab-code", title: "The code it keeps", "{code}" }
                     }
                     SessionMark { mark }
-                    span { class: "tab-count", title: "{windows}", "{count}" }
+                    if count > 1 {
+                        span { class: "tab-count", title: "{windows}", "{count}" }
+                    }
                     if has_draft {
                         DraftMark {}
                     }
@@ -214,6 +225,23 @@ pub(super) fn TabsBar(
     }
 }
 
+/// The icon that tells the kind of the thing a tab shows: a conversation or
+/// a tool.
+fn kind_icon(tab: &Tab) -> Icon {
+    match tab {
+        Tab::Session(..) => Icon::Message,
+        Tab::Draft { .. } => Icon::MessagePlus,
+        Tab::Terminal(..) => Icon::Terminal2,
+        Tab::Browser { .. } => Icon::World,
+        Tab::Viewer(..) => Icon::FileText,
+        Tab::Drawn { .. } => Icon::Photo,
+        Tab::Diff { .. } => Icon::FileDiff,
+        Tab::GitHub { .. } => Icon::BrandGithub,
+        Tab::CheckLog { .. } => Icon::ListTree,
+        Tab::Board(_) => Icon::LayoutDashboard,
+    }
+}
+
 /// The pointer pressed the tab at `tab`, to drag it, or its focused window
 /// `window`.
 fn press(app: AppCtx, e: Event<MouseData>, tab: usize, window: WindowId) {
@@ -243,4 +271,29 @@ fn hover(app: AppCtx, e: Event<MouseData>, at: usize, dragging: bool) {
         y: pos.y,
         over: Some(DropAt::Tab(at)),
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tsumugi_model::EnvironmentId;
+
+    #[test]
+    fn a_conversation_is_marked_by_a_message_and_every_tool_by_an_icon_of_its_own() {
+        let here = EnvironmentId::default();
+        assert_eq!(
+            kind_icon(&Tab::Session(here.clone(), "a".into())),
+            Icon::Message
+        );
+        let tools = [
+            kind_icon(&Tab::Terminal(here.clone(), 1)),
+            kind_icon(&Tab::Viewer(here.clone(), "/r/a.md".into())),
+            kind_icon(&Tab::Board(here)),
+        ];
+        assert!(tools.iter().all(|i| *i != Icon::Message));
+        assert_eq!(
+            tools.iter().collect::<std::collections::HashSet<_>>().len(),
+            tools.len()
+        );
+    }
 }

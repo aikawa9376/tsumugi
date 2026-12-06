@@ -20,6 +20,21 @@ pub enum Opening {
     InWindow(WindowId),
 }
 
+/// Which of the two groups a tab lies in: the conversations first, the tools
+/// after them.
+pub trait Grouped {
+    /// Whether this is an agent's conversation, and not a tool.
+    fn conversation(&self) -> bool;
+}
+
+#[cfg(test)]
+impl Grouped for &str {
+    /// In tests, the names that start with `s` stand for sessions.
+    fn conversation(&self) -> bool {
+        self.starts_with('s')
+    }
+}
+
 /// The content's tabs, the one shown, and the one shown before it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Content<T> {
@@ -163,32 +178,6 @@ impl<T: Clone + PartialEq> Content<T> {
         true
     }
 
-    /// Show `thing` in a new tab after the one shown.
-    pub fn open_tab(&mut self, thing: T) {
-        let w = self.window(thing);
-        let at = if self.tabs.is_empty() {
-            0
-        } else {
-            self.current + 1
-        };
-        self.tabs.insert(at, ContentTab::single(w.id, w));
-        self.show_added(at);
-    }
-
-    /// Add `thing` in a new tab where [`Self::open_tab`] would, the tab shown
-    /// staying shown; with nothing open, it is shown.
-    pub fn open_behind(&mut self, thing: T) {
-        if self.tabs.is_empty() {
-            return self.open_tab(thing);
-        }
-        let w = self.window(thing);
-        let at = self.current + 1;
-        self.tabs.insert(at, ContentTab::single(w.id, w));
-        if self.current >= at {
-            self.current += 1;
-        }
-    }
-
     /// Show the tab just added at `at`; the only tab is shown with none
     /// shown before it.
     fn show_added(&mut self, at: usize) {
@@ -196,30 +185,6 @@ impl<T: Clone + PartialEq> Content<T> {
             self.current = 0;
         } else {
             self.set_current(at);
-        }
-    }
-
-    /// Open `thing`: go to a window of any tab showing it, or else show it
-    /// in a new tab.
-    pub fn open(&mut self, thing: T) {
-        self.open_in(thing, Opening::Existing);
-    }
-
-    /// Show `thing` where `how` says; in a new tab when nothing is open.
-    pub fn open_in(&mut self, thing: T, how: Opening) {
-        match how {
-            Opening::Existing => {
-                if !self.reveal(&thing) {
-                    self.open_tab(thing);
-                }
-            }
-            Opening::Split(axis) => self.split(axis, thing),
-            Opening::Tab => self.open_tab(thing),
-            Opening::InWindow(id) => {
-                if !self.replace_window(id, thing.clone()) {
-                    self.open_in(thing, Opening::Existing);
-                }
-            }
         }
     }
 
@@ -238,18 +203,6 @@ impl<T: Clone + PartialEq> Content<T> {
         self.set_current(at);
         self.focus(id);
         true
-    }
-
-    /// Split the focused window along `axis`, the new window after it showing
-    /// `thing` and taking the focus.
-    pub fn split(&mut self, axis: Axis, thing: T) {
-        if self.tabs.is_empty() {
-            return self.open_tab(thing);
-        }
-        let w = self.window(thing);
-        if let Some(tab) = self.current_mut() {
-            tab.insert_beside(axis, w);
-        }
     }
 
     /// Go to where `thing` is shown: a window of the shown tab, or else of
@@ -790,6 +743,86 @@ impl<T: Clone + PartialEq> Content<T> {
         self.tabs = kept;
         self.current = cursor::within(before, self.tabs.len());
         self.keep_last();
+    }
+}
+
+impl<T: Clone + PartialEq + Grouped> Content<T> {
+    /// Where a new tab for `thing` goes: after the one shown, but not across
+    /// the line between the conversations, which come first, and the tools.
+    fn place_for(&self, thing: &T) -> usize {
+        if self.tabs.is_empty() {
+            return 0;
+        }
+        let after = self.current + 1;
+        let end_of_conversations = self
+            .tabs
+            .iter()
+            .rposition(|t| t.focused().shows.conversation())
+            .map_or(0, |at| at + 1);
+        if thing.conversation() {
+            after.min(end_of_conversations)
+        } else {
+            after.max(end_of_conversations)
+        }
+    }
+
+    /// Show `thing` in a new tab after the one shown, or at the end of its
+    /// group when the one shown is of the other.
+    pub fn open_tab(&mut self, thing: T) {
+        let at = self.place_for(&thing);
+        let w = self.window(thing);
+        self.tabs.insert(at, ContentTab::single(w.id, w));
+        self.show_added(at);
+    }
+
+    /// Add `thing` in a new tab where [`Self::open_tab`] would, the tab shown
+    /// staying shown; with nothing open, it is shown.
+    pub fn open_behind(&mut self, thing: T) {
+        if self.tabs.is_empty() {
+            return self.open_tab(thing);
+        }
+        let at = self.place_for(&thing);
+        let w = self.window(thing);
+        self.tabs.insert(at, ContentTab::single(w.id, w));
+        if self.current >= at {
+            self.current += 1;
+        }
+    }
+
+    /// Open `thing`: go to a window of any tab showing it, or else show it
+    /// in a new tab.
+    pub fn open(&mut self, thing: T) {
+        self.open_in(thing, Opening::Existing);
+    }
+
+    /// Show `thing` where `how` says; in a new tab when nothing is open.
+    pub fn open_in(&mut self, thing: T, how: Opening) {
+        match how {
+            Opening::Existing => {
+                if !self.reveal(&thing) {
+                    self.open_tab(thing);
+                }
+            }
+            Opening::Split(axis) => self.split(axis, thing),
+            Opening::Tab => self.open_tab(thing),
+            Opening::InWindow(id) => {
+                if !self.replace_window(id, thing.clone()) {
+                    self.open_in(thing, Opening::Existing);
+                }
+            }
+        }
+    }
+
+    /// Split the focused window along `axis`, the new window after it showing
+    /// `thing` and taking the focus.
+    pub fn split(&mut self, axis: Axis, thing: T) {
+        if self.tabs.is_empty() {
+            return self.open_tab(thing);
+        }
+        let w = self.window(thing);
+        if let Some(tab) = self.current_mut() {
+            tab.insert_beside(axis, w);
+        }
     }
 }
 
