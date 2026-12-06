@@ -36,6 +36,7 @@ class MainActivity : ComponentActivity() {
     private var localNetworkAllowed by mutableStateOf(false)
     private var permissionNeedsSettings by mutableStateOf(false)
     private var notificationsEnabled by mutableStateOf(false)
+    private var notificationKinds by mutableStateOf(NotificationKinds())
     private val requestLocalNetwork = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         localNetworkAllowed = granted
         permissionNeedsSettings = !granted && !shouldShowRequestPermissionRationale(ACCESS_LOCAL_NETWORK)
@@ -96,7 +97,7 @@ class MainActivity : ComponentActivity() {
                     App(
                         model,
                         onInstallUpdate = ::installUpdate,
-                        notifications = NotificationMenu(notificationsEnabled, ::toggleNotifications),
+                        notifications = NotificationMenu(notificationsEnabled, ::toggleNotifications, notificationKinds, ::chooseNotificationKinds),
                         onMachineEdited = { syncNotifications(restartMachine = it) },
                     )
                 } else {
@@ -135,7 +136,13 @@ class MainActivity : ComponentActivity() {
         intent.sessionNotificationTarget()?.let(model::openNotification)
     }
 
+    private fun chooseNotificationKinds(kinds: NotificationKinds) {
+        BackgroundNotifications.choose(this, kinds)
+        notificationKinds = kinds
+    }
+
     private fun refreshNotificationSetting() {
+        notificationKinds = BackgroundNotifications.kinds(this)
         notificationsEnabled = BackgroundNotifications.enabled(this) && canPostNotifications()
     }
 

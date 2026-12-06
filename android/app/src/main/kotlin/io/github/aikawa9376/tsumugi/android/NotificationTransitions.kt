@@ -5,36 +5,95 @@ import io.github.aikawa9376.tsumugi.core.SessionEntry
 
 internal data class SessionAlert(val target: SessionKey, val name: String, val status: String)
 
+/** What a notification is about, which the user switches on or off. */
+internal enum class NotificationLevel { Asks, Turn, Failed, Workers }
+
+/** Which notifications the user chose; only what waits on them is on to begin with. */
+internal data class NotificationKinds(
+    val asks: Boolean = true,
+    val turn: Boolean = false,
+    val failed: Boolean = false,
+    val workers: Boolean = false,
+) {
+    fun allows(level: NotificationLevel): Boolean = when (level) {
+        NotificationLevel.Asks -> asks
+        NotificationLevel.Turn -> turn
+        NotificationLevel.Failed -> failed
+        NotificationLevel.Workers -> workers
+    }
+
+    fun with(level: NotificationLevel, on: Boolean): NotificationKinds = when (level) {
+        NotificationLevel.Asks -> copy(asks = on)
+        NotificationLevel.Turn -> copy(turn = on)
+        NotificationLevel.Failed -> copy(failed = on)
+        NotificationLevel.Workers -> copy(workers = on)
+    }
+}
+
 internal class NotificationTransitions(private val machine: String) {
     private data class Wait(val kind: String, val number: ULong?)
 
     private var host: String? = null
     private var previous = emptyMap<String, Wait>()
 
-    fun take(host: String, sessions: List<SessionEntry>, viewing: SessionKey?): List<SessionAlert> {
+    /**
+     * The alerts for what [sessions] newly are. Every change is remembered
+     * whether [kinds] lets it notify or not, so switching a kind on later does
+     * not bring back what happened while it was off.
+     */
+    fun take(
+        host: String,
+        sessions: List<SessionEntry>,
+        viewing: SessionKey?,
+        kinds: NotificationKinds = NotificationKinds(),
+    ): List<SessionAlert> {
         val sameHost = this.host == host
         val next = mutableMapOf<String, Wait>()
         val alerts = mutableListOf<SessionAlert>()
         for (entry in sessions) {
-            val kind = when (val prompt = entry.prompt) {
-                is Prompt.Question -> "waiting for input"
-                is Prompt.AtWindow -> prompt.asks
-                is Prompt.Reply -> "done"
-                else -> "done".takeIf { entry.state == "done" }
-            } ?: continue
+            val kind = kindOf(entry) ?: continue
             val before = previous[entry.session]?.takeIf { sameHost && it.kind == kind }
             // The host can clear a wait number before its session listing changes.
             next[entry.session] = Wait(kind, entry.wait ?: before?.number)
             val newWait = entry.wait != null && before?.number != null && entry.wait != before.number
             val target = SessionKey(machine, entry.session)
-            if (sameHost && (before == null || newWait) && target != viewing) {
-                val badge = sessionStatus(entry).label
-                val status = if (entry.prompt is Prompt.Reply) "Turn finished · $badge" else badge
-                alerts += SessionAlert(target, entry.name, status)
+            if (sameHost && (before == null || newWait) && target != viewing && kinds.allows(levelOf(entry))) {
+                alerts += SessionAlert(target, entry.name, statusOf(entry))
             }
         }
         this.host = host
         previous = next
         return alerts
+    }
+
+    private fun kindOf(entry: SessionEntry): String? = when (val prompt = entry.prompt) {
+        is Prompt.Question -> "waiting for input"
+        is Prompt.AtWindow -> prompt.asks
+        is Prompt.Reply -> "done"
+        else -> when (entry.state) {
+            "done" -> "done"
+            "failed" -> "failed"
+            else -> null
+        }
+    }
+
+    private fun levelOf(entry: SessionEntry): NotificationLevel {
+        val worker = entry.parent != null
+        return when {
+            entry.prompt is Prompt.Question || entry.prompt is Prompt.AtWindow -> NotificationLevel.Asks
+            worker -> NotificationLevel.Workers
+            entry.state == "failed" -> NotificationLevel.Failed
+            else -> NotificationLevel.Turn
+        }
+    }
+
+    private fun statusOf(entry: SessionEntry): String {
+        val badge = sessionStatus(entry).label
+        return when {
+            entry.prompt is Prompt.Reply -> "Turn finished · $badge"
+            levelOf(entry) == NotificationLevel.Workers && entry.prompt !is Prompt.AtWindow &&
+                entry.prompt !is Prompt.Question -> "$badge · worker of ${entry.parentName.orEmpty().ifEmpty { "its opener" }}"
+            else -> badge
+        }
     }
 }

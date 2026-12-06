@@ -49,6 +49,27 @@ internal object BackgroundNotifications {
         preferences(context).edit().putBoolean(ENABLED, enabled).apply()
     }
 
+    /** The kinds of notification the user chose, for every machine. */
+    fun kinds(context: Context): NotificationKinds {
+        val saved = preferences(context)
+        val default = NotificationKinds()
+        return NotificationKinds(
+            asks = saved.getBoolean("kind_asks", default.asks),
+            turn = saved.getBoolean("kind_turn", default.turn),
+            failed = saved.getBoolean("kind_failed", default.failed),
+            workers = saved.getBoolean("kind_workers", default.workers),
+        )
+    }
+
+    fun choose(context: Context, kinds: NotificationKinds) {
+        preferences(context).edit()
+            .putBoolean("kind_asks", kinds.asks)
+            .putBoolean("kind_turn", kinds.turn)
+            .putBoolean("kind_failed", kinds.failed)
+            .putBoolean("kind_workers", kinds.workers)
+            .apply()
+    }
+
     fun asked(context: Context) = preferences(context).getBoolean(ASKED, false)
 
     fun markAsked(context: Context) {
@@ -205,7 +226,10 @@ class SessionNotificationService : Service() {
                             stopSelf()
                             return@post
                         }
-                        for (alert in transitions.take(workGeneration, sessions, work.visibleSession)) {
+                        for (alert in transitions.take(
+                            workGeneration, sessions, work.visibleSession,
+                            BackgroundNotifications.kinds(this@SessionNotificationService),
+                        )) {
                             postAlert(alert, machine?.name.orEmpty())
                         }
                     }

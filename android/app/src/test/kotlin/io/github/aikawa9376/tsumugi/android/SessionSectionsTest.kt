@@ -31,5 +31,7 @@ class SessionSectionsTest {
         prompt = prompt,
         lastUser = null,
         lastAgent = null,
+        parent = null,
+        parentName = null,
     )
 }
