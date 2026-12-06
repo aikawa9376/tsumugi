@@ -125,7 +125,7 @@ Tell the user which sessions you opened and why, in one short report.
   by hand; otherwise call `merge_worktree` with `resolve`, which brings the
   main branch into the worker's branch and starts a session there to resolve
   the conflicts, and merge again once that session reports.
-- Pass `close_issue` to close the issue the worker was started for once its
+- Pass `close_issue` to mark done the issue the worker was started for once its
   work is merged, and `remove` to delete its worktree and merged branch; the
   worktree stays while the worker or a terminal still works in it, so close
   the worker first with `close_session` and its `target` (it refuses while

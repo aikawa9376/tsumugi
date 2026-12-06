@@ -141,9 +141,9 @@ cannot act as another.
 - **`timeline`** returns every tree of the caller's timeline with its tasks'
   statuses, weights and notes, and each tree's progress.
 - **`create_local_issue`**, **`local_issues`**, **`local_issue`**,
-  **`order_local_issue`**, **`close_local_issue`**, **`reopen_local_issue`**
-  and **`cancel_local_issue`** save, list, read, order, close, reopen and
-  cancel local issues of the machine ([local issues](local-issues.md#from-an-agent)).
+  **`order_local_issue`**, **`close_local_issue`**, **`done_local_issue`**,
+  **`reopen_local_issue`** and **`cancel_local_issue`** save, list, read,
+  order, close, mark done, reopen and cancel local issues of the machine ([local issues](local-issues.md#from-an-agent)).
   An agent cannot start, retry or delete one.
 - **`bots`** lists a project's bots, **`bot_chat`** opens a bot's Home
   Chat, with a message for it if given, and **`bot_tidy`** tidies a bot's

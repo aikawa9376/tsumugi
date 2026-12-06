@@ -426,7 +426,7 @@ of the main checkout is ever lost to it:
   merge, and the question says so.
 
 The question names the [local issue](local-issues.md) the worktree's session
-was started for, which the merge closes. Once the branch is merged, the
+was started for, which the merge marks done. Once the branch is merged, the
 worktree is offered for deleting as above, with the loss told, its branch going
 with it.
 
