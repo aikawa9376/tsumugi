@@ -87,6 +87,11 @@ name the wait it answers; the host then types it only while the session
 still stands in that wait with its turn ended, and refuses it otherwise, so a
 wait answered from two places is answered once.
 
+Beside the waits the host tells which of the sessions whose turn ended wait
+for the user's reply and which only reported; a host that does not tell leaves
+every such session waiting. A window or phone that does not read it keeps
+reading the waits as it did.
+
 ## Answering a question
 
 Work protocol 22 adds an ask that answers the question with options a session

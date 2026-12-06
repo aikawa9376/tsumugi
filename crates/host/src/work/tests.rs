@@ -532,6 +532,52 @@ fn the_host_answers_hello_by_the_versions_both_speak() {
 }
 
 #[test]
+fn a_session_subscriber_is_told_whether_each_turn_that_ended_waits_for_a_reply() {
+    use tsumugi_model::State;
+    use tsumugi_protocol::SessionState;
+
+    let mut host = two_windows("a", "b");
+    host.handle(
+        LONE,
+        Request::HelloSessionStates {
+            versions: SPOKEN.to_vec(),
+        },
+    );
+    let sessions: Vec<Session> = [
+        ("asks", State::Done),
+        ("reports", State::Done),
+        ("busy", State::Working),
+    ]
+    .into_iter()
+    .map(|(id, state)| session(id).state(state).into())
+    .collect();
+    let sent = host.record([
+        TreeChange::Listed {
+            listed: Box::new(listed().sessions(sessions.clone()).build()),
+        },
+        TreeChange::Waits {
+            waits: [("asks".into(), 5), ("reports".into(), 6)].into(),
+            replies: Some(["asks".to_owned()].into()),
+        },
+    ]);
+    let Some(Event::SessionStates {
+        sessions: Some(told),
+    }) = to(LONE, sent).pop()
+    else {
+        panic!("the subscriber was told no states");
+    };
+    let reply = |id: &str| {
+        told.iter()
+            .find(|s: &&SessionState| s.id == id)
+            .unwrap()
+            .reply
+    };
+    assert_eq!(reply("asks"), Some(true));
+    assert_eq!(reply("reports"), Some(false));
+    assert_eq!(reply("busy"), None);
+}
+
+#[test]
 fn a_session_subscriber_sees_only_changes_to_the_states_that_can_notify() {
     use tsumugi_model::{State, Wait};
     use tsumugi_protocol::SessionState;
@@ -557,6 +603,7 @@ fn a_session_subscriber_sees_only_changes_to_the_states_that_can_notify() {
     let session: Session = session("a").state(state.clone()).into();
     let waits = TreeChange::Waits {
         waits: [("a".into(), 5)].into(),
+        replies: None,
     };
     let sent = host.record([
         TreeChange::Listed {
@@ -573,6 +620,7 @@ fn a_session_subscriber_sees_only_changes_to_the_states_that_can_notify() {
                 state,
                 rest: None,
                 wait: Some(5),
+                reply: None,
                 parent: None,
             }]),
         }]
@@ -591,7 +639,8 @@ fn a_session_subscriber_sees_only_changes_to_the_states_that_can_notify() {
         to(
             LONE,
             host.record([TreeChange::Waits {
-                waits: Default::default()
+                waits: Default::default(),
+                replies: None,
             }])
         )
         .is_empty()

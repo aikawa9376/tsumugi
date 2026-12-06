@@ -58,6 +58,11 @@ pub struct TreeWork {
     /// run of the host, so an answer can name the wait it answers.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub waits: BTreeMap<String, u64>,
+    /// Among the sessions whose turn ended, those that wait for the user's
+    /// reply; the others only reported. None from a host that does not
+    /// judge, which leaves every such session to be taken as waiting.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub replies: Option<BTreeSet<String>>,
     /// The sessions and terminals as last listed; none before the first
     /// list.
     pub listed: Option<Box<Listed>>,
@@ -152,9 +157,13 @@ pub enum TreeChange {
     Notices {
         notices: Vec<tsumugi_model::Notice>,
     },
-    /// The wait of each session that waits on the user.
+    /// The wait of each session that waits on the user, and which of the
+    /// sessions whose turn ended wait for a reply. A window that does not
+    /// know the second reads the first as it always did.
     Waits {
         waits: BTreeMap<String, u64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        replies: Option<BTreeSet<String>>,
     },
     /// How each worktree listed stands against its branch's base.
     Standings {
@@ -204,7 +213,10 @@ impl TreeWork {
             TreeChange::Checkpoints { checkpoints } => set(&mut self.checkpoints, checkpoints),
             TreeChange::Schedules { schedules } => set(&mut self.schedules, schedules),
             TreeChange::Notices { notices } => set(&mut self.notices, notices),
-            TreeChange::Waits { waits } => set(&mut self.waits, waits),
+            TreeChange::Waits { waits, replies } => {
+                let waited = set(&mut self.waits, waits);
+                set(&mut self.replies, replies) | waited
+            }
             TreeChange::Standings { standings } => set(&mut self.standings, standings),
             TreeChange::Listed { listed } => set(&mut self.listed, Some(listed)),
             TreeChange::Failing { error } => set(&mut self.failing, error),
@@ -294,6 +306,7 @@ mod tests {
     fn waits(waits: &[(&str, u64)]) -> TreeChange {
         TreeChange::Waits {
             waits: waits.iter().map(|(id, n)| (id.to_string(), *n)).collect(),
+            replies: None,
         }
     }
 

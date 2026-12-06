@@ -145,6 +145,9 @@ async fn dispatch(context: &Context, request: Request) -> Result<Value> {
         Command::Prompted { cleared } => prompted(context, &caller, cleared).await,
         Command::Here { dir } => super::moves::here(context, &caller, dir).await,
         Command::TimelineTasks(asked) => record_timeline(context, &caller, asked).await,
+        Command::AwaitReply => Ok(Value::String(
+            "Noted: this turn waits for the user's reply. End your turn now.".into(),
+        )),
         Command::Timeline => {
             let code = caller.code.clone();
             let entries = context.call(move |store| store.timeline_of(&code)).await?;

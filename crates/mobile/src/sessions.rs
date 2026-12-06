@@ -203,13 +203,19 @@ pub fn sessions(work: &WorkSnapshot) -> Vec<SessionEntry> {
         .tree
         .sessions()
         .map(|(workspace, session)| {
-            let wait = work
+            let held = work
                 .tree
                 .waits
                 .get(&session.id)
                 .copied()
                 .filter(|_| session.rest.is_none());
-            let read = wait.and_then(|_| transcript(work, session));
+            let reported = held.is_some()
+                && !waits_for_reply(
+                    &session.state,
+                    work.tree.replies.as_ref().map(|r| r.contains(&session.id)),
+                );
+            let wait = held.filter(|_| !reported);
+            let read = held.and_then(|_| transcript(work, session));
             let opener = listed.tree.opener(session);
             SessionEntry {
                 session: session.id.clone(),
@@ -224,6 +230,7 @@ pub fn sessions(work: &WorkSnapshot) -> Vec<SessionEntry> {
                     session.rest,
                     wait,
                     read.filter(|_| session.agent == Agent::Claude),
+                    reported,
                 ),
                 last_user: read.and_then(|read| last(read, Role::User)),
                 last_agent: read.and_then(|read| last(read, Role::Assistant)),
@@ -236,6 +243,19 @@ pub fn sessions(work: &WorkSnapshot) -> Vec<SessionEntry> {
     sessions
 }
 
+/// Whether a session in `state` whose host judged its end of turn as
+/// `judged` waits for the user's reply, as far as its turn ended: a host
+/// that does not judge leaves every turn that ended waiting.
+fn waits_for_reply(state: &State, judged: Option<bool>) -> bool {
+    *state != State::Done || judged.unwrap_or(true)
+}
+
+/// Whether the turn of the session `entry` ended with a report that waits
+/// for no reply.
+fn reported(entry: &SessionState) -> bool {
+    entry.wait.is_some() && !waits_for_reply(&entry.state, entry.reply)
+}
+
 pub fn notification_sessions(states: &[SessionState]) -> Vec<SessionEntry> {
     let opener = |entry: &SessionState| {
         let id = entry.parent.as_deref()?;
@@ -243,19 +263,22 @@ pub fn notification_sessions(states: &[SessionState]) -> Vec<SessionEntry> {
     };
     states
         .iter()
-        .map(|entry| SessionEntry {
-            session: entry.id.clone(),
-            name: entry.name.clone(),
-            workspace: String::new(),
-            agent: String::new(),
-            agent_key: String::new(),
-            state: status_word(&entry.state, entry.rest).into(),
-            wait: entry.wait,
-            prompt: prompt(&entry.state, entry.rest, entry.wait, None),
-            last_user: None,
-            last_agent: None,
-            parent: opener(entry).map(|opener| opener.id.clone()),
-            parent_name: opener(entry).map(|opener| opener.name.clone()),
+        .map(|entry| {
+            let wait = entry.wait.filter(|_| !reported(entry));
+            SessionEntry {
+                session: entry.id.clone(),
+                name: entry.name.clone(),
+                workspace: String::new(),
+                agent: String::new(),
+                agent_key: String::new(),
+                state: status_word(&entry.state, entry.rest).into(),
+                wait,
+                prompt: prompt(&entry.state, entry.rest, wait, None, reported(entry)),
+                last_user: None,
+                last_agent: None,
+                parent: opener(entry).map(|opener| opener.id.clone()),
+                parent_name: opener(entry).map(|opener| opener.name.clone()),
+            }
         })
         .collect()
 }
@@ -277,9 +300,15 @@ fn prompt(
     rest: Option<Rest>,
     wait: Option<u64>,
     read: Option<&TranscriptRead>,
+    reported: bool,
 ) -> Prompt {
     if rest.is_some() {
         return Prompt::Unavailable;
+    }
+    // Its turn ended with a report that waits for no reply: a message it
+    // is sent is the next turn's, as any is to a session at rest.
+    if reported {
+        return Prompt::Message;
     }
     match (state, wait) {
         (State::Waiting(Wait::Input), Some(number)) => match read.and_then(pending_questions) {
@@ -569,6 +598,7 @@ mod tests {
             state: State::Idle,
             rest: None,
             wait: None,
+            reply: None,
             parent: parent.map(Into::into),
         };
         let entries = notification_sessions(&[
@@ -717,6 +747,71 @@ mod tests {
         assert_eq!(prompt("working"), &Prompt::Message);
         assert_eq!(prompt("starting"), &Prompt::Unavailable);
         assert_eq!(prompt("sleep"), &Prompt::Unavailable);
+    }
+
+    #[test]
+    fn a_turn_that_only_reported_is_a_message_to_send_and_waits_on_no_one() {
+        let work = |replies: Option<&[&str]>| {
+            snapshot()
+                .listed(listed().sessions([
+                    session("asks").state(State::Done),
+                    session("reports").state(State::Done),
+                ]))
+                .with(|w| {
+                    w.tree
+                        .waits
+                        .extend([("asks".into(), 1), ("reports".into(), 2)]);
+                    w.tree.replies =
+                        replies.map(|ids| ids.iter().map(|id| id.to_string()).collect());
+                })
+                .build()
+        };
+        let judged = sessions(&work(Some(&["asks"])));
+        let find = |id| judged.iter().find(|s| s.session == id).unwrap();
+        assert_eq!(
+            (&find("asks").prompt, find("asks").wait),
+            (&Prompt::Reply { wait: 1 }, Some(1))
+        );
+        assert_eq!(
+            (&find("reports").prompt, find("reports").wait),
+            (&Prompt::Message, None)
+        );
+        assert_eq!(find("reports").state, "done");
+
+        // A host that does not judge leaves every turn that ended waiting.
+        let unjudged = sessions(&work(None));
+        assert!(
+            unjudged
+                .iter()
+                .all(|s| matches!(s.prompt, Prompt::Reply { .. }) && s.wait.is_some())
+        );
+    }
+
+    #[test]
+    fn the_notification_stream_tells_a_turn_that_only_reported_from_one_that_waits_for_a_reply() {
+        let state = |id: &str, wait, reply| SessionState {
+            id: id.into(),
+            name: id.into(),
+            state: State::Done,
+            rest: None,
+            wait,
+            reply,
+            parent: None,
+        };
+        let entries = notification_sessions(&[
+            state("asks", Some(1), Some(true)),
+            state("reports", Some(2), Some(false)),
+            state("unjudged", Some(3), None),
+            state("answered", None, Some(true)),
+        ]);
+        let find = |id| entries.iter().find(|s| s.session == id).unwrap();
+        assert_eq!(find("asks").prompt, Prompt::Reply { wait: 1 });
+        assert_eq!(
+            (&find("reports").prompt, find("reports").wait),
+            (&Prompt::Message, None)
+        );
+        assert_eq!(find("unjudged").prompt, Prompt::Reply { wait: 3 });
+        assert_eq!(find("answered").prompt, Prompt::Unavailable);
     }
 
     #[test]

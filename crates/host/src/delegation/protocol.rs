@@ -125,6 +125,8 @@ pub enum Command {
     TimelineTasks(TimelineTasks),
     /// The caller's timeline as it stands.
     Timeline,
+    /// The caller says the turn it ends waits for the user's reply.
+    AwaitReply,
     /// The oldest message waiting for the caller, as its agent is to read it.
     Next,
     Delivered {

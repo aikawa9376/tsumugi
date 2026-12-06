@@ -1,0 +1,283 @@
+//! Which sessions whose turn ended wait for the user's reply, the others
+//! having only reported: judged here, on the work host, from the end of
+//! each conversation, so that every window and phone shows the same.
+
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::sync::{LazyLock, Mutex};
+use std::time::{Duration, Instant};
+
+use tsumugi_agents::ConversationReader;
+use tsumugi_model::conversation::reply::awaits_reply;
+use tsumugi_model::{Session, State};
+
+/// How long after a turn ended its conversation is read again. An agent
+/// reports the end of a turn before it writes down the last of it.
+const SETTLE: Duration = Duration::from_secs(30);
+
+/// What the last look found of each session whose turn ended, by its id.
+#[derive(Debug, Default)]
+pub struct Replies {
+    ended: BTreeMap<String, Ended>,
+}
+
+#[derive(Debug, Clone, Copy)]
+struct Ended {
+    since: Instant,
+    awaits: bool,
+}
+
+/// Whether a session's turn ended and nothing else rests on it: a session
+/// that rests runs nothing to answer.
+fn ended(session: &Session) -> bool {
+    session.rest.is_none() && session.state == State::Done
+}
+
+impl Replies {
+    /// The sessions among `sessions` whose conversation is to be read, as
+    /// their turn ended lately or was not judged yet.
+    pub fn to_read<'a>(
+        &self,
+        sessions: impl IntoIterator<Item = &'a Session>,
+        now: Instant,
+    ) -> Vec<&'a Session> {
+        sessions
+            .into_iter()
+            .filter(|s| ended(s))
+            .filter(|s| {
+                self.ended
+                    .get(&s.id)
+                    .is_none_or(|e| now.duration_since(e.since) < SETTLE)
+            })
+            .collect()
+    }
+
+    /// Look at `sessions` as listed now, with what reading the conversation
+    /// of each `read` said: the sessions whose turn ended waiting for a
+    /// reply. A session not read keeps what was found of it.
+    pub fn look<'a>(
+        &mut self,
+        sessions: impl IntoIterator<Item = &'a Session>,
+        read: &BTreeMap<String, bool>,
+        now: Instant,
+    ) -> BTreeSet<String> {
+        let mut after = BTreeMap::new();
+        for session in sessions.into_iter().filter(|s| ended(s)) {
+            let before = self.ended.get(&session.id).copied();
+            let awaits = read
+                .get(&session.id)
+                .copied()
+                .or(before.map(|e| e.awaits))
+                .unwrap_or(false);
+            after.insert(
+                session.id.clone(),
+                Ended {
+                    since: before.map_or(now, |e| e.since),
+                    awaits,
+                },
+            );
+        }
+        self.ended = after;
+        self.ended
+            .iter()
+            .filter(|(_, e)| e.awaits)
+            .map(|(id, _)| id.clone())
+            .collect()
+    }
+}
+
+/// A conversation's reader, with the conversation it reads: the session may
+/// go on in another.
+type Held = (String, Box<dyn ConversationReader>);
+
+/// The reader of each conversation read, by its session's id.
+static READERS: LazyLock<Mutex<HashMap<String, Held>>> = LazyLock::new(Default::default);
+
+static REPLIES: Mutex<Option<Replies>> = Mutex::new(None);
+
+/// The sessions among `sessions` whose turn ended waiting for the user's
+/// reply, judged by the end of their conversations.
+pub async fn look(sessions: &[Session]) -> BTreeSet<String> {
+    let to_read: Vec<Session> = REPLIES
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get_or_insert_with(Replies::default)
+        .to_read(sessions, Instant::now())
+        .into_iter()
+        .cloned()
+        .collect();
+    let mut read = BTreeMap::new();
+    for session in &to_read {
+        if let Some(awaits) = judge(session).await {
+            read.insert(session.id.clone(), awaits);
+        }
+    }
+    let kept: Vec<&str> = to_read.iter().map(|s| s.id.as_str()).collect();
+    READERS
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .retain(|id, _| kept.contains(&id.as_str()));
+    REPLIES
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get_or_insert_with(Replies::default)
+        .look(sessions, &read, Instant::now())
+}
+
+/// Whether the conversation of `session` ends waiting for a reply; none
+/// where it cannot be read, which its agent may write down nowhere.
+async fn judge(session: &Session) -> Option<bool> {
+    if session.session_id.is_empty() {
+        return None;
+    }
+    let held = READERS
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .remove(&session.id)
+        .filter(|(conversation, _)| *conversation == session.session_id);
+    let reader = match held {
+        Some((_, reader)) => reader,
+        None => {
+            let context = crate::programs::of_session(session).await.ok()?;
+            tsumugi_agents::adapter(session.agent).transcript(
+                &context,
+                &crate::paths::home(),
+                session,
+            )?
+        }
+    };
+    let (reader, awaits) = crate::environment::spawn_blocking(move || {
+        let mut reader = reader;
+        reader.read();
+        let awaits = awaits_reply(&reader.messages());
+        (reader, awaits)
+    })
+    .await
+    .ok()?;
+    READERS
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .insert(session.id.clone(), (session.session_id.clone(), reader));
+    Some(awaits)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tsumugi_model::Wait;
+    use tsumugi_model::testing::session;
+
+    fn listed(states: &[(&str, State)]) -> Vec<Session> {
+        states
+            .iter()
+            .map(|(id, state)| session(*id).state(state.clone()).build())
+            .collect()
+    }
+
+    fn read(verdicts: &[(&str, bool)]) -> BTreeMap<String, bool> {
+        verdicts
+            .iter()
+            .map(|(id, v)| (id.to_string(), *v))
+            .collect()
+    }
+
+    fn ids(replies: &BTreeSet<String>) -> Vec<&str> {
+        replies.iter().map(String::as_str).collect()
+    }
+
+    #[test]
+    fn only_a_turn_that_ended_waiting_for_a_reply_is_one_that_waits() {
+        let mut replies = Replies::default();
+        let sessions = listed(&[("a", State::Done), ("b", State::Done)]);
+
+        let waits = replies.look(
+            &sessions,
+            &read(&[("a", true), ("b", false)]),
+            Instant::now(),
+        );
+
+        assert_eq!(ids(&waits), ["a"]);
+    }
+
+    #[test]
+    fn a_session_not_working_down_to_a_turn_that_ended_waits_for_no_reply() {
+        let mut replies = Replies::default();
+        let sessions = listed(&[
+            ("working", State::Working),
+            ("asking", State::Waiting(Wait::Input)),
+            ("idle", State::Idle),
+        ]);
+        let all = read(&[("working", true), ("asking", true), ("idle", true)]);
+
+        assert!(replies.look(&sessions, &all, Instant::now()).is_empty());
+    }
+
+    #[test]
+    fn a_session_that_rests_waits_for_no_reply() {
+        let mut replies = Replies::default();
+        let sessions = vec![
+            session("a")
+                .state(State::Done)
+                .rest(tsumugi_model::Rest::Hibernated)
+                .build(),
+        ];
+
+        assert!(
+            replies
+                .look(&sessions, &read(&[("a", true)]), Instant::now())
+                .is_empty()
+        );
+    }
+
+    #[test]
+    fn a_turn_not_read_yet_is_judged_not_to_wait_until_it_is() {
+        let mut replies = Replies::default();
+        let sessions = listed(&[("a", State::Done)]);
+        let now = Instant::now();
+
+        assert!(replies.look(&sessions, &read(&[]), now).is_empty());
+        assert_eq!(replies.to_read(&sessions, now).len(), 1);
+        assert_eq!(
+            ids(&replies.look(&sessions, &read(&[("a", true)]), now)),
+            ["a"]
+        );
+    }
+
+    #[test]
+    fn what_was_found_stays_while_the_conversation_is_not_read_again() {
+        let mut replies = Replies::default();
+        let sessions = listed(&[("a", State::Done)]);
+        let now = Instant::now();
+        replies.look(&sessions, &read(&[("a", true)]), now);
+
+        let again = replies.look(&sessions, &read(&[]), now + SETTLE * 2);
+
+        assert_eq!(ids(&again), ["a"]);
+    }
+
+    #[test]
+    fn the_end_of_a_turn_is_read_again_until_it_settles() {
+        let mut replies = Replies::default();
+        let sessions = listed(&[("a", State::Done)]);
+        let now = Instant::now();
+        replies.look(&sessions, &read(&[("a", false)]), now);
+
+        assert_eq!(replies.to_read(&sessions, now + SETTLE / 2).len(), 1);
+        assert!(replies.to_read(&sessions, now + SETTLE * 2).is_empty());
+        // What the last reading found is taken as it was found.
+        let waits = replies.look(&sessions, &read(&[("a", true)]), now + SETTLE / 2);
+        assert_eq!(ids(&waits), ["a"]);
+    }
+
+    #[test]
+    fn a_turn_that_ends_again_after_working_is_judged_anew() {
+        let mut replies = Replies::default();
+        let now = Instant::now();
+        let done = listed(&[("a", State::Done)]);
+        replies.look(&done, &read(&[("a", true)]), now);
+        replies.look(&listed(&[("a", State::Working)]), &read(&[]), now);
+
+        let later = now + SETTLE * 3;
+        assert!(replies.look(&done, &read(&[]), later).is_empty());
+        assert_eq!(replies.to_read(&done, later).len(), 1);
+    }
+}

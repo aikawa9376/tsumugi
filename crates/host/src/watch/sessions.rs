@@ -96,6 +96,7 @@ pub(super) async fn watch(mut watched: Watched) {
                     },
                     TreeChange::Waits {
                         waits: crate::waits::look(&sessions),
+                        replies: Some(crate::replies::look(&sessions).await),
                     },
                 ]);
                 let started = ran.started(&tree(&[]), &sessions, &terminals);
