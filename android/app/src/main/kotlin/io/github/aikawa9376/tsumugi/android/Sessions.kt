@@ -100,9 +100,6 @@ internal fun sessionPanes(widthDp: Float, hasSession: Boolean): SessionPanes = w
     else -> SessionPanes.List
 }
 
-internal fun sessionSections(sessions: List<SessionEntry>): Pair<List<SessionEntry>, List<SessionEntry>> =
-    sessions.partition { it.wait != null || it.prompt is Prompt.AtWindow || it.prompt is Prompt.Question }
-
 /** The words for the menu's sign-in row and, when there is something to say, under it. */
 internal fun agentLoginMenu(profiles: List<AgentLoginProfile>?, attempt: LoginAttempt?): Pair<String, String?>? {
     if (profiles == null && attempt == null) return null
@@ -345,6 +342,7 @@ private fun WorkContent(
                                             onSend = onSend,
                                             onAllowAnotherSend = onAllowAnotherSend,
                                             onChoose = onChoose,
+                                            onOpenSession = { open(SessionKey(machine.key, it)) },
                                         )
                                     }
                                 }
@@ -456,6 +454,10 @@ private fun TsumugiBar(
     notifications: NotificationMenu,
 ) {
     var menu by remember { mutableStateOf(false) }
+    var choosingKinds by remember { mutableStateOf(false) }
+    if (choosingKinds) {
+        NotificationSettingsDialog(notifications.kinds, notifications.choose) { choosingKinds = false }
+    }
     val colors = MaterialTheme.colorScheme
     val statusColor = when (standing) {
         Standing.Live -> colors.primary
@@ -515,6 +517,10 @@ private fun TsumugiBar(
                             notifications.toggle()
                         },
                     )
+                    DropdownMenuItem(text = { Text("Notification settings…") }, onClick = {
+                        menu = false
+                        choosingKinds = true
+                    })
                 }
             }
         },
@@ -530,7 +536,16 @@ private fun SessionList(
     onBots: () -> Unit,
     onOpen: (String) -> Unit,
 ) {
+    val tree = remember(screen.sessions) { SessionTree(screen.sessions) }
     val (waiting, other) = remember(screen.sessions) { sessionSections(screen.sessions) }
+    var opened by rememberSaveable { mutableStateOf(ArrayList<String>()) }
+    val rows = SessionRows(
+        tree = tree,
+        selectedId = selectedId,
+        opened = opened,
+        onToggle = { id -> opened = ArrayList(if (id in opened) opened - id else opened + id) },
+        onOpen = onOpen,
+    )
     Box(modifier, contentAlignment = Alignment.TopCenter) {
         Column(Modifier.fillMaxSize()) {
             Row(
@@ -560,9 +575,7 @@ private fun SessionList(
                     item(key = "waiting-heading") {
                         SectionHeading("Waiting on you · ${waiting.size}", Modifier.padding(bottom = 2.dp))
                     }
-                    items(waiting, key = { "session/${it.session}" }) {
-                        SessionCard(it, selectedId == it.session) { onOpen(it.session) }
-                    }
+                    items(waiting, key = { "session/${it.session}" }) { rows.Branch(it, depth = 0) }
                 }
                 if (other.isNotEmpty()) {
                     if (waiting.isNotEmpty()) {
@@ -570,9 +583,7 @@ private fun SessionList(
                             SectionHeading("Other sessions", Modifier.padding(top = 12.dp, bottom = 2.dp))
                         }
                     }
-                    items(other, key = { "session/${it.session}" }) {
-                        SessionCard(it, selectedId == it.session) { onOpen(it.session) }
-                    }
+                    items(other, key = { "session/${it.session}" }) { rows.Branch(it, depth = 0) }
                 }
                 if (screen.sessions.isEmpty() && screen.standing == Standing.Live) {
                     item(key = "empty") {
@@ -594,8 +605,15 @@ private fun SectionHeading(title: String, modifier: Modifier = Modifier) {
     )
 }
 
+/** A session's row: [caption] says whose worker it is, and [below] holds what folds into it. */
 @Composable
-private fun SessionCard(session: SessionEntry, isSelected: Boolean, onOpen: () -> Unit) {
+internal fun SessionCard(
+    session: SessionEntry,
+    isSelected: Boolean,
+    caption: String?,
+    below: @Composable () -> Unit,
+    onOpen: () -> Unit,
+) {
     val colors = MaterialTheme.colorScheme
     Surface(
         onClick = onOpen,
@@ -610,6 +628,13 @@ private fun SessionCard(session: SessionEntry, isSelected: Boolean, onOpen: () -
         ) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.Top) {
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    if (caption != null) {
+                        Text(
+                            "↳ $caption", color = colors.onSurfaceVariant,
+                            style = MaterialTheme.typography.labelMedium,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                     NameWithStatus(session, MaterialTheme.typography.titleMedium, maxLines = 2)
                     SessionContext(session)
                 }
@@ -617,6 +642,7 @@ private fun SessionCard(session: SessionEntry, isSelected: Boolean, onOpen: () -
             }
             session.lastAgent?.let { SessionPreview(session.agent, it) }
             session.lastUser?.let { SessionPreview("You", it) }
+            below()
         }
     }
 }

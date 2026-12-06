@@ -391,10 +391,11 @@ fn overview(work: &WorkSnapshot) -> Overview {
                 }
                 State::Done => {
                     counts.done += 1;
-                    work.tree
-                        .waits
-                        .contains_key(&session.id)
-                        .then(|| "its turn ended".to_owned())
+                    // A worker's turn ending is reported to the session that
+                    // opened it, not to the user.
+                    (work.tree.waits.contains_key(&session.id)
+                        && listed.tree.opener(session).is_none())
+                    .then(|| "its turn ended".to_owned())
                 }
                 State::Failed => {
                     counts.failed += 1;
@@ -784,6 +785,33 @@ mod tests {
                 ("Broken", "failed", "tsumugi"),
             ]
         );
+    }
+
+    #[test]
+    fn the_overview_leaves_out_a_worker_whose_turn_ended_but_not_one_that_asks() {
+        use tsumugi_model::SessionId;
+        let lead = SessionId::new();
+        let mut work = work(Vec::new(), &[]);
+        let sessions = [
+            session("lead").delegation(lead).state(State::Working),
+            session("ended")
+                .name("Ended")
+                .parent(lead)
+                .state(State::Done),
+            session("asks")
+                .name("Asks")
+                .parent(lead)
+                .state(State::Waiting(Wait::Permission)),
+        ];
+        work.tree.listed.as_mut().unwrap().tree.workspaces[0].worktrees[0].sessions =
+            sessions.into_iter().map(Into::into).collect();
+        work.tree.waits.insert("ended".into(), 3);
+
+        let overview = board(&work).overview;
+
+        assert_eq!(overview.sessions.done, 1);
+        let needs: Vec<_> = overview.needs_you.iter().map(|n| n.name.as_str()).collect();
+        assert_eq!(needs, ["Asks"]);
     }
 
     #[test]

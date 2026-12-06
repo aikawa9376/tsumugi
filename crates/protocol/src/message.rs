@@ -137,6 +137,10 @@ pub struct SessionState {
     pub state: State,
     pub rest: Option<Rest>,
     pub wait: Option<u64>,
+    /// The listed session that opened this one. It is left out when none did,
+    /// so a window that does not know it reads what it always read.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent: Option<String>,
 }
 
 /// What the work host tells a window.

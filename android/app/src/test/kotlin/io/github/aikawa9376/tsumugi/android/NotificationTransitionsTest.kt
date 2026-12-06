@@ -66,9 +66,75 @@ class NotificationTransitionsTest {
         assertEquals(SessionKey("work", "session"), alert.target)
     }
 
-    private fun listing(entry: SessionEntry, viewing: SessionKey? = null) =
-        tracker.take("host", listOf(entry), viewing)
+    @Test
+    fun only_the_kinds_switched_on_notify_and_a_change_made_while_a_kind_was_off_stays_quiet_later() {
+        val asksOnly = NotificationKinds()
+        listing(working, kinds = asksOnly)
+        assertEquals(emptyList<SessionAlert>(), listing(reply, kinds = asksOnly))
+        assertEquals(emptyList<SessionAlert>(), listing(reply, kinds = everything))
+        assertEquals(1, listing(permission, kinds = asksOnly).size)
+        listing(working, kinds = asksOnly)
+        assertEquals(emptyList<SessionAlert>(), listing(permission, kinds = NotificationKinds(asks = false)))
+        listing(working)
+        assertEquals(1, listing(reply, kinds = NotificationKinds(asks = false, turn = true)).size)
+    }
+
+    @Test
+    fun a_worker_s_turn_or_failure_notifies_as_its_report_and_its_question_as_any_question() {
+        val lead = session("working").copy(session = "lead", name = "Leader")
+        fun worker(state: String, prompt: Prompt = Prompt.Unavailable, wait: ULong? = null) =
+            session(state, prompt, wait).copy(parent = "lead", parentName = "Leader")
+        val reports = NotificationKinds(asks = false, workers = true)
+        val others = NotificationKinds(asks = true, turn = true, failed = true)
+        tracker.take("host", listOf(lead, worker("working")), null, reports)
+        assertEquals(
+            "Turn finished · Reporting to Leader",
+            tracker.take("host", listOf(lead, worker("done", Prompt.Reply(3uL), 3uL)), null, reports).single().status,
+        )
+        assertEquals(
+            emptyList<SessionAlert>(),
+            tracker.take("host", listOf(lead, worker("working")), null, others),
+        )
+        assertEquals(
+            emptyList<SessionAlert>(),
+            tracker.take("host", listOf(lead, worker("done", Prompt.Reply(4uL), 4uL)), null, others),
+        )
+        assertEquals(
+            "Failed · worker of Leader",
+            tracker.take("host", listOf(lead, worker("failed")), null, reports).single().status,
+        )
+        assertEquals(
+            "Waiting for permission",
+            tracker.take("host", listOf(lead, worker("waiting", Prompt.AtWindow("permission prompt"), 5uL)), null, others)
+                .single().status,
+        )
+    }
+
+    @Test
+    fun a_session_failing_notifies_once() {
+        val failed = session("failed")
+        val kinds = NotificationKinds(failed = true)
+        listing(working, kinds = kinds)
+        assertEquals("Failed", listing(failed, kinds = kinds).single().status)
+        assertEquals(emptyList<SessionAlert>(), listing(failed, kinds = kinds))
+    }
+
+    @Test
+    fun the_notification_kinds_start_with_questions_and_permission_requests_on_and_the_rest_off() {
+        val kinds = NotificationKinds()
+        assertEquals(
+            listOf(true, false, false, false),
+            NotificationLevel.entries.map(kinds::allows),
+        )
+        val chosen = kinds.with(NotificationLevel.Turn, true).with(NotificationLevel.Asks, false)
+        assertEquals(NotificationKinds(asks = false, turn = true), chosen)
+    }
+
+    private val everything = NotificationKinds(asks = true, turn = true, failed = true, workers = true)
+
+    private fun listing(entry: SessionEntry, viewing: SessionKey? = null, kinds: NotificationKinds = everything) =
+        tracker.take("host", listOf(entry), viewing, kinds)
 
     private fun session(state: String, prompt: Prompt = Prompt.Unavailable, wait: ULong? = null) =
-        SessionEntry("session", "Session", "test", "Claude Code", "claude", state, wait, prompt, null, null)
+        SessionEntry("session", "Session", "test", "Claude Code", "claude", state, wait, prompt, null, null, null, null)
 }

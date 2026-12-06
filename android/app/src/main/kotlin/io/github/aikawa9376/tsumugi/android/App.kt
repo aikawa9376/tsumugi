@@ -30,7 +30,12 @@ import io.github.aikawa9376.tsumugi.core.MachineEntry
 import io.github.aikawa9376.tsumugi.core.Standing
 import kotlinx.coroutines.delay
 
-internal data class NotificationMenu(val enabled: Boolean, val toggle: () -> Unit)
+internal data class NotificationMenu(
+    val enabled: Boolean,
+    val toggle: () -> Unit,
+    val kinds: NotificationKinds = NotificationKinds(),
+    val choose: (NotificationKinds) -> Unit = {},
+)
 
 @Composable
 internal fun App(
