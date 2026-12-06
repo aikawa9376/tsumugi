@@ -26,6 +26,21 @@ impl Conversation {
             return;
         }
         let at_ms = record["timestamp"].as_str().and_then(crate::time::epoch_ms);
+        if role == Role::User
+            && let Some(notice) = notice_of(record)
+        {
+            self.messages.push(Message {
+                role: Role::Assistant,
+                text: String::new(),
+                at_ms,
+                thinking: false,
+                tool: Some(notice),
+            });
+            return;
+        }
+        if super::from_the_system(record) {
+            return;
+        }
         let thinking = role == Role::Assistant && is_thinking(record);
         let content = &record["message"]["content"];
         let parts: Vec<Part> = match content {
@@ -147,6 +162,56 @@ impl Conversation {
     }
 }
 
+/// The notice Claude Code put in the user's turn that a task it ran in the
+/// background ended, as a call folded in among the others: what ended in
+/// its line, and what it returned to open. A worker's report that came
+/// through Tsumugi says whose it is.
+fn notice_of(record: &Value) -> Option<Tool> {
+    let text = flatten(&record["message"]["content"]);
+    let start = text.find("<task-notification>")?;
+    if !super::from_the_system(record) && start != 0 {
+        return None;
+    }
+    let tag = |name: &str| {
+        let (open, close) = (format!("<{name}>"), format!("</{name}>"));
+        let from = text.find(&open)? + open.len();
+        let len = text[from..].find(&close)?;
+        Some(text[from..from + len].trim().to_string())
+    };
+    let result = tag("result").unwrap_or_default();
+    let said = serde_json::from_str::<Value>(&result)
+        .ok()
+        .and_then(|v| v["message"]["content"].as_str().map(str::to_string));
+    let summary = said
+        .as_deref()
+        .and_then(|said| {
+            let mut lines = said.lines();
+            let who = lines.next()?.strip_prefix("[message] from ")?;
+            let who = who
+                .split(" working in ")
+                .next()
+                .unwrap_or(who)
+                .trim_end_matches(':');
+            let event = lines.next().unwrap_or_default().trim();
+            Some(if event.is_empty() {
+                who.to_string()
+            } else {
+                format!("{who}: {event}")
+            })
+        })
+        .or_else(|| tag("summary"))
+        .unwrap_or_else(|| "Background task".into());
+    let failed = matches!(tag("status").as_deref(), Some("failed" | "killed"));
+    Some(Tool {
+        id: tag("task-id").unwrap_or_default(),
+        name: tsumugi_model::conversation::tools::NOTICE.into(),
+        summary: summary.chars().take(120).collect(),
+        input: String::new(),
+        output: Some(kept(said.as_deref().unwrap_or(&result))),
+        failed,
+    })
+}
+
 /// The words of a tool's result, whatever shape it was recorded in.
 fn flatten(content: &Value) -> String {
     match content {
@@ -213,6 +278,7 @@ fn injected(text: &str) -> bool {
         "<command-",
         "<local-command",
         "<teammate-message",
+        "<task-notification>",
         "[message] from ",
         "[Request interrupted by user",
     ]
