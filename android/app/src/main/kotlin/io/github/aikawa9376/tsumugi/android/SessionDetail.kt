@@ -289,7 +289,7 @@ private fun Composer(
                 if (draft.canAllowAnotherSend) {
                     TextButton(onClick = onAllowAnotherSend) { Text("Allow another send") }
                 }
-                ComposerImages(draft, compactHeight, onRemoveImage)
+                ComposerImages(draft.attachments, draft.sending, compactHeight, onRemoveImage)
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.Bottom,

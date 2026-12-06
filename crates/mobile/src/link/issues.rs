@@ -1,27 +1,35 @@
-//! Saving an issue on the work machine.
+//! Saving an issue on the work machine, and changing one that is still open.
+
+use std::path::PathBuf;
 
 use tsumugi_model::NewLocalIssue;
+use tsumugi_model::references::with_references;
 use tsumugi_net::Remote;
 use tsumugi_protocol::{Ask, RemoteInfo, Request};
 
-use super::{apply, check_current, open_mutation, stamp, unknown};
+use super::{apply, check_current, keep_image, open_mutation, stamp, unknown};
+use crate::PromptImage;
 use crate::reply::{Outcome, settled};
 
 /// Save `issue` once, however often the same one is sent again: the work host
 /// keeps what an id was first saved with, and refuses the id for any other
-/// request. `Sent` says it was saved.
+/// request. `images` are kept on the work machine first, each confirmed, and
+/// their paths are named below the issue's words. `Sent` says it was saved.
 pub async fn create_issue(
     remote: &Remote,
     identity: &RemoteInfo,
-    issue: NewLocalIssue,
+    mut issue: NewLocalIssue,
+    images: &[PromptImage],
     still_current: impl FnOnce() -> bool,
 ) -> Outcome {
-    let request = Request::Ask {
-        asked: 1,
-        ask: Box::new(Ask::CreateLocalIssue(issue)),
-    };
     let applied = async {
         let (mut work, epoch) = open_mutation(remote, identity).await?;
+        let paths = keep_images(&mut work, identity, epoch, images).await?;
+        issue.body = with_references(&issue.body, &paths);
+        let request = Request::Ask {
+            asked: 1,
+            ask: Box::new(Ask::CreateLocalIssue(issue)),
+        };
         check_current(still_current)?;
         apply(&mut work, stamp(identity, epoch), request)
             .await
@@ -32,4 +40,52 @@ pub async fn create_issue(
         Ok(status) => settled(status),
         Err(outcome) => outcome,
     }
+}
+
+/// Give the issue `id` the title and words given, with the paths of `images`,
+/// kept first, named below the words. Setting the same words twice leaves
+/// them as one setting does, so asking again is safe.
+pub async fn edit_issue(
+    remote: &Remote,
+    identity: &RemoteInfo,
+    id: &str,
+    title: String,
+    body: String,
+    images: &[PromptImage],
+    still_current: impl FnOnce() -> bool,
+) -> Outcome {
+    let applied = async {
+        let (mut work, epoch) = open_mutation(remote, identity).await?;
+        let paths = keep_images(&mut work, identity, epoch, images).await?;
+        let request = Request::Ask {
+            asked: 1,
+            ask: Box::new(Ask::EditLocalIssue {
+                id: id.into(),
+                title: Some(title),
+                body: Some(with_references(&body, &paths)),
+            }),
+        };
+        check_current(still_current)?;
+        apply(&mut work, stamp(identity, epoch), request)
+            .await
+            .map_err(unknown)
+    }
+    .await;
+    match applied {
+        Ok(status) => settled(status),
+        Err(outcome) => outcome,
+    }
+}
+
+async fn keep_images(
+    work: &mut super::Work,
+    identity: &RemoteInfo,
+    epoch: u64,
+    images: &[PromptImage],
+) -> Result<Vec<PathBuf>, Outcome> {
+    let mut paths = Vec::with_capacity(images.len());
+    for image in images {
+        paths.push(keep_image(work, stamp(identity, epoch), &image.mime, &image.bytes).await?);
+    }
+    Ok(paths)
 }

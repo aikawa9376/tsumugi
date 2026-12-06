@@ -51,13 +51,18 @@ internal fun AttachImageButton(enabled: Boolean, onPick: (ImageSource) -> Unit, 
 }
 
 @Composable
-internal fun ComposerImages(draft: Draft, compactHeight: Boolean, onRemove: (DraftImage) -> Unit) {
-    if (draft.images.isNotEmpty()) {
+internal fun ComposerImages(
+    attachments: Attachments,
+    sending: Boolean,
+    compactHeight: Boolean,
+    onRemove: (DraftImage) -> Unit,
+) {
+    if (attachments.images.isNotEmpty()) {
         Row(
             Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            for ((index, image) in draft.images.withIndex()) key(image) {
+            for ((index, image) in attachments.images.withIndex()) key(image) {
                 val preview by produceState<ImageBitmap?>(null, image) {
                     value = withContext(Dispatchers.IO) {
                         val options = BitmapFactory.Options().apply { inSampleSize = 8 }
@@ -69,7 +74,7 @@ internal fun ComposerImages(draft: Draft, compactHeight: Boolean, onRemove: (Dra
                         Box(Modifier.size(if (compactHeight) 48.dp else 64.dp)) {
                             preview?.let { Image(it, contentDescription = "Attachment ${index + 1}", modifier = Modifier.matchParentSize()) }
                         }
-                        IconButton(onClick = { onRemove(image) }, enabled = !draft.sending) {
+                        IconButton(onClick = { onRemove(image) }, enabled = !sending) {
                             WorkspaceIcon(R.drawable.ic_x, Modifier.size(18.dp), description = "Remove image ${index + 1}")
                         }
                     }
@@ -77,8 +82,8 @@ internal fun ComposerImages(draft: Draft, compactHeight: Boolean, onRemove: (Dra
             }
         }
     }
-    if (draft.preparingImage) Text("Preparing image…", style = MaterialTheme.typography.bodySmall)
-    draft.imageProblem?.let {
+    if (attachments.preparing) Text("Preparing image…", style = MaterialTheme.typography.bodySmall)
+    attachments.problem?.let {
         Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
     }
 }

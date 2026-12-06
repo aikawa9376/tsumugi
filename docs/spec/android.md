@@ -205,11 +205,25 @@ says why and keeps the draft. When the app cannot tell whether it was saved,
 the sheet says so and offers to ask again, which saves it once, or to save it
 as a new issue.
 
+The sheet takes images as a message does: **Attach image** chooses a photo or
+takes one, and each attachment can be removed before saving. The images are
+uploaded to the work machine first, and the issue is saved only once every
+upload is confirmed; its request then names each image's path on a line of its
+own below the words, as the window does, so whoever works the issue can open
+them. An upload that fails saves nothing and keeps the draft.
+
 Choosing an issue shows its request, state, priority, what it waits for and
 what went wrong when it failed. **Ask a bot** there opens the
 [bots](#bots) to choose from, a project's task offering that project's bots,
 and the bot's Home Chat opens with "issue #12 を進めて" written in its input
 field. Nothing is sent until you send it.
+
+An issue that is still open has **Edit** there, which opens the same sheet
+with its title and request to change, and the same attachments, saved with
+**Save**. A project's task keeps its twenty-five characters. What was changed
+stays with the issue until it is saved, and an edit the app cannot tell was
+saved is asked again, which changes nothing a second time. The work machine
+refuses an edit of an issue that is no longer open, and the sheet says so.
 
 The app does not start, queue, cancel, close or delete an issue. To have one
 worked, ask a project's bot.
@@ -383,6 +397,13 @@ using the same signing key to begin receiving updates.
 - a written issue stays with its group, keeps its id across retries, and is cleared once saved
 - an issue that may have been saved is asked again with its own id, or saved as a new one with a new id
 - a task title is counted against twenty-five characters and an empty title cannot be saved
+- an issue is saved with the paths of its uploaded images on lines of their own, only once every upload is confirmed
+- a refused upload saves no issue
+- an open issue's title and request are changed through the work host's edit ask, and a task keeps its title limit
+- an issue that is not open, or not listed, is not edited by the phone, and a refused edit says why
+- an edit that may have been saved is asked again with nothing changed twice
+- an open issue shows Edit, which opens its words in the sheet, and the sheet takes images as a message does
+- what was changed in an issue stays with it until it is saved
 - an issue is offered to a bot as "issue #12 を進めて", and a task only to its project's bots
 - a bot chosen for an issue opens with the text in its draft, unless the draft holds words already
 - the overview rows leave out what is zero and name what waits on the user

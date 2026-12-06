@@ -88,6 +88,18 @@ internal fun issueRows(counts: IssueCounts): List<CountRow> = rows(
 
 internal fun issueDraftKey(machine: String, kind: GroupKind, group: String): String = "$machine/$kind/$group"
 
+/** What is written for the changes to one issue, apart from what is written for a new issue of its group. */
+internal fun issueEditKey(machine: String, issue: String): String = "$machine/edit/$issue"
+
+/** Only an issue that is still open can be edited; the work host refuses the rest. */
+internal fun IssueEntry.editable(): Boolean = state == "open"
+
+/** What the issue sheet is written for: a new issue of `group`, or the changes to `issue` of it. */
+internal class IssueSlot(val group: IssueGroup, val issue: IssueEntry? = null) {
+    fun key(machine: String): String =
+        issue?.let { issueEditKey(machine, it.id) } ?: issueDraftKey(machine, group.kind, group.key)
+}
+
 /** How saving a written issue ended, when it did not end by saving it. */
 sealed interface IssueNote {
     val why: String
@@ -102,9 +114,14 @@ data class IssueDraft(
     val id: String,
     val title: String = "",
     val body: String = "",
+    val attachments: Attachments = Attachments(),
     val sending: Boolean = false,
     val note: IssueNote? = null,
-)
+) {
+    /** Once it is on its way, or may already be saved, what is written stays as it was sent. */
+    val locked: Boolean
+        get() = sending || note is IssueNote.Unknown
+}
 
 /** How many characters of a title are left to a task's limit; none for an issue that has no limit. */
 internal fun titleLeft(title: String, kind: GroupKind, most: Int): Int? {
@@ -114,7 +131,7 @@ internal fun titleLeft(title: String, kind: GroupKind, most: Int): Int? {
 }
 
 internal fun IssueDraft.savable(kind: GroupKind, most: Int): Boolean =
-    !sending && title.isNotBlank() && (titleLeft(title, kind, most) ?: 0) >= 0
+    !sending && !attachments.preparing && title.isNotBlank() && (titleLeft(title, kind, most) ?: 0) >= 0
 
 /** What the user wrote for each group and has not yet saved. */
 class IssueDrafts(private val byGroup: Map<String, IssueDraft> = emptyMap()) {
@@ -124,11 +141,31 @@ class IssueDrafts(private val byGroup: Map<String, IssueDraft> = emptyMap()) {
     fun opened(group: String, newId: () -> String): IssueDrafts =
         if (group in byGroup) this else IssueDrafts(byGroup + (group to IssueDraft(newId())))
 
+    /** The changes to issue `id`, started from its words only when none were begun. */
+    fun openedEdit(key: String, id: String, title: String, body: String): IssueDrafts =
+        if (key in byGroup) this else IssueDrafts(byGroup + (key to IssueDraft(id, title, body)))
+
     /** The draft with the words given; none while it is being sent or when it may already be saved. */
     fun edited(group: String, title: String? = null, body: String? = null): IssueDrafts = change(group) {
-        if (it.sending || it.note is IssueNote.Unknown) it else {
+        if (it.locked) it else {
             it.copy(title = title ?: it.title, body = body ?: it.body, note = null)
         }
+    }
+
+    fun canAttach(group: String): Boolean = byGroup[group]?.let { it.attachments.canAttach(it.locked) } == true
+
+    fun preparingImage(group: String): IssueDrafts = change(group) { it.copy(attachments = it.attachments.prepare()) }
+
+    fun attach(group: String, image: DraftImage): IssueDrafts = change(group) {
+        it.copy(attachments = it.attachments.attach(image, it.locked))
+    }
+
+    fun imageFailed(group: String, message: String): IssueDrafts = change(group) {
+        it.copy(attachments = it.attachments.failed(message))
+    }
+
+    fun removeImage(group: String, image: DraftImage): IssueDrafts = change(group) {
+        it.copy(attachments = it.attachments.remove(image, it.locked))
     }
 
     fun canSave(group: String, kind: GroupKind, most: Int): Boolean = byGroup[group]?.savable(kind, most) == true

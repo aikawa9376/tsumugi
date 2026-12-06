@@ -19,12 +19,16 @@ impl Hosts for TestHost {
     }
 }
 
-async fn through_gateway(
-    images: Vec<PromptImage>,
-    uploads: Vec<(Ask, Answer)>,
-    current_after_upload: bool,
-    sent_paths: Option<Vec<std::path::PathBuf>>,
-) -> Outcome {
+/// The asks a work host is shown, in order, through a paired gateway, while
+/// `act` calls the phone's link on the route to it, and what `act` came to.
+pub(super) async fn through_gateway_with<F, Fut>(
+    expected_asks: Vec<(Ask, Answer)>,
+    act: F,
+) -> Outcome
+where
+    F: FnOnce(Remote, RemoteInfo) -> Fut,
+    Fut: std::future::Future<Output = Outcome>,
+{
     let dir = tempfile::tempdir().unwrap();
     let endpoint = |name: &str| RemoteEndpoint {
         instance: "local".into(),
@@ -91,19 +95,6 @@ async fn through_gateway(
             .await
             .unwrap();
 
-        let mut expected_asks = uploads;
-        if let Some(paths) = sent_paths {
-            expected_asks.push((
-                Ask::SubmitPrompt {
-                    session: "the session".into(),
-                    agent: Agent::Codex,
-                    text: String::new(),
-                    images: paths,
-                    wait: Some(7),
-                },
-                Answer::Done,
-            ));
-        }
         let mut stamps = BTreeSet::new();
         for (expected, result) in expected_asks {
             let Request::Ask { asked, ask } = decode(read.next().await.unwrap().unwrap()).unwrap()
@@ -137,23 +128,47 @@ async fn through_gateway(
         assert!(read.next().await.unwrap().is_none());
     });
 
-    let prompt = OutgoingPrompt {
-        generation: "work".into(),
-        session: "the session".into(),
-        agent: "codex".into(),
-        wait: Some(7),
-        text: String::new(),
-        images,
-    };
-    let mut checks = 0;
-    let outcome = send_prompt(&remote, &identity, &prompt, Agent::Codex, || {
-        checks += 1;
-        checks == 1 || current_after_upload
-    })
-    .await;
+    let outcome = act(remote, identity).await;
     tokio::time::timeout(STEP, host).await.unwrap().unwrap();
     gateway.abort();
     outcome
+}
+
+async fn through_gateway(
+    images: Vec<PromptImage>,
+    mut expected_asks: Vec<(Ask, Answer)>,
+    current_after_upload: bool,
+    sent_paths: Option<Vec<std::path::PathBuf>>,
+) -> Outcome {
+    if let Some(paths) = sent_paths {
+        expected_asks.push((
+            Ask::SubmitPrompt {
+                session: "the session".into(),
+                agent: Agent::Codex,
+                text: String::new(),
+                images: paths,
+                wait: Some(7),
+            },
+            Answer::Done,
+        ));
+    }
+    through_gateway_with(expected_asks, |remote, identity| async move {
+        let prompt = OutgoingPrompt {
+            generation: "work".into(),
+            session: "the session".into(),
+            agent: "codex".into(),
+            wait: Some(7),
+            text: String::new(),
+            images,
+        };
+        let mut checks = 0;
+        send_prompt(&remote, &identity, &prompt, Agent::Codex, || {
+            checks += 1;
+            checks == 1 || current_after_upload
+        })
+        .await
+    })
+    .await
 }
 
 #[tokio::test]

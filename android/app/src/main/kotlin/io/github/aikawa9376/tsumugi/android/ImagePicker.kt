@@ -21,15 +21,32 @@ class PromptCameraProvider : FileProvider()
 
 internal enum class ImageSource { Photos, Camera }
 
-private data class PendingImage(val session: SessionKey, val captureName: String? = null)
+/** What a picked image is written into: a session's message, or the issue being written under a key. */
+internal sealed interface ImageTarget {
+    data class Prompt(val session: SessionKey) : ImageTarget
+    data class Issue(val key: String) : ImageTarget
+}
+
+private data class PendingImage(val target: ImageTarget, val captureName: String? = null)
 
 private val PendingImageSaver = listSaver<PendingImage?, String>(
-    save = { it?.let { entry -> listOf(entry.session.machine, entry.session.session, entry.captureName.orEmpty()) }.orEmpty() },
-    restore = { PendingImage(SessionKey(it[0], it[1]), it[2].ifEmpty { null }) },
+    save = {
+        it?.let { entry ->
+            when (val target = entry.target) {
+                is ImageTarget.Prompt ->
+                    listOf("prompt", entry.captureName.orEmpty(), target.session.machine, target.session.session)
+                is ImageTarget.Issue -> listOf("issue", entry.captureName.orEmpty(), target.key)
+            }
+        }.orEmpty()
+    },
+    restore = {
+        val target = if (it[0] == "prompt") ImageTarget.Prompt(SessionKey(it[2], it[3])) else ImageTarget.Issue(it[2])
+        PendingImage(target, it[1].ifEmpty { null })
+    },
 )
 
 @Composable
-internal fun rememberImagePicker(model: WorkModel): (SessionKey, ImageSource) -> Unit {
+internal fun rememberImagePicker(model: WorkModel): (ImageTarget, ImageSource) -> Unit {
     val context = LocalContext.current
     val captures = context.cacheDir.resolve("prompt-camera")
     var pending by rememberSaveable(stateSaver = PendingImageSaver) { mutableStateOf<PendingImage?>(null) }
@@ -37,7 +54,7 @@ internal fun rememberImagePicker(model: WorkModel): (SessionKey, ImageSource) ->
         val request = pending
         pending = null
         if (uri != null && request != null) {
-            model.importImage(request.session, ImageDecoder.createSource(context.contentResolver, uri))
+            model.importImage(request.target, ImageDecoder.createSource(context.contentResolver, uri))
         }
     }
     val camera = rememberLauncherForActivityResult(TakePicture()) { saved ->
@@ -45,36 +62,36 @@ internal fun rememberImagePicker(model: WorkModel): (SessionKey, ImageSource) ->
         pending = null
         if (request != null && request.captureName != null) {
             val file = captures.resolve(request.captureName)
-            if (saved) model.importImage(request.session, ImageDecoder.createSource(file), temporary = file)
+            if (saved) model.importImage(request.target, ImageDecoder.createSource(file), temporary = file)
             else file.delete()
         }
     }
 
-    return launch@{ session, source ->
+    return launch@{ target, source ->
         if (pending != null) return@launch
         var capture: File? = null
         var launched = false
         try {
             when (source) {
                 ImageSource.Photos -> {
-                    pending = PendingImage(session)
+                    pending = PendingImage(target)
                     photos.launch(PickVisualMediaRequest(PickVisualMedia.ImageOnly))
                 }
                 ImageSource.Camera -> {
                     captures.mkdirs()
                     val file = File.createTempFile("capture-", ".jpg", captures)
                     capture = file
-                    pending = PendingImage(session, file.name)
+                    pending = PendingImage(target, file.name)
                     camera.launch(FileProvider.getUriForFile(context, "${context.packageName}.prompt-camera", file))
                 }
             }
             launched = true
         } catch (_: ActivityNotFoundException) {
-            model.imageFailed(session, if (source == ImageSource.Camera) "No camera app is available" else "The photo picker is unavailable")
+            model.imageFailed(target, if (source == ImageSource.Camera) "No camera app is available" else "The photo picker is unavailable")
         } catch (_: IOException) {
-            model.imageFailed(session, "Could not create a file for the photo")
+            model.imageFailed(target, "Could not create a file for the photo")
         } catch (_: SecurityException) {
-            model.imageFailed(session, "Android could not open the image source")
+            model.imageFailed(target, "Android could not open the image source")
         } finally {
             if (!launched) {
                 pending = null

@@ -17,6 +17,7 @@ import io.github.aikawa9376.tsumugi.core.BotProject
 import io.github.aikawa9376.tsumugi.core.QuestionChoice
 import io.github.aikawa9376.tsumugi.core.DiscoveredMachine
 import io.github.aikawa9376.tsumugi.core.GroupKind
+import io.github.aikawa9376.tsumugi.core.IssueChange
 import io.github.aikawa9376.tsumugi.core.IssueGroup
 import io.github.aikawa9376.tsumugi.core.IssueOutcome
 import io.github.aikawa9376.tsumugi.core.IssueTarget
@@ -102,6 +103,26 @@ data class Screen(
 ) {
     val loginAttempt: LoginAttempt?
         get() = loginAttempts[machine]
+}
+
+internal fun Screen.canAttach(target: ImageTarget): Boolean = when (target) {
+    is ImageTarget.Prompt -> drafts.canAttach(target.session)
+    is ImageTarget.Issue -> issueDrafts.canAttach(target.key)
+}
+
+internal fun Screen.preparingImage(target: ImageTarget): Screen = when (target) {
+    is ImageTarget.Prompt -> copy(drafts = drafts.preparingImage(target.session))
+    is ImageTarget.Issue -> copy(issueDrafts = issueDrafts.preparingImage(target.key))
+}
+
+internal fun Screen.attached(target: ImageTarget, image: DraftImage): Screen = when (target) {
+    is ImageTarget.Prompt -> copy(drafts = drafts.attach(target.session, image))
+    is ImageTarget.Issue -> copy(issueDrafts = issueDrafts.attach(target.key, image))
+}
+
+internal fun Screen.imageFailed(target: ImageTarget, message: String): Screen = when (target) {
+    is ImageTarget.Prompt -> copy(drafts = drafts.imageFailed(target.session, message))
+    is ImageTarget.Issue -> copy(issueDrafts = issueDrafts.imageFailed(target.key, message))
 }
 
 fun SessionEntry.target(key: SessionKey, generation: String?): PromptTarget? {
@@ -532,32 +553,37 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
         state.update { it.copy(drafts = it.drafts.edit(session, text)) }
     }
 
-    fun importImage(session: SessionKey, source: ImageDecoder.Source, temporary: File? = null) {
-        if (!state.value.drafts.canAttach(session)) {
+    internal fun importImage(target: ImageTarget, source: ImageDecoder.Source, temporary: File? = null) {
+        if (!state.value.canAttach(target)) {
             temporary?.delete()
             return
         }
-        state.update { it.copy(drafts = it.drafts.preparingImage(session)) }
+        state.update { it.preparingImage(target) }
         viewModelScope.launch {
             try {
                 val image = withContext(Dispatchers.IO) { preparePromptImage(source, maxPromptImageBytes().toInt()) }
-                state.update { it.copy(drafts = it.drafts.attach(session, image)) }
+                state.update { it.attached(target, image) }
             } catch (_: IOException) {
-                imageFailed(session, "Could not prepare this image")
+                imageFailed(target, "Could not prepare this image")
             } catch (_: SecurityException) {
-                imageFailed(session, "Android could not read this image")
+                imageFailed(target, "Android could not read this image")
             } finally {
                 temporary?.delete()
             }
         }
     }
 
-    fun imageFailed(session: SessionKey, message: String) {
-        state.update { it.copy(drafts = it.drafts.imageFailed(session, message)) }
+    internal fun imageFailed(target: ImageTarget, message: String) {
+        state.update { it.imageFailed(target, message) }
     }
 
     fun removeImage(session: SessionKey, image: DraftImage) {
         state.update { it.copy(drafts = it.drafts.removeImage(session, image)) }
+    }
+
+    internal fun removeIssueImage(slot: IssueSlot, image: DraftImage) {
+        val machine = state.value.machine ?: return
+        state.update { it.copy(issueDrafts = it.issueDrafts.removeImage(slot.key(machine), image)) }
     }
 
     /** A picture a message carried, as the work machine keeps it: whole, or as the small copy a list draws. */
@@ -662,55 +688,62 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    /** Start, or go on with, what is written for an issue of `group`. */
-    internal fun openIssueDraft(group: IssueGroup) {
+    /** Start, or go on with, what is written for `slot`: a new issue of its group, or the changes to its issue. */
+    internal fun openIssueDraft(slot: IssueSlot) {
         val machine = state.value.machine ?: return
+        val key = slot.key(machine)
         state.update {
-            it.copy(issueDrafts = it.issueDrafts.opened(issueDraftKey(machine, group.kind, group.key), ::newIssueId))
+            it.copy(
+                issueDrafts = slot.issue?.let { issue -> it.issueDrafts.openedEdit(key, issue.id, issue.title, issue.body) }
+                    ?: it.issueDrafts.opened(key, ::newIssueId),
+            )
         }
     }
 
-    internal fun editIssue(group: IssueGroup, title: String? = null, body: String? = null) {
+    internal fun editIssue(slot: IssueSlot, title: String? = null, body: String? = null) {
         val machine = state.value.machine ?: return
-        state.update {
-            it.copy(issueDrafts = it.issueDrafts.edited(issueDraftKey(machine, group.kind, group.key), title, body))
-        }
+        state.update { it.copy(issueDrafts = it.issueDrafts.edited(slot.key(machine), title, body)) }
     }
 
-    internal fun discardIssue(group: IssueGroup) {
+    internal fun discardIssue(slot: IssueSlot) {
         val machine = state.value.machine ?: return
-        state.update { it.copy(issueDrafts = it.issueDrafts.discarded(issueDraftKey(machine, group.kind, group.key))) }
+        state.update { it.copy(issueDrafts = it.issueDrafts.discarded(slot.key(machine))) }
     }
 
     /** Ask again with the same id, an issue that may already be saved, as one of its own with a new id. */
-    internal fun saveIssueAsNew(group: IssueGroup) {
+    internal fun saveIssueAsNew(slot: IssueSlot) {
         val machine = state.value.machine ?: return
-        state.update {
-            it.copy(issueDrafts = it.issueDrafts.savedAsNew(issueDraftKey(machine, group.kind, group.key), ::newIssueId))
-        }
+        if (slot.issue != null) return
+        state.update { it.copy(issueDrafts = it.issueDrafts.savedAsNew(slot.key(machine), ::newIssueId)) }
     }
 
-    /** Save what is written for `group`, once, whatever happens to the connection while asking. */
-    internal fun saveIssue(group: IssueGroup) {
+    /** Save what is written for `slot`, once, whatever happens to the connection while asking. */
+    internal fun saveIssue(slot: IssueSlot) {
         val watch = watching ?: return
         val screen = state.value
         val machine = screen.machine ?: return
         val generation = screen.generation ?: return
-        val key = issueDraftKey(machine, group.kind, group.key)
+        val group = slot.group
+        val key = slot.key(machine)
         val draft = screen.issueDrafts[key] ?: return
         if (screen.standing != Standing.Live ||
             !screen.issueDrafts.canSave(key, group.kind, maxTaskTitleChars().toInt())
         ) return
-        val target = when (group.kind) {
-            GroupKind.PROJECT -> IssueTarget.Project(group.project ?: return)
-            GroupKind.DIRECTORY -> IssueTarget.Directory(group.directory ?: return)
+        val images = draft.attachments.images.map { PromptImage(it.mime, it.bytes) }
+        val save: () -> IssueOutcome = if (slot.issue != null) {
+            { phone.editIssue(watch, generation, IssueChange(slot.issue.id, draft.title, draft.body, images)) }
+        } else {
+            val target = when (group.kind) {
+                GroupKind.PROJECT -> IssueTarget.Project(group.project ?: return)
+                GroupKind.DIRECTORY -> IssueTarget.Directory(group.directory ?: return)
+            }
+            { phone.createIssue(watch, generation, NewIssue(draft.id, target, draft.title, draft.body, images)) }
         }
-        val issue = NewIssue(draft.id, target, draft.title, draft.body)
         state.update { it.copy(issueDrafts = it.issueDrafts.sending(key)) }
         viewModelScope.launch {
             val outcome = withContext(Dispatchers.IO) {
                 try {
-                    phone.createIssue(watch, generation, issue)
+                    save()
                 } catch (_: IllegalStateException) {
                     IssueOutcome.NotSaved("The connection closed before saving")
                 }

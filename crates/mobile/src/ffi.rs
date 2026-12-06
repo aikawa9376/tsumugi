@@ -10,7 +10,7 @@ use tsumugi_model::Agent;
 use tsumugi_net::{AndroidUpdate, Fingerprint, Identity, Remote};
 use tsumugi_protocol::{Answer, PhoneLoginAsk, RemoteInfo};
 
-use crate::issues::{self, Board, NewIssue};
+use crate::issues::{self, Board, IssueChange, NewIssue};
 use crate::link::{self, LinkError};
 use crate::machines::{self, Machine, Machines};
 use crate::pairing::{self, Step};
@@ -90,6 +90,19 @@ fn connection_failure(why: String, via_tailcat: bool) -> String {
         "Cannot reach the work machine through Tailcat".into()
     } else {
         why
+    }
+}
+
+/// Say a failure through the Tailcat bridge as the failure to reach the work
+/// machine it is, not as the bridge's own address.
+fn mark_bridge(outcome: &mut Outcome, route: &SelectedRoute) {
+    if route.bridge.is_some() {
+        match outcome {
+            Outcome::NotSent { why } | Outcome::Unknown { why } if why.contains("127.0.0.1:") => {
+                *why = connection_failure(std::mem::take(why), true);
+            }
+            _ => {}
+        }
     }
 }
 
@@ -207,7 +220,7 @@ pub enum PairStep {
     Mismatched,
 }
 
-#[derive(Debug, uniffi::Record)]
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct PromptImage {
     pub mime: String,
     pub bytes: Vec<u8>,
@@ -414,6 +427,13 @@ impl WorkWatch {
         let state = self.state.lock().unwrap();
         let live = state.live.as_ref()?;
         (live.route.generation == generation && live.board.takes(&issue.target))
+            .then(|| live.route.clone())
+    }
+
+    fn route_for_edit(&self, generation: &str, id: &str) -> Option<Arc<SelectedRoute>> {
+        let state = self.state.lock().unwrap();
+        let live = state.live.as_ref()?;
+        (live.route.generation == generation && live.board.open_issue(id).is_some())
             .then(|| live.route.clone())
     }
 
@@ -1145,22 +1165,56 @@ impl Phone {
             &route.remote,
             &route.identity,
             request,
+            &issue.images,
             || {
                 watch
                     .route_for_issue(&generation, &issue)
                     .is_some_and(|live| Arc::ptr_eq(&live, &route))
             },
         ));
-        if route.bridge.is_some() {
-            match &mut outcome {
-                Outcome::NotSent { why } | Outcome::Unknown { why }
-                    if why.contains("127.0.0.1:") =>
-                {
-                    *why = connection_failure(std::mem::take(why), true);
-                }
-                _ => {}
+        mark_bridge(&mut outcome, &route);
+        outcome.into()
+    }
+
+    /// Change the words of an issue the board lists as open, through the view
+    /// the user acted on. Called off the main thread.
+    pub fn edit_issue(
+        &self,
+        watch: Arc<WorkWatch>,
+        generation: String,
+        change: IssueChange,
+    ) -> IssueOutcome {
+        let Some(route) = watch.route_for_edit(&generation, &change.id) else {
+            return IssueOutcome::NotSaved {
+                why: "the issue or connection changed before saving".into(),
+            };
+        };
+        let title = {
+            let state = watch.state.lock().unwrap();
+            let Some(live) = state.live.as_ref() else {
+                return IssueOutcome::NotSaved {
+                    why: "the connection was lost before saving".into(),
+                };
+            };
+            match change.request(&live.board) {
+                Ok(title) => title,
+                Err(why) => return IssueOutcome::NotSaved { why },
             }
-        }
+        };
+        let mut outcome = self.runtime.block_on(link::edit_issue(
+            &route.remote,
+            &route.identity,
+            &change.id,
+            title,
+            change.body.clone(),
+            &change.images,
+            || {
+                watch
+                    .route_for_edit(&generation, &change.id)
+                    .is_some_and(|live| Arc::ptr_eq(&live, &route))
+            },
+        ));
+        mark_bridge(&mut outcome, &route);
         outcome.into()
     }
 
@@ -1210,16 +1264,7 @@ impl Phone {
                     .is_some_and(|live| Arc::ptr_eq(&live, &route))
             },
         ));
-        if route.bridge.is_some() {
-            match &mut outcome {
-                Outcome::NotSent { why } | Outcome::Unknown { why }
-                    if why.contains("127.0.0.1:") =>
-                {
-                    *why = connection_failure(std::mem::take(why), true);
-                }
-                _ => {}
-            }
-        }
+        mark_bridge(&mut outcome, &route);
         if let Some(reply) = reply {
             self.replies.lock().unwrap().end(reply, &outcome);
         }
