@@ -94,6 +94,11 @@ doing. Opened, it shows a line for each call, saying what it did to which
 file or command, coloured by the kind of work; a call opens to the edit it
 made as a diff highlighted in its file's language, the command it ran,
 highlighted, and what it returned. A plan the assistant writes shows as a checklist.
+A notice the agent's program puts in the user's turn, as Claude Code does when
+a task it ran in the background ends, is not the user's words: it folds in
+with the calls as a line of its own, saying which task ended or, for a
+worker's report that came through Tsumugi, whose report it is, and opens to
+what it said.
 A question the assistant asks shows as a card of numbered options, which
 keeps the answer given once it is answered. A message can be copied as it was
 written, and tells when it was said; a turn that ended tells how long it

@@ -3,6 +3,37 @@ use super::*;
 use serde_json::json;
 
 #[test]
+fn a_background_task_s_notice_in_the_user_s_turn_folds_in_as_a_call_and_is_not_a_prompt() {
+    let mut c = Collector::new("/w", "/home/me");
+    let notice = "<task-notification>\n<task-id>k1</task-id>\n<status>completed</status>\n</task-notification>";
+    for line in [
+        json!({"type":"user","promptSource":"system",
+            "origin":{"kind":"task-notification"},
+            "message":{"role":"user","content":notice}})
+        .to_string(),
+        user(json!("Go on")),
+    ] {
+        c.feed(&line, &|_| false);
+    }
+    let messages = c.messages();
+    assert_eq!(
+        messages.iter().map(|m| m.text.as_str()).collect::<Vec<_>>(),
+        ["", "Go on"]
+    );
+    let notice = messages[0]
+        .tool
+        .as_ref()
+        .expect("the notice folds in as a call");
+    assert_eq!(notice.name, tsumugi_model::conversation::tools::NOTICE);
+    assert_eq!(notice.id, "k1");
+    assert_eq!(
+        messages[0].role,
+        tsumugi_model::conversation::Role::Assistant
+    );
+    assert_eq!(c.links().prompts.len(), 1);
+}
+
+#[test]
 fn conversation_keeps_only_human_text_and_replies_in_order() {
     let mut c = Collector::new("/w", "/home/me");
     for line in [

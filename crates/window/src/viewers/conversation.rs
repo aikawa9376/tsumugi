@@ -24,6 +24,7 @@ fn kind_icon(kind: Kind) -> Icon {
         Kind::Web => Icon::World,
         Kind::Agent => Icon::UsersGroup,
         Kind::Plan => Icon::ListTree,
+        Kind::Notice => Icon::Bell,
         Kind::Other => Icon::Dots,
     }
 }
