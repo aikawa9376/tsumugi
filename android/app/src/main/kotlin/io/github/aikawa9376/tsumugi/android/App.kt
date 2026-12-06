@@ -121,6 +121,7 @@ internal fun App(
                     save = model::saveIssue,
                     saveAsNew = model::saveIssueAsNew,
                     discard = model::discardIssue,
+                    hide = model::hideIssue,
                     pickImage = { slot, source ->
                         screen.machine?.let { pickImage(ImageTarget.Issue(slot.key(it)), source) }
                     },
