@@ -81,6 +81,7 @@ pub mod terminals;
 #[cfg(test)]
 mod testing;
 pub mod themes;
+pub mod transcript_pictures;
 pub mod viewed_files;
 mod waits;
 pub mod watch;

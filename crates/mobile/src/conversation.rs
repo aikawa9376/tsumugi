@@ -21,6 +21,9 @@ pub enum ConversationPart {
         user: bool,
         text: String,
         at_ms: Option<u64>,
+        /// The pictures the message carried, as the paths the work host
+        /// keeps them at; the app asks for each by its path.
+        pictures: Vec<String>,
     },
     Plan {
         index: u32,
@@ -172,6 +175,7 @@ pub fn read(messages: &[Message], live: bool) -> Vec<ConversationPart> {
                 user: m.role == Role::User,
                 text: m.text.clone(),
                 at_ms: m.at_ms,
+                pictures: Vec::new(),
             },
             Part::Plan(i, tool, steps) => ConversationPart::Plan {
                 index: *i as u32,
@@ -195,6 +199,28 @@ pub fn read(messages: &[Message], live: bool) -> Vec<ConversationPart> {
             Part::Work(work) => run(work, n == last && live),
         })
         .collect()
+}
+
+/// Say which pictures each message of `parts` carried.
+pub fn with_pictures(
+    parts: &mut [ConversationPart],
+    pictures: &[tsumugi_protocol::MessagePictures],
+) {
+    for part in parts {
+        if let ConversationPart::Said {
+            index,
+            pictures: own,
+            ..
+        } = part
+            && let Some(carried) = pictures.iter().find(|p| p.message == *index as usize)
+        {
+            *own = carried
+                .paths
+                .iter()
+                .map(|path| path.to_string_lossy().into_owned())
+                .collect();
+        }
+    }
 }
 
 fn run(work: &[(usize, &Message)], live: bool) -> ConversationPart {

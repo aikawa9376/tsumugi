@@ -77,6 +77,75 @@ fn a_follow_up_delivered_in_the_middle_of_a_turn_is_the_user_s_message_in_its_pl
 }
 
 #[test]
+fn the_images_of_a_user_s_message_are_kept_by_message_apart_from_its_words() {
+    let mut c = Collector::new("/w", "/home/me");
+    let image = |data: &str, mime: &str| json!({"type":"image","source":{"type":"base64","media_type":mime,"data":data}});
+    for line in [
+        user(json!("no picture")),
+        user(json!([
+            {"type":"text","text":"[Image #1] [Image #2] look"},
+            image("AAAA", "image/png"),
+            image("BBBB", "image/jpeg"),
+        ])),
+        // The same picture sent twice is kept once and shown twice.
+        user(json!([{"type":"text","text":"[Image #3]"}, image("AAAA", "image/png")])),
+    ] {
+        c.feed(&line, &|_| false);
+    }
+    let messages = c.messages();
+    assert_eq!(messages.len(), 3);
+    let pictures = c.pictures();
+    assert_eq!(pictures.by_message.len(), 2);
+    let (message, names) = &pictures.by_message[0];
+    assert_eq!(*message, 1);
+    assert_eq!(names.len(), 2);
+    assert!(
+        names[0].ends_with(".png") && names[1].ends_with(".jpg"),
+        "{names:?}"
+    );
+    assert_ne!(names[0], names[1]);
+    assert_eq!(pictures.by_message[1], (2, vec![names[0].clone()]));
+    // What was not kept before is handed over once.
+    assert_eq!(pictures.fresh.len(), 2);
+    assert_eq!(pictures.fresh[0].data, "AAAA");
+    assert!(c.pictures().fresh.is_empty());
+    c.clear();
+    assert!(c.pictures().by_message.is_empty());
+}
+
+#[test]
+fn what_waits_in_claude_code_s_queue_is_what_the_user_typed_and_has_not_been_taken_in() {
+    let mut c = Collector::new("/w", "/home/me");
+    let op = |operation: &str, content: Option<&str>| {
+        let mut record = json!({"type":"queue-operation","operation":operation});
+        if let Some(content) = content {
+            record["content"] = json!(content);
+        }
+        record.to_string()
+    };
+    let notice = "<task-notification>\n<task-id>k1</task-id>\n</task-notification>";
+    for line in [
+        op("enqueue", Some(notice)),
+        op("enqueue", Some("first")),
+        op("enqueue", Some("second")),
+    ] {
+        c.feed(&line, &|_| false);
+    }
+    assert_eq!(c.queued(), ["first", "second"]);
+    // Taken in as the next turn: the oldest leaves, which is the notice here.
+    c.feed(&op("dequeue", None), &|_| false);
+    assert_eq!(c.queued(), ["first", "second"]);
+    // Taken in in the middle of a turn, by what it said.
+    c.feed(&op("remove", Some("first")), &|_| false);
+    assert_eq!(c.queued(), ["second"]);
+    c.feed(&op("dequeue", None), &|_| false);
+    assert!(c.queued().is_empty());
+    c.feed(&op("enqueue", Some("again")), &|_| false);
+    c.clear();
+    assert!(c.queued().is_empty());
+}
+
+#[test]
 fn conversation_keeps_only_human_text_and_replies_in_order() {
     let mut c = Collector::new("/w", "/home/me");
     for line in [

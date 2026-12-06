@@ -63,6 +63,7 @@ fn transcript(
                     tool: None,
                 })
                 .collect(),
+            ..Default::default()
         },
     }
 }

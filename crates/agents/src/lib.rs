@@ -316,6 +316,15 @@ pub trait ConversationReader: Send {
     fn stats(&self) -> tsumugi_model::ConversationStats {
         tsumugi_model::ConversationStats::default()
     }
+    /// The pictures the user's messages carried, for an agent that records
+    /// them in the transcript.
+    fn pictures(&mut self) -> crate::links::Pictures {
+        crate::links::Pictures::default()
+    }
+    /// What the user typed that waits in the agent's queue.
+    fn queued(&self) -> Vec<String> {
+        Vec::new()
+    }
 }
 
 /// What a session's transcript tells that its screen and its report may not.

@@ -6,6 +6,12 @@ use tsumugi_model::conversation::{Message, Role, Tool, kept};
 #[derive(Debug, Clone, Default)]
 pub(super) struct Conversation {
     pub messages: Vec<Message>,
+    /// The pictures each user message carried, by the message's place and
+    /// the names they are kept under.
+    pub images: Vec<(usize, Vec<String>)>,
+    /// Pictures not yet handed over.
+    pub fresh: Vec<super::Picture>,
+    kept: std::collections::HashSet<String>,
 }
 
 /// What one record said, in the order it said it.
@@ -43,6 +49,7 @@ impl Conversation {
         }
         let thinking = role == Role::Assistant && is_thinking(record);
         let content = &record["message"]["content"];
+        let before = self.messages.len();
         let parts: Vec<Part> = match content {
             Value::String(s) => vec![Part::Words {
                 thinking,
@@ -116,6 +123,44 @@ impl Conversation {
             }
         }
         flush(self, &mut spans);
+        if role == Role::User {
+            self.keep_pictures(content, before);
+        }
+    }
+
+    /// The pictures in a user's `content` belong to the first message it said.
+    fn keep_pictures(&mut self, content: &Value, before: usize) {
+        let Value::Array(parts) = content else {
+            return;
+        };
+        let Some(at) = (before..self.messages.len())
+            .find(|&at| self.messages[at].role == Role::User && self.messages[at].tool.is_none())
+        else {
+            return;
+        };
+        let mut names = Vec::new();
+        for part in parts.iter().filter(|p| p["type"] == "image") {
+            let source = &part["source"];
+            let (Some(mime), Some(data)) = (
+                source["media_type"].as_str(),
+                source["data"]
+                    .as_str()
+                    .filter(|_| source["type"] == "base64"),
+            ) else {
+                continue;
+            };
+            let name = picture_name(mime, data);
+            if self.kept.insert(name.clone()) {
+                self.fresh.push(super::Picture {
+                    name: name.clone(),
+                    data: data.to_string(),
+                });
+            }
+            names.push(name);
+        }
+        if !names.is_empty() {
+            self.images.push((at, names));
+        }
     }
 
     /// The assistant called tool `name` with `input`.
@@ -213,6 +258,21 @@ fn notice_of(record: &Value) -> Option<Tool> {
 }
 
 /// The words of a tool's result, whatever shape it was recorded in.
+/// The name a picture is kept under: what it is made of, so the same picture
+/// is kept once, and the kind of file it is.
+fn picture_name(mime: &str, data: &str) -> String {
+    let hash = data.bytes().fold(0xcbf29ce484222325u64, |hash, byte| {
+        (hash ^ u64::from(byte)).wrapping_mul(0x100000001b3)
+    });
+    let ext = match mime {
+        "image/png" => "png",
+        "image/gif" => "gif",
+        "image/webp" => "webp",
+        _ => "jpg",
+    };
+    format!("{hash:016x}-{}.{ext}", data.len())
+}
+
 fn flatten(content: &Value) -> String {
     match content {
         Value::String(s) => s.clone(),

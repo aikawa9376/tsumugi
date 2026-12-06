@@ -81,6 +81,14 @@ impl Transcript {
         self.found.messages()
     }
 
+    pub fn pictures(&mut self) -> crate::links::Pictures {
+        self.found.pictures()
+    }
+
+    pub fn queued(&self) -> Vec<String> {
+        self.found.queued()
+    }
+
     fn restart(&mut self) {
         self.metrics = super::metrics::Collector::default();
         self.agents = Subagents::new(&self.path);

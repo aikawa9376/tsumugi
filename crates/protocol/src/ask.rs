@@ -285,6 +285,14 @@ pub enum Ask {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         wait: Option<u64>,
     },
+    /// Send now what the user typed that waits in the queue of `session`,
+    /// whose agent is `agent`, as the agent's own key for it does: the agent
+    /// leaves what it is doing and takes every queued message in, and none
+    /// is sent alone. Refused when nothing waits.
+    SendQueuedNow {
+        session: String,
+        agent: Agent,
+    },
     /// Answer the question with options that `session`, whose agent is
     /// `agent`, waits on as the tree's waits number it by `wait`. It is
     /// pressed into the session's dialog only while the session still stands

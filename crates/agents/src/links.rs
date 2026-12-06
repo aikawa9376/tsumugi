@@ -45,6 +45,28 @@ pub struct Collector {
     peers: HashMap<String, (u64, Peer)>,
     /// What was said to the session, oldest first.
     prompts: Vec<Prompt>,
+    /// What waits in the agent's queue to be taken in, oldest first, and
+    /// whether the user typed it.
+    queue: Vec<(String, bool)>,
+}
+
+/// A picture a user's message carried, as the transcript holds it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Picture {
+    /// What it is kept under.
+    pub name: String,
+    /// Its bytes, in base64.
+    pub data: String,
+}
+
+/// The pictures the user's messages carried.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Pictures {
+    /// The names each message's pictures are kept under, by the message's
+    /// place among the messages.
+    pub by_message: Vec<(usize, Vec<String>)>,
+    /// The pictures not handed over before.
+    pub fresh: Vec<Picture>,
 }
 
 impl Collector {
@@ -63,6 +85,7 @@ impl Collector {
             reading: HashSet::new(),
             peers: HashMap::new(),
             prompts: Vec::new(),
+            queue: Vec::new(),
         }
     }
 
@@ -108,6 +131,9 @@ impl Collector {
     pub(crate) fn take(&mut self, v: &Value, exists: &dyn Fn(&Path) -> bool) {
         if let Some(delivered) = delivered_follow_up(v) {
             return self.take(&delivered, exists);
+        }
+        if v["type"] == "queue-operation" {
+            return self.queueing(v);
         }
         self.conversation.take(v);
         self.notice(v, exists);
@@ -218,6 +244,46 @@ impl Collector {
 
     pub fn messages(&self) -> Vec<tsumugi_model::conversation::Message> {
         self.conversation.messages.clone()
+    }
+
+    /// The pictures of the user's messages; each is handed over once.
+    pub fn pictures(&mut self) -> Pictures {
+        Pictures {
+            by_message: self.conversation.images.clone(),
+            fresh: std::mem::take(&mut self.conversation.fresh),
+        }
+    }
+
+    /// What the user typed that waits in the agent's queue, oldest first.
+    pub fn queued(&self) -> Vec<String> {
+        self.queue
+            .iter()
+            .filter(|(_, typed)| *typed)
+            .map(|(text, _)| text.clone())
+            .collect()
+    }
+
+    /// A record of what enters or leaves Claude Code's queue: an entry that
+    /// is taken in as the next turn leaves it from the front, and one taken
+    /// in during a turn leaves by what it said.
+    fn queueing(&mut self, record: &Value) {
+        let said = record["content"].as_str();
+        match (record["operation"].as_str(), said) {
+            (Some("enqueue"), Some(text)) => {
+                let typed =
+                    !text.starts_with("<task-notification>") && !text.starts_with("<channel");
+                self.queue.push((text.to_string(), typed));
+            }
+            (Some("dequeue"), _) if !self.queue.is_empty() => {
+                self.queue.remove(0);
+            }
+            (Some("remove"), Some(text)) => {
+                if let Some(at) = self.queue.iter().position(|(queued, _)| queued == text) {
+                    self.queue.remove(at);
+                }
+            }
+            _ => {}
+        }
     }
 
     /// What the user said in a turn of `content`, kept as a prompt; a turn

@@ -156,6 +156,23 @@ pub struct ConversationRead {
 pub struct TranscriptRead {
     pub id: String,
     pub messages: Vec<tsumugi_model::conversation::Message>,
+    /// The pictures the user's messages carried, as image files the work
+    /// host keeps. Left out when there are none, which is all an older
+    /// reader knows of a conversation.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pictures: Vec<MessagePictures>,
+    /// What the user typed that waits in the agent's queue, oldest first.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub queued: Vec<String>,
+}
+
+/// The pictures one message carried.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MessagePictures {
+    /// The message's place among the messages.
+    pub message: usize,
+    /// The image files, on the work machine.
+    pub paths: Vec<std::path::PathBuf>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -362,6 +379,7 @@ mod tests {
                 thinking: false,
                 tool: None,
             }],
+            ..Default::default()
         };
         let change = DetailsChange::Transcript {
             session: "a".into(),
@@ -375,7 +393,7 @@ mod tests {
             session: "a".into(),
             transcript: TranscriptRead {
                 id: "second".into(),
-                messages: vec![],
+                ..Default::default()
             },
         });
         assert!(
@@ -386,6 +404,32 @@ mod tests {
                 .messages
                 .is_empty()
         );
+    }
+
+    #[test]
+    fn a_transcript_without_pictures_or_a_queue_is_written_as_an_older_reader_knows_it() {
+        let plain = TranscriptRead {
+            id: "first".into(),
+            ..Default::default()
+        };
+        assert_eq!(
+            serde_json::to_value(&plain).unwrap(),
+            serde_json::json!({"id": "first", "messages": []})
+        );
+        // And a transcript an older host wrote reads as one with neither.
+        let read: TranscriptRead = serde_json::from_str(r#"{"id":"first","messages":[]}"#).unwrap();
+        assert_eq!(read, plain);
+        let with = TranscriptRead {
+            pictures: vec![MessagePictures {
+                message: 2,
+                paths: vec!["/p/a.png".into()],
+            }],
+            queued: vec!["next".into()],
+            ..plain
+        };
+        let back: TranscriptRead =
+            serde_json::from_str(&serde_json::to_string(&with).unwrap()).unwrap();
+        assert_eq!(back, with);
     }
 
     #[test]

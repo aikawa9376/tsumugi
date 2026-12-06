@@ -959,6 +959,37 @@ impl Phone {
             })
     }
 
+    /// An image on the selected work machine, whole or as the small copy a
+    /// list draws; none when it cannot be read there. Called off the main
+    /// thread.
+    pub fn picture(
+        &self,
+        watch: Arc<WorkWatch>,
+        generation: String,
+        path: String,
+        whole: bool,
+    ) -> Result<Option<Vec<u8>>, PhoneError> {
+        let route = watch
+            .route_for_login(&generation)
+            .ok_or_else(|| failed("The connection changed before the picture was read"))?;
+        self.runtime
+            .block_on(link::picture(
+                &route.remote,
+                &route.identity,
+                path.into(),
+                whole,
+                || {
+                    watch
+                        .route_for_login(&generation)
+                        .is_some_and(|live| Arc::ptr_eq(&live, &route))
+                },
+            ))
+            .map_err(|why| {
+                let via_bridge = route.bridge.is_some() && why.contains("127.0.0.1:");
+                failed(connection_failure(why, via_bridge))
+            })
+    }
+
     pub fn agent_login(
         &self,
         watch: Arc<WorkWatch>,
@@ -1052,6 +1083,37 @@ impl Phone {
         ));
         self.replies.lock().unwrap().end(reply, &outcome);
         outcome.into()
+    }
+
+    /// Send what waits in the session's queue now, via the view the user
+    /// acted on. Called off the main thread.
+    pub fn send_queued_now(
+        &self,
+        watch: Arc<WorkWatch>,
+        generation: String,
+        session: String,
+        agent: String,
+    ) -> ReplyOutcome {
+        let not_sent = |why: &str| ReplyOutcome::NotSent { why: why.into() };
+        let Some(route) = watch.route_for(&generation, &session, &agent, None) else {
+            return not_sent("the session or connection changed before sending");
+        };
+        let Some(kind) = Agent::parse(&agent) else {
+            return not_sent("the session's agent has no queue");
+        };
+        self.runtime
+            .block_on(link::send_queued_now(
+                &route.remote,
+                &route.identity,
+                &session,
+                kind,
+                || {
+                    watch
+                        .route_for(&generation, &session, &agent, None)
+                        .is_some_and(|live| Arc::ptr_eq(&live, &route))
+                },
+            ))
+            .into()
     }
 
     /// Save an issue for a project or a directory the board lists, through

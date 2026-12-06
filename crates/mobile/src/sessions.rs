@@ -364,6 +364,9 @@ pub struct SessionDetail {
     pub session: String,
     pub conversation: Option<Conversation>,
     pub timeline: Option<Vec<TimelineTask>>,
+    /// What the user typed that waits in the agent's queue to be taken in,
+    /// oldest first.
+    pub queued: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
@@ -455,10 +458,21 @@ pub(crate) fn detail(work: &WorkSnapshot, id: &str) -> Option<SessionDetail> {
     let session = find(work, id)?;
     Some(SessionDetail {
         session: id.into(),
-        conversation: transcript(work, session).map(|read| Conversation {
-            id: read.id.clone(),
-            parts: conversation::read(&read.messages, at_turn(session)),
+        conversation: transcript(work, session).map(|read| {
+            let mut parts = conversation::read(&read.messages, at_turn(session));
+            conversation::with_pictures(&mut parts, &read.pictures);
+            Conversation {
+                id: read.id.clone(),
+                parts,
+            }
         }),
+        queued: if at_turn(session) {
+            transcript(work, session)
+                .map(|read| read.queued.clone())
+                .unwrap_or_default()
+        } else {
+            Vec::new()
+        },
         timeline: work
             .details
             .sessions
@@ -573,6 +587,45 @@ mod tests {
     }
 
     #[test]
+    fn the_pictures_a_message_carried_and_the_waiting_queue_come_with_the_detail() {
+        let read = |state: State| {
+            let mut work = snapshot()
+                .listed(listed().sessions([session("a").session_id("now").state(state)]))
+                .build();
+            work.details.sessions.insert(
+                "a".into(),
+                SessionRead {
+                    transcript: Some(TranscriptRead {
+                        id: "now".into(),
+                        messages: vec![Message {
+                            role: Role::User,
+                            text: "[Image #1] look".into(),
+                            thinking: false,
+                            tool: None,
+                            at_ms: None,
+                        }],
+                        pictures: vec![tsumugi_protocol::MessagePictures {
+                            message: 0,
+                            paths: vec!["/p/a.png".into()],
+                        }],
+                        queued: vec!["next".into()],
+                    }),
+                    ..Default::default()
+                },
+            );
+            detail(&work, "a").unwrap()
+        };
+        let working = read(State::Working);
+        assert!(matches!(
+            &working.conversation.unwrap().parts[0],
+            ConversationPart::Said { pictures, .. } if pictures == &["/p/a.png"]
+        ));
+        assert_eq!(working.queued, ["next"]);
+        // Once the turn is over what waited was taken in, whatever was read.
+        assert!(read(State::Done).queued.is_empty());
+    }
+
+    #[test]
     fn previews_use_the_current_conversation_and_last_spoken_words() {
         let mut work = snapshot()
             .listed(listed().sessions([session("a").session_id("now").state(State::Done)]))
@@ -608,6 +661,7 @@ mod tests {
                             at_ms: None,
                         },
                     ],
+                    ..Default::default()
                 }),
                 ..Default::default()
             },
@@ -710,6 +764,7 @@ mod tests {
                         tool,
                         message(Role::Assistant, "done".into()),
                     ],
+                    ..Default::default()
                 }),
                 timeline: Some(vec![Entry {
                     at_ms: 42,
@@ -790,6 +845,7 @@ mod tests {
                 transcript: Some(TranscriptRead {
                     id: "now".into(),
                     messages: vec![last],
+                    ..Default::default()
                 }),
                 ..Default::default()
             },
