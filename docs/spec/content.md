@@ -99,6 +99,9 @@ a task it ran in the background ends, is not the user's words: it folds in
 with the calls as a line of its own, saying which task ended or, for a
 worker's report that came through Tsumugi, whose report it is, and opens to
 what it said.
+What the user typed while a turn ran, which Claude Code takes in once the
+turn reaches a point to, is the user's own message as well: it shows as a
+bubble where it was taken in, in order with the rest.
 A question the assistant asks shows as a card of numbered options, which
 keeps the answer given once it is answered. A message can be copied as it was
 written, and tells when it was said; a turn that ended tells how long it

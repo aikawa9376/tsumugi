@@ -106,6 +106,9 @@ impl Collector {
     }
 
     pub(crate) fn take(&mut self, v: &Value, exists: &dyn Fn(&Path) -> bool) {
+        if let Some(delivered) = delivered_follow_up(v) {
+            return self.take(&delivered, exists);
+        }
         self.conversation.take(v);
         self.notice(v, exists);
     }
@@ -501,6 +504,29 @@ pub(crate) fn file_call(id: &str, name: &str, path: Option<&str>) -> Option<Valu
 
 #[cfg(test)]
 pub(crate) mod tests;
+
+/// What the user typed while a turn ran, as Claude Code records it once the
+/// turn takes it in: an attachment of its own, not a turn of the user's, so
+/// the record is given the shape of the turn it stands for. A notice it
+/// queues for a task that ended is recorded as a turn as well, and is not
+/// read twice.
+fn delivered_follow_up(record: &Value) -> Option<Value> {
+    let queued = &record["attachment"];
+    if record["type"] != "attachment"
+        || queued["type"] != "queued_command"
+        || queued["origin"]["kind"] != "human"
+        || !matches!(queued["commandMode"].as_str(), None | Some("prompt"))
+    {
+        return None;
+    }
+    Some(serde_json::json!({
+        "type": "user",
+        "timestamp": record["timestamp"],
+        "origin": {"kind": "human"},
+        "promptSource": "queued",
+        "message": {"role": "user", "content": queued["prompt"]},
+    }))
+}
 
 /// Whether Claude Code put `record` in the user's turn itself, as the
 /// notice that a background task ended: neither said by the user nor a

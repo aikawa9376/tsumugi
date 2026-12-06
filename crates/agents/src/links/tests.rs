@@ -34,6 +34,49 @@ fn a_background_task_s_notice_in_the_user_s_turn_folds_in_as_a_call_and_is_not_a
 }
 
 #[test]
+fn a_follow_up_delivered_in_the_middle_of_a_turn_is_the_user_s_message_in_its_place() {
+    let mut c = Collector::new("/w", "/home/me");
+    let queued = |prompt: Value, origin: &str| {
+        json!({"type":"attachment","timestamp":"2026-12-06T00:23:54.070Z",
+            "attachment":{"type":"queued_command","commandMode":"prompt",
+                "origin":{"kind":origin},"prompt":prompt}})
+        .to_string()
+    };
+    for line in [
+        user(json!("Start")),
+        said("Working."),
+        queued(json!("Also this"), "human"),
+        // A task's notice is queued the same way, and read where it is
+        // recorded as a turn of the user's own.
+        queued(
+            json!("<task-notification>\n<task-id>k1</task-id>\n</task-notification>"),
+            "task-notification",
+        ),
+        queued(
+            json!([{"type":"text","text":"[Image #1] and this"},
+                {"type":"image","source":{"type":"base64","media_type":"image/png","data":"AAAA"}}]),
+            "human",
+        ),
+        said("Done."),
+    ] {
+        c.feed(&line, &|_| false);
+    }
+    let messages = c.messages();
+    assert_eq!(
+        messages.iter().map(|m| m.text.as_str()).collect::<Vec<_>>(),
+        [
+            "Start",
+            "Working.",
+            "Also this",
+            "[Image #1] and this",
+            "Done."
+        ]
+    );
+    assert_eq!(messages[2].role, tsumugi_model::conversation::Role::User);
+    assert_eq!(c.links().prompts.len(), 3);
+}
+
+#[test]
 fn conversation_keeps_only_human_text_and_replies_in_order() {
     let mut c = Collector::new("/w", "/home/me");
     for line in [
