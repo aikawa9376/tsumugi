@@ -37,6 +37,10 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.LocalContentColor
+import kotlinx.coroutines.delay
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -268,7 +272,9 @@ private fun Composer(
                 Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                if (note != null) {
+                // A message that went through needs no words: the send button
+                // tells it. Only what went wrong is said here.
+                if (note != null && note != Delivery.Sent) {
                     val message = when (note) {
                         Delivery.Sent -> "Sent"
                         is Delivery.NotSent -> "Not sent. ${note.why}"
@@ -280,8 +286,8 @@ private fun Composer(
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
                         shape = MaterialTheme.shapes.small,
-                        color = if (note == Delivery.Sent) colors.primaryContainer else colors.errorContainer,
-                        contentColor = if (note == Delivery.Sent) colors.onPrimaryContainer else colors.onErrorContainer,
+                        color = colors.errorContainer,
+                        contentColor = colors.onErrorContainer,
                     ) {
                         Text(message, Modifier.padding(10.dp), style = MaterialTheme.typography.bodySmall)
                     }
@@ -306,15 +312,29 @@ private fun Composer(
                         shape = MaterialTheme.shapes.medium,
                         modifier = Modifier.weight(1f),
                     )
+                    var justSent by remember { mutableStateOf(false) }
+                    LaunchedEffect(note) {
+                        if (note == Delivery.Sent) {
+                            justSent = true
+                            delay(SentMarkMs)
+                            justSent = false
+                        }
+                    }
                     Button(
                         onClick = onSend,
                         enabled = canSend,
                         modifier = Modifier.padding(bottom = 4.dp),
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                     ) {
-                        Text(if (draft.sending) "Sending…" else "Send")
-                        if (!draft.sending) {
-                            WorkspaceIcon(R.drawable.ic_send, Modifier.padding(start = 6.dp).size(20.dp))
+                        Text("Send")
+                        when {
+                            draft.sending -> CircularProgressIndicator(
+                                modifier = Modifier.padding(start = 6.dp).size(18.dp),
+                                strokeWidth = 2.dp,
+                                color = LocalContentColor.current,
+                            )
+                            justSent -> WorkspaceIcon(R.drawable.ic_check, Modifier.padding(start = 6.dp).size(20.dp))
+                            else -> WorkspaceIcon(R.drawable.ic_send, Modifier.padding(start = 6.dp).size(20.dp))
                         }
                     }
                 }
@@ -322,6 +342,9 @@ private fun Composer(
         }
     }
 }
+
+/** How long the send button shows a check once a message went through. */
+private const val SentMarkMs = 1500L
 
 private fun percent(value: Double): String = "${value.roundToInt()}%"
 

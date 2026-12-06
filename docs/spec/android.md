@@ -159,8 +159,11 @@ and sends every queued message at once, as Claude Code's own key for it does;
 it cannot send one alone. A work machine too old to do it says so.
 
 The app keeps a draft for each session on each machine until the host confirms
-it was typed. It distinguishes a send that never reached the host, a refusal,
-and an unconfirmed outcome. The app never resends by itself. An unconfirmed
+it was typed. The send button shows that it is sending, and a check for a
+moment once the host confirms; a message that went through says nothing more.
+Above the input field the app says only what went wrong, and keeps the draft
+for it: it distinguishes a send that never reached the host, a refusal, and an
+unconfirmed outcome. The app never resends by itself. An unconfirmed
 reply cannot be sent again to the same wait. After an unconfirmed ordinary
 message, you can review the conversation and explicitly allow another send.
 If preparing an image or uploading it fails, the app shows the error. An
