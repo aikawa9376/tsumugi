@@ -58,7 +58,8 @@ opener's row as small chips, each with the status of its worker, until the row
 is tapped to open them. A worker that asks you a question or for permission is
 not folded: it has a row of its own among those waiting on you, which says
 whose worker it is. A session's conversation names the sessions that opened it,
-each a link to that session, and offers the workers it opened.
+each a link to that session, and offers the workers it opened, on one row
+that scrolls sideways beside the conversation and timeline icons.
 
 A worker whose turn ended, whether with a report or waiting for a reply, does
 not wait on you: its report goes to the session that opened it. Its badge says so in the idle
