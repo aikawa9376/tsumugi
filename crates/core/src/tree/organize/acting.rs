@@ -406,6 +406,7 @@ fn opening_a_bot_shows_its_home_chat_running_or_asks_the_work_host_for_one() {
 /// worktree `/tasks/t1/r`, synced into `/r` when `synced` says so.
 fn a_task_at_work(synced: bool) -> Scenario {
     let task = tsumugi_model::LocalIssue {
+        hidden: false,
         number: 0,
         members: Vec::new(),
         id: "t1".into(),

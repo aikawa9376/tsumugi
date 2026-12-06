@@ -947,22 +947,19 @@ pub(crate) fn perform(
             Some(Item::Task(environment, id)) => stop_task(state, environment, &id),
             _ => Vec::new(),
         },
-        Action::TaskDelete => match cur.filter(|_| on_list) {
+        Action::TaskHide => match cur.filter(|_| on_list) {
             Some(Item::Task(environment, id)) => {
                 let can = state
                     .hosts
                     .work(&environment)
                     .and_then(|w| w.tree.local_issues.iter().find(|i| i.id == id))
-                    .is_some_and(|task| task.state.can_delete());
+                    .is_some_and(|task| task.state.can_hide());
                 if !can {
-                    return step(
-                        state,
-                        Msg::Notice("Stop the task before deleting it".into()),
-                    );
+                    return step(state, Msg::Notice("Stop the task before hiding it".into()));
                 }
                 vec![Effect::ChangeProject {
                     environment,
-                    ask: tsumugi_protocol::Ask::DeleteLocalIssue { id },
+                    ask: tsumugi_protocol::Ask::HideLocalIssue { id, hidden: true },
                 }]
             }
             _ => Vec::new(),

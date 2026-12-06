@@ -600,6 +600,25 @@ fn the_issue_command_changes_the_queue_the_running_work_host_owns() {
     let shown = hosts.run(&["issue", "show", "#1", "--json"]);
     assert_eq!(shown["result"]["issue"]["body"], "Read them.");
 
+    // Taking an issue off the lists changes only that, and the window is told.
+    let hidden = hosts.run(&["issue", "hide", "1", "--json"]);
+    assert_eq!(hidden["result"]["issue"]["hidden"], true);
+    assert_eq!(hidden["result"]["issue"]["state"], "open");
+    waiting_for(&mut window, |issues| issues[0].hidden);
+    let listed = hosts.run(&["issue", "list", "--json"]);
+    assert!(listed["result"]["issues"].as_array().unwrap().is_empty());
+    let off = hosts.run(&["issue", "list", "--hidden", "--json"]);
+    assert_eq!(off["result"]["issues"].as_array().unwrap().len(), 1);
+    hosts.run(&["issue", "unhide", "1", "--json"]);
+    waiting_for(&mut window, |issues| !issues[0].hidden);
+    assert_eq!(
+        hosts.run(&["issue", "list", "--json"])["result"]["issues"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+
     // Not a bare number: one no issue has falls back to the start of an id,
     // and the issue's random id may start with it.
     let missing = isolated(root)

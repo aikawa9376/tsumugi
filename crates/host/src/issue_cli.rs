@@ -13,7 +13,7 @@ use crate::delegation::{Code, Error};
 use crate::local_issues::{IssueQueue, TaskLaunch};
 use crate::watch::Watched;
 
-const USAGE: &str = "usage: tsumugi issue <list [--state <state>] [--dir <path>] [--project <project>] | show <issue> | create --title <title> [--body <text|->] [--dir <path> | --project <project>] [--priority <high|normal|low>] [--after <issue>]... | edit <issue> [--title <title>] [--body <text|->] [--priority <high|normal|low>] [--after <issue>|none]... | start <issue> [--attempt <profile>[:<model>]]... | start <issue> [task launch options] | start --project <project> --title <title> [--body <text|->] [--priority <high|normal|low>] [--after <issue>]... [task launch options] | cancel <issue> | retry <issue> | close <issue> | reopen <issue> | delete <issue> | add-repo <task> <alias> | sync <task> | unsync <task>> [--json] [--instance <name>]
+const USAGE: &str = "usage: tsumugi issue <list [--state <state>] [--dir <path>] [--project <project>] [--hidden] | show <issue> | create --title <title> [--body <text|->] [--dir <path> | --project <project>] [--priority <high|normal|low>] [--after <issue>]... | edit <issue> [--title <title>] [--body <text|->] [--priority <high|normal|low>] [--after <issue>|none]... | start <issue> [--attempt <profile>[:<model>]]... | start <issue> [task launch options] | start --project <project> --title <title> [--body <text|->] [--priority <high|normal|low>] [--after <issue>]... [task launch options] | cancel <issue> | retry <issue> | close <issue> | reopen <issue> | hide <issue> | unhide <issue> | delete <issue> | add-repo <task> <alias> | sync <task> | unsync <task>> [--json] [--instance <name>]
 task launch options: [--profile <profile>] [--model <model>] [--worker-profile <profile>] [--worker-model <model>] [--bot <bot>]";
 
 /// What `tsumugi issue` was asked.
@@ -29,6 +29,8 @@ enum What {
         state: Option<LocalIssueState>,
         dir: Option<PathBuf>,
         project: Option<String>,
+        /// List only the issues taken off the lists, in place of the rest.
+        hidden: bool,
     },
     Show(String),
     Edit {
@@ -78,6 +80,7 @@ fn parse(args: &[String]) -> Option<Asked> {
     let mut launch = TaskLaunch::default();
     let mut alias = None;
     let mut priority = None;
+    let mut hidden = false;
     let mut follows: Vec<String> = Vec::new();
     while let Some((word, after)) = rest.split_first() {
         rest = after;
@@ -91,6 +94,7 @@ fn parse(args: &[String]) -> Option<Asked> {
             (_, "--instance") => {
                 value().filter(|name| crate::paths::is_instance(name))?;
             }
+            ("list", "--hidden") if !hidden => hidden = true,
             ("list", "--state") if state.is_none() => {
                 state = Some(LocalIssueState::parse(&value()?)?);
             }
@@ -120,8 +124,8 @@ fn parse(args: &[String]) -> Option<Asked> {
             ("start", "--bot") if launch.bot.is_none() => launch.bot = Some(value()?),
             (_, name) if name.starts_with("--") => return None,
             (
-                "show" | "edit" | "start" | "cancel" | "retry" | "close" | "reopen" | "delete"
-                | "add-repo" | "sync" | "unsync",
+                "show" | "edit" | "start" | "cancel" | "retry" | "close" | "reopen" | "hide"
+                | "unhide" | "delete" | "add-repo" | "sync" | "unsync",
                 selector_word,
             ) if selector.is_none() => {
                 selector = Some(selector_word.to_owned());
@@ -135,6 +139,7 @@ fn parse(args: &[String]) -> Option<Asked> {
             state,
             dir,
             project,
+            hidden,
         },
         "create" if dir.is_some() && project.is_some() => return None,
         "create" => What::Create {
@@ -291,6 +296,7 @@ async fn carry_out(
             state,
             dir,
             project,
+            hidden,
         } => {
             let dir = dir.map(|dir| resolved(cwd, &dir));
             let (all, project) = with_store(&root(), move |store| {
@@ -302,6 +308,7 @@ async fn carry_out(
             .await?;
             let mut listed: Vec<_> = all
                 .into_iter()
+                .filter(|(_, issue)| issue.hidden == hidden)
                 .filter(|(_, issue)| state.is_none_or(|state| issue.state == state))
                 .filter(|(_, issue)| dir.as_ref().is_none_or(|dir| issue.dir.starts_with(dir)))
                 .filter(|(_, issue)| project.is_none() || issue.project == project)
@@ -556,6 +563,9 @@ fn detail(number: u64, issue: &LocalIssue, all: &[(u64, LocalIssue)]) -> String 
     if let Some(waiting) = waiting_for(issue, all) {
         text.push_str(&format!("\nwaits on: {waiting}"));
     }
+    if issue.hidden {
+        text.push_str("\nhidden: yes");
+    }
     if let Some(session) = &issue.session {
         text.push_str(&format!("\nsession: {session}"));
     }
@@ -770,6 +780,7 @@ mod tests {
 
     fn saved(state: LocalIssueState) -> LocalIssue {
         LocalIssue {
+            hidden: false,
             number: 0,
             members: Vec::new(),
             project: None,
@@ -834,9 +845,21 @@ mod tests {
             Some(What::List {
                 state: Some(LocalIssueState::Failed),
                 dir: Some("api".into()),
-                project: None
+                project: None,
+                hidden: false,
             })
         );
+        assert_eq!(
+            asked(&["list", "--hidden"]),
+            Some(What::List {
+                state: None,
+                dir: None,
+                project: None,
+                hidden: true,
+            })
+        );
+        assert_eq!(asked(&["list", "--hidden", "--hidden"]), None);
+        assert_eq!(asked(&["close", "3", "--hidden"]), None);
         assert_eq!(asked(&["list", "--state", "stuck"]), None);
         assert_eq!(asked(&["list", "extra"]), None);
     }
@@ -892,7 +915,8 @@ mod tests {
             Some(What::List {
                 state: None,
                 dir: None,
-                project: Some("ec".into())
+                project: Some("ec".into()),
+                hidden: false,
             })
         );
     }

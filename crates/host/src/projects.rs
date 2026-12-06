@@ -540,6 +540,7 @@ mod tests {
             bots: Vec::new(),
         };
         let task = tsumugi_model::LocalIssue {
+            hidden: false,
             id: "t1".into(),
             number: 0,
             dir: "/data/projects/p1/tasks/t1".into(),

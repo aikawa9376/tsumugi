@@ -29,6 +29,19 @@ where
     F: FnOnce(Remote, RemoteInfo) -> Fut,
     Fut: std::future::Future<Output = Outcome>,
 {
+    through_gateway_at(SPOKEN[0], expected_asks, act).await
+}
+
+/// The same, with a work host that agrees `version` with the phone.
+pub(super) async fn through_gateway_at<F, Fut>(
+    version: Version,
+    expected_asks: Vec<(Ask, Answer)>,
+    act: F,
+) -> Outcome
+where
+    F: FnOnce(Remote, RemoteInfo) -> Fut,
+    Fut: std::future::Future<Output = Outcome>,
+{
     let dir = tempfile::tempdir().unwrap();
     let endpoint = |name: &str| RemoteEndpoint {
         instance: "local".into(),
@@ -80,7 +93,7 @@ where
         let request: Request = decode(read.next().await.unwrap().unwrap()).unwrap();
         assert!(matches!(request, Request::Hello { .. }));
         write
-            .write_all(encode(&Event::Welcome { version: SPOKEN[0] }).as_bytes())
+            .write_all(encode(&Event::Welcome { version }).as_bytes())
             .await
             .unwrap();
 

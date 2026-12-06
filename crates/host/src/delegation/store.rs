@@ -13,7 +13,7 @@ use tsumugi_model::{Agent, AgentPermissions, Exit, Rest, SessionCode, TerminalSe
 use super::{Code, Error, Message, MessageId, Readiness, Result, Session, SessionId};
 use crate::settings::Settings;
 
-const SCHEMA_VERSION: i64 = 33;
+const SCHEMA_VERSION: i64 = 34;
 
 mod attempts;
 mod bots;
@@ -1220,6 +1220,8 @@ fn migrate(connection: &mut Connection) -> Result<()> {
             transaction.execute_batch(BOTS)?;
         } else if schema == 31 {
             migrate_bot_roles(&transaction)?;
+        } else if schema == 33 {
+            migrate_hidden(&transaction)?;
         } else if schema == 32 {
             // Databases made at 31 before bots kept connectors skipped the
             // step that creates their table; make it for them.
@@ -1258,6 +1260,33 @@ fn migrate_priorities(db: &Connection) -> Result<()> {
              after TEXT NOT NULL REFERENCES local_issues(id) ON DELETE CASCADE,
              PRIMARY KEY (issue, after)
          );",
+    )?;
+    Ok(())
+}
+
+/// An issue taken off the lists is kept as a flag on the issue, which any
+/// move of it into work, or back to open, clears: what is worked again, or
+/// reopened, is the person's once more. The column and the trigger are made
+/// only when missing, since a database brought back to an older version
+/// replays this step.
+fn migrate_hidden(db: &Connection) -> Result<()> {
+    let has_hidden = db.query_row(
+        "SELECT EXISTS(SELECT 1 FROM pragma_table_info('local_issues') WHERE name = 'hidden')",
+        [],
+        |row| row.get::<_, bool>(0),
+    )?;
+    if !has_hidden {
+        db.execute_batch("ALTER TABLE local_issues ADD COLUMN hidden INTEGER NOT NULL DEFAULT 0;")?;
+    }
+    db.execute_batch(
+        "CREATE TRIGGER IF NOT EXISTS local_issues_listed_again
+         AFTER UPDATE OF state ON local_issues
+         WHEN NEW.hidden = 1 AND (
+             NEW.state IN ('queued', 'starting', 'running', 'waiting')
+             OR (NEW.state = 'open' AND OLD.state != 'open'))
+         BEGIN
+             UPDATE local_issues SET hidden = 0 WHERE id = NEW.id;
+         END;",
     )?;
     Ok(())
 }

@@ -122,7 +122,7 @@ pub fn organized(
         let of_project = || {
             tasks
                 .iter()
-                .filter(|t| t.project.as_deref() == Some(project.id.as_str()))
+                .filter(|t| t.project.as_deref() == Some(project.id.as_str()) && !t.hidden)
         };
         let heading = part(ProjectPart::Tasks);
         let shown = folds.is_open(&heading);
@@ -542,6 +542,7 @@ pub fn issues_in<'a>(
 ) -> Vec<&'a tsumugi_model::LocalIssue> {
     let mut here: Vec<_> = issues
         .iter()
+        .filter(|issue| !issue.hidden)
         .filter(|issue| {
             tree.workspaces
                 .iter()

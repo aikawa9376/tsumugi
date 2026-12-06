@@ -65,6 +65,10 @@ pub struct LocalIssue {
     /// no bot, and for an issue of no project.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bot: Option<String>,
+    /// Whether a person took it off the lists, which changes nothing else of
+    /// it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub hidden: bool,
 }
 
 /// How soon an issue is to be worked beside the others of its machine.
@@ -258,16 +262,20 @@ pub enum LocalIssueAction {
     Retry,
     Close,
     Reopen,
+    Hide,
+    Unhide,
     Delete,
 }
 
 impl LocalIssueAction {
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 8] = [
         Self::Start,
         Self::Cancel,
         Self::Retry,
         Self::Close,
         Self::Reopen,
+        Self::Hide,
+        Self::Unhide,
         Self::Delete,
     ];
 
@@ -278,6 +286,8 @@ impl LocalIssueAction {
             Self::Retry => "retry",
             Self::Close => "close",
             Self::Reopen => "reopen",
+            Self::Hide => "hide",
+            Self::Unhide => "unhide",
             Self::Delete => "delete",
         }
     }
@@ -333,6 +343,12 @@ impl LocalIssueState {
     }
 
     pub fn can_delete(self) -> bool {
+        !self.is_active()
+    }
+
+    /// Whether an issue standing so can be taken off the lists: any but one
+    /// at work, as with deleting.
+    pub fn can_hide(self) -> bool {
         !self.is_active()
     }
 
@@ -498,6 +514,7 @@ mod tests {
 
     fn task(state: LocalIssueState, kept: &[Option<&str>]) -> LocalIssue {
         LocalIssue {
+            hidden: false,
             id: "t".into(),
             number: 0,
             dir: "/tasks/t".into(),

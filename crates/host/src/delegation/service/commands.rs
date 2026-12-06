@@ -192,6 +192,7 @@ pub(super) async fn local_issues(
         .await?;
     let mut listed: Vec<&(u64, tsumugi_model::LocalIssue)> = all
         .iter()
+        .filter(|(_, issue)| issue.hidden == asked.hidden)
         .filter(|(_, issue)| state.is_none_or(|state| issue.state == state))
         .filter(|(_, issue)| dir.as_ref().is_none_or(|dir| issue.dir.starts_with(dir)))
         .filter(|(_, issue)| project.is_none() || issue.project == project)
@@ -243,7 +244,10 @@ pub(super) async fn change_local_issue(
     asked: protocol::LocalIssueName,
 ) -> Result<Value> {
     use tsumugi_model::LocalIssueAction as Action;
-    if !matches!(action, Action::Close | Action::Reopen | Action::Cancel) {
+    if !matches!(
+        action,
+        Action::Close | Action::Reopen | Action::Cancel | Action::Hide | Action::Unhide
+    ) {
         return Err(Error::new(
             Code::Refused,
             format!("This tool cannot {} a local issue", action.word()),

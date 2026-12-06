@@ -108,6 +108,7 @@ async fn answer(watched: &Watched, judged: &watch::Sender<Judged>, ask: Ask) -> 
         Ask::CloseLocalIssue { id } => crate::local_issues::close(watched, id).await,
         Ask::ReopenLocalIssue { id } => crate::local_issues::reopen(watched, id).await,
         Ask::DeleteLocalIssue { id } => crate::local_issues::delete(watched, id).await,
+        Ask::HideLocalIssue { id, hidden } => crate::local_issues::hide(watched, id, hidden).await,
         Ask::SaveCommand(new) => crate::saved_commands::save(watched, new).await,
         Ask::DeleteSavedCommand { id } => crate::saved_commands::delete(watched, id).await,
         Ask::SetCheckpoint {
