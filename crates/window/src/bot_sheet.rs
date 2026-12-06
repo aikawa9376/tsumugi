@@ -61,6 +61,7 @@ fn Sheet(asked: tsumugi_core::overlay::BotSheet) -> Element {
     let mut busy = use_signal(|| false);
     let mut error = use_signal(|| None::<String>);
     let made = kept.is_some();
+    let bot_name = kept.as_ref().map(|b| b.name.clone()).unwrap_or_default();
     let mut refresh = use_signal(|| 0u32);
     let mut show_diff = use_signal(|| false);
     let tidy = use_resource({
@@ -292,7 +293,7 @@ fn Sheet(asked: tsumugi_core::overlay::BotSheet) -> Element {
                 }
                 if made {
                     div { class: "local-issue-form",
-                        p { class: "adding-note", "Connectors give this bot's Claude Code sessions tools in other services. Each needs its own sign-in: run `tsumugi bot connector client` and `login` in a terminal." }
+                        p { class: "adding-note", "Connectors give this bot's Claude Code, Codex and OpenCode sessions tools in other services. Each needs its own sign-in, made in a terminal on the work machine with `tsumugi bot connector client`, then `login` and `login --finish`, naming this bot ({bot_name}) and its project ({project_name})." }
                         for found in tsumugi_model::connector::CATALOG.iter() {
                             label { key: "{found.id}", title: "{found.summary}",
                                 input { r#type: "checkbox", disabled: busy(),

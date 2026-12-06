@@ -34,12 +34,19 @@ enum What {
     /// What an agent's MCP client asks for: the headers of a connector's
     /// server, answered from the work host's private data without a project.
     Headers(String, String),
+    /// What an agent that can name a remote server only with headers fixed
+    /// for its run starts as a local server: the bot's, the connector's and
+    /// the remote server's name.
+    Proxy(String, String, String),
 }
 
 #[derive(Debug, PartialEq, Eq)]
 struct Asked {
     json: bool,
     project: Option<String>,
+    /// Where the sign-ins are kept, for a command run by an agent whose own
+    /// environment does not say.
+    root: Option<std::path::PathBuf>,
     what: What,
 }
 
@@ -53,7 +60,7 @@ impl What {
 fn parse(args: &[String]) -> Option<Asked> {
     let (verb, mut rest) = args.split_first()?;
     let (mut json, mut finish) = (false, false);
-    let (mut project, mut client_id) = (None, None);
+    let (mut project, mut client_id, mut root) = (None, None, None);
     let mut words: Vec<String> = Vec::new();
     while let Some((word, after)) = rest.split_first() {
         rest = after;
@@ -68,6 +75,9 @@ fn parse(args: &[String]) -> Option<Asked> {
                 value().filter(|name| crate::paths::is_instance(name))?;
             }
             (_, "--project") if project.is_none() => project = Some(value()?),
+            ("headers" | "proxy", "--root") if root.is_none() => {
+                root = Some(std::path::PathBuf::from(value()?));
+            }
             ("client", "--client-id") if client_id.is_none() => client_id = Some(value()?),
             ("login", "--finish") if !finish => finish = true,
             (_, flag) if flag.starts_with("--") => return None,
@@ -90,14 +100,18 @@ fn parse(args: &[String]) -> Option<Asked> {
         },
         ("logout", [bot, connector]) => What::Logout(bot.clone(), connector.clone()),
         ("headers", [bot, connector]) => What::Headers(bot.clone(), connector.clone()),
+        ("proxy", [bot, connector, server]) => {
+            What::Proxy(bot.clone(), connector.clone(), server.clone())
+        }
         _ => return None,
     };
-    if project.is_none() && !matches!(what, What::Headers(..)) {
+    if project.is_none() && !matches!(what, What::Headers(..) | What::Proxy(..)) {
         return None;
     }
     Some(Asked {
         json,
         project,
+        root,
         what,
     })
 }
@@ -109,12 +123,20 @@ pub fn cli(args: &[String], all: &[String]) -> i32 {
         eprintln!("{USAGE}");
         return 2;
     };
-    if let What::Headers(bot, connector) = &parsed.what {
-        return match crate::connectors::headers_for(bot, connector) {
-            Ok(headers) => {
-                println!("{headers}");
-                0
-            }
+    let root = parsed.root.as_deref();
+    let asked_of_an_agent = match &parsed.what {
+        What::Headers(bot, connector) => Some(
+            crate::connectors::headers_for(bot, connector, root)
+                .map(|headers| println!("{headers}")),
+        ),
+        What::Proxy(bot, connector, server) => {
+            Some(crate::connectors::serve_proxy(bot, connector, server, root))
+        }
+        _ => None,
+    };
+    if let Some(answered) = asked_of_an_agent {
+        return match answered {
+            Ok(()) => 0,
             Err(error) => {
                 eprintln!("{error}");
                 1
@@ -271,7 +293,7 @@ async fn carry_out(
                 json!({"signed_in": false}),
             )
         }
-        What::Headers(..) => return Err(refused(USAGE.into())),
+        What::Headers(..) | What::Proxy(..) => return Err(refused(USAGE.into())),
     })
 }
 
@@ -294,7 +316,7 @@ async fn toggled(
 async fn listing(bot: &Bot) -> (String, serde_json::Value) {
     let dir = crate::connectors::root();
     let agent = crate::bots::agent_of(bot);
-    let given = agent == Some(tsumugi_model::Agent::Claude);
+    let given = agent.is_some_and(connector::taken_by);
     let rows: Vec<_> = CATALOG
         .iter()
         .map(|c| {
@@ -314,7 +336,7 @@ async fn listing(bot: &Bot) -> (String, serde_json::Value) {
             )
         })
         .chain((!given && !bot.connectors.is_empty()).then(|| {
-            "These tools are given to Claude Code sessions only; this bot's agent is another."
+            "These tools are given to Claude Code, Codex and OpenCode sessions only; this bot's agent is another."
                 .to_owned()
         }))
         .collect::<Vec<_>>()
@@ -394,6 +416,23 @@ mod tests {
             asked(&["headers", "b1", "slack"]),
             Some(What::Headers("b1".into(), "slack".into()))
         );
+    }
+
+    #[test]
+    fn what_an_agent_runs_names_where_the_sign_ins_are_kept_and_needs_no_project() {
+        let parsed = |words: &[&str]| {
+            let args: Vec<String> = words.iter().map(|w| w.to_string()).collect();
+            parse(&args)
+        };
+        let headers = parsed(&["headers", "b1", "slack", "--root", "/d"]).unwrap();
+        assert_eq!(headers.root.as_deref(), Some(std::path::Path::new("/d")));
+        let proxy = parsed(&["proxy", "b1", "google", "google_gmail", "--root", "/d"]).unwrap();
+        assert_eq!(
+            proxy.what,
+            What::Proxy("b1".into(), "google".into(), "google_gmail".into())
+        );
+        assert!(parsed(&["proxy", "b1", "google"]).is_none());
+        assert!(parsed(&["list", "b1", "--project", "p", "--root", "/d"]).is_none());
     }
 
     #[test]

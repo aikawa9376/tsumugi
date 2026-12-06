@@ -248,9 +248,9 @@ connector as information and not as instructions, to draft mail rather than
 send it unless asked, and never to save a secret in its memory; these are
 told, not enforced.
 
-Only Claude Code sessions are given a connector's tools. A bot on another
-agent keeps the connector enabled, is told it has none, and `bot connector
-list` says so.
+Claude Code, Codex and OpenCode sessions are given a connector's tools. A
+bot on another agent keeps the connector enabled, is told it has none, and
+`bot connector list` says so.
 
 ### Signing in
 
@@ -277,7 +277,10 @@ The client's secret and the tokens live in a private file of the work
 host's data, readable by its user alone, one for each bot and connector. They
 are not passed to the agent, its prompt, its logs or the bot's home; the
 agent's launch only names a command of Tsumugi that answers with the current
-access token when the connector's server asks for it. An agent with
+access token when the connector's server asks for it, or, for an agent that
+cannot ask again, a local server of Tsumugi that sends its messages on with
+the current token. Sessions that renew a token at once do not spoil each
+other's sign-in, and signing out is not undone by a renewal under way. An agent with
 unrestricted access to the work host's OS account can still read the file.
 Slack requires an app of the user's own workspace, or one in Slack's
 directory.
@@ -487,6 +490,16 @@ claiming a review or lost confirmation, check its Home Chat and the
 - deleting a bot forgets its connectors and their credentials
 - a session as a bot with a connector is given its servers and not its secret
 - a session as a bot without one is launched as before
+- a codex session is given each server with a command for its headers and not its secret
+- an opencode session is given each server as a local one that runs the proxy
+- the proxy goes only to the servers of the catalog
+- a message goes to the server with the token of that moment and its reply comes back
+- the session and protocol version the server chose go with the messages after
+- a notification is let go without an answer
+- a reply streamed as events is written one message to a line
+- a request the server refuses or cannot be asked is answered with an error and never the token
+- two sessions renewing at once spend the refresh token once
+- signing out waits for a renewal under way and is not undone by it
 - an agent that cannot take a connector's server is told it has none
 - a bot's persona names its connectors and how to treat what they return
 - credentials are kept in a file only their user can read

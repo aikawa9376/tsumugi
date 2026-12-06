@@ -8,8 +8,11 @@ use std::process::{Command, Stdio};
 
 use base64::Engine;
 use serde::{Deserialize, Serialize};
+use serde_json::json;
 use sha2::{Digest, Sha256};
-use tsumugi_model::connector::{self, Connector, REDIRECT_URI};
+use tsumugi_model::connector::{self, Connector, REDIRECT_URI, Server};
+
+mod proxy;
 
 /// How long before its end an access token is renewed, in milliseconds.
 const RENEW_BEFORE_MS: u64 = 60_000;
@@ -62,12 +65,40 @@ fn load(dir: &Path, bot: &str, connector: &str) -> Credentials {
 fn save(dir: &Path, bot: &str, connector: &str, kept: &Credentials) -> Result<(), String> {
     let path = file(dir, bot, connector);
     if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
-        // The folder is as private as the file.
-        tsumugi_sys::fs::set_mode(parent, 0o700).map_err(|e| e.to_string())?;
+        private_dir(parent)?;
     }
     let bytes = serde_json::to_vec_pretty(kept).map_err(|e| e.to_string())?;
     tsumugi_sys::fs::replace(path, bytes, 0o600).map_err(|e| e.to_string())
+}
+
+fn private_dir(dir: &Path) -> Result<(), String> {
+    std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    // The folder is as private as the file.
+    tsumugi_sys::fs::set_mode(dir, 0o700).map_err(|e| e.to_string())
+}
+
+/// Hold the one lock of a bot's connector until the returned file is
+/// dropped. Whoever reads the credentials to change them takes it first and
+/// reads them after: a renewal spends a refresh token that Slack voids, so
+/// two that began from the same file would leave the one finishing last
+/// holding a dead token. The lock is a file of its own, as the credentials
+/// are replaced whole and a lock on them would not outlive the replacing.
+fn locked(dir: &Path, bot: &str, connector: &str) -> Result<std::fs::File, String> {
+    use tsumugi_sys::fs::OpenOptionsExt;
+    let path = file(dir, bot, connector).with_extension("lock");
+    if let Some(parent) = path.parent() {
+        private_dir(parent)?;
+    }
+    let lock = std::fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .read(true)
+        .write(true)
+        .mode(0o600)
+        .open(path)
+        .map_err(|e| e.to_string())?;
+    lock.lock().map_err(|e| e.to_string())?;
+    Ok(lock)
 }
 
 /// Forget everything kept for the bot of `bot`: its connectors' client and
@@ -111,6 +142,7 @@ pub(crate) fn set_client(
     if id.is_empty() || secret.is_empty() {
         return Err("A client needs an id and a secret".into());
     }
+    let _lock = locked(dir, bot, connector)?;
     save(
         dir,
         bot,
@@ -125,6 +157,7 @@ pub(crate) fn set_client(
 
 /// Forget the tokens, keeping the client.
 pub(crate) fn sign_out(dir: &Path, bot: &str, connector: &str) -> Result<(), String> {
+    let _lock = locked(dir, bot, connector)?;
     let mut kept = load(dir, bot, connector);
     kept.tokens = None;
     kept.pending = None;
@@ -134,6 +167,7 @@ pub(crate) fn sign_out(dir: &Path, bot: &str, connector: &str) -> Result<(), Str
 /// The address the user opens to let the bot into their account, which
 /// begins a login. It carries the client's id, never its secret.
 pub(crate) fn login_url(dir: &Path, bot: &str, found: &Connector) -> Result<String, String> {
+    let _lock = locked(dir, bot, found.id)?;
     let mut kept = load(dir, bot, found.id);
     let Some(client) = kept
         .client_id
@@ -180,6 +214,7 @@ pub(crate) fn finish_login(
     now_ms: u64,
     post: &dyn Fn(&str, &str) -> Result<String, String>,
 ) -> Result<(), String> {
+    let _lock = locked(dir, bot, found.id)?;
     let mut kept = load(dir, bot, found.id);
     let Some(pending) = kept.pending.take() else {
         return Err("No login is under way: run login without --finish first".into());
@@ -230,17 +265,29 @@ pub(crate) fn access_token(
     now_ms: u64,
     post: &dyn Fn(&str, &str) -> Result<String, String>,
 ) -> Result<String, String> {
-    let mut kept = load(dir, bot, found.id);
-    let Some(tokens) = &kept.tokens else {
-        return Err(format!(
+    let ending = |tokens: &Tokens| {
+        tokens
+            .expires_at_ms
+            .is_some_and(|end| now_ms + RENEW_BEFORE_MS >= end)
+    };
+    let signed_out = || {
+        format!(
             "{} is not signed in: run `tsumugi bot connector login <bot> {}`",
             found.label, found.id
-        ));
+        )
     };
-    let ending = tokens
-        .expires_at_ms
-        .is_some_and(|end| now_ms + RENEW_BEFORE_MS >= end);
-    if !ending {
+    match load(dir, bot, found.id).tokens {
+        None => return Err(signed_out()),
+        Some(tokens) if !ending(&tokens) => return Ok(tokens.access_token),
+        Some(_) => {}
+    }
+    // Another session may have renewed while this one waited for the lock.
+    let _lock = locked(dir, bot, found.id)?;
+    let mut kept = load(dir, bot, found.id);
+    let Some(tokens) = &kept.tokens else {
+        return Err(signed_out());
+    };
+    if !ending(tokens) {
         return Ok(tokens.access_token.clone());
     }
     let Some(refresh) = tokens.refresh_token.clone() else {
@@ -265,26 +312,98 @@ pub(crate) fn access_token(
     Ok(access)
 }
 
+/// The servers of the connectors of `ids` that the catalog knows, with the
+/// connector each belongs to.
+fn servers_of(ids: &[String]) -> impl Iterator<Item = (&'static Connector, &'static Server)> {
+    ids.iter()
+        .filter_map(|id| connector::find(id))
+        .flat_map(|found| found.servers.iter().map(move |server| (found, server)))
+}
+
+/// The arguments that give a Codex session the servers of `connectors` of
+/// the bot of `bot`. Codex runs a command of the server's own for the
+/// headers, at its start and again when the server turns a request down, so
+/// a token that ended is renewed without a restart; no secret or token is in
+/// the launch. It runs the command with an environment of its own, so the
+/// command is told where `dir` keeps the sign-ins.
+pub(crate) fn codex_args(
+    program: &Path,
+    dir: &Path,
+    bot: &str,
+    connectors: &[String],
+) -> Vec<String> {
+    servers_of(connectors)
+        .flat_map(|(found, server)| {
+            let helper = format!(
+                "{} bot connector headers {} {} --root {}",
+                tsumugi_agents::shell_word(program),
+                tsumugi_agents::shell_word(bot),
+                found.id,
+                tsumugi_agents::shell_word(dir),
+            );
+            [
+                format!("mcp_servers.{}.url={}", server.name, json!(server.url)),
+                format!(
+                    "mcp_servers.{}.http_headers_helper={}",
+                    server.name,
+                    json!(helper)
+                ),
+            ]
+        })
+        .flat_map(|value| ["-c".to_owned(), value])
+        .collect()
+}
+
+/// The arguments that give an OpenCode session the servers of `connectors`
+/// of the bot of `bot`. OpenCode names a remote server's headers once for
+/// the run, which a token that ends within the hour would outlive, and a
+/// token in them would be in its launch; so each server is a local one,
+/// `program`'s proxy, which asks for the token with every request.
+pub(crate) fn opencode_args(
+    program: &Path,
+    dir: &Path,
+    bot: &str,
+    connectors: &[String],
+) -> Vec<String> {
+    let servers: serde_json::Map<String, serde_json::Value> = servers_of(connectors)
+        .map(|(found, server)| {
+            (
+                server.name.to_owned(),
+                json!({
+                    "type": "local",
+                    "command": [
+                        program, "bot", "connector", "proxy", bot, found.id, server.name,
+                        "--root", dir,
+                    ],
+                    "codemode": false,
+                }),
+            )
+        })
+        .collect();
+    if servers.is_empty() {
+        return Vec::new();
+    }
+    tsumugi_agents::opencode::config_args(json!({"mcp": {"servers": servers}}))
+}
+
 /// The arguments that give a Claude Code session the servers of `connectors`
 /// of the bot of `bot`: each is told to ask `program` for its headers, so no
 /// secret or token is in the launch. None when the bot has no connector.
 pub(crate) fn claude_args(program: &Path, bot: &str, connectors: &[String]) -> Vec<String> {
     let mut servers = serde_json::Map::new();
-    for found in connectors.iter().filter_map(|id| connector::find(id)) {
-        for server in found.servers {
-            servers.insert(
-                server.name.to_owned(),
-                serde_json::json!({
-                    "type": "http",
-                    "url": server.url,
-                    "headersHelper": format!(
-                        "{} bot connector headers {bot} {}",
-                        tsumugi_agents::shell_word(program),
-                        found.id
-                    ),
-                }),
-            );
-        }
+    for (found, server) in servers_of(connectors) {
+        servers.insert(
+            server.name.to_owned(),
+            json!({
+                "type": "http",
+                "url": server.url,
+                "headersHelper": format!(
+                    "{} bot connector headers {bot} {}",
+                    tsumugi_agents::shell_word(program),
+                    found.id
+                ),
+            }),
+        );
     }
     if servers.is_empty() {
         return Vec::new();
@@ -302,18 +421,46 @@ pub(crate) fn headers(token: &str) -> String {
     serde_json::json!({"Authorization": format!("Bearer {token}")}).to_string()
 }
 
-/// What `tsumugi connector headers` prints for the bot of `bot` and the
-/// connector `connector`.
-pub(crate) fn headers_for(bot: &str, connector: &str) -> Result<String, String> {
+/// What `tsumugi bot connector headers` prints for the bot of `bot` and the
+/// connector `connector`, from the sign-ins kept in `dir` or, without one,
+/// where this host keeps them.
+pub(crate) fn headers_for(
+    bot: &str,
+    connector: &str,
+    dir: Option<&Path>,
+) -> Result<String, String> {
     let found = connector::find(connector).ok_or("No such connector")?;
     let token = access_token(
-        &root(),
+        &dir.map_or_else(root, Path::to_path_buf),
         bot,
         found,
         tsumugi_model::time::now_ms(),
         &post_form,
     )?;
     Ok(headers(&token))
+}
+
+/// `tsumugi bot connector proxy`: carry an agent's MCP messages from standard
+/// input to the server `server` of the connector `connector` and its replies
+/// to standard output, until the agent closes its end. The address is the
+/// catalog's, never one the agent names, so the token goes nowhere else.
+pub(crate) fn serve_proxy(
+    bot: &str,
+    connector: &str,
+    server: &str,
+    dir: Option<&Path>,
+) -> Result<(), String> {
+    let found = connector::find(connector).ok_or("No such connector")?;
+    let url = found
+        .servers
+        .iter()
+        .find(|known| known.name == server)
+        .ok_or("No such server")?
+        .url;
+    let dir = dir.map_or_else(root, Path::to_path_buf);
+    let token = || access_token(&dir, bot, found, tsumugi_model::time::now_ms(), &post_form);
+    proxy::pump(url, &token, std::io::stdin().lock(), std::io::stdout());
+    Ok(())
 }
 
 fn tokens_of(reply: &str, kept_refresh: Option<String>, now_ms: u64) -> Result<Tokens, String> {
@@ -666,6 +813,74 @@ mod tests {
         assert!(seen.lock().unwrap()[2].contains("refresh_token=r-1"));
     }
 
+    /// A bot signed in to `found` with an access token that ends at 100 s.
+    fn signed_in_briefly(dir: &Path, found: &Connector) {
+        let (url, _) = stub(vec![
+            r#"{"ok":true,"access_token":"old","refresh_token":"r-1","expires_in":100}"#,
+        ]);
+        let found = Connector {
+            oauth: connector::OAuth {
+                token_url: Box::leak(url.into_boxed_str()),
+                ..found.oauth
+            },
+            ..*found
+        };
+        signed_in_client(dir);
+        let address = login_url(dir, "b1", &found).unwrap();
+        let redirected = format!("x://y/?code=c&state={}", state_of(&address));
+        finish_login(dir, "b1", &found, &redirected, 0, &post_form).unwrap();
+    }
+
+    #[test]
+    fn two_sessions_renewing_at_once_spend_the_refresh_token_once() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let dir = tempfile::tempdir().unwrap();
+        signed_in_briefly(dir.path(), slack());
+        // Slack's refresh token rotates: the one a renewal spends is void, so
+        // a second renewal made from the file as it was would sign the bot out.
+        let renewals = AtomicUsize::new(0);
+        let renew = |_: &str, _: &str| -> Result<String, String> {
+            renewals.fetch_add(1, Ordering::SeqCst);
+            std::thread::sleep(std::time::Duration::from_millis(300));
+            Ok(
+                r#"{"ok":true,"access_token":"new","refresh_token":"r-2","expires_in":3600}"#
+                    .into(),
+            )
+        };
+        let tokens: Vec<String> = std::thread::scope(|scope| {
+            let all: Vec<_> = (0..4)
+                .map(|_| {
+                    scope.spawn(|| access_token(dir.path(), "b1", slack(), 50_000, &renew).unwrap())
+                })
+                .collect();
+            all.into_iter().map(|one| one.join().unwrap()).collect()
+        });
+        assert_eq!(tokens, ["new"; 4]);
+        assert_eq!(renewals.load(Ordering::SeqCst), 1);
+        let kept = load(dir.path(), "b1", "slack");
+        assert_eq!(kept.tokens.unwrap().refresh_token.as_deref(), Some("r-2"));
+    }
+
+    #[test]
+    fn signing_out_waits_for_a_renewal_under_way_and_is_not_undone_by_it() {
+        let dir = tempfile::tempdir().unwrap();
+        signed_in_briefly(dir.path(), slack());
+        let renew = |_: &str, _: &str| -> Result<String, String> {
+            std::thread::sleep(std::time::Duration::from_millis(400));
+            Ok(
+                r#"{"ok":true,"access_token":"new","refresh_token":"r-2","expires_in":3600}"#
+                    .into(),
+            )
+        };
+        std::thread::scope(|scope| {
+            let renewing = scope.spawn(|| access_token(dir.path(), "b1", slack(), 50_000, &renew));
+            std::thread::sleep(std::time::Duration::from_millis(100));
+            sign_out(dir.path(), "b1", "slack").unwrap();
+            renewing.join().unwrap().unwrap();
+        });
+        assert!(!status(dir.path(), "b1", "slack").signed_in);
+    }
+
     #[test]
     fn a_connector_not_signed_in_says_how_to() {
         let dir = tempfile::tempdir().unwrap();
@@ -725,6 +940,81 @@ mod tests {
     fn a_session_as_a_bot_without_a_connector_is_launched_as_before() {
         assert!(claude_args(Path::new("/bin/tsumugi"), "b1", &[]).is_empty());
         assert!(claude_args(Path::new("/bin/tsumugi"), "b1", &["gone".into()]).is_empty());
+        let (program, dir) = (Path::new("/bin/tsumugi"), Path::new("/d"));
+        assert!(codex_args(program, dir, "b1", &["gone".into()]).is_empty());
+        assert!(opencode_args(program, dir, "b1", &[]).is_empty());
+    }
+
+    #[test]
+    fn a_codex_session_is_given_each_server_with_a_command_for_its_headers_and_not_its_secret() {
+        let dir = tempfile::tempdir().unwrap();
+        signed_in_client(dir.path());
+        let args = codex_args(
+            Path::new("/opt/my tools/tsumugi"),
+            Path::new("/data/my dir/connectors"),
+            "b1",
+            &["slack".into(), "google".into()],
+        );
+        // Every override is a pair of `-c` and a TOML assignment.
+        assert!(args.chunks(2).all(|pair| pair[0] == "-c"), "{args:?}");
+        let assigned: std::collections::BTreeMap<_, _> = args
+            .chunks(2)
+            .map(|pair| pair[1].split_once('=').unwrap())
+            .collect();
+        assert_eq!(assigned.len(), 12, "a url and a helper for six servers");
+        assert_eq!(
+            assigned["mcp_servers.slack.url"],
+            r#""https://mcp.slack.com/mcp""#
+        );
+        let helper: String =
+            serde_json::from_str(assigned["mcp_servers.google_gmail.http_headers_helper"]).unwrap();
+        assert_eq!(
+            helper,
+            "'/opt/my tools/tsumugi' bot connector headers b1 google --root '/data/my dir/connectors'"
+        );
+        // It is the value of a TOML string too.
+        assert!(
+            assigned
+                .values()
+                .all(|value| value.parse::<toml::Value>().is_ok())
+        );
+        assert!(!args.join(" ").contains("the-secret"));
+    }
+
+    #[test]
+    fn an_opencode_session_is_given_each_server_as_a_local_one_that_runs_the_proxy() {
+        let args = opencode_args(
+            Path::new("/bin/tsumugi"),
+            Path::new("/d"),
+            "b1",
+            &["google".into()],
+        );
+        assert_eq!(args[0], "--tsumugi-config");
+        let config: serde_json::Value = serde_json::from_str(&args[1]).unwrap();
+        let servers = config["mcp"]["servers"].as_object().unwrap();
+        assert_eq!(servers.len(), 5);
+        assert_eq!(
+            servers["google_gmail"],
+            json!({
+                "type": "local",
+                "command": [
+                    "/bin/tsumugi", "bot", "connector", "proxy", "b1", "google", "google_gmail",
+                    "--root", "/d"
+                ],
+                "codemode": false,
+            })
+        );
+        assert!(
+            !args[1].contains("https://"),
+            "the proxy knows the address, the launch does not"
+        );
+    }
+
+    #[test]
+    fn the_proxy_goes_only_to_the_servers_of_the_catalog() {
+        let unknown = serve_proxy("b1", "slack", "elsewhere", Some(Path::new("/d")));
+        assert_eq!(unknown, Err("No such server".into()));
+        assert!(serve_proxy("b1", "gone", "slack", None).is_err());
     }
 
     #[test]

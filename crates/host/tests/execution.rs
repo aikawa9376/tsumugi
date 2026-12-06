@@ -815,7 +815,10 @@ fn with_connectors(agent: Agent) -> StartRequest {
     // the connectors' servers.
     request.persona = Some(format!(
         "You are R.\n\n{}",
-        tsumugi_model::bot::connectors_told(&["slack".into()], agent == Agent::Claude)
+        tsumugi_model::bot::connectors_told(
+            &["slack".into()],
+            tsumugi_model::connector::taken_by(agent)
+        )
     ));
     request.connectors = Some(tsumugi_host::execution::BotConnectors {
         bot: "b1".into(),
@@ -846,10 +849,75 @@ fn claude_code_as_a_bot_with_a_connector_is_given_its_server_and_never_a_secret(
 }
 
 #[test]
-fn an_agent_that_cannot_take_a_connectors_server_is_launched_without_it_and_told_so() {
+fn codex_as_a_bot_with_a_connector_is_given_its_server_and_a_command_for_its_headers() {
     let launch = resolve(
         &Settings::default(),
         with_connectors(Agent::Codex),
+        Path::new("/bin/tsumugi"),
+    )
+    .unwrap();
+    let args = &launch.spawn.args;
+    let overrides: Vec<&String> = args
+        .windows(2)
+        .filter(|pair| pair[0] == "-c")
+        .map(|pair| &pair[1])
+        .collect();
+    assert!(
+        overrides
+            .iter()
+            .any(|arg| arg.as_str() == r#"mcp_servers.slack.url="https://mcp.slack.com/mcp""#),
+        "{overrides:?}"
+    );
+    let helper = overrides
+        .iter()
+        .find(|arg| arg.starts_with("mcp_servers.slack.http_headers_helper="))
+        .unwrap();
+    assert!(
+        helper.contains("/bin/tsumugi bot connector headers b1 slack --root "),
+        "{helper}"
+    );
+    assert!(
+        launch.spawn.args.join("\n").contains("act as the user"),
+        "its persona names the connectors"
+    );
+    assert!(!args.join("\n").contains("Bearer"), "{args:?}");
+}
+
+#[test]
+fn opencode_as_a_bot_with_a_connector_is_given_a_local_server_that_asks_for_the_token_itself() {
+    let launch = resolve(
+        &Settings::default(),
+        with_connectors(Agent::OpenCode),
+        Path::new("/bin/tsumugi"),
+    )
+    .unwrap();
+    let all = launch.spawn.args.join("\n");
+    assert!(!all.contains("Bearer"), "{all}");
+    // The run's own configuration carries the server, as a command, and the
+    // persona that names the connectors in a file.
+    let config = opencode_config(&launch);
+    let told = std::fs::read_to_string(config["instructions"][0].as_str().unwrap()).unwrap();
+    assert!(told.contains("act as the user"), "{told}");
+    let slack = &config["mcp"]["servers"]["slack"];
+    assert_eq!(slack["type"], "local");
+    let command: Vec<&str> = slack["command"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|part| part.as_str().unwrap())
+        .collect();
+    assert_eq!(
+        &command[..6],
+        ["/bin/tsumugi", "bot", "connector", "proxy", "b1", "slack"]
+    );
+    assert!(command.contains(&"--root"), "{command:?}");
+}
+
+#[test]
+fn an_agent_that_cannot_take_a_connectors_server_is_launched_without_it_and_told_so() {
+    let launch = resolve(
+        &Settings::default(),
+        with_connectors(Agent::Pi),
         Path::new("/bin/tsumugi"),
     )
     .unwrap();
