@@ -21,7 +21,12 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExposedDropdownMenuAnchorType
+import androidx.compose.material3.ExposedDropdownMenuBox
+import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -54,6 +59,8 @@ import io.github.aikawa9376.tsumugi.core.GroupKind
 import io.github.aikawa9376.tsumugi.core.IssueEntry
 import io.github.aikawa9376.tsumugi.core.IssueOutcome
 import io.github.aikawa9376.tsumugi.core.IssueGroup
+import io.github.aikawa9376.tsumugi.core.IssueMove
+import io.github.aikawa9376.tsumugi.core.issueMoves
 import io.github.aikawa9376.tsumugi.core.Standing
 import io.github.aikawa9376.tsumugi.core.maxTaskTitleChars
 
@@ -65,6 +72,7 @@ internal class IssueActions(
     val saveAsNew: (IssueSlot) -> Unit,
     val discard: (IssueSlot) -> Unit,
     val hide: (IssueEntry, (IssueOutcome) -> Unit) -> Unit,
+    val move: (IssueEntry, IssueMove, (IssueOutcome) -> Unit) -> Unit,
     val pickImage: (IssueSlot, ImageSource) -> Unit,
     val removeImage: (IssueSlot, DraftImage) -> Unit,
 )
@@ -178,12 +186,12 @@ internal fun IssuesScreen(
     }
 }
 
-/** The new issue or the edit being written under `key`, while the group still takes it and the issue is still open. */
+/** The new issue or the edit being written under `key`, while the group still takes it and the issue is not at work. */
 private fun slotWritten(machine: String, board: Board, key: String?): IssueSlot? {
     if (key == null) return null
     for (group in board.groups) {
         if (issueDraftKey(machine, group.kind, group.key) == key) return IssueSlot(group)
-        val issue = group.issues.firstOrNull { it.editable() && issueEditKey(machine, it.id) == key }
+        val issue = group.issues.firstOrNull { it.sheetable() && issueEditKey(machine, it.id) == key }
         if (issue != null) return IssueSlot(group, issue)
     }
     return null
@@ -336,7 +344,7 @@ private fun IssueDetailSheet(
                 "A bot starts it on the work machine. Nothing is sent until you send the message.",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            if (issue.editable()) {
+            if (issue.sheetable()) {
                 OutlinedButton(onClick = onEdit, enabled = connected, modifier = Modifier.fillMaxWidth()) {
                     WorkspaceIcon(R.drawable.ic_pencil, Modifier.size(18.dp))
                     Text("Edit", Modifier.padding(start = 8.dp))
@@ -376,8 +384,10 @@ private fun ComposeSheet(
     val shown = draft ?: IssueDraft("")
     val left = titleLeft(shown.title, group.kind, most)
     val unsure = shown.note is IssueNote.Unknown
-    val locked = shown.locked || draft == null
-    val canSave = connected && draft != null && shown.savable(group.kind, most)
+    // Only an issue still open has its words changed; any other shows them.
+    val wordsChange = slot.issue?.editable() ?: true
+    val locked = shown.locked || draft == null || !wordsChange
+    val canSave = connected && wordsChange && draft != null && shown.savable(group.kind, most)
     ModalBottomSheet(onDismissRequest = onClose, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(
             Modifier.fillMaxWidth().imePadding().navigationBarsPadding().verticalScroll(rememberScrollState())
@@ -389,6 +399,7 @@ private fun ComposeSheet(
                     ?: "${if (task) "New task" else "New issue"} in ${group.name}",
                 Modifier.semantics { heading() }, style = MaterialTheme.typography.titleLarge,
             )
+            slot.issue?.let { StateMenu(it, connected, actions.move) }
             OutlinedTextField(
                 value = shown.title,
                 onValueChange = { actions.edit(slot, it, null) },
@@ -410,17 +421,24 @@ private fun ComposeSheet(
                 readOnly = locked,
                 modifier = Modifier.fillMaxWidth(),
             )
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                AttachImageButton(
-                    enabled = draft != null && draft.attachments.canAttach(draft.locked),
-                    onPick = { actions.pickImage(slot, it) },
-                )
+            if (wordsChange) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    AttachImageButton(
+                        enabled = draft != null && draft.attachments.canAttach(draft.locked),
+                        onPick = { actions.pickImage(slot, it) },
+                    )
+                    Text(
+                        "Images are saved on the work machine and named in the request.",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                ComposerImages(shown.attachments, shown.locked, compactHeight = false) { actions.removeImage(slot, it) }
+            } else {
                 Text(
-                    "Images are saved on the work machine and named in the request.",
+                    "Only an open issue's words can be changed. Reopen it to change them.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            ComposerImages(shown.attachments, shown.locked, compactHeight = false) { actions.removeImage(slot, it) }
             shown.note?.let { note ->
                 val (words, color) = when (note) {
                     is IssueNote.NotSaved -> "Not saved. ${note.why}" to MaterialTheme.colorScheme.error
@@ -442,9 +460,11 @@ private fun ComposeSheet(
                         onClose()
                     },
                     enabled = !shown.sending,
-                ) { Text("Discard") }
+                ) { Text(if (wordsChange) "Discard" else "Close") }
                 Box(Modifier.weight(1f))
-                if (unsure) {
+                if (!wordsChange) {
+                    // Nothing to save: the words are only shown.
+                } else if (unsure) {
                     if (!editing) OutlinedButton(onClick = { actions.saveAsNew(slot) }) { Text("Save as new") }
                     FilledTonalButton(onClick = { actions.save(slot) }, enabled = canSave) { Text("Ask again") }
                 } else {
@@ -454,5 +474,57 @@ private fun ComposeSheet(
                 }
             }
         }
+    }
+}
+
+/** The state of an issue, with the moves its state offers, each asked of the work host as soon as it is chosen. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun StateMenu(
+    issue: IssueEntry,
+    connected: Boolean,
+    move: (IssueEntry, IssueMove, (IssueOutcome) -> Unit) -> Unit,
+) {
+    val moves = issueMoves(issue.state)
+    var expanded by remember { mutableStateOf(false) }
+    var moving by remember { mutableStateOf(false) }
+    var note by remember { mutableStateOf<String?>(null) }
+    val enabled = connected && moves.isNotEmpty() && !moving
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        ExposedDropdownMenuBox(expanded = expanded && enabled, onExpandedChange = { expanded = it && enabled }) {
+            OutlinedTextField(
+                value = stateLabel(issue.state),
+                onValueChange = {},
+                readOnly = true,
+                enabled = enabled,
+                singleLine = true,
+                label = { Text("State") },
+                trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded && enabled) },
+                modifier = Modifier.menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable).fillMaxWidth(),
+            )
+            DropdownMenu(expanded = expanded && enabled, onDismissRequest = { expanded = false }) {
+                for (to in moves) {
+                    DropdownMenuItem(
+                        text = { Text(to.label()) },
+                        onClick = {
+                            expanded = false
+                            moving = true
+                            note = null
+                            move(issue, to) { outcome ->
+                                moving = false
+                                note = moveNote(outcome)
+                            }
+                        },
+                    )
+                }
+            }
+        }
+        if (moves.isEmpty()) {
+            Text(
+                "It is at work, so its state cannot be changed.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        note?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
     }
 }

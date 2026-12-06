@@ -6,6 +6,7 @@ import io.github.aikawa9376.tsumugi.core.GroupKind
 import io.github.aikawa9376.tsumugi.core.IssueCounts
 import io.github.aikawa9376.tsumugi.core.IssueEntry
 import io.github.aikawa9376.tsumugi.core.IssueGroup
+import io.github.aikawa9376.tsumugi.core.IssueMove
 import io.github.aikawa9376.tsumugi.core.IssueOutcome
 import io.github.aikawa9376.tsumugi.core.SessionCounts
 import org.junit.Assert.assertEquals
@@ -144,6 +145,26 @@ class IssuesModelTest {
         assertEquals(
             "It may have been taken off, but the answer was lost. cut",
             hideNote(IssueOutcome.Unknown("cut")),
+        )
+    }
+
+    @Test
+    fun the_menu_names_the_states_the_moves_lead_to() {
+        assertEquals(
+            listOf("Done", "Closed", "Open", "Cancelled"),
+            listOf(IssueMove.DONE, IssueMove.CLOSE, IssueMove.REOPEN, IssueMove.CANCEL).map { it.label() },
+        )
+        assertEquals("Waiting", stateLabel("waiting"))
+    }
+
+    @Test
+    fun an_issue_not_moved_says_why_and_one_moved_says_nothing() {
+        assertNull(moveNote(IssueOutcome.Saved))
+        assertEquals("Not changed. gone", moveNote(IssueOutcome.NotSaved("gone")))
+        assertEquals("The work machine refused it. busy", moveNote(IssueOutcome.Refused("busy")))
+        assertEquals(
+            "It may have been changed, but the answer was lost. cut",
+            moveNote(IssueOutcome.Unknown("cut")),
         )
     }
 }
