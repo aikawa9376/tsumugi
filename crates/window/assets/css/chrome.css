@@ -13,17 +13,24 @@ button.header-chip { border: 0; font-family: inherit; cursor: pointer; }
 button.header-chip:hover { filter: brightness(1.08); }
 .header-crumbs-link { padding: 0; border: 0; background: transparent; color: inherit; font: inherit; cursor: pointer; }
 .header-crumbs-link:hover { color: var(--text); }
-.app-body { flex: 1; min-height: 0; display: flex; padding: 0 8px; }
+.app-body { flex: 1; min-height: 0; display: flex; }
 .app-body.dragging, .app-body.dragging * { cursor: col-resize !important; user-select: none; }
-.panel-splitter { flex: none; width: 8px; cursor: col-resize; position: relative; }
-.panel-splitter::after { content: ""; position: absolute; top: 20%; bottom: 20%; left: 3px; width: 2px; border-radius: 1px; background: transparent; transition: background 0.15s; }
-.panel-splitter:hover::after, .app-body.dragging .panel-splitter::after { background: var(--line-strong); }
+/* The panels lie edge to edge: the splitter takes no room, only a grip over their edge. */
+.panel-splitter { flex: none; width: 0; position: relative; z-index: 3; }
+.panel-splitter::before { content: ""; position: absolute; top: 0; bottom: 0; left: -4px; width: 8px; cursor: col-resize; }
+.panel-splitter::after { content: ""; position: absolute; top: 0; bottom: 0; left: -1px; width: 2px; background: transparent; transition: background 0.15s; pointer-events: none; }
+.panel-splitter:hover::after, .app-body.dragging .panel-splitter::after { background: var(--focus-frame); }
 .pane-toggle { display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 30px; border-radius: 6px; color: var(--text-3); cursor: default; }
 .pane-toggle:hover { background: var(--select); color: var(--text-2); }
 .pane-toggle.on { color: var(--text-2); }
 [hidden] { display: none !important; }
-.app-panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; display: flex; flex-direction: column; overflow: hidden; }
-.app-panel.focused { border-color: var(--focus-frame); }
+/* Panels are told apart by their tone, not by a line; the one with the keys has a bar on its top edge. */
+.app-panel { background: var(--panel); display: flex; flex-direction: column; overflow: hidden; }
+.app-panel.focused { box-shadow: inset 0 2px 0 var(--focus-frame); }
+.sidebar, .app-panel.details { background: var(--side); }
+/* Between two panels, tone and one thin line; nothing frames a panel on every side. */
+.sidebar { border-right: 1px solid var(--divider); }
+.app-panel.details { border-left: 1px solid var(--divider); }
 .sidebar { flex: none; }
 .center-panel { flex: 1 1 0; min-width: 0; }
 .details { flex: none; }
@@ -36,11 +43,11 @@ button.header-chip:hover { filter: brightness(1.08); }
 .filter-field-funnel { display: inline-flex; color: var(--text-3); }
 .filter-field-input::placeholder { color: var(--text-3); font-family: var(--sans); font-size: var(--ui-font-small); }
 .filter-field-input { flex: 1; -webkit-user-select: text; user-select: text; min-width: 0; padding: 0; border: 0; outline: none; background: transparent; color: inherit; font: inherit; }
-.panel-tabs { display: flex; gap: 2px; padding: 8px 10px; border-bottom: 1px solid var(--line); flex: none; margin-bottom: 8px; }
+.panel-tabs { display: flex; gap: 2px; padding: 8px 10px; flex: none; margin-bottom: 4px; }
 .panel-tab { height: 32px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 0 10px; border: 0; border-radius: 6px; background: transparent; color: var(--text-2); font-size: var(--ui-font-small); cursor: default; }
 .panel-tab.active { background: var(--select); color: var(--text); font-weight: 500; }
 .panel-tab .icon { color: var(--text-3); }
 .panel-tab.active .icon { color: var(--text-2); }
-.sidebar-bar { display: flex; align-items: center; gap: 6px; padding: 8px 10px; border-bottom: 1px solid var(--line); flex: none; margin-bottom: 8px; }
+.sidebar-bar { display: flex; align-items: center; gap: 6px; padding: 8px 10px; flex: none; margin-bottom: 4px; }
 .sidebar-bar .sidebar-tools { flex: none; }
 .sidebar-bar .filter-field { flex: 1; min-width: 0; margin: 0; }

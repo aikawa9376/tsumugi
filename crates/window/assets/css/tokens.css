@@ -3,9 +3,13 @@
   color-scheme: dark;
   --ground: #131a24;
   --panel: #192330;
+  /* The side panels' tone: a step away from the panels the work is in. */
+  --side: #131a24;
   --raised: #242d3a;
   --select: #2f3843;
   --line: #4f5660;
+  /* The one thin line between two panels: the quietest of the lines. */
+  --divider: rgba(79,86,96,0.55);
   --line-strong: #5d646c;
   --focus-line: #686e76;
   --focus-border: #737980;

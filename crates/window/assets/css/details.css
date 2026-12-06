@@ -3,7 +3,7 @@
 .details-file-status .staged { color: var(--done); }
 .details-file-status .conflicted { color: var(--fail); }
 .commit { display: flex; align-items: center; gap: 6px; height: 48px; padding: 0 8px 0 4px; font-size: var(--ui-font-size); border-radius: 6px; cursor: default; }
-.revision-description { padding: 8px; margin-bottom: 8px; border-bottom: 1px solid var(--line); }
+.revision-description { padding: 8px; margin-bottom: 12px; }
 .revision-heading { display: flex; gap: 8px; align-items: baseline; margin-bottom: 6px; }
 .revision-summary { display: flex; gap: 4px; align-items: center; overflow-wrap: anywhere; line-height: 1.5; }
 .revision-summary.folds { cursor: pointer; }
@@ -24,7 +24,6 @@
 .commit-subject { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .commit-when { grid-column: 2; color: var(--text-3); font-size: var(--ui-font-small); }
 .commit.selected { background: var(--select); }
-.app-panel.focused .commit.selected { box-shadow: inset 0 0 0 1px var(--focus-line); }
 .commit-mark { margin-right: 6px; padding: 0 5px; border-radius: 4px; font-size: var(--ui-font-caption); color: var(--text-3); border: 1px solid var(--line); }
 .commit-mark.current { color: var(--run); border-color: var(--run); }
 .commit-mark.conflict { color: var(--fail); border-color: var(--fail); }
@@ -80,7 +79,7 @@
 .details-foot { flex: none; display: flex; flex-direction: column; }
 .details-link.details-image { height: 46px; }
 .details-thumb { flex: none; width: 56px; height: 40px; object-fit: contain; border-radius: 4px; background: var(--raised); }
-.details-usage { flex: none; display: flex; flex-direction: column; gap: 8px; padding: 10px 16px 12px; border-top: 1px solid var(--line); cursor: default; }
+.details-usage { flex: none; display: flex; flex-direction: column; gap: 8px; padding: 10px 16px 12px; cursor: default; }
 .usage-web { display: inline-flex; align-items: center; gap: 4px; padding: 2px 4px; border: 0; background: transparent; color: var(--text-3); font: inherit; font-size: var(--ui-font-caption); cursor: pointer; }
 .usage-web:hover, .usage-web:focus-visible { color: var(--text); background: var(--raised); border-radius: 3px; }
 .usage-gauge { display: flex; flex-direction: column; gap: 3px; }
@@ -100,7 +99,7 @@
 .usage-gauge-fill.critical { background: var(--fail); }
 .usage-gauge-fill.context { background: var(--usage-context); }
 .usage-gauge-note { font-size: var(--ui-font-caption); color: var(--text-3); font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.details-system-usage { flex: none; container: system-usage / inline-size; display: flex; flex-direction: column; gap: 10px; padding: 12px 16px; border-top: 1px solid var(--line); cursor: default; }
+.details-system-usage { flex: none; container: system-usage / inline-size; display: flex; flex-direction: column; gap: 10px; padding: 12px 16px; cursor: default; }
 /* As many columns as the line has components beside each other. */
 .system-usage-grid, .usage-gauge-line { display: grid; grid-template-columns: repeat(var(--beside, 1), minmax(0, 1fr)); }
 /* Components beside each other share the line among those that show anything, so one that shows nothing leaves no gap. */
@@ -139,7 +138,7 @@
 .environment-card-problem { border: 1px solid var(--fail); background: var(--fail-tint); border-radius: 8px; padding: 8px 10px; color: var(--text-2); font-size: var(--ui-font-small); user-select: text; }
 .environment-card-mono { font-family: var(--mono); font-size: var(--ui-font-small); user-select: text; }
 .environment-agent { display: flex; flex-direction: column; gap: 6px; padding: 6px 0; }
-.environment-agent + .environment-agent { border-top: 1px solid var(--line); }
+.environment-agent + .environment-agent { margin-top: 8px; }
 .environment-agent-head { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: var(--ui-font-size); }
 .environment-agent-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); }
 .environment-agent-default { flex: none; color: var(--text-3); font-size: var(--ui-font-caption); }
@@ -180,7 +179,7 @@
 .timeline-task-title { flex: 1; min-width: 0; font-size: var(--ui-font-size); color: var(--text); }
 .timeline-note { white-space: pre-wrap; word-break: break-word; user-select: text; font-size: var(--ui-font-size); color: var(--text-2); border-left: 2px solid var(--line-strong); padding-left: 8px; }
 .timeline-revision { display: flex; flex-direction: column; gap: 2px; padding: 6px 0; font-size: var(--ui-font-small); }
-.timeline-revision + .timeline-revision { border-top: 1px solid var(--line); }
+.timeline-revision + .timeline-revision { margin-top: 8px; }
 .timeline-revision-status { flex: 1; color: var(--text); }
 .timeline-revision-share { padding-left: 20px; color: var(--text-3); font-variant-numeric: tabular-nums; }
 .timeline-revision-text { padding-left: 20px; white-space: pre-wrap; word-break: break-word; user-select: text; color: var(--text-2); }
@@ -194,7 +193,7 @@
 .github-card-labels { display: flex; flex-wrap: wrap; gap: 4px; }
 .github-label { padding: 0 7px; border-radius: 999px; font-size: var(--ui-font-caption); line-height: 22px; border: 1px solid color-mix(in srgb, var(--label) 60%, transparent); background: color-mix(in srgb, var(--label) 18%, transparent); color: var(--text); }
 /* A heading the user placed over what follows it; what follows draws no line of its own under it. */
-.details-section { flex: none; padding: 12px 16px 0; border-top: 1px solid var(--line); }
+.details-section { flex: none; padding: 14px 16px 0; }
 .details-section + .details-usage, .details-section + .details-system-usage { border-top: 0; padding-top: 8px; }
 /* A pull request's button stands on its own; buttons beside each other share a line. */
 .details-button { padding-top: 4px; padding-bottom: 4px; }

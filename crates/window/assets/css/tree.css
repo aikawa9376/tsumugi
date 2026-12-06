@@ -2,15 +2,15 @@
 .list-row { display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 8px; border-radius: 6px; cursor: default; white-space: nowrap; overflow: hidden; }
 .list-row-name { flex: 1; overflow: hidden; text-overflow: ellipsis; }
 .list-row-meta { color: var(--text-3); font-size: var(--ui-font-small); }
-.agent-badge { flex: none; padding: 0 5px; border: 1px solid var(--line); border-radius: 4px; color: var(--text-2); font-size: var(--ui-font-tiny); line-height: 18px; }
-.list-row.selected { background: var(--select); }
+.agent-badge { flex: none; padding: 0 5px; border-radius: 4px; background: var(--raised); color: var(--text-2); font-size: var(--ui-font-tiny); line-height: 18px; }
+.list-row.selected { background: var(--raised); }
 .list-row.shown { box-shadow: inset 3px 0 0 var(--run); background: var(--run-tint-soft); border-top-left-radius: 0; border-bottom-left-radius: 0; }
 .list-row.unread .list-row-name { color: var(--text); font-weight: 700; }
 .muted-mark { color: var(--text-3); flex: none; display: inline-flex; align-items: center; }
-.list-row.shown.selected { background: var(--select); }
+.list-row.shown.selected { background: var(--raised); }
 .list-row.shown .list-row-name { color: var(--text); font-weight: 600; }
-.app-panel.focused .list-row.selected.shown { box-shadow: inset 3px 0 0 var(--run), inset 0 0 0 1px var(--focus-line); }
-.app-panel.focused .list-row.selected { box-shadow: inset 0 0 0 1px var(--focus-line); }
+/* The row the cursor is on in the panel that has the keys is filled one step more, not framed. */
+.app-panel.focused .list-row.selected { background: var(--select); }
 .list-row.head { font-weight: 500; }
 .list-row.vacant { opacity: 0.5; }
 .list-row.dim { color: var(--text-2); }
@@ -19,7 +19,7 @@
 .sidebar-inbox .list-row { height: auto; padding: 7px 10px; align-items: flex-start; }
 .sidebar-inbox-text { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0; }
 .sidebar-inbox-sub { color: var(--text-2); font-size: var(--ui-font-small); overflow: hidden; text-overflow: ellipsis; }
-.sidebar-divider { height: 1px; background: var(--line); margin: 4px 16px; flex: none; }
+.sidebar-divider { height: 0; margin: 6px 16px; flex: none; }
 .state-glyph { flex: none; display: inline-flex; }
 .state-glyph.wait { color: var(--wait); }
 .state-glyph.run { color: var(--run); }

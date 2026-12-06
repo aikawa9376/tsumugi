@@ -1,9 +1,7 @@
 /* Linux integrates the title and workspace controls into one quiet strip. */
 .desktop-header {
   height: 46px; gap: 10px; padding: 0 10px 0 14px;
-  border-bottom: 1px solid var(--line);
-  background: linear-gradient(110deg, color-mix(in srgb, var(--panel) 55%, var(--ground)), var(--ground) 65%);
-  margin-bottom: 8px;
+  background: var(--side);
 }
 .desktop-brand {
   display: inline-flex; align-items: center; gap: 8px; flex: none;

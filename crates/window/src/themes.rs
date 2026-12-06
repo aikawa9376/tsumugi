@@ -31,9 +31,17 @@ pub fn window(p: &Palette) -> Window {
     let mut vars = vec![
         ("--ground", ground.hex()),
         ("--panel", bg.hex()),
+        // The side panels and the strip above them sit a step apart from the
+        // panels the work is in: darker on a dark theme, and on a light one a
+        // little greyer, since its ground is lighter than its panels.
+        ("--side", if dark { ground.hex() } else { toward(0.035) }),
         ("--raised", toward(0.06)),
         ("--select", toward(0.12)),
         ("--line", line(0.30)),
+        (
+            "--divider",
+            faint(mix(bg, fg, if dark { 0.30 } else { 0.30 * 0.65 }), 0.55),
+        ),
         ("--line-strong", line(0.38)),
         ("--focus-line", line(0.44)),
         ("--focus-border", line(0.50)),
@@ -258,6 +266,20 @@ mod tests {
                     "{name}: {pair:?}"
                 );
             }
+        }
+    }
+
+    #[test]
+    fn the_side_panels_are_a_step_darker_than_the_panels_in_every_theme() {
+        let lum = |hex: &str| {
+            Rgb::parse(hex)
+                .map(|c| c.r as i32 + c.g as i32 + c.b as i32)
+                .unwrap()
+        };
+        for name in ["Nightfox", "Catppuccin Latte"] {
+            let w = window(&preset(name));
+            let (side, panel) = (lum(var(&w, "--side")), lum(var(&w, "--panel")));
+            assert!(side < panel, "{name}");
         }
     }
 
