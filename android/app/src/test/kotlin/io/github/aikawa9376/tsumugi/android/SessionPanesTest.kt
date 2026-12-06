@@ -32,4 +32,14 @@ class SessionPanesTest {
             assertEquals(SessionPanes.SideBySide, sessionPanes(width, hasSession = true))
         }
     }
+
+    @Test
+    fun the_detail_has_a_conversation_page_then_a_timeline_page_and_an_index_beyond_them_keeps_the_nearest() {
+        assertEquals(listOf(DetailPage.Conversation, DetailPage.Timeline), DetailPage.entries)
+        assertEquals(DetailPage.Conversation, DetailPage.at(0))
+        assertEquals(DetailPage.Timeline, DetailPage.at(1))
+        assertEquals(DetailPage.Conversation, DetailPage.at(-1))
+        assertEquals(DetailPage.Timeline, DetailPage.at(5))
+        assertEquals(listOf("Conversation", "Timeline"), DetailPage.entries.map { it.label })
+    }
 }

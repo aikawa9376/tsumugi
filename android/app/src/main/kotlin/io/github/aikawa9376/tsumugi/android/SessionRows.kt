@@ -2,6 +2,15 @@ package io.github.aikawa9376.tsumugi.android
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.layout.height
+import androidx.compose.material3.VerticalDivider
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -138,42 +147,80 @@ internal fun WorkerChip(worker: SessionEntry, modifier: Modifier, onClick: (() -
     }
 }
 
-/** Above a conversation: the sessions that opened it, each a link, and the workers it opened. */
+/** Above a conversation: the sessions that opened it, each a link. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun SessionRelations(tree: SessionTree, session: SessionEntry, onOpen: (String) -> Unit) {
     val path = tree.path(session)
-    val workers = tree.workers(session)
-    if (path.isEmpty() && workers.isEmpty()) return
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        if (path.isNotEmpty()) {
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                itemVerticalAlignment = Alignment.CenterVertically,
-            ) {
-                for (opener in path) {
-                    Text(
-                        opener.name,
-                        Modifier.heightIn(min = 32.dp)
-                            .clickable(role = Role.Button) { onOpen(opener.session) }
-                            .padding(vertical = 6.dp),
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.primary,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    )
-                    Text("›", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                Text(session.name, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    if (path.isEmpty()) return
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        itemVerticalAlignment = Alignment.CenterVertically,
+    ) {
+        for (opener in path) {
+            Text(
+                opener.name,
+                Modifier.heightIn(min = 32.dp)
+                    .clickable(role = Role.Button) { onOpen(opener.session) }
+                    .padding(vertical = 6.dp),
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.primary,
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
+            Text("›", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Text(session.name, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+/**
+ * The workers the session opened, as chips that scroll sideways, and at the right end, pinned, the
+ * icons that choose between the conversation and the timeline.
+ */
+@Composable
+internal fun WorkersRow(
+    workers: List<SessionEntry>,
+    page: DetailPage,
+    onPage: (DetailPage) -> Unit,
+    onOpen: (String) -> Unit,
+) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            Modifier.weight(1f).horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (workers.isNotEmpty()) {
+                Text("Workers", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                for (worker in workers) WorkerChip(worker, Modifier) { onOpen(worker.session) }
             }
         }
         if (workers.isNotEmpty()) {
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-                itemVerticalAlignment = Alignment.CenterVertically,
+            VerticalDivider(Modifier.padding(horizontal = 8.dp).height(24.dp))
+        }
+        PageToggle(page, onPage)
+    }
+}
+
+@Composable
+private fun PageToggle(page: DetailPage, onPage: (DetailPage) -> Unit) {
+    Row(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        for (entry in DetailPage.entries) {
+            val selected = entry == page
+            val colors = MaterialTheme.colorScheme
+            Box(
+                Modifier.size(40.dp)
+                    .clip(CircleShape)
+                    .background(if (selected) colors.primaryContainer else Color.Transparent)
+                    .selectable(selected = selected, role = Role.Tab, onClick = { onPage(entry) })
+                    .semantics { contentDescription = entry.label },
+                contentAlignment = Alignment.Center,
             ) {
-                Text("Workers", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                for (worker in workers) WorkerChip(worker, Modifier) { onOpen(worker.session) }
+                WorkspaceIcon(
+                    if (entry == DetailPage.Conversation) R.drawable.ic_message else R.drawable.ic_timeline_event,
+                    Modifier.size(20.dp),
+                    tint = if (selected) colors.onPrimaryContainer else colors.onSurfaceVariant,
+                )
             }
         }
     }

@@ -6,6 +6,10 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -77,8 +81,9 @@ internal fun SessionPane(
 ) {
     val detail = screen.detail?.takeIf { it.session == selection.session }
     val tree = remember(screen.sessions) { SessionTree(screen.sessions) }
-    var timeline by rememberSaveable { mutableStateOf(false) }
-    val readingState = rememberSaveableStateHolder()
+    val pager = rememberPagerState { DetailPage.entries.size }
+    val scope = rememberCoroutineScope()
+    val timeline = DetailPage.at(pager.currentPage) == DetailPage.Timeline
     BoxWithConstraints(modifier) {
         if (session == null) {
             WorkspaceEmpty(
@@ -105,19 +110,28 @@ internal fun SessionPane(
                             style = MaterialTheme.typography.bodySmall,
                         )
                     }
-                    DetailTabs(timeline = timeline, onChange = { timeline = it })
+                    WorkersRow(
+                        workers = tree.workers(session),
+                        page = DetailPage.at(pager.currentPage),
+                        onPage = { page -> scope.launch { pager.animateScrollToPage(page.ordinal) } },
+                        onOpen = onOpenSession,
+                    )
                 }
             }
             HorizontalDivider()
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 val loading = detail == null && screen.standing == Standing.Live
-                if (timeline) {
-                    readingState.SaveableStateProvider("timeline") {
-                        TimelineContent(detail?.timeline, loading)
-                    }
-                } else {
-                    readingState.SaveableStateProvider("conversation") {
-                        ConversationContent(detail?.conversation, session.agent, loading)
+                // Both pages stay composed so a page keeps its scroll position; the pager
+                // takes only the drags that the content inside, such as a code block, leaves.
+                HorizontalPager(
+                    state = pager,
+                    modifier = Modifier.fillMaxSize(),
+                    beyondViewportPageCount = DetailPage.entries.size,
+                    key = { it },
+                ) { index ->
+                    when (DetailPage.at(index)) {
+                        DetailPage.Conversation -> ConversationContent(detail?.conversation, session.agent, loading)
+                        DetailPage.Timeline -> TimelineContent(detail?.timeline, loading)
                     }
                 }
             }
@@ -161,70 +175,6 @@ internal fun SessionPane(
                     )
                 }
             }
-        }
-    }
-}
-
-@Composable
-private fun DetailTabs(timeline: Boolean, onChange: (Boolean) -> Unit) {
-    val conversationLabel = "Conversation"
-    val timelineLabel = "Timeline"
-    val measurer = rememberTextMeasurer()
-    val style = MaterialTheme.typography.labelLarge
-    val density = LocalDensity.current
-    val conversationText = with(density) { measurer.measure(conversationLabel, style).size.width.toDp() }
-    val timelineText = with(density) { measurer.measure(timelineLabel, style).size.width.toDp() }
-
-    BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val gap = 8.dp
-        val available = maxWidth - gap
-        val padding = 16.dp
-        val iconSpace = 24.dp
-        val showIcons = conversationText + timelineText + (padding + iconSpace) * 2 <= available
-        val extras = padding + if (showIcons) iconSpace else 0.dp
-        val conversationMin = conversationText + extras
-        val timelineMin = timelineText + extras
-        val conversationWidth = maxOf(conversationMin, minOf(available / 2, available - timelineMin))
-        val timelineWidth = maxOf(timelineMin, available - conversationWidth)
-        Row(
-            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).selectableGroup(),
-            horizontalArrangement = Arrangement.spacedBy(gap),
-        ) {
-            DetailTab(
-                conversationLabel, R.drawable.ic_message.takeIf { showIcons }, selected = !timeline,
-                modifier = Modifier.width(conversationWidth), onClick = { onChange(false) },
-            )
-            DetailTab(
-                timelineLabel, R.drawable.ic_timeline_event.takeIf { showIcons }, selected = timeline,
-                modifier = Modifier.width(timelineWidth), onClick = { onChange(true) },
-            )
-        }
-    }
-}
-
-@Composable
-private fun DetailTab(
-    label: String,
-    icon: Int?,
-    selected: Boolean,
-    modifier: Modifier,
-    onClick: () -> Unit,
-) {
-    val colors = MaterialTheme.colorScheme
-    Surface(
-        modifier = modifier,
-        shape = CircleShape,
-        color = if (selected) colors.primaryContainer else colors.surfaceContainerLow,
-        contentColor = if (selected) colors.onPrimaryContainer else colors.onSurfaceVariant,
-    ) {
-        Row(
-            Modifier.selectable(selected = selected, role = Role.Tab, onClick = onClick)
-                .heightIn(min = 48.dp).padding(horizontal = 8.dp, vertical = 6.dp),
-            horizontalArrangement = Arrangement.spacedBy(7.dp, Alignment.CenterHorizontally),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            if (icon != null) WorkspaceIcon(icon, Modifier.size(17.dp))
-            Text(label, style = MaterialTheme.typography.labelLarge, softWrap = false)
         }
     }
 }
