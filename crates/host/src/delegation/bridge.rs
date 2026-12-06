@@ -110,6 +110,16 @@ fn tools() -> Vec<Value> {
             schemars::schema_for!(super::protocol::LocalIssueName),
         ),
         tool(
+            "hide_local_issue",
+            "Take a local issue off the lists the user's window and phone show, as the user's X button does; it keeps its state and request and is listed again when it is reopened or worked again. An issue at work cannot be taken off. Do it only when the user asks you to.",
+            schemars::schema_for!(super::protocol::LocalIssueName),
+        ),
+        tool(
+            "unhide_local_issue",
+            "Put a local issue the user took off the lists back on them. `local_issues` with `hidden` lists the ones taken off.",
+            schemars::schema_for!(super::protocol::LocalIssueName),
+        ),
+        tool(
             "cancel_local_issue",
             "Take back a local issue that is open or queued, so that no session starts for it.",
             schemars::schema_for!(super::protocol::LocalIssueName),
@@ -389,6 +399,12 @@ fn command(name: &str, arguments: Value) -> std::result::Result<Command, String>
         }
         "reopen_local_issue" => {
             Command::ReopenLocalIssue(serde_json::from_value(arguments).map_err(parsed)?)
+        }
+        "hide_local_issue" => {
+            Command::HideLocalIssue(serde_json::from_value(arguments).map_err(parsed)?)
+        }
+        "unhide_local_issue" => {
+            Command::UnhideLocalIssue(serde_json::from_value(arguments).map_err(parsed)?)
         }
         "cancel_local_issue" => {
             Command::CancelLocalIssue(serde_json::from_value(arguments).map_err(parsed)?)
@@ -1538,6 +1554,8 @@ mod tests {
                 "local_issue",
                 "close_local_issue",
                 "reopen_local_issue",
+                "hide_local_issue",
+                "unhide_local_issue",
                 "cancel_local_issue",
                 "order_local_issue",
                 "add_task_repository",

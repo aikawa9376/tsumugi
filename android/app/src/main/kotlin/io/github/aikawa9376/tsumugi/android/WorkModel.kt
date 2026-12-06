@@ -19,6 +19,7 @@ import io.github.aikawa9376.tsumugi.core.DiscoveredMachine
 import io.github.aikawa9376.tsumugi.core.GroupKind
 import io.github.aikawa9376.tsumugi.core.IssueChange
 import io.github.aikawa9376.tsumugi.core.IssueGroup
+import io.github.aikawa9376.tsumugi.core.IssueEntry
 import io.github.aikawa9376.tsumugi.core.IssueOutcome
 import io.github.aikawa9376.tsumugi.core.IssueTarget
 import io.github.aikawa9376.tsumugi.core.MachineEntry
@@ -703,6 +704,22 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
     internal fun editIssue(slot: IssueSlot, title: String? = null, body: String? = null) {
         val machine = state.value.machine ?: return
         state.update { it.copy(issueDrafts = it.issueDrafts.edited(slot.key(machine), title, body)) }
+    }
+
+    /** Take `issue` off the lists, once, and tell `done` how it came out. */
+    internal fun hideIssue(issue: IssueEntry, done: (IssueOutcome) -> Unit) {
+        val watch = watching ?: return
+        val generation = state.value.generation ?: return
+        viewModelScope.launch {
+            val outcome = withContext(Dispatchers.IO) {
+                try {
+                    phone.hideIssue(watch, generation, issue.id)
+                } catch (_: IllegalStateException) {
+                    IssueOutcome.NotSaved("The connection closed before it was sent")
+                }
+            }
+            done(outcome)
+        }
     }
 
     internal fun discardIssue(slot: IssueSlot) {

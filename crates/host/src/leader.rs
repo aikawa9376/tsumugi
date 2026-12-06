@@ -147,6 +147,7 @@ mod tests {
 
     fn issue(state: LocalIssueState) -> LocalIssue {
         LocalIssue {
+            hidden: false,
             number: 0,
             members: Vec::new(),
             project: None,

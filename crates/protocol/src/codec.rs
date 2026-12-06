@@ -370,6 +370,10 @@ mod tests {
         round_trips(Ask::CloseLocalIssue { id: new.id.clone() });
         round_trips(Ask::ReopenLocalIssue { id: new.id.clone() });
         round_trips(Ask::DeleteLocalIssue { id: new.id.clone() });
+        round_trips(Ask::HideLocalIssue {
+            id: new.id.clone(),
+            hidden: true,
+        });
         let command = tsumugi_model::NewSavedCommand {
             id: new.id.clone(),
             dir: "/project with spaces/日本語".into(),
@@ -547,6 +551,7 @@ mod tests {
         });
         round_trips(TreeChange::LocalIssues {
             issues: vec![LocalIssue {
+                hidden: false,
                 number: 0,
                 members: Vec::new(),
                 project: None,

@@ -486,7 +486,7 @@ pub(crate) fn TreeRow(item: Item, context: RowContext, on: RowEvents) -> Element
             let of_project = || {
                 tasks
                     .iter()
-                    .filter(|i| i.project.as_deref() == Some(id.as_str()))
+                    .filter(|i| i.project.as_deref() == Some(id.as_str()) && !i.hidden)
             };
             let count = match part {
                 nav::ProjectPart::Tasks => of_project().filter(|i| i.was_started()).count(),
@@ -910,16 +910,16 @@ pub(crate) fn TreeRow(item: Item, context: RowContext, on: RowEvents) -> Element
     let badge = row_badge(t, &app.config.read().settings, &own);
     let here = it.clone();
     let close = it.clone();
-    // A task is stopped while it works and deleted once it does not.
+    // A task is stopped while it works and taken off the list once it does not.
     let task_action = match &own {
         Item::Task(_, id) => work
             .and_then(|work| work.tree.local_issues.iter().find(|issue| &issue.id == id))
             .map(|task| {
-                if task.state.can_delete() {
+                if task.state.can_hide() {
                     (
-                        tsumugi_core::actions::Action::TaskDelete,
-                        Icon::Trash,
-                        "Delete the task",
+                        tsumugi_core::actions::Action::TaskHide,
+                        Icon::X,
+                        "Take the task off the list",
                     )
                 } else {
                     (
@@ -1027,7 +1027,7 @@ pub(crate) fn TreeRow(item: Item, context: RowContext, on: RowEvents) -> Element
             }
             if let Some(issue) = local_issue {
                 crate::local_issues::StartIssue { environment: it.environment().clone(), issue: issue.clone() }
-                crate::local_issues::DeleteIssue { environment: it.environment().clone(), issue }
+                crate::local_issues::HideIssue { environment: it.environment().clone(), issue }
             }
             if let Some((action, icon, tip)) = task_action {
                 IconButton {
@@ -1190,6 +1190,7 @@ mod tests {
     #[test]
     fn a_local_issue_row_names_a_priority_that_is_not_normal_and_what_it_waits_for() {
         let issue = |id: &str, state, priority, after: &[&str]| LocalIssue {
+            hidden: false,
             id: id.into(),
             number: 0,
             dir: "/p".into(),
@@ -1226,6 +1227,7 @@ mod tests {
     fn a_task_s_or_a_local_issue_s_row_writes_its_number_and_no_other_row_does() {
         let env = tsumugi_model::EnvironmentId::default();
         let issue = |id: &str, number| LocalIssue {
+            hidden: false,
             id: id.into(),
             number,
             dir: "/p".into(),
@@ -1272,6 +1274,7 @@ mod tests {
             kept: kept.map(Into::into),
         };
         let task = LocalIssue {
+            hidden: false,
             id: "t".into(),
             number: 0,
             dir: "/tasks/t".into(),
@@ -1329,6 +1332,7 @@ mod tests {
         for (state, class, icon) in cases {
             let (got, mark, _) = task_look(
                 &LocalIssue {
+                    hidden: false,
                     id: "task".into(),
                     number: 0,
                     dir: "/task".into(),

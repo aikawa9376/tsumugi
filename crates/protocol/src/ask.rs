@@ -82,6 +82,12 @@ pub enum Ask {
     DeleteLocalIssue {
         id: String,
     },
+    /// Take an issue off the lists, or with `hidden` false put it back. Only
+    /// a work host that speaks [`crate::ISSUE_HIDE`] is asked.
+    HideLocalIssue {
+        id: String,
+        hidden: bool,
+    },
     /// Keep a command in the project holding `dir`, or keep the command of
     /// `id` anew.
     SaveCommand(tsumugi_model::NewSavedCommand),

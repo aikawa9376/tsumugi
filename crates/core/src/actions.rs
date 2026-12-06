@@ -122,7 +122,7 @@ pub enum Action {
     TaskSync,
     TaskStart,
     TaskStop,
-    TaskDelete,
+    TaskHide,
     ProjectOpen,
     ProjectNew,
     BotAdd,
@@ -641,9 +641,9 @@ pub static ACTIONS: &[ActionSpec] = &[
     S::new(A::TaskStop, "task.stop", "end, after asking, every session and terminal running for the task selected in the tree: its leader and what runs in its folder and its worktrees, which stay ([details](projects.md#tasks))")
         .icon(Icon::PlayerStop)
         .row("Stop task", Start),
-    S::new(A::TaskDelete, "task.delete", "delete the task selected in the tree once nothing works on it; stop it first while it runs ([details](projects.md#tasks))")
-        .icon(Icon::Trash)
-        .row("Delete task", Start),
+    S::new(A::TaskHide, "task.hide", "take the task selected in the tree off the lists once nothing works on it, keeping its request and state; stop it first while it runs ([details](projects.md#tasks))")
+        .icon(Icon::X)
+        .row("Hide task", Start),
     S::new(A::WorktreeMerge, "worktree.merge", "merge the branch of the worktree selected in the tree, or of the first worktree the task selected left unmerged, into the main checkout with a merge commit, after asking and saying what it brings; a merge that would conflict is never begun there, and uncommitted changes in the main checkout are stashed or committed only as the question says; afterwards the local issue its session was started for is closed and the worktree is offered for deleting ([details](tree.md#merging-a-worktree-into-main))")
         .icon(Icon::GitBranch)
         .row("Merge into main…", Start),
@@ -1142,7 +1142,7 @@ mod tests {
             TaskSync,
             TaskStart,
             TaskStop,
-            TaskDelete,
+            TaskHide,
             ProjectOpen,
             ProjectNew,
             BotAdd,

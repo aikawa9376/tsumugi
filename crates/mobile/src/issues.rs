@@ -250,6 +250,18 @@ impl Board {
         })
     }
 
+    /// The issue `id`, while it is listed and not at work, which is when it
+    /// can be taken off the list.
+    pub(crate) fn takeable_off(&self, id: &str) -> Option<&IssueEntry> {
+        self.groups
+            .iter()
+            .flat_map(|group| group.issues.iter())
+            .find(|issue| {
+                issue.id == id
+                    && !matches!(issue.state.as_str(), "starting" | "running" | "waiting")
+            })
+    }
+
     /// Whether one of the groups shown takes an issue for `target`.
     pub(crate) fn takes(&self, target: &IssueTarget) -> bool {
         self.groups.iter().any(|group| {
@@ -303,7 +315,7 @@ fn groups(work: &WorkSnapshot) -> Vec<IssueGroup> {
     for project in &work.tree.projects {
         let tasks: Vec<_> = issues
             .iter()
-            .filter(|issue| issue.project.as_deref() == Some(&project.id))
+            .filter(|issue| !issue.hidden && issue.project.as_deref() == Some(&project.id))
             .collect();
         if project.archived && tasks.is_empty() {
             continue;
@@ -312,7 +324,7 @@ fn groups(work: &WorkSnapshot) -> Vec<IssueGroup> {
     }
     // Tasks of a project the host no longer lists keep a group of their own.
     let mut orphans: BTreeMap<&str, Vec<&LocalIssue>> = BTreeMap::new();
-    for issue in issues {
+    for issue in issues.iter().filter(|issue| !issue.hidden) {
         if let Some(id) = issue.project.as_deref()
             && !work.tree.projects.iter().any(|project| project.id == id)
         {
@@ -343,7 +355,10 @@ fn groups(work: &WorkSnapshot) -> Vec<IssueGroup> {
         .iter()
         .map(|workspace| (workspace.root.clone(), (workspace.name.clone(), Vec::new())))
         .collect();
-    for issue in issues.iter().filter(|issue| issue.project.is_none()) {
+    for issue in issues
+        .iter()
+        .filter(|issue| !issue.hidden && issue.project.is_none())
+    {
         let home = workspaces
             .iter()
             .filter(|workspace| {
@@ -484,7 +499,7 @@ fn overview(work: &WorkSnapshot) -> Overview {
             .tree
             .local_issues
             .iter()
-            .filter(|issue| issue.project.as_deref() == Some(&project.id));
+            .filter(|issue| !issue.hidden && issue.project.as_deref() == Some(&project.id));
         let mut active = Vec::new();
         for task in tasks {
             status.tasks.add(task.state);
@@ -505,7 +520,7 @@ fn overview(work: &WorkSnapshot) -> Overview {
         .tree
         .local_issues
         .iter()
-        .filter(|issue| issue.project.is_none())
+        .filter(|issue| !issue.hidden && issue.project.is_none())
     {
         overview.issues.add(issue.state);
     }
@@ -528,6 +543,7 @@ mod tests {
         priority: Priority,
     ) -> LocalIssue {
         LocalIssue {
+            hidden: false,
             id: id.into(),
             number: 0,
             dir: dir.into(),
@@ -594,6 +610,67 @@ mod tests {
                 }));
             })
             .build()
+    }
+
+    #[test]
+    fn an_issue_taken_off_is_listed_and_counted_nowhere_and_still_holds_back_what_follows_it() {
+        let mut off = issue(
+            "off",
+            "/code/tsumugi",
+            None,
+            LocalIssueState::Open,
+            Priority::Normal,
+        );
+        off.hidden = true;
+        let mut off_task = issue(
+            "off-task",
+            "/t/off",
+            Some("api"),
+            LocalIssueState::Done,
+            Priority::Normal,
+        );
+        off_task.hidden = true;
+        let on_task = issue(
+            "on-task",
+            "/t/on",
+            Some("api"),
+            LocalIssueState::Done,
+            Priority::Normal,
+        );
+        let mut after = issue(
+            "after",
+            "/code/tsumugi",
+            None,
+            LocalIssueState::Open,
+            Priority::Normal,
+        );
+        after.after = vec!["off".into()];
+        let work = work(
+            vec![off, off_task, on_task, after],
+            &[("off", 1), ("off-task", 2), ("on-task", 3), ("after", 4)],
+        );
+        let board = board(&work);
+        let ids: Vec<&str> = board
+            .groups
+            .iter()
+            .flat_map(|group| group.issues.iter().map(|issue| issue.id.as_str()))
+            .collect();
+        assert_eq!(ids, ["on-task", "after"]);
+        let after = board
+            .groups
+            .iter()
+            .flat_map(|group| &group.issues)
+            .find(|issue| issue.id == "after")
+            .unwrap();
+        assert_eq!(after.waiting_on, [1], "the one it follows is not done");
+        assert_eq!(board.overview.issues.open, 1);
+        let api = board
+            .overview
+            .projects
+            .iter()
+            .find(|p| p.id == "api")
+            .unwrap();
+        assert_eq!(api.tasks.done, 1);
     }
 
     #[test]

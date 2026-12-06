@@ -94,6 +94,17 @@ internal fun issueEditKey(machine: String, issue: String): String = "$machine/ed
 /** Only an issue that is still open can be edited; the work host refuses the rest. */
 internal fun IssueEntry.editable(): Boolean = state == "open"
 
+/** Only an issue not at work can be taken off the list; the work host refuses the rest. */
+internal fun IssueEntry.hideable(): Boolean = state !in setOf("starting", "running", "waiting")
+
+/** What is said when the work machine did not take the issue off the list, or may not have; nothing when it did. */
+internal fun hideNote(outcome: IssueOutcome): String? = when (outcome) {
+    IssueOutcome.Saved -> null
+    is IssueOutcome.NotSaved -> "Not taken off the list. ${outcome.why}"
+    is IssueOutcome.Refused -> "The work machine refused it. ${outcome.why}"
+    is IssueOutcome.Unknown -> "It may have been taken off, but the answer was lost. ${outcome.why}"
+}
+
 /** What the issue sheet is written for: a new issue of `group`, or the changes to `issue` of it. */
 internal class IssueSlot(val group: IssueGroup, val issue: IssueEntry? = null) {
     fun key(machine: String): String =

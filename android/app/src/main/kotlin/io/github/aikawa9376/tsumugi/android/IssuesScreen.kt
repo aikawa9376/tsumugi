@@ -52,6 +52,7 @@ import androidx.compose.ui.unit.dp
 import io.github.aikawa9376.tsumugi.core.Board
 import io.github.aikawa9376.tsumugi.core.GroupKind
 import io.github.aikawa9376.tsumugi.core.IssueEntry
+import io.github.aikawa9376.tsumugi.core.IssueOutcome
 import io.github.aikawa9376.tsumugi.core.IssueGroup
 import io.github.aikawa9376.tsumugi.core.Standing
 import io.github.aikawa9376.tsumugi.core.maxTaskTitleChars
@@ -63,6 +64,7 @@ internal class IssueActions(
     val save: (IssueSlot) -> Unit,
     val saveAsNew: (IssueSlot) -> Unit,
     val discard: (IssueSlot) -> Unit,
+    val hide: (IssueEntry, (IssueOutcome) -> Unit) -> Unit,
     val pickImage: (IssueSlot, ImageSource) -> Unit,
     val removeImage: (IssueSlot, DraftImage) -> Unit,
 )
@@ -77,6 +79,11 @@ internal fun IssuesScreen(
     var filter by rememberSaveable { mutableStateOf(IssueFilter.All) }
     var composing by rememberSaveable { mutableStateOf<String?>(null) }
     var viewing by rememberSaveable { mutableStateOf<String?>(null) }
+    var hideFailure by remember { mutableStateOf<String?>(null) }
+    val hide = { issue: IssueEntry ->
+        hideFailure = null
+        actions.hide(issue) { outcome -> hideFailure = hideNote(outcome) }
+    }
     val machine = screen.machine ?: return
     val live = screen.standing == Standing.Live
     val board = screen.board
@@ -96,6 +103,12 @@ internal fun IssuesScreen(
                     label = { Text(option.label) },
                 )
             }
+        }
+        hideFailure?.let {
+            Text(
+                it, Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error,
+            )
         }
         if (groups.isEmpty()) {
             Box(Modifier.fillMaxSize().padding(top = 24.dp), contentAlignment = Alignment.TopCenter) {
@@ -129,7 +142,7 @@ internal fun IssuesScreen(
                         }
                     }
                     items(group.issues, key = { "issue/${group.kind}/${group.key}/${it.id}" }) { issue ->
-                        IssueRow(issue) { viewing = issue.id }
+                        IssueRow(issue, live, onHide = { hide(issue) }) { viewing = issue.id }
                     }
                 }
             }
@@ -150,6 +163,10 @@ internal fun IssuesScreen(
     if (shown != null) {
         IssueDetailSheet(
             shown.first, shown.second, live, onAskBot,
+            onHide = {
+                hide(shown.second)
+                viewing = null
+            },
             onEdit = {
                 val slot = IssueSlot(shown.first, shown.second)
                 actions.open(slot)
@@ -215,7 +232,7 @@ private fun GroupHeader(group: IssueGroup, enabled: Boolean, modifier: Modifier,
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun IssueRow(issue: IssueEntry, onOpen: () -> Unit) {
+private fun IssueRow(issue: IssueEntry, connected: Boolean, onHide: () -> Unit, onOpen: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     Surface(
         onClick = onOpen,
@@ -233,6 +250,9 @@ private fun IssueRow(issue: IssueEntry, onOpen: () -> Unit) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(issue.title, style = MaterialTheme.typography.titleSmall, maxLines = 3, overflow = TextOverflow.Ellipsis)
                 IssueFacts(issue)
+            }
+            IconButton(onClick = onHide, enabled = connected && issue.hideable(), modifier = Modifier.size(32.dp)) {
+                WorkspaceIcon(R.drawable.ic_x, Modifier.size(18.dp), description = "Take ${issueTag(issue) ?: issue.title} off the list")
             }
         }
     }
@@ -276,6 +296,7 @@ private fun IssueDetailSheet(
     issue: IssueEntry,
     connected: Boolean,
     onAskBot: (IssueGroup, IssueEntry) -> Unit,
+    onHide: () -> Unit,
     onEdit: () -> Unit,
     onClose: () -> Unit,
 ) {
@@ -321,6 +342,15 @@ private fun IssueDetailSheet(
                     Text("Edit", Modifier.padding(start = 8.dp))
                 }
             }
+            OutlinedButton(onClick = onHide, enabled = connected && issue.hideable(), modifier = Modifier.fillMaxWidth()) {
+                WorkspaceIcon(R.drawable.ic_x, Modifier.size(18.dp))
+                Text("Hide", Modifier.padding(start = 8.dp))
+            }
+            Text(
+                if (issue.hideable()) "Takes it off the lists here and in the window. It is not deleted."
+                else "It is at work, so it cannot be taken off the list.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
     }
 }

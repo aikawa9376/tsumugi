@@ -8,10 +8,10 @@ use std::path::PathBuf;
 use tokio::sync::{mpsc, watch};
 use tsumugi_model::{Agent, Session, State, TerminalProgram, TerminalSession};
 use tsumugi_protocol::{
-    AgentFacts, AgentsWork, Change, ConfigWork, DetailsChange, DetailsWork, Event, PastChange,
-    PickChange, PlaceChange, PromptChange, RepositoryRead, Request, SESSION_STATES, SPOKEN,
-    SessionState, Sight, TIDY_SCHEDULE, TreeChange, TreeWork, Version, WorkPatch, WorkSnapshot,
-    agree,
+    AgentFacts, AgentsWork, Change, ConfigWork, DetailsChange, DetailsWork, Event, ISSUE_HIDE,
+    PastChange, PickChange, PlaceChange, PromptChange, RepositoryRead, Request, SESSION_STATES,
+    SPOKEN, SessionState, Sight, TIDY_SCHEDULE, TreeChange, TreeWork, Version, WorkPatch,
+    WorkSnapshot, agree,
 };
 
 /// Everything the host holds of the work.
@@ -163,6 +163,9 @@ struct Shown {
     inputs: BTreeMap<u128, u64>,
     /// Whether the window can read a memory tidy among the schedules.
     reads_tidy: bool,
+    /// Whether the window can tell the issues taken off the lists, which are
+    /// left out of what it is sent when it cannot.
+    reads_hidden: bool,
 }
 
 impl Shown {
@@ -172,9 +175,14 @@ impl Shown {
         if !reads_tidy {
             hide_tidy(&mut work.0.tree.schedules);
         }
+        let reads_hidden = version >= ISSUE_HIDE;
+        if !reads_hidden {
+            unlist_hidden(&mut work.0.tree.local_issues);
+        }
         Self {
             work,
             reads_tidy,
+            reads_hidden,
             ..Self::default()
         }
     }
@@ -185,6 +193,12 @@ impl Shown {
 /// waits for the work it never gets.
 fn hide_tidy(schedules: &mut Vec<tsumugi_model::Schedule>) {
     schedules.retain(|s| !matches!(s.target, tsumugi_model::ScheduleTarget::Tidy { .. }));
+}
+
+/// Take from `issues` the ones taken off the lists. A window older than
+/// [`ISSUE_HIDE`] cannot tell them by their flag, and would list them.
+fn unlist_hidden(issues: &mut Vec<tsumugi_model::LocalIssue>) {
+    issues.retain(|issue| !issue.hidden);
 }
 
 #[derive(Debug)]
@@ -711,6 +725,7 @@ impl Host {
     fn patch_window(&mut self, window: WindowId, changes: Vec<Change>) -> Option<Sent> {
         let shown = self.windows.get_mut(&window)?;
         let reads_tidy = shown.reads_tidy;
+        let reads_hidden = shown.reads_hidden;
         let work = &mut shown.work;
         let changes: Vec<Change> = changes
             .into_iter()
@@ -719,6 +734,11 @@ impl Host {
                     (reads_tidy, &mut change)
                 {
                     hide_tidy(schedules);
+                }
+                if let (false, Change::Tree(TreeChange::LocalIssues { issues })) =
+                    (reads_hidden, &mut change)
+                {
+                    unlist_hidden(issues);
                 }
                 change
             })

@@ -18,7 +18,7 @@ change the title and request of one that is still open. Both take images,
 which go through the pasted-image path as a message's do and are named in the
 request by their paths.
 
-It does not start, queue, cancel, close or delete an issue. To have one worked,
+It can also take an issue off its lists, as a person does in the window. It does not start, queue, cancel, close or delete an issue. To have one worked,
 the user tells a project's bot, which starts it on the work machine.
 
 The phone's status view is made on the phone from the same work, not asked of

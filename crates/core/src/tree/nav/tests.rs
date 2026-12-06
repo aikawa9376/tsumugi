@@ -156,6 +156,7 @@ fn local_issues_are_listed_by_priority_and_then_in_the_order_they_were_saved() {
     use tsumugi_model::{LocalIssue, LocalIssueState, Priority};
     let tree = tree();
     let issue = |id: &str, priority| LocalIssue {
+        hidden: false,
         number: 0,
         members: Vec::new(),
         project: None,
@@ -191,6 +192,7 @@ fn local_issues_share_the_issues_toggle_at_the_same_depth_as_github_issues() {
     use tsumugi_model::{LocalIssue, LocalIssueState};
     let tree = tree();
     let issue = LocalIssue {
+        hidden: false,
         number: 0,
         members: Vec::new(),
         project: None,
@@ -247,6 +249,7 @@ fn local_issues_share_the_issues_toggle_at_the_same_depth_as_github_issues() {
             ..Default::default()
         }]));
     let issues = [tsumugi_model::LocalIssue {
+        hidden: false,
         number: 0,
         members: Vec::new(),
         project: None,
@@ -590,6 +593,7 @@ fn a_listing_github_counts_empty_is_not_listed_unless_local_issues_fill_it() {
         "what was read, or failed to be, outweighs a count of none"
     );
     let issue = tsumugi_model::LocalIssue {
+        hidden: false,
         number: 0,
         members: Vec::new(),
         project: None,
@@ -1864,6 +1868,7 @@ fn project_and_task() -> (
         .repo("/web")
         .build();
     let task = tsumugi_model::LocalIssue {
+        hidden: false,
         number: 0,
         members: Vec::new(),
         id: "t1".into(),
@@ -2118,6 +2123,79 @@ fn a_task_closed_after_being_started_stays_under_tasks() {
     assert!(at(&part("p1", ProjectPart::Tasks)) < at(&row));
     assert!(at(&row) < at(&part("p1", ProjectPart::Repositories)));
     assert!(!rows.iter().any(|r| matches!(r, Item::LocalIssue(..))));
+}
+
+#[test]
+fn an_issue_taken_off_is_listed_under_no_heading_and_the_rest_stay_whatever_their_state() {
+    use tsumugi_model::LocalIssueState as S;
+    let (tree, project_, base) = project_and_task();
+    let task = |id: &str, state: S, was_started: bool, hidden: bool| tsumugi_model::LocalIssue {
+        id: id.into(),
+        dir: format!("/data/projects/p1/tasks/{id}").into(),
+        state,
+        record: was_started.then(tsumugi_model::SessionId::new),
+        hidden,
+        ..base.clone()
+    };
+    let issues = [
+        task("done", S::Done, true, false),
+        task("closed", S::Closed, true, false),
+        task("failed", S::Failed, true, false),
+        task("cancelled", S::Cancelled, false, false),
+        task("saved", S::Open, false, false),
+        task("gone-done", S::Done, true, true),
+        task("gone-saved", S::Open, false, true),
+    ];
+    let rows = project_rows_of(&tree, &Folds::default(), &[project_], &issues);
+    let task_row = |id: &str| Item::Task(here(), id.into());
+    let issue_row = |id: &str| {
+        Item::LocalIssue(
+            here(),
+            format!("/data/projects/p1/tasks/{id}").into(),
+            id.into(),
+        )
+    };
+    for id in ["done", "closed", "failed"] {
+        assert!(rows.contains(&task_row(id)), "{id} is under Tasks");
+    }
+    for id in ["cancelled", "saved"] {
+        assert!(rows.contains(&issue_row(id)), "{id} is under Issues");
+    }
+    for id in ["gone-done", "gone-saved"] {
+        assert!(!rows.contains(&task_row(id)), "{id} is off");
+        assert!(!rows.contains(&issue_row(id)), "{id} is off");
+    }
+}
+
+#[test]
+fn an_issue_taken_off_is_not_listed_among_a_repository_s_issues() {
+    use tsumugi_model::{LocalIssue, LocalIssueState};
+    let tree = tree();
+    let issue = |id: &str, hidden: bool| LocalIssue {
+        hidden,
+        number: 0,
+        members: Vec::new(),
+        project: None,
+        id: id.into(),
+        dir: "/api".into(),
+        title: id.into(),
+        body: String::new(),
+        state: LocalIssueState::Done,
+        record: None,
+        session: None,
+        error: None,
+        schedule: None,
+        attempts: Vec::new(),
+        priority: Default::default(),
+        after: Vec::new(),
+        bot: None,
+    };
+    let saved = [issue("on", false), issue("off", true)];
+    let listed: Vec<_> = issues_in(&tree, Path::new("/api"), &saved)
+        .into_iter()
+        .map(|issue| issue.id.as_str())
+        .collect();
+    assert_eq!(listed, ["on"]);
 }
 
 #[test]

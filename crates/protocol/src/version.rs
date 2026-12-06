@@ -31,6 +31,11 @@ pub const TIDY_SCHEDULE: Version = Version(26);
 /// messages now.
 pub const QUEUE_NOW: Version = Version(27);
 
+/// The first work protocol whose issues can be taken off the lists. A host
+/// leaves the issues taken off out of the work it sends an older peer, which
+/// has no flag to tell them by.
+pub const ISSUE_HIDE: Version = Version(28);
+
 /// The versions this build speaks, oldest first.
 pub const SPOKEN: &[Version] = &[
     Version(20),
@@ -41,6 +46,7 @@ pub const SPOKEN: &[Version] = &[
     SESSION_STATES,
     TIDY_SCHEDULE,
     QUEUE_NOW,
+    ISSUE_HIDE,
 ];
 
 /// The version two peers work in: the newest both speak, or none.

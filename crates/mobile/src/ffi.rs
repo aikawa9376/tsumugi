@@ -437,6 +437,13 @@ impl WorkWatch {
             .then(|| live.route.clone())
     }
 
+    fn route_for_hide(&self, generation: &str, id: &str) -> Option<Arc<SelectedRoute>> {
+        let state = self.state.lock().unwrap();
+        let live = state.live.as_ref()?;
+        (live.route.generation == generation && live.board.takeable_off(id).is_some())
+            .then(|| live.route.clone())
+    }
+
     fn route_for_bot(
         &self,
         generation: &str,
@@ -1211,6 +1218,34 @@ impl Phone {
             || {
                 watch
                     .route_for_edit(&generation, &change.id)
+                    .is_some_and(|live| Arc::ptr_eq(&live, &route))
+            },
+        ));
+        mark_bridge(&mut outcome, &route);
+        outcome.into()
+    }
+
+    /// Take an issue the board lists off the lists, through the view the user
+    /// acted on. Called off the main thread.
+    pub fn hide_issue(
+        &self,
+        watch: Arc<WorkWatch>,
+        generation: String,
+        id: String,
+    ) -> IssueOutcome {
+        let Some(route) = watch.route_for_hide(&generation, &id) else {
+            return IssueOutcome::NotSaved {
+                why: "the issue is at work, or it or the connection changed".into(),
+            };
+        };
+        let mut outcome = self.runtime.block_on(link::hide_issue(
+            &route.remote,
+            &route.identity,
+            &id,
+            true,
+            || {
+                watch
+                    .route_for_hide(&generation, &id)
                     .is_some_and(|live| Arc::ptr_eq(&live, &route))
             },
         ));

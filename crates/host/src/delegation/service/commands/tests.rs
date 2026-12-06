@@ -779,6 +779,7 @@ async fn an_agent_lists_the_environments_issues_by_state_and_reads_one_by_number
             state: Some("closed".into()),
             dir: Some(dir.path().into()),
             project: None,
+            hidden: false,
         },
     )
     .await
@@ -792,6 +793,7 @@ async fn an_agent_lists_the_environments_issues_by_state_and_reads_one_by_number
             state: None,
             dir: Some(dir.path().join("nowhere")),
             project: None,
+            hidden: false,
         },
     )
     .await
@@ -804,6 +806,7 @@ async fn an_agent_lists_the_environments_issues_by_state_and_reads_one_by_number
             state: Some("stuck".into()),
             dir: None,
             project: None,
+            hidden: false,
         },
     )
     .await
@@ -944,6 +947,8 @@ async fn closing_reopening_and_cancelling_an_issue_leaves_it_out_of_the_queue() 
     );
     for command in [
         Command::CloseLocalIssue(named("1")),
+        Command::HideLocalIssue(named("1")),
+        Command::UnhideLocalIssue(named("1")),
         Command::ReopenLocalIssue(named("1")),
         Command::CancelLocalIssue(named("1")),
     ] {
@@ -951,6 +956,52 @@ async fn closing_reopening_and_cancelling_an_issue_leaves_it_out_of_the_queue() 
     }
     assert!(!Command::LocalIssues(Default::default()).acts());
     assert!(!Command::ReadLocalIssue(named("1")).acts());
+}
+
+#[tokio::test]
+async fn an_agent_takes_an_issue_off_the_lists_and_lists_those_taken_off_apart() {
+    use LocalIssueAction as Action;
+    let (dir, context, caller, _) = conversation_watch("hiding");
+    let id = saved(&context, &caller, "kept", dir.path()).await;
+    let ask = |hidden: bool| {
+        let (context, caller) = (context.clone(), caller.clone());
+        async move {
+            local_issues(
+                &context,
+                &caller,
+                protocol::LocalIssues {
+                    hidden,
+                    ..Default::default()
+                },
+            )
+            .await
+            .unwrap()["issues"]
+                .as_array()
+                .unwrap()
+                .len()
+        }
+    };
+    assert_eq!((ask(false).await, ask(true).await), (1, 0));
+    let off = change_local_issue(&context, Action::Hide, named(&id))
+        .await
+        .unwrap();
+    assert_eq!(off["issue"]["hidden"], true);
+    assert_eq!(off["issue"]["state"], "open", "only the flag changes");
+    assert_eq!((ask(false).await, ask(true).await), (0, 1));
+    change_local_issue(&context, Action::Unhide, named(&id))
+        .await
+        .unwrap();
+    assert_eq!((ask(false).await, ask(true).await), (1, 0));
+    // An issue at work is not taken off.
+    {
+        let mut store = context.store.lock().unwrap();
+        store.start_local_issue(&id).unwrap();
+        store.claim_local_issues().unwrap();
+    }
+    let error = change_local_issue(&context, Action::Hide, named(&id))
+        .await
+        .unwrap_err();
+    assert_eq!(error.code, Code::Refused);
 }
 
 #[tokio::test]
@@ -1446,6 +1497,7 @@ async fn a_resume_names_no_place_of_its_own_and_one_that_cannot_be_found_leaves_
 #[test]
 fn an_issue_is_worked_from_its_own_text_followed_by_what_the_opener_adds() {
     let issue = tsumugi_model::LocalIssue {
+        hidden: false,
         number: 0,
         members: Vec::new(),
         project: None,
@@ -2209,6 +2261,7 @@ async fn an_agent_lists_only_a_projects_issues_when_it_names_the_project() {
             state: None,
             dir: None,
             project: Some("EC".into()),
+            hidden: false,
         },
     )
     .await

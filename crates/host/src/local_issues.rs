@@ -317,6 +317,10 @@ pub(crate) async fn reopen(watched: &Watched, id: String) -> Result<Answer, Stri
     edit(watched, move |store| store.reopen_local_issue(&id)).await
 }
 
+pub(crate) async fn hide(watched: &Watched, id: String, hidden: bool) -> Result<Answer, String> {
+    edit(watched, move |store| store.hide_local_issue(&id, hidden)).await
+}
+
 pub(crate) async fn delete(watched: &Watched, id: String) -> Result<Answer, String> {
     let answer = edit(watched, move |store| store.delete_local_issue(&id)).await?;
     // A deleted task's folder goes once nothing in it would be lost.
@@ -442,6 +446,7 @@ pub(crate) fn view(
         "attempts": issue.attempts,
         "project": issue.project,
         "bot": issue.bot,
+        "hidden": issue.hidden,
     })
 }
 

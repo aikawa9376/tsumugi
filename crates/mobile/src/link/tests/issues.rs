@@ -1,6 +1,7 @@
 use std::path::PathBuf;
 
 use tsumugi_model::{NewLocalIssue, Priority};
+use tsumugi_protocol::ISSUE_HIDE;
 
 use super::images::through_gateway_with;
 use super::*;
@@ -159,6 +160,53 @@ async fn an_edit_the_work_machine_refuses_says_why() {
             || true,
         )
         .await
+    })
+    .await;
+    assert_eq!(outcome, Outcome::Refused { why });
+}
+
+#[tokio::test]
+async fn an_issue_is_taken_off_or_put_back_by_the_work_host_s_ask() {
+    use super::images::through_gateway_at;
+    for hidden in [true, false] {
+        let expected = vec![(
+            Ask::HideLocalIssue {
+                id: "an-id".into(),
+                hidden,
+            },
+            Answer::Done,
+        )];
+        let outcome = through_gateway_at(ISSUE_HIDE, expected, |remote, identity| async move {
+            hide_issue(&remote, &identity, "an-id", hidden, || true).await
+        })
+        .await;
+        assert_eq!(outcome, Outcome::Sent);
+    }
+}
+
+#[tokio::test]
+async fn a_work_host_that_cannot_take_an_issue_off_is_not_asked() {
+    use super::images::through_gateway_at;
+    let outcome = through_gateway_at(QUEUE_NOW, Vec::new(), |remote, identity| async move {
+        hide_issue(&remote, &identity, "an-id", true, || true).await
+    })
+    .await;
+    assert!(matches!(outcome, Outcome::NotSent { .. }), "{outcome:?}");
+}
+
+#[tokio::test]
+async fn taking_an_issue_off_the_work_machine_refuses_says_why() {
+    use super::images::through_gateway_at;
+    let why = "The issue cannot be taken off the lists while it is active or absent".to_string();
+    let expected = vec![(
+        Ask::HideLocalIssue {
+            id: "an-id".into(),
+            hidden: true,
+        },
+        Answer::Failed { text: why.clone() },
+    )];
+    let outcome = through_gateway_at(ISSUE_HIDE, expected, |remote, identity| async move {
+        hide_issue(&remote, &identity, "an-id", true, || true).await
     })
     .await;
     assert_eq!(outcome, Outcome::Refused { why });

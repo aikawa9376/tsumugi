@@ -252,7 +252,7 @@ impl Store {
     /// which a deletion never hands on to another issue.
     pub fn numbered_local_issues(&self) -> Result<Vec<(u64, LocalIssue)>> {
         let mut query = self.connection.prepare(
-            "SELECT i.id, i.dir, i.title, i.body, i.state, i.session, s.terminal, i.error, i.seq, o.schedule, t.project, i.priority, b.bot
+            "SELECT i.id, i.dir, i.title, i.body, i.state, i.session, s.terminal, i.error, i.seq, o.schedule, t.project, i.priority, b.bot, i.hidden
              FROM local_issues i LEFT JOIN sessions s ON s.id = i.session
              LEFT JOIN task_projects t ON t.issue = i.id
              LEFT JOIN task_bots b ON b.issue = i.id
@@ -291,6 +291,7 @@ impl Store {
                 })?,
                 after: Vec::new(),
                 bot: row.get(12)?,
+                hidden: row.get(13)?,
             };
             Ok((row.get::<_, i64>(8)?.unsigned_abs(), issue))
         })?;
@@ -356,6 +357,8 @@ impl Store {
             LocalIssueAction::Retry => self.retry_local_issue(&issue.id)?,
             LocalIssueAction::Close => self.close_local_issue(&issue.id)?,
             LocalIssueAction::Reopen => self.reopen_local_issue(&issue.id)?,
+            LocalIssueAction::Hide => self.hide_local_issue(&issue.id, true)?,
+            LocalIssueAction::Unhide => self.hide_local_issue(&issue.id, false)?,
             LocalIssueAction::Delete => {
                 self.delete_local_issue(&issue.id)?;
                 return Ok((number, issue));
@@ -580,6 +583,23 @@ impl Store {
             "open",
             "state IN ('done', 'closed', 'failed', 'cancelled')",
         )
+    }
+
+    /// Take the issue off the lists, or put it back. Only the flag changes; an
+    /// issue at work cannot be taken off, as it cannot be deleted.
+    pub fn hide_local_issue(&mut self, id: &str, hidden: bool) -> Result<()> {
+        let changed = self.connection.execute(
+            "UPDATE local_issues SET hidden = ?2 WHERE id = ?1
+             AND (?2 = 0 OR state NOT IN ('starting', 'running', 'waiting'))",
+            params![id, hidden],
+        )?;
+        if changed != 1 {
+            return Err(Error::new(
+                Code::Refused,
+                "The issue cannot be taken off the lists while it is active or absent",
+            ));
+        }
+        Ok(())
     }
 
     pub fn delete_local_issue(&mut self, id: &str) -> Result<()> {
@@ -836,6 +856,7 @@ mod tests {
 
     fn failed_project_task() -> tsumugi_model::LocalIssue {
         tsumugi_model::LocalIssue {
+            hidden: false,
             id: "task".into(),
             number: 0,
             dir: std::env::temp_dir().join("task-leader"),
@@ -1142,6 +1163,122 @@ mod tests {
         let plain = issue("/project", "No project");
         store.add_local_issue(plain.clone()).unwrap();
         assert_eq!(store.local_issue_named(&plain.id).unwrap().1.project, None);
+    }
+
+    #[test]
+    fn taking_an_issue_off_changes_nothing_of_it_but_the_flag_and_refuses_work_at_hand() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut store = Store::open(&directory.path().join("state.sqlite3")).unwrap();
+        for state in State::ALL {
+            let new = issue("/project", "kept request");
+            store.add_local_issue(new.clone()).unwrap();
+            store
+                .connection
+                .execute(
+                    "UPDATE local_issues SET state = ?2, error = 'old error', worked = 1 WHERE id = ?1",
+                    params![new.id, state.word()],
+                )
+                .unwrap();
+            let before = store.local_issue_named(&new.id).unwrap().1;
+            assert!(!before.hidden, "{state:?} is listed to begin with");
+            let hidden = store.hide_local_issue(&new.id, true);
+            assert_eq!(hidden.is_ok(), state.can_hide(), "hiding from {state:?}");
+            let after = store.local_issue_named(&new.id).unwrap().1;
+            let mut expected = before.clone();
+            expected.hidden = state.can_hide();
+            assert_eq!(after, expected, "only the flag changes from {state:?}");
+            store.hide_local_issue(&new.id, false).unwrap();
+            assert_eq!(store.local_issue_named(&new.id).unwrap().1, before);
+            store
+                .connection
+                .execute("DELETE FROM local_issues WHERE id = ?1", [&new.id])
+                .unwrap();
+        }
+        assert!(store.hide_local_issue("missing", true).is_err());
+    }
+
+    #[test]
+    fn an_issue_taken_off_is_listed_again_when_it_is_reopened_or_worked_again_and_not_otherwise() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut store = Store::open(&directory.path().join("state.sqlite3")).unwrap();
+        let hidden = |store: &Store, id: &str| store.local_issue_named(id).unwrap().1.hidden;
+        let make_in = |store: &mut Store, dir: &str, state: &str| {
+            let new = issue(dir, "hidden request");
+            store.add_local_issue(new.clone()).unwrap();
+            store
+                .connection
+                .execute(
+                    "UPDATE local_issues SET state = ?2 WHERE id = ?1",
+                    params![new.id, state],
+                )
+                .unwrap();
+            store.hide_local_issue(&new.id, true).unwrap();
+            new.id
+        };
+        let make = |store: &mut Store, state: &str| make_in(store, "/project", state);
+        // Nothing but working it again or reopening it lists it.
+        let id = make(&mut store, "open");
+        store.close_local_issue(&id).unwrap();
+        assert!(hidden(&store, &id), "closing leaves it off");
+        let id = make(&mut store, "queued");
+        store.cancel_local_issue(&id).unwrap();
+        assert!(hidden(&store, &id), "cancelling leaves it off");
+        store.retry_local_issue(&id).unwrap();
+        assert!(!hidden(&store, &id), "retrying lists it");
+        let id = make(&mut store, "done");
+        store.reopen_local_issue(&id).unwrap();
+        assert!(!hidden(&store, &id), "reopening lists it");
+        let id = make(&mut store, "open");
+        store.start_local_issue(&id).unwrap();
+        assert!(!hidden(&store, &id), "starting lists it");
+        let id = make_in(&mut store, "/elsewhere", "queued");
+        let claimed = store.claim_local_issues().unwrap();
+        assert!(claimed.iter().any(|claimed| claimed.id == id));
+        assert!(!hidden(&store, &id), "the queue taking it up lists it");
+        let id = make(&mut store, "failed");
+        store.begin_local_issue(&id).unwrap();
+        assert!(!hidden(&store, &id), "a session taking it up lists it");
+        let id = make(&mut store, "open");
+        store
+            .start_local_issue_as(&id, false, TryAs::default(), TryAs::default(), Set::Keep)
+            .unwrap();
+        assert!(!hidden(&store, &id), "starting it as chosen lists it");
+    }
+
+    #[test]
+    fn an_issue_taken_off_still_holds_back_the_issues_that_follow_it() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut store = Store::open(&directory.path().join("state.sqlite3")).unwrap();
+        let first = issue("/project", "first");
+        let mut second = issue("/project", "second");
+        store.add_local_issue(first.clone()).unwrap();
+        second.after = vec![first.id.clone()];
+        store.add_local_issue(second.clone()).unwrap();
+        store.hide_local_issue(&first.id, true).unwrap();
+        store.start_local_issue(&second.id).unwrap();
+        assert!(store.claim_local_issues().unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_database_from_before_taking_off_lists_every_issue() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("state.sqlite3");
+        {
+            let mut store = Store::open(&path).unwrap();
+            store.add_local_issue(issue("/project", "old")).unwrap();
+            store
+                .connection
+                .execute_batch(
+                    "DROP TRIGGER local_issues_listed_again;
+                     ALTER TABLE local_issues DROP COLUMN hidden;
+                     PRAGMA user_version = 33;",
+                )
+                .unwrap();
+        }
+        let store = Store::open(&path).unwrap();
+        let issues = store.local_issues().unwrap();
+        assert_eq!(issues.len(), 1);
+        assert!(!issues[0].hidden);
     }
 
     #[test]

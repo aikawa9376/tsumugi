@@ -5,9 +5,9 @@ use std::path::PathBuf;
 use tsumugi_model::NewLocalIssue;
 use tsumugi_model::references::with_references;
 use tsumugi_net::Remote;
-use tsumugi_protocol::{Ask, RemoteInfo, Request};
+use tsumugi_protocol::{Ask, ISSUE_HIDE, RemoteInfo, Request};
 
-use super::{apply, check_current, keep_image, open_mutation, stamp, unknown};
+use super::{apply, check_current, keep_image, not_sent, open_mutation, stamp, unknown};
 use crate::PromptImage;
 use crate::reply::{Outcome, settled};
 
@@ -63,6 +63,43 @@ pub async fn edit_issue(
                 id: id.into(),
                 title: Some(title),
                 body: Some(with_references(&body, &paths)),
+            }),
+        };
+        check_current(still_current)?;
+        apply(&mut work, stamp(identity, epoch), request)
+            .await
+            .map_err(unknown)
+    }
+    .await;
+    match applied {
+        Ok(status) => settled(status),
+        Err(outcome) => outcome,
+    }
+}
+
+/// Take the issue `id` off the lists, or with `hidden` false put it back. A
+/// work host older than [`ISSUE_HIDE`] has no ask for it and is not asked.
+/// Doing it twice leaves the issue as doing it once does, so asking again is
+/// safe.
+pub async fn hide_issue(
+    remote: &Remote,
+    identity: &RemoteInfo,
+    id: &str,
+    hidden: bool,
+    still_current: impl FnOnce() -> bool,
+) -> Outcome {
+    let applied = async {
+        let (mut work, epoch) = open_mutation(remote, identity).await?;
+        if work.version < ISSUE_HIDE {
+            return Err(not_sent(
+                "the work machine is too old to take an issue off the list; update it",
+            ));
+        }
+        let request = Request::Ask {
+            asked: 1,
+            ask: Box::new(Ask::HideLocalIssue {
+                id: id.into(),
+                hidden,
             }),
         };
         check_current(still_current)?;

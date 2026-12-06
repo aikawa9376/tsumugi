@@ -841,6 +841,7 @@ fn closing_a_worktree_asks_first_naming_what_ends_and_then_ends_it_all() {
 fn task_scenario(state: tsumugi_model::LocalIssueState) -> Scenario {
     const TASK: &str = "/projects/p1/tasks/t1";
     let task = tsumugi_model::LocalIssue {
+        hidden: false,
         number: 0,
         members: Vec::new(),
         id: "t1".into(),
@@ -927,9 +928,9 @@ fn stopping_a_task_asks_first_and_then_ends_what_runs_in_its_folder_and_worktree
 }
 
 #[test]
-fn a_task_is_deleted_only_once_nothing_works_on_it() {
+fn a_task_is_taken_off_the_lists_only_once_nothing_works_on_it() {
     let ended = task_scenario(tsumugi_model::LocalIssueState::Failed).send(perform(
-        Action::TaskDelete,
+        Action::TaskHide,
         None,
         Probe::default(),
     ));
@@ -937,11 +938,14 @@ fn a_task_is_deleted_only_once_nothing_works_on_it() {
         ended.last_effects(),
         [Effect::ChangeProject {
             environment: here(),
-            ask: tsumugi_protocol::Ask::DeleteLocalIssue { id: "t1".into() },
+            ask: tsumugi_protocol::Ask::HideLocalIssue {
+                id: "t1".into(),
+                hidden: true,
+            },
         }]
     );
     let running = task_scenario(tsumugi_model::LocalIssueState::Running).send(perform(
-        Action::TaskDelete,
+        Action::TaskHide,
         None,
         Probe::default(),
     ));

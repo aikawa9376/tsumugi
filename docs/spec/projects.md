@@ -91,8 +91,11 @@ Opening a saved issue shows its request and offers editing before it starts.
 
 `task.stop` on a task's row ends, after asking, what runs for it: its leader
 and the sessions and terminals of its folder and its worktrees, which stay.
-`task.delete` deletes a task once nothing works on it; while it works it is
-stopped first. The row offers whichever of the two applies. A task that failed
+`task.hide` takes a task off the lists once nothing works on it, as the X of its
+row does ([taking an issue off the
+lists](local-issues.md#taking-an-issue-off-the-lists)); while it works it is
+stopped first. The row offers whichever of the two applies. A task is deleted
+from its details or the command line, never from its row. A task that failed
 or was cancelled follows a session started again in its folder: that session
 leads it from then on, and the task stands as that session does.
 
@@ -257,7 +260,7 @@ again until it is removed from the tree.
 - a task closed without being started stays under Issues; one closed after
   being started stays under Tasks
 - stopping a task asks first and then ends what runs in its folder and worktrees
-- a task is deleted only once nothing works on it
+- a task is taken off the lists only once nothing works on it, and is never deleted from its row
 - a task ends when its leader stops being at work
 - a task stays at work while its leader waits between turns
 - a task's leader reporting the end of a turn leaves the task waiting

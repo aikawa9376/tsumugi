@@ -12,7 +12,7 @@ Claude Code、Codex、Pi、OpenCode に加えて、Cursor CLI も同じ道具を
 | --- | --- | --- |
 | `start_session`、`send`、`wait`、`report_done`、`sessions`、`close_session` | セッションを開く・話す・待つ・報告する・一覧する・閉じる | [下](#セッションがセッションを開く) |
 | `timeline_tasks`、`timeline` | 計画と進み具合の記録 | [タイムライン](#タイムライン) |
-| `create_local_issue`、`local_issues`、`local_issue`、`order_local_issue`、`close_local_issue`、`reopen_local_issue`、`cancel_local_issue` | ローカル issue の保存・閲覧・並べ替え・閉じる・開き直す・取り消す | [ローカル issue](#ローカル-issue) |
+| `create_local_issue`、`local_issues`、`local_issue`、`order_local_issue`、`close_local_issue`、`reopen_local_issue`、`cancel_local_issue`、`hide_local_issue`、`unhide_local_issue` | ローカル issue の保存・閲覧・並べ替え・閉じる・開き直す・取り消す・一覧から外す/戻す | [ローカル issue](#ローカル-issue) |
 | `start_local_issue`、`start_task`、`add_task_repository` | あなたが頼んだときのタスクの開始、タスクのリーダーがリポジトリを足す | [プロジェクトとタスク](projects.md) |
 | `bots`、`bot_chat`、`bot_tidy` | プロジェクトのボットの一覧・Home Chat・メモリの整理 | [ボット](bots.md#エージェントからボットを使う) |
 | `await_reply` | 「言葉で質問したので、このターンはあなたの返事を待つ」と伝える | [下](#返事を待つawait_reply) |

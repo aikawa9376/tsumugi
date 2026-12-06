@@ -63,6 +63,8 @@ pub enum Command {
     ReadLocalIssue(LocalIssueName),
     CloseLocalIssue(LocalIssueName),
     ReopenLocalIssue(LocalIssueName),
+    HideLocalIssue(LocalIssueName),
+    UnhideLocalIssue(LocalIssueName),
     CancelLocalIssue(LocalIssueName),
     OrderLocalIssue(OrderLocalIssue),
     /// The resources the user keeps in the caller's project.
@@ -147,6 +149,8 @@ impl Command {
                 | Self::StartTask(_)
                 | Self::CloseLocalIssue(_)
                 | Self::ReopenLocalIssue(_)
+                | Self::HideLocalIssue(_)
+                | Self::UnhideLocalIssue(_)
                 | Self::CancelLocalIssue(_)
                 | Self::OrderLocalIssue(_)
                 | Self::AddResource(_)
@@ -456,6 +460,9 @@ pub struct LocalIssues {
     /// Only the issues of this project, by its name or id; every project's and directory's when omitted.
     #[serde(default)]
     pub project: Option<String>,
+    /// Only the issues the user took off the lists, in place of the rest; false when omitted.
+    #[serde(default)]
+    pub hidden: bool,
 }
 
 /// Name one local issue.

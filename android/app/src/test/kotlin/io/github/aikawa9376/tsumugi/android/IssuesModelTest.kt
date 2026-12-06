@@ -6,6 +6,7 @@ import io.github.aikawa9376.tsumugi.core.GroupKind
 import io.github.aikawa9376.tsumugi.core.IssueCounts
 import io.github.aikawa9376.tsumugi.core.IssueEntry
 import io.github.aikawa9376.tsumugi.core.IssueGroup
+import io.github.aikawa9376.tsumugi.core.IssueOutcome
 import io.github.aikawa9376.tsumugi.core.SessionCounts
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -123,5 +124,26 @@ class IssuesModelTest {
         )
         assertEquals(keys.size, keys.toSet().size)
         assertEquals(issueDraftKey("m", GroupKind.PROJECT, "api"), IssueSlot(api).key("m"))
+    }
+
+    @Test
+    fun only_an_issue_at_work_cannot_be_taken_off_the_list() {
+        for (state in listOf("open", "queued", "done", "closed", "failed", "cancelled")) {
+            assertTrue(state, entry(1u, state).hideable())
+        }
+        for (state in listOf("starting", "running", "waiting")) {
+            assertFalse(state, entry(2u, state).hideable())
+        }
+    }
+
+    @Test
+    fun an_issue_not_taken_off_says_why_and_one_taken_off_says_nothing() {
+        assertNull(hideNote(IssueOutcome.Saved))
+        assertEquals("Not taken off the list. gone", hideNote(IssueOutcome.NotSaved("gone")))
+        assertEquals("The work machine refused it. busy", hideNote(IssueOutcome.Refused("busy")))
+        assertEquals(
+            "It may have been taken off, but the answer was lost. cut",
+            hideNote(IssueOutcome.Unknown("cut")),
+        )
     }
 }

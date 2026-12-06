@@ -27,12 +27,12 @@ pub(crate) fn StartIssue(environment: tsumugi_model::EnvironmentId, issue: Local
 }
 
 #[component]
-pub(crate) fn DeleteIssue(environment: tsumugi_model::EnvironmentId, issue: LocalIssue) -> Element {
-    if !issue.state.can_delete() {
+pub(crate) fn HideIssue(environment: tsumugi_model::EnvironmentId, issue: LocalIssue) -> Element {
+    if !issue.state.can_hide() {
         return rsx! {};
     }
     rsx! {
-        IssueAction { environment, ask: Ask::DeleteLocalIssue { id: issue.id }, title: "Delete local issue",
+        IssueAction { environment, ask: Ask::HideLocalIssue { id: issue.id, hidden: true }, title: "Take the issue off the list",
             IconView { icon: Icon::X, size: 12 }
         }
     }
@@ -140,8 +140,9 @@ fn IssueSheet(
         busy.set(true);
         error.set(None);
         let create = matches!(ask, Ask::CreateLocalIssue(_));
-        let deleting_selected =
-            matches!(&ask, Ask::DeleteLocalIssue { id } if selected_id.as_ref() == Some(id));
+        let deleting_selected = matches!(&ask,
+            Ask::DeleteLocalIssue { id } | Ask::HideLocalIssue { id, hidden: true }
+                if selected_id.as_ref() == Some(id));
         let answer = app.ask_in(&environment, ask);
         spawn(async move {
             match answer.await {
@@ -192,9 +193,9 @@ fn IssueSheet(
                     p { class: "adding-note", "Save issues for later, then choose an agent and model to start, or try one several ways, each in a worktree of its own. One issue runs at a time in each working directory." }
                 }
                 div { class: "local-issues-list",
-                    if issues.is_empty() { p { class: "adding-note", "No local issues yet." } }
+                    if issues.iter().all(|issue| issue.hidden) { p { class: "adding-note", "No local issues yet." } }
                     for issue in issues.clone() {
-                        if selected.as_ref().is_none_or(|id| *id == issue.id) {
+                        if selected.as_ref().map_or(!issue.hidden, |id| *id == issue.id) {
                             IssueRow { key: "{issue.id}", environment: place.environment.clone(), waiting: titles_of(&issue), issue, busy: busy(), mutate }
                         }
                     }
@@ -319,6 +320,7 @@ fn IssueRow(
     let close_id = issue.id.clone();
     let reopen_id = issue.id.clone();
     let delete_id = issue.id.clone();
+    let hide_id = issue.id.clone();
     rsx! {
         div { class: "local-issue",
             if editing {
@@ -408,6 +410,9 @@ fn IssueRow(
                 }
                 if issue.state.can_reopen() {
                     Button { disabled: busy, onclick: move |_| mutate.call(Ask::ReopenLocalIssue { id: reopen_id.clone() }), "Reopen" }
+                }
+                if issue.state.can_hide() {
+                    Button { disabled: busy, onclick: move |_| mutate.call(Ask::HideLocalIssue { id: hide_id.clone(), hidden: !issue.hidden }), if issue.hidden { "Unhide" } else { "Hide" } }
                 }
                 if issue.state.can_delete() {
                     Button { kind: "danger", disabled: busy, onclick: move |_| mutate.call(Ask::DeleteLocalIssue { id: delete_id.clone() }), "Delete issue" }
@@ -527,7 +532,7 @@ fn LeaderHandOver(environment: tsumugi_model::EnvironmentId, issues: Vec<LocalIs
     let settings = app.config.read().settings.clone();
     let open: Vec<LocalIssue> = issues
         .into_iter()
-        .filter(|issue| issue.state == LocalIssueState::Open)
+        .filter(|issue| issue.state == LocalIssueState::Open && !issue.hidden)
         .collect();
     let mut chosen = use_signal({
         let ids: Vec<String> = open.iter().map(|issue| issue.id.clone()).collect();

@@ -69,6 +69,7 @@ fn notices_reach_every_window_and_are_in_a_new_windows_snapshot() {
 fn local_issues_reach_every_window_and_are_in_a_new_windows_snapshot() {
     let mut host = two_windows("a", "b");
     let issue = tsumugi_model::LocalIssue {
+        hidden: false,
         number: 3,
         members: Vec::new(),
         project: None,
@@ -1427,4 +1428,79 @@ fn a_window_that_speaks_the_current_version_is_sent_every_schedule() {
     let current = SPOKEN.last().unwrap().0;
     let opened = host.handle(A, hello(&[current]));
     assert_eq!(schedules(&opened[1].1), ["tidy"]);
+}
+
+fn issue_ids(of: &Event) -> Vec<String> {
+    let ids = |issues: &[tsumugi_model::LocalIssue]| issues.iter().map(|i| i.id.clone()).collect();
+    match of {
+        Event::Snapshot(work) => ids(&work.tree.local_issues),
+        Event::Patch(patch) => patch
+            .changes
+            .iter()
+            .flat_map(|change| match change {
+                Change::Tree(TreeChange::LocalIssues { issues }) => ids(issues),
+                _ => Vec::new(),
+            })
+            .collect(),
+        other => panic!("{other:?}"),
+    }
+}
+
+fn an_issue(id: &str, hidden: bool) -> tsumugi_model::LocalIssue {
+    tsumugi_model::LocalIssue {
+        hidden,
+        number: 1,
+        members: Vec::new(),
+        project: None,
+        id: id.into(),
+        dir: "/project".into(),
+        title: id.into(),
+        body: String::new(),
+        state: tsumugi_model::LocalIssueState::Done,
+        record: None,
+        session: None,
+        error: None,
+        schedule: None,
+        attempts: Vec::new(),
+        priority: Default::default(),
+        after: Vec::new(),
+        bot: None,
+    }
+}
+
+#[test]
+fn a_window_that_cannot_tell_an_issue_taken_off_is_not_sent_it() {
+    use tsumugi_protocol::{ISSUE_HIDE, QUEUE_NOW};
+    let both = TreeChange::LocalIssues {
+        issues: vec![an_issue("kept", false), an_issue("off", true)],
+    };
+    let mut host = Host::default();
+    host.record([both]);
+
+    let old = host.handle(A, hello(&[QUEUE_NOW.0]));
+    assert_eq!(issue_ids(&old[1].1), ["kept"]);
+    let new = host.handle(B, hello(&[QUEUE_NOW.0, ISSUE_HIDE.0]));
+    assert_eq!(issue_ids(&new[1].1), ["kept", "off"]);
+
+    // A later change reaches each window in the shape it can read.
+    let sent = host.record([TreeChange::LocalIssues {
+        issues: vec![
+            an_issue("kept", false),
+            an_issue("off", true),
+            an_issue("more", false),
+        ],
+    }]);
+    assert_eq!(issue_ids(&to(A, sent.clone())[0]), ["kept", "more"]);
+    assert_eq!(issue_ids(&to(B, sent)[0]), ["kept", "off", "more"]);
+
+    // Taking an issue off changes nothing an older window is shown.
+    let sent = host.record([TreeChange::LocalIssues {
+        issues: vec![
+            an_issue("kept", false),
+            an_issue("off", true),
+            an_issue("more", true),
+        ],
+    }]);
+    assert_eq!(issue_ids(&to(A, sent.clone())[0]), ["kept"]);
+    assert_eq!(to(B, sent).len(), 1);
 }

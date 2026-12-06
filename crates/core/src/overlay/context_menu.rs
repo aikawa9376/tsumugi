@@ -174,7 +174,7 @@ pub fn entries(
             offer(Action::TaskSync),
             offer(Action::WorktreeMerge),
             offer(Action::TaskStop),
-            offer(Action::TaskDelete),
+            offer(Action::TaskHide),
             offer(Action::ProjectOpen),
         ],
         Target::Row(Item::Gathered(row) | Item::InTask(_, row) | Item::InProject(_, row)) => {
