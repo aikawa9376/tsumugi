@@ -1,6 +1,6 @@
 //! Merging a finished branch into the main checkout for the window, the
 //! command line and the agents that lead: what the merge would do, the merge
-//! with the local issue it finishes closed, and the session that resolves
+//! with the local issue it finishes marked done, and the session that resolves
 //! what would conflict.
 
 use std::path::{Path, PathBuf};
@@ -52,9 +52,10 @@ pub(crate) async fn standing(path: &Path) -> Result<MergeStanding, String> {
 }
 
 /// Merge the branch of the worktree at `path` into the main checkout as
-/// `changes` says to treat the changes there, and, with `close_issue`, close
-/// the issue the worktree's session works on once the merge is made. A merge
-/// that would conflict, or that is refused, closes nothing.
+/// `changes` says to treat the changes there, and, with `close_issue`, mark
+/// done the issue the worktree's session works on once the merge is made: the
+/// work is in. A merge that would conflict, or that is refused, changes no
+/// issue.
 pub(crate) async fn merge_in(
     state: &Path,
     path: &Path,
@@ -100,12 +101,12 @@ pub(crate) async fn merge_in(
         let selector = number.to_string();
         with_store(state, move |store| {
             let (_, found) = store.local_issue_named(&selector)?;
-            store.close_merged_local_issue(&found.id)
+            store.finish_merged_local_issue(&found.id)
         })
         .await
         .map_err(|error| {
             format!(
-                "{branch} was merged into {base} at {commit}, but its issue is not closed: {error}"
+                "{branch} was merged into {base} at {commit}, but its issue is not marked done: {error}"
             )
         })?;
         closed = Some(issue);

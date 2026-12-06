@@ -444,6 +444,18 @@ impl WorkWatch {
             .then(|| live.route.clone())
     }
 
+    fn route_for_move(
+        &self,
+        generation: &str,
+        id: &str,
+        to: crate::issues::IssueMove,
+    ) -> Option<Arc<SelectedRoute>> {
+        let state = self.state.lock().unwrap();
+        let live = state.live.as_ref()?;
+        (live.route.generation == generation && live.board.movable(id, to).is_some())
+            .then(|| live.route.clone())
+    }
+
     fn route_for_bot(
         &self,
         generation: &str,
@@ -1246,6 +1258,36 @@ impl Phone {
             || {
                 watch
                     .route_for_hide(&generation, &id)
+                    .is_some_and(|live| Arc::ptr_eq(&live, &route))
+            },
+        ));
+        mark_bridge(&mut outcome, &route);
+        outcome.into()
+    }
+
+    /// Move an issue the board lists to the state chosen in its State menu,
+    /// through the view the user acted on. Called off the main thread.
+    pub fn move_issue(
+        &self,
+        watch: Arc<WorkWatch>,
+        generation: String,
+        id: String,
+        to: crate::issues::IssueMove,
+    ) -> IssueOutcome {
+        let Some(route) = watch.route_for_move(&generation, &id, to) else {
+            return IssueOutcome::NotSaved {
+                why: "the issue is at work or in another state now, or the connection changed"
+                    .into(),
+            };
+        };
+        let mut outcome = self.runtime.block_on(link::move_issue(
+            &route.remote,
+            &route.identity,
+            &id,
+            to,
+            || {
+                watch
+                    .route_for_move(&generation, &id, to)
                     .is_some_and(|live| Arc::ptr_eq(&live, &route))
             },
         ));

@@ -265,7 +265,7 @@ pub enum Merged {
         /// kept for the person to pop.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         stash: Option<String>,
-        /// The issue the merge closed.
+        /// The issue the merge marked done.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         closed: Option<LinkedIssue>,
     },

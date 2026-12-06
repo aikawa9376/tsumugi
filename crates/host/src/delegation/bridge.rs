@@ -101,7 +101,12 @@ fn tools() -> Vec<Value> {
         ),
         tool(
             "close_local_issue",
-            "Close a local issue whose work is finished or no longer wanted, keeping its request so it can be reopened. Active work cannot be closed; it is refused. Do it when the user asks you to, or once its work is done and checked.",
+            "Close a local issue that was given up or is no longer wanted, keeping its request so it can be reopened. Work that was finished is marked done with `done_local_issue`, not closed. Active work cannot be closed; it is refused. Do it when the user asks you to.",
+            schemars::schema_for!(super::protocol::LocalIssueName),
+        ),
+        tool(
+            "done_local_issue",
+            "Mark a local issue done, as finished: its work was completed, merged or checked, keeping its request so it can be reopened. Use `close_local_issue` instead for one given up. Only an open, queued, failed or cancelled issue can be marked; active work is refused. Do it when the user asks you to, or once its work is done and checked.",
             schemars::schema_for!(super::protocol::LocalIssueName),
         ),
         tool(
@@ -396,6 +401,9 @@ fn command(name: &str, arguments: Value) -> std::result::Result<Command, String>
         }
         "close_local_issue" => {
             Command::CloseLocalIssue(serde_json::from_value(arguments).map_err(parsed)?)
+        }
+        "done_local_issue" => {
+            Command::DoneLocalIssue(serde_json::from_value(arguments).map_err(parsed)?)
         }
         "reopen_local_issue" => {
             Command::ReopenLocalIssue(serde_json::from_value(arguments).map_err(parsed)?)
@@ -1553,6 +1561,7 @@ mod tests {
                 "local_issues",
                 "local_issue",
                 "close_local_issue",
+                "done_local_issue",
                 "reopen_local_issue",
                 "hide_local_issue",
                 "unhide_local_issue",

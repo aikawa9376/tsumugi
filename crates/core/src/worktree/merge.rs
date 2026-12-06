@@ -126,7 +126,7 @@ pub(crate) fn toggle(state: &mut ViewState) -> Vec<Effect> {
 }
 
 /// What the question answered yes asks: the host merges, treating the main
-/// checkout's changes as the question said and closing the issue it named, or
+/// checkout's changes as the question said and marking done the issue it named, or
 /// resolves the conflicts in the branch.
 pub(crate) fn confirmed(ask: Ask) -> Vec<Effect> {
     match ask {
@@ -176,7 +176,7 @@ pub(crate) fn merged(
         }) => {
             let mut told = format!("Merged {branch} into {base} at {commit}");
             if let Some(issue) = closed {
-                told.push_str(&format!("; closed #{}", issue.number));
+                told.push_str(&format!("; marked #{} done", issue.number));
                 if !issue.others.is_empty() {
                     let count = issue.others.len();
                     told.push_str(&format!(

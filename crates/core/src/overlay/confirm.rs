@@ -288,7 +288,7 @@ impl Ask {
                 }
                 if let Some(issue) = &standing.issue {
                     lines.push(format!(
-                        "Issue #{} ({}) is closed.",
+                        "Issue #{} ({}) is marked done.",
                         issue.number, issue.title
                     ));
                 }

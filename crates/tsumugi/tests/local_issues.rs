@@ -508,6 +508,17 @@ fn saved_issues_wait_for_start_then_run_in_order_and_survive_a_work_host_restart
         issues[0].state == LocalIssueState::Closed
     });
     assert_eq!(
+        ask(&mut connection, Ask::ReopenLocalIssue { id: id.clone() }),
+        Answer::Done
+    );
+    assert_eq!(
+        ask(&mut connection, Ask::DoneLocalIssue { id: id.clone() }),
+        Answer::Done
+    );
+    waiting_for(&mut connection, |issues| {
+        issues[0].state == LocalIssueState::Done
+    });
+    assert_eq!(
         ask(&mut connection, Ask::DeleteLocalIssue { id }),
         Answer::Done
     );

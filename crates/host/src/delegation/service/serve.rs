@@ -116,6 +116,9 @@ async fn dispatch(context: &Context, request: Request) -> Result<Value> {
         Command::CloseLocalIssue(asked) => {
             super::commands::change_local_issue(context, LocalIssueAction::Close, asked).await
         }
+        Command::DoneLocalIssue(asked) => {
+            super::commands::change_local_issue(context, LocalIssueAction::Done, asked).await
+        }
         Command::ReopenLocalIssue(asked) => {
             super::commands::change_local_issue(context, LocalIssueAction::Reopen, asked).await
         }

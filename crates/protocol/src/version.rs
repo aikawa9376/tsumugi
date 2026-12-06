@@ -36,6 +36,10 @@ pub const QUEUE_NOW: Version = Version(27);
 /// has no flag to tell them by.
 pub const ISSUE_HIDE: Version = Version(28);
 
+/// The first work protocol with the ask that marks an issue done by hand. A
+/// host that does not speak it is never sent the ask, which it could not read.
+pub const ISSUE_DONE: Version = Version(29);
+
 /// The versions this build speaks, oldest first.
 pub const SPOKEN: &[Version] = &[
     Version(20),
@@ -47,6 +51,7 @@ pub const SPOKEN: &[Version] = &[
     TIDY_SCHEDULE,
     QUEUE_NOW,
     ISSUE_HIDE,
+    ISSUE_DONE,
 ];
 
 /// The version two peers work in: the newest both speak, or none.

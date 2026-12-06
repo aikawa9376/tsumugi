@@ -76,6 +76,11 @@ pub enum Ask {
     CloseLocalIssue {
         id: String,
     },
+    /// Mark an issue done by hand, as finished. Only a work host that speaks
+    /// [`crate::ISSUE_DONE`] is asked.
+    DoneLocalIssue {
+        id: String,
+    },
     ReopenLocalIssue {
         id: String,
     },

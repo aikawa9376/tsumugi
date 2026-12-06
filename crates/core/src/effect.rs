@@ -217,7 +217,7 @@ pub enum Effect {
     },
     /// Ask the work host of `environment` to merge the branch of the
     /// worktree at `path` into the main checkout, treating that checkout's
-    /// changes as `changes` says, and closing the issue its session works on
+    /// changes as `changes` says, and marking done the issue its session works on
     /// with `close_issue`.
     WorktreeMerge {
         environment: EnvironmentId,

@@ -62,6 +62,7 @@ pub enum Command {
     LocalIssues(LocalIssues),
     ReadLocalIssue(LocalIssueName),
     CloseLocalIssue(LocalIssueName),
+    DoneLocalIssue(LocalIssueName),
     ReopenLocalIssue(LocalIssueName),
     HideLocalIssue(LocalIssueName),
     UnhideLocalIssue(LocalIssueName),
@@ -148,6 +149,7 @@ impl Command {
                 | Self::StartLocalIssue(_)
                 | Self::StartTask(_)
                 | Self::CloseLocalIssue(_)
+                | Self::DoneLocalIssue(_)
                 | Self::ReopenLocalIssue(_)
                 | Self::HideLocalIssue(_)
                 | Self::UnhideLocalIssue(_)

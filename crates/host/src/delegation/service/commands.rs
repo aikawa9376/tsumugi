@@ -237,7 +237,7 @@ pub(super) async fn order_local_issue(
     Ok(serde_json::json!({"issue": crate::local_issues::view(number, &issue, &all)}))
 }
 
-/// Close, reopen or cancel a local issue.
+/// Close, mark done, reopen, cancel, hide or unhide a local issue.
 pub(super) async fn change_local_issue(
     context: &Context,
     action: tsumugi_model::LocalIssueAction,
@@ -246,7 +246,12 @@ pub(super) async fn change_local_issue(
     use tsumugi_model::LocalIssueAction as Action;
     if !matches!(
         action,
-        Action::Close | Action::Reopen | Action::Cancel | Action::Hide | Action::Unhide
+        Action::Close
+            | Action::Done
+            | Action::Reopen
+            | Action::Cancel
+            | Action::Hide
+            | Action::Unhide
     ) {
         return Err(Error::new(
             Code::Refused,

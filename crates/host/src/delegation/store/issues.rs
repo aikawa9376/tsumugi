@@ -356,6 +356,7 @@ impl Store {
             LocalIssueAction::Cancel => self.cancel_local_issue(&issue.id)?,
             LocalIssueAction::Retry => self.retry_local_issue(&issue.id)?,
             LocalIssueAction::Close => self.close_local_issue(&issue.id)?,
+            LocalIssueAction::Done => self.done_local_issue(&issue.id)?,
             LocalIssueAction::Reopen => self.reopen_local_issue(&issue.id)?,
             LocalIssueAction::Hide => self.hide_local_issue(&issue.id, true)?,
             LocalIssueAction::Unhide => self.hide_local_issue(&issue.id, false)?,
@@ -541,12 +542,29 @@ impl Store {
         Ok(())
     }
 
-    /// Close the issue whose work was merged into the main checkout, from
-    /// whatever state it is in: its session is done with once its branch is
-    /// in, even if it still waits or has not yet been seen to end.
-    pub fn close_merged_local_issue(&mut self, id: &str) -> Result<()> {
+    /// Mark done, by hand, an issue whose work was finished, in the states
+    /// closing is allowed in.
+    pub fn done_local_issue(&mut self, id: &str) -> Result<()> {
         let changed = self.connection.execute(
-            "UPDATE local_issues SET state = 'closed', error = NULL WHERE id = ?1 AND state != 'closed'",
+            "UPDATE local_issues SET state = 'done' WHERE id = ?1 AND state IN ('open', 'queued', 'failed', 'cancelled')",
+            [id],
+        )?;
+        if changed != 1 {
+            return Err(Error::new(
+                Code::Refused,
+                "The issue cannot be marked done in its current state",
+            ));
+        }
+        Ok(())
+    }
+
+    /// Mark done the issue whose work was merged into the main checkout, from
+    /// whatever state it is in: its session is done with once its branch is
+    /// in, even if it still waits or has not yet been seen to end. An issue
+    /// given up by closing it stays closed.
+    pub fn finish_merged_local_issue(&mut self, id: &str) -> Result<()> {
+        let changed = self.connection.execute(
+            "UPDATE local_issues SET state = 'done', error = NULL WHERE id = ?1 AND state != 'closed'",
             [id],
         )?;
         if changed != 1 {
@@ -1296,7 +1314,7 @@ mod tests {
             "cancelled",
             "closed",
         ] {
-            for action in ["close", "reopen", "delete"] {
+            for action in ["close", "done", "reopen", "delete"] {
                 let new = issue("/project", "kept request");
                 store.add_local_issue(new.clone()).unwrap();
                 store.connection.execute(
@@ -1304,19 +1322,22 @@ mod tests {
                     params![new.id, state],
                 ).unwrap();
                 let allowed = match action {
-                    "close" => matches!(state, "open" | "queued" | "failed" | "cancelled"),
+                    "close" | "done" => {
+                        matches!(state, "open" | "queued" | "failed" | "cancelled")
+                    }
                     "reopen" => matches!(state, "done" | "failed" | "cancelled" | "closed"),
                     _ => !matches!(state, "starting" | "running" | "waiting"),
                 };
                 let value: State = serde_json::from_value(serde_json::json!(state)).unwrap();
                 let offered = match action {
-                    "close" => value.can_close(),
+                    "close" | "done" => value.can_close(),
                     "reopen" => value.can_reopen(),
                     _ => value.can_delete(),
                 };
                 assert_eq!(offered, allowed, "{action} offered from {state}");
                 let result = match action {
                     "close" => store.close_local_issue(&new.id),
+                    "done" => store.done_local_issue(&new.id),
                     "reopen" => store.reopen_local_issue(&new.id),
                     _ => store.delete_local_issue(&new.id),
                 };
@@ -1337,6 +1358,8 @@ mod tests {
                         state
                     } else if action == "close" {
                         "closed"
+                    } else if action == "done" {
+                        "done"
                     } else {
                         "open"
                     };
@@ -1354,6 +1377,7 @@ mod tests {
         }
         assert!(store.claim_local_issues().unwrap().is_empty());
         assert!(store.close_local_issue("missing").is_err());
+        assert!(store.done_local_issue("missing").is_err());
         assert!(store.reopen_local_issue("missing").is_err());
         assert!(store.delete_local_issue("missing").is_err());
     }
@@ -1901,6 +1925,8 @@ mod tests {
         assert_eq!(act(LocalIssueAction::Retry).unwrap(), State::Queued);
         assert_eq!(act(LocalIssueAction::Close).unwrap(), State::Closed);
         assert_eq!(act(LocalIssueAction::Reopen).unwrap(), State::Open);
+        assert_eq!(act(LocalIssueAction::Done).unwrap(), State::Done);
+        assert_eq!(act(LocalIssueAction::Reopen).unwrap(), State::Open);
         assert_eq!(act(LocalIssueAction::Delete).unwrap(), State::Open);
         assert_eq!(
             store
@@ -2038,8 +2064,14 @@ mod tests {
     fn an_issue_closed_already_is_not_the_one_a_worktree_works_on() {
         let directory = tempfile::tempdir().unwrap();
         let mut store = Store::open(&directory.path().join("state.sqlite3")).unwrap();
-        let (id, _) = worked_in(&mut store, "done", "/project-wt/here");
-        store.close_merged_local_issue(&id).unwrap();
+        let (id, _) = worked_in(&mut store, "closed", "/project-wt/here");
+        store
+            .connection
+            .execute(
+                "UPDATE local_issues SET state = 'closed' WHERE id = ?1",
+                [&id],
+            )
+            .unwrap();
 
         assert!(
             store
@@ -2048,13 +2080,14 @@ mod tests {
                 .is_none()
         );
         assert_eq!(
-            store.close_merged_local_issue(&id).unwrap_err().code,
+            store.finish_merged_local_issue(&id).unwrap_err().code,
             Code::Refused
         );
+        assert_eq!(store.local_issue_named(&id).unwrap().1.state, State::Closed);
     }
 
     #[test]
-    fn a_merged_issue_is_closed_whatever_state_its_session_left_it_in() {
+    fn a_merged_issue_is_marked_done_whatever_state_its_session_left_it_in() {
         let directory = tempfile::tempdir().unwrap();
         let mut store = Store::open(&directory.path().join("state.sqlite3")).unwrap();
         for state in [
@@ -2076,20 +2109,24 @@ mod tests {
                 )
                 .unwrap();
 
-            store.close_merged_local_issue(&id).unwrap();
+            store.finish_merged_local_issue(&id).unwrap();
 
-            let closed = store.local_issue_named(&id).unwrap().1;
-            assert_eq!(closed.state, State::Closed, "{state}");
+            let finished = store.local_issue_named(&id).unwrap().1;
+            assert_eq!(finished.state, State::Done, "{state}");
         }
     }
 
     #[test]
-    fn an_issue_at_work_is_neither_closed_nor_deleted_by_name() {
+    fn an_issue_at_work_is_neither_closed_marked_done_nor_deleted_by_name() {
         let directory = tempfile::tempdir().unwrap();
         let mut store = Store::open(&directory.path().join("state.sqlite3")).unwrap();
         queue(&mut store, issue("/project", "busy"));
         store.claim_local_issues().unwrap();
-        for action in [LocalIssueAction::Close, LocalIssueAction::Delete] {
+        for action in [
+            LocalIssueAction::Close,
+            LocalIssueAction::Done,
+            LocalIssueAction::Delete,
+        ] {
             let error = store.act_on_local_issue("1", action).unwrap_err();
             assert_eq!(error.code, Code::Refused, "{}", action.word());
         }

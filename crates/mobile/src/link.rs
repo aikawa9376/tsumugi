@@ -25,7 +25,7 @@ use tsumugi_protocol::{
 
 mod issues;
 
-pub use issues::{create_issue, edit_issue, hide_issue};
+pub use issues::{create_issue, edit_issue, hide_issue, move_issue};
 
 use crate::OutgoingPrompt;
 use crate::reply::{Outcome, settled};
