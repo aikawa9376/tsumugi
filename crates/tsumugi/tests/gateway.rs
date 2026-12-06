@@ -522,7 +522,7 @@ fn the_android_core_browses_reads_and_sends_images_to_a_session_through_the_pair
         std::fs::create_dir_all(&transcript_dir).unwrap();
         let messages = [
             serde_json::json!({"type":"user","message":{"role":"user","content":"First line\nSecond line"}}),
-            serde_json::json!({"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"I'll work on it."}]}}),
+            serde_json::json!({"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"I'll work on it. Shall I go on?"}]}}),
         ];
         std::fs::write(
             transcript_dir.join(format!("{}.jsonl", session.session_id)),
@@ -556,7 +556,7 @@ fn the_android_core_browses_reads_and_sends_images_to_a_session_through_the_pair
                 {
                     assert_eq!(detail.session, session.id);
                     assert!(matches!(&conversation.parts[0], tsumugi_mobile::conversation::ConversationPart::Said { text, .. } if text == "First line\nSecond line"));
-                    assert!(matches!(&conversation.parts[1], tsumugi_mobile::conversation::ConversationPart::Said { text, .. } if text == "I'll work on it."));
+                    assert!(matches!(&conversation.parts[1], tsumugi_mobile::conversation::ConversationPart::Said { text, .. } if text == "I'll work on it. Shall I go on?"));
                     assert_eq!(timeline[0].title, "Build the project");
                     assert_eq!(timeline[0].percent, 35.0);
                     break;
