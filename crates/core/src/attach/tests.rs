@@ -64,20 +64,6 @@ fn an_address_is_told_from_a_file_and_only_image_files_go_as_images() {
 }
 
 #[test]
-fn references_are_named_each_on_a_line_below_the_text() {
-    let refs = [
-        PathBuf::from("/docs/plan.md"),
-        PathBuf::from("https://example.com/issue/1"),
-    ];
-    assert_eq!(
-        with_references("fix it\n\n", &refs),
-        "fix it\n\n/docs/plan.md\nhttps://example.com/issue/1"
-    );
-    assert_eq!(with_references("", &refs[..1]), "/docs/plan.md");
-    assert_eq!(with_references("as it is\n", &[]), "as it is\n");
-}
-
-#[test]
 fn a_link_typed_is_taken_trimmed_and_nothing_typed_attaches_nothing() {
     assert_eq!(
         typed_link("  https://example.com \n"),

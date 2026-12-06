@@ -1,4 +1,4 @@
-# Let a paired phone read the issues and add new ones, and leave running them to a bot
+# Let a paired phone read the issues, add new ones and edit open ones, and leave running them to a bot
 
 Status: Accepted
 
@@ -13,7 +13,10 @@ agent usage; the phone has no good place to make those choices.
 
 A paired phone reads the work machine's issues and project tasks, each with
 the number a person types to name it, as part of the work the host already
-tells it, and it can save a new issue for a project or for a directory.
+tells it, and it can save a new issue for a project or for a directory and
+change the title and request of one that is still open. Both take images,
+which go through the pasted-image path as a message's do and are named in the
+request by their paths.
 
 It does not start, queue, cancel, close or delete an issue. To have one worked,
 the user tells a project's bot, which starts it on the work machine.
@@ -37,4 +40,6 @@ the host.
 - An issue saved from the phone is saved once, even when the answer is lost
   and the phone asks again, because it is named by an id the phone chose.
 - A user tells a bot "do issue 12" and means the issue the phone showed.
+- An edit changes only what the window's edit changes, through the ask the
+  window uses, so a work host that edits for a window edits for a phone.
 - The phone cannot undo an issue it saved.
