@@ -1,6 +1,6 @@
 # 設定と運用
 
-[wiki トップ](README.md) ／ 仕様：[settings](../spec/settings.md)・[設定の全一覧](../spec/reference/settings.md)・[environments](../spec/environments.md)・[remote-execution](../spec/remote-execution.md)・[android](../spec/android.md)・[resource-limits](../spec/resource-limits.md)・[screen-rules](../spec/screen-rules.md)・[linux](../spec/linux.md)
+[wiki トップ](README.md) ／ 仕様：[settings](../spec/settings.md)・[設定の全一覧](../spec/reference/settings.md)・[remote-execution](../spec/remote-execution.md)・[android](../spec/android.md)・[resource-limits](../spec/resource-limits.md)・[screen-rules](../spec/screen-rules.md)・[linux](../spec/linux.md)
 
 ## Settings ウィンドウ
 
@@ -48,7 +48,7 @@
 | `[worktree_setup]` | 新しい worktree の準備スクリプトを実行するか | [Git](git.md#新しい-worktree-の準備を自動にする) |
 | `[ai_actions.*]` | AI アクションのレシピ | [Git](git.md#ai-アクション) |
 | `[panel]` | 詳細パネルのタブの並び | — |
-| `[picker]` | ピッカーのスコープ | [基本](basics.md#ピッカー) |
+| `[picker]` | ピッカーのスコープ（`sources` に `bots` を入れるとボットも検索対象） | [基本](basics.md#ピッカー)、[ボット](bots.md#home-chat) |
 
 ## プロファイル
 
@@ -69,7 +69,9 @@
 5. 必要ならモデル、権限、起動コマンド、環境変数を設定する。
 6. 新しいセッションの既定にするなら、そのページで既定に指定する。
 
-ログインそのものは各エージェントのプログラムが行います。Tsumugi はログインを置くフォルダーを指定するだけです。
+ログインそのものは各エージェントのプログラムが行います。Tsumugi はログインを置くフォルダーを指定するだけです。専用ログインのサインインは、ペアリングした [Android アプリ](android.md#エージェントのサインイン)から、作業マシンのプロファイルに対して案内してもらうこともできます（Claude Code と Codex）。
+
+新しく作った（または複製した）プロファイルの ID は、ランダムな文字列になります。名前とは関係なく、名前を変えても変わりません。画面にはいつも名前で出るので、ID を意識する必要はありません。`settings.toml` に手で書いた ID や、以前のバージョンが名前から作った ID は、そのまま読まれ、書き換えられません。
 
 ### ファイルで書く場合
 
@@ -173,32 +175,11 @@ tsumugi connect ssh <host>   # ~/.ssh/config の名前、ホスト名、user@hos
 
 つながらない環境は、最後に受け取った内容のまま残り、見出しに接続状態と情報の古さが出ます。環境の登録を外しても、セッションやファイルは消えません。
 
-## Android app
+## Android アプリ
 
-The Android app shows sessions waiting on you and sends short replies. It can
-connect over the local network, an existing VPN, or the internet through
-Tailcat. The app includes Tailcat; it needs no separate VPN, account, or app.
+Android アプリは、ペアリングした作業マシンのセッションを見て、会話を読み、メッセージや質問・許可への答えを送るためのものです。同じ LAN、すでに使っている VPN、またはインターネット越しの Tailcat（アプリに組み込み済み）でつながります。使い方（セッション一覧、Issues、Overview、ボット、通知、アプリの更新など）は [Android アプリ](android.md)、外から Tailcat でつなぐ手順は [Android から Tailcat で接続する](tailcat.md) にまとめています。
 
-For a first connection over the internet:
-
-1. Install Tailcat v0.8.0 on the work machine and put it on `PATH`.
-2. Run `tsumugi remote tailcat --pair` on the work machine and leave it running.
-3. In the app, select **Enter address or Tailcat** and paste the displayed
-   Tailcat address. The address contains a secret; keep it private.
-4. Enter the code shown by the app in the work machine's terminal.
-
-For later connections, run `tsumugi remote tailcat` on the work machine. A
-machine already paired over the LAN can instead have its Tailcat address added
-in the app's machine settings without pairing again. The app prefers a direct
-LAN connection when available and falls back to Tailcat on reconnect. On
-Android versions that require local network permission, allow it before
-connecting, including when using Tailcat.
-
-For a LAN connection, the app can discover the work machine or take its name
-or IP address; the default gateway port is 47130. Pairing uses the same code
-approval. The app lists the sessions waiting on you with their recent words.
-A reply is accepted only while the session is still in the same wait. The app
-connects while in front and does not run in the background.
+作業マシン側で用意するのは、[ペアリング](#別のマシンで作業する)（Accept connections、または `tsumugi remote enable`）と、インターネット越しに使う日の `tsumugi remote tailcat` です。アプリの更新は、作業マシンで `tsumugi remote publish-apk <apk> <build-tools-dir>` として公開します。
 
 ## 負荷の上限
 

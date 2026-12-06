@@ -1,8 +1,25 @@
 # エージェントの連携
 
-[wiki トップ](README.md) ／ 仕様：[opening-sessions](../spec/opening-sessions.md)・[local-issues](../spec/local-issues.md)・[leader-mode](../spec/leader-mode.md)・[gate](../spec/gate.md)・[schedules](../spec/schedules.md)・[resources](../spec/resources.md)・[skills](../spec/skills.md)
+[wiki トップ](README.md) ／ 仕様：[opening-sessions](../spec/opening-sessions.md)・[local-issues](../spec/local-issues.md)・[leader-mode](../spec/leader-mode.md)・[gate](../spec/gate.md)・[schedules](../spec/schedules.md)・[resources](../spec/resources.md)・[skills](../spec/skills.md)・[bots](../spec/bots.md)
 
 Tsumugi が起動したセッションは、MCP サーバー `tsumugi` を通して Tsumugi の機能を道具として使えます。別のセッションを開く、ほかのセッションと話す、進み具合を記録する、issue を扱う、チェックを頼む、などです。このページの多くは **エージェントに日本語で頼めば使ってくれる** 機能です。あなたが直接操作する方法もあわせて書いています。
+
+Claude Code、Codex、Pi、OpenCode に加えて、Cursor CLI も同じ道具を使えます（Cursor は MCP の設定を毎回の起動時に読むため、Tsumugi が作業マシンの `~/.cursor/mcp.json` に `tsumugi` のサーバーを書き足します。ほかのサーバーはそのまま残し、JSON でないファイルは触りません）。
+
+## エージェントが使える道具の一覧
+
+| 道具 | できること | 詳しく |
+| --- | --- | --- |
+| `start_session`、`send`、`wait`、`report_done`、`sessions`、`close_session` | セッションを開く・話す・待つ・報告する・一覧する・閉じる | [下](#セッションがセッションを開く) |
+| `timeline_tasks`、`timeline` | 計画と進み具合の記録 | [タイムライン](#タイムライン) |
+| `create_local_issue`、`local_issues`、`local_issue`、`order_local_issue`、`close_local_issue`、`reopen_local_issue`、`cancel_local_issue` | ローカル issue の保存・閲覧・並べ替え・閉じる・開き直す・取り消す | [ローカル issue](#ローカル-issue) |
+| `start_local_issue`、`start_task`、`add_task_repository` | あなたが頼んだときのタスクの開始、タスクのリーダーがリポジトリを足す | [プロジェクトとタスク](projects.md) |
+| `bots`、`bot_chat`、`bot_tidy` | プロジェクトのボットの一覧・Home Chat・メモリの整理 | [ボット](bots.md#エージェントからボットを使う) |
+| `await_reply` | 「言葉で質問したので、このターンはあなたの返事を待つ」と伝える | [下](#返事を待つawait_reply) |
+| `request_gate`、`cleanup_worktrees`、`merge_worktree` | ゲート、worktree の片付け、worktree のマージ | [ゲート](#セントラルゲート)、[Git](git.md) |
+| `review`、`annotate` | 変更への行コメントを読む、メモを残す | [レビュー](review.md#差分に一緒に出るもの) |
+| `rename_session`、`ports`、`models`、`resources`、`add_resource`、`remove_resource` | 名前を付ける、ポートの一覧、プロファイルとモデルの一覧、リソース | — |
+| `browser_*` | そのセッションの worktree のブラウザーページを操作する | [ターミナルとブラウザー](terminals.md) |
 
 ## セッションがセッションを開く
 
@@ -16,9 +33,14 @@ Tsumugi が起動したセッションは、MCP サーバー `tsumugi` を通し
 | 結果を報告させる | 「監督して」「終わったら報告を受けて」と頼む（監督つきで開かれる） |
 | コマンドラインから開く | `tsumugi session start --dir <path> [--worktree] -- "依頼"` |
 | 開いた / 開かれた関係を見る | サイドバーの Agents、エージェントボード（`Ctrl+q a`） |
+| ボットとして始めてもらう | 「レビュアーのボットとして」と頼む（`start_session` の `bot`。[ボット](bots.md#エージェントからボットを使う)） |
 | この機能を止める | `settings.toml` の `[delegation] enabled = false` |
 
-監督つきで開かれたセッション（ワーカー）は、終わるか続けられなくなったときに結果・要約・変更ファイルを `report_done` で報告します。報告せずに止まった場合も、開いた側に伝わります。監督する側も、メッセージ以上の権限は持ちません。
+監督つきで開かれたセッション（ワーカー）は、終わるか続けられなくなったときに結果・要約・変更ファイルを `report_done` で報告します。報告せずに止まった場合も、開いた側に伝わります。ターンが終わってもシェルやサブエージェントが何分も動き続けているワーカーは、それも開いた側に伝えられるので、終わらない作業のせいで報告が届かないことはありません。監督する側も、メッセージ以上の権限は持ちません。
+
+`close_session` は、自分のセッションを閉じるほか、**自分が開いた** セッションだけを閉じられます（動いている・ダイアログを待っている・コミットされていない変更があるものは、`force` がない限り断られ、何が失われるかが示されます）。あなたが開いたセッションや、別のセッションが開いたものは閉じられません。
+
+タスクのフォルダーの中のセッションが worktree を頼むと、その worktree はタスクのフォルダーの中に作られます（[タスクのリーダーと worktree](projects.md#リーダーと-worktree)）。
 
 セッション同士のメッセージは「知っておくべきこと」を伝えるか「知っていること」を尋ねるもので、仕事を押し付けるものではありません。同じリポジトリのチェックアウト・ブランチ・ポートなど共有物に触る前には、ほかのセッションへ一言知らせるよう教えられています。
 
@@ -33,6 +55,17 @@ Tsumugi が起動したセッションは、MCP サーバー `tsumugi` を通し
 
 Claude Code、Codex、Pi、OpenCode で同じように使えます。セッションを再起動・再開しても引き継がれます。
 
+## 返事を待つ（await_reply）
+
+ターンが終わったセッションのうち、**あなたの返事を待っているもの** と、**報告しただけのもの** は、ワークホストが分けて判断します。
+
+- エージェントがそのターンで `await_reply` を呼んだ（「言葉で質問した」と伝えた）、または呼ばなくても **最後の段落が疑問符で終わっている** ターンは、返事待ちです。
+- それ以外のターンは報告で、スマホでは idle（あなた待ちに数えず、通知もしない）、窓では done の印になります。
+- 許可・選択のダイアログの質問は、エージェントが何と言っていても、いつでもあなた待ちです。
+- 会話を読めないエージェントは、返事待ちとは判断されません。
+
+答えを待つ質問を言葉で書くときは、疑問符で終えるか `await_reply` を呼ぶよう教えられています。→ [セッションの状態](sessions.md#セッションの状態を見る)、[Android](android.md#セッション)
+
 ## ローカル issue
 
 GitHub を使わずに、環境の中に「やること」を貯めておけます。貯めた issue は、ボタン一つでエージェントに作業させられます。
@@ -45,6 +78,12 @@ GitHub を使わずに、環境の中に「やること」を貯めておけま�
 4. ターンが終わると done。そのセッションの worktree を main へマージすると、issue は閉じます。
 
 ワークホストが実行するので、ウィンドウを閉じても進みます。ワークスペースの Issues 一覧にも、GitHub の issue と並んで「local」の印付きで出ます。
+
+- Start では、プロファイルとモデル（どちらも Default が初期値）を選べます。Retry も同じです。
+- 各 issue には番号（`#12`）が付き、一覧と開いたシートの題名の前に出ます。エージェントやコマンドでも、この番号で指します。
+- 説明には画像・ファイル・リンクを添付でき、開いている issue の題名・説明は、あとから（添付も含めて）直せます。
+- 優先度（high / normal / low）をつけて、一覧とキューの順を変えられます。別の issue が終わるまで始めない、という順序も指定できます（コマンドかエージェントが指定）。
+- ディレクトリではなく、**プロジェクトのタスク**として保存すると、タスク専用のフォルダーで、読み取り専用のリーダーが worktree を作って進めます。→ [プロジェクトとタスク](projects.md#タスク)
 
 ### いくつかのやり方で試して比べる
 
@@ -60,12 +99,13 @@ issue の状態は、どれか 1 つでも動いていれば作業中、全部�
 ```sh
 tsumugi issue list [--state <state>] [--dir <path>]
 tsumugi issue show <番号>
-tsumugi issue create --title "タイトル" --body "説明" [--dir <path>]
+tsumugi issue create --title "タイトル" --body "説明" [--dir <path>] [--priority high|normal|low] [--after <番号>]...
+tsumugi issue edit <番号> [--title …] [--body …] [--priority …] [--after <番号>|none]...
 tsumugi issue start <番号> [--attempt <profile>]...
 tsumugi issue cancel|retry|close|reopen|delete <番号>
 ```
 
-エージェントは issue の作成・閲覧・クローズ・再オープン・キャンセルができます。開始・リトライ・削除はあなたの操作です。ただし、監督するセッションが issue を指名してワーカーを開くときは、それが開始の操作になります。
+エージェントは issue の作成・閲覧・並べ替え・クローズ・再オープン・キャンセルができます。開始・リトライ・削除はあなたの操作です。ただし、監督するセッションが issue を指名してワーカーを開くときと、あなたがプロジェクトのタスクの開始を頼んだとき（`start_local_issue`、`start_task`）は、それが開始の操作になります。
 
 ## リーダーモード
 
@@ -142,7 +182,7 @@ tsumugi schedule create --name deps --trigger weekdays --time 09:00 \
 
 ### 動かす・止める
 
-スケジュールは **一時停止の状態で作られます**。有効にした時点から先の時刻だけが実行されます。
+スケジュールは **一時停止の状態で作られます**。有効にした時点から先の時刻だけが実行されます。例外は、ボットと一緒に作られる [毎晩のメモリ整理](bots.md#メモリの整理tidy) のスケジュールで、これは最初から有効です（issue ではなく、ボットのメモリ整理を始めます）。
 
 ```sh
 tsumugi schedule list                 # 一覧（有効か、次の時刻、前回の結果）
@@ -163,6 +203,7 @@ tsumugi schedule remove <番号>
 | パスや URL を追加する | 詳細パネルで `a`（**Add Resource…**）→ パス・ラベル・メモを書く |
 | セッションに出てきたリンクや画像を保存する | 詳細パネルの Overview などでその行を選んで `p` |
 | 画面の一部を撮って保存する | `>resource.capture`（数秒待つなら `>resource.capture_later`）→ ドラッグで範囲を選ぶ。`Enter` で画面全体 |
+| プロジェクトのメモ（Markdown）を作る | 右クリックの **New memo…**（`>memo.add`）→ 題名を入れると Neovim で開く。メモを外すとファイルも消える |
 | ラベルやメモを直す / 外す | Resources タブで `e` / `D` |
 | 開く | Resources タブで `Enter`、またはピッカーのリソースのスコープ |
 | エージェントに追加してもらう | 「これをリソースに追加して」と頼む |
