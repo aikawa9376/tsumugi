@@ -90,6 +90,8 @@ data class Screen(
     val generation: String? = null,
     val workGeneration: String? = null,
     val drafts: Drafts = Drafts(),
+    /** Where sending each session's queued messages now stands. */
+    val queueSends: QueueSends = QueueSends(),
     /** The answers chosen for questions, by the session they were asked in. */
     val choices: Map<SessionKey, ChoiceStatus> = emptyMap(),
     /** A pairing under way; none while none is. */
@@ -121,6 +123,7 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
 
     private val confirmation = MutableStateFlow<Intent?>(null)
     val installConfirmation: StateFlow<Intent?> = confirmation.asStateFlow()
+    private val pictures = BytesCache(24 * 1024 * 1024)
     private val updateInstaller = UpdateInstaller(application, ::installStatus)
     private var readyUpdate: File? = null
 
@@ -555,6 +558,40 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
 
     fun removeImage(session: SessionKey, image: DraftImage) {
         state.update { it.copy(drafts = it.drafts.removeImage(session, image)) }
+    }
+
+    /** A picture a message carried, as the work machine keeps it: whole, or as the small copy a list draws. */
+    suspend fun picture(path: String, whole: Boolean): ByteArray? {
+        val key = "$whole:$path"
+        pictures[key]?.let { return it }
+        val watch = watching ?: return null
+        val generation = state.value.workGeneration ?: return null
+        val bytes = withContext(Dispatchers.IO) { runCatching { phone.picture(watch, generation, path, whole) }.getOrNull() }
+        if (bytes != null) pictures.put(key, bytes)
+        return bytes
+    }
+
+    /** Send what waits in the session's queue now, which makes the agent leave what it is doing. */
+    fun sendQueuedNow(session: SessionKey) {
+        val watch = watching ?: return
+        val screen = state.value
+        val generation = screen.generation ?: return
+        val entry = screen.sessions.firstOrNull { it.session == session.session } ?: return
+        val queued = screen.detail?.takeIf { it.session == session.session }?.queued.orEmpty()
+        if (screen.machine != session.machine || screen.session != session.session ||
+            !screen.queueSends.canSend(session, queued, screen.standing == Standing.Live)
+        ) return
+        state.update { it.copy(queueSends = it.queueSends.sending(session)) }
+        viewModelScope.launch {
+            val note = withContext(Dispatchers.IO) {
+                try {
+                    choiceNote(phone.sendQueuedNow(watch, generation, session.session, entry.agentKey))
+                } catch (_: IllegalStateException) {
+                    "Not sent. The connection closed before sending"
+                }
+            }
+            state.update { it.copy(queueSends = it.queueSends.settled(session, note)) }
+        }
     }
 
     fun allowAnotherSend(session: SessionKey) {

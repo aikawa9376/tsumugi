@@ -1,0 +1,109 @@
+package io.github.aikawa9376.tsumugi.android
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+
+private const val QueuedLineChars = 60
+
+/** What was typed while the agent worked, in the one line the queue lists it by. */
+internal fun queuedLine(text: String): String {
+    val line = text.trim().replace(Regex("\\s+"), " ")
+    return when {
+        line.isEmpty() -> "…"
+        line.length > QueuedLineChars -> line.take(QueuedLineChars - 1) + "…"
+        else -> line
+    }
+}
+
+/** A message's words without the `[Image #N]` chips its pictures are drawn in place of. */
+internal fun withoutPictureChips(text: String, hasPictures: Boolean): String =
+    if (!hasPictures) text else text.replace(Regex("\\[Image #\\d+]"), " ").lines().joinToString("\n") { it.trim() }.trim()
+
+data class QueueSend(val sending: Boolean = false, val note: String? = null)
+
+/** Where sending each session's queued messages now stands. */
+class QueueSends(private val bySession: Map<SessionKey, QueueSend> = emptyMap()) {
+    operator fun get(session: SessionKey): QueueSend = bySession[session] ?: QueueSend()
+
+    fun canSend(session: SessionKey, queued: List<String>, live: Boolean): Boolean =
+        live && queued.isNotEmpty() && !get(session).sending
+
+    fun sending(session: SessionKey) = QueueSends(bySession + (session to QueueSend(sending = true)))
+
+    fun settled(session: SessionKey, note: String?) = QueueSends(bySession + (session to QueueSend(note = note)))
+}
+
+internal val LocalSendQueuedNow = compositionLocalOf<(SessionKey) -> Unit> { {} }
+
+/**
+ * What the user typed while the agent worked and it has not taken in yet, a line each. The agent
+ * takes them in at its next step; sending them now makes it leave what it is doing, and sends all
+ * of them: Claude Code has no key for one alone.
+ */
+@Composable
+internal fun QueuePanel(queued: List<String>, send: QueueSend, canSend: Boolean, onSendNow: () -> Unit) {
+    if (queued.isEmpty()) return
+    var open by rememberSaveable { mutableStateOf(false) }
+    Surface(Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.surfaceVariant) {
+        Column(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
+            Row(
+                Modifier.fillMaxWidth().clickable { open = !open },
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                WorkspaceIcon(
+                    if (open) R.drawable.ic_chevron_down else R.drawable.ic_chevron_right,
+                    Modifier.size(18.dp),
+                    description = if (open) "Hide the queue" else "Show the queue",
+                )
+                Text(
+                    "Queued · ${queued.size}",
+                    style = MaterialTheme.typography.labelLarge,
+                    modifier = Modifier.weight(1f),
+                )
+                TextButton(onClick = onSendNow, enabled = canSend) {
+                    Text(if (send.sending) "Sending…" else "Send now")
+                }
+            }
+            if (open) {
+                for (message in queued) {
+                    Text(
+                        queuedLine(message),
+                        style = MaterialTheme.typography.bodySmall,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(start = 26.dp, bottom = 2.dp),
+                    )
+                }
+                Text(
+                    "Claude takes these in at its next step. Send now stops what it is doing and sends all of them.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(start = 26.dp, top = 2.dp, bottom = 4.dp),
+                )
+            }
+            send.note?.let {
+                Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+            }
+        }
+    }
+}

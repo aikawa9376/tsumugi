@@ -150,7 +150,9 @@ private fun Said(part: ConversationPart.Said, agent: String) {
                 contentColor = colors.onPrimaryContainer,
             ) {
                 Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    MarkdownText(part.text)
+                    val words = withoutPictureChips(part.text, part.pictures.isNotEmpty())
+                    if (part.pictures.isNotEmpty()) MessagePictures(part.pictures)
+                    if (words.isNotEmpty()) MarkdownText(words)
                     time?.let { Caption(it) }
                 }
             }
