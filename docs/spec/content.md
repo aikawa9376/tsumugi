@@ -15,8 +15,14 @@ waiting goes to the next of them, as `waiting.next` does
 
 ## Tabs
 
-The tabs line up above the windows, numbered from 1. A tab is named after what
-its focused window shows, with how many windows it holds, and keeps its own
+The tabs line up above the windows, numbered from 1. Conversations, the tabs
+of sessions and sessions not started yet, come first and tools, such as
+terminals, diffs, pages and files, after them, set apart by a small gap; a new
+tab goes after the one shown without crossing from its group into the other,
+and a tab dragged goes where it is dropped. Each tab carries an icon of its
+kind, and the one shown is filled. A tab is named after what
+its focused window shows, with how many windows it holds when it holds more
+than one, and keeps its own
 focused window while another tab is shown. Every worktree has tabs of its own:
 selecting a worktree shows the tabs, windows and sizes it last had, or none
 when it had none yet, and puts away those of the worktree before it, to come
