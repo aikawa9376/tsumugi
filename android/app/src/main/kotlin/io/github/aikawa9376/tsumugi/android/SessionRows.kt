@@ -147,38 +147,15 @@ internal fun WorkerChip(worker: SessionEntry, modifier: Modifier, onClick: (() -
     }
 }
 
-/** Above a conversation: the sessions that opened it, each a link. */
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-internal fun SessionRelations(tree: SessionTree, session: SessionEntry, onOpen: (String) -> Unit) {
-    val path = tree.path(session)
-    if (path.isEmpty()) return
-    FlowRow(
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-        itemVerticalAlignment = Alignment.CenterVertically,
-    ) {
-        for (opener in path) {
-            Text(
-                opener.name,
-                Modifier.heightIn(min = 32.dp)
-                    .clickable(role = Role.Button) { onOpen(opener.session) }
-                    .padding(vertical = 6.dp),
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.primary,
-                maxLines = 1, overflow = TextOverflow.Ellipsis,
-            )
-            Text("›", color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        Text(session.name, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-    }
-}
-
 /**
- * The workers the session opened, as chips that scroll sideways, and at the right end, pinned, the
- * icons that choose between the conversation and the timeline.
+ * One row under a session's title: the sessions that opened it, each a link, then the workers it
+ * opened as chips, all scrolling sideways together, and at the right end, pinned, the icons that
+ * choose between the conversation and the timeline.
  */
 @Composable
 internal fun WorkersRow(
+    path: List<SessionEntry>,
+    current: SessionEntry,
     workers: List<SessionEntry>,
     page: DetailPage,
     onPage: (DetailPage) -> Unit,
@@ -190,12 +167,30 @@ internal fun WorkersRow(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            if (path.isNotEmpty()) {
+                for (opener in path) {
+                    Text(
+                        opener.name,
+                        Modifier.heightIn(min = 32.dp)
+                            .clickable(role = Role.Button) { onOpen(opener.session) }
+                            .padding(vertical = 6.dp),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.primary,
+                        maxLines = 1,
+                    )
+                    Text("›", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Text(current.name, style = MaterialTheme.typography.labelLarge, maxLines = 1)
+                if (workers.isNotEmpty()) {
+                    VerticalDivider(Modifier.padding(horizontal = 4.dp).height(18.dp))
+                }
+            }
             if (workers.isNotEmpty()) {
                 Text("Workers", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 for (worker in workers) WorkerChip(worker, Modifier) { onOpen(worker.session) }
             }
         }
-        if (workers.isNotEmpty()) {
+        if (path.isNotEmpty() || workers.isNotEmpty()) {
             VerticalDivider(Modifier.padding(horizontal = 8.dp).height(24.dp))
         }
         PageToggle(page, onPage)

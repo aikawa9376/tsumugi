@@ -107,7 +107,6 @@ internal fun SessionPane(
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     if (showTitle) SessionTitle(session)
-                    SessionRelations(tree, session, onOpenSession)
                     if (session.prompt is Prompt.AtWindow) {
                         Text(
                             "Answer this at a window.", color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -115,6 +114,8 @@ internal fun SessionPane(
                         )
                     }
                     WorkersRow(
+                        path = tree.path(session),
+                        current = session,
                         workers = tree.workers(session),
                         page = DetailPage.at(pager.currentPage),
                         onPage = { page -> scope.launch { pager.animateScrollToPage(page.ordinal) } },
