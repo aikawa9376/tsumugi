@@ -90,6 +90,12 @@ pub enum Tab {
     },
 }
 
+impl super::Grouped for Tab {
+    fn conversation(&self) -> bool {
+        self.is_conversation()
+    }
+}
+
 /// What kind of thing a tab shows, which stepping through the tabs of one
 /// kind tells them apart by.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -194,6 +200,12 @@ impl Tab {
                 name: check.name.clone(),
             }),
         })
+    }
+
+    /// The kind of the thing, as the tabs bar groups them: a session and
+    /// one not started yet are conversations, everything else a tool.
+    pub fn is_conversation(&self) -> bool {
+        self.kind() == TabKind::Session
     }
 
     pub fn kind(&self) -> TabKind {

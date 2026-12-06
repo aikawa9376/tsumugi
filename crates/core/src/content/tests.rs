@@ -75,7 +75,7 @@ fn a_page_stays_listed_under_its_worktree_while_another_worktree_is_shown() {
     );
     // Coming back shows the page the worktree left.
     let run = run.send(show_at(session_tab("a"), "/r/a"));
-    assert_eq!(shown(&run), [a, session_tab("a")]);
+    assert_eq!(shown(&run), [session_tab("a"), a]);
 }
 
 #[test]
@@ -615,7 +615,8 @@ fn the_content_kept_from_the_last_run_comes_back_once_listed_without_what_cannot
     was.split(Axis::Column, Tab::Terminal(here(), 7));
     was.open_tab(Tab::Session(here(), "b".into()));
     was.open_tab(Tab::Session(here(), "gone".into()));
-    was.go_to_tab(0);
+    // The conversations come first, so the tab with the shell is the third.
+    was.go_to_tab(2);
     let run = Scenario::new().send(opened_with(&was)).event(
         snapshot().listed(
             listed()

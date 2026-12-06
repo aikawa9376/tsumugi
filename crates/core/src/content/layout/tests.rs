@@ -1037,3 +1037,55 @@ fn a_tab_alone_of_its_kind_stays_shown_when_stepping_through_its_kind() {
     c.cycle_tab_of(1, |s: &&str| s.chars().next());
     assert_eq!(c.focused(), Some(&"t1"));
 }
+
+#[test]
+fn a_new_conversation_goes_after_the_shown_tab_but_not_past_the_first_tool() {
+    let mut c = one("s1");
+    c.open_tab("t1");
+    c.open_tab("t2");
+    // A tool is shown: the conversation goes where the conversations end.
+    c.open_tab("s2");
+    assert_eq!(order(&c), vec!["s1", "s2", "t1", "t2"]);
+    assert_eq!(c.focused(), Some(&"s2"));
+    // A conversation is shown: it goes right after it.
+    c.go_to_tab(0);
+    c.open_tab("s3");
+    assert_eq!(order(&c), vec!["s1", "s3", "s2", "t1", "t2"]);
+}
+
+#[test]
+fn a_new_tool_goes_after_the_shown_tab_but_not_before_the_last_conversation() {
+    let mut c = one("s1");
+    c.open_tab("s2");
+    c.open_tab("t1");
+    // A conversation is shown: the tool goes where the tools begin.
+    c.go_to_tab(0);
+    c.open_tab("t2");
+    assert_eq!(order(&c), vec!["s1", "s2", "t2", "t1"]);
+    // A tool is shown: it goes right after it.
+    c.go_to_tab(2);
+    c.open_tab("t3");
+    assert_eq!(order(&c), vec!["s1", "s2", "t2", "t3", "t1"]);
+}
+
+#[test]
+fn a_tab_opened_behind_keeps_to_its_group_and_leaves_the_shown_tab_shown() {
+    let mut c = one("s1");
+    c.open_tab("t1");
+    c.open_behind("s2");
+    assert_eq!(order(&c), vec!["s1", "s2", "t1"]);
+    assert_eq!(c.focused(), Some(&"t1"));
+    c.go_to_tab(0);
+    c.open_behind("t2");
+    assert_eq!(order(&c), vec!["s1", "s2", "t2", "t1"]);
+    assert_eq!(c.focused(), Some(&"s1"));
+}
+
+#[test]
+fn tabs_of_one_group_open_where_the_shown_tab_leaves_them_when_none_is_the_other() {
+    let mut c = one("t1");
+    c.open_tab("t2");
+    c.go_to_tab(0);
+    c.open_tab("t3");
+    assert_eq!(order(&c), vec!["t1", "t3", "t2"]);
+}
