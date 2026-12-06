@@ -53,8 +53,13 @@ class Drafts(private val bySession: Map<SessionKey, Draft> = emptyMap()) {
     }
 
     fun attach(session: SessionKey, image: DraftImage) = change(session) {
-        if (it.sending || it.images.size >= MaxPromptImages) it else {
-            it.copy(images = it.images + image, preparingImage = false, imageProblem = null)
+        when {
+            // The prompt is already on its way without it.
+            it.sending -> it.copy(preparingImage = false)
+            it.images.size >= MaxPromptImages -> it.copy(preparingImage = false)
+            it.images.any { kept -> kept.mime == image.mime && kept.bytes.contentEquals(image.bytes) } ->
+                it.copy(preparingImage = false, imageProblem = "This image is already attached")
+            else -> it.copy(images = it.images + image, preparingImage = false, imageProblem = null)
         }
     }
 
