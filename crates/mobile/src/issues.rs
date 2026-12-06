@@ -166,6 +166,33 @@ pub fn new_issue_id() -> String {
     SessionId::new().to_string()
 }
 
+/// What the state menu of an issue can move it to. Each is the work host's own
+/// action, which refuses it in a state it does not allow.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum IssueMove {
+    /// Mark it done: its work was finished.
+    Done,
+    /// Close it: it was given up.
+    Close,
+    /// Make it open again.
+    Reopen,
+    /// Take it back from the queue.
+    Cancel,
+}
+
+/// What the state menu offers for an issue in `state`, one of its words: only
+/// what can be done to it as it stands, and nothing while it is at work. The
+/// phone never starts an issue.
+#[uniffi::export]
+pub fn issue_moves(state: String) -> Vec<IssueMove> {
+    match state.as_str() {
+        "open" | "failed" | "cancelled" => vec![IssueMove::Done, IssueMove::Close],
+        "done" | "closed" => vec![IssueMove::Reopen],
+        "queued" => vec![IssueMove::Cancel],
+        _ => Vec::new(),
+    }
+}
+
 /// The most characters a project's task title takes.
 #[uniffi::export]
 pub fn max_task_title_chars() -> u32 {
@@ -260,6 +287,14 @@ impl Board {
                 issue.id == id
                     && !matches!(issue.state.as_str(), "starting" | "running" | "waiting")
             })
+    }
+
+    /// The issue `id`, while it is listed and its state offers `to`.
+    pub(crate) fn movable(&self, id: &str, to: IssueMove) -> Option<&IssueEntry> {
+        self.groups
+            .iter()
+            .flat_map(|group| group.issues.iter())
+            .find(|issue| issue.id == id && issue_moves(issue.state.clone()).contains(&to))
     }
 
     /// Whether one of the groups shown takes an issue for `target`.
@@ -610,6 +645,54 @@ mod tests {
                 }));
             })
             .build()
+    }
+
+    #[test]
+    fn the_state_menu_offers_only_what_can_be_done_to_an_issue_as_it_stands() {
+        use IssueMove::*;
+        let cases: &[(&str, &[IssueMove])] = &[
+            ("open", &[Done, Close]),
+            ("failed", &[Done, Close]),
+            ("cancelled", &[Done, Close]),
+            ("done", &[Reopen]),
+            ("closed", &[Reopen]),
+            ("queued", &[Cancel]),
+            ("starting", &[]),
+            ("running", &[]),
+            ("waiting", &[]),
+            ("unheard-of", &[]),
+        ];
+        for (state, moves) in cases {
+            assert_eq!(issue_moves((*state).into()), *moves, "{state}");
+        }
+    }
+
+    #[test]
+    fn an_issue_is_moved_only_while_it_is_listed_and_the_move_is_one_its_state_offers() {
+        let work = work(
+            vec![
+                issue(
+                    "o",
+                    "/code/a",
+                    None,
+                    LocalIssueState::Open,
+                    Priority::Normal,
+                ),
+                issue(
+                    "r",
+                    "/code/a",
+                    None,
+                    LocalIssueState::Running,
+                    Priority::Normal,
+                ),
+            ],
+            &[("o", 1), ("r", 2)],
+        );
+        let board = board(&work);
+        assert!(board.movable("o", IssueMove::Done).is_some());
+        assert!(board.movable("o", IssueMove::Reopen).is_none());
+        assert!(board.movable("r", IssueMove::Close).is_none());
+        assert!(board.movable("missing", IssueMove::Close).is_none());
     }
 
     #[test]

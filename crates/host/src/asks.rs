@@ -106,6 +106,7 @@ async fn answer(watched: &Watched, judged: &watch::Sender<Judged>, ask: Ask) -> 
         Ask::CancelLocalIssue { id } => crate::local_issues::change(watched, id, false).await,
         Ask::RetryLocalIssue { id } => crate::local_issues::change(watched, id, true).await,
         Ask::CloseLocalIssue { id } => crate::local_issues::close(watched, id).await,
+        Ask::DoneLocalIssue { id } => crate::local_issues::done(watched, id).await,
         Ask::ReopenLocalIssue { id } => crate::local_issues::reopen(watched, id).await,
         Ask::DeleteLocalIssue { id } => crate::local_issues::delete(watched, id).await,
         Ask::HideLocalIssue { id, hidden } => crate::local_issues::hide(watched, id, hidden).await,

@@ -112,7 +112,7 @@ async fn the_standing_names_the_issue_the_worktree_s_session_works_on() {
 }
 
 #[tokio::test]
-async fn a_merge_closes_the_issue_it_finishes_when_asked() {
+async fn a_merge_marks_the_issue_it_finishes_done_when_asked() {
     let w = work().await;
     commit(&w.feature, "new.txt", "new\n");
 
@@ -124,11 +124,11 @@ async fn a_merge_closes_the_issue_it_finishes_when_asked() {
         panic!("{merged:?}");
     };
     assert_eq!(closed.unwrap().number, 1);
-    assert_eq!(issue_state(&w.state), LocalIssueState::Closed);
+    assert_eq!(issue_state(&w.state), LocalIssueState::Done);
 }
 
 #[tokio::test]
-async fn merging_one_attempt_closes_the_issue_and_names_the_others_worktrees() {
+async fn merging_one_attempt_marks_the_issue_done_and_names_the_others_worktrees() {
     let dir = tempfile::tempdir().unwrap();
     let root = std::fs::canonicalize(dir.path()).unwrap();
     let main = root.join("api");
@@ -198,11 +198,11 @@ async fn merging_one_attempt_closes_the_issue_and_names_the_others_worktrees() {
     };
     let closed = closed.unwrap();
     assert_eq!(closed.others, [worktrees[0].clone(), worktrees[2].clone()]);
-    assert_eq!(issue_state(&state), LocalIssueState::Closed);
+    assert_eq!(issue_state(&state), LocalIssueState::Done);
 }
 
 #[tokio::test]
-async fn a_merge_leaves_the_issue_alone_unless_asked_to_close_it() {
+async fn a_merge_leaves_the_issue_alone_unless_asked_to_finish_it() {
     let w = work().await;
     commit(&w.feature, "new.txt", "new\n");
 
@@ -218,7 +218,7 @@ async fn a_merge_leaves_the_issue_alone_unless_asked_to_close_it() {
 }
 
 #[tokio::test]
-async fn a_merge_that_conflicts_or_is_refused_closes_nothing() {
+async fn a_merge_that_conflicts_or_is_refused_finishes_nothing() {
     let w = work().await;
     commit(&w.main, "shared.txt", "main\n");
     commit(&w.feature, "shared.txt", "feature\n");

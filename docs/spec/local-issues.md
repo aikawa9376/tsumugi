@@ -65,6 +65,14 @@ a priority or what an issue follows never starts work.
 
 A schedule can queue issues on a timetable ([schedules](schedules.md)); an issue it queued is an ordinary issue that says which schedule made it.
 
+An issue ends as **done** when its work was finished and as **closed** when it
+was given up or is no longer wanted; the lists tell them apart by state. A
+person or an agent marks an issue done by hand with **Done**, offered beside
+**Close** in the details, in the states closing is allowed in: open, queued,
+failed or cancelled. Active work cannot be marked, and a closed or done issue
+is not marked again. The queue treats a done issue as it does a closed one: the
+issues that follow it are no longer held back.
+
 Closing an issue preserves its request so it can be reopened later.
 Completed or closed issues can be reopened for another round of work; reopening
 leaves them saved until Start is pressed. The details offer these actions and
@@ -136,7 +144,7 @@ of each attempt's worktree, as on any diff of it ([review](review.md)).
 
 Merging an attempt's worktree into the main checkout, as any worktree is
 merged ([merging a worktree into main](tree.md#merging-a-worktree-into-main)),
-closes the issue and then offers to discard the attempts not chosen. The
+marks the issue done and then offers to discard the attempts not chosen. The
 question names each one's worktree and what deleting it loses, as deleting a
 worktree does; discarding ends their sessions and deletes their worktrees, and
 their branches as deleting a worktree does. Declining leaves them as they are,
@@ -177,7 +185,7 @@ tsumugi issue start --project <project> --title <title> [--body <text|->]
                     [--priority <high|normal|low>] [--after <issue>]...
                     [--profile <profile>] [--model <model>]
                     [--worker-profile <profile>] [--worker-model <model>] [--bot <bot>]
-tsumugi issue cancel|retry|close|reopen|hide|unhide|delete <issue>
+tsumugi issue cancel|retry|close|done|reopen|hide|unhide|delete <issue>
 ```
 
 Each takes `--json`, which prints `{"ok":true,"result":…}`, or on failure
@@ -191,7 +199,8 @@ several issues is refused, and the several are listed. Saving leaves the issue
 open, as in the window; `start` with `--attempt` starts the issue as those
 attempts, one for each time it is given; `create` takes the description from `--body`, or from
 standard input for `-`, and the directory from `--dir`, or else where it is
-typed. Active work cannot be closed or deleted, and the other changes the
+typed. `done` marks an issue done, where `close` closes it. Active work cannot
+be closed, marked done or deleted, and the other changes the
 Issues window refuses are refused here. `list` leaves out the issues taken
 off the lists, and with `--hidden` lists only those; `hide` takes an issue off
 and `unhide` puts it back. A failed command exits 1 and a command not
@@ -204,8 +213,8 @@ one. Task launch options and attempts are mutually exclusive.
 
 ## From an agent
 
-Each session's agent can list and read local issues, and close, reopen and
-cancel them, take them off the lists and put them back, as well as save them,
+Each session's agent can list and read local issues, and close, mark done,
+reopen and cancel them, take them off the lists and put them back, as well as save them,
 with a priority and the issues they follow, and change those. Its list leaves
 out the issues taken off unless it asks for them. An agent that works through the issues in turn
 reads them in the order the list gives: by priority, skipping those that
@@ -227,12 +236,12 @@ agent can also name the project. An issue saved for any other directory
 stays an issue of that directory. An agent lists a project's issues as it
 lists a directory's.
 
-### Closing a merged issue
+### Finishing a merged issue
 
-Merging the branch of the worktree a session works in can close the issue the
-session was started for, whatever state its session left it in, since the work
-is in. Closing it does not end the session, and an issue closed already is left
-alone ([merging a worktree into main](tree.md#merging-a-worktree-into-main)).
+Merging the branch of the worktree a session works in can mark done the issue
+the session was started for, whatever state its session left it in, since the
+work is in. Marking it done does not end the session, an issue done already
+stays done, and an issue closed already is left alone ([merging a worktree into main](tree.md#merging-a-worktree-into-main)).
 
 ### Working an issue from a session
 
@@ -275,7 +284,7 @@ ends, but is itself never made to wait for a request already at work there.
   done once all ended, failed only when all failed.
 - A diff of two attempts reads their branches and says it leaves out what is
   not committed.
-- Merging an attempt closes the issue and offers the others for discarding,
+- Merging an attempt marks the issue done and offers the others for discarding,
   each with its loss.
 - Declining leaves the other attempts' sessions and worktrees as they were.
 - Starting a reopened issue again lists only the new attempts.
@@ -303,6 +312,16 @@ ends, but is itself never made to wait for a request already at work there.
 - Task starts refuse directory issues and invalid launches before changing the queue.
 - The command line takes launch choices for a saved or a new task.
 - The command line refuses task launch options with attempts.
+- Marking an issue done is allowed in the states closing is, refuses active
+  work and an issue done or closed already, and changes nothing but its state.
+- A done issue is reopened as a closed one is, and holds back no issue that
+  follows it.
+- The details of an issue that can be closed offer Done beside Close, and the
+  command line and the agents mark an issue done by their own verb and tool.
+- A merge made with the issue to be finished marks it done, leaves one closed
+  alone, and a task marked done without being started is still listed under
+  Issues.
+- A work host that does not speak the ask to mark done is not sent it.
 - Every issue stays listed, whatever its state, until it is taken off, and a
   database from before taking off lists every issue.
 - Taking an issue off changes nothing of it but that, and leaves the queue as

@@ -12,7 +12,7 @@ Claude Code、Codex、Pi、OpenCode に加えて、Cursor CLI も同じ道具を
 | --- | --- | --- |
 | `start_session`、`send`、`wait`、`report_done`、`sessions`、`close_session` | セッションを開く・話す・待つ・報告する・一覧する・閉じる | [下](#セッションがセッションを開く) |
 | `timeline_tasks`、`timeline` | 計画と進み具合の記録 | [タイムライン](#タイムライン) |
-| `create_local_issue`、`local_issues`、`local_issue`、`order_local_issue`、`close_local_issue`、`reopen_local_issue`、`cancel_local_issue`、`hide_local_issue`、`unhide_local_issue` | ローカル issue の保存・閲覧・並べ替え・閉じる・開き直す・取り消す・一覧から外す/戻す | [ローカル issue](#ローカル-issue) |
+| `create_local_issue`、`local_issues`、`local_issue`、`order_local_issue`、`close_local_issue`、`done_local_issue`、`reopen_local_issue`、`cancel_local_issue`、`hide_local_issue`、`unhide_local_issue` | ローカル issue の保存・閲覧・並べ替え・閉じる（やめた）・done にする（やりきった）・開き直す・取り消す・一覧から外す/戻す | [ローカル issue](#ローカル-issue) |
 | `start_local_issue`、`start_task`、`add_task_repository` | あなたが頼んだときのタスクの開始、タスクのリーダーがリポジトリを足す | [プロジェクトとタスク](projects.md) |
 | `bots`、`bot_chat`、`bot_tidy` | プロジェクトのボットの一覧・Home Chat・メモリの整理 | [ボット](bots.md#エージェントからボットを使う) |
 | `await_reply` | 「言葉で質問したので、このターンはあなたの返事を待つ」と伝える | [下](#返事を待つawait_reply) |
@@ -75,7 +75,7 @@ GitHub を使わずに、環境の中に「やること」を貯めておけま�
 1. ツリーの `+` メニューから **Local Issues…** を開く（`Mod+p` → `>local_issues` でも可）。
 2. 作業ディレクトリを選び、タイトルと説明を書いて保存する。この時点では open のまま。
 3. **Start** を押すとキューに入り、環境の既定プロファイルのエージェントがセッションを開いて取り組みます。
-4. ターンが終わると done。そのセッションの worktree を main へマージすると、issue は閉じます。
+4. ターンが終わると done。そのセッションの worktree を main へマージすると、issue は done になります（閉じた issue はそのままです）。
 
 ワークホストが実行するので、ウィンドウを閉じても進みます。ワークスペースの Issues 一覧にも、GitHub の issue と並んで「local」の印付きで出ます。
 
@@ -90,7 +90,7 @@ GitHub を使わずに、環境の中に「やること」を貯めておけま�
 1. issue で試行（attempt）を選ぶ。各試行はプロファイルと、必要ならモデルの組。同じ組を何回選んでもよい。
 2. 始めると、試行ごとに同じコミットから新しい worktree が作られ、並行に動きます。
 3. issue から、各試行の差分、または 2 つの試行を比べる差分を開いて見比べる。
-4. 気に入った試行の worktree を main へマージすると、issue が閉じ、ほかの試行を捨てるか聞かれます。
+4. 気に入った試行の worktree を main へマージすると、issue が done になり、ほかの試行を捨てるか聞かれます。
 
 issue の状態は、どれか 1 つでも動いていれば作業中、全部終われば done、全部失敗したときだけ failed です。
 
@@ -102,10 +102,10 @@ tsumugi issue show <番号>
 tsumugi issue create --title "タイトル" --body "説明" [--dir <path>] [--priority high|normal|low] [--after <番号>]...
 tsumugi issue edit <番号> [--title …] [--body …] [--priority …] [--after <番号>|none]...
 tsumugi issue start <番号> [--attempt <profile>]...
-tsumugi issue cancel|retry|close|reopen|delete <番号>
+tsumugi issue cancel|retry|close|done|reopen|delete <番号>
 ```
 
-エージェントは issue の作成・閲覧・並べ替え・クローズ・再オープン・キャンセルができます。開始・リトライ・削除はあなたの操作です。ただし、監督するセッションが issue を指名してワーカーを開くときと、あなたがプロジェクトのタスクの開始を頼んだとき（`start_local_issue`、`start_task`）は、それが開始の操作になります。
+エージェントは issue の作成・閲覧・並べ替え・クローズ・done にする・再オープン・キャンセルができます。done は「やりきった」、クローズは「やめた・不要になった」です。開始・リトライ・削除はあなたの操作です。ただし、監督するセッションが issue を指名してワーカーを開くときと、あなたがプロジェクトのタスクの開始を頼んだとき（`start_local_issue`、`start_task`）は、それが開始の操作になります。
 
 ## リーダーモード
 
@@ -131,7 +131,7 @@ open なローカル issue をまとめてリーダー役のセッションに�
 | ワーカーの開始・再開・終了 | メインに未コミット変更があるときのマージ |
 | メインがきれいなときの main へのマージ | push |
 | 終わった worktree の削除 | 強制操作（force push、変更の破棄など） |
-| マージ済み issue のクローズ | 未マージのブランチの削除、設計の判断 |
+| マージ済み issue を done にする | 未マージのブランチの削除、設計の判断 |
 
 ### 見守る
 

@@ -5,10 +5,11 @@ use std::path::PathBuf;
 use tsumugi_model::NewLocalIssue;
 use tsumugi_model::references::with_references;
 use tsumugi_net::Remote;
-use tsumugi_protocol::{Ask, ISSUE_HIDE, RemoteInfo, Request};
+use tsumugi_protocol::{Ask, ISSUE_DONE, ISSUE_HIDE, RemoteInfo, Request};
 
 use super::{apply, check_current, keep_image, not_sent, open_mutation, stamp, unknown};
 use crate::PromptImage;
+use crate::issues::IssueMove;
 use crate::reply::{Outcome, settled};
 
 /// Save `issue` once, however often the same one is sent again: the work host
@@ -101,6 +102,47 @@ pub async fn hide_issue(
                 id: id.into(),
                 hidden,
             }),
+        };
+        check_current(still_current)?;
+        apply(&mut work, stamp(identity, epoch), request)
+            .await
+            .map_err(unknown)
+    }
+    .await;
+    match applied {
+        Ok(status) => settled(status),
+        Err(outcome) => outcome,
+    }
+}
+
+/// Move the issue `id` to the state `to` names, by the work host's own ask for
+/// it. Marking done has an ask only a work host that speaks [`ISSUE_DONE`]
+/// knows, so an older one is not asked; the others are as old as the phone.
+/// An issue already moved is refused when asked again, which the sheet says.
+pub async fn move_issue(
+    remote: &Remote,
+    identity: &RemoteInfo,
+    id: &str,
+    to: IssueMove,
+    still_current: impl FnOnce() -> bool,
+) -> Outcome {
+    let applied = async {
+        let (mut work, epoch) = open_mutation(remote, identity).await?;
+        let id = id.to_owned();
+        let ask = match to {
+            IssueMove::Done if work.version < ISSUE_DONE => {
+                return Err(not_sent(
+                    "the work machine is too old to mark an issue done; update it",
+                ));
+            }
+            IssueMove::Done => Ask::DoneLocalIssue { id },
+            IssueMove::Close => Ask::CloseLocalIssue { id },
+            IssueMove::Reopen => Ask::ReopenLocalIssue { id },
+            IssueMove::Cancel => Ask::CancelLocalIssue { id },
+        };
+        let request = Request::Ask {
+            asked: 1,
+            ask: Box::new(ask),
         };
         check_current(still_current)?;
         apply(&mut work, stamp(identity, epoch), request)

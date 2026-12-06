@@ -5,8 +5,10 @@ import io.github.aikawa9376.tsumugi.core.GroupKind
 import io.github.aikawa9376.tsumugi.core.IssueCounts
 import io.github.aikawa9376.tsumugi.core.IssueEntry
 import io.github.aikawa9376.tsumugi.core.IssueGroup
+import io.github.aikawa9376.tsumugi.core.IssueMove
 import io.github.aikawa9376.tsumugi.core.IssueOutcome
 import io.github.aikawa9376.tsumugi.core.SessionCounts
+import io.github.aikawa9376.tsumugi.core.issueMoves
 
 /** What the work area shows besides the drawer and the top bar. */
 internal enum class WorkView { Sessions, Overview, Issues }
@@ -93,6 +95,28 @@ internal fun issueEditKey(machine: String, issue: String): String = "$machine/ed
 
 /** Only an issue that is still open can be edited; the work host refuses the rest. */
 internal fun IssueEntry.editable(): Boolean = state == "open"
+
+/** An issue not at work has a sheet: its words to change while it is open, and its State menu. */
+internal fun IssueEntry.sheetable(): Boolean = editable() || issueMoves(state).isNotEmpty()
+
+/** What the State menu calls the state a move leads to. */
+internal fun IssueMove.label(): String = when (this) {
+    IssueMove.DONE -> "Done"
+    IssueMove.CLOSE -> "Closed"
+    IssueMove.REOPEN -> "Open"
+    IssueMove.CANCEL -> "Cancelled"
+}
+
+/** An issue's state as the State menu shows it. */
+internal fun stateLabel(state: String): String = state.replaceFirstChar { it.uppercase() }
+
+/** What is said when the work machine did not move the issue to the state chosen, or may not have; nothing when it did. */
+internal fun moveNote(outcome: IssueOutcome): String? = when (outcome) {
+    IssueOutcome.Saved -> null
+    is IssueOutcome.NotSaved -> "Not changed. ${outcome.why}"
+    is IssueOutcome.Refused -> "The work machine refused it. ${outcome.why}"
+    is IssueOutcome.Unknown -> "It may have been changed, but the answer was lost. ${outcome.why}"
+}
 
 /** Only an issue not at work can be taken off the list; the work host refuses the rest. */
 internal fun IssueEntry.hideable(): Boolean = state !in setOf("starting", "running", "waiting")

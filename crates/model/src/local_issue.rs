@@ -155,13 +155,14 @@ impl LocalIssue {
     }
 
     /// Whether a session was ever started for it, as a task is listed by:
-    /// an open one is saved, not started, however often it was; one closed
-    /// or cancelled has been started only if a leader or an attempt was
-    /// recorded, which closing it from the saved state never does.
+    /// an open one is saved, not started, however often it was; one done,
+    /// closed or cancelled has been started only if a leader or an attempt
+    /// was recorded, which closing or marking it done from the saved state
+    /// never does.
     pub fn was_started(&self) -> bool {
         match self.state {
             LocalIssueState::Open => false,
-            LocalIssueState::Closed | LocalIssueState::Cancelled => {
+            LocalIssueState::Done | LocalIssueState::Closed | LocalIssueState::Cancelled => {
                 self.record.is_some() || !self.attempts.is_empty()
             }
             _ => true,
@@ -261,6 +262,7 @@ pub enum LocalIssueAction {
     Cancel,
     Retry,
     Close,
+    Done,
     Reopen,
     Hide,
     Unhide,
@@ -268,11 +270,12 @@ pub enum LocalIssueAction {
 }
 
 impl LocalIssueAction {
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 9] = [
         Self::Start,
         Self::Cancel,
         Self::Retry,
         Self::Close,
+        Self::Done,
         Self::Reopen,
         Self::Hide,
         Self::Unhide,
@@ -285,6 +288,7 @@ impl LocalIssueAction {
             Self::Cancel => "cancel",
             Self::Retry => "retry",
             Self::Close => "close",
+            Self::Done => "done",
             Self::Reopen => "reopen",
             Self::Hide => "hide",
             Self::Unhide => "unhide",
@@ -328,6 +332,8 @@ impl LocalIssueState {
         }
     }
 
+    /// Whether an issue standing so can be closed, as given up, or marked
+    /// done, as finished by hand: the same states for both.
     pub fn can_close(self) -> bool {
         matches!(
             self,
@@ -422,7 +428,7 @@ mod tests {
     }
 
     #[test]
-    fn a_task_closed_or_cancelled_was_started_only_if_a_leader_was_recorded() {
+    fn a_task_done_closed_or_cancelled_was_started_only_if_a_leader_was_recorded() {
         use LocalIssueState::*;
         let leader = || Some(SessionId::new());
         for state in LocalIssueState::ALL {
@@ -433,7 +439,7 @@ mod tests {
             };
             let (unstarted, started) = match state {
                 Open => (false, false),
-                Closed | Cancelled => (false, true),
+                Done | Closed | Cancelled => (false, true),
                 _ => (true, true),
             };
             assert_eq!(saved.was_started(), unstarted, "{state:?}");

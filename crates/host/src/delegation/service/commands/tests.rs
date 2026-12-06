@@ -901,7 +901,7 @@ async fn an_agent_changes_the_order_of_an_issue_but_a_loop_is_refused() {
 }
 
 #[tokio::test]
-async fn closing_reopening_and_cancelling_an_issue_leaves_it_out_of_the_queue() {
+async fn closing_marking_done_reopening_and_cancelling_an_issue_leaves_it_out_of_the_queue() {
     use LocalIssueAction as Action;
     let (dir, context, caller, _) = conversation_watch("closing");
     let id = saved(&context, &caller, "kept", dir.path()).await;
@@ -913,6 +913,21 @@ async fn closing_reopening_and_cancelling_an_issue_leaves_it_out_of_the_queue() 
     assert_eq!(
         state(act(Action::Close, id.clone()).await.unwrap()),
         "closed"
+    );
+    assert_eq!(
+        state(act(Action::Reopen, id.clone()).await.unwrap()),
+        "open"
+    );
+    assert_eq!(state(act(Action::Done, id.clone()).await.unwrap()), "done");
+    assert_eq!(
+        act(Action::Done, id.clone()).await.unwrap_err().code,
+        Code::Refused,
+        "a done issue is not marked again"
+    );
+    assert_eq!(
+        act(Action::Close, id.clone()).await.unwrap_err().code,
+        Code::Refused,
+        "a done issue is reopened, not closed"
     );
     assert_eq!(
         state(act(Action::Reopen, id.clone()).await.unwrap()),
@@ -947,6 +962,7 @@ async fn closing_reopening_and_cancelling_an_issue_leaves_it_out_of_the_queue() 
     );
     for command in [
         Command::CloseLocalIssue(named("1")),
+        Command::DoneLocalIssue(named("1")),
         Command::HideLocalIssue(named("1")),
         Command::UnhideLocalIssue(named("1")),
         Command::ReopenLocalIssue(named("1")),
@@ -1005,7 +1021,7 @@ async fn an_agent_takes_an_issue_off_the_lists_and_lists_those_taken_off_apart()
 }
 
 #[tokio::test]
-async fn an_issue_at_work_is_not_closed_by_an_agent() {
+async fn an_issue_at_work_is_neither_closed_nor_marked_done_by_an_agent() {
     let (dir, context, caller, _) = conversation_watch("busy");
     let id = saved(&context, &caller, "busy", dir.path()).await;
     {
@@ -1013,10 +1029,12 @@ async fn an_issue_at_work_is_not_closed_by_an_agent() {
         store.start_local_issue(&id).unwrap();
         store.claim_local_issues().unwrap();
     }
-    let error = change_local_issue(&context, LocalIssueAction::Close, named("1"))
-        .await
-        .unwrap_err();
-    assert_eq!(error.code, Code::Refused);
+    for action in [LocalIssueAction::Close, LocalIssueAction::Done] {
+        let error = change_local_issue(&context, action, named("1"))
+            .await
+            .unwrap_err();
+        assert_eq!(error.code, Code::Refused, "{}", action.word());
+    }
 }
 
 /// A session `caller` opened and supervises.

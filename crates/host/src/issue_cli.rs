@@ -13,7 +13,7 @@ use crate::delegation::{Code, Error};
 use crate::local_issues::{IssueQueue, TaskLaunch};
 use crate::watch::Watched;
 
-const USAGE: &str = "usage: tsumugi issue <list [--state <state>] [--dir <path>] [--project <project>] [--hidden] | show <issue> | create --title <title> [--body <text|->] [--dir <path> | --project <project>] [--priority <high|normal|low>] [--after <issue>]... | edit <issue> [--title <title>] [--body <text|->] [--priority <high|normal|low>] [--after <issue>|none]... | start <issue> [--attempt <profile>[:<model>]]... | start <issue> [task launch options] | start --project <project> --title <title> [--body <text|->] [--priority <high|normal|low>] [--after <issue>]... [task launch options] | cancel <issue> | retry <issue> | close <issue> | reopen <issue> | hide <issue> | unhide <issue> | delete <issue> | add-repo <task> <alias> | sync <task> | unsync <task>> [--json] [--instance <name>]
+const USAGE: &str = "usage: tsumugi issue <list [--state <state>] [--dir <path>] [--project <project>] [--hidden] | show <issue> | create --title <title> [--body <text|->] [--dir <path> | --project <project>] [--priority <high|normal|low>] [--after <issue>]... | edit <issue> [--title <title>] [--body <text|->] [--priority <high|normal|low>] [--after <issue>|none]... | start <issue> [--attempt <profile>[:<model>]]... | start <issue> [task launch options] | start --project <project> --title <title> [--body <text|->] [--priority <high|normal|low>] [--after <issue>]... [task launch options] | cancel <issue> | retry <issue> | close <issue> | done <issue> | reopen <issue> | hide <issue> | unhide <issue> | delete <issue> | add-repo <task> <alias> | sync <task> | unsync <task>> [--json] [--instance <name>]
 task launch options: [--profile <profile>] [--model <model>] [--worker-profile <profile>] [--worker-model <model>] [--bot <bot>]";
 
 /// What `tsumugi issue` was asked.
@@ -124,8 +124,8 @@ fn parse(args: &[String]) -> Option<Asked> {
             ("start", "--bot") if launch.bot.is_none() => launch.bot = Some(value()?),
             (_, name) if name.starts_with("--") => return None,
             (
-                "show" | "edit" | "start" | "cancel" | "retry" | "close" | "reopen" | "hide"
-                | "unhide" | "delete" | "add-repo" | "sync" | "unsync",
+                "show" | "edit" | "start" | "cancel" | "retry" | "close" | "done" | "reopen"
+                | "hide" | "unhide" | "delete" | "add-repo" | "sync" | "unsync",
                 selector_word,
             ) if selector.is_none() => {
                 selector = Some(selector_word.to_owned());

@@ -122,6 +122,7 @@ internal fun App(
                     saveAsNew = model::saveIssueAsNew,
                     discard = model::discardIssue,
                     hide = model::hideIssue,
+                    move = model::moveIssue,
                     pickImage = { slot, source ->
                         screen.machine?.let { pickImage(ImageTarget.Issue(slot.key(it)), source) }
                     },

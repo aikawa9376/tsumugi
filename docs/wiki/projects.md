@@ -140,7 +140,7 @@ GitHub を使わずに、マシンの中に「やること」を貯めておけ�
 1. ツリーの `+` メニューから **Local Issues…** を開く（`>local_issues` でも可）。
 2. 作業ディレクトリを選び、題名と説明を書いて保存する（open のまま）。説明の `+` や、貼り付け・ドロップで、画像・ファイル・リンクを添付できます。画像は、あとで始めることもあるので、ワークホストがデータを持つ間は残ります。
 3. **Start** を押すと、プロファイルとモデル（どちらも Default が初期値）を選んでキューに入ります。通常の権限で、環境の既定のエージェントがセッションを開いて取り組みます。
-4. ターンが終わると done。そのセッションの worktree を main へマージすると、issue は閉じます。
+4. ターンが終わると done。そのセッションの worktree を main へマージすると、issue は done になります（閉じた issue はそのままです）。
 
 - ローカル issue には番号が付き、`tsumugi issue list` やエージェントの道具でその番号を使います。ウィンドウでは、題名の前に `#12` のように薄く出ます（GitHub の issue は GitHub の番号のまま）。ボットに「issue 12 をやって」と頼めます。
 - 書きかけの内容は、シートを閉じても残ります（保存すると空になります）。
@@ -162,7 +162,7 @@ GitHub を使わずに、マシンの中に「やること」を貯めておけ�
 1. issue で試行（attempt）を選ぶ。各試行はプロファイルと、必要ならモデルの組。同じ組を何回選んでもよい。
 2. 始めると、試行ごとに同じコミットから新しい worktree が作られ、並行に動きます。
 3. issue から、各試行の差分、または 2 つの試行を比べる差分を開く（2 つの比較はコミット済みの分だけ）。
-4. 気に入った試行の worktree を main へマージすると、issue が閉じ、ほかの試行を捨てるか聞かれます。
+4. 気に入った試行の worktree を main へマージすると、issue が done になり、ほかの試行を捨てるか聞かれます。
 
 issue の状態は、どれか 1 つでも動いていれば作業中、全部終われば done、全部失敗したときだけ failed です。Git の外のディレクトリでは試行できません。
 
@@ -170,7 +170,8 @@ issue の状態は、どれか 1 つでも動いていれば作業中、全部�
 
 - ワークホストを再起動しても、issue は残り、始めたセッションを追い続けます。始める途中で中断されたものは、黙って繰り返されません。
 - 失敗した issue は、依頼とエラーが残り、あなたの操作で Retry できます。キュー待ちは Cancel できます。
-- 閉じた issue は依頼が残るので、Reopen できます（Reopen しても、Start を押すまで保存されたままです）。動いている issue は、終わるまで閉じることも消すこともできません。消しても、そのセッションは残ります。
+- done は「やりきった」、closed は「やめた・不要になった」です。窓の issue の詳細の **Done** は、open・キュー待ち・failed・cancelled の issue を手で done にし、**Close issue** は同じ状態の issue を closed にします。コマンドは `tsumugi issue done <番号>` と `close <番号>`、エージェントは `done_local_issue` と `close_local_issue` です。どちらも done の issue の後続を待たせません。
+- done や closed の issue は依頼が残るので、Reopen できます（Reopen しても、Start を押すまで保存されたままです）。動いている issue は、終わるまで done にすることも閉じることも消すこともできません。消しても、そのセッションは残ります。
 - [スケジュール](agents.md#スケジュール)が入れた issue は、普通の issue で、どのスケジュールが作ったかが出ます。
 
 ### 一覧から外す
@@ -192,7 +193,7 @@ tsumugi issue create --title <題名> [--body <本文|->] [--dir <path>] \
                      [--priority <high|normal|low>] [--after <番号>]...
 tsumugi issue edit <番号> [--title …] [--body …] [--priority …] [--after <番号>|none]...
 tsumugi issue start <番号> [--attempt <profile>[:<model>]]...
-tsumugi issue cancel|retry|close|reopen|hide|unhide|delete <番号>
+tsumugi issue cancel|retry|close|done|reopen|hide|unhide|delete <番号>
 ```
 
 どれも `--json` が使えます。`list` は ✕ で外した issue を出さず、`--hidden` を付けると外したものだけを出します。`unhide` で戻せます。番号は削除されても他の issue に使い回されません。番号の代わりに、ID の先頭でも指せます。
@@ -208,7 +209,7 @@ tsumugi issue cancel|retry|close|reopen|hide|unhide|delete <番号>
 
 どちらも、リーダーのプロファイル・モデル、ワーカーのプロファイル・モデル、そのプロジェクトのボットを選べます。始まったタスクは普通のキューに並び（待たせている issue があればそれを待ちます）、頼んだエージェントはそのタスクを監督しません。コマンドでは `tsumugi issue start <番号>`、または `tsumugi issue start --project <project> --title <題名> …` で同じことができます（リーダー・ワーカー・ボットの選択は `--profile`、`--model`、`--worker-profile`、`--worker-model`、`--bot`。これらは試行と併用できません）。
 
-エージェントは、issue の保存・閲覧・順序の変更・閉じる・開き直す・取り消す、ができます。Retry と削除は、あなたの操作です。
+エージェントは、issue の保存・閲覧・順序の変更・閉じる・done にする・開き直す・取り消す、ができます。Retry と削除は、あなたの操作です。
 
 タスクのリーダーやワーカーが、タスクのフォルダーの中のディレクトリのために issue を保存すると、そのプロジェクトのタスクとして保存されます（題名の長さの決まりも同じ）。ほかのディレクトリのためなら、そのディレクトリの issue のままです。
 

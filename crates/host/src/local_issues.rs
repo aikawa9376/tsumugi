@@ -313,6 +313,10 @@ pub(crate) async fn close(watched: &Watched, id: String) -> Result<Answer, Strin
     edit(watched, move |store| store.close_local_issue(&id)).await
 }
 
+pub(crate) async fn done(watched: &Watched, id: String) -> Result<Answer, String> {
+    edit(watched, move |store| store.done_local_issue(&id)).await
+}
+
 pub(crate) async fn reopen(watched: &Watched, id: String) -> Result<Answer, String> {
     edit(watched, move |store| store.reopen_local_issue(&id)).await
 }

@@ -1103,7 +1103,7 @@ fn a_merged_branch_is_said_and_its_worktree_is_offered_for_deleting() {
 
     let said = run.state().chrome.status.line.clone().unwrap();
     assert!(said.contains("Merged a into main at abc1234"), "{said}");
-    assert!(said.contains("closed #44"), "{said}");
+    assert!(said.contains("marked #44 done"), "{said}");
     assert!(said.contains("stash"), "{said}");
     assert!(run.last_effects().contains(&Effect::WorktreeInspect {
         environment: here(),

@@ -20,6 +20,7 @@ import io.github.aikawa9376.tsumugi.core.GroupKind
 import io.github.aikawa9376.tsumugi.core.IssueChange
 import io.github.aikawa9376.tsumugi.core.IssueGroup
 import io.github.aikawa9376.tsumugi.core.IssueEntry
+import io.github.aikawa9376.tsumugi.core.IssueMove
 import io.github.aikawa9376.tsumugi.core.IssueOutcome
 import io.github.aikawa9376.tsumugi.core.IssueTarget
 import io.github.aikawa9376.tsumugi.core.MachineEntry
@@ -714,6 +715,22 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
             val outcome = withContext(Dispatchers.IO) {
                 try {
                     phone.hideIssue(watch, generation, issue.id)
+                } catch (_: IllegalStateException) {
+                    IssueOutcome.NotSaved("The connection closed before it was sent")
+                }
+            }
+            done(outcome)
+        }
+    }
+
+    /** Move `issue` to the state chosen in its menu, once, and tell `done` how it came out. */
+    internal fun moveIssue(issue: IssueEntry, to: IssueMove, done: (IssueOutcome) -> Unit) {
+        val watch = watching ?: return
+        val generation = state.value.generation ?: return
+        viewModelScope.launch {
+            val outcome = withContext(Dispatchers.IO) {
+                try {
+                    phone.moveIssue(watch, generation, issue.id, to)
                 } catch (_: IllegalStateException) {
                     IssueOutcome.NotSaved("The connection closed before it was sent")
                 }

@@ -61,7 +61,7 @@ main](tree.md#merging-a-worktree-into-main)), by the worktree's directory
 - A merge that would conflict touches nothing and exits with 3 naming the files.
   `--resolve` then brings the main checkout's branch into the worktree's branch
   and starts a session there to resolve the conflicts.
-- `--close-issue` closes the local issue the worktree's session was started for,
+- `--close-issue` marks done the local issue the worktree's session was started for,
   and `--remove` deletes the worktree and its merged branch as a
   [cleanup](resource-limits.md#clearing-away-worktrees) does, which keeps a
   worktree with changes or a session in it.

@@ -318,6 +318,7 @@ fn IssueRow(
     let priority_id = issue.id.clone();
     let cancel_id = issue.id.clone();
     let close_id = issue.id.clone();
+    let done_id = issue.id.clone();
     let reopen_id = issue.id.clone();
     let delete_id = issue.id.clone();
     let hide_id = issue.id.clone();
@@ -406,6 +407,7 @@ fn IssueRow(
                     Button { disabled: busy, onclick: move |_| mutate.call(Ask::CancelLocalIssue { id: cancel_id.clone() }), "Cancel" }
                 }
                 if issue.state.can_close() {
+                    Button { disabled: busy, onclick: move |_| mutate.call(Ask::DoneLocalIssue { id: done_id.clone() }), "Done" }
                     Button { disabled: busy, onclick: move |_| mutate.call(Ask::CloseLocalIssue { id: close_id.clone() }), "Close issue" }
                 }
                 if issue.state.can_reopen() {

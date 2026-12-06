@@ -224,12 +224,23 @@ what went wrong when it failed. **Ask a bot** there opens the
 and the bot's Home Chat opens with "issue #12 を進めて" written in its input
 field. Nothing is sent until you send it.
 
-An issue that is still open has **Edit** there, which opens the same sheet
-with its title and request to change, and the same attachments, saved with
-**Save**. A project's task keeps its twenty-five characters. What was changed
-stays with the issue until it is saved, and an edit the app cannot tell was
-saved is asked again, which changes nothing a second time. The work machine
-refuses an edit of an issue that is no longer open, and the sheet says so.
+An issue not at work has **Edit** there, which opens a sheet with its title and
+request, and the same attachments. While the issue is open they are changed
+and saved with **Save**; a project's task keeps its twenty-five characters.
+What was changed stays with the issue until it is saved, and an edit the app
+cannot tell was saved is asked again, which changes nothing a second time. The
+work machine refuses an edit of an issue that is no longer open, and the sheet
+says so. For any other issue the title and request are only shown.
+
+The sheet has a **State** menu that offers only what can be done to the issue
+as it stands: an open, failed or cancelled issue can be marked **done** or
+**closed**, a done or closed one can be made **open** again, and a queued one
+**cancelled**. It is changed as soon as it is chosen, apart from the words
+being edited, and the sheet says when the work machine refused or the answer
+was lost. The menu is disabled while the issue is at work, and the app never
+starts an issue. A work machine too old to mark an issue done refuses, and the
+app says it needs updating. A done issue is told from a closed one: done is
+work that was finished ([local issues](local-issues.md#priority-and-order)).
 
 Each issue row has an **✕** and the issue's details have **Hide**, which take
 the issue off the app's lists and the window's, as the X button of the window's
@@ -238,8 +249,8 @@ An issue at work shows both disabled. A work machine too old to take issues
 off refuses, and the app says it needs updating. The issue is not deleted and
 can be put back from the command line.
 
-The app does not start, queue, cancel, close or delete an issue. To have one
-worked, ask a project's bot.
+The app does not start, queue or delete an issue. To have one worked, ask a
+project's bot.
 
 ## Overview
 
@@ -423,7 +434,10 @@ using the same signing key to begin receiving updates.
 - the ✕ of an issue's row and Hide in its details take it off through the work host's ask, and are disabled while it is at work
 - a work host that cannot take issues off is not asked, and the app says it needs updating
 - an edit that may have been saved is asked again with nothing changed twice
-- an open issue shows Edit, which opens its words in the sheet, and the sheet takes images as a message does
+- an issue not at work shows Edit, which opens its words in the sheet, and only an open one's words can be changed; the sheet takes images as a message does
+- the State menu offers done and closed for an open, failed or cancelled issue, open for a done or closed one, cancelled for a queued one, and nothing for one at work
+- a state chosen in the menu is asked of the work host at once, the words being edited stay as they were, and a refused or lost answer is said in the sheet
+- a work host that cannot mark an issue done is not asked, and the app says it needs updating
 - what was changed in an issue stays with it until it is saved
 - an issue is offered to a bot as "issue #12 を進めて", and a task only to its project's bots
 - a bot chosen for an issue opens with the text in its draft, unless the draft holds words already
