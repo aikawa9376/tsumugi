@@ -79,6 +79,11 @@ impl Conversation {
         let flush = |this: &mut Self, spans: &mut Vec<(bool, String)>| {
             for (thinking, text) in spans.drain(..) {
                 let text = super::without_reminders(&text);
+                let text = if role == Role::User {
+                    unwrapped(&text)
+                } else {
+                    text
+                };
                 if text.trim().is_empty() || (role == Role::User && injected(text.trim())) {
                     continue;
                 }
@@ -255,6 +260,38 @@ fn notice_of(record: &Value) -> Option<Tool> {
         output: Some(kept(said.as_deref().unwrap_or(&result))),
         failed,
     })
+}
+
+/// The user's words without the `<pasted_content id="…">` tags Claude Code
+/// wraps text pasted into its prompt in, as text sent from the phone or a
+/// window is: what was pasted is what the user said.
+fn unwrapped(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(start) = rest.find("<pasted_content") {
+        let Some(end) = rest[start..].find('>') else {
+            break;
+        };
+        out.push_str(&rest[..start]);
+        let inner = &rest[start + end + 1..];
+        match inner.find("</pasted_content") {
+            Some(close) => {
+                out.push_str(inner[..close].trim_matches('\n'));
+                rest = inner[close..]
+                    .find('>')
+                    .map_or("", |gt| &inner[close + gt + 1..]);
+            }
+            None => {
+                out.push_str(inner.trim_start_matches('\n'));
+                rest = "";
+            }
+        }
+    }
+    out.push_str(rest);
+    if out.len() == text.len() {
+        return out;
+    }
+    out.trim().to_string()
 }
 
 /// The words of a tool's result, whatever shape it was recorded in.

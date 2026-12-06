@@ -85,7 +85,8 @@ back to read earlier messages. What it already shows stays drawn as it is
 while new messages come in.
 
 The conversation shows the user's words, as bubbles, and the assistant's
-replies, without injected instructions. All replies addressed to the user
+replies, without injected instructions or the tags an agent wraps pasted text
+in. All replies addressed to the user
 remain visible, including progress reports. The thinking and tool calls
 between two replies fold into one line that tells what they did, such as the
 files read and the commands run, with the lines the edits changed and the

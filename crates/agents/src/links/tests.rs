@@ -146,6 +146,21 @@ fn what_waits_in_claude_code_s_queue_is_what_the_user_typed_and_has_not_been_tak
 }
 
 #[test]
+fn text_pasted_into_the_prompt_reads_without_the_tags_claude_code_wraps_it_in() {
+    let mut c = Collector::new("/w", "/home/me");
+    let pasted = "\n\n<pasted_content id=\"1666\">\nfirst line\n\nsecond line\n</pasted_content id=\"1666\">\n";
+    c.feed(&user(json!(pasted)), &|_| false);
+    c.feed(
+        &user(json!(
+            "before <pasted_content id=\"7\">\nmiddle\n</pasted_content id=\"7\"> after"
+        )),
+        &|_| false,
+    );
+    let said: Vec<_> = c.messages().into_iter().map(|m| m.text).collect();
+    assert_eq!(said, ["first line\n\nsecond line", "before middle after"]);
+}
+
+#[test]
 fn conversation_keeps_only_human_text_and_replies_in_order() {
     let mut c = Collector::new("/w", "/home/me");
     for line in [
