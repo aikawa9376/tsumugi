@@ -102,6 +102,14 @@ impl Tree {
         self.workspaces.iter().flat_map(|ws| ws.worktrees.iter())
     }
 
+    /// The listed session that opened `session`.
+    pub fn opener(&self, session: &Session) -> Option<&Session> {
+        let parent = session.parent?;
+        self.sessions()
+            .map(|(_, other)| other)
+            .find(|other| other.id != session.id && other.delegation == Some(parent))
+    }
+
     /// The workspace and worktree a session runs in.
     pub fn find(&self, id: &str) -> Option<(&WorkspaceNode, &WorktreeNode, &Session)> {
         self.workspaces.iter().find_map(|ws| {

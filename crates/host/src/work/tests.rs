@@ -572,6 +572,7 @@ fn a_session_subscriber_sees_only_changes_to_the_states_that_can_notify() {
                 state,
                 rest: None,
                 wait: Some(5),
+                parent: None,
             }]),
         }]
     );
@@ -594,6 +595,52 @@ fn a_session_subscriber_sees_only_changes_to_the_states_that_can_notify() {
         )
         .is_empty()
     );
+}
+
+#[test]
+fn a_session_subscriber_is_told_which_listed_session_opened_each_session() {
+    use tsumugi_model::SessionId;
+    let (lead, orphan) = (SessionId::new(), SessionId::new());
+    let mut host = Host::default();
+    host.handle(
+        LONE,
+        Request::HelloSessionStates {
+            versions: SPOKEN.to_vec(),
+        },
+    );
+    let sent = host.record([TreeChange::Listed {
+        listed: Box::new(
+            listed()
+                .sessions([
+                    session("lead").delegation(lead),
+                    session("worker").parent(lead),
+                    session("stray").parent(orphan),
+                ])
+                .build(),
+        ),
+    }]);
+    let Some(Event::SessionStates {
+        sessions: Some(states),
+    }) = to(LONE, sent).into_iter().next()
+    else {
+        panic!("the subscriber is sent the states");
+    };
+    let parents: Vec<_> = states
+        .iter()
+        .map(|state| (state.id.as_str(), state.parent.as_deref()))
+        .collect();
+    assert_eq!(
+        parents,
+        [("lead", None), ("stray", None), ("worker", Some("lead"))]
+    );
+}
+
+#[test]
+fn states_without_an_opener_read_and_are_written_as_before() {
+    let old = r#"{"id":"a","name":"A","state":"Idle","rest":null,"wait":null}"#;
+    let read: tsumugi_protocol::SessionState = serde_json::from_str(old).unwrap();
+    assert_eq!(read.parent, None);
+    assert_eq!(serde_json::to_string(&read).unwrap(), old);
 }
 
 #[test]

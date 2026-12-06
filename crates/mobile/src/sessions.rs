@@ -157,6 +157,11 @@ pub struct SessionEntry {
     pub prompt: Prompt,
     pub last_user: Option<String>,
     pub last_agent: Option<String>,
+    /// The listed session that opened this one, which its turn ending
+    /// reports to; none for one the user started or whose opener is gone.
+    pub parent: Option<String>,
+    /// The name of that session.
+    pub parent_name: Option<String>,
 }
 
 impl SessionEntry {
@@ -205,6 +210,7 @@ pub fn sessions(work: &WorkSnapshot) -> Vec<SessionEntry> {
                 .copied()
                 .filter(|_| session.rest.is_none());
             let read = wait.and_then(|_| transcript(work, session));
+            let opener = listed.tree.opener(session);
             SessionEntry {
                 session: session.id.clone(),
                 name: session.name.clone(),
@@ -221,6 +227,8 @@ pub fn sessions(work: &WorkSnapshot) -> Vec<SessionEntry> {
                 ),
                 last_user: read.and_then(|read| last(read, Role::User)),
                 last_agent: read.and_then(|read| last(read, Role::Assistant)),
+                parent: opener.map(|opener| opener.id.clone()),
+                parent_name: opener.map(|opener| opener.name.clone()),
             }
         })
         .collect();
@@ -229,6 +237,10 @@ pub fn sessions(work: &WorkSnapshot) -> Vec<SessionEntry> {
 }
 
 pub fn notification_sessions(states: &[SessionState]) -> Vec<SessionEntry> {
+    let opener = |entry: &SessionState| {
+        let id = entry.parent.as_deref()?;
+        states.iter().find(|other| other.id == id)
+    };
     states
         .iter()
         .map(|entry| SessionEntry {
@@ -242,6 +254,8 @@ pub fn notification_sessions(states: &[SessionState]) -> Vec<SessionEntry> {
             prompt: prompt(&entry.state, entry.rest, entry.wait, None),
             last_user: None,
             last_agent: None,
+            parent: opener(entry).map(|opener| opener.id.clone()),
+            parent_name: opener(entry).map(|opener| opener.name.clone()),
         })
         .collect()
 }
@@ -510,6 +524,52 @@ mod tests {
         assert_eq!(bots[0].role.as_deref(), Some(reviewer.name));
         assert_eq!(bots[1].role, None);
         assert_eq!(bots[2].role, None);
+    }
+
+    #[test]
+    fn a_session_names_the_listed_session_that_opened_it() {
+        use tsumugi_model::SessionId;
+        let (lead, gone) = (SessionId::new(), SessionId::new());
+        let work = snapshot()
+            .listed(listed().sessions([
+                session("lead").name("Leader").delegation(lead),
+                session("worker").name("Worker").parent(lead),
+                session("stray").parent(gone),
+            ]))
+            .build();
+        let entries = sessions(&work);
+        let of = |id: &str| {
+            let entry = entries.iter().find(|entry| entry.session == id).unwrap();
+            (entry.parent.as_deref(), entry.parent_name.as_deref())
+        };
+        assert_eq!(of("lead"), (None, None));
+        assert_eq!(of("worker"), (Some("lead"), Some("Leader")));
+        assert_eq!(of("stray"), (None, None));
+    }
+
+    #[test]
+    fn the_notification_stream_names_the_opener_from_the_states_it_lists() {
+        let state = |id: &str, name: &str, parent: Option<&str>| SessionState {
+            id: id.into(),
+            name: name.into(),
+            state: State::Idle,
+            rest: None,
+            wait: None,
+            parent: parent.map(Into::into),
+        };
+        let entries = notification_sessions(&[
+            state("lead", "Leader", None),
+            state("worker", "Worker", Some("lead")),
+            state("lost", "Lost", Some("unlisted")),
+        ]);
+        let named: Vec<_> = entries
+            .iter()
+            .map(|entry| (entry.parent.as_deref(), entry.parent_name.as_deref()))
+            .collect();
+        assert_eq!(
+            named,
+            [(None, None), (Some("lead"), Some("Leader")), (None, None)]
+        );
     }
 
     #[test]
