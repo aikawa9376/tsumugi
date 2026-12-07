@@ -173,7 +173,13 @@ pub fn menu_entries(menu: &Menu, hosts: &Hosts) -> Vec<MenuEntry> {
         Target::Row(row) => Target::Row(row.own().clone()),
         other => other.clone(),
     };
-    let session = match &target {
+    // A bot's row with one Home Chat is for that session.
+    let chat = match &target {
+        Target::Row(row) => crate::tree::folded_chat(hosts, row),
+        _ => None,
+    };
+    let for_session = chat.map_or_else(|| target.clone(), Target::Row);
+    let session = match &for_session {
         Target::Row(Item::Session(environment, id) | Item::Waiting(environment, id))
         | Target::Agent(environment, id)
         | Target::Tab(Tab::Session(environment, id)) => {
@@ -530,7 +536,8 @@ pub(crate) fn ask(state: &mut ViewState, ask: Ask) -> Vec<Effect> {
 /// Ask to end a session: the selected row's, from the tree, or else the
 /// one the console shows.
 pub(crate) fn ask_stop(state: &mut ViewState, selection: bool) -> Vec<Effect> {
-    let selected = crate::sidebar::selected(state);
+    let selected = crate::sidebar::selected(state)
+        .map(|row| crate::tree::folded_chat(&state.hosts, &row).unwrap_or(row));
     if selection
         && state.content.focus == crate::content::Area::Sidebar
         && state.sidebar.panel == crate::sidebar::Panel::Agents

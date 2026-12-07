@@ -156,9 +156,11 @@ pub(crate) fn keep_rename(state: &mut ViewState) {
         Place::Sidebar if state.sidebar.panel == crate::sidebar::Panel::Agents => state.chrome.panels.layout.show_sidebar
             && state.sidebar.rows().iter().any(|row| row.key == crate::sidebar::NodeKey::session(r.environment.clone(), r.id.clone())),
         Place::Sidebar => state.chrome.panels.layout.show_sidebar
-            && state.tree.rows().iter().any(
-                |item| matches!(item.own(), Item::Session(e, id) | Item::Waiting(e, id) if *e == r.environment && *id == r.id),
-            ),
+            && state.tree.rows().iter().any(|item| {
+                // A bot's row stands for its lone Home Chat.
+                let item = crate::tree::folded_chat(&state.hosts, item).unwrap_or_else(|| item.own().clone());
+                matches!(item, Item::Session(e, id) | Item::Waiting(e, id) if e == r.environment && id == r.id)
+            }),
         Place::Tab => state
             .content
             .windows

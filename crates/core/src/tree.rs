@@ -261,6 +261,17 @@ pub fn listed_projects(work: Option<&WorkSnapshot>) -> &[tsumugi_model::project:
     &facts(work).projects
 }
 
+/// The Home Chat `item` stands for when it is a bot's row and the bot has
+/// just one: its session's row, which the actions on a session act on.
+pub fn folded_chat(hosts: &crate::host::Hosts, item: &Item) -> Option<Item> {
+    let Item::Bot(environment, project, id) = item.own() else {
+        return None;
+    };
+    let work = hosts.work(environment);
+    let bot = listed_bot(work, project, id)?;
+    nav::sole_home_chat(listed(work), bot).map(|chat| Item::Session(environment.clone(), chat))
+}
+
 /// The bot of `id` of the project of `project`, as last listed.
 pub fn listed_bot<'a>(
     work: Option<&'a WorkSnapshot>,
@@ -345,7 +356,12 @@ pub(crate) fn reveal_session(
             view.folds.set(&container, true);
         }
         view.filter.clear();
-        view.selected = Some(row);
+        // A lone Home Chat has no row of its own: its bot's row stands for it.
+        view.selected = Some(if nav::sole_home_chat(tree, bot).is_some() {
+            Item::Bot(keeper.clone(), bot.project.clone(), bot.id.clone())
+        } else {
+            row
+        });
         return true;
     }
     reveal(

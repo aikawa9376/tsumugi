@@ -305,9 +305,14 @@ const BOT: &str = "/data/projects/p1/bots/b1";
 /// The project `p1` with the bot `b1`, whose Home Chat `chat` runs in its
 /// home when `chatting` says so.
 fn a_bot(chatting: bool) -> Scenario {
+    a_bot_chatting(if chatting { &["chat"] } else { &[] })
+}
+
+/// The same bot with a Home Chat for each of `chats`.
+fn a_bot_chatting(chats: &[&str]) -> Scenario {
     let mut listed = listed().found(BOT, None);
-    if chatting {
-        listed = listed.session(session("chat").cwd(BOT));
+    for chat in chats {
+        listed = listed.session(session(chat).cwd(BOT));
     }
     Scenario::new().event(
         snapshot()
@@ -327,8 +332,37 @@ fn bot_row() -> Item {
 }
 
 #[test]
-fn a_bot_s_home_chat_is_revealed_under_its_bot() {
+fn a_bot_s_only_home_chat_is_revealed_as_its_bot_s_row() {
     let run = a_bot(true)
+        .send(show(session_tab("chat")))
+        .send(Msg::TreeSelect(None))
+        .send(perform(Action::TreeRevealCurrent));
+    assert_eq!(run.state().tree.selected, Some(bot_row()));
+    assert!(
+        !run.state()
+            .tree
+            .rows()
+            .contains(&Item::Session(here(), "chat".into()))
+    );
+}
+
+#[test]
+fn a_bot_s_row_renames_and_stops_its_only_home_chat() {
+    let on_bot = || {
+        a_bot(true)
+            .send(Msg::TreeSelect(Some(bot_row())))
+            .send(Msg::Focus(Area::Sidebar))
+    };
+    let run = on_bot().send(perform(Action::SessionRename));
+    let rename = run.state().overlays.rename.as_ref().expect("renaming");
+    assert_eq!(rename.id, "chat");
+    let run = on_bot().send(perform(Action::SessionStop));
+    assert!(run.state().overlays.confirm.is_some());
+}
+
+#[test]
+fn a_bot_s_home_chat_is_revealed_under_its_bot_while_it_has_several() {
+    let run = a_bot_chatting(&["chat", "other"])
         .send(show(session_tab("chat")))
         .send(Msg::TreeSelect(None))
         .send(perform(Action::TreeRevealCurrent));

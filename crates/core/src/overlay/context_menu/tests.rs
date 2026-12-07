@@ -33,6 +33,7 @@ fn every_entry_of_every_menu_shows_an_icon_and_has_a_row_in_the_table() {
             ProjectPart::Repositories,
         )),
         Target::Row(Item::Task(here(), "t1".into())),
+        Target::Row(Item::Bot(here(), "p1".into(), "b1".into())),
         Target::Tab(Tab::Session(here(), "a".into())),
         Target::Tab(Tab::Terminal(here(), 1)),
         Target::Link { at: 0, file: true },
@@ -280,6 +281,21 @@ fn a_project_s_headings_and_tasks_offer_what_their_keys_do_there() {
             Action::BotDelete
         ]
     );
+    // With one Home Chat the bot's row offers the session's actions too.
+    let chat = session();
+    let offered = actions(
+        Target::Row(Item::Bot(here(), "p1".into(), "b1".into())),
+        Some(&chat),
+    );
+    for action in [
+        Action::SessionRename,
+        Action::SessionMarkUnread,
+        Action::SessionStop,
+        Action::BotEdit,
+    ] {
+        assert!(offered.contains(&action), "{action:?}");
+    }
+    assert_eq!(offered[0], Action::CursorGo);
     assert_eq!(
         actions(Target::Row(Item::Task(here(), "t1".into())), None),
         [
