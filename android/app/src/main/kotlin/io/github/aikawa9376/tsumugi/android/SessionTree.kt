@@ -31,6 +31,9 @@ internal class SessionTree(sessions: List<SessionEntry>) {
         return opener
     }
 
+    /** Where going back from [session] leads: the session that opened it, or the list when it has none. */
+    fun backTarget(session: SessionEntry): String? = opener(session)?.session
+
     /** The sessions that opened [session], from the first to the last. */
     fun path(session: SessionEntry): List<SessionEntry> {
         val path = ArrayDeque<SessionEntry>()

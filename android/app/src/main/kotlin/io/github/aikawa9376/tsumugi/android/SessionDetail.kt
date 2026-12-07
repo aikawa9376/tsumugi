@@ -37,6 +37,8 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.LocalContentColor
@@ -65,6 +67,8 @@ import io.github.aikawa9376.tsumugi.core.Standing
 import io.github.aikawa9376.tsumugi.core.TimelineTask
 import kotlin.math.roundToInt
 
+private val SWIPE_BACK_DISTANCE = 96.dp
+
 internal fun waitingInComposer(target: PromptTarget?, timeline: Boolean): Boolean =
     target?.wait != null && !timeline
 
@@ -82,6 +86,7 @@ internal fun SessionPane(
     onAllowAnotherSend: (SessionKey) -> Unit,
     onChoose: (SessionKey, ULong, List<QuestionChoice>) -> Unit,
     onOpenSession: (String) -> Unit,
+    onClose: () -> Unit,
 ) {
     val detail = screen.detail?.takeIf { it.session == selection.session }
     val tree = remember(screen.sessions) { SessionTree(screen.sessions) }
@@ -124,7 +129,15 @@ internal fun SessionPane(
                 }
             }
             HorizontalDivider()
-            Box(Modifier.weight(1f).fillMaxWidth()) {
+            val density = LocalDensity.current
+            val goBack by rememberUpdatedState {
+                tree.backTarget(session)?.let(onOpenSession) ?: onClose()
+            }
+            val swipeBack = remember(density) {
+                val swipe = SwipeBack(with(density) { SWIPE_BACK_DISTANCE.toPx() })
+                swipeBackConnection(swipe, canBack = { pager.currentPage == DetailPage.Conversation.ordinal }) { goBack() }
+            }
+            Box(Modifier.weight(1f).fillMaxWidth().nestedScroll(swipeBack)) {
                 val loading = detail == null && screen.standing == Standing.Live
                 // Both pages stay composed so a page keeps its scroll position; the pager
                 // takes only the drags that the content inside, such as a code block, leaves.

@@ -343,6 +343,7 @@ private fun WorkContent(
                                             onAllowAnotherSend = onAllowAnotherSend,
                                             onChoose = onChoose,
                                             onOpenSession = { open(SessionKey(machine.key, it)) },
+                                            onClose = { open(null) },
                                         )
                                     }
                                 }
