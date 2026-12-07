@@ -93,7 +93,8 @@ tidy on.
 
 The bot's sheet shows whether the nightly tidy is on and turns it on or off,
 starts a tidy now, and shows what the last tidy changed, as the lines the
-memory lost and gained, with how it ended. `bot.tidy` starts a tidy of the
+memory lost and gained, with how it ended and what became of the Home Chat
+([switching](#switching-to-a-new-home-chat)). `bot.tidy` starts a tidy of the
 bot selected in the tree as the sheet's button does; a tidy that is refused
 tells why.
 
@@ -130,6 +131,51 @@ Home Chat that runs, or else resumes its last conversation, or else starts
 one, shown as it starts. `bot.reset` starts a new one once none runs; the
 earlier conversations stay in the conversation history
 ([resuming](sessions.md#resuming-a-past-conversation)).
+
+Paired Android clients can choose a project's bot and open the same Home Chat.
+An external address uses the full project and bot ids and follows the bot
+across renames and restarts.
+
+### Switching to a new Home Chat
+
+A Home Chat grows with every turn, so a bot is switched to a new one at two
+moments, and the earlier conversation stays in the conversation history.
+The work host switches a bot only when its Home Chat neither works nor waits:
+its state is idle, done or failed, and when its turn ended it did not wait for
+the user's reply, as the work host judges it from the end of the conversation
+([`await_reply`](opening-sessions.md#what-a-session-can-do), [how a session stands](sessions.md#how-a-session-stands)). One in a turn,
+asking, waiting in `wait`, or waiting for a reply is left as it is.
+
+- **After a tidy.** A tidy that ended with its turn, and not one the user
+  stopped, that ran too long or that failed, is followed by a switch when the
+  bot's setting, on unless the user turned it off, says so. A Home Chat that
+  works or waits then is not switched and not tried again until the next
+  tidy. The last tidy's record says when the Home Chat was switched, or that
+  it was left because it worked or waited; a tidy that switched nothing says
+  nothing of it.
+- **When the bot asks.** A Home Chat reserves a switch with
+  `reset_home_chat_after_turn` ([from an agent](#from-an-agent)), once it has
+  written what the conversation taught it into its `MEMORY.md`. The switch is
+  made when the turn the reservation was made in has ended, whether or not
+  that turn waits for a reply, since the user asked for it; a reservation
+  does not outlast its turn, and one the host cannot make because the Home
+  Chat is gone is dropped.
+
+A switch ends the old Home Chat and starts a new one in the bot's home as
+`bot.reset` does, opened by the old one: a window whose focused tab shows the
+old Home Chat shows the new one in its place, and any other window opens it
+behind the tab shown. Where no Home Chat runs when a switch is due, the
+bot's next Home Chat opened, by its row, an agent or an external address, is
+a new one instead of the last conversation resumed. A new Home Chat that
+follows an earlier one is told in its instructions that it is new, that it
+carries only the memory it was told, and that the earlier conversations are
+in the conversation history.
+
+Tsumugi ships the skill `bot-reset` ([skills](skills.md)), which a Claude Code
+user calls as `/bot-reset`; it tells the steps: write what the conversation
+taught into the memory, then reserve the switch, then end the turn. A Home
+Chat of any agent is told the same steps in its instructions, so it does them
+when asked in words.
 
 Paired Android clients can choose a project's bot and open the same Home Chat.
 An external address uses the full project and bot ids and follows the bot
@@ -173,6 +219,12 @@ project, only a bot's whole id names it.
 - **`bot_tidy`** tidies a bot's memory now, in a session the caller opens,
   and answers with its code. It is refused while the bot's Home Chat is in a
   turn or another tidy of it runs.
+- **`reset_home_chat_after_turn`** reserves a switch of the caller's own bot
+  to a new Home Chat, for when the caller's turn ends
+  ([switching](#switching-to-a-new-home-chat)). It takes nothing and answers
+  that the switch is reserved. It is refused for a session that is not the
+  running Home Chat of a bot, and a second call in the same turn changes
+  nothing.
 - **`start_session`** with `bot` starts the session as that bot, where and
   as it says otherwise: from the bot's soul and memory, and from its profile
   and model unless the start chooses others. Its home is writable as for
@@ -201,13 +253,15 @@ tsumugi bot roles
 tsumugi bot delete <bot> --project <project>
 tsumugi bot chat <bot> --project <project> [--new]
 tsumugi bot tidy <bot> --project <project> [--last | --on | --off]
+    [--new-chat | --keep-chat]
 ```
 
 `roles` lists the roles with their descriptions; `--role` takes one of them,
 and an unknown role is refused. `chat` opens the bot's Home Chat as its row does, and `--new` as `bot.reset`
 does. `tidy` tidies the bot's memory now; `--last` shows how the last tidy
 ended and what it changed, and `--on` and `--off` turn the nightly tidy on and
-off.
+off. `--new-chat` and `--keep-chat` turn on and off the switch to a new Home
+Chat after a tidy; `--last` also says what became of the Home Chat.
 
 ### Local external entry
 
@@ -433,8 +487,24 @@ claiming a review or lost confirmation, check its Home Chat and the
 - a tidy missed past the grace is skipped and a gone bot pauses the schedule
 - a tidy schedule is never queued as an issue
 - a tidy schedule starts a tidy for a bot that exists and pauses for one that is gone
+- only a tidy whose turn ended ended well
+- a home chat that works or waits is not settled
+- a switch ends a settled home chat leaves one that works and marks where none runs
+- the switch after a tidy is on until the user turns it off
+- where none runs the next home chat is new until one starts
+- the record of a tidy keeps what became of the home chat
+- a home chat is told how to start over and a new one that it is new
+- only the home chat that runs can reserve a switch
+- a reservation waits for its turn to end and for the session to stand still
+- a turn that begins again starts the wait anew
+- a reservation of a session that is gone or a turn that never ends is dropped
+- a switch is reserved once for a turn
+- reserving a switch takes nothing and does not act for the caller
+- bot reset is shipped as a stub and tells the steps in their order
+- clients without the new chat switch can still speak to the work host
 - a tidy is started shown or turned on and off
 - the last tidy is shown with what it changed
+- the last tidy is told with whether the soul was put back and what became of the home chat
 - the tidy of a bot is read as whether it is nightly, whether one runs and how the last ended
 - the nightly tidy is turned on and off from an ask
 - a tidy is started from the bot's row
