@@ -227,7 +227,9 @@ When the user asks, the agent can queue an open project task with
 and queue a new task of a named project with `start_task`. Both take the
 leader's and workers' launch choices and a bot of the task's project.
 They return the queued issue. The task follows the usual queue, including
-the issues it waits for, and the caller has no supervisory role over it.
+the issues it waits for. The caller is the task's **requester**
+([below](#telling-the-requester)), which gives it no say over the task: the
+user still reads and steers the leader.
 
 An issue an agent saves for a directory inside a project's task folder, as
 the task's leader and workers do by default, is saved as a task of that
@@ -235,6 +237,31 @@ project ([tasks](projects.md#tasks)), under the same rule for its title; an
 agent can also name the project. An issue saved for any other directory
 stays an issue of that directory. An agent lists a project's issues as it
 lists a directory's.
+
+### Telling the requester
+
+A task queued by `start_local_issue` or `start_task` remembers the session
+that called as its requester, and the bot too when that session is a bot's
+Home Chat ([bots](bots.md#tasks-a-bot-queues)). The requester is named by the
+issue wherever it is read, by the issue listing of an agent and by
+`tsumugi issue list --json`. A task the user starts from a window, the command
+line or the phone has no requester, and nothing is sent for it; a task started
+again by the user loses the one it had.
+
+The work host tells the requester how the task ended, once for each end,
+whether or not its leader said anything: when the task is done, failed or
+cancelled, and again when it ended with worktrees left behind, which stand as
+unmerged ([tasks](projects.md#the-leader)). The notice names the task, how it
+ended, why when it failed, and which worktrees stayed. It reaches the
+requester as any message does, between its turns
+([messages](opening-sessions.md#messages)), so a requester can end its turn
+rather than poll. The leader's own report reaches it the same way
+([the leader](projects.md#the-leader)).
+
+A requester that has ended is not given up on while it is a bot's: the notice
+goes to the bot's current Home Chat, which is the one the bot was switched to
+([switching](bots.md#switching-a-home-chat)). A requester that has ended and
+is no bot's is told nothing, and the task keeps who it was in its record.
 
 ### Finishing a merged issue
 
@@ -260,6 +287,16 @@ ends, but is itself never made to wait for a request already at work there.
 ## Tests
 
 - A priority is read back from its word, and sorts high first.
+- A task queued by an agent remembers the session that queued it, and its
+  bot when that session is a bot's Home Chat.
+- A task the user starts, or starts again, has no requester and sends nothing.
+- A task's requester is told when the task is done, failed and cancelled, and
+  each once.
+- A task that ends with a worktree left behind tells its requester that it is
+  unmerged, once more.
+- A requester that has ended is replaced by the bot's current Home Chat, and
+  by nobody when it is no bot's.
+- The requester of a task is listed with the task.
 - An issue saved without a priority is normal and follows nothing.
 - An issue an agent saves from a project's task, or for a project it names,
   is a task of that project in a folder of its own.

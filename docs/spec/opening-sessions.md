@@ -241,6 +241,16 @@ for input.
 `tsumugi session start --supervised` does the same from a terminal inside a
 session; it is refused anywhere else.
 
+A task a session queued ([local issues](local-issues.md#telling-the-requester))
+reports to that session in the same way: its leader is told who queued it and
+calls `report_done`, which reaches the requester as a worker's does, once.
+What differs is that the work host also tells the requester how the task
+ended, so a leader that forgot, failed or was stopped is not silent, and that
+the requester is not told of each turn the leader ends, which the leader
+spends waiting for the user. A requester that has ended is replaced by its
+bot's current Home Chat, and by nobody when it is no bot's. The requester
+ends its turn and is woken, or `wait`s, as for a worker.
+
 ## Working an issue
 
 A session started for a local issue ([local issues](local-issues.md#working-an-issue-from-a-session))

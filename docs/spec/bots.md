@@ -195,7 +195,27 @@ take the project's bots for the leader. A task
 led as a bot starts its leader from the bot's soul and memory, besides the
 leader's own instructions, and from the bot's profile and model unless
 others are chosen for the leader. Before the task ends, its leader writes
-what it learned into the bot's memory. The task names the bot in the tree.
+what it learned into a note of its own in the bot's journal, named by the
+task, and does not edit `MEMORY.md`, since several tasks of one bot can run
+at once beside its Home Chat; the tidy folds the notes into the memory
+([tidying](#tidying-the-memory)). The task names the bot in the tree.
+
+## Tasks a bot queues
+
+A task queued from a bot's own Home Chat is led by that bot, as if the bot had
+named itself, and the task's requester is that Home Chat
+([local issues](local-issues.md#telling-the-requester)). The caller can name
+another bot of the task's project, or `none` for a task led by no bot; a bot
+named `none` is named by its id. A bot saved with the task is kept unless the
+caller names one or none. A session that is no bot's Home Chat, and a task of
+another project than the bot's, lead by no bot unless one is named. A task
+the user starts from a window, the command line or the phone is led by the
+bot the user chose, or by none.
+
+The task is another conversation that carries the bot's soul and memory; it
+does not share the Home Chat's conversation. The bot is told how the task
+ended, in its current Home Chat, once the task ends
+([local issues](local-issues.md#telling-the-requester)).
 
 ## In the picker
 
@@ -242,8 +262,10 @@ project, only a bot's whole id names it.
 - **`create_local_issue`** with `bot` saves a project's task to be led as
   that bot. At the user's request, **`start_local_issue`** queues a saved
   task with its bot or a bot chosen at start, and **`start_task`** saves and
-  queues a new task with the chosen bot. The task takes a bot from its own
-  project ([local issues](local-issues.md#from-an-agent)).
+  queues a new task with the chosen bot, which is the caller's own when it is
+  a bot's Home Chat and none is named ([above](#tasks-a-bot-queues)). The task
+  takes a bot from its own project
+  ([local issues](local-issues.md#from-an-agent)).
 
 ## From the command line
 
@@ -597,3 +619,7 @@ claiming a review or lost confirmation, check its Home Chat and the
 - an access token near its end is renewed before it is given
 - the headers command answers with a bearer token and never prints the secret
 - the connectors of a bot are listed with their sign-in state
+- a task queued from a bot's Home Chat is led by that bot when none is named
+- a task queued from a Home Chat names another bot, or none with `none`, as asked
+- a task of another project than the bot's is led by no bot unless one is named
+- a task the user starts keeps the bot the user chose, and has no requester

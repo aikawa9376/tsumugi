@@ -119,6 +119,16 @@ only the user adds repositories to a project. So is one on another machine
 than this computer, which a task cannot take yet. The leader then has workers
 change those worktrees and reports to the user what changed in each.
 
+A task that a session queued has a requester
+([local issues](local-issues.md#telling-the-requester)), and its leader is told
+who in its first prompt, with how to reach it. The leader calls
+`report_done` once the work is taken in or it cannot go on, as a supervised
+worker does ([supervised workers](opening-sessions.md#supervised-workers)),
+and the report reaches the requester. It is not needed: the work host tells
+the requester how the task ended itself. A task the user started has no
+requester, and a leader's `report_done` there is refused as any session's is
+that nobody supervises.
+
 A leader starts without asking to trust the task's folder. Claude Code keeps
 it read-only in its sandbox, which on Linux needs bubblewrap and socat; without
 them the task fails naming what to install, rather than starting a leader that
@@ -330,3 +340,7 @@ again until it is removed from the tree.
 - a task cannot take a repository of another machine
 - the picker adding a repository lists the directories of every machine reached
 - pairing from the picker adding a repository lists the new machine's directories
+- a task's leader is told who queued the task, and that `report_done` reaches it
+- a task's leader that is no one's has no requester to report to
+- a leader's report reaches the requester, once
+- a leader led as a bot is told to write its note into its own file of the journal, not the memory
