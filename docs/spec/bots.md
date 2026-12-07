@@ -124,7 +124,8 @@ refused, saying to stop and tell the user what is still open.
 ## Home Chat
 
 A bot's Home Chat is its own session, started in its home with the bot's
-profile and model and listed under its row. Opening the bot's row shows the
+profile and model. The bot's row stands for it while it is the only one, and
+lists each under it while there are several. Opening the bot's row shows the
 Home Chat that runs, or else resumes its last conversation, or else starts
 one, shown as it starts. `bot.reset` starts a new one once none runs; the
 earlier conversations stay in the conversation history
@@ -450,7 +451,10 @@ claiming a review or lost confirmation, check its Home Chat and the
 - a task led as a bot starts from its launch unless another was chosen
 - a task's leader is told the repositories, how to add one to the task and the request
 - a project lists its bots with their home chats and not their homes
-- a bot's home chat is revealed under its bot
+- a bot's only home chat folds into its row and several are listed under it
+- a bot without a home chat stands alone
+- a bot's home chat is revealed as its bot's row while it is the only one
+- a bot's row offers the actions of its only home chat and stops it
 - opening a bot shows its home chat running or asks the work host for one
 - a bot is made from its project and changed reset or deleted from its row
 - a bot's soul and memory are told from other markdown files

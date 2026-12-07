@@ -93,7 +93,7 @@ pub(crate) fn row_tip(item: &Item) -> &'static str {
             "The project's bots, each an agent kept with a soul and a memory of its own. Enter folds it"
         }
         Item::Bot(..) => {
-            "A bot of the project, with its Home Chat under it. Enter opens its Home Chat; its sheet changes it"
+            "A bot of the project; its row stands for its Home Chat, which Enter opens. Several Home Chats are listed under it; its sheet changes it"
         }
         Item::ProjectPart(_, _, nav::ProjectPart::Repositories) => {
             "The repositories of the project and what runs in each. Enter folds it"
@@ -186,9 +186,10 @@ const UNMERGED: Glyph = (
     "It ended with work not yet merged into the main checkout",
 );
 
-/// What a task's row says after its title, the mark it draws, and the tip
-/// that says which worktrees it left behind and why, for one left unmerged.
-fn task_look(task: &LocalIssue, synced: bool) -> (String, Option<Glyph>, Option<String>) {
+/// The mark a task's row draws, and the tip that says which worktrees it
+/// left behind and why, for one left unmerged. How it stands is the mark's
+/// own tip, not words in the row.
+fn task_look(task: &LocalIssue, synced: bool) -> (Option<Glyph>, Option<String>) {
     let left = task.orphaned();
     let tip = (!left.is_empty()).then(|| {
         let left: Vec<String> = left
@@ -201,31 +202,50 @@ fn task_look(task: &LocalIssue, synced: bool) -> (String, Option<Glyph>, Option<
         )
     });
     let glyph = if synced {
-        Some(SYNCED)
+        SYNCED
     } else if tip.is_some() {
-        Some(UNMERGED)
+        UNMERGED
     } else {
-        Some(issue_glyph(task.state))
+        let (class, icon, _) = issue_glyph(task.state);
+        (class, icon, task.standing())
     };
-    (task.standing().to_owned(), glyph, tip)
+    (Some(glyph), tip)
 }
 
-/// What a local issue's row says after its title: that it is local, how it
-/// stands, a priority that is not normal, and the issues it still waits for.
-fn local_meta(issue: &LocalIssue, all: &[LocalIssue]) -> String {
-    let mut meta = format!("Local · {}", issue.state.word());
-    if !issue.priority.is_normal() {
-        meta.push_str(&format!(" · {}", issue.priority.word()));
+/// What a task's or a local issue's row says beside its title, as marks
+/// rather than words: the title keeps the room, and these go first.
+#[derive(Debug, Clone, Default, PartialEq)]
+struct IssueMarks {
+    /// Kept by Tsumugi, said only where GitHub's issues are listed beside it.
+    local: bool,
+    /// A priority that is not normal.
+    priority: Option<tsumugi_model::Priority>,
+    /// The titles of the issues it still waits for.
+    after: Vec<String>,
+    /// The bot that leads it.
+    bot: Option<String>,
+}
+
+impl IssueMarks {
+    fn is_empty(&self) -> bool {
+        *self == Self::default()
     }
-    let waiting: Vec<&str> = issue
-        .waiting_on(all)
-        .iter()
-        .map(|followed| followed.title.as_str())
-        .collect();
-    if !waiting.is_empty() {
-        meta.push_str(&format!(" · after {}", waiting.join(", ")));
+}
+
+/// What a local issue's row marks: a priority that is not normal and the
+/// issues it still waits for, and that it is local when `beside_github` says
+/// issues of GitHub are listed with it.
+fn local_marks(issue: &LocalIssue, all: &[LocalIssue], beside_github: bool) -> IssueMarks {
+    IssueMarks {
+        local: beside_github,
+        priority: (!issue.priority.is_normal()).then_some(issue.priority),
+        after: issue
+            .waiting_on(all)
+            .iter()
+            .map(|followed| followed.title.clone())
+            .collect(),
+        bot: None,
     }
-    meta
 }
 
 /// The number a task's or a local issue's row writes before its title, as
@@ -243,10 +263,9 @@ fn number_tag(item: &Item, tasks: &[LocalIssue]) -> Option<String> {
 fn issue_glyph(state: tsumugi_model::LocalIssueState) -> Glyph {
     use tsumugi_model::LocalIssueState as State;
     match state {
-        State::Open | State::Queued | State::Starting => {
-            ("state-glyph idle", Icon::Circle, state.word())
-        }
-        State::Running => ("state-glyph run", Icon::Loader, state.word()),
+        State::Open => ("state-glyph idle", Icon::Circle, state.word()),
+        State::Queued => ("state-glyph wait", Icon::Clock, state.word()),
+        State::Starting | State::Running => ("state-glyph run", Icon::Loader, state.word()),
         State::Waiting => ("state-glyph wait", Icon::Bell, state.word()),
         State::Done => ("state-glyph done", Icon::Check, state.word()),
         State::Failed => ("state-glyph fail", Icon::AlertTriangle, state.word()),
@@ -459,7 +478,11 @@ pub(crate) fn TreeRow(item: Item, context: RowContext, on: RowEvents) -> Element
             }
         };
     }
-    let mark = match &own {
+    // A bot's row with just one Home Chat stands for that session: it shows
+    // its state and marks, and what opens, stops or unreads it acts on it.
+    let chat = tree::folded_chat(&hosts, &own);
+    let sown = chat.as_ref().unwrap_or(&own);
+    let mark = match sown {
         Item::Session(_, id) => nav::find(t, id).and_then(|(_, s)| session_mark(s.reads_only())),
         _ => None,
     };
@@ -467,6 +490,7 @@ pub(crate) fn TreeRow(item: Item, context: RowContext, on: RowEvents) -> Element
     let syncs = keeper.map_or(&[][..], |work| work.tree.syncs.as_slice());
     let tasks = keeper.map_or(&[][..], |work| work.tree.local_issues.as_slice());
     let mut task_tip = None;
+    let mut marks = IssueMarks::default();
     let number = number_tag(
         &own,
         if matches!(own, Item::LocalIssue(..)) {
@@ -508,37 +532,39 @@ pub(crate) fn TreeRow(item: Item, context: RowContext, on: RowEvents) -> Element
         Item::Task(_, id) => {
             let task = tasks.iter().find(|i| &i.id == id);
             let synced = syncs.iter().any(|s| &s.task == id && s.error.is_none());
-            let (meta, glyph, tip) = task
-                .map_or((String::new(), synced.then_some(SYNCED), None), |t| {
-                    task_look(t, synced)
-                });
+            let (glyph, tip) =
+                task.map_or((synced.then_some(SYNCED), None), |t| task_look(t, synced));
             task_tip = tip;
-            // A task led as a bot says which.
-            let led = task.and_then(|t| {
+            // A task led as a bot says which, by a mark.
+            marks.bot = task.and_then(|t| {
                 let bot = t.bot.as_deref()?;
                 let bots = &project(t.project.as_deref()?)?.bots;
                 bots.iter().find(|b| b.id == bot).map(|b| b.name.clone())
             });
-            let meta = match led {
-                Some(bot) if meta.is_empty() => format!("as {bot}"),
-                Some(bot) => format!("as {bot} · {meta}"),
-                None => meta,
-            };
             (
                 "local-issue-row",
                 task.map_or_else(|| id.clone(), |t| t.title.clone()),
-                meta,
+                String::new(),
                 glyph,
             )
         }
         Item::Bot(_, project_id, id) => {
             // What it starts as is the bot sheet's to show and change.
             let bot = project(project_id).and_then(|p| p.bots.iter().find(|b| &b.id == id));
+            // With one Home Chat, its code and how it stands are the bot's.
+            let session = chat.as_ref().and_then(|row| match row {
+                Item::Session(_, id) => nav::find(t, id).map(|(_, s)| s.clone()),
+                _ => None,
+            });
             (
                 "local-issue-row",
                 bot.map_or_else(|| id.clone(), |b| b.name.clone()),
-                String::new(),
-                None,
+                session
+                    .as_ref()
+                    .and_then(|s| s.code.as_ref())
+                    .map(ToString::to_string)
+                    .unwrap_or_default(),
+                session.and_then(|s| session_glyph(s.rest, context.completions.read().state(&s))),
             )
         }
         Item::Workspace(_, root) => {
@@ -624,11 +650,23 @@ pub(crate) fn TreeRow(item: Item, context: RowContext, on: RowEvents) -> Element
         }
         Item::Session(_, id) => {
             let s = nav::find(t, id).map(|(_, s)| s.clone());
+            // One of several Home Chats of a bot would repeat the bot's name
+            // as it is: it says what it is, and its code tells it apart.
+            let repeats = t.find(id).is_some_and(|(_, w, s)| {
+                projects
+                    .iter()
+                    .flat_map(|p| &p.bots)
+                    .any(|bot| bot.is_home(&w.worktree.path) && bot.name == s.name)
+            });
             (
                 "",
-                s.as_ref()
-                    .map(|s| s.name.clone())
-                    .unwrap_or_else(|| id.clone()),
+                if repeats {
+                    "Home Chat".to_owned()
+                } else {
+                    s.as_ref()
+                        .map(|s| s.name.clone())
+                        .unwrap_or_else(|| id.clone())
+                },
                 s.as_ref()
                     .and_then(|s| s.code.as_ref())
                     .map(ToString::to_string)
@@ -680,13 +718,27 @@ pub(crate) fn TreeRow(item: Item, context: RowContext, on: RowEvents) -> Element
         Item::LocalIssue(_, _, id) => {
             let issue =
                 work.and_then(|work| work.tree.local_issues.iter().find(|issue| &issue.id == id));
+            // Inside a project it is plain that an issue is local; beside a
+            // repository's own GitHub issues it is not.
+            let beside_github = view.project_of(&it).is_none()
+                && issue
+                    .and_then(|issue| t.workspace_of(&issue.dir))
+                    .is_some_and(|ws| {
+                        tree::github(work, &ws.root)
+                            .and_then(|r| r.read(Listing::Issues))
+                            .is_some_and(|read| read.as_ref().is_ok_and(|items| !items.is_empty()))
+                    });
+            if let Some(issue) = issue {
+                marks = local_marks(
+                    issue,
+                    work.map_or(&[][..], |w| &w.tree.local_issues),
+                    beside_github,
+                );
+            }
             (
                 "local-issue-row",
                 issue.map_or_else(|| id.clone(), |issue| issue.title.clone()),
-                issue.map_or_else(
-                    || "Local".into(),
-                    |issue| local_meta(issue, work.map_or(&[][..], |w| &w.tree.local_issues)),
-                ),
+                String::new(),
                 issue.map(|issue| issue_glyph(issue.state)),
             )
         }
@@ -736,7 +788,7 @@ pub(crate) fn TreeRow(item: Item, context: RowContext, on: RowEvents) -> Element
     };
     let indent = 14 * view.depth(&it);
     // The tabs of the content that show it.
-    let chips = match &own {
+    let chips = match sown {
         Item::Session(environment, id) => {
             content_now.tabs_showing(&Tab::Session(environment.clone(), id.clone()))
         }
@@ -779,7 +831,7 @@ pub(crate) fn TreeRow(item: Item, context: RowContext, on: RowEvents) -> Element
         _ => None,
     });
     // What the console shows stands out wherever the selection is.
-    let kind = match &own {
+    let kind = match sown {
         Item::Browser(environment, worktree, id)
             if shows
                 == Some(Tab::Browser {
@@ -811,7 +863,7 @@ pub(crate) fn TreeRow(item: Item, context: RowContext, on: RowEvents) -> Element
     // until it is seen.
     let unread = {
         let marks = context.completions.read();
-        match &own {
+        match sown {
             Item::Session(_, id) => nav::find(t, id).is_some_and(|(_, s)| marks.unread(s)),
             Item::Terminal(_, id) => t.terminal(*id).is_some_and(|(_, _, s)| {
                 marks.terminal_state(s) == Some(&tsumugi_model::State::Done)
@@ -897,7 +949,7 @@ pub(crate) fn TreeRow(item: Item, context: RowContext, on: RowEvents) -> Element
             .map(|_| "Put this row away"),
         _ => None,
     };
-    let has_draft = match &own {
+    let has_draft = match sown {
         Item::Session(environment, id) | Item::Waiting(environment, id) => context
             .drafted
             .read()
@@ -907,7 +959,7 @@ pub(crate) fn TreeRow(item: Item, context: RowContext, on: RowEvents) -> Element
     // A session listed twice takes its new name on one row: the selected
     // one, or else its worktree's.
     let renames_here = focus.renames_here;
-    let badge = row_badge(t, &app.config.read().settings, &own);
+    let badge = row_badge(t, &app.config.read().settings, sown);
     let here = it.clone();
     let close = it.clone();
     // A task is stopped while it works and taken off the list once it does not.
@@ -1011,6 +1063,9 @@ pub(crate) fn TreeRow(item: Item, context: RowContext, on: RowEvents) -> Element
             if !meta.is_empty() {
                 span { class: "list-row-meta", "{meta}" }
             }
+            if !marks.is_empty() {
+                IssueMarksView { marks }
+            }
             if !chips.is_empty() {
                 span { class: "tab-where", title: "The tabs showing it", "{chips}" }
             }
@@ -1049,6 +1104,45 @@ pub(crate) fn TreeRow(item: Item, context: RowContext, on: RowEvents) -> Element
                         e.stop_propagation();
                         on.onclose.call(close.clone());
                     },
+                }
+            }
+        }
+    }
+}
+
+/// The marks after a task's or a local issue's title, each with its words in
+/// its tip.
+#[component]
+fn IssueMarksView(marks: IssueMarks) -> Element {
+    let IssueMarks {
+        local,
+        priority,
+        after,
+        bot,
+    } = marks;
+    rsx! {
+        span { class: "issue-marks",
+            if let Some(bot) = bot {
+                span { class: "issue-mark", title: "Led as {bot}",
+                    IconView { icon: Icon::Cpu, size: 12 }
+                }
+            }
+            if local {
+                span { class: "issue-mark", title: "A local issue: kept by Tsumugi, not on GitHub",
+                    IconView { icon: Icon::DeviceDesktop, size: 12 }
+                }
+            }
+            if let Some(priority) = priority {
+                span {
+                    class: if priority == tsumugi_model::Priority::High { "issue-mark priority-high" } else { "issue-mark priority-low" },
+                    title: "{priority.word()} priority",
+                    IconView { icon: if priority == tsumugi_model::Priority::High { Icon::ChevronUp } else { Icon::ChevronDown }, size: 14 }
+                }
+            }
+            if !after.is_empty() {
+                span { class: "issue-mark after", title: "Waits for: {after.join(\", \")}",
+                    IconView { icon: Icon::Link, size: 12 }
+                    "{after.len()}"
                 }
             }
         }
@@ -1188,7 +1282,8 @@ mod tests {
     }
 
     #[test]
-    fn a_local_issue_row_names_a_priority_that_is_not_normal_and_what_it_waits_for() {
+    fn a_local_issue_row_marks_a_priority_that_is_not_normal_and_what_it_waits_for_and_says_no_words()
+     {
         let issue = |id: &str, state, priority, after: &[&str]| LocalIssue {
             hidden: false,
             id: id.into(),
@@ -1215,12 +1310,29 @@ mod tests {
             issue("c", State::Open, Priority::Low, &["a", "b"]),
             issue("d", State::Open, Priority::High, &[]),
         ];
-        assert_eq!(local_meta(&all[0], &all), "Local · running");
-        assert_eq!(
-            local_meta(&all[2], &all),
-            "Local · open · low · after Title of a"
+        assert!(
+            local_marks(&all[0], &all, false).is_empty(),
+            "its state is the mark before it, and a normal priority says nothing"
         );
-        assert_eq!(local_meta(&all[3], &all), "Local · open · high");
+        let low = local_marks(&all[2], &all, false);
+        assert_eq!(low.priority, Some(Priority::Low));
+        assert_eq!(
+            low.after,
+            ["Title of a"],
+            "only what it still waits for, and finished work is not counted"
+        );
+        assert_eq!(
+            local_marks(&all[3], &all, false).priority,
+            Some(Priority::High)
+        );
+        assert!(
+            !local_marks(&all[0], &all, false).local,
+            "inside a project it is plain that an issue is local"
+        );
+        assert!(
+            local_marks(&all[0], &all, true).local,
+            "beside GitHub's issues it is told by a mark"
+        );
     }
 
     #[test]
@@ -1293,13 +1405,12 @@ mod tests {
             bot: None,
         };
 
-        let (meta, glyph, tip) = task_look(&task, false);
-        assert_eq!(meta, "done · unmerged");
+        let (glyph, tip) = task_look(&task, false);
         assert_eq!(glyph, Some(UNMERGED));
         let tip = tip.unwrap();
         assert!(tip.contains("api (2 changed files)"), "{tip}");
         assert!(!tip.contains("web"), "{tip}");
-        assert_eq!(task_look(&task, true).1, Some(SYNCED), "a sync shows first");
+        assert_eq!(task_look(&task, true).0, Some(SYNCED), "a sync shows first");
 
         let done = LocalIssue {
             members: vec![member("api", None)],
@@ -1307,11 +1418,7 @@ mod tests {
         };
         assert_eq!(
             task_look(&done, false),
-            (
-                "done".to_owned(),
-                Some(("state-glyph done", Icon::Check, "done")),
-                None
-            )
+            (Some(("state-glyph done", Icon::Check, "done")), None)
         );
     }
 
@@ -1320,8 +1427,8 @@ mod tests {
         use tsumugi_model::LocalIssueState as State;
         let cases = [
             (State::Open, "state-glyph idle", Icon::Circle),
-            (State::Queued, "state-glyph idle", Icon::Circle),
-            (State::Starting, "state-glyph idle", Icon::Circle),
+            (State::Queued, "state-glyph wait", Icon::Clock),
+            (State::Starting, "state-glyph run", Icon::Loader),
             (State::Running, "state-glyph run", Icon::Loader),
             (State::Waiting, "state-glyph wait", Icon::Bell),
             (State::Done, "state-glyph done", Icon::Check),
@@ -1330,7 +1437,7 @@ mod tests {
             (State::Cancelled, "state-glyph idle", Icon::PlayerStop),
         ];
         for (state, class, icon) in cases {
-            let (got, mark, _) = task_look(
+            let (mark, _) = task_look(
                 &LocalIssue {
                     hidden: false,
                     id: "task".into(),
@@ -1352,8 +1459,8 @@ mod tests {
                 },
                 false,
             );
-            assert_eq!(got, state.word());
-            let (actual, actual_icon, _) = mark.unwrap();
+            let (actual, actual_icon, tip) = mark.unwrap();
+            assert_eq!(tip, state.word(), "the words are the mark's tip");
             assert_eq!(actual, class, "{state:?}");
             assert_eq!(actual_icon, icon, "{state:?}");
         }

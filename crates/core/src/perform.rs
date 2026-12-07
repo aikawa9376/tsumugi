@@ -48,6 +48,10 @@ pub(crate) fn perform(
         return effects;
     }
     let cur = crate::sidebar::selected(state);
+    // The session actions on a bot's row act on its lone Home Chat.
+    let chat_cur = cur
+        .as_ref()
+        .map(|row| tree::folded_chat(&state.hosts, row).unwrap_or_else(|| row.clone()));
     let on_list = matches!(area, Area::Sidebar | Area::Details);
     // In the console, the scroll actions move its view back through what
     // scrolled off instead.
@@ -339,7 +343,7 @@ pub(crate) fn perform(
             step(state, Msg::InterruptedOpen(environment))
         }
         Action::SessionRestart => {
-            match crate::unread::session_of(cur.as_ref(), on_list, thing.as_ref()) {
+            match crate::unread::session_of(chat_cur.as_ref(), on_list, thing.as_ref()) {
                 Some((environment, id))
                     if content::rest_of(
                         &state.hosts,
@@ -386,7 +390,7 @@ pub(crate) fn perform(
             None => Vec::new(),
         },
         Action::SessionMarkUnread => {
-            match crate::unread::session_of(cur.as_ref(), on_list, thing.as_ref()) {
+            match crate::unread::session_of(chat_cur.as_ref(), on_list, thing.as_ref()) {
                 Some((environment, id)) => step(state, Msg::SessionMarkUnread { environment, id }),
                 None => Vec::new(),
             }

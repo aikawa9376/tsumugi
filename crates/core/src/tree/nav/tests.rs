@@ -2291,7 +2291,7 @@ fn a_project_lists_its_own_resources_under_its_resources_heading() {
 const BOT: &str = "/data/projects/p1/bots/b1";
 
 #[test]
-fn a_project_lists_its_bots_with_their_home_chats_and_not_their_homes() {
+fn a_bot_s_only_home_chat_folds_into_its_row() {
     let (_, project_, task) = project_and_task();
     let tree = repositories()
         .found(BOT, None)
@@ -2309,28 +2309,73 @@ fn a_project_lists_its_bots_with_their_home_chats_and_not_their_homes() {
     let bot = Item::Bot(here(), "p1".into(), "b1".into());
     let at = |item: &Item| rows.iter().position(|row| row == item).unwrap();
     assert_eq!(rows[at(&part("p1", ProjectPart::Bots)) + 1], bot);
-    assert_eq!(
-        rows[at(&bot) + 1],
-        session("home"),
-        "its Home Chat under it"
-    );
     assert_eq!(listed.levels[&bot], 2);
-    assert_eq!(listed.levels[&session("home")], 3);
+    assert!(
+        !rows.contains(&session("home")),
+        "its one Home Chat has no row under it: the bot's row stands for it"
+    );
     assert!(
         !rows.contains(&ws(BOT)),
         "a bot's home is no project of its own"
     );
+}
+
+#[test]
+fn a_bot_with_several_home_chats_lists_each_under_its_row() {
+    let (_, project_, _) = project_and_task();
+    let tree = repositories()
+        .found(BOT, None)
+        .session(testing::session("home").cwd(BOT))
+        .session(testing::session("again").cwd(BOT))
+        .build();
+    let bots = testing::project("p1", "EC")
+        .bot("b1", "Reviewer", BOT)
+        .build()
+        .bots;
+    let project_ = tsumugi_model::project::Project { bots, ..project_ };
+    let mut folds = Folds::default();
+    let listed = organized_of(&tree, &folds, std::slice::from_ref(&project_), &[]);
+    let bot = Item::Bot(here(), "p1".into(), "b1".into());
+    let at = |item: &Item| listed.rows.iter().position(|row| row == item).unwrap();
+    assert_eq!(listed.rows[at(&bot) + 1], session("home"));
+    assert_eq!(listed.rows[at(&bot) + 2], session("again"));
+    assert_eq!(listed.levels[&session("home")], 3);
     assert_eq!(
-        rows.iter().filter(|row| **row == session("home")).count(),
+        listed
+            .rows
+            .iter()
+            .filter(|row| **row == session("home"))
+            .count(),
         1
     );
-    let mut folds = Folds::default();
     folds.set(&bot, false);
-    let again = testing::project("p1", "EC")
-        .bot("b1", "Reviewer", BOT)
-        .build();
-    let listed = organized_of(&tree, &folds, &[again], &[]);
+    let listed = organized_of(&tree, &folds, &[project_], &[]);
     assert!(listed.rows.contains(&bot) && !listed.rows.contains(&session("home")));
+}
+
+#[test]
+fn a_bot_without_a_home_chat_stands_alone() {
+    let (tree, project_, _) = project_and_task();
+    let bots = testing::project("p1", "EC")
+        .bot("b1", "Reviewer", BOT)
+        .build()
+        .bots;
+    let project_ = tsumugi_model::project::Project { bots, ..project_ };
+    let listed = organized_of(
+        &tree,
+        &Folds::default(),
+        std::slice::from_ref(&project_),
+        &[],
+    );
+    let bot = Item::Bot(here(), "p1".into(), "b1".into());
+    let at = listed.rows.iter().position(|row| *row == bot).unwrap();
+    assert!(
+        listed
+            .rows
+            .get(at + 1)
+            .is_none_or(|next| listed.levels[next] < 3)
+    );
+    assert!(super::sole_home_chat(&tree, &project_.bots[0]).is_none());
 }
 
 #[test]

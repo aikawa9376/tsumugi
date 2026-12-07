@@ -140,13 +140,19 @@ pub fn entries(
         Target::Row(Item::ProjectPart(_, _, ProjectPart::Bots)) => {
             vec![fold, offer(Action::BotAdd), offer(Action::ProjectOpen)]
         }
-        Target::Row(Item::Bot(..)) => vec![
-            (Action::CursorGo, "Open Home Chat"),
-            offer(Action::BotEdit),
-            offer(Action::BotReset),
-            offer(Action::BotTidy),
-            offer(Action::BotDelete),
-        ],
+        // With one Home Chat, the bot's row is its session's too.
+        Target::Row(Item::Bot(..)) => [(Action::CursorGo, "Open Home Chat")]
+            .into_iter()
+            .chain(restart)
+            .chain(unread)
+            .chain([
+                offer(Action::BotEdit),
+                offer(Action::BotReset),
+                offer(Action::BotTidy),
+                offer(Action::BotDelete),
+            ])
+            .chain(ending)
+            .collect(),
         Target::Row(Item::ProjectPart(_, _, ProjectPart::Repositories)) => vec![
             fold,
             offer(Action::WorkspaceAdd),

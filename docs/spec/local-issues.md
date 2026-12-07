@@ -306,6 +306,14 @@ ends, but is itself never made to wait for a request already at work there.
   shows none.
 - A local issue's row, a task's row and the Issues sheet show the number
   before the title; a GitHub issue's row is unchanged.
+- A local issue's row marks a priority that is not normal and the issues it
+  still waits for, and says no word of its state: the mark before it does,
+  with the word in its tip.
+- A queued, a starting and a running issue each have a mark of their own.
+- A local issue's row says it is local only beside GitHub's issues, and a
+  task's row marks the bot that leads it.
+- The buttons of an issue's row show while the pointer is on it or it is
+  selected.
 - The MCP task tools act for the caller and offer the leader, worker and bot choices.
 - An agent queues an open project task by number or id prefix with its launch choices.
 - An agent saves and queues a new task in the project's own folder.

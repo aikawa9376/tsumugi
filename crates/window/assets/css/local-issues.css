@@ -57,3 +57,12 @@
 .dialog.attach-link-dialog { width: 480px; }
 .attach-link-field { margin: 0; border-color: var(--line-strong); }
 .attach-link-field:focus-within { border-color: var(--input-focus); }
+/* What follows a task's or an issue's title, as marks: the title keeps the room and these give way first. */
+.issue-marks { display: inline-flex; flex: 0 100 auto; align-items: center; gap: 6px; min-width: 0; overflow: hidden; color: var(--text-3); }
+.issue-mark { display: inline-flex; flex: none; align-items: center; gap: 2px; font-size: var(--ui-font-tiny); font-variant-numeric: tabular-nums; }
+.issue-mark.priority-high { color: var(--wait); }
+.issue-mark.priority-low { color: var(--text-3); }
+.list-row.local-issue-row .list-row-name { flex: 1 1 auto; min-width: 5em; }
+/* Starting an issue and taking it off the list show while the pointer is on the row or it is selected. */
+.list-row .local-issue-action { display: none; }
+.list-row:hover .local-issue-action, .list-row.selected .local-issue-action { display: inline-flex; }
