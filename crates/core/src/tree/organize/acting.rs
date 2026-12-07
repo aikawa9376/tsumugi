@@ -347,15 +347,12 @@ fn a_bot_s_only_home_chat_is_revealed_as_its_bot_s_row() {
 }
 
 #[test]
-fn a_bot_s_row_renames_and_stops_its_only_home_chat() {
+fn a_bot_s_row_stops_its_only_home_chat() {
     let on_bot = || {
         a_bot(true)
             .send(Msg::TreeSelect(Some(bot_row())))
             .send(Msg::Focus(Area::Sidebar))
     };
-    let run = on_bot().send(perform(Action::SessionRename));
-    let rename = run.state().overlays.rename.as_ref().expect("renaming");
-    assert_eq!(rename.id, "chat");
     let run = on_bot().send(perform(Action::SessionStop));
     assert!(run.state().overlays.confirm.is_some());
 }

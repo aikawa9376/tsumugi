@@ -288,13 +288,16 @@ fn a_project_s_headings_and_tasks_offer_what_their_keys_do_there() {
         Some(&chat),
     );
     for action in [
-        Action::SessionRename,
         Action::SessionMarkUnread,
         Action::SessionStop,
         Action::BotEdit,
     ] {
         assert!(offered.contains(&action), "{action:?}");
     }
+    assert!(
+        !offered.contains(&Action::SessionRename),
+        "the row says the bot's name, not the session's"
+    );
     assert_eq!(offered[0], Action::CursorGo);
     assert_eq!(
         actions(Target::Row(Item::Task(here(), "t1".into())), None),

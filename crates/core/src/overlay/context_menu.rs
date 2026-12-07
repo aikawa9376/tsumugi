@@ -144,7 +144,6 @@ pub fn entries(
         Target::Row(Item::Bot(..)) => [(Action::CursorGo, "Open Home Chat")]
             .into_iter()
             .chain(restart)
-            .chain(rename)
             .chain(unread)
             .chain([
                 offer(Action::BotEdit),

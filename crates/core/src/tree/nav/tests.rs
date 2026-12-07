@@ -2334,7 +2334,7 @@ fn a_bot_with_several_home_chats_lists_each_under_its_row() {
         .bots;
     let project_ = tsumugi_model::project::Project { bots, ..project_ };
     let mut folds = Folds::default();
-    let listed = organized_of(&tree, &folds, &[project_.clone()], &[]);
+    let listed = organized_of(&tree, &folds, std::slice::from_ref(&project_), &[]);
     let bot = Item::Bot(here(), "p1".into(), "b1".into());
     let at = |item: &Item| listed.rows.iter().position(|row| row == item).unwrap();
     assert_eq!(listed.rows[at(&bot) + 1], session("home"));
@@ -2361,7 +2361,12 @@ fn a_bot_without_a_home_chat_stands_alone() {
         .build()
         .bots;
     let project_ = tsumugi_model::project::Project { bots, ..project_ };
-    let listed = organized_of(&tree, &Folds::default(), &[project_.clone()], &[]);
+    let listed = organized_of(
+        &tree,
+        &Folds::default(),
+        std::slice::from_ref(&project_),
+        &[],
+    );
     let bot = Item::Bot(here(), "p1".into(), "b1".into());
     let at = listed.rows.iter().position(|row| *row == bot).unwrap();
     assert!(

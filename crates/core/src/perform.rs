@@ -406,11 +406,11 @@ pub(crate) fn perform(
         Action::SessionRename => {
             if area == Area::Sidebar
                 && state.sidebar.panel == crate::sidebar::Panel::Agents
-                && chat_cur.is_none()
+                && cur.is_none()
             {
                 return Vec::new();
             }
-            let chosen = match chat_cur.as_ref().map(Item::own) {
+            let chosen = match cur.as_ref().map(Item::own) {
                 Some(Item::Session(environment, id) | Item::Waiting(environment, id))
                     if on_list =>
                 {
