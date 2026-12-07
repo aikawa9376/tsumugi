@@ -251,6 +251,27 @@ pub fn instructions(bot: &Bot, soul: &str, memory: &str, writable: bool) -> Stri
     told
 }
 
+/// What the Home Chat of a bot is told besides its persona: how to start over
+/// in a new one, and, when `new` follows an earlier conversation, that it is
+/// one, so that it assumes nothing it cannot see.
+pub fn home_chat_told(new: bool) -> String {
+    let mut told = String::from(
+        "This is your Home Chat. When the user asks you to tidy up and start over, or this \
+         conversation has grown long: first write what it taught you into your MEMORY.md, \
+         merging and dropping as you keep it; then call the `reset_home_chat_after_turn` tool \
+         and end your turn, and Tsumugi switches you to a new Home Chat once the turn has ended. \
+         Say in your last message that you did.",
+    );
+    if new {
+        told.push_str(
+            "\n\nThis Home Chat is new: the conversations before it were set aside, and you \
+             carry only the memory above. Do not assume what you cannot see; the user can open \
+             an earlier conversation from the conversation history.",
+        );
+    }
+    told
+}
+
 /// What a session started as `bot` is told of the bot's own `skills`, or
 /// nothing when it has none.
 pub fn skills_note(bot: &Bot, skills: &[Skill]) -> String {
@@ -530,6 +551,18 @@ mod tests {
             bot().journal(),
             PathBuf::from("/data/projects/p1/bots/b1/memory/journal")
         );
+    }
+
+    #[test]
+    fn a_home_chat_is_told_how_to_start_over_and_a_new_one_that_it_is_new() {
+        let told = home_chat_told(false);
+        for said in ["MEMORY.md", "`reset_home_chat_after_turn`", "end your turn"] {
+            assert!(told.contains(said), "{said} in {told}");
+        }
+        assert!(!told.contains("is new"), "{told}");
+        let new = home_chat_told(true);
+        assert!(new.starts_with(&told));
+        assert!(new.contains("is new") && new.contains("conversation history"));
     }
 
     #[test]

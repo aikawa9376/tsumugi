@@ -177,6 +177,18 @@ fn Sheet(asked: tsumugi_core::overlay::BotSheet) -> Element {
             );
         }
     };
+    let new_chat_toggle = {
+        let mut ask = ask.clone();
+        move |event: Event<FormData>| {
+            ask(
+                Ask::SetBotNewChat {
+                    id: id(),
+                    on: event.checked(),
+                },
+                Some(Box::new(move || refresh += 1)),
+            );
+        }
+    };
     let tidy_now = {
         let mut ask = ask.clone();
         move |_| {
@@ -313,6 +325,12 @@ fn Sheet(asked: tsumugi_core::overlay::BotSheet) -> Element {
                                 onchange: nightly_toggle }
                             " Tidy the memory each night"
                         }
+                        label { title: "A Home Chat that neither works nor waits is ended and a new one started; the earlier conversation stays in the conversation history.",
+                            input { r#type: "checkbox", disabled: busy() || tidy.is_none(),
+                                checked: tidy.as_ref().is_some_and(|t| t.new_chat),
+                                onchange: new_chat_toggle }
+                            " Move to a new Home Chat after a tidy"
+                        }
                         div { class: "local-issue-actions",
                             Button { onclick: tidy_now, disabled: busy() || tidy.as_ref().is_some_and(|t| t.running),
                                 if tidy.as_ref().is_some_and(|t| t.running) { "Tidying…" } else { "Tidy now" }
@@ -357,6 +375,11 @@ fn tidied(last: &tsumugi_protocol::BotTidyLast) -> String {
     };
     if last.soul_restored {
         text.push_str(" It changed SOUL.md, which was put back.");
+    }
+    if last.chat_switched_ms.is_some() {
+        text.push_str(" The Home Chat was switched to a new one after it.");
+    } else if last.chat_left {
+        text.push_str(" The Home Chat worked or waited, so it was left as it was.");
     }
     text
 }
@@ -415,12 +438,14 @@ mod tests {
     }
 
     #[test]
-    fn the_last_tidy_is_told_with_whether_the_soul_was_put_back() {
+    fn the_last_tidy_is_told_with_whether_the_soul_was_put_back_and_what_became_of_the_home_chat() {
         let last = |changed, soul_restored| tsumugi_protocol::BotTidyLast {
             started_ms: 1,
             ended_ms: 2,
             changed,
             soul_restored,
+            chat_switched_ms: None,
+            chat_left: false,
         };
         assert_eq!(
             tidied(&last(true, false)),
@@ -431,6 +456,16 @@ mod tests {
             "The last tidy changed nothing."
         );
         assert!(tidied(&last(false, true)).ends_with("SOUL.md, which was put back."));
+        let switched = tsumugi_protocol::BotTidyLast {
+            chat_switched_ms: Some(3),
+            ..last(true, false)
+        };
+        assert!(tidied(&switched).ends_with("switched to a new one after it."));
+        let left = tsumugi_protocol::BotTidyLast {
+            chat_left: true,
+            ..last(true, false)
+        };
+        assert!(tidied(&left).ends_with("so it was left as it was."));
     }
 
     #[test]

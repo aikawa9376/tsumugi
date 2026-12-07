@@ -28,7 +28,7 @@ const CONVERSATIONS: usize = 20;
 
 /// The folder of a bot's home the tidy works from and the host keeps what it
 /// replaced in.
-fn folder(bot: &Bot) -> PathBuf {
+pub(super) fn folder(bot: &Bot) -> PathBuf {
     bot.home.join("tidy")
 }
 
@@ -62,6 +62,13 @@ pub(crate) struct Last {
     pub(crate) changed: bool,
     /// Whether the soul had to be put back.
     pub(crate) soul_restored: bool,
+    /// When the bot was switched to a new Home Chat after the tidy, or when
+    /// its next one was made new where none ran.
+    #[serde(default)]
+    pub(crate) chat_switched_ms: Option<u64>,
+    /// Whether the Home Chat was left as it was, since it worked or waited.
+    #[serde(default)]
+    pub(crate) chat_left: bool,
 }
 
 /// What the tidy of a bot did to its files, as the user reads it.
@@ -224,6 +231,31 @@ pub(crate) fn last(bot: &Bot) -> Option<Last> {
     read_json(&last_file(bot))
 }
 
+/// Whether a tidy whose session stood as `state` when it was settled ended
+/// well: its turn ended, rather than the session being stopped or gone, or
+/// the tidy running past its time.
+pub(crate) fn ended_well(state: Option<&State>) -> bool {
+    matches!(state, Some(State::Idle | State::Done))
+}
+
+/// Note in the record of the last tidy of `bot` what became of its Home Chat.
+pub(crate) fn note_chat(
+    bot: &Bot,
+    outcome: super::chat::Outcome,
+    now_ms: u64,
+) -> std::io::Result<()> {
+    use super::chat::Outcome;
+    let Some(mut last) = last(bot) else {
+        return Ok(());
+    };
+    match outcome {
+        Outcome::Switched | Outcome::Marked => last.chat_switched_ms = Some(now_ms),
+        Outcome::Left => last.chat_left = true,
+        Outcome::Gone => {}
+    }
+    write_json(&last_file(bot), &last)
+}
+
 /// What the last tidy of `bot` changed, as a diff, if it changed anything.
 pub(crate) fn last_diff(bot: &Bot) -> Option<String> {
     let last = last(bot)?;
@@ -240,12 +272,15 @@ pub(crate) fn read(
             .tidy_schedules(&bot.id)?
             .iter()
             .any(|schedule| schedule.enabled),
+        new_chat: super::chat::after_tidy(bot),
         running: running(bot).is_some(),
         last: last(bot).map(|last| tsumugi_protocol::BotTidyLast {
             started_ms: last.started_ms,
             ended_ms: last.ended_ms,
             changed: last.changed,
             soul_restored: last.soul_restored,
+            chat_switched_ms: last.chat_switched_ms,
+            chat_left: last.chat_left,
         }),
         diff: last_diff(bot).unwrap_or_default(),
     })
@@ -271,6 +306,8 @@ pub(crate) fn finish(bot: &Bot, now_ms: u64) -> std::io::Result<Finished> {
         ended_ms: now_ms,
         changed,
         soul_restored,
+        chat_switched_ms: None,
+        chat_left: false,
     };
     write_json(&last_file(bot), &last)?;
     std::fs::remove_file(running_file(bot))?;
@@ -559,7 +596,7 @@ async fn conversations_of(bot: &Bot, since_ms: u64) -> Vec<Past> {
 /// Follow the tidies that run to their end: one whose session finished its
 /// turn, ended, or ran too long is settled, its session ended, and the
 /// outcome logged. `shown` is the sessions the tree shows.
-pub(crate) async fn settle(shown: &[tsumugi_model::Session]) {
+pub(crate) async fn settle(watched: &Watched, shown: &[tsumugi_model::Session]) {
     let unknown = FOLLOWED.lock().expect("the tidies' lock").is_none();
     if unknown {
         schedule_all().await;
@@ -615,15 +652,36 @@ pub(crate) async fn settle(shown: &[tsumugi_model::Session]) {
             let _ = with_store(&root(), move |store| store.end(session)).await;
         }
         match finish(&bot, now_ms) {
-            Ok(done) => tracing::info!(
-                bot = %bot.name,
-                changed = done.last.changed,
-                soul_restored = done.last.soul_restored,
-                "a memory tidy ended"
-            ),
+            Ok(done) => {
+                tracing::info!(
+                    bot = %bot.name,
+                    changed = done.last.changed,
+                    soul_restored = done.last.soul_restored,
+                    "a memory tidy ended"
+                );
+                if ended_well(state.as_ref()) && super::chat::after_tidy(&bot) {
+                    switch_chat(watched, &bot, shown, now_ms).await;
+                }
+            }
             Err(error) => tracing::warn!(%error, bot = %bot.name, "cannot settle a memory tidy"),
         }
         forget(&id);
+    }
+}
+
+/// Switch `bot` to a new Home Chat after its tidy and note what came of it in
+/// the tidy's record.
+async fn switch_chat(watched: &Watched, bot: &Bot, shown: &[tsumugi_model::Session], now_ms: u64) {
+    match super::chat::switch(watched, bot, shown, None, true).await {
+        Ok(outcome) => {
+            tracing::info!(bot = %bot.name, ?outcome, "switched a Home Chat after a tidy");
+            if let Err(error) = note_chat(bot, outcome, now_ms) {
+                tracing::warn!(%error, bot = %bot.name, "cannot note what became of the Home Chat");
+            }
+        }
+        Err(error) => {
+            tracing::warn!(error = %error.message, bot = %bot.name, "cannot switch a Home Chat after a tidy")
+        }
     }
 }
 
@@ -778,6 +836,43 @@ mod tests {
     }
 
     #[test]
+    fn only_a_tidy_whose_turn_ended_ended_well() {
+        assert!(ended_well(Some(&State::Idle)));
+        assert!(ended_well(Some(&State::Done)));
+        assert!(!ended_well(Some(&State::Failed)), "it failed");
+        assert!(!ended_well(Some(&State::Working)), "it ran too long");
+        assert!(!ended_well(None), "it was stopped or is gone");
+    }
+
+    #[test]
+    fn the_record_of_a_tidy_keeps_what_became_of_the_home_chat() {
+        use crate::bots::chat::Outcome;
+        let dir = tempfile::tempdir().unwrap();
+        let bot = bot(dir.path());
+        std::fs::write(bot.memory(), "a\n").unwrap();
+        note_chat(&bot, Outcome::Switched, 5).unwrap();
+        assert!(last(&bot).is_none(), "no tidy has ended yet");
+        begin(&bot, SessionId::new(), 10).unwrap();
+        finish(&bot, 20).unwrap();
+        let before = last(&bot).unwrap();
+        assert_eq!((before.chat_switched_ms, before.chat_left), (None, false));
+        note_chat(&bot, Outcome::Left, 30).unwrap();
+        assert!(last(&bot).unwrap().chat_left);
+        note_chat(&bot, Outcome::Switched, 40).unwrap();
+        let after = last(&bot).unwrap();
+        assert_eq!(after.chat_switched_ms, Some(40));
+        assert_eq!((after.started_ms, after.ended_ms), (10, 20));
+        // A record written before the switch existed is read as left alone.
+        std::fs::write(
+            last_file(&bot),
+            r#"{"started_ms":1,"ended_ms":2,"changed":true,"soul_restored":false}"#,
+        )
+        .unwrap();
+        let old = last(&bot).unwrap();
+        assert_eq!((old.chat_switched_ms, old.chat_left), (None, false));
+    }
+
+    #[test]
     fn a_tidy_that_changed_the_soul_has_it_put_back() {
         let dir = tempfile::tempdir().unwrap();
         let bot = bot(dir.path());
@@ -849,6 +944,10 @@ mod tests {
             (before.nightly, before.running, before.last),
             (false, false, None)
         );
+        assert!(before.new_chat, "the switch after a tidy is on by default");
+        crate::bots::chat::set_after_tidy(&bot, false).unwrap();
+        assert!(!read(&store, &bot).unwrap().new_chat);
+        crate::bots::chat::set_after_tidy(&bot, true).unwrap();
         schedule_nightly(&mut store, &bot, 1).unwrap();
         assert!(read(&store, &bot).unwrap().nightly);
         set_nightly(&mut store, &bot, false, 2).unwrap();

@@ -33,6 +33,12 @@ fn ended(session: &Session) -> bool {
 }
 
 impl Replies {
+    /// Whether the last look found the turn of the session `id` ended waiting
+    /// for a reply.
+    pub fn awaits(&self, id: &str) -> bool {
+        self.ended.get(id).is_some_and(|e| e.awaits)
+    }
+
     /// The sessions among `sessions` whose conversation is to be read, as
     /// their turn ended lately or was not judged yet.
     pub fn to_read<'a>(
@@ -123,6 +129,16 @@ pub async fn look(sessions: &[Session]) -> BTreeSet<String> {
         .look(sessions, &read, Instant::now())
 }
 
+/// Whether the turn of the session of `id`, a tree session's id, ended
+/// waiting for the user's reply, as the last look found.
+pub fn awaits(id: &str) -> bool {
+    REPLIES
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .as_ref()
+        .is_some_and(|replies| replies.awaits(id))
+}
+
 /// Whether the conversation of `session` ends waiting for a reply; none
 /// where it cannot be read, which its agent may write down nowhere.
 async fn judge(session: &Session) -> Option<bool> {
@@ -209,6 +225,21 @@ mod tests {
         let all = read(&[("working", true), ("asking", true), ("idle", true)]);
 
         assert!(replies.look(&sessions, &all, Instant::now()).is_empty());
+    }
+
+    #[test]
+    fn what_a_look_found_of_a_session_is_asked_by_its_id() {
+        let mut replies = Replies::default();
+        let sessions = listed(&[("a", State::Done), ("b", State::Done)]);
+        replies.look(
+            &sessions,
+            &read(&[("a", true), ("b", false)]),
+            Instant::now(),
+        );
+
+        assert!(replies.awaits("a"));
+        assert!(!replies.awaits("b"));
+        assert!(!replies.awaits("unknown"));
     }
 
     #[test]

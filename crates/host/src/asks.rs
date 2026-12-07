@@ -241,6 +241,10 @@ async fn answer(watched: &Watched, judged: &watch::Sender<Judged>, ask: Ask) -> 
             .await
             .map(|()| Answer::Done)
             .map_err(|error| error.message),
+        Ask::SetBotNewChat { id, on } => crate::bots::set_new_chat(id, on)
+            .await
+            .map(|()| Answer::Done)
+            .map_err(|error| error.message),
         Ask::ReadBotTidy { id } => crate::bots::tidy_state(id)
             .await
             .map(|tidy| Answer::BotTidy { tidy })

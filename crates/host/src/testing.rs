@@ -101,6 +101,12 @@ impl RecordBuilder {
         self
     }
 
+    /// Running in the terminal `terminal`.
+    pub fn terminal(mut self, terminal: u128) -> Self {
+        self.0.terminal = Some(terminal);
+        self
+    }
+
     pub fn ended(mut self) -> Self {
         self.0.ended = true;
         self

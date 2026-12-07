@@ -330,6 +330,11 @@ fn tools() -> Vec<Value> {
             "inputSchema": {"type": "object", "properties": {}, "additionalProperties": false},
         }),
         json!({
+            "name": "reset_home_chat_after_turn",
+            "description": "Switch the bot you are to a new Home Chat once the turn you are in ends: this conversation is set aside, stays in the conversation history, and the user finds a new one in its place carrying only your memory. Call it only from your own Home Chat and only when the user asks you to tidy up and start over, after you wrote what this conversation taught you into your MEMORY.md, since the new conversation knows nothing else. Then end your turn, saying in your last message that you did; the switch is made after it, and holds for this turn alone. It is refused for a session that is not a bot's Home Chat.",
+            "inputSchema": {"type": "object", "properties": {}, "additionalProperties": false},
+        }),
+        json!({
             "name": "models",
             "description": "List the profiles a session can start from, each with its agent, the folder of its own its login is kept in, if any, and the models it accepts, and which profile a session starts from by default.",
             "inputSchema": {"type": "object", "properties": {}, "additionalProperties": false},
@@ -532,6 +537,7 @@ fn command(name: &str, arguments: Value) -> std::result::Result<Command, String>
         }
         "timeline" => Command::Timeline,
         "await_reply" => Command::AwaitReply,
+        "reset_home_chat_after_turn" => Command::ResetHomeChat,
         _ => return Err(format!("unknown tool {name}")),
     })
 }
@@ -1606,6 +1612,7 @@ mod tests {
                 "timeline_tasks",
                 "timeline",
                 "await_reply",
+                "reset_home_chat_after_turn",
                 "models"
             ]
         );
@@ -1952,6 +1959,18 @@ mod tests {
         assert_eq!(tool["inputSchema"]["additionalProperties"], false);
         let asked = command("await_reply", Value::Null).unwrap();
         assert!(matches!(asked, Command::AwaitReply));
+        assert!(!asked.acts());
+    }
+
+    #[test]
+    fn reserving_a_switch_takes_nothing_and_does_not_act_for_the_caller() {
+        let tool = tools()
+            .into_iter()
+            .find(|tool| tool["name"] == "reset_home_chat_after_turn")
+            .unwrap();
+        assert_eq!(tool["inputSchema"]["additionalProperties"], false);
+        let asked = command("reset_home_chat_after_turn", Value::Null).unwrap();
+        assert!(matches!(asked, Command::ResetHomeChat));
         assert!(!asked.acts());
     }
 

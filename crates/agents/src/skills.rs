@@ -87,6 +87,7 @@ pub struct Outcome {
 
 const START_SESSION: &str = include_str!("../plugin/skills/start-session/SKILL.md");
 const ISSUE_SUPERVISOR: &str = include_str!("../plugin/skills/issue-supervisor/SKILL.md");
+const BOT_RESET: &str = include_str!("../plugin/skills/bot-reset/SKILL.md");
 
 /// sha256 of every stub an earlier or this build wrote, by skill. A copy on
 /// disk is tsumugi's untouched one when it is only a `SKILL.md` whose digest
@@ -103,6 +104,10 @@ const RELEASED: &[(&str, &str)] = &[
     (
         "issue-supervisor",
         "8904bfed0b31b23b3a036f544d3dc5d76436b1ebb42f6713aa524f795936fbb1",
+    ),
+    (
+        "bot-reset",
+        "9b3bc7e9d2654ce30254c4d1cc7bd647642d091aaf00000e62cc7e6fbaba1eab",
     ),
 ];
 
@@ -142,6 +147,7 @@ pub fn shipped() -> Vec<Shipped> {
     [
         ("start-session", START_SESSION),
         ("issue-supervisor", ISSUE_SUPERVISOR),
+        ("bot-reset", BOT_RESET),
     ]
     .into_iter()
     .map(|(name, text)| {
@@ -419,6 +425,25 @@ mod tests {
             .into_iter()
             .find(|s| s.name == "issue-supervisor")
             .unwrap()
+    }
+
+    #[test]
+    fn bot_reset_is_shipped_as_a_stub_and_tells_the_steps_in_their_order() {
+        let skill = shipped()
+            .into_iter()
+            .find(|s| s.name == "bot-reset")
+            .unwrap();
+        assert!(skill.stub.contains("tsumugi skills get bot-reset"));
+        assert!(skill.stub.len() < 1500, "{}", skill.stub.len());
+        let text = flat(&guide(&skill, Path::new("/bin/tsumugi")));
+        let at = |word: &str| {
+            text.find(word)
+                .unwrap_or_else(|| panic!("{word} in {text}"))
+        };
+        assert!(at("`MEMORY.md`") < at("`reset_home_chat_after_turn`"));
+        assert!(at("`reset_home_chat_after_turn`") < at("End your turn"));
+        assert!(text.contains("this turn alone"), "{text}");
+        assert!(text.contains("Write nothing else: not `SOUL.md`"), "{text}");
     }
 
     #[test]

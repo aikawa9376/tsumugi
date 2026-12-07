@@ -532,6 +532,7 @@ fn label(request: &tsumugi_protocol::Request) -> String {
             Ask::OpenBotChat { .. } => "Open a bot's Home Chat".into(),
             Ask::TidyBot { .. } => "Tidy a bot's memory".into(),
             Ask::SetBotTidy { .. } => "Change a bot's nightly tidy".into(),
+            Ask::SetBotNewChat { .. } => "Change a bot's new Home Chat after a tidy".into(),
             Ask::KeepScreenshot { .. } => "Keep a screenshot".into(),
             Ask::DescribeResource { .. } => "Describe a resource".into(),
             Ask::DropResource { .. } => "Keep a resource no more".into(),

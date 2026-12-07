@@ -232,6 +232,49 @@ pub(super) async fn bot_tidy(
     }))
 }
 
+/// Reserve a switch of the caller's bot to a new Home Chat for when the turn
+/// the caller is in ends. Only a bot's running Home Chat can.
+pub(super) async fn reset_after_turn(context: &Context, caller: &Session) -> Result<Value> {
+    let (id, cwd) = (
+        caller.id,
+        caller
+            .started_in
+            .clone()
+            .unwrap_or_else(|| caller.cwd.clone()),
+    );
+    let found = context
+        .call(move |store| {
+            let projects = crate::projects::projects_root();
+            let records = store.sessions()?;
+            for mut project in store.projects()? {
+                crate::bots::homed(&mut project, &projects);
+                if let Some(bot) = project.bots.into_iter().find(|bot| bot.is_home(&cwd))
+                    && crate::bots::chat::is_home_chat(&bot, &records, id)
+                {
+                    return Ok(Some(bot.id));
+                }
+            }
+            Ok(None)
+        })
+        .await?;
+    let Some(bot) = found else {
+        return Err(Error::new(
+            Code::Refused,
+            "Only the running Home Chat of a bot can switch to a new one",
+        ));
+    };
+    let new = crate::bots::chat::reserve(&bot, caller.id, std::time::Instant::now());
+    answer(Value::String(
+        if new {
+            "Noted: you are switched to a new Home Chat once this turn ends. Write what you \
+             learned into your MEMORY.md first if you have not, then end your turn now."
+        } else {
+            "Already noted for this turn."
+        }
+        .into(),
+    ))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
