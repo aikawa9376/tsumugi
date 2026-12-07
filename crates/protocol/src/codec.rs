@@ -505,6 +505,11 @@ mod tests {
         round_trips(Ask::OpenBotChat {
             id: "b1".into(),
             fresh: true,
+            force: true,
+        });
+        round_trips(crate::Answer::BotChatReserved);
+        round_trips(crate::Answer::BotChatWaits {
+            what: "a permission".into(),
         });
         round_trips(Ask::EnterBotChat {
             project: "p1".into(),

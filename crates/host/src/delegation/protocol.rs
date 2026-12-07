@@ -435,7 +435,7 @@ pub struct BotChat {
     /// A message to send it from you once it is open, as `send` does.
     #[serde(default)]
     pub message: Option<String>,
-    /// Start a new conversation instead of resuming the last; refused while one runs.
+    /// Switch to a new conversation instead of resuming the last: the one running is ended once it neither works nor waits, the switch is reserved while it is in a turn, and it is refused while it waits for the user.
     #[serde(default)]
     pub new: bool,
 }

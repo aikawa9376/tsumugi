@@ -255,11 +255,17 @@ pub enum Ask {
         id: String,
     },
     /// Open the Home Chat of the bot of `id`: the one running, else its last
-    /// conversation, else a new one; `fresh` starts a new one.
+    /// conversation, else a new one; `fresh` switches to a new one: the one
+    /// running is ended where it stands still, and the switch is reserved
+    /// for the end of its turn where it is in one. Where it waits for the
+    /// user it is left and [`Answer::BotChatWaits`] says for what, unless
+    /// `force` ends it anyway.
     OpenBotChat {
         id: String,
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         fresh: bool,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        force: bool,
     },
     /// Open or resume the Home Chat at this external address.
     EnterBotChat {
@@ -851,6 +857,14 @@ pub enum Answer {
     /// The daemon session to select after opening a bot's Home Chat.
     BotChat {
         session: String,
+    },
+    /// A new Home Chat was asked for while the one running is in a turn: the
+    /// switch is made when the turn ends.
+    BotChatReserved,
+    /// A new Home Chat was asked for while the one running waits for the
+    /// user, for what `what` says; it was left as it is.
+    BotChatWaits {
+        what: String,
     },
     /// The terminal started, held until released.
     Terminal {

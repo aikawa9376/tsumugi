@@ -151,7 +151,7 @@ fn tools() -> Vec<Value> {
         ),
         tool(
             "bot_chat",
-            "Open a bot's Home Chat, its own session in its home, as the user does from its row: the one running, else its last conversation resumed, else a new one; `new` starts a new conversation. Give `message` to send it what you ask of it; it answers with the Home Chat's code, to `send` it more and to `wait` for its reply. A bot is named by its name or id, in your project unless you name another. To consult a fellow bot, ask one question with everything it needs and `wait` for its answer, which it sends you as a message; two sessions that consult each other are stopped after twelve messages in an hour, and then you tell the user what is still open.",
+            "Open a bot's Home Chat, its own session in its home, as the user does from its row: the one running, else its last conversation resumed, else a new one; `new` switches to a new conversation: the one running is ended and a new one opened if it neither works nor waits, the switch is reserved for the end of its turn if it is in one (the answer says `reserved`, and your message is not sent), and it is refused if it waits for the user. Give `message` to send it what you ask of it; it answers with the Home Chat's code, to `send` it more and to `wait` for its reply. A bot is named by its name or id, in your project unless you name another. To consult a fellow bot, ask one question with everything it needs and `wait` for its answer, which it sends you as a message; two sessions that consult each other are stopped after twelve messages in an hour, and then you tell the user what is still open.",
             schemars::schema_for!(super::protocol::BotChat),
         ),
         tool(

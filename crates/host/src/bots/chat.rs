@@ -1,13 +1,15 @@
-//! Switching a bot to a new Home Chat: after a tidy that ended well, or when
-//! the bot reserves it from its Home Chat for the end of its turn. The host
+//! Switching a bot to a new Home Chat: after a tidy that ended well, when
+//! the bot reserves it from its Home Chat for the end of its turn, and when
+//! someone asks for a new one by the row, the command line or a tool. The host
 //! ends a conversation only when it neither works nor waits for the user, so
-//! a switch never cuts what someone is in the middle of.
+//! a switch never cuts what someone is in the middle of unless the user said
+//! to.
 use std::collections::BTreeMap;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use tsumugi_model::bot::Bot;
-use tsumugi_model::{SessionId, State};
+use tsumugi_model::{SessionId, State, Wait};
 
 use super::Chat;
 use crate::delegation::app::{root, with_store};
@@ -64,7 +66,32 @@ pub(super) fn started(bot: &Bot) {
 /// is not in a turn, and when its last turn ended it did not wait for the
 /// user's reply (`awaits`).
 pub(crate) fn settled(state: &State, awaits: bool) -> bool {
-    matches!(state, State::Idle | State::Done | State::Failed) && !awaits
+    standing(state, awaits) == Standing::Settled
+}
+
+/// How a running Home Chat stands to a request for a new one.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Standing {
+    /// It neither works nor waits.
+    Settled,
+    /// It is in the middle of a turn, or is not known to stand still.
+    Busy,
+    /// It waits for the user, for what this says.
+    Waits(String),
+}
+
+/// How a Home Chat that stands as `state` stands, and whether its last turn
+/// `awaits` the user's reply.
+pub(crate) fn standing(state: &State, awaits: bool) -> Standing {
+    match state {
+        State::Waiting(Wait::Permission) => Standing::Waits("a permission".into()),
+        State::Waiting(Wait::Input) => Standing::Waits("an answer to its question".into()),
+        State::Waiting(Wait::Other(what)) => Standing::Waits(what.clone()),
+        State::Awaiting => Standing::Waits("a message, in `wait`".into()),
+        State::Idle | State::Done | State::Failed if awaits => Standing::Waits("your reply".into()),
+        State::Idle | State::Done | State::Failed => Standing::Settled,
+        State::Starting | State::Working | State::Background => Standing::Busy,
+    }
 }
 
 /// What a switch comes to.
@@ -145,15 +172,99 @@ pub(crate) async fn switch(
             Ok(Outcome::Marked)
         }
         Decision::End(old, terminal) => {
-            if let Some(terminal) = terminal
-                && let Err(error) = crate::daemon::daemon().end(terminal).await
-            {
-                tracing::warn!(%error, bot = %bot.name, "cannot end the Home Chat to switch");
-            }
-            with_store(&root(), move |store| store.end(old)).await?;
-            super::open_chat(watched, bot.id.clone(), true, Some(old)).await?;
+            end_and_open(watched, bot, old, terminal).await?;
             Ok(Outcome::Switched)
         }
+    }
+}
+
+/// End the Home Chat `old`, in `terminal`, and start a new one opened by it,
+/// so that a window showing the old one shows the new one.
+async fn end_and_open(
+    watched: &Watched,
+    bot: &Bot,
+    old: SessionId,
+    terminal: Option<u128>,
+) -> crate::delegation::Result<super::Opened> {
+    if let Some(terminal) = terminal
+        && let Err(error) = crate::daemon::daemon().end(terminal).await
+    {
+        tracing::warn!(%error, bot = %bot.name, "cannot end the Home Chat to switch");
+    }
+    with_store(&root(), move |store| store.end(old)).await?;
+    super::open_chat(watched, bot.id.clone(), true, Some(old)).await
+}
+
+/// What a request for a new Home Chat came to.
+#[derive(Debug, Clone)]
+pub(crate) enum NewChat {
+    /// A new one was opened: the old one, if it ran, was ended.
+    Opened(super::Opened),
+    /// The old one is in the middle of a turn, and is switched when it ends.
+    Reserved,
+    /// The old one waits for the user, for what this says, and was left.
+    Waits(String),
+}
+
+/// Open a new Home Chat of the bot of `id` as someone asked for it: where
+/// none runs, a new one; where one stands still, it is ended and a new one
+/// opened in its place; where one is in a turn, the switch is reserved for
+/// the turn's end; where one waits for the user, it is left and the caller
+/// told for what, unless `force` says to end it anyway. `opener` opens a new
+/// one where none ran.
+pub(crate) async fn new_chat(
+    watched: &Watched,
+    id: String,
+    opener: Option<SessionId>,
+    force: bool,
+) -> crate::delegation::Result<NewChat> {
+    let bot = super::known(id).await?;
+    let records = with_store(&root(), |store| store.sessions()).await?;
+    let Chat::Running(old) = super::chat_for(&bot, &records, false) else {
+        return super::open_chat(watched, bot.id, true, opener)
+            .await
+            .map(NewChat::Opened);
+    };
+    let shown = watched.host().work().tree().sessions().to_vec();
+    let stands = shown.iter().find(|s| s.delegation == Some(old));
+    // A running record the tree does not show is not known to work or wait.
+    let standing = stands.map_or(Standing::Settled, |s| {
+        standing(&s.state, crate::replies::awaits(&s.id))
+    });
+    match plan(standing, force) {
+        Plan::Reserve => {
+            reserve(&bot.id, old, Instant::now());
+            Ok(NewChat::Reserved)
+        }
+        Plan::Refuse(what) => Ok(NewChat::Waits(what)),
+        Plan::End => {
+            let terminal = records
+                .iter()
+                .find(|s| s.id == old)
+                .and_then(|s| s.terminal);
+            end_and_open(watched, &bot, old, terminal)
+                .await
+                .map(NewChat::Opened)
+        }
+    }
+}
+
+/// What a request for a new Home Chat does with one that runs.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Plan {
+    End,
+    Reserve,
+    Refuse(String),
+}
+
+/// What to do with a running Home Chat that stands as `standing`; `force`
+/// ends one that waits for the user too.
+fn plan(standing: Standing, force: bool) -> Plan {
+    match standing {
+        Standing::Settled => Plan::End,
+        Standing::Busy => Plan::Reserve,
+        Standing::Waits(_) if force => Plan::End,
+        Standing::Waits(what) => Plan::Refuse(what),
     }
 }
 
@@ -331,6 +442,52 @@ mod tests {
             decide(&Chat::Resume(Box::new(record)), &[], None, false),
             Decision::Mark
         );
+    }
+
+    #[test]
+    fn a_home_chat_stands_settled_busy_or_waiting_for_something() {
+        use tsumugi_model::Wait;
+        for state in [State::Idle, State::Done, State::Failed] {
+            assert_eq!(standing(&state, false), Standing::Settled, "{state:?}");
+            assert_eq!(
+                standing(&state, true),
+                Standing::Waits("your reply".into()),
+                "{state:?} waits for a reply"
+            );
+        }
+        for state in [State::Starting, State::Working, State::Background] {
+            assert_eq!(standing(&state, false), Standing::Busy, "{state:?}");
+        }
+        assert_eq!(
+            standing(&State::Waiting(Wait::Permission), false),
+            Standing::Waits("a permission".into())
+        );
+        assert_eq!(
+            standing(&State::Waiting(Wait::Input), false),
+            Standing::Waits("an answer to its question".into())
+        );
+        assert!(matches!(
+            standing(&State::Awaiting, false),
+            Standing::Waits(_)
+        ));
+    }
+
+    #[test]
+    fn a_request_for_a_new_home_chat_ends_what_stands_still_and_reserves_what_works() {
+        assert_eq!(plan(Standing::Settled, false), Plan::End);
+        assert_eq!(plan(Standing::Busy, false), Plan::Reserve);
+        assert_eq!(
+            plan(Standing::Busy, true),
+            Plan::Reserve,
+            "a turn is never cut, even when forced"
+        );
+    }
+
+    #[test]
+    fn a_request_for_a_new_home_chat_leaves_what_waits_for_the_user_unless_forced() {
+        let waits = || Standing::Waits("a permission".into());
+        assert_eq!(plan(waits(), false), Plan::Refuse("a permission".into()));
+        assert_eq!(plan(waits(), true), Plan::End);
     }
 
     #[test]

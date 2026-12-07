@@ -384,12 +384,11 @@ fn a_bot_is_made_from_its_project_and_changed_reset_or_deleted_from_its_row() {
     let reset = on_bot().send(perform(Action::BotReset));
     assert_eq!(
         reset.last_effects(),
-        [Effect::ChangeProject {
+        [Effect::NewBotChat {
             environment: here(),
-            ask: tsumugi_protocol::Ask::OpenBotChat {
-                id: "b1".into(),
-                fresh: true
-            },
+            id: "b1".into(),
+            name: "Reviewer".into(),
+            force: false,
         }]
     );
     let tidying = on_bot().send(perform(Action::BotTidy));
@@ -408,6 +407,38 @@ fn a_bot_is_made_from_its_project_and_changed_reset_or_deleted_from_its_row() {
 }
 
 #[test]
+fn a_new_home_chat_that_waits_for_the_user_is_asked_about_and_ended_only_on_yes() {
+    let waiting = crate::overlay::confirm::Ask::NewBotChat {
+        environment: here(),
+        id: "b1".into(),
+        name: "Reviewer".into(),
+        what: "a permission".into(),
+    };
+    let (_, title, text, _) = waiting.dialog();
+    let asking = || a_bot(true).send(Msg::Confirm(Box::new(waiting.clone())));
+    assert!(title.contains("Reviewer"), "{title}");
+    assert!(
+        text.contains("a permission"),
+        "it names what it waits for: {text}"
+    );
+    let yes = asking().send(Msg::ConfirmAnswer(true));
+    assert_eq!(
+        yes.last_effects(),
+        [Effect::NewBotChat {
+            environment: here(),
+            id: "b1".into(),
+            name: "Reviewer".into(),
+            force: true,
+        }]
+    );
+    let no = asking().send(Msg::ConfirmAnswer(false));
+    assert!(
+        no.last_effects().is_empty(),
+        "no leaves the Home Chat as it is"
+    );
+}
+
+#[test]
 fn opening_a_bot_shows_its_home_chat_running_or_asks_the_work_host_for_one() {
     let open = || Msg::OpenRow {
         item: bot_row(),
@@ -421,7 +452,8 @@ fn opening_a_bot_shows_its_home_chat_running_or_asks_the_work_host_for_one() {
             environment: here(),
             ask: tsumugi_protocol::Ask::OpenBotChat {
                 id: "b1".into(),
-                fresh: false
+                fresh: false,
+                force: false
             },
         }]
     );

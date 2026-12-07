@@ -7,6 +7,7 @@ use tsumugi_model::bot::Bot;
 
 use super::Context;
 use super::serve::answer;
+use crate::bots::chat::NewChat;
 use crate::delegation::store::Store;
 use crate::delegation::{Code, Error, Result, Session, protocol};
 
@@ -198,9 +199,29 @@ pub(super) async fn bot_chat(
     asked: protocol::BotChat,
 ) -> Result<Value> {
     let bot = named_for(context, caller, asked.project, asked.bot).await?;
-    let opened =
-        crate::bots::open_chat(&context.watched, bot.id.clone(), asked.new, Some(caller.id))
-            .await?;
+    let opened = if asked.new {
+        match crate::bots::chat::new_chat(&context.watched, bot.id.clone(), None, false).await? {
+            NewChat::Opened(opened) => opened,
+            NewChat::Reserved => {
+                return answer(serde_json::json!({
+                    "bot": crate::bots::view(&bot),
+                    "chat": "reserved",
+                    "note": "The Home Chat is in the middle of a turn, so it is reserved: it switches to a new one when the turn ends. Your message, if any, was not sent; ask again with `bot_chat` once it has.",
+                }));
+            }
+            NewChat::Waits(what) => {
+                return Err(Error::new(
+                    Code::Refused,
+                    format!(
+                        "{}'s Home Chat waits for {what}, so it was left as it is; the user decides whether to end it",
+                        bot.name
+                    ),
+                ));
+            }
+        }
+    } else {
+        crate::bots::open_chat(&context.watched, bot.id.clone(), false, Some(caller.id)).await?
+    };
     let chat = opened.session;
     if let Some(message) = asked.message.filter(|m| !m.trim().is_empty()) {
         let (from, to) = (caller.id, chat.id);

@@ -13,6 +13,7 @@ use tsumugi_protocol::{
     Answer, Ask, ConfigFile, FileText, GitOp, HostPath, SessionStart, TerminalStart,
 };
 
+use crate::bots::chat::NewChat;
 use crate::delegation::app as delegation;
 use crate::execution::{COLS, ROWS, StartRequest, TerminalStartRequest, spawn_may_have_happened};
 use crate::scratch;
@@ -253,7 +254,19 @@ async fn answer(watched: &Watched, judged: &watch::Sender<Judged>, ask: Ask) -> 
             .await
             .map(|_| Answer::Done)
             .map_err(|error| error.message),
-        Ask::OpenBotChat { id, fresh } => crate::bots::open_chat(watched, id, fresh, None)
+        Ask::OpenBotChat {
+            id,
+            fresh: true,
+            force,
+        } => crate::bots::chat::new_chat(watched, id, None, force)
+            .await
+            .map(|asked| match asked {
+                NewChat::Opened(_) => Answer::Done,
+                NewChat::Reserved => Answer::BotChatReserved,
+                NewChat::Waits(what) => Answer::BotChatWaits { what },
+            })
+            .map_err(|error| error.message),
+        Ask::OpenBotChat { id, .. } => crate::bots::open_chat(watched, id, false, None)
             .await
             .map(|_| Answer::Done)
             .map_err(|error| error.message),

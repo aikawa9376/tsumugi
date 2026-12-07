@@ -902,10 +902,16 @@ pub(crate) fn perform(
             None => Vec::new(),
         },
         Action::BotReset => match bot_here(state, cur.filter(|_| on_list)) {
-            Some((environment, _, id)) => vec![Effect::ChangeProject {
-                environment,
-                ask: tsumugi_protocol::Ask::OpenBotChat { id, fresh: true },
-            }],
+            Some((environment, project, id)) => {
+                let name = crate::tree::listed_bot(state.hosts.work(&environment), &project, &id)
+                    .map_or_else(|| "the bot".to_owned(), |bot| bot.name.clone());
+                vec![Effect::NewBotChat {
+                    environment,
+                    id,
+                    name,
+                    force: false,
+                }]
+            }
             None => Vec::new(),
         },
         Action::BotTidy => match bot_here(state, cur.filter(|_| on_list)) {

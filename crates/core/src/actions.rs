@@ -623,7 +623,7 @@ pub static ACTIONS: &[ActionSpec] = &[
     S::new(A::BotEdit, "bot.edit", "open the sheet of the bot selected in the tree, or of the bot whose Home Chat is selected: change its name, description, profile and model, open its SOUL.md or MEMORY.md in Neovim, or delete it ([details](bots.md#making-a-bot))")
         .icon(Icon::Pencil)
         .row("Bot…", Start),
-    S::new(A::BotReset, "bot.reset", "start a new Home Chat of the bot selected in the tree once none runs; its earlier conversations stay in the conversation history ([details](bots.md#home-chat))")
+    S::new(A::BotReset, "bot.reset", "switch the bot selected in the tree to a new Home Chat: the one running is ended once it neither works nor waits, its earlier conversations stay in the conversation history ([details](bots.md#switching-a-home-chat))")
         .icon(Icon::MessagePlus)
         .row("New Home Chat", Start),
     S::new(A::BotTidy, "bot.tidy", "tidy the memory of the bot selected in the tree now, in a session of its own, unless its Home Chat is in a turn or a tidy of it runs ([details](bots.md#tidying-the-memory))")
