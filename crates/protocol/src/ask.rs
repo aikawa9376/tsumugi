@@ -240,6 +240,12 @@ pub enum Ask {
         id: String,
         on: bool,
     },
+    /// Turn on or off the switch of the bot of `id` to a new Home Chat after
+    /// a tidy. A host that speaks [`crate::HOME_CHAT_RESET`] is asked.
+    SetBotNewChat {
+        id: String,
+        on: bool,
+    },
     /// Read how the memory of the bot of `id` is tidied.
     ReadBotTidy {
         id: String,
@@ -770,6 +776,10 @@ impl Ask {
 pub struct BotTidy {
     /// Whether its nightly tidy is on.
     pub nightly: bool,
+    /// Whether a tidy that ended well is followed by a switch to a new Home
+    /// Chat.
+    #[serde(default = "yes", skip_serializing_if = "is_yes")]
+    pub new_chat: bool,
     /// Whether a tidy of it runs.
     pub running: bool,
     /// How the last tidy ended; none before the first.
@@ -787,6 +797,20 @@ pub struct BotTidyLast {
     pub changed: bool,
     /// Whether the soul had to be put back.
     pub soul_restored: bool,
+    /// When the bot was switched to a new Home Chat after it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chat_switched_ms: Option<u64>,
+    /// Whether the Home Chat was left as it was, since it worked or waited.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub chat_left: bool,
+}
+
+fn yes() -> bool {
+    true
+}
+
+fn is_yes(on: &bool) -> bool {
+    *on
 }
 
 /// What came of an ask.

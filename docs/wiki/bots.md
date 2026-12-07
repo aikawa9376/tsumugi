@@ -68,10 +68,31 @@
 | --- | --- |
 | 今すぐ整理する | ボットのシートの **Tidy now**、またはボットの行を右クリック → **Tidy memory** |
 | 毎晩の整理をオン/オフする | ボットのシートの切り替え |
+| 整理のあとの新しい Home Chat をオン/オフする | ボットのシートの **Move to a new Home Chat after a tidy**（既定はオン） |
 | 前回の整理が何を変えたか見る | ボットのシート（メモリが失った行・増えた行と、終わり方が出る） |
-| コマンドで | `tsumugi bot tidy <bot> --project <project> [--last \| --on \| --off]` |
+| コマンドで | `tsumugi bot tidy <bot> --project <project> [--last \| --on \| --off \| --new-chat \| --keep-chat]` |
 
 毎晩の整理は、作業マシンの時刻で 03:00〜08:00 の間に 1 回、ボットごとに [スケジュール](agents.md#スケジュール)として作られ、有効になっています。一時停止・変更・削除は普通のスケジュールと同じです。自分で削除したスケジュールは、毎晩の整理をまたオンにしない限り作り直されません。ボットが忙しいときの時刻は、猶予の間はターンが終わるのを待ち、それを過ぎればスキップされます。
+
+### 整理のあとの新しい Home Chat
+
+Home Chat は話すたびに長くなり、毎ターン全部を読み直すので、遅く高くなります。自動の要約でも細かい経緯が抜け、古い前提がぼやけて残ります。引き継ぐべきことは `MEMORY.md` にあるので、Home Chat は区切ってかまいません。
+
+- 整理が終わったあと、ボットの Home Chat が **作業中でも待ち（質問・許可・`wait`・あなたの返事待ち）でもなければ**、新しい Home Chat に切り替わります。前の会話は消えず、[会話の履歴](sessions.md#過去の会話を再開する)から開けます。
+- 今そのボットの Home Chat のタブを見ていれば、新しい Home Chat がそのタブの代わりに開きます。見ていなければ、ほかのタブの後ろに開きます。動いている Home Chat がなければ、次に開く Home Chat が新しいものになります。
+- 作業中や待ちのときは切り替えず、次の整理のあとに回します。整理を止めた・長すぎた・失敗したときも切り替えません。
+- いつ切り替えたか、または切り替えずに残したかは、前回の整理の記録（シートの **Show last tidy**、`tsumugi bot tidy --last`）に出ます。
+- ボットごとにオフにできます（既定はオン）。
+- 新しい Home Chat は、新しいものだと伝えられます。前の会話は見えないので、そこで決めたことはメモリにあるものだけが頼りです。
+
+### 手で「片付けて区切る」
+
+Home Chat の中で、ボットにこう頼めます。「メモリに整理して書いて、新しい Home Chat にして」。Claude Code では `/bot-reset` のスキル（`tsumugi skills install` で入る）でも呼べます。ボットは、この会話で学んだことを `MEMORY.md` に書いてから `reset_home_chat_after_turn` を呼び、ターンを終えます。ターンが終わると新しい Home Chat に切り替わります。
+
+- 切り替えは予約したターンのためだけのものです。ターンの終わりを待たずに切り替わることはありません。
+- ボットが最後に質問してターンを終えても、あなたが頼んだことなので切り替わります。
+- ボットの Home Chat 以外のセッションは、この道具を断られます。
+- Claude Code 以外のボットには、同じ手順がボットの指示として伝わります。
 
 ## ボット自身のスキル
 
@@ -113,6 +134,7 @@ Tsumugi が始めたセッションは、`tsumugi` の道具でプロジェク�
 | `bots` | プロジェクトのボットを一覧（ID、名前、説明、ロール、プロファイル、モデル、ホーム、オンのコネクターとサインイン状況、動いている Home Chat のコード） |
 | `bot_chat` | ボットの Home Chat を開く。伝言を付ければ送られ、`wait` で返事を待てる |
 | `bot_tidy` | ボットのメモリを今すぐ整理する |
+| `reset_home_chat_after_turn` | ボット自身の Home Chat が、ターンが終わったら新しい Home Chat に切り替わるよう予約する（そのターンかぎり） |
 | `start_session` に `bot` | そのボットとしてセッションを始める（`resume`・`attempts` とは併用できない） |
 | `create_local_issue` に `bot` | そのボットが率いるタスクとして保存する。あなたが頼んだときに限り `start_local_issue` / `start_task` でキューに入れる（[タスク](projects.md#エージェントにタスクを始めてもらう)） |
 
@@ -131,7 +153,7 @@ tsumugi bot edit <bot> --project <project> [--name <name>] [--description <text>
 tsumugi bot roles
 tsumugi bot delete <bot> --project <project>
 tsumugi bot chat <bot> --project <project> [--new]
-tsumugi bot tidy <bot> --project <project> [--last | --on | --off]
+tsumugi bot tidy <bot> --project <project> [--last | --on | --off | --new-chat | --keep-chat]
 ```
 
 ## コネクター（Slack・Google Workspace）

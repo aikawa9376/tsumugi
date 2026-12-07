@@ -12,6 +12,7 @@ use crate::delegation::store::{BotChange, Store};
 use crate::delegation::{Code, Error, Session};
 use crate::watch::Watched;
 
+pub(crate) mod chat;
 mod external;
 pub(crate) mod tidy;
 pub(crate) use external::{Delivered, MAX_MESSAGE, accepts_external_prompt, draft, prompt};
@@ -350,7 +351,12 @@ pub(crate) async fn open_chat(
         ));
     }
     let records = with_store(&root(), |store| store.sessions()).await?;
+    // A switch due while none ran makes the next Home Chat a new one.
+    let fresh = fresh || chat::fresh_next(&bot);
     let chat = chat_for(&bot, &records, fresh);
+    let earlier = records.iter().any(|s| {
+        bot.is_home(s.started_in.as_deref().unwrap_or(&s.cwd)) && s.conversation.is_some()
+    });
     let settings = crate::settings::current();
     let mut request = match &chat {
         Chat::Running(id) => {
@@ -403,14 +409,15 @@ pub(crate) async fn open_chat(
     };
     request.name = bot.name.clone();
     request.name_given = true;
-    request.persona = Some(
-        persona_with(
-            &bot,
-            true,
-            Some(tsumugi_model::connector::taken_by(request.agent)),
-        )
-        .await,
-    );
+    let mut persona = persona_with(
+        &bot,
+        true,
+        Some(tsumugi_model::connector::taken_by(request.agent)),
+    )
+    .await;
+    persona.push_str("\n\n");
+    persona.push_str(&bot::home_chat_told(matches!(chat, Chat::Start) && earlier));
+    request.persona = Some(persona);
     request.connectors = connectors(&bot);
     request.permissions = AgentPermissions::Default;
     request.env = crate::daemon::agent_env();
@@ -432,6 +439,7 @@ pub(crate) async fn open_chat(
     let started = crate::starting::start(host, &settings, opener, place, request)
         .await
         .map_err(|failure| Error::new(Code::Refused, failure.message))?;
+    chat::started(&bot);
     watched.relist();
     let session = ChatSession {
         id: started.recorded.id,
@@ -493,6 +501,18 @@ pub(crate) async fn set_nightly_tidy(
     crate::schedules::publish(watched)
         .await
         .map_err(Error::storage)
+}
+
+/// Turn the switch of the bot of `id` to a new Home Chat after a tidy on or
+/// off.
+pub(crate) async fn set_new_chat(id: String, on: bool) -> crate::delegation::Result<()> {
+    let bot = known(id).await?;
+    chat::set_after_tidy(&bot, on).map_err(|e| {
+        Error::new(
+            Code::Refused,
+            format!("cannot change {}: {e}", bot.home.display()),
+        )
+    })
 }
 
 /// How the memory of the bot of `id` is tidied.

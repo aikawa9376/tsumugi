@@ -11,7 +11,7 @@ use crate::delegation::Error;
 use crate::delegation::store::BotChange;
 use crate::watch::Watched;
 
-const USAGE: &str = "usage: tsumugi bot <list | roles | show <bot> | create --name <name> [--description <text>] [--role <role>] [--profile <profile>] [--model <model>] | edit <bot> [--name <name>] [--description <text>] [--role <role> | --no-role] [--profile <profile> | --default-profile] [--model <model> | --default-model] | delete <bot> | chat <bot> [--new] | tidy <bot> [--last | --on | --off] | prompt <bot-id> [--slack-reply] | reply-draft <bot-id> --session <session-id> --reference <reference> [--slack-reply] | connector …> --project <project> [--json] [--instance <name>]";
+const USAGE: &str = "usage: tsumugi bot <list | roles | show <bot> | create --name <name> [--description <text>] [--role <role>] [--profile <profile>] [--model <model>] | edit <bot> [--name <name>] [--description <text>] [--role <role> | --no-role] [--profile <profile> | --default-profile] [--model <model> | --default-model] | delete <bot> | chat <bot> [--new] | tidy <bot> [--last | --on | --off | --new-chat | --keep-chat] | prompt <bot-id> [--slack-reply] | reply-draft <bot-id> --session <session-id> --reference <reference> [--slack-reply] | connector …> --project <project> [--json] [--instance <name>]";
 
 #[derive(Debug, PartialEq, Eq)]
 struct Asked {
@@ -62,6 +62,8 @@ enum Tidying {
     Now,
     Last,
     Nightly(bool),
+    /// Whether a tidy that ended well is followed by a new Home Chat.
+    NewChat(bool),
 }
 
 fn parse(args: &[String]) -> Option<Asked> {
@@ -104,6 +106,8 @@ fn parse(args: &[String]) -> Option<Asked> {
             ("tidy", "--last") if tidying.is_none() => tidying = Some(Tidying::Last),
             ("tidy", "--on") if tidying.is_none() => tidying = Some(Tidying::Nightly(true)),
             ("tidy", "--off") if tidying.is_none() => tidying = Some(Tidying::Nightly(false)),
+            ("tidy", "--new-chat") if tidying.is_none() => tidying = Some(Tidying::NewChat(true)),
+            ("tidy", "--keep-chat") if tidying.is_none() => tidying = Some(Tidying::NewChat(false)),
             ("reply-draft", "--session") if session.is_none() => session = Some(value()?),
             ("reply-draft", "--reference") if reference.is_none() => reference = Some(value()?),
             ("prompt" | "reply-draft", "--slack-reply") if !slack_reply => slack_reply = true,
@@ -259,6 +263,8 @@ enum Shown {
     TidyLast(Bot, Option<(crate::bots::tidy::Last, String)>),
     /// Whether the nightly tidy is on now.
     Nightly(Bot, bool),
+    /// Whether a tidy is followed by a new Home Chat now.
+    NewChat(Bot, bool),
 }
 
 async fn carry_out(
@@ -339,6 +345,10 @@ async fn carry_out(
                         .map_err(Error::storage)?;
                     Shown::Nightly(found, on)
                 }
+                Tidying::NewChat(on) => {
+                    bots::set_new_chat(found.id.clone(), on).await?;
+                    Shown::NewChat(found, on)
+                }
             }
         }
         What::Prompt { bot, slack_reply } => Shown::Prompt(
@@ -384,10 +394,13 @@ fn render(shown: &Shown, json: bool) -> String {
                     "ended_ms": last.ended_ms,
                     "changed": last.changed,
                     "soul_restored": last.soul_restored,
+                    "chat_switched_ms": last.chat_switched_ms,
+                    "chat_left": last.chat_left,
                     "diff": diff,
                 })),
             }),
             Shown::Nightly(bot, on) => json!({"bot": view(bot), "nightly_tidy": on}),
+            Shown::NewChat(bot, on) => json!({"bot": view(bot), "new_chat_after_tidy": on}),
         };
         return json!({"ok": true, "result": result}).to_string();
     }
@@ -426,6 +439,11 @@ fn render(shown: &Shown, json: bool) -> String {
             if last.soul_restored {
                 text.push_str("\nIt changed SOUL.md, which was put back.");
             }
+            if last.chat_switched_ms.is_some() {
+                text.push_str("\nThe Home Chat was switched to a new one after it.");
+            } else if last.chat_left {
+                text.push_str("\nThe Home Chat worked or waited, so it was left as it was.");
+            }
             if !diff.is_empty() {
                 text.push('\n');
                 text.push_str(diff.trim_end());
@@ -435,6 +453,12 @@ fn render(shown: &Shown, json: bool) -> String {
         Shown::Nightly(bot, true) => format!("{}'s memory is tidied each night", bot.name),
         Shown::Nightly(bot, false) => {
             format!("{}'s memory is no longer tidied each night", bot.name)
+        }
+        Shown::NewChat(bot, true) => {
+            format!("{} moves to a new Home Chat after each tidy", bot.name)
+        }
+        Shown::NewChat(bot, false) => {
+            format!("{} keeps its Home Chat after a tidy", bot.name)
         }
     }
 }
@@ -703,7 +727,19 @@ mod tests {
             tidy(Tidying::Nightly(true))
         );
         assert_eq!(
+            asked(&["tidy", "rev", "--project", "ec", "--keep-chat"]),
+            tidy(Tidying::NewChat(false))
+        );
+        assert_eq!(
+            asked(&["tidy", "rev", "--project", "ec", "--new-chat"]),
+            tidy(Tidying::NewChat(true))
+        );
+        assert_eq!(
             asked(&["tidy", "rev", "--project", "ec", "--on", "--off"]),
+            None
+        );
+        assert_eq!(
+            asked(&["tidy", "rev", "--project", "ec", "--on", "--keep-chat"]),
             None
         );
         assert_eq!(asked(&["chat", "rev", "--project", "ec", "--off"]), None);
@@ -727,6 +763,8 @@ mod tests {
             ended_ms: 2,
             changed: true,
             soul_restored: true,
+            chat_switched_ms: Some(3),
+            chat_left: false,
         };
         let shown = render(
             &Shown::TidyLast(bot.clone(), Some((last, "- a\n+ b\n".into()))),
@@ -737,6 +775,7 @@ mod tests {
             "{shown}"
         );
         assert!(shown.contains("SOUL.md"), "{shown}");
+        assert!(shown.contains("switched to a new one"), "{shown}");
         assert!(render(&Shown::TidyLast(bot, None), false).contains("not been tidied"));
     }
 }

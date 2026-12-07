@@ -140,6 +140,7 @@ async fn dispatch(context: &Context, request: Request) -> Result<Value> {
         Command::Bots(asked) => super::bots::bots(context, &caller, asked).await,
         Command::BotChat(asked) => super::bots::bot_chat(context, &caller, asked).await,
         Command::BotTidy(asked) => super::bots::bot_tidy(context, &caller, asked).await,
+        Command::ResetHomeChat => super::bots::reset_after_turn(context, &caller).await,
         Command::RemoveResource(asked) => super::commands::remove_resource(context, asked).await,
         Command::WorktreeCheckpoint(asked) => {
             super::commands::worktree_checkpoint(context, &caller, asked).await

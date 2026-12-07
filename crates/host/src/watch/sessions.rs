@@ -45,7 +45,8 @@ pub(super) async fn watch(mut watched: Watched) {
                 if let Err(error) = crate::delegation::app::follow_workers(&sessions).await {
                     tracing::warn!(%error, "cannot tell supervisors how their workers stand");
                 }
-                crate::bots::tidy::settle(&sessions).await;
+                crate::bots::tidy::settle(&watched, &sessions).await;
+                crate::bots::chat::follow(&watched, &sessions).await;
                 if let Err(error) = crate::schedules::wake(&watched, &sessions).await {
                     tracing::warn!(%error, "cannot wake the sessions schedules tick");
                 }

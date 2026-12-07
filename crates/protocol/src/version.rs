@@ -40,6 +40,11 @@ pub const ISSUE_HIDE: Version = Version(28);
 /// host that does not speak it is never sent the ask, which it could not read.
 pub const ISSUE_DONE: Version = Version(29);
 
+/// The first work protocol with the ask that turns on and off the switch to a
+/// new Home Chat after a tidy. A client that does not speak it is never sent
+/// the ask, which a host could not read.
+pub const HOME_CHAT_RESET: Version = Version(30);
+
 /// The versions this build speaks, oldest first.
 pub const SPOKEN: &[Version] = &[
     Version(20),
@@ -52,6 +57,7 @@ pub const SPOKEN: &[Version] = &[
     QUEUE_NOW,
     ISSUE_HIDE,
     ISSUE_DONE,
+    HOME_CHAT_RESET,
 ];
 
 /// The version two peers work in: the newest both speak, or none.
@@ -229,4 +235,15 @@ fn clients_without_the_profiles_ask_can_still_speak_to_the_work_host() {
         Some(PROFILE_USAGE)
     );
     assert!(PROFILE_USAGE > QUESTION_ANSWER);
+}
+
+#[cfg(test)]
+#[test]
+fn clients_without_the_new_chat_switch_can_still_speak_to_the_work_host() {
+    assert_eq!(agree(SPOKEN, &[ISSUE_DONE]), Some(ISSUE_DONE));
+    assert_eq!(
+        agree(SPOKEN, &[ISSUE_DONE, HOME_CHAT_RESET]),
+        Some(HOME_CHAT_RESET)
+    );
+    assert!(HOME_CHAT_RESET > ISSUE_DONE);
 }

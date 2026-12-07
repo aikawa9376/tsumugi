@@ -130,6 +130,8 @@ pub enum Command {
     Timeline,
     /// The caller says the turn it ends waits for the user's reply.
     AwaitReply,
+    /// A bot's Home Chat reserves a switch to a new one for when its turn ends.
+    ResetHomeChat,
     /// The oldest message waiting for the caller, as its agent is to read it.
     Next,
     Delivered {
