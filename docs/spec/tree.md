@@ -40,6 +40,25 @@ directory it runs in. A repository taken out of its last project is listed as
 a project of its own again while it is kept in the tree
 ([below](#workspaces-and-worktrees)); one added to a project leaves its own.
 
+A bot's row stands for its Home Chat while the bot has just one: the row
+carries the session's code, state mark, unread bold and badges, opens it, and
+offers the session's own actions beside the bot's (restart, mark as unread,
+stop), so the same name is not listed twice. A bot with several Home Chats
+lists each under its row as "Home Chat" with its code, and one with none
+opens a new one when chosen ([the Home Chat](bots.md#home-chat)).
+
+The rows of a project's tasks and issues keep the title first. How the work
+stands is the mark before the number, told by its shape and colour (open,
+queued, starting or running, waiting, done, failed, closed) and in words by
+its tip, never as words in the row. What follows the title is a few small
+marks that give way before the title does: a priority that is not normal, up
+for high and down for low; a chain with how many issues it still waits for,
+whose titles its tip names; and, on a task, the bot that leads it. A local
+issue says it is local by a mark only where the repository's GitHub issues are
+listed beside it, not inside a project. The buttons that start an issue and
+take it off the list show while the pointer is on the row or the row is
+selected.
+
 A row of work on a machine other than this computer is marked with the
 machine's mark, and names the machine when the pointer rests on it. While
 the machine cannot be reached, the mark says so, with how old its work is.
@@ -104,8 +123,7 @@ EC Platform                  ← a named project
 │       ├── lead-oauth
 │       └── api              ← the task's worktree of api
 ├── Bots
-│   └── Reviewer             ← a bot, with its Home Chat under it
-│       └── Reviewer
+│   └── Reviewer             ← a bot; its row is its Home Chat's too
 ├── Repositories
 │   ├── api  main            ← a repository: its main checkout, on main
 │   │   ├── Files
