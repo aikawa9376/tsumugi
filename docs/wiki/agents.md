@@ -14,7 +14,7 @@ Claude Code、Codex、Pi、OpenCode に加えて、Cursor CLI も同じ道具を
 | `timeline_tasks`、`timeline` | 計画と進み具合の記録 | [タイムライン](#タイムライン) |
 | `create_local_issue`、`local_issues`、`local_issue`、`order_local_issue`、`close_local_issue`、`done_local_issue`、`reopen_local_issue`、`cancel_local_issue`、`hide_local_issue`、`unhide_local_issue` | ローカル issue の保存・閲覧・並べ替え・閉じる（やめた）・done にする（やりきった）・開き直す・取り消す・一覧から外す/戻す | [ローカル issue](#ローカル-issue) |
 | `start_local_issue`、`start_task`、`add_task_repository` | あなたが頼んだときのタスクの開始、タスクのリーダーがリポジトリを足す | [プロジェクトとタスク](projects.md) |
-| `bots`、`bot_chat`、`bot_tidy` | プロジェクトのボットの一覧・Home Chat・メモリの整理 | [ボット](bots.md#エージェントからボットを使う) |
+| `bots`、`bot_chat`、`bot_tidy`、`reset_home_chat_after_turn` | プロジェクトのボットの一覧・Home Chat・メモリの整理・Home Chat の区切り | [ボット](bots.md#エージェントからボットを使う) |
 | `await_reply` | 「言葉で質問したので、このターンはあなたの返事を待つ」と伝える | [下](#返事を待つawait_reply) |
 | `request_gate`、`cleanup_worktrees`、`merge_worktree` | ゲート、worktree の片付け、worktree のマージ | [ゲート](#セントラルゲート)、[Git](git.md) |
 | `review`、`annotate` | 変更への行コメントを読む、メモを残す | [レビュー](review.md#差分に一緒に出るもの) |
@@ -212,7 +212,7 @@ tsumugi schedule remove <番号>
 
 ## スキル
 
-Tsumugi は、エージェントが読むスキル（隣にセッションを開く方法、リーダーの手順の `issue-supervisor` など）を同梱しています。
+Tsumugi は、エージェントが読むスキル（隣にセッションを開く方法、リーダーの手順の `issue-supervisor`、ボットが Home Chat を区切る `bot-reset` など）を同梱しています。
 
 ```sh
 tsumugi skills                     # 一覧
