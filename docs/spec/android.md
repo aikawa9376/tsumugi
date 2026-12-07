@@ -88,6 +88,12 @@ code block, takes the drag first. Each page keeps its scroll position while the
 other is shown. The buttons are named Conversation and Timeline, and the one
 shown is announced as selected.
 
+Swiping right on the conversation, past its left edge, goes back one level: to
+the session that opened it when it is a worker, and to the list of sessions
+otherwise. Beside the list that leaves no session selected. A code block that
+scrolls sideways takes the drag first, and the timeline's swipe right still
+returns to the conversation.
+
 The conversation reads as the window's
 ([reading a conversation](content.md#reading-a-conversation)) does. What the
 user and the agent said, and what the agent thought, is drawn as Markdown:

@@ -65,6 +65,22 @@ class SessionTreeTest {
     }
 
     @Test
+    fun back_from_a_worker_goes_to_the_session_that_opened_it_and_from_any_other_to_the_list() {
+        val tree = SessionTree(listOf(lead, worker, helper))
+        assertEquals("worker", tree.backTarget(helper))
+        assertEquals("lead", tree.backTarget(worker))
+        assertEquals(null, tree.backTarget(lead))
+    }
+
+    @Test
+    fun back_goes_to_the_list_when_the_opener_is_not_listed_or_would_loop() {
+        assertEquals(null, SessionTree(listOf(worker)).backTarget(worker))
+        val a = testSession("a", name = "A").copy(parent = "b", parentName = "B")
+        val b = testSession("b", name = "B").copy(parent = "a", parentName = "A")
+        assertEquals(null, SessionTree(listOf(a, b)).backTarget(a))
+    }
+
+    @Test
     fun a_worker_is_badged_by_whom_it_reports_to_in_the_idle_tone() {
         assertEquals(
             SessionStatusInfo("Reporting to Leader", StatusTone.Idle),
