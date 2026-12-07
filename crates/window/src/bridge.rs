@@ -1465,6 +1465,12 @@ impl AppCtx {
                     }
                 });
             }
+            Effect::NewBotChat {
+                environment,
+                id,
+                name,
+                force,
+            } => self.new_bot_chat(environment, id, name, force),
             Effect::DropResource { environment, id } => {
                 let app = *self;
                 let dropped = app.ask_in(&environment, Ask::DropResource { id });
@@ -1893,6 +1899,48 @@ impl AppCtx {
     /// Show `text` in the status line for a while.
     pub(crate) fn notice(&self, text: String) {
         self.dispatch(Msg::Notice(text));
+    }
+
+    /// Ask for a new Home Chat of the bot of `id`, called `name`, to take the
+    /// place of the one running. One in a turn is switched when the turn ends,
+    /// which is said; one that waits for the user is asked about, unless
+    /// `force` ends it.
+    pub(crate) fn new_bot_chat(
+        &self,
+        environment: EnvironmentId,
+        id: String,
+        name: String,
+        force: bool,
+    ) {
+        let app = *self;
+        let asked = app.ask_in(
+            &environment,
+            Ask::OpenBotChat {
+                id: id.clone(),
+                fresh: true,
+                force,
+            },
+        );
+        spawn(async move {
+            match asked.await {
+                Answer::Done => {}
+                Answer::BotChatReserved => app.notice(format!(
+                    "{name}'s Home Chat is in a turn; it switches to a new one when the turn ends"
+                )),
+                Answer::BotChatWaits { what } => {
+                    app.dispatch(Msg::Confirm(Box::new(
+                        tsumugi_core::overlay::confirm::Ask::NewBotChat {
+                            environment,
+                            id,
+                            name,
+                            what,
+                        },
+                    )));
+                }
+                Answer::Failed { text } | Answer::Unconfirmed { text } => app.notice(text),
+                answer => app.notice(format!("the work host answered {answer:?}")),
+            }
+        });
     }
 }
 

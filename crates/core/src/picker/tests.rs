@@ -2157,6 +2157,7 @@ fn choosing_a_bot_opens_its_home_chat_and_its_soul_or_memory_as_a_file() {
             ask: tsumugi_protocol::Ask::OpenBotChat {
                 id: "b1".into(),
                 fresh: false,
+                force: false,
             },
         }
     );

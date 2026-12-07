@@ -37,6 +37,8 @@ enum What {
     Chat {
         bot: String,
         fresh: bool,
+        /// End a Home Chat that waits for the user to open the new one.
+        force: bool,
     },
     /// Tidy the bot's memory now, show what the last tidy changed, or turn
     /// its nightly tidy on or off.
@@ -68,7 +70,7 @@ enum Tidying {
 
 fn parse(args: &[String]) -> Option<Asked> {
     let (verb, mut rest) = args.split_first()?;
-    let (mut json, mut fresh) = (false, false);
+    let (mut json, mut fresh, mut force) = (false, false, false);
     let mut tidying: Option<Tidying> = None;
     let mut slack_reply = false;
     let mut project = None;
@@ -103,6 +105,7 @@ fn parse(args: &[String]) -> Option<Asked> {
             ("edit", "--default-profile") if profile.is_none() => profile = Some(None),
             ("edit", "--default-model") if model.is_none() => model = Some(None),
             ("chat", "--new") if !fresh => fresh = true,
+            ("chat", "--force") if !force => force = true,
             ("tidy", "--last") if tidying.is_none() => tidying = Some(Tidying::Last),
             ("tidy", "--on") if tidying.is_none() => tidying = Some(Tidying::Nightly(true)),
             ("tidy", "--off") if tidying.is_none() => tidying = Some(Tidying::Nightly(false)),
@@ -145,9 +148,11 @@ fn parse(args: &[String]) -> Option<Asked> {
             )
         }
         ("delete", [bot]) => What::Delete(bot.clone()),
+        ("chat", [_]) if force && !fresh => return None,
         ("chat", [bot]) => What::Chat {
             bot: bot.clone(),
             fresh,
+            force,
         },
         ("tidy", [bot]) => What::Tidy {
             bot: bot.clone(),
@@ -255,6 +260,8 @@ enum Shown {
     One(Bot),
     Gone(Bot),
     Chat(Bot, crate::bots::Chat),
+    /// A new Home Chat is reserved for the end of the one running's turn.
+    Reserved(Bot),
     Prompt(crate::bots::Delivered),
     ReplyDraft(Option<String>),
     /// A tidy started, as the session it is.
@@ -274,6 +281,7 @@ async fn carry_out(
     input: Option<String>,
 ) -> Result<Shown, Error> {
     use crate::bots;
+    use crate::bots::chat::NewChat;
     use crate::delegation::Code;
     use crate::delegation::app::{root, with_store};
     let refused = |message| Error::new(Code::Refused, message);
@@ -317,10 +325,25 @@ async fn carry_out(
             let found = bots::named(project, bot).await?;
             Shown::Gone(bots::delete(watched, found.id).await?)
         }
-        What::Chat { bot, fresh } => {
+        What::Chat { bot, fresh, force } => {
             let found = bots::named(project, bot).await?;
-            let opened = bots::open_chat(watched, found.id.clone(), fresh, None).await?;
-            Shown::Chat(found, opened.chat)
+            if !fresh {
+                let opened = bots::open_chat(watched, found.id.clone(), false, None).await?;
+                return Ok(Shown::Chat(found, opened.chat));
+            }
+            match bots::chat::new_chat(watched, found.id.clone(), None, force).await? {
+                NewChat::Opened(opened) => Shown::Chat(found, opened.chat),
+                NewChat::Reserved => Shown::Reserved(found),
+                NewChat::Waits(what) => {
+                    return Err(Error::new(
+                        Code::Refused,
+                        format!(
+                            "{}'s Home Chat waits for {what}, so it was left as it is; answer it, or pass --force to end it anyway",
+                            found.name
+                        ),
+                    ));
+                }
+            }
         }
         What::Tidy { bot, mode } => {
             let found = bots::named(project, bot).await?;
@@ -384,6 +407,7 @@ fn render(shown: &Shown, json: bool) -> String {
             Shown::One(bot) => json!({"bot": view(bot)}),
             Shown::Gone(bot) => json!({"deleted": view(bot)}),
             Shown::Chat(bot, chat) => json!({"bot": view(bot), "chat": chat.word()}),
+            Shown::Reserved(bot) => json!({"bot": view(bot), "chat": "reserved"}),
             Shown::Prompt(delivery) => json!(delivery),
             Shown::ReplyDraft(text) => json!({"text": text}),
             Shown::Tidy(bot, code) => json!({"bot": view(bot), "tidy": {"code": code}}),
@@ -417,6 +441,10 @@ fn render(shown: &Shown, json: bool) -> String {
         Shown::Chat(bot, Chat::Running(_)) => format!("{}'s Home Chat runs already", bot.name),
         Shown::Chat(bot, Chat::Resume(_)) => format!("Resumed {}'s Home Chat", bot.name),
         Shown::Chat(bot, Chat::Start) => format!("Started a Home Chat of {}", bot.name),
+        Shown::Reserved(bot) => format!(
+            "{}'s Home Chat is in a turn: reserved, it switches to a new one when the turn ends",
+            bot.name
+        ),
         Shown::Prompt(delivery) => format!(
             "Sent to {} (reference {})",
             delivery.code, delivery.reference
@@ -567,8 +595,22 @@ mod tests {
             asked(&["chat", "rev", "--project", "ec", "--new"]),
             Some(What::Chat {
                 bot: "rev".into(),
-                fresh: true
+                fresh: true,
+                force: false,
             })
+        );
+        assert_eq!(
+            asked(&["chat", "rev", "--project", "ec", "--new", "--force"]),
+            Some(What::Chat {
+                bot: "rev".into(),
+                fresh: true,
+                force: true,
+            })
+        );
+        assert_eq!(
+            asked(&["chat", "rev", "--project", "ec", "--force"]),
+            None,
+            "--force ends a Home Chat for a new one, so it needs --new"
         );
         assert_eq!(asked(&["create", "--project", "ec", "--new"]), None);
         assert_eq!(

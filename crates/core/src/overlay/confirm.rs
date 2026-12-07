@@ -48,6 +48,14 @@ pub enum Ask {
         id: String,
         name: String,
     },
+    /// End the Home Chat of the bot of `id` by this name, which waits for the
+    /// user for what `what` says, and open a new one.
+    NewBotChat {
+        environment: EnvironmentId,
+        id: String,
+        name: String,
+        what: String,
+    },
     /// Delete the worktree at `path` by this name, as it stands: its
     /// directory goes, after ending these sessions and the terminals by these
     /// ids, and its branch too when `delete_branch`.
@@ -224,6 +232,12 @@ impl Ask {
                 format!("Delete {name}?"),
                 "Its home goes with it: its SOUL.md and its MEMORY.md are deleted. The tasks it led stay, and its conversations remain in the provider's history.".to_owned(),
                 "Delete",
+            ),
+            Self::NewBotChat { name, what, .. } => (
+                Icon::Refresh,
+                format!("End {name}'s Home Chat?"),
+                format!("It waits for {what}. Ending it leaves that unanswered, and a new Home Chat opens in its place. The conversation remains in the conversation history."),
+                "End and open a new one",
             ),
             Self::StopTask {
                 name,
@@ -509,6 +523,7 @@ The main checkout is not touched. {base} is merged into {name} in its worktree i
             | Self::MergeWorktree { .. }
             | Self::ResolveMerge { .. }
             | Self::CherryPick { .. }
+            | Self::NewBotChat { .. }
             | Self::RevertCommit { .. } => false,
         }
     }

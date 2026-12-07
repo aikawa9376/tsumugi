@@ -574,6 +574,7 @@ pub(crate) fn open_bot(
             ask: tsumugi_protocol::Ask::OpenBotChat {
                 id: id.to_owned(),
                 fresh: false,
+                force: false,
             },
         }],
     }

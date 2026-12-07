@@ -199,15 +199,10 @@ fn Sheet(asked: tsumugi_core::overlay::BotSheet) -> Element {
         }
     };
     let reset = {
-        let mut ask = ask.clone();
+        let environment = environment.clone();
         move |_| {
-            ask(
-                Ask::OpenBotChat {
-                    id: id(),
-                    fresh: true,
-                },
-                Some(Box::new(move || app.dispatch(Msg::BotSheetClose))),
-            );
+            app.dispatch(Msg::BotSheetClose);
+            app.new_bot_chat(environment.clone(), id(), name(), false);
         }
     };
     let delete = {

@@ -769,6 +769,17 @@ pub(crate) fn answer(state: &mut ViewState, yes: bool) -> Vec<Effect> {
             doomed,
         } => crate::worktree::deletions(&environment, doomed),
         Ask::SetupWorktree { .. } => Vec::new(),
+        Ask::NewBotChat {
+            environment,
+            id,
+            name,
+            ..
+        } => vec![Effect::NewBotChat {
+            environment,
+            id,
+            name,
+            force: true,
+        }],
         Ask::DeleteBot {
             environment, id, ..
         } => vec![Effect::ChangeProject {

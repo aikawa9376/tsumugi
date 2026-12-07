@@ -119,6 +119,15 @@ pub enum Effect {
         environment: EnvironmentId,
         ask: tsumugi_protocol::Ask,
     },
+    /// Ask the work host of `environment` for a new Home Chat of the bot of
+    /// `id` by this name, to take the place of the one running. One that
+    /// waits for the user is left and asked about, unless `force` ends it.
+    NewBotChat {
+        environment: EnvironmentId,
+        id: String,
+        name: String,
+        force: bool,
+    },
     /// Ask the work host of `environment` to keep the resource of `id` no
     /// more.
     DropResource {
