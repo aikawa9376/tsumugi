@@ -109,6 +109,106 @@ fn a_parent_no_longer_running_stays_above_its_children_as_an_unavailable_parent(
     assert_eq!(view.totals.total(), 2);
 }
 
+/// A bot's Home Chat that queued a task, the task's leader and the leader's
+/// worker.
+fn requested() -> Scenario {
+    let chat = SessionId::new();
+    let leader = SessionId::new();
+    Scenario::new().event(listing([
+        session("worker").parent(leader).state(State::Working),
+        session("leader")
+            .delegation(leader)
+            .requested_by("Reviewer", Some(chat))
+            .state(State::Working),
+        session("chat").delegation(chat).state(State::Idle),
+    ]))
+}
+
+#[test]
+fn a_leader_is_grouped_under_its_requester_and_its_workers_under_it() {
+    let view = view(&requested());
+    let rows = view.rows();
+    assert_eq!(
+        rows.iter()
+            .map(|r| (r.key.clone(), r.depth))
+            .collect::<Vec<_>>(),
+        [(key("chat"), 0), (key("leader"), 1), (key("worker"), 2)]
+    );
+    assert_eq!(rows[0].counts.total(), 3);
+    assert_eq!(view.totals.total(), 3);
+}
+
+#[test]
+fn a_leader_whose_requester_ended_is_grouped_under_the_bots_current_home_chat() {
+    // The host names the bot's current Home Chat as the holder.
+    let current = SessionId::new();
+    let run = Scenario::new().event(listing([
+        session("leader")
+            .requested_by("Reviewer", Some(current))
+            .state(State::Working),
+        session("current").delegation(current).state(State::Idle),
+    ]));
+    let view = view(&run);
+    assert_eq!(view.rows()[0].key, key("current"));
+    assert_eq!(view.rows()[1].key, key("leader"));
+    assert_eq!(view.rows()[1].depth, 1);
+}
+
+#[test]
+fn a_leader_whose_requester_ended_and_was_no_bots_stays_at_the_top_without_a_placeholder() {
+    let run = Scenario::new().event(listing([session("leader")
+        .requested_by("Planner", None)
+        .state(State::Working)]));
+    let view = view(&run);
+    assert_eq!(view.rows().len(), 1);
+    let row = &view.rows()[0];
+    assert_eq!((row.key.clone(), row.depth), (key("leader"), 0));
+    assert!(row.parent.is_none());
+    assert_eq!(
+        row.session
+            .as_ref()
+            .and_then(|s| s.requester.as_ref())
+            .map(|r| r.name.as_str()),
+        Some("Planner"),
+        "the row names the requester"
+    );
+}
+
+#[test]
+fn a_leader_whose_holder_is_not_listed_stays_at_the_top() {
+    let run = Scenario::new().event(listing([session("leader")
+        .requested_by("Reviewer", Some(SessionId::new()))
+        .state(State::Working)]));
+    let view = view(&run);
+    assert_eq!(view.rows().len(), 1);
+    assert_eq!(view.rows()[0].depth, 0);
+}
+
+#[test]
+fn a_task_the_user_started_is_grouped_as_before() {
+    let opener = SessionId::new();
+    let run = Scenario::new().event(listing([
+        session("leader").parent(opener).state(State::Working),
+        session("opener").delegation(opener).state(State::Idle),
+    ]));
+    let view = view(&run);
+    assert_eq!(view.rows()[0].key, key("opener"));
+    assert_eq!(view.rows()[1].key, key("leader"));
+    assert!(view.rows()[1].session.as_ref().unwrap().requester.is_none());
+}
+
+#[test]
+fn a_folded_requester_summarizes_its_leaders_and_their_workers() {
+    let run = requested();
+    let mut view = view(&run);
+    view.collapsed.insert(key("chat"));
+    view.rebuild(&run.state().hosts);
+    assert_eq!(view.rows().len(), 1);
+    assert!(!view.rows()[0].open);
+    assert_eq!(view.rows()[0].counts.working, 2);
+    assert_eq!(view.rows()[0].counts.total(), 3);
+}
+
 #[test]
 fn parent_identities_never_link_sessions_across_environments() {
     let id = SessionId::new();
