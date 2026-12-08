@@ -17,7 +17,7 @@ import org.junit.Test
 
 class IssuesModelTest {
     private fun entry(number: ULong, state: String = "open", priority: String = "normal", title: String = "Title $number") =
-        IssueEntry(number, "id$number", title, "", state, state, priority, emptyList(), null)
+        IssueEntry(number, "id$number", title, "", state, state, priority, emptyList(), null, null)
 
     private fun group(kind: GroupKind, key: String, canAdd: Boolean = true) = IssueGroup(
         kind = kind,

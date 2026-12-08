@@ -79,7 +79,7 @@ internal class NotificationTransitions(private val machine: String) {
     }
 
     private fun levelOf(entry: SessionEntry): NotificationLevel {
-        val worker = entry.parent != null
+        val worker = entry.parent != null && entry.requestedBy == null
         return when {
             entry.prompt is Prompt.Question || entry.prompt is Prompt.AtWindow -> NotificationLevel.Asks
             worker -> NotificationLevel.Workers
@@ -93,7 +93,7 @@ internal class NotificationTransitions(private val machine: String) {
         val badge = sessionStatus(entry).label
         return when {
             entry.prompt is Prompt.Reply || entry.state == "done" ->
-                if (entry.prompt !is Prompt.Reply && entry.parent == null) "Turn finished" else "Turn finished · $badge"
+                if (entry.prompt !is Prompt.Reply && (entry.parent == null || entry.requestedBy != null)) "Turn finished" else "Turn finished · $badge"
             levelOf(entry) == NotificationLevel.Workers && entry.prompt !is Prompt.AtWindow &&
                 entry.prompt !is Prompt.Question -> "$badge · worker of ${entry.parentName.orEmpty().ifEmpty { "its opener" }}"
             else -> badge

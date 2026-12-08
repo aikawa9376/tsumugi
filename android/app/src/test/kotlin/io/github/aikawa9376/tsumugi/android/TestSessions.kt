@@ -3,7 +3,10 @@ package io.github.aikawa9376.tsumugi.android
 import io.github.aikawa9376.tsumugi.core.Prompt
 import io.github.aikawa9376.tsumugi.core.SessionEntry
 
-/** A listed session, which `parent` names by its id and `parentName` by what the list shows of it. */
+/**
+ * A listed session, which `parent` names by its id and `parentName` by what the list shows of it.
+ * A task's leader has the session that holds its reports as `parent` and its requester's name as `requestedBy`.
+ */
 internal fun testSession(
     id: String,
     state: String = "working",
@@ -11,6 +14,7 @@ internal fun testSession(
     wait: ULong? = null,
     parent: SessionEntry? = null,
     name: String = id,
+    requestedBy: String? = null,
 ) = SessionEntry(
     session = id,
     name = name,
@@ -24,4 +28,5 @@ internal fun testSession(
     lastAgent = null,
     parent = parent?.session,
     parentName = parent?.name,
+    requestedBy = requestedBy,
 )

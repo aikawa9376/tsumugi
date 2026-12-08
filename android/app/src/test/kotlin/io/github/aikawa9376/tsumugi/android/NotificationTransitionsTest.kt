@@ -44,6 +44,20 @@ class NotificationTransitionsTest {
     }
 
     @Test
+    fun a_leader_s_turn_waiting_for_a_reply_notifies_as_a_question_and_not_as_a_worker() {
+        val workersOnly = NotificationKinds(asks = false, workers = true)
+        val leader = SessionEntry(
+            "leader", "Task", "test", "Claude Code", "claude", "done", 4uL, Prompt.Reply(4uL), null, null,
+            "home", "Reviewer", "Reviewer",
+        )
+        tracker.take("host", listOf(leader.copy(state = "working", prompt = Prompt.Message, wait = null)), null, everything)
+        val alert = tracker.take("host", listOf(leader), null, everything).single()
+        assertEquals("Turn finished · Waiting for your reply", alert.status)
+        tracker.take("host", listOf(leader.copy(state = "working", prompt = Prompt.Message, wait = null)), null, workersOnly)
+        assertEquals(emptyList<SessionAlert>(), tracker.take("host", listOf(leader), null, workersOnly))
+    }
+
+    @Test
     fun a_report_the_host_later_judges_to_wait_for_a_reply_notifies_once_as_a_question() {
         listing(working)
         assertEquals(1, listing(reported).size)
@@ -161,5 +175,5 @@ class NotificationTransitionsTest {
         tracker.take("host", listOf(entry), viewing, kinds)
 
     private fun session(state: String, prompt: Prompt = Prompt.Unavailable, wait: ULong? = null) =
-        SessionEntry("session", "Session", "test", "Claude Code", "claude", state, wait, prompt, null, null, null, null)
+        SessionEntry("session", "Session", "test", "Claude Code", "claude", state, wait, prompt, null, null, null, null, null)
 }
