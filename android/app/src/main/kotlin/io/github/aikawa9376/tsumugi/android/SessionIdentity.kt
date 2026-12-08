@@ -1,0 +1,175 @@
+package io.github.aikawa9376.tsumugi.android
+
+import androidx.annotation.DrawableRes
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import io.github.aikawa9376.tsumugi.core.SessionEntry
+
+/** How much of a long id stands in for a code the session never had. */
+private const val SHORT_ID = 8
+
+private val ID_LIKE = Regex("[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}|[0-9a-fA-F]{32}")
+
+/** What the user calls the session: its code, or the start of its id for one started before codes were. */
+internal fun sessionCode(session: SessionEntry): String = session.code ?: session.session.take(SHORT_ID)
+
+/** What a session's second line says: the model it runs, its code, and the workspace when that is a name. */
+internal data class SessionLine(val model: String?, val code: String, val workspace: String?)
+
+/** [liveModel] is what the conversation reports, which beats the model the session was listed with. */
+internal fun sessionLine(session: SessionEntry, liveModel: String?): SessionLine = SessionLine(
+    model = liveModel?.takeIf(String::isNotBlank) ?: session.model?.takeIf(String::isNotBlank),
+    code = sessionCode(session),
+    workspace = session.workspace.takeIf { it.isNotBlank() && !ID_LIKE.matches(it) },
+)
+
+/** The icon of an agent's own mark, or none for an agent that is drawn as its initial. */
+@DrawableRes
+internal fun agentIcon(agentKey: String): Int? = when (agentKey) {
+    "claude" -> R.drawable.ic_agent_claude
+    "codex" -> R.drawable.ic_agent_codex
+    "opencode" -> R.drawable.ic_agent_opencode
+    "pi" -> R.drawable.ic_agent_pi
+    else -> null
+}
+
+internal fun agentInitial(label: String): String = label.trim().firstOrNull()?.uppercase() ?: "?"
+
+/** What the details sheet lists of a session, in order, without what is not known. */
+internal fun sessionFacts(session: SessionEntry, liveModel: String?): List<Pair<String, String>> = listOf(
+    "Directory" to session.cwd,
+    "Code" to session.code.orEmpty(),
+    "ID" to session.session,
+    "Agent" to session.agent,
+    "Profile" to session.profile,
+    "Model" to sessionLine(session, liveModel).model.orEmpty(),
+).filter { it.second.isNotBlank() }
+
+/** An agent's mark: its icon where it has one, else its initial on a rounded square. */
+@Composable
+internal fun AgentGlyph(session: SessionEntry, size: Dp = 16.dp) {
+    val icon = agentIcon(session.agentKey)
+    if (icon != null) {
+        // Claude's mark keeps its own colour; the others are one colour and follow the text.
+        WorkspaceIcon(
+            icon, Modifier.size(size), description = session.agent,
+            tint = if (session.agentKey == "claude") Color.Unspecified else MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    } else {
+        Surface(
+            Modifier.size(size), shape = MaterialTheme.shapes.extraSmall,
+            color = MaterialTheme.colorScheme.surfaceContainerHighest,
+            contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+        ) {
+            Box(Modifier.size(size), contentAlignment = Alignment.Center) {
+                Text(
+                    agentInitial(session.agent), Modifier.semantics { contentDescription = session.agent },
+                    fontSize = (size.value * 0.62f).sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center,
+                )
+            }
+        }
+    }
+}
+
+/** A session's second line: its agent's mark, the model it runs, its code and where it works. */
+@Composable
+internal fun SessionContext(session: SessionEntry, liveModel: String? = null) {
+    val line = sessionLine(session, liveModel)
+    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+        AgentGlyph(session)
+        Text(
+            buildAnnotatedString {
+                line.model?.let {
+                    withStyle(SpanStyle(fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)) { append(it) }
+                    append("  ·  ")
+                }
+                withStyle(SpanStyle(fontFamily = FontFamily.Monospace)) { append(line.code) }
+                line.workspace?.let { append("  ·  $it") }
+            },
+            Modifier.weight(1f, fill = false),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = MaterialTheme.typography.labelMedium,
+            maxLines = 1, overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+/** The button at the header's right that opens the session's details in a sheet. */
+@Composable
+internal fun SessionDetailsButton(session: SessionEntry, liveModel: String?) {
+    var open by rememberSaveable(session.session) { mutableStateOf(false) }
+    IconButton(onClick = { open = true }) {
+        WorkspaceIcon(R.drawable.ic_menu_2, description = "Session details")
+    }
+    if (open) SessionDetailsSheet(session, liveModel) { open = false }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SessionDetailsSheet(session: SessionEntry, liveModel: String?, onClose: () -> Unit) {
+    ModalBottomSheet(onDismissRequest = onClose, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+        Column(
+            Modifier.fillMaxWidth().navigationBarsPadding().verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp).padding(bottom = 20.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                AgentGlyph(session, 22.dp)
+                Text(session.name, Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.titleLarge)
+            }
+            SelectionContainer {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    for ((label, value) in sessionFacts(session, liveModel)) {
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(
+                                value,
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontFamily = if (label in MONOSPACE) FontFamily.Monospace else null,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private val MONOSPACE = setOf("Directory", "Code", "ID")

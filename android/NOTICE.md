@@ -15,7 +15,7 @@ Inc.), which draws the same marks:
 | `ic_agent_pi` | `src/renderer/src/components/agent/icons/agent-icon-glyphs.tsx`, `PiIcon` (from pi.dev/favicon.svg) |
 
 Orca's MIT licence covers its own code. The marks are trademarks of Anthropic,
-OpenAI, Anomaly (OpenCode) and the Pi project, and are used here only to name
+OpenAI, the OpenCode project and the Pi project, and are used here only to name
 the agent a session runs. Cursor CLI and Antigravity are drawn by Orca as
 raster favicons, which cannot be vector drawables, so the app shows their
 initial instead, as it does for any agent without an icon.
