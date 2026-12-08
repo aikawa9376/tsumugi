@@ -69,6 +69,33 @@ pub struct LocalIssue {
     /// it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub hidden: bool,
+    /// The session that queued it with a tool of Tsumugi; none for a task the
+    /// user started from a window, the command line or the phone.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub requester: Option<Requester>,
+}
+
+/// The session that queued a task, and where its reports now go. The work
+/// host works out the last, so that no client has to.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Requester {
+    /// The session that queued the task, by its record, whether it lives or
+    /// has ended.
+    pub session: SessionId,
+    /// The bot, by id, whose Home Chat that session was; none for a session
+    /// that is no bot's Home Chat.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bot: Option<String>,
+    /// What to call the requester: its bot's name when it was a Home Chat,
+    /// else the session's own name.
+    #[serde(default)]
+    pub name: String,
+    /// The session that holds the task's reports and notices now, by its
+    /// record: the requester while it lives, else the bot's current Home
+    /// Chat; none when the requester ended and was no bot's, or the bot has
+    /// no Home Chat running.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub holder: Option<SessionId>,
 }
 
 /// How soon an issue is to be worked beside the others of its machine.
@@ -518,6 +545,25 @@ mod tests {
         assert_eq!(read.priority, Priority::Low);
     }
 
+    #[test]
+    fn a_requester_is_left_out_when_none_and_read_back_when_named() {
+        let mut issue = issue("a", LocalIssueState::Open, &[]);
+        let json = serde_json::to_value(&issue).unwrap();
+        assert!(json.get("requester").is_none());
+        let requester = Requester {
+            session: SessionId::new(),
+            bot: Some("bot-1".into()),
+            name: "Reviewer".into(),
+            holder: None,
+        };
+        issue.requester = Some(requester.clone());
+        let json = serde_json::to_value(&issue).unwrap();
+        // The holder is left out too, as a host that tells none sends it.
+        assert!(json["requester"].get("holder").is_none());
+        let read: LocalIssue = serde_json::from_value(json).unwrap();
+        assert_eq!(read.requester, Some(requester));
+    }
+
     fn task(state: LocalIssueState, kept: &[Option<&str>]) -> LocalIssue {
         LocalIssue {
             hidden: false,
@@ -549,6 +595,7 @@ mod tests {
                 })
                 .collect(),
             bot: None,
+            requester: None,
         }
     }
 

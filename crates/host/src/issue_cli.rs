@@ -797,6 +797,7 @@ mod tests {
             priority: Default::default(),
             after: Vec::new(),
             bot: None,
+            requester: None,
         }
     }
 

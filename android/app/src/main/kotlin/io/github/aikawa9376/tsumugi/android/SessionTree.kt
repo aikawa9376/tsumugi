@@ -10,7 +10,8 @@ import io.github.aikawa9376.tsumugi.core.SessionEntry
  */
 internal fun needsUser(session: SessionEntry): Boolean = when (session.prompt) {
     is Prompt.Question, is Prompt.AtWindow -> true
-    is Prompt.Reply -> session.parent == null
+    // A task's leader answers to the user about merging, as the session the user started does.
+    is Prompt.Reply -> session.parent == null || session.requestedBy != null
     else -> false
 }
 
@@ -55,6 +56,15 @@ internal class SessionTree(sessions: List<SessionEntry>) {
     /** The sessions that opened none, and so are the rows of the list. */
     fun roots(): List<SessionEntry> = all.filter { opener(it) == null }
 }
+
+/**
+ * What a row says of where its session came from: the leader of a task names its requester, whether
+ * the session that holds its reports is the row it folds into or none is listed, and any other
+ * session names the sessions that opened it.
+ */
+internal fun caption(tree: SessionTree, session: SessionEntry): String? =
+    session.requestedBy?.let { "Requested by $it" }
+        ?: tree.path(session).takeIf { it.isNotEmpty() }?.let(::lineage)
 
 /** The sessions waiting on the user, then the rest of the rows the list shows. */
 internal fun sessionSections(sessions: List<SessionEntry>): Pair<List<SessionEntry>, List<SessionEntry>> {

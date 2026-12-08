@@ -98,7 +98,7 @@ impl Standing {
 }
 
 /// What a worker's report says, as its opener reads it.
-fn report(outcome: &str, summary: &str, files: &[String]) -> String {
+pub(super) fn report(outcome: &str, summary: &str, files: &[String]) -> String {
     let mut body = format!("worker_done\noutcome: {outcome}\nsummary: {summary}\n");
     if !files.is_empty() {
         body.push_str("files modified:\n");
@@ -164,12 +164,12 @@ impl Store {
         let transaction = self
             .connection
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let event = event_of(&transaction, worker)?.ok_or_else(|| {
-            Error::new(
-                Code::Refused,
-                "no session supervises this one, so there is no one to report to",
-            )
-        })?;
+        let Some(event) = event_of(&transaction, worker)? else {
+            // Not a worker: the leader of a task a session queued reports to
+            // that session instead.
+            drop(transaction);
+            return self.report_for_leader(worker, outcome, summary, files);
+        };
         if event == REPORTED {
             return Err(Error::new(Code::Refused, "this session already reported"));
         }

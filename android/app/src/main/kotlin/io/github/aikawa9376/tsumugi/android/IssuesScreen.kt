@@ -288,6 +288,9 @@ private fun IssueFacts(issue: IssueEntry) {
         priorityLabel(issue.priority)?.let {
             Text(it, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
+        issue.requestedBy?.let {
+            Text("Requested by $it", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
         if (issue.waitingOn.isNotEmpty()) {
             Text(
                 "Waits for ${issue.waitingOn.joinToString(", ") { if (it > 0uL) "#$it" else "an issue" }}",

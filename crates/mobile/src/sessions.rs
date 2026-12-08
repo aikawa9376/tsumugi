@@ -162,6 +162,10 @@ pub struct SessionEntry {
     pub parent: Option<String>,
     /// The name of that session.
     pub parent_name: Option<String>,
+    /// For the leader of a task that a session queued: what its requester is
+    /// called. Its `parent` is then the listed session that holds the reports
+    /// of the task, and its turn that ends still waits for the user.
+    pub requested_by: Option<String>,
 }
 
 impl SessionEntry {
@@ -210,13 +214,19 @@ pub fn sessions(work: &WorkSnapshot) -> Vec<SessionEntry> {
                 .copied()
                 .filter(|_| session.rest.is_none());
             let reported = held.is_some()
+                && session.requester.is_none()
                 && !waits_for_reply(
                     &session.state,
                     work.tree.replies.as_ref().map(|r| r.contains(&session.id)),
                 );
             let wait = held.filter(|_| !reported);
             let read = held.and_then(|_| transcript(work, session));
-            let opener = listed.tree.opener(session);
+            // A task's leader is folded into the session that holds its
+            // reports, and not into the one that opened it.
+            let opener = match &session.requester {
+                Some(_) => listed.tree.holder(session),
+                None => listed.tree.opener(session),
+            };
             SessionEntry {
                 session: session.id.clone(),
                 name: session.name.clone(),
@@ -236,6 +246,7 @@ pub fn sessions(work: &WorkSnapshot) -> Vec<SessionEntry> {
                 last_agent: read.and_then(|read| last(read, Role::Assistant)),
                 parent: opener.map(|opener| opener.id.clone()),
                 parent_name: opener.map(|opener| opener.name.clone()),
+                requested_by: session.requester.as_ref().map(|r| r.name.clone()),
             }
         })
         .collect();
@@ -253,7 +264,7 @@ pub(crate) fn waits_for_reply(state: &State, judged: Option<bool>) -> bool {
 /// Whether the turn of the session `entry` ended with a report that waits
 /// for no reply.
 fn reported(entry: &SessionState) -> bool {
-    entry.wait.is_some() && !waits_for_reply(&entry.state, entry.reply)
+    entry.requester.is_none() && entry.wait.is_some() && !waits_for_reply(&entry.state, entry.reply)
 }
 
 pub fn notification_sessions(states: &[SessionState]) -> Vec<SessionEntry> {
@@ -278,6 +289,7 @@ pub fn notification_sessions(states: &[SessionState]) -> Vec<SessionEntry> {
                 last_agent: None,
                 parent: opener(entry).map(|opener| opener.id.clone()),
                 parent_name: opener(entry).map(|opener| opener.name.clone()),
+                requested_by: entry.requester.as_ref().map(|r| r.name.clone()),
             }
         })
         .collect()
@@ -591,6 +603,98 @@ mod tests {
     }
 
     #[test]
+    fn a_leader_is_folded_into_its_requester_s_holder_and_names_who_requested_its_task() {
+        use tsumugi_model::SessionId;
+        let (home, gone) = (SessionId::new(), SessionId::new());
+        let work = snapshot()
+            .listed(
+                listed().sessions([
+                    session("home").name("Reviewer").delegation(home),
+                    session("leader")
+                        .name("Task")
+                        .requested_by("Reviewer", Some(home)),
+                    session("orphan")
+                        .name("Orphan")
+                        .requested_by("Planner", None),
+                    session("away")
+                        .name("Away")
+                        .requested_by("Planner", Some(gone)),
+                    session("mine").name("Mine"),
+                ]),
+            )
+            .build();
+        let entries = sessions(&work);
+        let of = |id: &str| {
+            let entry = entries.iter().find(|entry| entry.session == id).unwrap();
+            (
+                entry.parent.as_deref(),
+                entry.parent_name.as_deref(),
+                entry.requested_by.as_deref(),
+            )
+        };
+        assert_eq!(
+            of("leader"),
+            (Some("home"), Some("Reviewer"), Some("Reviewer"))
+        );
+        assert_eq!(of("orphan"), (None, None, Some("Planner")));
+        assert_eq!(
+            of("away"),
+            (None, None, Some("Planner")),
+            "a holder that is not listed leaves the leader a row of its own"
+        );
+        assert_eq!(of("mine"), (None, None, None));
+    }
+
+    #[test]
+    fn a_leader_s_turn_that_ended_is_not_reported_away_but_waits_for_the_user() {
+        use tsumugi_model::SessionId;
+        let home = SessionId::new();
+        let listing = || {
+            listed().sessions([
+                session("home").delegation(home),
+                session("leader")
+                    .requested_by("Reviewer", Some(home))
+                    .state(State::Done),
+                session("worker").parent(home).state(State::Done),
+            ])
+        };
+        let work = snapshot()
+            .listed(listing())
+            .with(|work| {
+                work.tree.waits = [("leader".to_owned(), 1), ("worker".to_owned(), 2)].into();
+                work.tree.replies = Some(Default::default());
+            })
+            .build();
+        let entries = sessions(&work);
+        let find = |id| entries.iter().find(|s| s.session == id).unwrap();
+        assert_eq!(find("leader").prompt, Prompt::Reply { wait: 1 });
+        assert_eq!(find("leader").wait, Some(1));
+        assert_eq!(
+            (&find("worker").prompt, find("worker").wait),
+            (&Prompt::Message, None),
+            "a worker that reported still waits on no one"
+        );
+        let state = |reply| SessionState {
+            id: "leader".into(),
+            name: "Task".into(),
+            state: State::Done,
+            rest: None,
+            wait: Some(1),
+            reply,
+            parent: Some("home".into()),
+            requester: Some(tsumugi_model::Requester {
+                session: SessionId::new(),
+                bot: None,
+                name: "Reviewer".into(),
+                holder: Some(home),
+            }),
+        };
+        let entries = notification_sessions(&[state(Some(false))]);
+        assert_eq!(entries[0].prompt, Prompt::Reply { wait: 1 });
+        assert_eq!(entries[0].requested_by.as_deref(), Some("Reviewer"));
+    }
+
+    #[test]
     fn the_notification_stream_names_the_opener_from_the_states_it_lists() {
         let state = |id: &str, name: &str, parent: Option<&str>| SessionState {
             id: id.into(),
@@ -600,6 +704,7 @@ mod tests {
             wait: None,
             reply: None,
             parent: parent.map(Into::into),
+            requester: None,
         };
         let entries = notification_sessions(&[
             state("lead", "Leader", None),
@@ -797,6 +902,7 @@ mod tests {
             wait,
             reply,
             parent: None,
+            requester: None,
         };
         let entries = notification_sessions(&[
             state("asks", Some(1), Some(true)),

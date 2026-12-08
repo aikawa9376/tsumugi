@@ -168,6 +168,11 @@ pub struct Session {
     /// runs, one that slept, or one whose exit was not seen.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub exit: Option<Exit>,
+    /// For the leader of a task that a session queued: who requested it and
+    /// which session holds its reports now ([`Requester`]); none for any
+    /// other session.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub requester: Option<crate::Requester>,
 }
 
 /// Why a listed session runs no program.

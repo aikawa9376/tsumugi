@@ -110,6 +110,15 @@ impl Tree {
             .find(|other| other.id != session.id && other.delegation == Some(parent))
     }
 
+    /// The listed session that holds the reports of the task `session` leads,
+    /// by what the work host named as its requester's holder.
+    pub fn holder(&self, session: &Session) -> Option<&Session> {
+        let holder = session.requester.as_ref()?.holder?;
+        self.sessions()
+            .map(|(_, other)| other)
+            .find(|other| other.id != session.id && other.delegation == Some(holder))
+    }
+
     /// The workspace and worktree a session runs in.
     pub fn find(&self, id: &str) -> Option<(&WorkspaceNode, &WorktreeNode, &Session)> {
         self.workspaces.iter().find_map(|ws| {

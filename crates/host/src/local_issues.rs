@@ -8,6 +8,7 @@ use tsumugi_model::{
 use tsumugi_protocol::{Answer, TreeChange};
 
 use crate::delegation::app::{root, with_store};
+use crate::delegation::store::{Asker, Store};
 use crate::delegation::{Code, Error, Result as DelegationResult};
 use crate::settings::Settings;
 use crate::watch::Watched;
@@ -38,10 +39,18 @@ pub(crate) struct TaskLaunch {
     pub bot: Option<String>,
 }
 
+/// What a caller names as `bot` to start a task led by no bot, though it
+/// would be led by the bot whose Home Chat it is. A bot of that name is
+/// named by its id.
+pub(crate) const NO_BOT: &str = "none";
+
 pub(crate) struct IssueQueue<'a> {
     watched: &'a Watched,
     root: PathBuf,
     settings: Settings,
+    /// The session whose tool starts the task, which becomes its requester;
+    /// none for the user, whatever window, command or phone they use.
+    asker: Option<Asker>,
 }
 
 enum SavedStart {
@@ -55,7 +64,14 @@ impl<'a> IssueQueue<'a> {
             watched,
             root,
             settings,
+            asker: None,
         }
+    }
+
+    /// Start the task for the session `asker`, a requester of it.
+    pub(crate) fn asked_by(mut self, asker: Asker) -> Self {
+        self.asker = Some(asker);
+        self
     }
 
     pub(crate) fn local(watched: &'a Watched) -> Self {
@@ -73,11 +89,14 @@ impl<'a> IssueQueue<'a> {
             .take()
             .ok_or_else(|| invalid("Choose a project for the task"))?;
         let bot = issue.bot.take();
+        let asker = self.asker.clone();
         let (project, bot) = with_store(&self.root, move |store| {
             let project = store.project_named(&named)?;
-            let bot = bot
-                .map(|name| store.bot_named(&project.id, &name))
-                .transpose()?;
+            let bot = match bot.as_deref() {
+                Some(NO_BOT) => None,
+                Some(name) => Some(store.bot_named(&project.id, name)?),
+                None => home_bot(store, asker.as_ref(), &project.id)?,
+            };
             Ok((project.id, bot))
         })
         .await?;
@@ -91,9 +110,10 @@ impl<'a> IssueQueue<'a> {
         };
         issue.bot = bot.map(|bot| bot.id);
         let issue = prepare_task(issue, project).map_err(invalid)?;
+        let asker = self.asker.clone();
         let queued = with_store(&self.root, move |store| {
             let id = issue.id.clone();
-            store.add_project_task(issue, launch, worker)?;
+            store.add_project_task(issue, launch, worker, asker.as_ref())?;
             store.local_issue_named(&id)
         })
         .await?;
@@ -118,6 +138,7 @@ impl<'a> IssueQueue<'a> {
     ) -> DelegationResult<(u64, LocalIssue)> {
         let settings = self.settings.clone();
         let catalog = self.watched.host().work().profile_models().to_vec();
+        let asker = self.asker.clone();
         let queued = with_store(&self.root, move |store| {
             let (_, issue) = store.local_issue_named(&selector)?;
             let project = issue.project.as_deref();
@@ -125,10 +146,19 @@ impl<'a> IssueQueue<'a> {
                 return Err(invalid("Only a project task can be started this way"));
             }
             let retry = matches!(mode, SavedStart::Window { retry: true });
-            let bot = match (project, launch.bot) {
-                (Some(project), Some(name)) => Set::To(store.bot_named(project, &name)?),
+            let bot = match (project, launch.bot.as_deref()) {
+                (Some(_), Some(NO_BOT)) => Set::Clear,
+                (Some(project), Some(name)) => Set::To(store.bot_named(project, name)?),
                 (Some(_), None) if matches!(mode, SavedStart::Window { retry: false }) => {
                     Set::Clear
+                }
+                // A bot saved with the task is kept; one that is none leaves
+                // the task to the bot whose Home Chat asks for it.
+                (Some(project), None) if issue.bot.is_none() => {
+                    match home_bot(store, asker.as_ref(), project)? {
+                        Some(bot) => Set::To(bot),
+                        None => Set::Keep,
+                    }
                 }
                 _ => Set::Keep,
             };
@@ -156,7 +186,7 @@ impl<'a> IssueQueue<'a> {
                 Set::Clear => Set::Clear,
                 Set::Keep => Set::Keep,
             };
-            store.start_local_issue_as(&issue.id, retry, leader, worker, bot)?;
+            store.start_local_issue_as(&issue.id, retry, leader, worker, bot, asker.as_ref())?;
             store.local_issue_named(&issue.id)
         })
         .await?;
@@ -169,6 +199,19 @@ impl<'a> IssueQueue<'a> {
         self.watched.relist();
         Ok(())
     }
+}
+
+/// The bot whose Home Chat `asker` is, when it belongs to `project`: the bot
+/// that leads a task it queues unless it names another or none.
+fn home_bot(
+    store: &Store,
+    asker: Option<&Asker>,
+    project: &str,
+) -> DelegationResult<Option<tsumugi_model::bot::Bot>> {
+    let Some(id) = asker.and_then(|asker| asker.bot.as_deref()) else {
+        return Ok(None);
+    };
+    Ok(Some(store.bot(id)?).filter(|bot| bot.project == project))
 }
 
 fn invalid(message: impl Into<String>) -> Error {
@@ -450,6 +493,7 @@ pub(crate) fn view(
         "attempts": issue.attempts,
         "project": issue.project,
         "bot": issue.bot,
+        "requester": issue.requester,
         "hidden": issue.hidden,
     })
 }
@@ -490,14 +534,21 @@ async fn publish_at(watched: &Watched, root: &Path) -> DelegationResult<()> {
 }
 
 /// A successful listing reconciles old sessions before anything new is claimed.
+/// The leader of each task a session queued is named its requester in
+/// `sessions`, which the windows and the phone read from the listing.
 pub(crate) async fn advance(
     watched: &Watched,
-    sessions: &[Session],
+    sessions: &mut [Session],
 ) -> Result<Vec<std::path::PathBuf>, String> {
-    let sessions = sessions.to_vec();
+    let listed = sessions.to_vec();
     let (before, after, claimed) = with_store(&root(), move |store| {
         let before = store.local_issues()?;
-        store.follow_local_issues(&sessions)?;
+        store.follow_local_issues(&listed)?;
+        // A failure to tell a requester must not hold the queue back; it is
+        // told on the next listing.
+        if let Err(error) = store.tell_requesters() {
+            tracing::warn!(%error, "cannot tell the requesters of tasks how they ended");
+        }
         for (id, alias) in crate::cleanup::tasks::gone(&store.local_issues()?) {
             store.forget_task_member(&id, &alias)?;
         }
@@ -518,15 +569,24 @@ pub(crate) async fn advance(
         }
     }
     publish(watched).await?;
-    with_store(&root(), |store| {
-        Ok(store
-            .local_issues()?
-            .into_iter()
-            .map(|issue| issue.dir)
-            .collect())
-    })
-    .await
-    .map_err(|e| e.to_string())
+    let issues = with_store(&root(), |store| store.local_issues())
+        .await
+        .map_err(|e| e.to_string())?;
+    name_requesters(sessions, &issues);
+    Ok(issues.into_iter().map(|issue| issue.dir).collect())
+}
+
+/// Names, on the session that leads each task of `issues` that a session
+/// queued, who requested it and which session holds its reports.
+fn name_requesters(sessions: &mut [Session], issues: &[LocalIssue]) {
+    for session in sessions {
+        session.requester = session.delegation.and_then(|record| {
+            issues
+                .iter()
+                .find(|issue| issue.record == Some(record))
+                .and_then(|issue| issue.requester.clone())
+        });
+    }
 }
 
 async fn start(issue: &tsumugi_model::LocalIssue) -> Result<(), String> {
@@ -673,6 +733,66 @@ pub(crate) async fn try_as(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_leader_of_a_task_a_session_queued_is_named_its_requester_and_no_other_session() {
+        use tsumugi_model::{Requester, testing::session};
+        let (leader, record) = (SessionId::new(), SessionId::new());
+        let requester = Requester {
+            session: SessionId::new(),
+            bot: None,
+            name: "Asker".into(),
+            holder: None,
+        };
+        let task = |id: &str, record: Option<SessionId>, requester: Option<&Requester>| {
+            let mut issue = LocalIssue {
+                id: id.into(),
+                record,
+                requester: requester.cloned(),
+                ..a_task()
+            };
+            issue.project = Some("p1".into());
+            issue
+        };
+        let issues = [
+            task("queued", Some(leader), Some(&requester)),
+            task("users", Some(record), None),
+        ];
+        let mut sessions = [
+            session("leader").delegation(leader).build(),
+            session("users").delegation(record).build(),
+            session("stray").build(),
+        ];
+
+        name_requesters(&mut sessions, &issues);
+
+        assert_eq!(sessions[0].requester, Some(requester));
+        assert_eq!(sessions[1].requester, None);
+        assert_eq!(sessions[2].requester, None);
+    }
+
+    fn a_task() -> LocalIssue {
+        LocalIssue {
+            hidden: false,
+            id: "t".into(),
+            number: 1,
+            dir: "/tasks/t".into(),
+            title: "t".into(),
+            body: String::new(),
+            state: tsumugi_model::LocalIssueState::Running,
+            record: None,
+            session: None,
+            error: None,
+            schedule: None,
+            attempts: Vec::new(),
+            project: None,
+            priority: Default::default(),
+            after: Vec::new(),
+            members: Vec::new(),
+            bot: None,
+            requester: None,
+        }
+    }
 
     #[test]
     fn a_task_led_as_a_bot_starts_from_its_launch_unless_another_was_chosen() {

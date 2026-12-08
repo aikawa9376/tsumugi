@@ -560,7 +560,7 @@ mod tests {
         };
         let id = task.id.clone();
         store
-            .add_project_task(task, Default::default(), Default::default())
+            .add_project_task(task, Default::default(), Default::default(), None)
             .unwrap();
         let led = |store: &Store| store.local_issue_named(&id).unwrap().1.bot;
         assert_eq!(led(&store).as_deref(), Some("b1"));

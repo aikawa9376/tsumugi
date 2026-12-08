@@ -154,6 +154,7 @@ pub fn read_any_environment(session: &tsumugi_term::Session) -> Option<Kept> {
                 restored_from: tags::value(t, RESTORED),
                 rest: None,
                 exit: None,
+                requester: None,
             }))
         }
         None if kind == "terminal" => Some(Kept::Terminal(TerminalSession {

@@ -13,7 +13,7 @@ use tsumugi_model::{Agent, AgentPermissions, Exit, Rest, SessionCode, TerminalSe
 use super::{Code, Error, Message, MessageId, Readiness, Result, Session, SessionId};
 use crate::settings::Settings;
 
-const SCHEMA_VERSION: i64 = 34;
+const SCHEMA_VERSION: i64 = 35;
 
 mod attempts;
 mod bots;
@@ -21,8 +21,10 @@ mod checkpoints;
 mod issues;
 mod order;
 mod projects;
+mod requesters;
 pub use bots::BotChange;
 pub use projects::Claim;
+pub use requesters::{Asker, KeptRequester};
 mod resources;
 mod saved_commands;
 mod schedules;
@@ -88,6 +90,18 @@ const BOTS: &str = "CREATE TABLE IF NOT EXISTS bots (
          bot TEXT NOT NULL REFERENCES bots(id) ON DELETE CASCADE,
          connector TEXT NOT NULL,
          PRIMARY KEY (bot, connector)
+     );";
+
+/// The session that queued a task, and what its requester was told of how the
+/// task ended. It is no foreign key of the sessions: a requester that ended
+/// is still the one named, and its bot is followed to its current Home Chat.
+const REQUESTERS: &str = "CREATE TABLE IF NOT EXISTS task_requesters (
+         issue TEXT PRIMARY KEY REFERENCES local_issues(id) ON DELETE CASCADE,
+         session TEXT NOT NULL,
+         bot TEXT,
+         told TEXT NOT NULL DEFAULT '',
+         told_unmerged INTEGER NOT NULL DEFAULT 0,
+         reported INTEGER NOT NULL DEFAULT 0
      );";
 
 const MIGRATIONS: &[&str] = &[
@@ -1190,6 +1204,16 @@ fn insert_tick(connection: &Connection, recipient: SessionId, body: &str) -> Res
     Ok(id)
 }
 
+/// A notice of the work host's own, sent by no session.
+fn insert_notice(connection: &Connection, recipient: SessionId, body: &str) -> Result<MessageId> {
+    let id = MessageId::new();
+    connection.execute(
+        "INSERT INTO messages (id, sender, recipient, kind, body, sent_ms) VALUES (?1, NULL, ?2, 'notice', ?3, ?4)",
+        params![id.to_string(), recipient.to_string(), body, super::now_ms() as i64],
+    )?;
+    Ok(id)
+}
+
 fn insert_kind(
     connection: &Connection,
     sender: SessionId,
@@ -1231,6 +1255,8 @@ fn migrate(connection: &mut Connection) -> Result<()> {
             migrate_bot_roles(&transaction)?;
         } else if schema == 33 {
             migrate_hidden(&transaction)?;
+        } else if schema == 34 {
+            transaction.execute_batch(REQUESTERS)?;
         } else if schema == 32 {
             // Databases made at 31 before bots kept connectors skipped the
             // step that creates their table; make it for them.

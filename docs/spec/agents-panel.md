@@ -25,3 +25,30 @@ The panel summarizes activity across its sessions. Filtering finds sessions
 without losing the parents that explain where they came from. Machine
 connection status remains separate from agent status, so a disconnected
 machine's last report is not presented as a fresh connection.
+
+## Tasks under the session that queued them
+
+A task's leader is grouped under its requester
+([local issues](local-issues.md#telling-the-requester)), and the workers the
+leader opened under the leader, so a bot's Home Chat holds the tasks it
+queued and each task holds its workers. That is one level more than a worker
+alone, and no more than the panel already nests. The same task is not listed
+again under the bot elsewhere: the tree keeps its one row
+([in the tree](projects.md#in-the-tree)).
+
+A leader whose requester has ended hangs under the bot's current Home Chat,
+which is where its notices go. A leader whose requester ended and was no
+bot's stays at the top, names the requester in muted words, "requested by",
+and does not pretend that it still runs. A task the user started has no
+requester and is grouped as it was. Folding a requester keeps the activity of
+its leaders and their workers summarized in its row, as it does for workers.
+The panel reads the requester from the work host and does not work it out.
+
+## Tests
+
+- a leader is grouped under its requester, and its workers under it
+- a leader whose requester ended is grouped under the bot's current Home Chat
+- a leader whose requester ended and was no bot's is at the top, with the requester named as requested by
+- a task the user started is grouped as before
+- a folded requester summarizes the activity of its leaders and their workers
+- a task is listed once in the tree, under its project's Tasks, and not under the bot

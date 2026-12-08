@@ -86,6 +86,7 @@ fn local_issues_reach_every_window_and_are_in_a_new_windows_snapshot() {
         priority: Default::default(),
         after: Vec::new(),
         bot: None,
+        requester: None,
     };
     let change = TreeChange::LocalIssues {
         issues: vec![issue.clone()],
@@ -623,6 +624,7 @@ fn a_session_subscriber_sees_only_changes_to_the_states_that_can_notify() {
                 wait: Some(5),
                 reply: None,
                 parent: None,
+                requester: None,
             }]),
         }]
     );
@@ -684,6 +686,87 @@ fn a_session_subscriber_is_told_which_listed_session_opened_each_session() {
         parents,
         [("lead", None), ("stray", None), ("worker", Some("lead"))]
     );
+}
+
+#[test]
+fn a_session_subscriber_is_told_who_requested_the_task_a_leader_leads() {
+    use tsumugi_model::{Requester, SessionId};
+    let record = SessionId::new();
+    let requester = Requester {
+        session: SessionId::new(),
+        bot: Some("b1".into()),
+        name: "Reviewer".into(),
+        holder: Some(SessionId::new()),
+    };
+    let mut host = Host::default();
+    host.handle(
+        LONE,
+        Request::HelloSessionStates {
+            versions: SPOKEN.to_vec(),
+        },
+    );
+    let lead = session("lead")
+        .delegation(record)
+        .requester(requester.clone());
+    let sent = host.record([TreeChange::Listed {
+        listed: Box::new(listed().sessions([session("other"), lead]).build()),
+    }]);
+    let Some(Event::SessionStates {
+        sessions: Some(states),
+    }) = to(LONE, sent).into_iter().next()
+    else {
+        panic!("the subscriber is sent the states");
+    };
+    let found: Vec<_> = states
+        .iter()
+        .map(|state| (state.id.as_str(), state.requester.clone()))
+        .collect();
+    assert_eq!(found, [("lead", Some(requester)), ("other", None)]);
+}
+
+#[test]
+fn a_client_of_the_version_before_requesters_is_agreed_with_and_reads_the_states_as_before() {
+    use tsumugi_protocol::HOME_CHAT_RESET;
+    let mut host = Host::default();
+    let sent = host.handle(
+        LONE,
+        Request::HelloSessionStates {
+            versions: SPOKEN
+                .iter()
+                .copied()
+                .filter(|v| *v <= HOME_CHAT_RESET)
+                .collect(),
+        },
+    );
+    assert_eq!(
+        to(LONE, sent)[0],
+        Event::Welcome {
+            version: HOME_CHAT_RESET
+        }
+    );
+    let mut state = tsumugi_protocol::SessionState {
+        id: "a".into(),
+        name: "A".into(),
+        state: State::Idle,
+        rest: None,
+        wait: None,
+        reply: None,
+        parent: None,
+        requester: None,
+    };
+    // Without a requester the states are written exactly as before, and with
+    // one the only addition is a field an older client does not read.
+    let before = serde_json::to_value(&state).unwrap();
+    assert!(before.get("requester").is_none());
+    state.requester = Some(tsumugi_model::Requester {
+        session: tsumugi_model::SessionId::new(),
+        bot: None,
+        name: "Asker".into(),
+        holder: None,
+    });
+    let mut after = serde_json::to_value(&state).unwrap();
+    assert!(after.as_object_mut().unwrap().remove("requester").is_some());
+    assert_eq!(after, before);
 }
 
 #[test]
@@ -1465,6 +1548,7 @@ fn an_issue(id: &str, hidden: bool) -> tsumugi_model::LocalIssue {
         priority: Default::default(),
         after: Vec::new(),
         bot: None,
+        requester: None,
     }
 }
 

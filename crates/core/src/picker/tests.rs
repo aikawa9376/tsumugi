@@ -1519,6 +1519,7 @@ fn task_listing() -> tsumugi_protocol::testing::SnapshotBuilder {
         priority: Default::default(),
         after: Vec::new(),
         bot: None,
+        requester: None,
     };
     let worktree = tsumugi_model::testing::worktree;
     let mut work = tsumugi_protocol::testing::snapshot()

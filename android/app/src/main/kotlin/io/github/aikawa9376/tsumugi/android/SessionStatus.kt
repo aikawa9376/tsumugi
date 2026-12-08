@@ -18,8 +18,11 @@ private fun waitingFor(asks: String): String = when (asks) {
 
 internal fun sessionStatus(session: SessionEntry): SessionStatusInfo {
     val attention = StatusTone.Attention
-    // A worker answers to the session that opened it, not to the user.
-    val lead = session.parent?.let { session.parentName.orEmpty().ifEmpty { "its opener" } }
+    // A worker answers to the session that opened it, not to the user. A task's leader is no worker:
+    // it was requested, and its turn that ends still waits for the user's word about merging.
+    val requester = session.requestedBy
+    val lead = session.parent.takeIf { requester == null }
+        ?.let { session.parentName.orEmpty().ifEmpty { "its opener" } }
     return when (val prompt = session.prompt) {
         is Prompt.AtWindow -> SessionStatusInfo(waitingFor(prompt.asks), attention)
         is Prompt.Question -> SessionStatusInfo("Waiting for your answer", attention)
@@ -36,7 +39,7 @@ internal fun sessionStatus(session: SessionEntry): SessionStatusInfo {
             }
             // A turn that ended with a report waits for no one.
             "done" -> when (lead) {
-                null -> SessionStatusInfo("Idle", StatusTone.Idle)
+                null -> SessionStatusInfo(requester?.let { "Requested by $it" } ?: "Idle", StatusTone.Idle)
                 else -> SessionStatusInfo("Reporting to $lead", StatusTone.Idle)
             }
             "failed" -> SessionStatusInfo("Failed", StatusTone.Error)

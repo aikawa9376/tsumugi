@@ -57,7 +57,20 @@ row for each session that has no opener, and the workers are folded into their
 opener's row as small chips, each with the status of its worker, until the row
 is tapped to open them. A worker that asks you a question or for permission is
 not folded: it has a row of its own among those waiting on you, which says
-whose worker it is. A session's conversation names the sessions that opened it,
+whose worker it is.
+
+A task's leader folds the same way into the row of the session that
+requested the task ([local issues](local-issues.md#telling-the-requester)), as
+a chip with its status, so a bot's Home Chat row shows the tasks it queued and
+a leader's row shows its workers when tapped: two levels, one at a time, and
+never a tree. A leader whose requester has ended is folded into the bot's
+current Home Chat, and one whose requester was no bot's is a row of its own.
+The leader's subtitle says "Requested by" and the requester's name, and not
+"Reporting to": its turn that ends still waits for your answer about merging,
+so a leader's question, or its turn waiting for a reply, stays among those
+waiting on you and is not made idle, and its row names whose task it is. A
+task you started has no requester and is a row as before. The phone reads
+the requester from the work host and does not work it out. A session's conversation names the sessions that opened it,
 each a link to that session, and offers the workers it opened, on one row
 that scrolls sideways beside the conversation and timeline icons.
 
@@ -225,7 +238,9 @@ own below the words, as the window does, so whoever works the issue can open
 them. An upload that fails saves nothing and keeps the draft.
 
 Choosing an issue shows its request, state, priority, what it waits for and
-what went wrong when it failed. **Ask a bot** there opens the
+what went wrong when it failed. A task that a session queued says "Requested
+by" and that session's name, in the words of the leader's subtitle, and a
+task you started says nothing of the kind. **Ask a bot** there opens the
 [bots](#bots) to choose from, a project's task offering that project's bots,
 and the bot's Home Chat opens with "issue #12 を進めて" written in its input
 field. Nothing is sent until you send it.
@@ -466,6 +481,11 @@ using the same signing key to begin receiving updates.
 - the notification stream tells a turn that only reported from one that waits for a reply
 - the sessions are rows for those that opened none, with the workers folded into the row of the session that opened them
 - a worker that asks has a row of its own among those waiting on you, and one that reports does not wait on you
+- a leader is folded as a chip into the row of its requester, and one whose requester ended into the bot's current Home Chat
+- a leader whose requester ended and was no bot's is a row of its own
+- a leader's subtitle says it was requested by its requester and never that it reports to it
+- a leader whose turn ended waiting for a reply stays among those waiting on the user, and its row says whose task it is
+- the tasks list says by whom a task was requested, and says nothing for a task the user started
 - a session whose opener is not listed, or that would open itself, is a row of its own
 - the names of the sessions that opened one run from the first to the last, and a long line keeps the last
 - the host tells a session subscriber which listed session opened each session, and reads the states of a host that does not

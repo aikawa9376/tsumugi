@@ -173,6 +173,7 @@ fn local_issues_are_listed_by_priority_and_then_in_the_order_they_were_saved() {
         priority,
         after: Vec::new(),
         bot: None,
+        requester: None,
     };
     let saved = [
         issue("later", Priority::Low),
@@ -209,6 +210,7 @@ fn local_issues_share_the_issues_toggle_at_the_same_depth_as_github_issues() {
         priority: Default::default(),
         after: Vec::new(),
         bot: None,
+        requester: None,
     };
     let row = Item::LocalIssue(here(), issue.dir.clone(), issue.id.clone());
     let heading = on_github("/api", Listing::Issues);
@@ -266,6 +268,7 @@ fn local_issues_share_the_issues_toggle_at_the_same_depth_as_github_issues() {
         priority: Default::default(),
         after: Vec::new(),
         bot: None,
+        requester: None,
     }];
     let rows = items_with_issues(&here(), &tree, &folds, &|_| vec![], &github, &issues, &[]);
     let remote = Item::GitHubItem(here(), "/api".into(), Listing::Issues, 42);
@@ -610,6 +613,7 @@ fn a_listing_github_counts_empty_is_not_listed_unless_local_issues_fill_it() {
         priority: Default::default(),
         after: Vec::new(),
         bot: None,
+        requester: None,
     };
     assert!(listed(std::slice::from_ref(&issue)).contains(&("/web", Listing::Issues)));
     assert!(!listed(std::slice::from_ref(&issue)).contains(&("/web", Listing::Pulls)));
@@ -1885,6 +1889,7 @@ fn project_and_task() -> (
         priority: Default::default(),
         after: Vec::new(),
         bot: None,
+        requester: None,
     };
     (tree, project, task)
 }
@@ -2189,6 +2194,7 @@ fn an_issue_taken_off_is_not_listed_among_a_repository_s_issues() {
         priority: Default::default(),
         after: Vec::new(),
         bot: None,
+        requester: None,
     };
     let saved = [issue("on", false), issue("off", true)];
     let listed: Vec<_> = issues_in(&tree, Path::new("/api"), &saved)
@@ -2317,6 +2323,46 @@ fn a_bot_s_only_home_chat_folds_into_its_row() {
     assert!(
         !rows.contains(&ws(BOT)),
         "a bot's home is no project of its own"
+    );
+}
+
+#[test]
+fn a_task_a_bot_queued_is_one_row_under_tasks_and_not_listed_again_under_the_bot() {
+    let (_, project_, mut task) = project_and_task();
+    task.bot = Some("b1".into());
+    task.requester = Some(tsumugi_model::Requester {
+        session: tsumugi_model::SessionId::new(),
+        bot: Some("b1".into()),
+        name: "Reviewer".into(),
+        holder: None,
+    });
+    let tree = repositories()
+        .found(BOT, None)
+        .session(testing::session("home").cwd(BOT))
+        .session(testing::session("again").cwd(BOT))
+        .checkout(&format!("{TASK}/api"), "/api", "tsumugi/t1")
+        .found(TASK, None)
+        .session(testing::session("lead").cwd(TASK))
+        .build();
+    let bots = testing::project("p1", "EC")
+        .bot("b1", "Reviewer", BOT)
+        .build()
+        .bots;
+    let project_ = tsumugi_model::project::Project { bots, ..project_ };
+    let listed = organized_of(&tree, &Folds::default(), &[project_], &[task]);
+    let rows = &listed.rows;
+    let row = Item::Task(here(), "t1".into());
+    assert_eq!(rows.iter().filter(|r| **r == row).count(), 1);
+    let at = |item: &Item| rows.iter().position(|r| r == item).unwrap();
+    let bot = Item::Bot(here(), "p1".into(), "b1".into());
+    assert!(at(&part("p1", ProjectPart::Tasks)) < at(&row));
+    assert!(
+        at(&row) < at(&part("p1", ProjectPart::Bots)),
+        "it is listed with the tasks, before the bots"
+    );
+    assert!(
+        at(&bot) < at(&session("again")),
+        "the bot lists its Home Chats"
     );
 }
 

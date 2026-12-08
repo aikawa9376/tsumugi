@@ -42,6 +42,7 @@ fn issue(id: &str, dir: &Path, state: LocalIssueState, project: Option<&str>) ->
         priority: Default::default(),
         after: Vec::new(),
         bot: None,
+        requester: None,
     }
 }
 

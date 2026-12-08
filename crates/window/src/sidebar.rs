@@ -184,6 +184,16 @@ fn row_name(row: &Row) -> String {
         })
 }
 
+/// What a row says of where its session came from, in muted words: the
+/// requester of a task's leader, whether it is the row above or no longer
+/// listed, else the parent that started it.
+fn origin(row: &Row, parent_name: Option<&str>) -> Option<String> {
+    match row.session.as_ref().and_then(|s| s.requester.as_ref()) {
+        Some(requester) => Some(format!("Requested by {}", requester.name)),
+        None => parent_name.map(|parent| format!("Started by {parent}")),
+    }
+}
+
 #[component]
 fn AgentRow(row: Row, parent_name: Option<String>) -> Element {
     let ui = use_context::<Ui>();
@@ -261,7 +271,7 @@ fn AgentRow(row: Row, parent_name: Option<String>) -> Element {
                     span { class: "agent-directory", "{session.cwd.display()}" }
                 }
             }
-            if let Some(parent) = parent_name { div { class: "agent-origin", "Started by {parent}" } }
+            if let Some(origin) = origin(&row, parent_name.as_deref()) { div { class: "agent-origin", "{origin}" } }
             if row.children > 0 {
                 div { class: "agent-family", title: "Reported states of this session and its descendants",
                     span { "Family" }
@@ -322,6 +332,41 @@ mod tests {
         let counts = rule(".agent-counts");
         assert!(!counts.contains("flex-wrap: wrap"), "{counts}");
         assert!(counts.contains("flex-shrink: 0"), "{counts}");
+    }
+
+    #[test]
+    fn a_leader_says_who_requested_its_task_and_any_other_session_who_started_it() {
+        let row = |session: tsumugi_model::Session| Row {
+            key: tsumugi_core::sidebar::NodeKey::session(
+                tsumugi_model::EnvironmentId::default(),
+                session.id.clone(),
+            ),
+            session: Some(session),
+            parent: None,
+            depth: 0,
+            children: 0,
+            counts: Counts::default(),
+            open: true,
+        };
+        let leader = tsumugi_model::testing::session("leader")
+            .requested_by("Reviewer", None)
+            .build();
+        assert_eq!(
+            origin(&row(leader.clone()), None).as_deref(),
+            Some("Requested by Reviewer"),
+            "a leader whose requester is gone still names it"
+        );
+        assert_eq!(
+            origin(&row(leader), Some("Home")).as_deref(),
+            Some("Requested by Reviewer"),
+            "and never says it was started by the session that holds its reports"
+        );
+        let worker = tsumugi_model::testing::session("worker").build();
+        assert_eq!(
+            origin(&row(worker.clone()), Some("Leader")).as_deref(),
+            Some("Started by Leader")
+        );
+        assert_eq!(origin(&row(worker), None), None);
     }
 
     #[derive(Clone, Default)]
