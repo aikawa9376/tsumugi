@@ -173,20 +173,7 @@ impl Conversation {
         if name.is_empty() {
             return;
         }
-        self.messages.push(Message {
-            role: Role::Assistant,
-            text: String::new(),
-            at_ms,
-            thinking: false,
-            tool: Some(Tool {
-                id: id.into(),
-                name: name.into(),
-                summary: summary(name, input),
-                input: detail(input),
-                output: None,
-                failed: false,
-            }),
-        });
+        self.messages.push(call_message(id, name, input, at_ms));
     }
 
     /// Leave out the call `id`.
@@ -209,6 +196,25 @@ impl Conversation {
         };
         tool.output = Some(kept(&flatten(content)));
         tool.failed = failed;
+    }
+}
+
+/// The message of the assistant calling tool `name` with `input`, as the
+/// conversation reads a call from its transcript.
+pub fn call_message(id: &str, name: &str, input: &Value, at_ms: Option<u64>) -> Message {
+    Message {
+        role: Role::Assistant,
+        text: String::new(),
+        at_ms,
+        thinking: false,
+        tool: Some(Tool {
+            id: id.into(),
+            name: name.into(),
+            summary: summary(name, input),
+            input: detail(input),
+            output: None,
+            failed: false,
+        }),
     }
 }
 
