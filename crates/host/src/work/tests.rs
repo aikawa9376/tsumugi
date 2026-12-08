@@ -689,6 +689,52 @@ fn a_session_subscriber_is_told_which_listed_session_opened_each_session() {
 }
 
 #[test]
+fn a_session_subscriber_is_told_a_requested_leader_sits_under_the_session_holding_its_reports() {
+    use tsumugi_model::SessionId;
+    let (home, opener) = (SessionId::new(), SessionId::new());
+    let mut host = Host::default();
+    host.handle(
+        LONE,
+        Request::HelloSessionStates {
+            versions: SPOKEN.to_vec(),
+        },
+    );
+    let sent = host.record([TreeChange::Listed {
+        listed: Box::new(
+            listed()
+                .sessions([
+                    session("home").delegation(home),
+                    session("opener").delegation(opener),
+                    session("leader")
+                        .parent(opener)
+                        .requested_by("home", Some(home)),
+                    session("gone").requested_by("ended", Some(SessionId::new())),
+                ])
+                .build(),
+        ),
+    }]);
+    let Some(Event::SessionStates {
+        sessions: Some(states),
+    }) = to(LONE, sent).into_iter().next()
+    else {
+        panic!("the subscriber is sent the states");
+    };
+    let parents: Vec<_> = states
+        .iter()
+        .map(|state| (state.id.as_str(), state.parent.as_deref()))
+        .collect();
+    assert_eq!(
+        parents,
+        [
+            ("gone", None),
+            ("home", None),
+            ("leader", Some("home")),
+            ("opener", None)
+        ]
+    );
+}
+
+#[test]
 fn a_session_subscriber_is_told_who_requested_the_task_a_leader_leads() {
     use tsumugi_model::{Requester, SessionId};
     let record = SessionId::new();

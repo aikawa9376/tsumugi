@@ -95,7 +95,11 @@ impl Work {
                     (session.state == State::Done && session.rest.is_none())
                         .then(|| replies.contains(&session.id))
                 }),
-                parent: listed.tree.opener(session).map(|opener| opener.id.clone()),
+                parent: listed
+                    .tree
+                    .holder(session)
+                    .or_else(|| listed.tree.opener(session))
+                    .map(|parent| parent.id.clone()),
                 requester: session.requester.clone(),
             })
             .collect();
