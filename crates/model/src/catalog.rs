@@ -4,6 +4,7 @@
 
 use crate::config::{GenericOptions, Launch, PromptDelivery};
 use crate::profile::{AgentOptions, AgentProfile, ProfileId};
+use crate::usage::ShownLimits;
 
 /// One command-line agent of the catalog.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -47,6 +48,7 @@ impl CatalogEntry {
                 ..GenericOptions::default()
             }),
             poll_usage: false,
+            usage_limits: ShownLimits::ALL,
         }
     }
 }

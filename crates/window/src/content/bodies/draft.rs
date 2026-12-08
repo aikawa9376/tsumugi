@@ -231,10 +231,7 @@ fn LoginNotice(environment: EnvironmentId, profile: ProfileId, agent: Agent) -> 
     }
     let known = app.logins.read().get(&environment, &profile).copied();
     let remote = app.remote_status_of(&environment).is_some();
-    let standing = match known {
-        Some(Login::Is(standing, _)) => Some(standing),
-        _ => None,
-    };
+    let standing = known.as_ref().and_then(Login::standing);
     if let Some(Login::LoggingIn(terminal)) = known {
         let check = ask.clone();
         return rsx! {

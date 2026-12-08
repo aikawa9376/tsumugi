@@ -16,14 +16,15 @@ use tsumugi_protocol::{
 use super::{
     BranchCard, Compared, Component, DetailsLayout, DetailsTab, Drill, Entry, Fact, Gauge, Group,
     Listing, OperationCard, PastRow, Placed, Related, Shot, Source, Subject, Surface, TaskDetail,
-    TreeCard, View, about, context_gauge, file_link, gauges, grouped, newest_first, related,
-    running, task_detail, timeline_entries, tree_at,
+    TreeCard, View, about, context_gauge, file_link, grouped, newest_first, related, running,
+    shown_gauges, task_detail, timeline_entries, tree_at,
 };
 use crate::content::{Opening, Showing, Tab};
 use crate::effect::Effect;
 use crate::settings::DetailsSettings;
 use crate::tree::nav::Item;
 use tsumugi_model::timeline::{Status, Timeline};
+use tsumugi_model::usage::ShownLimits;
 
 /// What the window shows that the details panel reads by.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -39,6 +40,9 @@ pub struct Shown {
     pub open: bool,
     /// The account whose usage the panel shows, when what is shown has one.
     pub usage: Option<Account>,
+    /// Which of the account's usage limits the panel shows for the profile in
+    /// sight.
+    pub usage_limits: ShownLimits,
     /// The images the shown session's console drew.
     pub drawn: Vec<Shot>,
     pub settings: DetailsSettings,
@@ -277,12 +281,21 @@ pub(crate) fn follow_usage(
     tab: Option<&Tab>,
     account: Account,
     facts: Option<&AgentFacts>,
+    usage_limits: ShownLimits,
 ) {
     let shows = matches!(tab, Some(Tab::Session(_, _) | Tab::Draft { .. }))
         && facts.is_some_and(|f| f.usage_limits);
     let usage = shows.then_some(account);
     if details.shown.usage != usage {
         details.shown.usage = usage;
+    }
+    let usage_limits = if shows {
+        usage_limits
+    } else {
+        ShownLimits::ALL
+    };
+    if details.shown.usage_limits != usage_limits {
+        details.shown.usage_limits = usage_limits;
     }
 }
 
@@ -1481,7 +1494,7 @@ pub fn usage(details: &Details, work: Option<&WorkSnapshot>, now_ms: u64) -> Vec
             .details
             .usage
             .get(account)
-            .map(|limits| gauges(limits, now_ms))
+            .map(|limits| shown_gauges(limits, details.shown.usage_limits, now_ms))
             .unwrap_or_default(),
         _ => Vec::new(),
     };
@@ -1698,9 +1711,12 @@ pub(crate) fn sight(details: &Details) -> Sight {
         repositories,
         usage: shown.usage.clone().filter(|_| {
             Component::ALL.iter().any(|c| {
-                c.gauge()
-                    .is_some_and(|g| g != crate::details::GaugeKind::Context)
-                    && has(*c)
+                c.gauge().is_some_and(|g| match g {
+                    crate::details::GaugeKind::Context => false,
+                    crate::details::GaugeKind::Session => shown.usage_limits.session,
+                    crate::details::GaugeKind::Week => shown.usage_limits.week,
+                    crate::details::GaugeKind::Other => shown.usage_limits.models,
+                }) && has(*c)
             })
         }),
         ..Default::default()
@@ -2807,7 +2823,7 @@ pub(crate) mod tests {
             let account = Account { agent, home: None };
             let usage = |tab: Option<&Tab>| {
                 let mut details = Details::default();
-                follow_usage(&mut details, tab, account.clone(), facts);
+                follow_usage(&mut details, tab, account.clone(), facts, ShownLimits::ALL);
                 details.shown.usage
             };
             for tab in [
@@ -2829,8 +2845,85 @@ pub(crate) mod tests {
             agent: Agent::Codex,
             home: None,
         };
-        follow_usage(&mut details, Some(&draft), codex, None);
+        follow_usage(&mut details, Some(&draft), codex, None, ShownLimits::ALL);
         assert_eq!(details.shown.usage, None, "nothing told of the agent");
+    }
+
+    #[test]
+    fn usage_filters_account_limits_by_the_shown_profile_while_keeping_context() {
+        let account = Account {
+            agent: Agent::Claude,
+            home: None,
+        };
+        let mut details_work = read(
+            "a",
+            SessionRead {
+                conversation: Some(ConversationRead {
+                    id: "a-conversation".into(),
+                    stats: ConversationStats {
+                        context: Some((50_000, 200_000)),
+                        ..Default::default()
+                    },
+                }),
+                ..Default::default()
+            },
+        );
+        details_work.usage.insert(
+            account.clone(),
+            vec![
+                Limit {
+                    window: Window::Session,
+                    percent: 10.0,
+                    resets_ms: None,
+                    severity: Severity::Normal,
+                },
+                Limit {
+                    window: Window::Week,
+                    percent: 25.0,
+                    resets_ms: None,
+                    severity: Severity::Normal,
+                },
+                Limit {
+                    window: Window::WeekOf("Opus".into()),
+                    percent: 40.0,
+                    resets_ms: None,
+                    severity: Severity::Normal,
+                },
+            ],
+        );
+        let mut run = scenario()
+            .event(work(details_work).with(|w| w.agents = with_usage(Agent::Claude, true)))
+            .send(shown(Some("a"), None));
+        let facts = with_usage(Agent::Claude, true);
+        let mut d = run.state().details.clone();
+        follow_usage(
+            &mut d,
+            Some(&Tab::Session(here(), "a".into())),
+            account.clone(),
+            facts.of(Agent::Claude),
+            ShownLimits {
+                session: false,
+                week: true,
+                models: false,
+            },
+        );
+        let got = usage(&d, run.state().hosts.own().work.as_ref(), 0);
+        let labels: Vec<_> = got.iter().map(|g| g.label.as_str()).collect();
+        assert_eq!(labels, ["Context", "Week"]);
+
+        follow_usage(
+            &mut d,
+            Some(&Tab::Terminal(here(), 1)),
+            account,
+            facts.of(Agent::Claude),
+            ShownLimits {
+                session: false,
+                week: false,
+                models: false,
+            },
+        );
+        assert_eq!(d.shown.usage_limits, ShownLimits::ALL);
+        let _ = &mut run;
     }
 
     #[test]
@@ -3670,6 +3763,25 @@ pub(crate) mod tests {
         };
         assert!(!only(&[Component::Context, Component::Cpu]));
         assert!(only(&[Component::WeekLimit]));
+
+        details.shown.usage_limits = ShownLimits {
+            session: true,
+            week: false,
+            models: false,
+        };
+        let mut only_filtered = |components: &[Component]| {
+            let mut s = Surface::session();
+            s.foot = components.iter().copied().map(Placed::new).collect();
+            layout.set(Subject::Session, s);
+            let settings = details.shown.settings.clone();
+            follow_settings(&mut details, true, &settings, &layout);
+            sight(&details).usage.is_some()
+        };
+        assert!(!only_filtered(&[
+            Component::WeekLimit,
+            Component::ModelLimits
+        ]));
+        assert!(only_filtered(&[Component::SessionLimit]));
     }
 
     #[test]

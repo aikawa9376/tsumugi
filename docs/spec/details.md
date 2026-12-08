@@ -150,13 +150,13 @@ window or such a row is described.
 - **machine-retry**, **machine-pair** and **machine-settings** — buttons
   that try its connection again, while that can be done, pair with it again,
   and open Settings on it.
-- **profiles** — each agent profile of the machine, with its agent,
-  whether it is the default, whether its login is logged in, as that
-  machine says, and, for an agent whose account has usage
-  limits, what is left of them for that login with a link to the agent's
-  usage page, the login nearest its limits first. A login that is logged
-  out, whose usage could not be read or that is set not to poll says so in
-  place of numbers ([below](#usage)). A paired phone can
+- **profiles** — each agent profile of the machine whose program is
+  found there, with its agent, whether it is the default, whether its login
+  is logged in, as that machine says, and, for an agent whose account has
+  usage limits, what is left of the limits shown for that profile with a link
+  to the agent's usage page, the login nearest its shown limits first. A
+  login that is logged out, whose usage could not be read or that is set not
+  to poll says so in place of numbers ([below](#usage)). A paired phone can
   [sign in to a supported profile](android.md#agent-sign-in) on this machine.
 - **github** — the pull request or issue selected, or, of what a window shows,
   the pull request open for the branch its worktree has checked out, as last
@@ -410,10 +410,16 @@ and total capacity; CPU and GPU include hardware information when available.
 
 A limit that has passed 80% used is marked, in every list that shows it,
 and **Show usage left** in Settings chooses whether the limits show what is
-left or what is used. A profile whose **Poll usage** is off is never asked:
-no window or session of its login asks its agent for its limits, and its
-rows say it is not polled. A login that is logged out, and one whose ask got
-no answer, are shown as such rather than with the numbers last read.
+left or what is used. Each profile chooses which kinds of account limits the
+panel shows for it — the session limit, the weekly limit, and per-model or
+other limits ([settings](settings.md#profiles)) — in both **profiles** and a
+focused session or draft of that profile; **context** and the link to the
+agent's usage page are unaffected, and usage is not asked of a focused window
+whose limits in sight are all turned off. A profile whose **Poll usage** is
+off is never asked: no window or session of its login asks its agent for its
+limits, and its rows say it is not polled. A login that is logged out, and
+one whose ask got no answer, are shown as such rather than with the numbers
+last read.
 
 A conversation whose agent records its tokens, with a model Tsumugi knows the
 prices of, shows an estimated cost beside them, marked as inferred from those

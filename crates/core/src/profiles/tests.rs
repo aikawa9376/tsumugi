@@ -97,17 +97,18 @@ fn a_new_profile_takes_an_id_that_tells_nothing_of_its_name_and_starts_in_its_ag
 #[cfg_attr(windows, ignore = "written with Unix paths")]
 fn a_duplicate_keeps_its_profile_s_options_and_gets_a_login_of_its_own_when_the_profile_has_one() {
     let mut s = settings();
-    profile_mut(&mut s, &id("claude-work"))
-        .unwrap()
-        .claude_mut()
-        .unwrap()
-        .model = "opus".into();
+    {
+        let work = profile_mut(&mut s, &id("claude-work")).unwrap();
+        work.claude_mut().unwrap().model = "opus".into();
+        work.usage_limits.models = false;
+    }
     let copy = duplicate_profile(&mut s, &id("claude-work"), Path::new("/d"), none).unwrap();
     assert_eq!(copy.as_str().len(), ProfileId::RANDOM_LEN, "{copy}");
     assert!(!copy.as_str().contains("claude"), "{copy}");
     let made = &s.profiles[2];
     assert_eq!(made.id, copy);
     assert_eq!(made.name, "Claude Work copy");
+    assert!(!made.usage_limits.models);
     // Its login's folder is named by its id.
     assert_eq!(
         made.home.as_deref(),
@@ -252,6 +253,7 @@ fn changing_a_profile_s_agent_resets_what_it_held_for_the_agent_before_and_says_
         work.claude_mut().unwrap().model = "opus".into();
         work.launch.command = vec!["/opt/claude".into()];
         work.launch.via_shell = true;
+        work.usage_limits.session = false;
     }
     let told = change_agent(&mut s, &id("claude-work"), Agent::Codex)
         .unwrap()
@@ -265,6 +267,7 @@ fn changing_a_profile_s_agent_resets_what_it_held_for_the_agent_before_and_says_
     assert_eq!(p.home, None);
     assert!(p.launch.command.is_empty());
     assert!(p.launch.via_shell);
+    assert_eq!(p.usage_limits, tsumugi_model::usage::ShownLimits::ALL);
     assert_eq!(p.id, id("claude-work"));
     holds(&s);
     assert_eq!(

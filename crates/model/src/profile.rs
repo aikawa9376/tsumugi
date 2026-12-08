@@ -15,6 +15,7 @@ use crate::config::{
     AntigravityOptions, CodexOptions, CursorOptions, GenericOptions, Launch, OpenCodeOptions,
     PiOptions, SessionOptions,
 };
+use crate::usage::ShownLimits;
 
 /// Why a string cannot be an id.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -317,6 +318,9 @@ pub struct AgentProfile {
     /// Whether the account's usage limits are asked of the agent; off, the
     /// account is never queried, and the usage view says so.
     pub poll_usage: bool,
+    /// Which of the account's usage limits the details panel shows for this
+    /// profile.
+    pub usage_limits: ShownLimits,
 }
 
 impl AgentProfile {
@@ -330,6 +334,7 @@ impl AgentProfile {
             launch: Launch::default(),
             options: AgentOptions::of(agent),
             poll_usage: true,
+            usage_limits: ShownLimits::ALL,
         }
     }
 
@@ -425,6 +430,10 @@ struct ProfileEntry {
     /// stops every query for this login. Left out, they are asked.
     #[serde(default = "polled", skip_serializing_if = "is_polled")]
     poll_usage: bool,
+    /// Which of the account's usage limits the details panel shows for this
+    /// profile; left out, every limit reported is shown.
+    #[serde(default, skip_serializing_if = "ShownLimits::is_all")]
+    usage_limits: ShownLimits,
     /// Claude Code's model, permission mode and tools denied, for a `claude`
     /// profile; what is left empty is Claude Code's own choice.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -534,6 +543,7 @@ impl ProfileEntry {
             launch: self.launch,
             options,
             poll_usage: self.poll_usage,
+            usage_limits: self.usage_limits,
         })
     }
 }
@@ -560,6 +570,7 @@ impl From<AgentProfile> for ProfileEntry {
             connection: None,
             launch: profile.launch,
             poll_usage: profile.poll_usage,
+            usage_limits: profile.usage_limits,
             claude,
             codex,
             pi,
@@ -922,6 +933,35 @@ mod tests {
         assert_eq!(
             serde_json::from_value::<AgentProfile>(written).unwrap(),
             apart
+        );
+    }
+
+    #[test]
+    fn a_profile_shows_all_usage_limits_by_default_and_writes_them_only_when_filtered() {
+        let builtin = AgentProfile::builtin(Agent::Claude);
+        assert_eq!(builtin.usage_limits, ShownLimits::ALL);
+        let written = serde_json::to_value(&builtin).unwrap();
+        assert_eq!(written.get("usage_limits"), None);
+
+        let filtered: AgentProfile =
+            serde_json::from_str(r#"{"id":"p","agent":"claude","usage_limits":{"models":false}}"#)
+                .unwrap();
+        assert_eq!(
+            filtered.usage_limits,
+            ShownLimits {
+                session: true,
+                week: true,
+                models: false,
+            }
+        );
+        let written = serde_json::to_value(&filtered).unwrap();
+        assert_eq!(
+            written["usage_limits"],
+            serde_json::json!({"session": true, "week": true, "models": false})
+        );
+        assert_eq!(
+            serde_json::from_value::<AgentProfile>(written).unwrap(),
+            filtered
         );
     }
 

@@ -7,7 +7,7 @@ use tsumugi_model::profile::{LoginStanding, ProfileId};
 use tsumugi_model::usage::Limit;
 use tsumugi_protocol::{Account, AgentsWork};
 
-use super::{Gauge, gauges};
+use super::{Gauge, shown_gauges};
 use crate::settings::Settings;
 
 /// How far a profile's usage is known, so that a number is never mistaken
@@ -95,17 +95,21 @@ pub fn profile_rows(
     settings
         .profiles
         .iter()
-        .map(|p| {
+        .filter_map(|p| {
+            let standing = login(&p.id);
+            if standing == Some(LoginStanding::Missing) {
+                return None;
+            }
             let agent = p.agent();
             let facts = agents.of(agent);
-            let reports_usage = facts.is_some_and(|f| f.usage_limits);
+            let reports_usage = facts.is_some_and(|f| f.usage_limits) && p.usage_limits.any();
             let account = Account {
                 agent,
                 home: p.home.clone(),
             };
             let status = if !p.poll_usage {
                 UsageStatus::NotPolled
-            } else if login(&p.id) == Some(LoginStanding::LoggedOut) {
+            } else if standing == Some(LoginStanding::LoggedOut) {
                 UsageStatus::NotSignedIn
             } else if unavailable.contains(&account) {
                 UsageStatus::Unavailable
@@ -114,7 +118,7 @@ pub fn profile_rows(
             } else {
                 UsageStatus::Waiting
             };
-            ProfileRow {
+            Some(ProfileRow {
                 id: p.id.clone(),
                 status,
                 name: p.label().to_string(),
@@ -124,10 +128,10 @@ pub fn profile_rows(
                 gauges: usage
                     .get(&account)
                     .filter(|_| reports_usage && status == UsageStatus::Limits)
-                    .map(|limits| gauges(limits, now_ms))
+                    .map(|limits| shown_gauges(limits, p.usage_limits, now_ms))
                     .unwrap_or_default(),
                 usage_url: facts.and_then(|f| f.usage_url.clone()),
-            }
+            })
         })
         .collect()
 }
@@ -141,6 +145,7 @@ mod tests {
     use tsumugi_protocol::AgentFacts;
 
     use super::*;
+    use crate::details::gauges;
 
     fn profile(id: &str, name: &str, agent: Agent, home: Option<&str>) -> AgentProfile {
         AgentProfile {
@@ -368,6 +373,93 @@ mod tests {
         assert!(
             rows.iter()
                 .all(|r| !r.reports_usage && r.usage_url.is_none())
+        );
+    }
+
+    #[test]
+    fn a_profile_whose_cli_is_missing_is_omitted_while_every_other_standing_remains() {
+        let s = Settings {
+            profile: "claude".parse().unwrap(),
+            profiles: vec![
+                profile("claude", "Claude", Agent::Claude, None),
+                profile("claude-out", "Out", Agent::Claude, Some("/p/out")),
+                profile("claude-unknown", "Unknown", Agent::Claude, Some("/p/unk")),
+                profile("claude-checking", "Checking", Agent::Claude, Some("/p/chk")),
+                profile("claude-missing", "Missing", Agent::Claude, Some("/p/mis")),
+            ],
+            ..Settings::default()
+        };
+        let rows = rows_with(&s, &BTreeMap::new(), &BTreeSet::new(), |id| {
+            match id.as_str() {
+                "claude" => Some(LoginStanding::LoggedIn),
+                "claude-out" => Some(LoginStanding::LoggedOut),
+                "claude-unknown" => Some(LoginStanding::Unknown),
+                "claude-checking" => None,
+                "claude-missing" => Some(LoginStanding::Missing),
+                _ => None,
+            }
+        });
+        let ids: Vec<_> = rows.iter().map(|r| r.id.as_str()).collect();
+        assert_eq!(
+            ids,
+            ["claude", "claude-out", "claude-unknown", "claude-checking"]
+        );
+    }
+
+    #[test]
+    fn filtered_out_limits_do_not_appear_in_gauges_or_move_warnings_and_the_roster() {
+        use tsumugi_model::usage::ShownLimits;
+        let (personal, work) = claude_accounts();
+        let model_limit = Limit {
+            window: Window::WeekOf("Sonnet".into()),
+            percent: 92.0,
+            resets_ms: None,
+            severity: Severity::Warning,
+        };
+        let session_limit = Limit {
+            window: Window::Session,
+            percent: 15.0,
+            resets_ms: None,
+            severity: Severity::Normal,
+        };
+        let mut s = settings();
+        s.profiles[1].usage_limits = ShownLimits {
+            session: true,
+            week: true,
+            models: false,
+        };
+        let usage = BTreeMap::from([
+            (personal, vec![week(40.0)]),
+            (work, vec![session_limit, model_limit]),
+        ]);
+        let rows = rows_with(&s, &usage, &BTreeSet::new(), |_| None);
+        assert_eq!(rows[1].gauges.len(), 1);
+        assert_eq!(rows[1].gauges[0].label, "Session");
+        assert_eq!(rows[1].tightest(), Some(15));
+        assert!(!rows[1].warning());
+
+        let roster = usage_roster(rows);
+        let ids: Vec<_> = roster.iter().map(|r| r.id.as_str()).collect();
+        assert_eq!(ids, ["claude", "claude-work", "pi"]);
+    }
+
+    #[test]
+    fn turning_off_every_limit_category_hides_usage_while_keeping_the_usage_url() {
+        use tsumugi_model::usage::ShownLimits;
+        let (personal, _) = claude_accounts();
+        let mut s = settings();
+        s.profiles[0].usage_limits = ShownLimits {
+            session: false,
+            week: false,
+            models: false,
+        };
+        let usage = BTreeMap::from([(personal, vec![week(55.0)])]);
+        let rows = rows_with(&s, &usage, &BTreeSet::new(), |_| None);
+        assert!(!rows[0].reports_usage);
+        assert!(rows[0].gauges.is_empty());
+        assert_eq!(
+            rows[0].usage_url.as_deref(),
+            Some("https://claude.ai/settings/usage")
         );
     }
 }

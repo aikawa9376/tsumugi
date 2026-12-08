@@ -83,15 +83,17 @@ start from, then a new profile. Each entry opens a page of its own, by
 pointer or keyboard; when the profile a page shows is gone, the page of the
 default profile is shown instead.
 
-A profile's page holds all of it: its name, its agent, its login, the
-options for its new sessions, only its agent's being offered, and, folded
-away, its launch. There it is chosen for new sessions, duplicated and
-deleted. A new profile, made or duplicated, is given an id drawn at random,
-which tells nothing of its name and never changes. The window shows a
-profile by its name and never by its id.
+A profile's page holds all of it: its name, its agent, its login, whether its
+usage is polled and, when its agent reports usage limits, which kinds of
+limits the details panel shows for it, the options for its new sessions, only
+its agent's being offered, and, folded away, its launch. There it is chosen
+for new sessions, duplicated and deleted. A new profile, made or duplicated,
+is given an id drawn at random, which tells nothing of its name and never
+changes. The window shows a profile by its name and never by its id.
 Changing a profile's agent resets what it held for the agent before, its
-options, its login and its command, and says so. The profile new sessions
-start from cannot be deleted. Changes reach new sessions only.
+options, its login, its command and its usage limit selection, and says so.
+The profile new sessions start from cannot be deleted. Session and launch
+changes reach new sessions only.
 
 A profile's login is your terminal's or the profile's own. Your terminal's
 is its agent's program as it runs outside Tsumugi, so logging in or out of it
@@ -266,7 +268,10 @@ each left out for the agent's options with nothing chosen. An `antigravity` or `
 keeps no login of its own, and a `generic` profile names its program in `launch.command`. `[profiles.launch]` says how
 the agent is started, as `[neovim]` does for Neovim. `poll_usage = false`
 stops every ask for the usage limits of the profile's login; left out, they
-are asked.
+are asked. `[profiles.usage_limits]` chooses which kinds of account usage
+limits the details panel shows for the profile, with `session`, `week` and
+`models` ([reference](reference/settings.md#profiles)); left out, every kind
+reported is shown.
 
 Each agent has a default profile of its own: the default profile when it
 starts that agent, else the agent's first profile, in the order

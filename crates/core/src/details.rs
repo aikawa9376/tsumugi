@@ -7,7 +7,7 @@ use std::sync::Arc;
 use tsumugi_model::links::{Kind as LinkKind, Link, Peer, Touch};
 use tsumugi_model::subagents::{Agent, Standing};
 use tsumugi_model::time::ago;
-use tsumugi_model::usage::{Limit, Severity, Window};
+use tsumugi_model::usage::{Limit, Severity, ShownLimits, Window};
 use tsumugi_model::{Session, State};
 
 use tsumugi_model::repository::{Change, Commit, DiffLine, Head, Operation, Rev, Spot};
@@ -422,8 +422,15 @@ pub fn context_gauge(stats: &tsumugi_model::ConversationStats) -> Option<Gauge> 
 
 /// The gauges for `limits`, at `now_ms` since the Unix epoch.
 pub fn gauges(limits: &[Limit], now_ms: u64) -> Vec<Gauge> {
+    shown_gauges(limits, ShownLimits::ALL, now_ms)
+}
+
+/// The gauges for the `limits` that `shown` includes, at `now_ms` since the
+/// Unix epoch.
+pub fn shown_gauges(limits: &[Limit], shown: ShownLimits, now_ms: u64) -> Vec<Gauge> {
     limits
         .iter()
+        .filter(|l| shown.includes(&l.window))
         .map(|l| {
             let (label, kind) = match &l.window {
                 Window::Session => ("Session".to_string(), GaugeKind::Session),
@@ -2439,6 +2446,39 @@ mod tests {
                 GaugeKind::Other,
             ]
         );
+    }
+
+    #[test]
+    fn shown_gauges_keeps_only_the_enabled_limit_categories() {
+        let all = [
+            limit(Window::Session, 10.0, None),
+            limit(Window::Week, 20.0, None),
+            limit(Window::WeekOf("Fable".into()), 30.0, None),
+            limit(Window::Other("monthly_all".into()), 40.0, None),
+        ];
+        let without_models = shown_gauges(
+            &all,
+            ShownLimits {
+                session: true,
+                week: true,
+                models: false,
+            },
+            0,
+        );
+        let labels: Vec<_> = without_models.iter().map(|g| g.label.as_str()).collect();
+        assert_eq!(labels, ["Session", "Week"]);
+
+        let only_models = shown_gauges(
+            &all,
+            ShownLimits {
+                session: false,
+                week: false,
+                models: true,
+            },
+            0,
+        );
+        let labels: Vec<_> = only_models.iter().map(|g| g.label.as_str()).collect();
+        assert_eq!(labels, ["Week · Fable", "monthly all"]);
     }
 
     #[test]

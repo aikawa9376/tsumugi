@@ -395,7 +395,12 @@ fn SettingsWindow(agents: AgentsWork, hosts: Signal<Hosts>) -> Element {
                             profiles::AgentsPane {
                                 page: page.clone(),
                                 now: now(),
-                                agents: agents.clone(),
+                                agents: hosts
+                                    .read()
+                                    .work(&edited.environment)
+                                    .map(|w| w.agents.clone())
+                                    .filter(|a| !a.agents.is_empty())
+                                    .unwrap_or_else(|| agents.clone()),
                                 change,
                                 choose: move |to: AgentPage| chosen.set(Some(to)),
                                 left,

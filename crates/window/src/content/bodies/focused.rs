@@ -65,10 +65,9 @@ pub(crate) fn FocusedBody(
                 label: tsumugi_core::profiles::with_install_mark(
                     tsumugi_core::profiles::offered_as(p),
                     p.agent(),
-                    match logins.get(environment, &p.id) {
-                        Some(crate::logins::Login::Is(standing, _)) => Some(*standing),
-                        _ => None,
-                    },
+                    logins
+                        .get(environment, &p.id)
+                        .and_then(crate::logins::Login::standing),
                 ),
             })
             .collect();
