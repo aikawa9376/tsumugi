@@ -34,5 +34,9 @@ class SessionSectionsTest {
         parent = null,
         parentName = null,
         requestedBy = null,
+        code = null,
+        cwd = "",
+        profile = "",
+        model = null,
     )
 }

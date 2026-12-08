@@ -277,12 +277,14 @@ private fun WorkContent(
         val panes = if (sessionsShown) sessionPanes(maxWidth.value, hasSession = selection != null) else SessionPanes.List
         val split = panes == SessionPanes.SideBySide
         val detailsOnly = panes == SessionPanes.Detail
+        val liveModel = screen.detail?.takeIf { it.session == selection?.session }?.model
         Scaffold(
             containerColor = MaterialTheme.colorScheme.background,
             topBar = {
                 if (detailsOnly) {
                     TopAppBar(
-                        title = { SessionTitle(selected) },
+                        title = { SessionTitle(selected, liveModel) },
+                        actions = { selected?.let { SessionDetailsButton(it, liveModel) } },
                         navigationIcon = {
                             IconButton(onClick = { open(null) }) {
                                 WorkspaceIcon(R.drawable.ic_arrow_back, description = "Back to sessions")
@@ -689,26 +691,14 @@ internal fun NameWithStatus(
 }
 
 @Composable
-internal fun SessionTitle(session: SessionEntry?) {
+internal fun SessionTitle(session: SessionEntry?, liveModel: String? = null) {
     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
         if (session == null) {
             Text("Session", Modifier.semantics { heading() }, style = MaterialTheme.typography.titleLarge)
         } else {
             NameWithStatus(session, MaterialTheme.typography.titleLarge, maxLines = 1)
-            SessionContext(session)
+            SessionContext(session, liveModel)
         }
-    }
-}
-
-@Composable
-private fun SessionContext(session: SessionEntry) {
-    val context = listOf(session.workspace, session.agent).filter(String::isNotBlank).joinToString(" · ")
-    if (context.isNotEmpty()) {
-        Text(
-            context, color = MaterialTheme.colorScheme.onSurfaceVariant,
-            style = MaterialTheme.typography.labelMedium,
-            maxLines = 1, overflow = TextOverflow.Ellipsis,
-        )
     }
 }
 
