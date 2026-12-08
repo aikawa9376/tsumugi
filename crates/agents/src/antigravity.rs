@@ -394,6 +394,31 @@ mod tests {
     }
 
     #[test]
+    fn the_footer_hint_while_a_turn_runs_is_work_and_not_a_dialog() {
+        use crate::testing::screen;
+        use tsumugi_model::{State, Wait};
+        let gap = " ".repeat(40);
+        let working = format!(
+            "● Reading files\n────\n>\n────\nesc to cancel{gap}auto · Gemini 4 Neon · high"
+        );
+        let idle = format!("────\n>\n────\n? for shortcuts{gap}auto · Gemini 4 Neon · high");
+        let picker = "Select a model\nEnter to select · Esc to cancel";
+        assert!(!Antigravity.dialog_open(&screen(&working)));
+        assert_eq!(
+            Antigravity.screen_state(&screen(&working)),
+            Some(State::Working)
+        );
+        assert!(!Antigravity.dialog_open(&screen(&idle)));
+        assert_eq!(Antigravity.screen_state(&screen(&idle)), Some(State::Idle));
+        // The picker also says "Esc to cancel", but it is a dialog first.
+        assert!(Antigravity.dialog_open(&screen(picker)));
+        assert_eq!(
+            Antigravity.screen_state(&screen(picker)),
+            Some(State::Waiting(Wait::Input))
+        );
+    }
+
+    #[test]
     fn capabilities_login_and_rename_match_agy() {
         let capabilities = Antigravity.capabilities();
         assert!(!capabilities.command_probe);

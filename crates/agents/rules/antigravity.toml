@@ -7,8 +7,14 @@ agent = "antigravity"
 
 [lines]
 permission = '(?i)allow once|always allow|do you want to allow'
-dialog_hint = '(?i)esc to (cancel|dismiss|close|go back)|enter to (select|confirm)|to submit (answer|all)'
-interrupt = '(?i)esc to interrupt|ctrl\+c to (stop|cancel)'
+# "esc to cancel" is left out: agy's footer shows it on the normal screen while
+# a turn runs (`esc to cancel    auto · <model> · high`), so it does not mean a
+# dialog holds the keys. Its pickers say "Enter to select · Esc to cancel", which
+# `enter to select` still catches.
+dialog_hint = '(?i)esc to (dismiss|close|go back)|enter to (select|confirm)|to submit (answer|all)'
+# The same footer reads `? for shortcuts` when idle, so "esc to cancel" there
+# marks a running turn. A dialog is matched first, so a picker is not read as work.
+interrupt = '(?i)esc to (interrupt|cancel)|ctrl\+c to (stop|cancel)'
 prompt = '(?i)^\s*[❯›>!]\s|^\s*[❯›>]\s*$|type a message|/ for commands'
 
 [regions]
