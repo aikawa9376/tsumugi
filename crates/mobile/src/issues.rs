@@ -595,6 +595,7 @@ mod tests {
             priority,
             after: Vec::new(),
             bot: None,
+            requester: None,
         }
     }
 

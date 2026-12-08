@@ -1302,6 +1302,7 @@ mod tests {
             priority,
             after: after.iter().map(|id| (*id).into()).collect(),
             bot: None,
+            requester: None,
         };
         use tsumugi_model::{LocalIssueState as State, Priority};
         let all = [
@@ -1356,6 +1357,7 @@ mod tests {
             priority: tsumugi_model::Priority::Normal,
             after: Vec::new(),
             bot: None,
+            requester: None,
         };
         let all = [issue("a", 12), issue("b", 0)];
         let local = |id: &str| Item::LocalIssue(env.clone(), "/p".into(), id.into());
@@ -1403,6 +1405,7 @@ mod tests {
             priority: Default::default(),
             after: Vec::new(),
             bot: None,
+            requester: None,
         };
 
         let (glyph, tip) = task_look(&task, false);
@@ -1456,6 +1459,7 @@ mod tests {
                     priority: Default::default(),
                     after: Vec::new(),
                     bot: None,
+                    requester: None,
                 },
                 false,
             );

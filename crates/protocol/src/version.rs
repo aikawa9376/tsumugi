@@ -45,6 +45,11 @@ pub const ISSUE_DONE: Version = Version(29);
 /// the ask, which a host could not read.
 pub const HOME_CHAT_RESET: Version = Version(30);
 
+/// The first work protocol whose issues and the leaders of its tasks name the
+/// session that requested the task, and the session that holds its reports.
+/// An older host names none, which a client reads as a task nobody requested.
+pub const TASK_REQUESTER: Version = Version(31);
+
 /// The versions this build speaks, oldest first.
 pub const SPOKEN: &[Version] = &[
     Version(20),
@@ -58,6 +63,7 @@ pub const SPOKEN: &[Version] = &[
     ISSUE_HIDE,
     ISSUE_DONE,
     HOME_CHAT_RESET,
+    TASK_REQUESTER,
 ];
 
 /// The version two peers work in: the newest both speak, or none.
@@ -246,4 +252,15 @@ fn clients_without_the_new_chat_switch_can_still_speak_to_the_work_host() {
         Some(HOME_CHAT_RESET)
     );
     assert!(HOME_CHAT_RESET > ISSUE_DONE);
+}
+
+#[cfg(test)]
+#[test]
+fn clients_without_the_task_requester_can_still_speak_to_the_work_host() {
+    assert_eq!(agree(SPOKEN, &[HOME_CHAT_RESET]), Some(HOME_CHAT_RESET));
+    assert_eq!(
+        agree(SPOKEN, &[HOME_CHAT_RESET, TASK_REQUESTER]),
+        Some(TASK_REQUESTER)
+    );
+    assert!(TASK_REQUESTER > HOME_CHAT_RESET);
 }

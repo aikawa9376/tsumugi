@@ -86,6 +86,7 @@ fn local_issues_reach_every_window_and_are_in_a_new_windows_snapshot() {
         priority: Default::default(),
         after: Vec::new(),
         bot: None,
+        requester: None,
     };
     let change = TreeChange::LocalIssues {
         issues: vec![issue.clone()],
@@ -623,6 +624,7 @@ fn a_session_subscriber_sees_only_changes_to_the_states_that_can_notify() {
                 wait: Some(5),
                 reply: None,
                 parent: None,
+                requester: None,
             }]),
         }]
     );
@@ -1465,6 +1467,7 @@ fn an_issue(id: &str, hidden: bool) -> tsumugi_model::LocalIssue {
         priority: Default::default(),
         after: Vec::new(),
         bot: None,
+        requester: None,
     }
 }
 

@@ -173,6 +173,7 @@ fn local_issues_are_listed_by_priority_and_then_in_the_order_they_were_saved() {
         priority,
         after: Vec::new(),
         bot: None,
+        requester: None,
     };
     let saved = [
         issue("later", Priority::Low),
@@ -209,6 +210,7 @@ fn local_issues_share_the_issues_toggle_at_the_same_depth_as_github_issues() {
         priority: Default::default(),
         after: Vec::new(),
         bot: None,
+        requester: None,
     };
     let row = Item::LocalIssue(here(), issue.dir.clone(), issue.id.clone());
     let heading = on_github("/api", Listing::Issues);
@@ -266,6 +268,7 @@ fn local_issues_share_the_issues_toggle_at_the_same_depth_as_github_issues() {
         priority: Default::default(),
         after: Vec::new(),
         bot: None,
+        requester: None,
     }];
     let rows = items_with_issues(&here(), &tree, &folds, &|_| vec![], &github, &issues, &[]);
     let remote = Item::GitHubItem(here(), "/api".into(), Listing::Issues, 42);
@@ -610,6 +613,7 @@ fn a_listing_github_counts_empty_is_not_listed_unless_local_issues_fill_it() {
         priority: Default::default(),
         after: Vec::new(),
         bot: None,
+        requester: None,
     };
     assert!(listed(std::slice::from_ref(&issue)).contains(&("/web", Listing::Issues)));
     assert!(!listed(std::slice::from_ref(&issue)).contains(&("/web", Listing::Pulls)));
@@ -1885,6 +1889,7 @@ fn project_and_task() -> (
         priority: Default::default(),
         after: Vec::new(),
         bot: None,
+        requester: None,
     };
     (tree, project, task)
 }
@@ -2189,6 +2194,7 @@ fn an_issue_taken_off_is_not_listed_among_a_repository_s_issues() {
         priority: Default::default(),
         after: Vec::new(),
         bot: None,
+        requester: None,
     };
     let saved = [issue("on", false), issue("off", true)];
     let listed: Vec<_> = issues_in(&tree, Path::new("/api"), &saved)

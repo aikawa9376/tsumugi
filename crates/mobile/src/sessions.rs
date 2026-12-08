@@ -600,6 +600,7 @@ mod tests {
             wait: None,
             reply: None,
             parent: parent.map(Into::into),
+            requester: None,
         };
         let entries = notification_sessions(&[
             state("lead", "Leader", None),
@@ -797,6 +798,7 @@ mod tests {
             wait,
             reply,
             parent: None,
+            requester: None,
         };
         let entries = notification_sessions(&[
             state("asks", Some(1), Some(true)),

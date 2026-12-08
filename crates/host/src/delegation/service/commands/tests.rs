@@ -1532,6 +1532,7 @@ fn an_issue_is_worked_from_its_own_text_followed_by_what_the_opener_adds() {
         priority: Default::default(),
         after: Vec::new(),
         bot: None,
+        requester: None,
     };
 
     let alone = issue_prompt(41, &issue, "");

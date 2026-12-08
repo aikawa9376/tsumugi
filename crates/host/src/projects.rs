@@ -557,6 +557,7 @@ mod tests {
             priority: Default::default(),
             after: Vec::new(),
             bot: None,
+            requester: None,
         };
         let resource = tsumugi_model::Resource {
             id: "r1".into(),

@@ -292,6 +292,7 @@ impl Store {
                 after: Vec::new(),
                 bot: row.get(12)?,
                 hidden: row.get(13)?,
+                requester: None,
             };
             Ok((row.get::<_, i64>(8)?.unsigned_abs(), issue))
         })?;
@@ -891,6 +892,7 @@ mod tests {
             priority: Default::default(),
             after: Vec::new(),
             bot: None,
+            requester: None,
         }
     }
 
