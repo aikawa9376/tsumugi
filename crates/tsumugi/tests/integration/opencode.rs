@@ -12,9 +12,7 @@ use tsumugi_host::settings::Settings;
 use tsumugi_model::{Agent, State};
 use tsumugi_term::{Input, Key};
 
-mod support;
-
-use support::{REPLY, reported, spawn};
+use crate::support::{self, REPLY, reported, spawn};
 
 /// How slowly the model answers, word by word, for a turn to be seen running.
 const PACE: Duration = Duration::from_millis(250);

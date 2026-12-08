@@ -5,8 +5,7 @@ use tsumugi_host::terminals;
 use tsumugi_model::TerminalResourceId;
 use tsumugi_term::{Daemon, Input};
 
-#[path = "support/daemon.rs"]
-mod daemon_fixture;
+use crate::daemon_fixture;
 
 async fn daemon() -> (Daemon, tempfile::TempDir) {
     let dir = tempfile::Builder::new()

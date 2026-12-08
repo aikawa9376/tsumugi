@@ -1,15 +1,10 @@
 //! The hosts as a work machine serves them to remote clients: their
 //! discovery, replacement, mutations and environments.
-#![cfg(unix)]
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-mod support {
-    pub mod isolated;
-}
-
-use support::isolated::{Hosts, Service, isolated, remote_info};
+use crate::isolated::{Hosts, Service, isolated, remote_info};
 
 #[test]
 fn remote_discovery_refuses_absent_hosts_without_starting_local_ones() {

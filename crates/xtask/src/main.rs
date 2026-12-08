@@ -166,12 +166,11 @@ impl Os {
     }
 }
 
-/// What the gate runs on `os`, in order.
-fn gate(os: Os) -> Vec<Task> {
+/// What the gate runs on `os`, in order. With `full`, Unix also builds and
+/// tests the separate headless target in `target/headless`.
+fn gate(os: Os, full: bool) -> Vec<Task> {
     use Task::*;
-    match os {
-        // A work machine runs Unix, so Windows builds no headless executable;
-        // the Python checks are about the bundles, which Unix makes.
+    let mut tasks = match os {
         Os::Windows => vec![FmtCheck, Lint, StampCheck, TestNeovim],
         // The licences are checked where the app that ships them is built.
         Os::Macos => vec![
@@ -182,7 +181,6 @@ fn gate(os: Os) -> Vec<Task> {
             BundleTest,
             LicensesCheck,
             TestNeovim,
-            TestHeadless,
         ],
         Os::Linux => vec![
             FmtCheck,
@@ -191,9 +189,12 @@ fn gate(os: Os) -> Vec<Task> {
             NoticesTest,
             BundleTest,
             TestNeovim,
-            TestHeadless,
         ],
+    };
+    if full && os != Os::Windows {
+        tasks.push(TestHeadless);
     }
+    tasks
 }
 
 /// The variables the tests run with, beside those they inherit: `Some` sets
@@ -245,19 +246,40 @@ fn headless_target(configured: Option<&OsStr>) -> PathBuf {
 const SWEEP_KEEP: usize = 4;
 
 /// What the gate's Cargo is given as `CARGO_INCREMENTAL`, beside the
-/// `configured` one: a gate's build is not edited and built again soon, so
-/// its cache would only take disk, while a value set is honoured.
-fn incremental(configured: Option<&OsStr>) -> Option<OsString> {
+/// `configured` one: CI builds disable incremental compilation to save disk,
+/// while local development keeps Cargo's incremental cache unless told
+/// otherwise.
+fn incremental(configured: Option<&OsStr>, ci: bool) -> Option<OsString> {
     match configured {
         Some(set) if !set.is_empty() => None,
-        _ => Some("0".into()),
+        _ if ci => Some("0".into()),
+        _ => None,
     }
+}
+
+/// Whether `program` is found on `path` as an executable file.
+fn on_path(program: &str, path: Option<&OsStr>) -> bool {
+    let Some(path) = path else {
+        return false;
+    };
+    std::env::split_paths(path).any(|dir| {
+        let candidate = dir.join(program);
+        candidate.is_file() || (cfg!(windows) && dir.join(format!("{program}.exe")).is_file())
+    })
+}
+
+/// Whether `args` can run through `cargo nextest run`.
+fn nextest_compatible(args: &[String]) -> bool {
+    !args
+        .iter()
+        .any(|arg| arg == "--doc" || arg.starts_with("--test-threads"))
 }
 
 /// Cargo with the incremental cache the gate's builds keep.
 fn gate_cargo() -> Command {
     let mut command = cargo();
-    if let Some(value) = incremental(std::env::var_os("CARGO_INCREMENTAL").as_deref()) {
+    let ci = std::env::var_os("CI").is_some_and(|v| !v.is_empty());
+    if let Some(value) = incremental(std::env::var_os("CARGO_INCREMENTAL").as_deref(), ci) {
         command.env("CARGO_INCREMENTAL", value);
     }
     command
@@ -467,8 +489,15 @@ impl Drop for Scratch {
 }
 
 /// The Cargo that runs this task, so its tasks build with the same one.
+/// Uses `sccache` automatically when installed and `RUSTC_WRAPPER` is unset.
 fn cargo() -> Command {
-    Command::new(std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into()))
+    let mut command = Command::new(std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into()));
+    if std::env::var_os("RUSTC_WRAPPER").is_none_or(|v| v.is_empty())
+        && on_path("sccache", std::env::var_os("PATH").as_deref())
+    {
+        command.env("RUSTC_WRAPPER", "sccache");
+    }
+    command
 }
 
 /// A script under `assets/`, run by bash, which Git Bash gives Windows too.
@@ -527,7 +556,13 @@ fn python_tests(dir: &str) -> Result<(), String> {
 fn test(args: &[String], nvim: Option<&Path>) -> Result<(), String> {
     let root = Scratch::new("tests")?;
     let mut command = gate_cargo();
-    command.arg("test");
+    let use_nextest =
+        nextest_compatible(args) && on_path("cargo-nextest", std::env::var_os("PATH").as_deref());
+    if use_nextest {
+        command.args(["nextest", "run"]);
+    } else {
+        command.arg("test");
+    }
     if args.is_empty() {
         command.args(["--workspace", "--no-fail-fast"]);
     } else {
@@ -606,16 +641,20 @@ fn perform(task: Task, args: &[String]) -> Result<(), String> {
 
 fn perform_inner(task: Task, args: &[String], in_gate: bool) -> Result<(), String> {
     match task {
-        Task::Ci => with_cleanup(
-            || {
-                for task in gate(Os::current()) {
-                    eprintln!("== {}", task.name());
-                    perform_inner(task, &[], true)?;
-                }
-                Ok(())
-            },
-            sweep,
-        ),
+        Task::Ci => {
+            let full = args.iter().any(|arg| arg == "--full")
+                || std::env::var_os("CI").is_some_and(|v| !v.is_empty());
+            with_cleanup(
+                || {
+                    for task in gate(Os::current(), full) {
+                        eprintln!("== {}", task.name());
+                        perform_inner(task, &[], true)?;
+                    }
+                    Ok(())
+                },
+                sweep,
+            )
+        }
         Task::Fmt => run(cargo().args(["fmt", "--all"])),
         Task::FmtCheck => run(cargo().args(["fmt", "--all", "--check"])),
         Task::Lint => run(gate_cargo().args([
@@ -653,8 +692,7 @@ fn perform_inner(task: Task, args: &[String], in_gate: bool) -> Result<(), Strin
             run(gate_cargo()
                 .env("CARGO_TARGET_DIR", &target)
                 .args(["test", "-p", "tsumugi", "--no-default-features"])
-                .args(["--test", "headless", "--test", "hosts"])
-                .args(["--test", "remote", "--test", "gateway"]))
+                .args(["--test", "headless"]))
         }
         Task::References => {
             run(cargo().args(["run", "-q", "-p", "tsumugi-core", "--example", "references"]))

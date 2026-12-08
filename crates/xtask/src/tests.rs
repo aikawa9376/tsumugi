@@ -6,7 +6,15 @@ use super::*;
 #[test]
 fn each_platform_s_gate_runs_its_own_checks() {
     use Task::*;
-    let unix = [
+    let linux = [
+        FmtCheck,
+        Lint,
+        StampCheck,
+        NoticesTest,
+        BundleTest,
+        TestNeovim,
+    ];
+    let linux_full = [
         FmtCheck,
         Lint,
         StampCheck,
@@ -15,27 +23,37 @@ fn each_platform_s_gate_runs_its_own_checks() {
         TestNeovim,
         TestHeadless,
     ];
-    // (platform, what its gate runs)
-    let cases: [(Os, &[Task]); 3] = [
-        (Os::Linux, &unix),
-        (
-            Os::Macos,
-            &[
-                FmtCheck,
-                Lint,
-                StampCheck,
-                NoticesTest,
-                BundleTest,
-                LicensesCheck,
-                TestNeovim,
-                TestHeadless,
-            ],
-        ),
-        // A work machine runs Unix, so Windows builds no headless executable.
-        (Os::Windows, &[FmtCheck, Lint, StampCheck, TestNeovim]),
+    let macos = [
+        FmtCheck,
+        Lint,
+        StampCheck,
+        NoticesTest,
+        BundleTest,
+        LicensesCheck,
+        TestNeovim,
     ];
-    for (os, want) in cases {
-        assert_eq!(gate(os), want, "{os:?}");
+    let macos_full = [
+        FmtCheck,
+        Lint,
+        StampCheck,
+        NoticesTest,
+        BundleTest,
+        LicensesCheck,
+        TestNeovim,
+        TestHeadless,
+    ];
+    let windows = [FmtCheck, Lint, StampCheck, TestNeovim];
+    let cases: [(Os, bool, &[Task]); 6] = [
+        (Os::Linux, false, &linux),
+        (Os::Linux, true, &linux_full),
+        (Os::Macos, false, &macos),
+        (Os::Macos, true, &macos_full),
+        // A work machine runs Unix, so Windows builds no headless executable.
+        (Os::Windows, false, &windows),
+        (Os::Windows, true, &windows),
+    ];
+    for (os, full, want) in cases {
+        assert_eq!(gate(os, full), want, "{os:?} full={full}");
     }
 }
 
@@ -249,22 +267,32 @@ fn a_sweep_keeps_the_newest_incremental_caches_of_each_crate() {
 }
 
 #[test]
-fn the_gate_s_builds_keep_no_incremental_cache_unless_asked_to() {
-    // (CARGO_INCREMENTAL as set, what the gate's Cargo is given)
+fn the_gate_keeps_incremental_locally_and_disables_it_on_ci_unless_set() {
+    // (CARGO_INCREMENTAL as set, CI, what the gate's Cargo is given)
     let cases = [
-        (None, Some("0")),
-        (Some(""), Some("0")),
-        (Some("1"), None),
-        (Some("0"), None),
+        (None, false, None),
+        (Some(""), false, None),
+        (None, true, Some("0")),
+        (Some(""), true, Some("0")),
+        (Some("1"), true, None),
+        (Some("0"), false, None),
     ];
-    for (configured, want) in cases {
+    for (configured, ci, want) in cases {
         let configured = configured.map(OsString::from);
         assert_eq!(
-            incremental(configured.as_deref()),
+            incremental(configured.as_deref(), ci),
             want.map(OsString::from),
-            "{configured:?}"
+            "{configured:?} ci={ci}"
         );
     }
+}
+
+#[test]
+fn nextest_is_skipped_only_for_incompatible_arguments() {
+    assert!(nextest_compatible(&[]));
+    assert!(nextest_compatible(&["-p".into(), "tsumugi-core".into()]));
+    assert!(!nextest_compatible(&["--doc".into()]));
+    assert!(!nextest_compatible(&["--test-threads=1".into()]));
 }
 
 #[test]
