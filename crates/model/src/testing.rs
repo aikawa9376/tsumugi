@@ -105,6 +105,12 @@ impl SessionBuilder {
         self
     }
 
+    /// The model it runs.
+    pub fn model(mut self, model: impl Into<String>) -> Self {
+        self.0.model = model.into();
+        self
+    }
+
     /// The conversation's id.
     pub fn session_id(mut self, id: impl Into<String>) -> Self {
         self.0.session_id = id.into();

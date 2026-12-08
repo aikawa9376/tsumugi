@@ -129,6 +129,13 @@ pub struct Session {
     /// started with say; empty while that is not known.
     #[serde(default)]
     pub profile_name: String,
+    /// The model the session runs, in its agent's own terms: the one its
+    /// conversation last reported, else the one it was started with; empty
+    /// while neither is known, as for a session on its agent's default that
+    /// has not been read. Left off the wire when empty, so a client that
+    /// does not know the field reads a listing as before.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub model: String,
     /// Which session this is: the daemon's id.
     pub id: String,
     /// The conversation's id; empty until the conversation tells it.
@@ -389,6 +396,20 @@ pub fn parse_agents(json: &str) -> Result<Vec<Running>, ParseError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_session_without_a_known_model_is_listed_as_it_always_was_and_one_with_it_round_trips() {
+        let none = crate::testing::session("a").build();
+        let json = serde_json::to_value(&none).unwrap();
+        assert!(json.get("model").is_none(), "{json}");
+        let old: Session = serde_json::from_value(json).unwrap();
+        assert_eq!(old.model, "");
+        let known = crate::testing::session("a")
+            .model("claude-opus-5-5")
+            .build();
+        let back: Session = serde_json::from_str(&serde_json::to_string(&known).unwrap()).unwrap();
+        assert_eq!(back.model, "claude-opus-5-5");
+    }
 
     #[test]
     fn a_session_that_moved_keeps_the_directory_it_started_in_for_its_conversation() {
