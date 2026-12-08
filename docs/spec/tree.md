@@ -53,7 +53,11 @@ queued, starting or running, waiting, done, failed, closed) and in words by
 its tip, never as words in the row. What follows the title is a few small
 marks that give way before the title does: a priority that is not normal, up
 for high and down for low; a chain with how many issues it still waits for,
-whose titles its tip names; and, on a task, the bot that leads it. A local
+whose titles its tip names; and, on a task, the bot that leads it, whose tip
+also names the session that requested the task when one did, and says nothing
+more when that is the bot that leads it. A task is one row, under its
+project's Tasks, and is not listed again under the bot that requested it
+([the agents panel](agents-panel.md#tasks-under-the-session-that-queued-them)). A local
 issue says it is local by a mark only where the repository's GitHub issues are
 listed beside it, not inside a project. The buttons that start an issue and
 take it off the list show while the pointer is on the row or the row is

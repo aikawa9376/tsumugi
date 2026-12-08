@@ -212,7 +212,8 @@ Under a project are five headings, each folding apart:
 
 - **Tasks**: its tasks once started, each with its leader, what runs in
   its folder, and each worktree made inside it with what runs there and
-  its files; a task led as a bot names it;
+  its files; a task led as a bot names it, and its requester when that is
+  not the bot ([local issues](local-issues.md#telling-the-requester));
 - **Bots**: its [bots](bots.md), each with its Home Chat;
 - **Repositories**: each of its repositories by its main checkout, with its
   branch, what runs there, its own issues and resources, followed by each
@@ -343,4 +344,6 @@ again until it is removed from the tree.
 - a task's leader is told who queued the task, and that `report_done` reaches it
 - a task's leader that is no one's has no requester to report to
 - a leader's report reaches the requester, once
+- a task row names its requester in the tip of the bot mark, and nothing more when the requester is the bot that leads it
+- a task queued by a session is one row under its project's Tasks and not a second one under the bot
 - a leader led as a bot is told to write its note into its own file of the journal, not the memory
