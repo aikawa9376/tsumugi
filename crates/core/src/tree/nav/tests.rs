@@ -2327,6 +2327,46 @@ fn a_bot_s_only_home_chat_folds_into_its_row() {
 }
 
 #[test]
+fn a_task_a_bot_queued_is_one_row_under_tasks_and_not_listed_again_under_the_bot() {
+    let (_, project_, mut task) = project_and_task();
+    task.bot = Some("b1".into());
+    task.requester = Some(tsumugi_model::Requester {
+        session: tsumugi_model::SessionId::new(),
+        bot: Some("b1".into()),
+        name: "Reviewer".into(),
+        holder: None,
+    });
+    let tree = repositories()
+        .found(BOT, None)
+        .session(testing::session("home").cwd(BOT))
+        .session(testing::session("again").cwd(BOT))
+        .checkout(&format!("{TASK}/api"), "/api", "tsumugi/t1")
+        .found(TASK, None)
+        .session(testing::session("lead").cwd(TASK))
+        .build();
+    let bots = testing::project("p1", "EC")
+        .bot("b1", "Reviewer", BOT)
+        .build()
+        .bots;
+    let project_ = tsumugi_model::project::Project { bots, ..project_ };
+    let listed = organized_of(&tree, &Folds::default(), &[project_], &[task]);
+    let rows = &listed.rows;
+    let row = Item::Task(here(), "t1".into());
+    assert_eq!(rows.iter().filter(|r| **r == row).count(), 1);
+    let at = |item: &Item| rows.iter().position(|r| r == item).unwrap();
+    let bot = Item::Bot(here(), "p1".into(), "b1".into());
+    assert!(at(&part("p1", ProjectPart::Tasks)) < at(&row));
+    assert!(
+        at(&row) < at(&part("p1", ProjectPart::Bots)),
+        "it is listed with the tasks, before the bots"
+    );
+    assert!(
+        at(&bot) < at(&session("again")),
+        "the bot lists its Home Chats"
+    );
+}
+
+#[test]
 fn a_bot_with_several_home_chats_lists_each_under_its_row() {
     let (_, project_, _) = project_and_task();
     let tree = repositories()

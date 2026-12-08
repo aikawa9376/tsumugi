@@ -59,7 +59,7 @@ internal class SessionRows(
     fun Branch(session: SessionEntry, depth: Int) {
         val folded = tree.folded(session)
         val open = session.session in opened
-        val caption = tree.path(session).takeIf { it.isNotEmpty() }?.let(::lineage)
+        val caption = caption(tree, session)
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             SessionCard(
                 session, selectedId == session.session, caption,

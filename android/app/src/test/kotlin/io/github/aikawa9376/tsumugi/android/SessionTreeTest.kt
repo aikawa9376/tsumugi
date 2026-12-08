@@ -99,4 +99,54 @@ class SessionTreeTest {
             sessionStatus(testSession("w", "done", Prompt.Message, parent = lead)),
         )
     }
+
+    private val home = testSession("home", "idle", name = "Reviewer")
+
+    @Test
+    fun a_leader_is_folded_into_the_row_of_its_requester_and_its_workers_open_under_it() {
+        val leader = testSession("leader", parent = home, name = "Task", requestedBy = "Reviewer")
+        val task = testSession("task-worker", parent = leader, name = "Task worker")
+        val sessions = listOf(home, leader, task)
+        assertEquals(listOf("home"), sessionSections(sessions).second.map { it.session })
+        val tree = SessionTree(sessions)
+        assertEquals(listOf("leader"), tree.folded(home).map { it.session })
+        assertEquals(listOf("task-worker"), tree.folded(leader).map { it.session })
+    }
+
+    @Test
+    fun a_leader_whose_requester_ended_and_was_no_bots_is_a_row_of_its_own() {
+        val leader = testSession("leader", name = "Task", requestedBy = "Planner")
+        val (waiting, other) = sessionSections(listOf(home, leader))
+        assertEquals(emptyList<String>(), waiting.map { it.session })
+        assertEquals(listOf("home", "leader"), other.map { it.session })
+    }
+
+    @Test
+    fun a_leader_is_badged_as_requested_by_its_requester_and_never_as_reporting_to_it() {
+        val reported = testSession("leader", "done", Prompt.Message, parent = home, requestedBy = "Reviewer")
+        assertEquals(SessionStatusInfo("Requested by Reviewer", StatusTone.Idle), sessionStatus(reported))
+        val orphan = testSession("leader", "done", Prompt.Message, requestedBy = "Planner")
+        assertEquals(SessionStatusInfo("Requested by Planner", StatusTone.Idle), sessionStatus(orphan))
+    }
+
+    @Test
+    fun a_leader_whose_turn_waits_for_a_reply_stays_among_those_waiting_on_the_user_and_names_whose_task_it_is() {
+        val asks = testSession("leader", "done", Prompt.Reply(2uL), 2uL, home, "Task", "Reviewer")
+        assertEquals(true, needsUser(asks))
+        val sessions = listOf(home, asks)
+        val (waiting, other) = sessionSections(sessions)
+        assertEquals(listOf("leader"), waiting.map { it.session })
+        assertEquals(listOf("home"), other.map { it.session })
+        assertEquals(SessionStatusInfo("Waiting for your reply", StatusTone.Attention), sessionStatus(asks))
+        assertEquals("Requested by Reviewer", caption(SessionTree(sessions), asks))
+        val dialog = testSession("leader", "waiting", Prompt.AtWindow("permission prompt"), 3uL, home, "Task", "Reviewer")
+        assertEquals(SessionStatusInfo("Waiting for permission", StatusTone.Attention), sessionStatus(dialog))
+    }
+
+    @Test
+    fun a_row_names_the_sessions_that_opened_it_and_a_leader_its_requester_instead() {
+        val sessions = listOf(lead, worker, helper)
+        assertEquals("Leader › Worker", caption(SessionTree(sessions), helper))
+        assertEquals(null, caption(SessionTree(sessions), lead))
+    }
 }

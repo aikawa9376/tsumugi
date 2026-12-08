@@ -155,6 +155,18 @@ impl SessionBuilder {
         self
     }
 
+    /// The leader of a task requested by a session called `name`, whose
+    /// reports `holder`, a session by its record, now holds.
+    pub fn requested_by(mut self, name: &str, holder: Option<SessionId>) -> Self {
+        self.0.requester = Some(crate::Requester {
+            session: SessionId::new(),
+            bot: None,
+            name: name.into(),
+            holder,
+        });
+        self
+    }
+
     /// Asked by the session that opened it to be shown to the user.
     pub fn show(mut self) -> Self {
         self.0.show = true;

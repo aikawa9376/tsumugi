@@ -37,6 +37,9 @@ pub struct IssueEntry {
     /// The numbers of the issues it follows that are not finished.
     pub waiting_on: Vec<u64>,
     pub error: Option<String>,
+    /// What the session that queued the task is called; none for a task the
+    /// user started, which says nothing of the kind.
+    pub requested_by: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
@@ -331,6 +334,7 @@ fn entry(work: &WorkSnapshot, issue: &LocalIssue) -> IssueEntry {
             .map(|waited| waited.number)
             .collect(),
         error: issue.error.clone(),
+        requested_by: issue.requester.as_ref().map(|r| r.name.clone()),
     }
 }
 
@@ -829,6 +833,43 @@ mod tests {
         assert_eq!(groups[4].project, None);
         assert_eq!(groups[0].issues[0].id, "t1");
         assert_eq!(groups[0].issues[0].state, "open");
+    }
+
+    #[test]
+    fn the_tasks_list_says_by_whom_a_task_was_requested_and_nothing_for_one_the_user_started() {
+        let mut queued = issue(
+            "t1",
+            "/data/api/t1",
+            Some("api"),
+            LocalIssueState::Open,
+            Priority::Normal,
+        );
+        queued.requester = Some(tsumugi_model::Requester {
+            session: tsumugi_model::SessionId::new(),
+            bot: None,
+            name: "Reviewer".into(),
+            holder: None,
+        });
+        let started = issue(
+            "t2",
+            "/data/api/t2",
+            Some("api"),
+            LocalIssueState::Open,
+            Priority::Normal,
+        );
+        let work = work(vec![queued, started], &[("t1", 1), ("t2", 2)]);
+        let groups = board(&work).groups;
+        let by = |id: &str| {
+            groups[0]
+                .issues
+                .iter()
+                .find(|i| i.id == id)
+                .unwrap()
+                .requested_by
+                .as_deref()
+        };
+        assert_eq!(by("t1"), Some("Reviewer"));
+        assert_eq!(by("t2"), None);
     }
 
     #[test]

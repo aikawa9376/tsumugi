@@ -74,5 +74,6 @@ class SessionStatusTest {
         lastAgent = null,
         parent = null,
         parentName = null,
+        requestedBy = null,
     )
 }

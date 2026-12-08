@@ -222,13 +222,22 @@ struct IssueMarks {
     priority: Option<tsumugi_model::Priority>,
     /// The titles of the issues it still waits for.
     after: Vec<String>,
-    /// The bot that leads it.
+    /// The words of the mark of the bot that leads it.
     bot: Option<String>,
 }
 
 impl IssueMarks {
     fn is_empty(&self) -> bool {
         *self == Self::default()
+    }
+}
+
+/// The words of the mark of a task led as the bot `bot`, named `name`: that,
+/// and the session that requested the task unless that is the bot itself.
+fn led_by(name: &str, bot: &str, requester: Option<&tsumugi_model::Requester>) -> String {
+    match requester.filter(|r| r.bot.as_deref() != Some(bot)) {
+        Some(requester) => format!("Led as {name}, requested by {}", requester.name),
+        None => format!("Led as {name}"),
     }
 }
 
@@ -539,7 +548,8 @@ pub(crate) fn TreeRow(item: Item, context: RowContext, on: RowEvents) -> Element
             marks.bot = task.and_then(|t| {
                 let bot = t.bot.as_deref()?;
                 let bots = &project(t.project.as_deref()?)?.bots;
-                bots.iter().find(|b| b.id == bot).map(|b| b.name.clone())
+                let led = bots.iter().find(|b| b.id == bot)?;
+                Some(led_by(&led.name, bot, t.requester.as_ref()))
             });
             (
                 "local-issue-row",
@@ -1123,7 +1133,7 @@ fn IssueMarksView(marks: IssueMarks) -> Element {
     rsx! {
         span { class: "issue-marks",
             if let Some(bot) = bot {
-                span { class: "issue-mark", title: "Led as {bot}",
+                span { class: "issue-mark", title: "{bot}",
                     IconView { icon: Icon::Cpu, size: 12 }
                 }
             }
@@ -1278,6 +1288,30 @@ mod tests {
         assert_eq!(
             disclosure(&wrap(Item::Session(env, "s".into())), false),
             None
+        );
+    }
+
+    #[test]
+    fn a_task_row_names_its_requester_in_the_tip_of_the_bot_mark_unless_it_is_the_bot() {
+        let by = |bot: Option<&str>, name: &str| tsumugi_model::Requester {
+            session: tsumugi_model::SessionId::new(),
+            bot: bot.map(Into::into),
+            name: name.into(),
+            holder: None,
+        };
+        assert_eq!(led_by("Dev", "b1", None), "Led as Dev");
+        assert_eq!(
+            led_by("Dev", "b1", Some(&by(Some("b1"), "Dev"))),
+            "Led as Dev",
+            "the bot that queued its own task says nothing more"
+        );
+        assert_eq!(
+            led_by("Dev", "b1", Some(&by(Some("b2"), "Planner"))),
+            "Led as Dev, requested by Planner"
+        );
+        assert_eq!(
+            led_by("Dev", "b1", Some(&by(None, "scratch"))),
+            "Led as Dev, requested by scratch"
         );
     }
 

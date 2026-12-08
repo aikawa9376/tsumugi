@@ -158,18 +158,28 @@ impl Sidebar {
         }
         let mut parents = BTreeMap::new();
         for (key, row) in &nodes {
-            let parent = row.session.as_ref().and_then(|s| s.parent).map(|id| {
-                match identities
-                    .get(&(key.environment.clone(), id))
-                    .map(Vec::as_slice)
-                {
-                    Some([parent]) => parent.clone(),
-                    _ => NodeKey {
+            let live = |id| match identities
+                .get(&(key.environment.clone(), id))
+                .map(Vec::as_slice)
+            {
+                Some([parent]) => Some(parent.clone()),
+                _ => None,
+            };
+            let parent = match row.session.as_ref() {
+                // A task's leader hangs under the session that holds its
+                // reports; with none listed it stays at the top, and the row
+                // names its requester, so no placeholder stands for it.
+                Some(Session {
+                    requester: Some(requester),
+                    ..
+                }) => requester.holder.and_then(live),
+                session => session.and_then(|s| s.parent).map(|id| {
+                    live(id).unwrap_or_else(|| NodeKey {
                         environment: key.environment.clone(),
                         identity: Identity::Parent(id.to_string()),
-                    },
-                }
-            });
+                    })
+                }),
+            };
             parents.insert(key.clone(), parent);
         }
         for parent in parents.values().flatten() {
