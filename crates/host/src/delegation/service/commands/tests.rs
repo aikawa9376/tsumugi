@@ -2293,3 +2293,45 @@ async fn an_agent_lists_only_a_projects_issues_when_it_names_the_project() {
     assert_eq!(titles, ["Checkout", "Fix the cart"]);
     assert_eq!(listed["issues"][0]["project"], "p1");
 }
+
+fn supervised_start(extra: Value) -> protocol::Start {
+    let mut start = json!({"prompt": "p", "supervised": true});
+    start
+        .as_object_mut()
+        .unwrap()
+        .extend(extra.as_object().unwrap().clone());
+    serde_json::from_value(start).unwrap()
+}
+
+#[test]
+fn a_worker_naming_no_launch_gets_the_task_s_worker_launch() {
+    let mut start = supervised_start(json!({}));
+    let worker = tsumugi_model::TryAs::parse("claude:opus").unwrap();
+    with_task_worker(&mut start, "/task".into(), &worker).unwrap();
+    assert_eq!(start.dir, Some("/task".into()));
+    assert_eq!(start.profile, Some("claude".parse().unwrap()));
+    assert_eq!(start.model.as_deref(), Some("opus"));
+    assert_eq!(start.agent, None);
+    assert!(start.tier.is_none());
+}
+
+#[test]
+fn a_worker_s_explicit_agent_profile_model_or_tier_win_over_the_task_s_worker_launch() {
+    let worker = tsumugi_model::TryAs::parse("claude:opus").unwrap();
+    for named in [
+        json!({"agent": "antigravity"}),
+        json!({"profile": "antigravity"}),
+        json!({"model": "gemini-4"}),
+        json!({"tier": "light"}),
+    ] {
+        let mut start = supervised_start(named.clone());
+        let asked = start.clone();
+        with_task_worker(&mut start, "/task".into(), &worker).unwrap();
+        assert_eq!(start.dir, Some("/task".into()), "{named}");
+        assert_eq!(
+            (&start.agent, &start.profile, &start.model, &start.tier),
+            (&asked.agent, &asked.profile, &asked.model, &asked.tier),
+            "{named}"
+        );
+    }
+}

@@ -1,5 +1,6 @@
 //! The commands a session's agent sends that change or read what Tsumugi
 //! keeps: its timeline, its name, its end, and the sessions it opens or lists.
+use std::path::PathBuf;
 use std::time::Duration;
 
 use serde_json::Value;
@@ -778,6 +779,26 @@ pub(super) async fn wait(
     }
 }
 
+/// Starts the supervised worker `start` in the task's `dir`, from the task's
+/// `worker` launch unless it names an agent, profile, model or tier itself.
+fn with_task_worker(
+    start: &mut protocol::Start,
+    dir: PathBuf,
+    worker: &tsumugi_model::TryAs,
+) -> Result<()> {
+    start.dir = Some(dir);
+    if start.agent.is_none()
+        && start.profile.is_none()
+        && start.model.is_none()
+        && start.tier.is_none()
+    {
+        start.profile = crate::local_issues::profile_id(worker)
+            .map_err(|error| Error::new(Code::Invalid, error))?;
+        start.model = worker.model.clone();
+    }
+    Ok(())
+}
+
 /// `prompt`, told besides who supervises the session it starts.
 fn supervised_prompt(prompt: &str, supervisor: &Session) -> String {
     format!(
@@ -997,12 +1018,7 @@ pub(super) async fn start(
                 tsumugi_sys::fs::canonicalize(start.dir.as_deref().unwrap_or(&caller.cwd))
             && dir.starts_with(task_dir)
         {
-            start.dir = Some(dir);
-            start.agent = None;
-            start.profile = crate::local_issues::profile_id(&worker)
-                .map_err(|error| Error::new(Code::Invalid, error))?;
-            start.model = worker.model;
-            start.tier = None;
+            with_task_worker(&mut start, dir, &worker)?;
         }
     }
     let tier = start.tier;
