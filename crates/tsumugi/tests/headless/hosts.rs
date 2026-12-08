@@ -39,6 +39,28 @@ fn an_instance_named_inside_a_session_of_another_reaches_its_own_hosts_not_the_s
 }
 
 #[test]
+fn an_antigravity_hook_outside_a_session_tsumugi_started_answers_nothing_at_once() {
+    use std::io::Write;
+    let hosts = Hosts::new();
+    let mut hook = isolated(hosts.0.path())
+        .args(["mcp", "antigravity"])
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let event =
+        r#"{"hookEventName":"Stop","conversationId":"c1","terminationReason":"NO_TOOL_CALL"}"#;
+    hook.stdin
+        .take()
+        .unwrap()
+        .write_all(event.as_bytes())
+        .unwrap();
+    let output = hook.wait_with_output().unwrap();
+    assert!(output.status.success());
+    assert_eq!(String::from_utf8_lossy(&output.stdout).trim(), "{}");
+}
+
+#[test]
 fn stopping_or_restarting_the_hosts_a_command_s_own_session_runs_in_is_refused_unless_forced() {
     let hosts = Hosts::new();
     let root = hosts.0.path();
