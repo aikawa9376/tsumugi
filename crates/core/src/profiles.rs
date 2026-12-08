@@ -231,6 +231,7 @@ pub fn change_agent(
     profile.options = AgentOptions::of(agent);
     profile.home = None;
     profile.launch.command.clear();
+    profile.usage_limits = tsumugi_model::usage::ShownLimits::ALL;
     Ok(Some(format!(
         "{} now starts {}; its model, options, login and command were reset.",
         profile.label(),

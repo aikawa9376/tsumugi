@@ -191,6 +191,7 @@ fn ProfilePage(
     };
     let agent = profile.agent();
     let default = now.profile == profile.id;
+    let reports_usage = agents.of(agent).is_some_and(|f| f.usage_limits);
     let program = agents
         .of(agent)
         .map(|f| f.program.clone())
@@ -361,6 +362,54 @@ fn ProfilePage(
                         let id = id.clone();
                         move |on: bool| edit_profile(change, &id, move |p| p.poll_usage = on)
                     },
+                }
+            }
+            if reports_usage && profile.poll_usage {
+                SettingRow { label: "Usage limits shown", hint: "Which account limits the details panel shows for this profile.",
+                    div { class: "usage-limit-choices",
+                        label { class: "usage-limit-choice",
+                            input {
+                                r#type: "checkbox",
+                                checked: profile.usage_limits.session,
+                                onchange: {
+                                    let id = id.clone();
+                                    move |e| {
+                                        let on = e.checked();
+                                        edit_profile(change, &id, move |p| p.usage_limits.session = on);
+                                    }
+                                },
+                            }
+                            "Session"
+                        }
+                        label { class: "usage-limit-choice",
+                            input {
+                                r#type: "checkbox",
+                                checked: profile.usage_limits.week,
+                                onchange: {
+                                    let id = id.clone();
+                                    move |e| {
+                                        let on = e.checked();
+                                        edit_profile(change, &id, move |p| p.usage_limits.week = on);
+                                    }
+                                },
+                            }
+                            "Weekly"
+                        }
+                        label { class: "usage-limit-choice",
+                            input {
+                                r#type: "checkbox",
+                                checked: profile.usage_limits.models,
+                                onchange: {
+                                    let id = id.clone();
+                                    move |e| {
+                                        let on = e.checked();
+                                        edit_profile(change, &id, move |p| p.usage_limits.models = on);
+                                    }
+                                },
+                            }
+                            "Per-model & other"
+                        }
+                    }
                 }
             }
         }

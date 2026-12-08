@@ -116,6 +116,8 @@ button.chip-add:hover { color: var(--text); background: var(--select); }
 .binding-areas { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; font-size: var(--ui-font-small); }
 .binding-areas-label { color: var(--text-3); }
 .binding-area { display: inline-flex; align-items: center; gap: 5px; }
+.usage-limit-choices { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; font-size: var(--ui-font-small); }
+.usage-limit-choice { display: inline-flex; align-items: center; gap: 5px; }
 .binding-fields button { display: inline-flex; align-items: center; gap: 5px; }
 .binding-action-select { flex: 1 1 auto; max-width: 100%; }
 .segmented { flex: none; display: inline-flex; padding: 2px; gap: 2px; background: var(--raised); border: 1px solid var(--line-strong); border-radius: 7px; }

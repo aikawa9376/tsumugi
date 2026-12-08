@@ -395,6 +395,16 @@ Pi's model as `provider/id`, thinking level and tools, for a `pi` profile; empty
 | `profiles.pi.thinking` | string | `""` | Its thinking level: `off`, `minimal`, `low`, `medium`, `high`, `xhigh` or `max`, as the model supports; empty for its own choice. |
 | `profiles.pi.tools` | array of strings | `[]` | The tools it may use, by Pi's names, such as `read`, `bash`, `edit` and `write`; empty for Pi's own set. |
 
+### `[profiles.usage_limits]`
+
+Which of the account's usage limits the details panel shows for this profile; left out, every limit reported is shown.
+
+| Setting | Type | Default | Description |
+| --- | --- | --- | --- |
+| `profiles.usage_limits.models` | boolean | `true` | Show per-model weekly limits and any other limit the agent reports. |
+| `profiles.usage_limits.session` | boolean | `true` | Show the limit of the current session, which resets within hours. |
+| `profiles.usage_limits.week` | boolean | `true` | Show the limit of the week across every model. |
+
 When the file holds none, it holds these, as Tsumugi writes them:
 
 ```toml

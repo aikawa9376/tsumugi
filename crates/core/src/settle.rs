@@ -3,6 +3,7 @@
 
 use tsumugi_model::EnvironmentId;
 use tsumugi_model::config::UsageSettings;
+use tsumugi_model::usage::ShownLimits;
 use tsumugi_protocol::{HostPath, Request, Sight};
 
 use crate::content::Tab;
@@ -346,11 +347,33 @@ fn details_usage(state: &mut ViewState, _: &mut Vec<Effect>) {
         agent,
         home: content::home_of(state, tab.as_ref()),
     };
-    let facts = state
-        .hosts
-        .work(&content::shown_environment(state))
-        .and_then(|w| w.agents.of(agent));
-    details::follow_usage(&mut state.details, tab.as_ref(), account, facts);
+    let environment = content::shown_environment(state);
+    let work = state.hosts.work(&environment);
+    let remote;
+    let settings = if environment == state.hosts.environment {
+        &state.config.settings
+    } else if let Some(w) = work {
+        remote = config::Config::of_work(&w.config).settings;
+        &remote
+    } else {
+        &state.config.settings
+    };
+    let profile_id = state
+        .content
+        .drafts
+        .profile_of(tree::listed(work), tab.as_ref(), settings);
+    let usage_limits = settings
+        .find_profile(&profile_id)
+        .filter(|p| p.agent() == agent && p.home == account.home)
+        .map_or(ShownLimits::ALL, |p| p.usage_limits);
+    let facts = work.and_then(|w| w.agents.of(agent));
+    details::follow_usage(
+        &mut state.details,
+        tab.as_ref(),
+        account,
+        facts,
+        usage_limits,
+    );
 }
 
 /// The overview's About tells of the session shown as the settings name its
@@ -618,4 +641,89 @@ fn board_sessions(state: &ViewState, environment: &EnvironmentId) -> Vec<String>
         .sessions()
         .map(|(_, s)| s.id.clone())
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use tsumugi_model::Agent;
+    use tsumugi_model::testing::session;
+    use tsumugi_model::usage::ShownLimits;
+    use tsumugi_protocol::{AgentFacts, AgentsWork};
+
+    use crate::config::testing::configured;
+    use crate::content::Tab;
+    use crate::msg::Msg;
+    use crate::scenario::Scenario;
+    use crate::testing::{here, listed, snapshot};
+    use crate::tree::Place;
+
+    #[test]
+    fn session_and_draft_tabs_follow_the_shown_usage_limits_of_their_profile() {
+        let settings = r#"
+profile = "claude-no-models"
+
+[[profiles]]
+id = "claude-no-models"
+name = "Claude No Models"
+agent = "claude"
+
+[profiles.usage_limits]
+models = false
+
+[[profiles]]
+id = "claude-no-session"
+name = "Claude No Session"
+agent = "claude"
+home = "/Users/me/work"
+
+[profiles.usage_limits]
+session = false
+"#;
+        let agents = AgentsWork {
+            agents: vec![AgentFacts {
+                agent: Agent::Claude,
+                program: "claude".into(),
+                usage_url: None,
+                usage_limits: true,
+            }],
+        };
+        let work_session = session("s1")
+            .cwd("/w")
+            .profile("claude-no-session", Some("/Users/me/work"));
+        let run = Scenario::new()
+            .event(configured(settings))
+            .event(
+                snapshot()
+                    .listed(listed().outside_git().session(work_session))
+                    .with(|w| w.agents = agents),
+            )
+            .send(Msg::Show {
+                thing: Tab::Session(here(), "s1".into()),
+                place: Some(Place::at(&here(), "/w")),
+                how: None,
+            });
+        assert_eq!(
+            run.state().details.shown.usage_limits,
+            ShownLimits {
+                session: false,
+                week: true,
+                models: true,
+            }
+        );
+
+        let draft = Tab::draft(here(), "/w");
+        let run = run.send(Msg::Show {
+            thing: draft,
+            place: Some(Place::at(&here(), "/w")),
+            how: None,
+        });
+        assert_eq!(
+            run.state().details.shown.usage_limits,
+            ShownLimits {
+                session: true,
+                week: true,
+                models: false,
+            }
+        );
+    }
 }
