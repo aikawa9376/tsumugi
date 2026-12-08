@@ -407,6 +407,33 @@ pub(crate) fn EnvironmentAgents(environment: EnvironmentId) -> Element {
     });
     let settings = use_memo(move || read().0);
     let unread = read().1;
+    {
+        // Asked for every profile, including those omitted while their CLI is
+        // missing, and asked again once the host can be reached.
+        let reached = standing_of(&app, &environment).mark == Mark::Connected;
+        let profile_ids: Vec<tsumugi_model::profile::ProfileId> = settings
+            .read()
+            .profiles
+            .iter()
+            .map(|p| p.id.clone())
+            .collect();
+        let environment = environment.clone();
+        use_effect(use_reactive(
+            (&environment, &profile_ids, &reached),
+            move |(environment, profile_ids, reached)| {
+                if !reached {
+                    return;
+                }
+                let now = Instant::now();
+                for profile in profile_ids {
+                    let known = app.logins.peek().get(&environment, &profile).copied();
+                    if crate::logins::stale(known.as_ref(), now) {
+                        crate::logins::ask(app, environment.clone(), profile, None);
+                    }
+                }
+            },
+        ));
+    }
     let mut clock = use_signal(now_ms);
     use_future(move || async move {
         loop {
@@ -423,9 +450,10 @@ pub(crate) fn EnvironmentAgents(environment: EnvironmentId) -> Element {
             .map(|w| w.details.unavailable.clone())
             .unwrap_or_default();
         let logins = app.logins.read();
-        let login = |id: &tsumugi_model::profile::ProfileId| match logins.get(&environment, id) {
-            Some(crate::logins::Login::Is(standing, _)) => Some(*standing),
-            _ => None,
+        let login = |id: &tsumugi_model::profile::ProfileId| {
+            logins
+                .get(&environment, id)
+                .and_then(crate::logins::Login::standing)
         };
         usage_roster(profile_rows(
             &settings.read(),
@@ -453,26 +481,11 @@ pub(crate) fn EnvironmentAgents(environment: EnvironmentId) -> Element {
 }
 
 /// One profile of an environment: its name and agent, whether it is the
-/// default, how its login stands, asked once the row shows unless known a
-/// short while, and its usage gauges with a link to its agent's usage page.
+/// default, how its login stands, and its usage gauges with a link to its
+/// agent's usage page.
 #[component]
 fn ProfileItem(environment: EnvironmentId, row: ProfileRow) -> Element {
     let app = use_context::<AppCtx>();
-    {
-        // Asked again once the host can be reached: an ask that failed
-        // while it could not leaves the login unknown.
-        let reached = standing_of(&app, &environment).mark == Mark::Connected;
-        let (environment, profile) = (environment.clone(), row.id.clone());
-        use_effect(use_reactive(
-            (&environment, &profile, &reached),
-            move |(environment, profile, reached)| {
-                let known = app.logins.peek().get(&environment, &profile).copied();
-                if reached && crate::logins::stale(known.as_ref(), Instant::now()) {
-                    crate::logins::ask(app, environment, profile, None);
-                }
-            },
-        ));
-    }
     let known = app.logins.read().get(&environment, &row.id).copied();
     let (login, tone) = crate::logins::said(known.as_ref());
     let agent = row.agent;

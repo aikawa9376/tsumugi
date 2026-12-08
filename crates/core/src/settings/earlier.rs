@@ -114,6 +114,7 @@ impl File {
                             AgentProfile::builtin(Agent::Pi),
                             AgentProfile::builtin(Agent::OpenCode),
                             AgentProfile::builtin(Agent::Cursor),
+                            AgentProfile::builtin(Agent::Antigravity),
                         ],
                         Vec::new(),
                     ),

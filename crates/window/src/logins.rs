@@ -19,7 +19,8 @@ const FRESH: Duration = Duration::from_secs(60);
 /// What is known of one profile's login.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) enum Login {
-    Asking,
+    /// Being asked now, keeping what its CLI last said until it answers.
+    Asking(Option<LoginStanding>),
     /// Its login terminal, by its id, is open; it is asked again once that
     /// ends.
     LoggingIn(u128),
@@ -96,7 +97,12 @@ pub(crate) fn login_terminal(remote: bool) -> Result<(), &'static str> {
 pub(crate) fn without_login(agent: Agent) -> Option<&'static str> {
     match agent {
         Agent::OpenCode => Some("Free and local models need no login."),
-        Agent::Claude | Agent::Codex | Agent::Pi | Agent::Cursor | Agent::Generic => None,
+        Agent::Claude
+        | Agent::Codex
+        | Agent::Pi
+        | Agent::Cursor
+        | Agent::Antigravity
+        | Agent::Generic => None,
     }
 }
 
@@ -104,9 +110,9 @@ pub(crate) fn without_login(agent: Agent) -> Option<&'static str> {
 /// colours them.
 pub(crate) fn said(known: Option<&Login>) -> (&'static str, &'static str) {
     match known {
-        None | Some(Login::Asking) => ("Checking…", ""),
+        None | Some(Login::Asking(None)) => ("Checking…", ""),
         Some(Login::LoggingIn(_)) => ("Waiting for login…", ""),
-        Some(Login::Is(standing, _)) => (
+        Some(Login::Is(standing, _) | Login::Asking(Some(standing))) => (
             standing.label(),
             match standing {
                 LoginStanding::LoggedIn => "in",
@@ -124,23 +130,36 @@ pub(crate) fn stale(known: Option<&Login>, now: Instant) -> bool {
     match known {
         None => true,
         Some(Login::Is(_, at)) => now.saturating_duration_since(*at) >= FRESH,
-        Some(Login::Asking | Login::LoggingIn(_)) => false,
+        Some(Login::Asking(_) | Login::LoggingIn(_)) => false,
     }
 }
 
 /// What is known of a login known as `known` while it is asked, once the
 /// terminal `after` has ended when one is named: a login terminal still
-/// open is still waited for.
+/// open is still waited for, and what was last answered stands until the
+/// new answer arrives.
 pub(crate) fn asking(known: Option<&Login>, after: Option<u128>) -> Login {
-    waited(known.and_then(Login::waiting), after).map_or(Login::Asking, Login::LoggingIn)
+    waited(known.and_then(Login::waiting), after).map_or_else(
+        || Login::Asking(known.and_then(Login::standing)),
+        Login::LoggingIn,
+    )
 }
 
 impl Login {
+    /// How the login stands as last answered, kept while a fresh ask is in
+    /// flight.
+    pub(crate) fn standing(&self) -> Option<LoginStanding> {
+        match self {
+            Login::Is(standing, _) | Login::Asking(Some(standing)) => Some(*standing),
+            Login::Asking(None) | Login::LoggingIn(_) => None,
+        }
+    }
+
     /// The login terminal waited for, while one is.
     fn waiting(&self) -> Option<u128> {
         match self {
             Login::LoggingIn(terminal) => Some(*terminal),
-            Login::Asking | Login::Is(..) => None,
+            Login::Asking(_) | Login::Is(..) => None,
         }
     }
 }
@@ -225,7 +244,7 @@ mod tests {
         let standing = LoginStanding::LoggedIn;
         logins.answer(&b, &claude(), None, Answer::LoginStanding { standing }, now);
         assert_eq!(logins.get(&b, &claude()), Some(&Login::Is(standing, now)));
-        assert_eq!(logins.get(&a, &claude()), Some(&Login::Asking));
+        assert_eq!(logins.get(&a, &claude()), Some(&Login::Asking(None)));
     }
 
     #[test]
@@ -252,7 +271,7 @@ mod tests {
         };
         logins.answer(&b, &claude(), None, failed, Instant::now());
         assert_eq!(logins.get(&b, &claude()), None);
-        assert_eq!(logins.get(&a, &claude()), Some(&Login::Asking));
+        assert_eq!(logins.get(&a, &claude()), Some(&Login::Asking(None)));
     }
 
     #[test]
@@ -268,7 +287,11 @@ mod tests {
         assert!(stale(None, now));
         assert!(!stale(Some(&answered(Duration::from_secs(5))), now));
         assert!(stale(Some(&answered(FRESH)), now));
-        assert!(!stale(Some(&Login::Asking), now));
+        assert!(!stale(Some(&Login::Asking(None)), now));
+        assert!(!stale(
+            Some(&Login::Asking(Some(LoginStanding::Missing))),
+            now
+        ));
         assert!(!stale(Some(&Login::LoggingIn(7)), now));
     }
 
@@ -278,7 +301,17 @@ mod tests {
         // (what is known, words, tone)
         let cases = [
             (None, "Checking…", ""),
-            (Some(Login::Asking), "Checking…", ""),
+            (Some(Login::Asking(None)), "Checking…", ""),
+            (
+                Some(Login::Asking(Some(LoginStanding::LoggedIn))),
+                "Logged in",
+                "in",
+            ),
+            (
+                Some(Login::Asking(Some(LoginStanding::Missing))),
+                "CLI not found",
+                "missing",
+            ),
             (Some(Login::LoggingIn(7)), "Waiting for login…", ""),
             (
                 Some(Login::Is(LoginStanding::LoggedIn, now)),
@@ -315,7 +348,7 @@ mod tests {
 
     #[test]
     fn asking_while_a_login_terminal_is_waited_for_keeps_waiting_for_it() {
-        assert_eq!(asking(None, None), Login::Asking);
+        assert_eq!(asking(None, None), Login::Asking(None));
         assert_eq!(asking(None, Some(7)), Login::LoggingIn(7));
         assert_eq!(
             asking(Some(&Login::LoggingIn(7)), None),
@@ -325,6 +358,70 @@ mod tests {
             asking(Some(&Login::LoggingIn(7)), Some(8)),
             Login::LoggingIn(8)
         );
+    }
+
+    #[test]
+    fn re_asking_a_stale_login_keeps_its_previous_standing_until_answered() {
+        let env = EnvironmentId::new("a");
+        let mut logins = Logins::default();
+        let t0 = Instant::now();
+
+        logins.ask(&env, &claude(), None);
+        assert_eq!(logins.get(&env, &claude()).and_then(Login::standing), None);
+
+        logins.answer(
+            &env,
+            &claude(),
+            None,
+            Answer::LoginStanding {
+                standing: LoginStanding::Missing,
+            },
+            t0,
+        );
+        let t1 = t0 + FRESH;
+        assert!(stale(logins.get(&env, &claude()), t1));
+
+        logins.ask(&env, &claude(), None);
+        assert_eq!(
+            logins.get(&env, &claude()),
+            Some(&Login::Asking(Some(LoginStanding::Missing)))
+        );
+        assert_eq!(
+            logins.get(&env, &claude()).and_then(Login::standing),
+            Some(LoginStanding::Missing)
+        );
+        assert_eq!(
+            said(logins.get(&env, &claude())),
+            ("CLI not found", "missing")
+        );
+        assert!(!stale(logins.get(&env, &claude()), t1));
+
+        logins.answer(
+            &env,
+            &claude(),
+            None,
+            Answer::LoginStanding {
+                standing: LoginStanding::LoggedIn,
+            },
+            t1,
+        );
+        assert_eq!(
+            logins.get(&env, &claude()).and_then(Login::standing),
+            Some(LoginStanding::LoggedIn)
+        );
+
+        let t2 = t1 + FRESH;
+        assert!(stale(logins.get(&env, &claude()), t2));
+        logins.ask(&env, &claude(), None);
+        assert_eq!(
+            logins.get(&env, &claude()),
+            Some(&Login::Asking(Some(LoginStanding::LoggedIn)))
+        );
+        assert_eq!(
+            logins.get(&env, &claude()).and_then(Login::standing),
+            Some(LoginStanding::LoggedIn)
+        );
+        assert_eq!(said(logins.get(&env, &claude())), ("Logged in", "in"));
     }
 
     #[test]
@@ -359,7 +456,7 @@ mod tests {
         assert_eq!(answered(Some(&waiting), None, LoggedOut, now), waiting);
         assert_eq!(answered(Some(&waiting), Some(6), Unknown, now), waiting);
         assert_eq!(
-            answered(Some(&Login::Asking), None, LoggedOut, now),
+            answered(Some(&Login::Asking(None)), None, LoggedOut, now),
             is(LoggedOut)
         );
         assert_eq!(answered(None, Some(6), LoggedOut, now), is(LoggedOut));

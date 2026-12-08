@@ -1,6 +1,7 @@
 [workspace]
 resolver = "3"
 members = ["crates/*"]
+default-members = ["crates/tsumugi"]
 
 [workspace.package]
 # A placeholder: the tag is the only record of the version, and the release

@@ -12,8 +12,10 @@ use serde::{Deserialize, Serialize};
 
 use crate::Agent;
 use crate::config::{
-    CodexOptions, CursorOptions, GenericOptions, Launch, OpenCodeOptions, PiOptions, SessionOptions,
+    AntigravityOptions, CodexOptions, CursorOptions, GenericOptions, Launch, OpenCodeOptions,
+    PiOptions, SessionOptions,
 };
+use crate::usage::ShownLimits;
 
 /// Why a string cannot be an id.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -138,6 +140,7 @@ pub enum AgentOptions {
     Pi(PiOptions),
     OpenCode(OpenCodeOptions),
     Cursor(CursorOptions),
+    Antigravity(AntigravityOptions),
     Generic(GenericOptions),
 }
 
@@ -150,6 +153,7 @@ impl AgentOptions {
             Agent::Pi => Self::Pi(PiOptions::default()),
             Agent::OpenCode => Self::OpenCode(OpenCodeOptions::default()),
             Agent::Cursor => Self::Cursor(CursorOptions::default()),
+            Agent::Antigravity => Self::Antigravity(AntigravityOptions::default()),
             Agent::Generic => Self::Generic(GenericOptions::default()),
         }
     }
@@ -161,6 +165,7 @@ impl AgentOptions {
             Self::Pi(_) => Agent::Pi,
             Self::OpenCode(_) => Agent::OpenCode,
             Self::Cursor(_) => Agent::Cursor,
+            Self::Antigravity(_) => Agent::Antigravity,
             Self::Generic(_) => Agent::Generic,
         }
     }
@@ -174,6 +179,7 @@ impl AgentOptions {
             Self::Pi(options) => &options.model,
             Self::OpenCode(options) => &options.model,
             Self::Cursor(options) => &options.model,
+            Self::Antigravity(options) => &options.model,
             Self::Generic(options) => &options.model,
         }
     }
@@ -185,6 +191,7 @@ impl AgentOptions {
             Self::Pi(options) => &mut options.model,
             Self::OpenCode(options) => &mut options.model,
             Self::Cursor(options) => &mut options.model,
+            Self::Antigravity(options) => &mut options.model,
             Self::Generic(options) => &mut options.model,
         }
     }
@@ -264,6 +271,21 @@ impl AgentOptions {
         }
     }
 
+    /// Antigravity's options; none for another agent's.
+    pub fn antigravity(&self) -> Option<&AntigravityOptions> {
+        match self {
+            Self::Antigravity(options) => Some(options),
+            _ => None,
+        }
+    }
+
+    pub fn antigravity_mut(&mut self) -> Option<&mut AntigravityOptions> {
+        match self {
+            Self::Antigravity(options) => Some(options),
+            _ => None,
+        }
+    }
+
     /// A command agent's options; none for another agent's.
     pub fn generic(&self) -> Option<&GenericOptions> {
         match self {
@@ -296,6 +318,9 @@ pub struct AgentProfile {
     /// Whether the account's usage limits are asked of the agent; off, the
     /// account is never queried, and the usage view says so.
     pub poll_usage: bool,
+    /// Which of the account's usage limits the details panel shows for this
+    /// profile.
+    pub usage_limits: ShownLimits,
 }
 
 impl AgentProfile {
@@ -309,6 +334,7 @@ impl AgentProfile {
             launch: Launch::default(),
             options: AgentOptions::of(agent),
             poll_usage: true,
+            usage_limits: ShownLimits::ALL,
         }
     }
 
@@ -359,6 +385,15 @@ impl AgentProfile {
     pub fn opencode_mut(&mut self) -> Option<&mut OpenCodeOptions> {
         self.options.opencode_mut()
     }
+
+    /// Antigravity's options, for an Antigravity profile.
+    pub fn antigravity(&self) -> Option<&AntigravityOptions> {
+        self.options.antigravity()
+    }
+
+    pub fn antigravity_mut(&mut self) -> Option<&mut AntigravityOptions> {
+        self.options.antigravity_mut()
+    }
 }
 
 /// A profile as settings.toml writes it.
@@ -371,8 +406,9 @@ struct ProfileEntry {
     /// What the profile is called; empty for its id.
     #[serde(default)]
     name: String,
-    /// The agent it starts, `claude`, `codex`, `pi`, `opencode`, `cursor` or
-    /// `generic`, any other command-line agent, whose program is `launch.command`.
+    /// The agent it starts, `claude`, `codex`, `pi`, `opencode`, `cursor`,
+    /// `antigravity` or `generic`, any other command-line agent, whose program
+    /// is `launch.command`.
     agent: Agent,
     /// The folder of its own its agent keeps its login, history and settings
     /// in, as an absolute path without `~`, `.` or `..` and with no `/`
@@ -394,6 +430,10 @@ struct ProfileEntry {
     /// stops every query for this login. Left out, they are asked.
     #[serde(default = "polled", skip_serializing_if = "is_polled")]
     poll_usage: bool,
+    /// Which of the account's usage limits the details panel shows for this
+    /// profile; left out, every limit reported is shown.
+    #[serde(default, skip_serializing_if = "ShownLimits::is_all")]
+    usage_limits: ShownLimits,
     /// Claude Code's model, permission mode and tools denied, for a `claude`
     /// profile; what is left empty is Claude Code's own choice.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -415,6 +455,11 @@ struct ProfileEntry {
     /// values leave Cursor's own settings in effect.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     cursor: Option<CursorOptions>,
+    /// Antigravity's model, reasoning effort, mode and sandbox, for an
+    /// `antigravity` profile; empty values leave Antigravity's own settings in
+    /// effect.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    antigravity: Option<AntigravityOptions>,
     /// How the first prompt reaches a command agent, for a `generic`
     /// profile, which names its program in `launch.command`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -459,12 +504,19 @@ impl ProfileEntry {
                 self.id
             ));
         }
+        if agent == Agent::Antigravity && self.home.is_some() {
+            return Err(format!(
+                "profile `{}` starts Antigravity, which keeps no login of its own: leave `home` out",
+                self.id
+            ));
+        }
         let held = [
             (Agent::Claude, self.claude.is_some()),
             (Agent::Codex, self.codex.is_some()),
             (Agent::Pi, self.pi.is_some()),
             (Agent::OpenCode, self.opencode.is_some()),
             (Agent::Cursor, self.cursor.is_some()),
+            (Agent::Antigravity, self.antigravity.is_some()),
             (Agent::Generic, self.generic.is_some()),
         ];
         if let Some((other, _)) = held.iter().find(|(a, held)| *held && *a != agent) {
@@ -481,6 +533,7 @@ impl ProfileEntry {
             Agent::Pi => AgentOptions::Pi(self.pi.unwrap_or_default()),
             Agent::OpenCode => AgentOptions::OpenCode(self.opencode.unwrap_or_default()),
             Agent::Cursor => AgentOptions::Cursor(self.cursor.unwrap_or_default()),
+            Agent::Antigravity => AgentOptions::Antigravity(self.antigravity.unwrap_or_default()),
             Agent::Generic => AgentOptions::Generic(self.generic.unwrap_or_default()),
         };
         Ok(AgentProfile {
@@ -490,6 +543,7 @@ impl ProfileEntry {
             launch: self.launch,
             options,
             poll_usage: self.poll_usage,
+            usage_limits: self.usage_limits,
         })
     }
 }
@@ -497,14 +551,15 @@ impl ProfileEntry {
 impl From<AgentProfile> for ProfileEntry {
     fn from(profile: AgentProfile) -> Self {
         let agent = profile.agent();
-        let (mut claude, mut codex, mut pi, mut opencode, mut cursor, mut generic) =
-            (None, None, None, None, None, None);
+        let (mut claude, mut codex, mut pi, mut opencode, mut cursor, mut antigravity, mut generic) =
+            (None, None, None, None, None, None, None);
         match profile.options {
             AgentOptions::Claude(options) => claude = Some(options),
             AgentOptions::Codex(options) => codex = Some(options),
             AgentOptions::Pi(options) => pi = Some(options),
             AgentOptions::OpenCode(options) => opencode = Some(options),
             AgentOptions::Cursor(options) => cursor = Some(options),
+            AgentOptions::Antigravity(options) => antigravity = Some(options),
             AgentOptions::Generic(options) => generic = Some(options),
         }
         Self {
@@ -515,11 +570,13 @@ impl From<AgentProfile> for ProfileEntry {
             connection: None,
             launch: profile.launch,
             poll_usage: profile.poll_usage,
+            usage_limits: profile.usage_limits,
             claude,
             codex,
             pi,
             opencode,
             cursor,
+            antigravity,
             generic,
             archived: false,
         }
@@ -640,6 +697,7 @@ mod tests {
                 options.pi().is_some(),
                 options.opencode().is_some(),
                 options.cursor().is_some(),
+                options.antigravity().is_some(),
                 options.generic().is_some(),
             ];
             assert_eq!(held.iter().filter(|h| **h).count(), 1, "{agent:?}");
@@ -811,6 +869,54 @@ mod tests {
     }
 
     #[test]
+    fn an_antigravity_profile_holds_its_model_effort_mode_and_sandbox_with_no_home() {
+        let read = |text: &str| serde_json::from_str::<AgentProfile>(text);
+        let agy = read(
+            r#"{"id":"a","agent":"antigravity","antigravity":{"model":"gemini-4-neon-high","effort":"high","mode":"plan","sandbox":true}}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            agy.antigravity(),
+            Some(&AntigravityOptions {
+                model: "gemini-4-neon-high".into(),
+                effort: "high".into(),
+                mode: "plan".into(),
+                sandbox: true,
+            })
+        );
+        assert_eq!(agy.options.model(), "gemini-4-neon-high");
+        assert_eq!(agy.claude(), None);
+        let written = serde_json::to_value(&agy).unwrap();
+        assert_eq!(written["antigravity"]["effort"], "high");
+        assert_eq!(written["antigravity"]["sandbox"], true);
+        assert_eq!(written.get("cursor"), None);
+        assert_eq!(
+            serde_json::from_value::<AgentProfile>(written).unwrap(),
+            agy
+        );
+        let error = read(r#"{"id":"a","agent":"antigravity","home":"/w"}"#)
+            .unwrap_err()
+            .to_string();
+        assert!(
+            error.contains("profile `a` starts Antigravity, which keeps no login of its own"),
+            "{error}"
+        );
+        let error = read(r#"{"id":"a","agent":"antigravity","cursor":{}}"#)
+            .unwrap_err()
+            .to_string();
+        assert!(
+            error.contains("profile `a` starts Antigravity and cannot hold options for Cursor"),
+            "{error}"
+        );
+        let builtin = AgentProfile::builtin(Agent::Antigravity);
+        assert_eq!(
+            (builtin.id.as_str(), builtin.label()),
+            ("antigravity", "Antigravity")
+        );
+        assert_eq!(builtin.antigravity(), Some(&AntigravityOptions::default()));
+    }
+
+    #[test]
     fn a_profile_in_its_agent_s_own_environment_is_written_without_a_home() {
         let own = profile("p", Agent::Claude).build();
         let written = serde_json::to_value(&own).unwrap();
@@ -827,6 +933,35 @@ mod tests {
         assert_eq!(
             serde_json::from_value::<AgentProfile>(written).unwrap(),
             apart
+        );
+    }
+
+    #[test]
+    fn a_profile_shows_all_usage_limits_by_default_and_writes_them_only_when_filtered() {
+        let builtin = AgentProfile::builtin(Agent::Claude);
+        assert_eq!(builtin.usage_limits, ShownLimits::ALL);
+        let written = serde_json::to_value(&builtin).unwrap();
+        assert_eq!(written.get("usage_limits"), None);
+
+        let filtered: AgentProfile =
+            serde_json::from_str(r#"{"id":"p","agent":"claude","usage_limits":{"models":false}}"#)
+                .unwrap();
+        assert_eq!(
+            filtered.usage_limits,
+            ShownLimits {
+                session: true,
+                week: true,
+                models: false,
+            }
+        );
+        let written = serde_json::to_value(&filtered).unwrap();
+        assert_eq!(
+            written["usage_limits"],
+            serde_json::json!({"session": true, "week": true, "models": false})
+        );
+        assert_eq!(
+            serde_json::from_value::<AgentProfile>(written).unwrap(),
+            filtered
         );
     }
 

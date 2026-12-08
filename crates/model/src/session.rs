@@ -27,6 +27,7 @@ pub enum Agent {
     Pi,
     OpenCode,
     Cursor,
+    Antigravity,
     // Any other command-line agent, started as its profile names it. Not a
     // doc comment: that would turn the schema's list of agents into a list of
     // described cases.
@@ -36,20 +37,22 @@ pub enum Agent {
 impl Agent {
     /// The agents Tsumugi comes with a profile for: every one but the command
     /// agent, which has no program of its own to start.
-    pub const BUILTIN: [Self; 5] = [
+    pub const BUILTIN: [Self; 6] = [
         Self::Claude,
         Self::Codex,
         Self::Pi,
         Self::OpenCode,
         Self::Cursor,
+        Self::Antigravity,
     ];
 
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 7] = [
         Self::Claude,
         Self::Codex,
         Self::Pi,
         Self::OpenCode,
         Self::Cursor,
+        Self::Antigravity,
         Self::Generic,
     ];
     pub const fn key(self) -> &'static str {
@@ -59,6 +62,7 @@ impl Agent {
             Self::Pi => "pi",
             Self::OpenCode => "opencode",
             Self::Cursor => "cursor",
+            Self::Antigravity => "antigravity",
             Self::Generic => "generic",
         }
     }
@@ -71,6 +75,7 @@ impl Agent {
             Self::Pi => "Pi",
             Self::OpenCode => "OpenCode",
             Self::Cursor => "Cursor CLI",
+            Self::Antigravity => "Antigravity",
             Self::Generic => "Command",
         }
     }
@@ -94,6 +99,7 @@ impl Agent {
             "pi" => Some(Self::Pi),
             "opencode" => Some(Self::OpenCode),
             "cursor" => Some(Self::Cursor),
+            "antigravity" => Some(Self::Antigravity),
             "generic" => Some(Self::Generic),
             _ => None,
         }
@@ -436,6 +442,12 @@ mod tests {
         assert_eq!(Agent::parse("pi"), Some(Agent::Pi));
         assert_eq!(Agent::OpenCode.label(), "OpenCode");
         assert_eq!(Agent::parse("opencode"), Some(Agent::OpenCode));
+        assert_eq!(Agent::Antigravity.label(), "Antigravity");
+        assert_eq!(Agent::parse("antigravity"), Some(Agent::Antigravity));
+        assert_eq!(
+            serde_json::to_value(Agent::Antigravity).unwrap(),
+            Agent::Antigravity.key()
+        );
         assert_eq!(
             serde_json::to_value(Agent::OpenCode).unwrap(),
             Agent::OpenCode.key()

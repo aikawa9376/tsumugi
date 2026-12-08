@@ -795,6 +795,38 @@ fn a_profile_is_polled_for_its_usage_unless_it_says_not_to() {
     );
 }
 
+#[test]
+fn a_profile_shows_all_usage_limits_unless_its_table_narrows_them() {
+    use tsumugi_model::usage::ShownLimits;
+
+    let s = Settings::parse(PROFILES).unwrap();
+    assert!(
+        s.profiles
+            .iter()
+            .all(|p| p.usage_limits == ShownLimits::ALL)
+    );
+    assert!(
+        !toml::to_string_pretty(&s).unwrap().contains("usage_limits"),
+        "usage_limits is omitted when every category is shown"
+    );
+
+    let narrowed = Settings::parse(
+        "[[profiles]]\nid = \"claude\"\nagent = \"claude\"\n[profiles.usage_limits]\nmodels = false\n",
+    )
+    .unwrap();
+    assert_eq!(
+        narrowed.profiles[0].usage_limits,
+        ShownLimits {
+            session: true,
+            week: true,
+            models: false,
+        }
+    );
+    let written = toml::to_string_pretty(&narrowed).unwrap();
+    assert!(written.contains("[profiles.usage_limits]"), "{written}");
+    assert_eq!(written_and_read(&narrowed), narrowed);
+}
+
 /// A file as versions that kept logins in connections wrote it: two
 /// profiles share `work`, with one archived before them.
 const CONNECTIONS: &str = r#"profile = "claude-work"
@@ -1155,7 +1187,7 @@ fn a_file_that_cannot_be_read_says_which_setting_and_why() {
         ),
         (
             "[[profiles]]\nid = \"a\"\nagent = \"claude\"\nnonsense = 1\n",
-            "unknown field `nonsense`, expected one of `id`, `name`, `agent`, `home`, `connection`, `launch`, `poll_usage`, `claude`, `codex`, `pi`, `opencode`, `cursor`, `generic`, `archived`\nin `profiles`\n",
+            "unknown field `nonsense`, expected one of `id`, `name`, `agent`, `home`, `connection`, `launch`, `poll_usage`, `usage_limits`, `claude`, `codex`, `pi`, `opencode`, `cursor`, `antigravity`, `generic`, `archived`\nin `profiles`\n",
         ),
         (
             "profile = \"gone\"\n[[profiles]]\nid = \"a\"\nagent = \"claude\"\n",
@@ -1172,7 +1204,7 @@ fn a_file_that_cannot_be_read_says_which_setting_and_why() {
         ),
         (
             "agent = \"nope\"\n",
-            "unknown variant `nope`, expected one of `claude`, `codex`, `pi`, `opencode`, `cursor`, `generic`\nin `agent`\n",
+            "unknown variant `nope`, expected one of `claude`, `codex`, `pi`, `opencode`, `cursor`, `antigravity`, `generic`\nin `agent`\n",
         ),
         (
             "[sessions]\nmodel = 3\n",

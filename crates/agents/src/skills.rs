@@ -206,6 +206,7 @@ pub fn skills_folder(context: &AgentContext, home: &Path) -> Option<PathBuf> {
             Agent::Codex => state("CODEX_HOME", home.join(".codex")),
             Agent::Pi => state("PI_CODING_AGENT_DIR", home.join(".pi").join("agent")),
             Agent::Cursor => state("CURSOR_CONFIG_DIR", home.join(".cursor")),
+            Agent::Antigravity => home.join(".gemini").join("config"),
             Agent::OpenCode => context
                 .home
                 .as_ref()
@@ -712,5 +713,9 @@ mod tests {
                 "{agent:?}"
             );
         }
+        assert_eq!(
+            skills_folder(&AgentContext::builtin(Agent::Antigravity), home).as_deref(),
+            Some(Path::new("/h/.gemini/config/skills"))
+        );
     }
 }

@@ -89,6 +89,10 @@ impl Delegation {
             // every run, where Tsumugi puts its own before starting it; it
             // inherits the session's credential from its environment.
             Agent::Cursor => tsumugi_agents::cursor::mcp::args(),
+            // Antigravity reads its servers from `~/.gemini/config/mcp_config.json`,
+            // where Tsumugi registers its own before starting it; it inherits
+            // the session's credential from its environment.
+            Agent::Antigravity => Vec::new(),
             // A command agent is given no server either: Tsumugi knows no way to
             // hand one to a program it has no adapter for.
             Agent::Generic => Vec::new(),

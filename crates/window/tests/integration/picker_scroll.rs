@@ -2,7 +2,7 @@
 
 #[test]
 fn scopes_remain_on_one_scrollable_line() {
-    let css = include_str!("../assets/css/picker.css");
+    let css = include_str!("../../assets/css/picker.css");
     let rule = |selector: &str| {
         css.lines()
             .find(|line| line.starts_with(&format!("{selector} {{")))
@@ -18,7 +18,7 @@ fn scopes_remain_on_one_scrollable_line() {
 
 #[test]
 fn clicking_a_scope_keeps_the_query_field_focused() {
-    let view = include_str!("../src/picker/go.rs");
+    let view = include_str!("../../src/picker/go.rs");
     let button = view.split("class: if i == aim.scope").nth(1).unwrap();
     let button = button.split("onclick:").next().unwrap();
     assert!(button.contains("onmousedown: move |e| e.prevent_default()"));

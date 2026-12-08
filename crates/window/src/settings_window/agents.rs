@@ -2,8 +2,8 @@
 
 use dioxus::prelude::*;
 use tsumugi_model::config::{
-    CodexOptions, CursorOptions, GenericOptions, OpenCodeOptions, PiOptions, PromptDelivery,
-    SessionOptions, format_list, format_rules, parse_list, parse_rules,
+    AntigravityOptions, CodexOptions, CursorOptions, GenericOptions, OpenCodeOptions, PiOptions,
+    PromptDelivery, SessionOptions, format_list, format_rules, parse_list, parse_rules,
 };
 
 use super::Edits;
@@ -157,6 +157,63 @@ pub(super) fn CursorGroup(
                     for value in ["enabled", "disabled"] {
                         option { key: "{value}", value: value }
                     }
+                }
+            }
+        }
+    }
+}
+
+/// How Antigravity sessions run: their model, reasoning effort, execution mode
+/// and whether the terminal sandbox is enabled.
+#[component]
+pub(super) fn AntigravityGroup(
+    title: String,
+    options: AntigravityOptions,
+    set: Callback<AntigravityOptions>,
+) -> Element {
+    let edits = Edits::new(&options, set);
+    rsx! {
+        SettingGroup { title: "{title}",
+            SettingRow { label: "Model", hint: "As `agy models` lists it; empty for Antigravity's own.",
+                TextField {
+                    value: options.model,
+                    aria_label: "Model",
+                    placeholder: "Antigravity's own",
+                    onchange: edits.of(|o, value: String| o.model = value.trim().into()),
+                }
+            }
+            SettingRow { label: "Reasoning effort", hint: "`low`, `medium`, `high`, `xhigh` or `max`; empty for Antigravity's own.",
+                TextField {
+                    list: "antigravity-effort",
+                    aria_label: "Reasoning effort",
+                    value: options.effort,
+                    placeholder: "Antigravity's own",
+                    onchange: edits.of(|o, value: String| o.effort = value.trim().into()),
+                }
+                datalist { id: "antigravity-effort",
+                    for value in ["low", "medium", "high", "xhigh", "max"] {
+                        option { key: "{value}", value: value }
+                    }
+                }
+            }
+            SettingRow { label: "Mode", hint: "`accept-edits`, `auto` or `plan`; empty for Antigravity's own.",
+                TextField {
+                    list: "antigravity-modes",
+                    aria_label: "Mode",
+                    value: options.mode,
+                    placeholder: "Antigravity's own",
+                    onchange: edits.of(|o, value: String| o.mode = value.trim().into()),
+                }
+                datalist { id: "antigravity-modes",
+                    for value in ["accept-edits", "auto", "plan"] {
+                        option { key: "{value}", value: value }
+                    }
+                }
+            }
+            SettingRow { label: "Sandbox", hint: "Run with terminal restrictions enabled (`--sandbox`).",
+                Toggle {
+                    checked: options.sandbox,
+                    onchange: edits.of(|o, on: bool| o.sandbox = on),
                 }
             }
         }

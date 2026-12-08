@@ -1,16 +1,11 @@
 //! Issues run on the work host, even without an open window.
-#![cfg(unix)]
-
-mod support {
-    pub mod isolated;
-}
 
 use std::io::{BufRead, Write};
 use std::os::unix::net::UnixStream;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-use support::isolated::{Hosts, isolated};
+use crate::isolated::{Hosts, isolated};
 use tsumugi_host::delegation::protocol::{self as delegation, Command, Start};
 use tsumugi_host::settings::Tier;
 use tsumugi_model::{LocalIssue, LocalIssueState, NewLocalIssue, SessionId, TryAs};

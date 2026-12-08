@@ -1,14 +1,9 @@
 //! The gateway in front of a work machine's hosts: pairing with it, and
 //! reaching and finding the hosts through it.
-#![cfg(unix)]
 
 use std::time::Duration;
 
-mod support {
-    pub mod isolated;
-}
-
-use support::isolated::{Hosts, Service, isolated, remote_info};
+use crate::isolated::{Hosts, Service, isolated, remote_info};
 
 struct Gatewayed {
     _services: Vec<Service>,

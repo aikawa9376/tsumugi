@@ -4,6 +4,7 @@
 
 use crate::config::{GenericOptions, Launch, PromptDelivery};
 use crate::profile::{AgentOptions, AgentProfile, ProfileId};
+use crate::usage::ShownLimits;
 
 /// One command-line agent of the catalog.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -47,6 +48,7 @@ impl CatalogEntry {
                 ..GenericOptions::default()
             }),
             poll_usage: false,
+            usage_limits: ShownLimits::ALL,
         }
     }
 }
@@ -182,14 +184,6 @@ pub const CATALOG: &[CatalogEntry] = &[
     entry("openclaw", "OpenClaw", &["openclaw"], Typed, "", ""),
     entry("codebuff", "Codebuff", &["codebuff"], Typed, "", ""),
     entry("mimo", "MiMo Code", &["mimo"], Flag, "--prompt", ""),
-    entry(
-        "antigravity",
-        "Antigravity",
-        &["agy"],
-        Flag,
-        "--prompt-interactive",
-        "",
-    ),
     entry(
         "qoder",
         "Qoder CLI",

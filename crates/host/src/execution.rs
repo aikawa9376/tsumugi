@@ -531,6 +531,9 @@ fn configured(
         (AgentPermissions::ReadOnly, Agent::Cursor) => {
             tsumugi_agents::cursor::read_only(&mut context);
         }
+        (AgentPermissions::ReadOnly, Agent::Antigravity) => {
+            tsumugi_agents::antigravity::read_only(&mut context);
+        }
         (AgentPermissions::ReadOnly, Agent::Generic) => {
             return Err(
                 "a command agent cannot be kept read-only: Tsumugi knows nothing of what its program can do"
@@ -609,6 +612,12 @@ fn configured(
                 if let Some(options) = context.cursor_mut() {
                     options.mode = mode.clone();
                     options.sandbox = sandbox.clone();
+                }
+            }
+            (CustomPermissions::Antigravity { mode, sandbox }, Agent::Antigravity) => {
+                if let Some(options) = context.antigravity_mut() {
+                    options.mode = mode.clone();
+                    options.sandbox = *sandbox;
                 }
             }
             _ => return Err("custom permissions belong to another agent".into()),

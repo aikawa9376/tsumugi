@@ -1,0 +1,361 @@
+//! Read an Antigravity CLI transcript into the shared link collector and
+//! conversation stats as the file grows.
+
+use std::collections::VecDeque;
+use std::path::{Path, PathBuf};
+
+use serde_json::{Map, Value, json};
+use tsumugi_model::{ConversationStats, Tokens};
+
+use crate::ConversationReader;
+use crate::links::{Collector, Links};
+use crate::tail::{Follow, Tail};
+
+pub(super) struct Transcript {
+    root: PathBuf,
+    id: String,
+    path: Option<PathBuf>,
+    tail: Tail,
+    found: Collector,
+    stats: ConversationStats,
+    /// How many calls were taken in, which names the next.
+    calls: usize,
+    /// Tool call ids waiting for their `GENERIC` result records, oldest first.
+    open: VecDeque<String>,
+}
+
+impl Transcript {
+    /// The reader of the conversation `id`, kept under `root`, of a session
+    /// in `cwd`, `~` standing for `home`.
+    pub(super) fn open(root: PathBuf, id: String, cwd: &Path, home: &Path) -> Self {
+        Self {
+            root,
+            id,
+            path: None,
+            tail: Tail::default(),
+            found: Collector::new(cwd, home),
+            stats: ConversationStats::default(),
+            calls: 0,
+            open: VecDeque::new(),
+        }
+    }
+
+    fn refresh(&mut self) {
+        if !self.path.as_ref().is_some_and(|p| p.is_file()) {
+            self.path = super::past::transcript(&self.root, &self.id);
+        }
+        self.tail.read_at(self.path.as_deref()).feed(self);
+    }
+
+    /// Close any tool calls that did not receive a `GENERIC` result before the
+    /// next turn so none are left stuck running.
+    fn close_open(&mut self) {
+        while let Some(id) = self.open.pop_front() {
+            self.found.returned(&id, &json!(""), false);
+        }
+    }
+}
+
+/// Normalize an Antigravity tool call into Claude Code's tool shape so the
+/// shared collector recognizes file reads/edits, commands, and summaries.
+fn normalize_tool(raw_name: &str, raw_args: &Value) -> (String, Value) {
+    let mut map = Map::new();
+    if let Some(obj) = raw_args.as_object() {
+        for (k, v) in obj {
+            let decoded = match v.as_str() {
+                // Antigravity stores tool arg values as JSON-encoded strings
+                // such as `"\"/path/to/file\""` or `"5000"`.
+                Some(s) => serde_json::from_str::<Value>(s).unwrap_or_else(|_| v.clone()),
+                None => v.clone(),
+            };
+            map.insert(k.clone(), decoded);
+        }
+    }
+    let name = match raw_name {
+        "read_file" => {
+            if let Some(path) = map.get("Path").cloned() {
+                map.entry("file_path".to_string()).or_insert(path);
+            }
+            "Read".to_string()
+        }
+        "write_file" => {
+            if let Some(path) = map.get("Path").cloned() {
+                map.entry("file_path".to_string()).or_insert(path);
+            }
+            "Write".to_string()
+        }
+        "edit_file" => {
+            if let Some(path) = map.get("Path").cloned() {
+                map.entry("file_path".to_string()).or_insert(path);
+            }
+            "Edit".to_string()
+        }
+        "run_command" => {
+            if let Some(cmd) = map.get("CommandLine").cloned() {
+                map.entry("command".to_string()).or_insert(cmd);
+            }
+            "Bash".to_string()
+        }
+        other => {
+            if let Some(path) = map.get("Path").cloned() {
+                map.entry("path".to_string()).or_insert(path);
+            }
+            if let Some(cmd) = map.get("CommandLine").cloned() {
+                map.entry("command".to_string()).or_insert(cmd);
+            }
+            other.to_string()
+        }
+    };
+    (name, Value::Object(map))
+}
+
+impl Follow for Transcript {
+    fn restart(&mut self) {
+        self.found.clear();
+        self.stats = ConversationStats::default();
+        self.calls = 0;
+        self.open.clear();
+    }
+
+    fn take(&mut self, record: &Value) {
+        let timestamp = &record["created_at"];
+        let at_ms = timestamp.as_str().and_then(crate::time::epoch_ms);
+        match record["type"].as_str() {
+            Some("USER_INPUT") => {
+                self.close_open();
+                let Some(content) = record["content"].as_str() else {
+                    return;
+                };
+                let text = super::past::unwrap_request(content);
+                if text.is_empty() {
+                    return;
+                }
+                self.stats.user_turns += 1;
+                if at_ms.is_some() {
+                    self.stats.last_user_ms = at_ms;
+                }
+                self.found.said(
+                    "user",
+                    timestamp,
+                    json!([{"type": "text", "text": text}]),
+                    &|p| p.is_file(),
+                );
+            }
+            Some("PLANNER_RESPONSE") => {
+                self.close_open();
+                if let Some(model) = record["model"].as_str().filter(|m| !m.is_empty()) {
+                    self.stats.model = Some(model.to_string());
+                }
+                let input_new = record["input_tokens"].as_u64();
+                let cached = record["cache_read_tokens"].as_u64();
+                let output = record["output_tokens"].as_u64();
+                if input_new.is_some() || cached.is_some() || output.is_some() {
+                    let tokens = self.stats.tokens.get_or_insert_with(Tokens::default);
+                    let cached_n = cached.unwrap_or(0);
+                    tokens.input = tokens
+                        .input
+                        .saturating_add(input_new.unwrap_or(0))
+                        .saturating_add(cached_n);
+                    tokens.cached = tokens.cached.saturating_add(cached_n);
+                    tokens.output = tokens.output.saturating_add(output.unwrap_or(0));
+                }
+
+                let mut parts = Vec::new();
+                if let Some(thinking) = record["thinking"].as_str().filter(|t| !t.trim().is_empty())
+                {
+                    parts.push(json!({"type": "thinking", "thinking": thinking.trim()}));
+                }
+                if let Some(content) = record["content"].as_str().filter(|t| !t.trim().is_empty()) {
+                    parts.push(json!({"type": "text", "text": content}));
+                }
+                if let Some(calls) = record["tool_calls"].as_array() {
+                    for call in calls {
+                        let Some(raw_name) = call["name"].as_str() else {
+                            continue;
+                        };
+                        self.calls += 1;
+                        self.stats.tool_calls += 1;
+                        let id = format!("antigravity-{}", self.calls);
+                        let (name, input) = normalize_tool(raw_name, &call["args"]);
+                        self.open.push_back(id.clone());
+                        parts.push(json!({
+                            "type": "tool_use",
+                            "id": id,
+                            "name": name,
+                            "input": input,
+                        }));
+                    }
+                }
+                if !parts.is_empty() {
+                    self.found
+                        .said("assistant", timestamp, json!(parts), &|p| p.is_file());
+                }
+            }
+            Some("GENERIC") => {
+                if let Some(id) = self.open.pop_front() {
+                    let content = record["content"].as_str().unwrap_or_default();
+                    let failed = matches!(
+                        record["status"].as_str(),
+                        Some("ERROR" | "FAILED" | "CANCELLED")
+                    );
+                    self.found
+                        .returned(&id, &Value::String(content.to_string()), failed);
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+impl ConversationReader for Transcript {
+    fn messages(&self) -> Vec<tsumugi_model::conversation::Message> {
+        self.found.messages()
+    }
+
+    fn stats(&self) -> ConversationStats {
+        self.stats.clone()
+    }
+
+    fn read(&mut self) -> Links {
+        self.refresh();
+        self.found.links()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::testing::append;
+    use tsumugi_model::conversation::Role;
+    use tsumugi_model::links::{Kind, Touch};
+
+    fn line(v: Value) -> String {
+        format!("{v}\n")
+    }
+
+    fn kept(root: &Path, id: &str, lines: &[String]) -> PathBuf {
+        let path = super::super::past::transcript_path(root, id);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, lines.concat()).unwrap();
+        path
+    }
+
+    #[test]
+    fn messages_tool_calls_file_links_and_stats_are_read_incrementally() {
+        let root = tempfile::tempdir().unwrap();
+        let path = kept(
+            root.path(),
+            "c1",
+            &[
+                line(json!({
+                    "step_index": 0,
+                    "type": "USER_INPUT",
+                    "created_at": "2026-12-08T02:51:28Z",
+                    "content": "<USER_REQUEST>\nfix the login\n</USER_REQUEST>\n<ADDITIONAL_METADATA>\nnow\n</ADDITIONAL_METADATA>"
+                })),
+                line(json!({
+                    "step_index": 1,
+                    "type": "PLANNER_RESPONSE",
+                    "created_at": "2026-12-08T02:51:29Z",
+                    "model": "gemini-4-neon-high",
+                    "input_tokens": 1000,
+                    "cache_read_tokens": 250,
+                    "output_tokens": 100,
+                    "thinking": "checking the file",
+                    "content": "Looking at it.",
+                    "tool_calls": [
+                        {"name": "read_file", "args": {"Path": "\"/r/a.rs\""}},
+                        {"name": "run_command", "args": {"CommandLine": "\"cargo test\""}}
+                    ]
+                })),
+            ],
+        );
+        let mut reader =
+            Transcript::open(root.path().into(), "c1".into(), root.path(), root.path());
+        let links = reader.read();
+        let messages = reader.messages();
+        assert_eq!(messages.len(), 5);
+        assert_eq!(
+            (messages[0].role, messages[0].text.as_str()),
+            (Role::User, "fix the login")
+        );
+        assert!(messages[1].thinking && messages[1].text == "checking the file");
+        assert_eq!(messages[2].text, "Looking at it.");
+        assert_eq!(messages[3].tool.as_ref().unwrap().name, "Read");
+        assert_eq!(messages[3].tool.as_ref().unwrap().summary, "/r/a.rs");
+        assert!(messages[3].tool.as_ref().unwrap().output.is_none());
+        assert_eq!(messages[4].tool.as_ref().unwrap().name, "Bash");
+        assert_eq!(messages[4].tool.as_ref().unwrap().summary, "cargo test");
+
+        assert!(
+            links
+                .files
+                .iter()
+                .any(|f| f.target == "/r/a.rs" && f.kind == Kind::File(Touch::Read)),
+            "{links:?}"
+        );
+
+        let stats = reader.stats();
+        assert_eq!(stats.model.as_deref(), Some("gemini-4-neon-high"));
+        assert_eq!(stats.user_turns, 1);
+        assert_eq!(stats.tool_calls, 2);
+        assert_eq!(
+            stats.tokens,
+            Some(Tokens {
+                input: 1250,
+                output: 100,
+                cached: 250,
+            })
+        );
+
+        append(
+            &path,
+            &line(json!({
+                "step_index": 2,
+                "type": "GENERIC",
+                "status": "DONE",
+                "content": "file contents"
+            })),
+        );
+        append(
+            &path,
+            &line(json!({
+                "step_index": 3,
+                "type": "GENERIC",
+                "status": "ERROR",
+                "content": "test failed"
+            })),
+        );
+        reader.read();
+        let messages = reader.messages();
+        assert_eq!(
+            messages[3].tool.as_ref().unwrap().output.as_deref(),
+            Some("file contents")
+        );
+        assert!(!messages[3].tool.as_ref().unwrap().failed);
+        assert_eq!(
+            messages[4].tool.as_ref().unwrap().output.as_deref(),
+            Some("test failed")
+        );
+        assert!(messages[4].tool.as_ref().unwrap().failed);
+    }
+
+    #[test]
+    fn a_reader_waits_for_its_transcript() {
+        let root = tempfile::tempdir().unwrap();
+        let mut reader =
+            Transcript::open(root.path().into(), "c1".into(), root.path(), root.path());
+        reader.read();
+        assert!(reader.messages().is_empty());
+        kept(
+            root.path(),
+            "c1",
+            &[line(json!({
+                "type": "USER_INPUT",
+                "content": "<USER_REQUEST>\nhi\n</USER_REQUEST>"
+            }))],
+        );
+        reader.read();
+        assert_eq!(reader.messages()[0].text, "hi");
+    }
+}

@@ -231,6 +231,7 @@ pub fn change_agent(
     profile.options = AgentOptions::of(agent);
     profile.home = None;
     profile.launch.command.clear();
+    profile.usage_limits = tsumugi_model::usage::ShownLimits::ALL;
     Ok(Some(format!(
         "{} now starts {}; its model, options, login and command were reset.",
         profile.label(),
@@ -254,6 +255,13 @@ pub fn set_login(
     canonical: impl Fn(&Path) -> Option<PathBuf>,
 ) -> Result<(), String> {
     let at = position(settings, id)?;
+    let agent = settings.profiles[at].agent();
+    if matches!(agent, Agent::Antigravity | Agent::Generic) && login != Login::Terminal {
+        return Err(format!(
+            "{} keeps no login of its own; it always uses your terminal's login",
+            agent.label()
+        ));
+    }
     let held = |home: &Path| {
         settings
             .profiles

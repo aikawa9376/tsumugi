@@ -57,7 +57,7 @@
 ### 新しいプロファイルを作る
 
 1. Settings → **Agents** を開き、一覧の最後の新規プロファイルを選ぶ。
-2. エージェント（Claude Code、Codex、Pi、OpenCode、Cursor、またはその他のコマンド）を選ぶ。
+2. エージェント（Claude Code、Codex、Pi、OpenCode、Cursor、Antigravity、またはその他のコマンド）を選ぶ。
 3. **Login** を選ぶ。
 
    | Login | 意味 |
@@ -201,7 +201,7 @@ cleanup_branches = false  # 片付けでブランチも消すか（ベースに�
 
 エージェントが状態を報告しないとき、Tsumugi はその画面を読んで「作業中か」「あなた待ちか」「ダイアログがキーを持っているか」を判断します。この読み方は、同梱のルールを自分のルールに差し替えられます。
 
-1. `~/.config/tsumugi/screen-rules/<agent>.toml` を作る（`<agent>` は `claude`、`codex`、`pi`、`opencode`、`cursor`、`generic`）。
+1. `~/.config/tsumugi/screen-rules/<agent>.toml` を作る（`<agent>` は `claude`、`codex`、`pi`、`opencode`、`cursor`、`antigravity`、`generic`）。
 2. `[lines]` に探す行を正規表現で、`[regions]` に見る範囲を、`[[rules]]` に上から試すルールを書く。
 3. 保存するとすぐ読み直されます。再起動は不要です。
 

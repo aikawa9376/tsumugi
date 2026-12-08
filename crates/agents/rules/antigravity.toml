@@ -1,0 +1,42 @@
+# How Antigravity CLI's screen tells how it stands while it reports no status:
+# the permission prompt it asks before running a tool, the dialogs and pickers
+# that take the keys, the interrupt hint shown while a turn runs, and its
+# composer prompt when idle.
+
+agent = "antigravity"
+
+[lines]
+permission = '(?i)allow once|always allow|do you want to allow'
+dialog_hint = '(?i)esc to (cancel|dismiss|close|go back)|enter to (select|confirm)|to submit (answer|all)'
+interrupt = '(?i)esc to interrupt|ctrl\+c to (stop|cancel)'
+prompt = '(?i)^\s*[❯›>!]\s|^\s*[❯›>]\s*$|type a message|/ for commands'
+
+[regions]
+foot = { tail_non_empty = 6 }
+recent = { tail_non_empty = 12 }
+
+[[rules]]
+id = "permission_asked"
+state = "waiting-permission"
+dialog = true
+when = { in = "recent", has = "permission" }
+
+[[rules]]
+id = "dialog_open"
+state = "waiting-input"
+dialog = true
+when = { in = "foot", has = "dialog_hint" }
+
+[[rules]]
+id = "interrupt_hint"
+state = "working"
+when = { in = "foot", has = "interrupt" }
+
+[[rules]]
+id = "prompt_idle"
+state = "idle"
+when = { in = "foot", has = "prompt" }
+
+[[rules]]
+id = "nothing_yet"
+default = true

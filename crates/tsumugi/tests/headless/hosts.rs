@@ -1,16 +1,11 @@
 //! The local hosts a command reaches and starts: which instance's, their
 //! stopping and restarting, the terminals and sessions that outlive them,
 //! and the environments they keep apart.
-#![cfg(unix)]
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-mod support {
-    pub mod isolated;
-}
-
-use support::isolated::{Hosts, Service, answering_terminal, isolated, listening};
+use crate::isolated::{Hosts, Service, answering_terminal, isolated, listening};
 
 #[test]
 fn an_instance_named_inside_a_session_of_another_reaches_its_own_hosts_not_the_session_s() {

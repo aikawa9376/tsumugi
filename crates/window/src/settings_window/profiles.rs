@@ -10,13 +10,16 @@ use tsumugi_core::agent_pages::AgentPage;
 use tsumugi_core::profiles::{self, Login, LoginFolder};
 use tsumugi_model::Agent;
 use tsumugi_model::config::{
-    CodexOptions, CursorOptions, GenericOptions, Launch, OpenCodeOptions, PiOptions, SessionOptions,
+    AntigravityOptions, CodexOptions, CursorOptions, GenericOptions, Launch, OpenCodeOptions,
+    PiOptions, SessionOptions,
 };
 use tsumugi_model::paths::tilde;
 use tsumugi_model::profile::{AgentProfile, LoginStanding, ProfileId};
 use tsumugi_protocol::{AgentsWork, Answer, Ask, Request};
 
-use super::agents::{CodexGroup, CursorGroup, GenericGroup, OpenCodeGroup, PiGroup, SessionGroup};
+use super::agents::{
+    AntigravityGroup, CodexGroup, CursorGroup, GenericGroup, OpenCodeGroup, PiGroup, SessionGroup,
+};
 use super::{Change, LaunchGroup};
 use crate::components::{
     Button, ConfirmInline, Select, SettingGroup, SettingRow, SettingsError, TextField, Toggle,
@@ -188,6 +191,7 @@ fn ProfilePage(
     };
     let agent = profile.agent();
     let default = now.profile == profile.id;
+    let reports_usage = agents.of(agent).is_some_and(|f| f.usage_limits);
     let program = agents
         .of(agent)
         .map(|f| f.program.clone())
@@ -360,6 +364,54 @@ fn ProfilePage(
                     },
                 }
             }
+            if reports_usage && profile.poll_usage {
+                SettingRow { label: "Usage limits shown", hint: "Which account limits the details panel shows for this profile.",
+                    div { class: "usage-limit-choices",
+                        label { class: "usage-limit-choice",
+                            input {
+                                r#type: "checkbox",
+                                checked: profile.usage_limits.session,
+                                onchange: {
+                                    let id = id.clone();
+                                    move |e| {
+                                        let on = e.checked();
+                                        edit_profile(change, &id, move |p| p.usage_limits.session = on);
+                                    }
+                                },
+                            }
+                            "Session"
+                        }
+                        label { class: "usage-limit-choice",
+                            input {
+                                r#type: "checkbox",
+                                checked: profile.usage_limits.week,
+                                onchange: {
+                                    let id = id.clone();
+                                    move |e| {
+                                        let on = e.checked();
+                                        edit_profile(change, &id, move |p| p.usage_limits.week = on);
+                                    }
+                                },
+                            }
+                            "Weekly"
+                        }
+                        label { class: "usage-limit-choice",
+                            input {
+                                r#type: "checkbox",
+                                checked: profile.usage_limits.models,
+                                onchange: {
+                                    let id = id.clone();
+                                    move |e| {
+                                        let on = e.checked();
+                                        edit_profile(change, &id, move |p| p.usage_limits.models = on);
+                                    }
+                                },
+                            }
+                            "Per-model & other"
+                        }
+                    }
+                }
+            }
         }
         match profile.options.clone() {
             AgentOptions::Claude(options) => rsx! {
@@ -414,6 +466,17 @@ fn ProfilePage(
                     set: {
                         let id = profile.id.clone();
                         move |options: CursorOptions| edit_profile(change, &id, move |p| p.options = AgentOptions::Cursor(options))
+                    },
+                }
+            },
+            AgentOptions::Antigravity(options) => rsx! {
+                AntigravityGroup {
+                    key: "antigravity-{profile.id}",
+                    title: "New sessions",
+                    options,
+                    set: {
+                        let id = profile.id.clone();
+                        move |options: AntigravityOptions| edit_profile(change, &id, move |p| p.options = AgentOptions::Antigravity(options))
                     },
                 }
             },
@@ -758,13 +821,19 @@ fn LoginRow(
     };
     let (a, b, c) = (link.clone(), link.clone(), link);
     let (again, login) = (key.clone(), key);
+    let supports_own_login = !matches!(agent, Agent::Antigravity | Agent::Generic);
+    let login_choices = if supports_own_login {
+        choices_of([("terminal", profiles::TERMINAL), (OWN, profiles::OWN)])
+    } else {
+        choices_of([("terminal", profiles::TERMINAL)])
+    };
     rsx! {
         SettingRow { label: "Login", hint,
             Select {
-                disabled: remote,
+                disabled: remote || !supports_own_login,
                 label: "Agent login",
                 value: if home.is_some() { OWN } else { "terminal" },
-                choices: choices_of([("terminal", profiles::TERMINAL), (OWN, profiles::OWN)]),
+                choices: login_choices,
                 onchange: move |value: String| {
                     choose_login.call(match value.as_str() {
                         OWN => Login::Own,

@@ -1,6 +1,7 @@
 //! The agents tsumugi runs in its consoles, each behind one adapter: how it is
 //! started, asked things outside a console, and read back.
 
+pub mod antigravity;
 mod child;
 pub mod claude;
 mod codex;
@@ -36,7 +37,8 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 use tsumugi_model::Agent;
 use tsumugi_model::config::{
-    CodexOptions, CursorOptions, GenericOptions, Launch, OpenCodeOptions, PiOptions, SessionOptions,
+    AntigravityOptions, CodexOptions, CursorOptions, GenericOptions, Launch, OpenCodeOptions,
+    PiOptions, SessionOptions,
 };
 use tsumugi_model::profile::{AgentOptions, AgentProfile, ProfileId};
 
@@ -273,6 +275,15 @@ impl AgentContext {
 
     pub fn cursor_mut(&mut self) -> Option<&mut CursorOptions> {
         self.options.cursor_mut()
+    }
+
+    /// Antigravity's options; nothing chosen for a profile of another agent.
+    pub fn antigravity(&self) -> AntigravityOptions {
+        self.options.antigravity().cloned().unwrap_or_default()
+    }
+
+    pub fn antigravity_mut(&mut self) -> Option<&mut AntigravityOptions> {
+        self.options.antigravity_mut()
     }
 
     /// A command agent's options; nothing chosen for a profile of another
@@ -668,6 +679,7 @@ pub fn adapter(agent: Agent) -> &'static dyn AgentAdapter {
         Agent::Pi => &pi::Pi,
         Agent::OpenCode => &opencode::OpenCode,
         Agent::Cursor => &cursor::Cursor,
+        Agent::Antigravity => &antigravity::Antigravity,
         Agent::Generic => &generic::Generic,
     }
 }
@@ -721,6 +733,7 @@ mod tests {
             (Agent::Pi, true),
             (Agent::OpenCode, false),
             (Agent::Cursor, false),
+            (Agent::Antigravity, false),
         ] {
             let context = AgentContext::builtin(agent);
             assert_eq!(

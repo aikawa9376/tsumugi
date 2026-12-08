@@ -1,5 +1,4 @@
 //! A persistent work host can still start helpers after an application update.
-#![cfg(target_os = "linux")]
 
 use std::io::Write;
 use std::path::Path;
@@ -18,7 +17,12 @@ fn a_running_host_finds_its_executable_after_replacement() {
         let ready = dir.path().join("ready");
         std::fs::copy(std::env::current_exe().unwrap(), &program).unwrap();
         let mut child = Command::new(&program)
-            .args(["--exact", "executable_fixture", "--ignored", "--nocapture"])
+            .args([
+                "--exact",
+                "executable::executable_fixture",
+                "--ignored",
+                "--nocapture",
+            ])
             .env("TSUMUGI_TEST_EXECUTABLE", &program)
             .env("TSUMUGI_TEST_EXECUTABLE_READY", &ready)
             .stdin(Stdio::piped())

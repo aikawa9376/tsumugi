@@ -573,7 +573,7 @@ pub struct Start {
     /// The revision the new worktree starts from; your current commit when omitted.
     #[serde(default)]
     pub base: Option<String>,
-    /// `claude`, `codex`, `pi` or `opencode`; the agent of `profile`, else of the default profile, when omitted.
+    /// `claude`, `codex`, `pi`, `opencode`, `cursor` or `antigravity`; the agent of `profile`, else of the default profile, when omitted.
     #[serde(default)]
     pub agent: Option<Agent>,
     /// The profile it starts from, by id (see `models`); the agent's default profile when omitted, never your own.

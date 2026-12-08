@@ -11,8 +11,7 @@ use tsumugi_host::{terminals, worktree_setup};
 use tsumugi_model::{SetupChoice, SetupOutcome, SetupRunPolicy};
 use tsumugi_term::Daemon;
 
-#[path = "support/daemon.rs"]
-mod daemon_fixture;
+use crate::daemon_fixture;
 
 async fn daemon() -> (Daemon, tempfile::TempDir) {
     let dir = tempfile::Builder::new()

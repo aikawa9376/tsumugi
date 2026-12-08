@@ -2,7 +2,7 @@
 
 [wiki トップ](README.md) ／ 仕様：[sessions](../spec/sessions.md)・[board](../spec/board.md)・[notices](../spec/notices.md)・[agents-panel](../spec/agents-panel.md)
 
-セッションはエージェントとの一つの会話です。Claude Code、Codex CLI、Pi、OpenCode、Cursor CLI は個別に対応しています。それ以外の CLI エージェント（Gemini CLI、GitHub Copilot、Aider、Goose、Amp など）は「コマンドエージェント」として動きます。
+セッションはエージェントとの一つの会話です。Claude Code、Codex CLI、Pi、OpenCode、Cursor CLI、Antigravity は個別に対応しています。それ以外の CLI エージェント（Gemini CLI、GitHub Copilot、Aider、Goose、Amp など）は「コマンドエージェント」として動きます。
 
 セッションは Tsumugi のホストの中で動くので、ウィンドウを閉じても止まりません。開き直すと、今の状態のまま一覧に戻ります。
 
@@ -169,7 +169,7 @@
 2. フォーカス中のディレクトリの会話が新しい順に並ぶ。`Ctrl+a` で全ディレクトリに広げる。
 3. 選んで `Enter`。新しいセッションとして会話の続きが始まります。
 
-Claude Code、Codex、Pi、OpenCode、Cursor CLI の会話が、プロファイルのログインごとに並びます。
+Claude Code、Codex、Pi、OpenCode、Cursor CLI、Antigravity の会話が、プロファイルのログインごとに並びます。
 
 ## 放置したセッションを眠らせる（ハイバネーション）
 

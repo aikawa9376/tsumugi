@@ -8,7 +8,7 @@ closed, if that still runs.
 
 ## Agents
 
-A session runs Claude Code, Codex CLI, Pi, OpenCode, Cursor CLI or any other
+A session runs Claude Code, Codex CLI, Pi, OpenCode, Cursor CLI, Antigravity or any other
 command-line agent ([command agents](#command-agents)) in its own terminal interface. Each
 session is given its profile, and with it its agent and login
 ([settings](settings.md#profiles)), while it is still a
@@ -136,6 +136,24 @@ keeping every other server there, and starts Cursor approving its servers.
 A file that is not JSON is left as it is, and the session then starts without
 Tsumugi's tools. Cursor runs outside Tsumugi, such as Cursor's editor, find
 the server too, but it offers them no tools.
+
+Antigravity sessions run `agy` in its own terminal interface and stand as its
+screen rules say. Tsumugi asks `agy models` for available models and
+`agy usage --json` for account quota and login standing, and opens
+`agy acp --login` in the login terminal. Because `agy` keeps its login under
+`$HOME/.gemini/` with no separate state directory variable, an Antigravity
+profile always uses the terminal's login. Tsumugi can override its model,
+reasoning effort, execution mode and sandbox; a read-only session runs in `plan`
+mode with `--sandbox`. Its conversations, live transcript, token usage and
+prompt history are read from `~/.gemini/antigravity-cli/`, and its conversations
+are listed and resumed like the others ([resuming](#resuming-a-past-conversation)),
+but cannot be forked.
+
+Antigravity reads MCP servers from `~/.gemini/config/mcp_config.json`, so before
+an Antigravity session starts, once `agy` is found, Tsumugi registers its
+`tsumugi` server there while keeping every other server. A file that is not JSON
+is left as it is, and the session starts without Tsumugi's tools. Antigravity
+runs outside Tsumugi see the entry too, where the server offers no tools.
 
 ### Command agents
 
@@ -356,7 +374,7 @@ close, and Resume Conversation still finds each conversation.
 
 ## Resuming a past conversation
 
-Claude Code, Codex, Pi, OpenCode and Cursor CLI keep each conversation after
+Claude Code, Codex, Pi, OpenCode, Cursor CLI and Antigravity keep each conversation after
 its session ends, and Tsumugi lists only the sessions it runs. Resume Conversation in the Session
 menu, or `session.resume`, opens a list of the conversations the agents kept,
 in every login a profile runs in,

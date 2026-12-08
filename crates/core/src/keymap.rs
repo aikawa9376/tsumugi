@@ -71,7 +71,7 @@ pub enum Context {
 }
 
 impl Context {
-    pub const ALL: [Context; 23] = [
+    pub const ALL: [Context; 24] = [
         Context::Global,
         Context::Tree,
         Context::Agents,
@@ -94,6 +94,7 @@ impl Context {
         Context::Agent(Agent::Pi),
         Context::Agent(Agent::OpenCode),
         Context::Agent(Agent::Cursor),
+        Context::Agent(Agent::Antigravity),
         Context::Agent(Agent::Generic),
     ];
 
@@ -121,6 +122,7 @@ impl Context {
             Context::Agent(Agent::Pi) => "console.pi",
             Context::Agent(Agent::OpenCode) => "console.opencode",
             Context::Agent(Agent::Cursor) => "console.cursor",
+            Context::Agent(Agent::Antigravity) => "console.antigravity",
             Context::Agent(Agent::Generic) => "console.generic",
         }
     }
@@ -149,6 +151,7 @@ impl Context {
             Context::Agent(Agent::Pi) => "Console of Pi",
             Context::Agent(Agent::OpenCode) => "Console of OpenCode",
             Context::Agent(Agent::Cursor) => "Console of Cursor CLI",
+            Context::Agent(Agent::Antigravity) => "Console of Antigravity",
             Context::Agent(Agent::Generic) => "Console of a command agent",
         }
     }

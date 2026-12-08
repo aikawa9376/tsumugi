@@ -97,17 +97,18 @@ fn a_new_profile_takes_an_id_that_tells_nothing_of_its_name_and_starts_in_its_ag
 #[cfg_attr(windows, ignore = "written with Unix paths")]
 fn a_duplicate_keeps_its_profile_s_options_and_gets_a_login_of_its_own_when_the_profile_has_one() {
     let mut s = settings();
-    profile_mut(&mut s, &id("claude-work"))
-        .unwrap()
-        .claude_mut()
-        .unwrap()
-        .model = "opus".into();
+    {
+        let work = profile_mut(&mut s, &id("claude-work")).unwrap();
+        work.claude_mut().unwrap().model = "opus".into();
+        work.usage_limits.models = false;
+    }
     let copy = duplicate_profile(&mut s, &id("claude-work"), Path::new("/d"), none).unwrap();
     assert_eq!(copy.as_str().len(), ProfileId::RANDOM_LEN, "{copy}");
     assert!(!copy.as_str().contains("claude"), "{copy}");
     let made = &s.profiles[2];
     assert_eq!(made.id, copy);
     assert_eq!(made.name, "Claude Work copy");
+    assert!(!made.usage_limits.models);
     // Its login's folder is named by its id.
     assert_eq!(
         made.home.as_deref(),
@@ -252,6 +253,7 @@ fn changing_a_profile_s_agent_resets_what_it_held_for_the_agent_before_and_says_
         work.claude_mut().unwrap().model = "opus".into();
         work.launch.command = vec!["/opt/claude".into()];
         work.launch.via_shell = true;
+        work.usage_limits.session = false;
     }
     let told = change_agent(&mut s, &id("claude-work"), Agent::Codex)
         .unwrap()
@@ -265,6 +267,7 @@ fn changing_a_profile_s_agent_resets_what_it_held_for_the_agent_before_and_says_
     assert_eq!(p.home, None);
     assert!(p.launch.command.is_empty());
     assert!(p.launch.via_shell);
+    assert_eq!(p.usage_limits, tsumugi_model::usage::ShownLimits::ALL);
     assert_eq!(p.id, id("claude-work"));
     holds(&s);
     assert_eq!(
@@ -414,7 +417,8 @@ fn a_draft_offers_a_profile_by_its_agent_and_name_and_says_when_it_has_a_login_o
             "Codex",
             "Pi",
             "OpenCode",
-            "Cursor CLI"
+            "Cursor CLI",
+            "Antigravity"
         ]
     );
 }
@@ -470,9 +474,15 @@ fn a_session_starts_from_a_profile_or_tsumugi_s_own_for_an_agent_with_none() {
     delete_profile(&mut s, &id("claude-work")).unwrap();
     let ids =
         |s: &Settings| -> Vec<String> { startable(s).iter().map(|p| p.id.to_string()).collect() };
-    assert_eq!(ids(&s), ["claude", "codex", "pi", "opencode", "cursor"]);
+    assert_eq!(
+        ids(&s),
+        ["claude", "codex", "pi", "opencode", "cursor", "antigravity"]
+    );
     s.profiles.retain(|p| p.agent() == Agent::Claude);
-    assert_eq!(ids(&s), ["claude", "codex", "pi", "opencode", "cursor"]);
+    assert_eq!(
+        ids(&s),
+        ["claude", "codex", "pi", "opencode", "cursor", "antigravity"]
+    );
     assert_eq!(startable(&s)[1], AgentProfile::builtin(Agent::Codex));
 }
 
@@ -677,5 +687,23 @@ fn a_profile_is_shown_by_its_name_and_only_one_not_found_by_its_id() {
     assert_eq!(s.profile_label(&id("claude-work")), "Claude Work");
     // One tsumugi comes with goes by its agent.
     assert_eq!(s.profile_label(&id("pi")), "Pi");
+    assert_eq!(s.profile_label(&id("antigravity")), "Antigravity");
     assert_eq!(s.profile_label(&id("gone")), "gone");
+}
+
+#[test]
+fn antigravity_and_generic_profiles_refuse_a_login_of_their_own() {
+    let mut s = settings();
+    let agy = add_profile(&mut s, "Antigravity Work", Agent::Antigravity).unwrap();
+    let error = set_login(&mut s, &agy, Login::Own, Path::new("/d"), none).unwrap_err();
+    assert!(
+        error.contains("Antigravity keeps no login of its own"),
+        "{error}"
+    );
+    assert_eq!(
+        set_login(&mut s, &agy, Login::Terminal, Path::new("/d"), none),
+        Ok(())
+    );
+    let cmd = add_profile(&mut s, "Custom", Agent::Generic).unwrap();
+    assert!(set_login(&mut s, &cmd, Login::Own, Path::new("/d"), none).is_err());
 }

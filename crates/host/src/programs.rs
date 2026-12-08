@@ -340,7 +340,8 @@ agent = "codex"
                 "codex-review",
                 "pi",
                 "opencode",
-                "cursor"
+                "cursor",
+                "antigravity"
             ]
         );
         let only_claude =
@@ -349,7 +350,10 @@ agent = "codex"
             .iter()
             .map(|c| c.profile.to_string())
             .collect();
-        assert_eq!(listed, ["mine", "codex", "pi", "opencode", "cursor"]);
+        assert_eq!(
+            listed,
+            ["mine", "codex", "pi", "opencode", "cursor", "antigravity"]
+        );
     }
 
     #[test]
@@ -372,6 +376,7 @@ agent = "codex"
                 ("pi".into(), None),
                 ("opencode".into(), None),
                 ("cursor".into(), None),
+                ("antigravity".into(), None),
                 ("claude".into(), None),
             ]
         );
