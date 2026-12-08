@@ -2335,3 +2335,16 @@ fn a_worker_s_explicit_agent_profile_model_or_tier_win_over_the_task_s_worker_la
         );
     }
 }
+
+#[test]
+fn a_wait_is_as_long_as_asked_up_to_an_hour_and_for_antigravity_short_of_its_tool_deadline() {
+    use std::time::Duration;
+    let seconds = Duration::from_secs;
+    assert_eq!(waiting_limit(Agent::Claude, None), seconds(300));
+    assert_eq!(waiting_limit(Agent::Claude, Some(150)), seconds(150));
+    assert_eq!(waiting_limit(Agent::Claude, Some(100_000)), seconds(3600));
+    assert_eq!(waiting_limit(Agent::Antigravity, None), seconds(170));
+    assert_eq!(waiting_limit(Agent::Antigravity, Some(60)), seconds(60));
+    assert_eq!(waiting_limit(Agent::Antigravity, Some(3600)), seconds(170));
+    assert!(waiting_limit(Agent::Antigravity, Some(3600)) < seconds(180));
+}

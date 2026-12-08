@@ -10,9 +10,13 @@ use tsumugi_model::profile::LoginStanding;
 use super::*;
 
 mod history;
-pub mod mcp;
+mod mcp;
 mod models;
 mod past;
+pub mod plugin;
+mod send;
+
+pub use send::{ADDRESS, CSRF, Endpoint};
 mod transcript;
 mod usage;
 
@@ -23,6 +27,25 @@ fn root(home: &Path) -> PathBuf {
 }
 
 pub struct Antigravity;
+
+impl Antigravity {
+    /// Hand `text` to `conversation`, an idle one, through the API of the
+    /// language server at `endpoint`, as `context` starts `agy`.
+    pub fn send(
+        context: &AgentContext,
+        cwd: PathBuf,
+        endpoint: &Endpoint,
+        conversation: &str,
+        text: &str,
+    ) -> DeliveryFuture {
+        let started = Self.launch(
+            context,
+            send::args(conversation, text),
+            send::environment(endpoint),
+        );
+        Box::pin(send::run(started, cwd, send::TIMEOUT))
+    }
+}
 
 impl AgentAdapter for Antigravity {
     fn agent(&self) -> Agent {

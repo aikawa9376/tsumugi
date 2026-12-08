@@ -224,9 +224,9 @@ pub async fn prepare(
     }
     if request.agent == Agent::Antigravity
         && let Err(error) =
-            tsumugi_agents::antigravity::mcp::register(&tsumugi_model::paths::home(), program)
+            tsumugi_agents::antigravity::plugin::install(&tsumugi_model::paths::home(), program)
     {
-        tracing::warn!(%error, "Antigravity was not given Tsumugi's MCP server");
+        tracing::warn!(%error, "Antigravity was not given Tsumugi's plugin");
     }
     let asked = tsumugi_agents::AgentContext {
         tsumugi: program.to_path_buf(),

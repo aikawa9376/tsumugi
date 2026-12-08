@@ -4,6 +4,7 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use serde_json::Value;
+use tsumugi_model::Agent;
 use tsumugi_model::timeline::{Entry, Timeline};
 use tsumugi_term::tags;
 
@@ -740,6 +741,22 @@ pub(super) async fn report_done(
 const WAITING: Duration = Duration::from_secs(300);
 const WAITING_AT_MOST: Duration = Duration::from_secs(3600);
 /// How often what waits for a waiting session is looked for.
+/// How long a wait for an Antigravity caller lasts at most: Antigravity ends
+/// every MCP tool call after three minutes, and a wait that outlives it
+/// takes a message it can no longer hand over.
+const WAITING_FOR_ANTIGRAVITY: Duration = Duration::from_secs(170);
+
+/// How long a wait of `agent`'s lasts, given the `asked` seconds, if any.
+fn waiting_limit(agent: Agent, asked: Option<u64>) -> Duration {
+    let limit = asked
+        .map_or(WAITING, Duration::from_secs)
+        .min(WAITING_AT_MOST);
+    match agent {
+        Agent::Antigravity => limit.min(WAITING_FOR_ANTIGRAVITY),
+        _ => limit,
+    }
+}
+
 const LOOKING: Duration = Duration::from_millis(200);
 
 /// Take the oldest message waiting for the caller, waiting for one to arrive
@@ -750,10 +767,7 @@ pub(super) async fn wait(
     caller: &Session,
     asked: protocol::Wait,
 ) -> Result<Value> {
-    let limit = asked
-        .timeout_seconds
-        .map_or(WAITING, Duration::from_secs)
-        .min(WAITING_AT_MOST);
+    let limit = waiting_limit(caller.agent, asked.timeout_seconds);
     let until = tokio::time::Instant::now() + limit;
     let id = caller.id;
     let _held = crate::delegation::awaiting::hold(caller.terminal);
