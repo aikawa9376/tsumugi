@@ -62,6 +62,7 @@ pub(super) async fn watch(mut watched: Watched) {
             })
             .await;
             if let Ok((reader, links, stats, kept, messages)) = read {
+                super::models::note(&s.id, stats.model.as_deref());
                 thumbs = kept;
                 held.push((key, reader));
                 let mut changes = vec![DetailsChange::Conversation {

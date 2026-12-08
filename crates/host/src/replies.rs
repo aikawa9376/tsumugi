@@ -161,14 +161,16 @@ async fn judge(session: &Session) -> Option<bool> {
             )?
         }
     };
-    let (reader, awaits) = crate::environment::spawn_blocking(move || {
+    let (reader, awaits, model) = crate::environment::spawn_blocking(move || {
         let mut reader = reader;
         reader.read();
         let awaits = awaits_reply(&reader.messages());
-        (reader, awaits)
+        let model = reader.stats().model;
+        (reader, awaits, model)
     })
     .await
     .ok()?;
+    crate::watch::models::note(&session.id, model.as_deref());
     READERS
         .lock()
         .unwrap_or_else(|e| e.into_inner())

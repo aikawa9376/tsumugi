@@ -129,6 +129,7 @@ pub fn read_any_environment(session: &tsumugi_term::Session) -> Option<Kept> {
                 },
                 home: tags::value(t, HOME).map(PathBuf::from),
                 profile_name: String::new(),
+                model: String::new(),
                 id: hex(session.id),
                 session_id: tags::value(t, CONVERSATION).unwrap_or_default(),
                 pid: tags::value(t, PID).and_then(|p| p.parse().ok()),

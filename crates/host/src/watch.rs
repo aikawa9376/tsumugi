@@ -27,6 +27,7 @@ mod github;
 mod history;
 pub(crate) mod hold;
 mod marks;
+pub(crate) mod models;
 mod offers;
 mod owners;
 mod past;

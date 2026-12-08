@@ -341,9 +341,12 @@ pub async fn read_sessions(
                 );
                 // Named as the settings it started with call its profile,
                 // which the settings now may hold no more.
+                let mut started_with = String::new();
                 if let Ok(context) = crate::programs::of_session(&c).await {
                     c.profile_name = context.profile_name;
+                    started_with = context.options.model().to_owned();
                 }
+                c.model = super::models::of(&c.id, &started_with);
                 own.push(c);
             }
             Some(Kept::Terminal(sh)) => kept_shells.push(sh),
@@ -393,6 +396,7 @@ pub async fn read_sessions(
     // Listed after what runs is read, which they take no part in: no program
     // of theirs runs to report, show a screen or hold a conversation open.
     own.extend(resting_sessions().await);
+    super::models::keep_only(&own.iter().map(|s| s.id.clone()).collect::<Vec<_>>());
     Ok((own, kept_shells))
 }
 
@@ -411,6 +415,7 @@ async fn resting_sessions() -> Vec<Session> {
     for session in &mut resting {
         if let Ok(context) = crate::programs::of_session(session).await {
             session.profile_name = context.profile_name;
+            session.model = super::models::of(&session.id, context.options.model());
         }
     }
     resting
