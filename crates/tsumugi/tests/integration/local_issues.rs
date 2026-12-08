@@ -335,22 +335,27 @@ esac
         "supervised": true,
     }))
     .unwrap();
+    let supervised = worker.clone();
     let tiered = Start {
         tier: Some(Tier::Light),
         ..worker.clone()
     };
+    // A worker that names no launch of its own gets its task's.
+    start_worker(&leader, worker.clone(), "implement", "implement-model");
+    // One that names an agent, profile and model keeps them, and so does one
+    // that names a tier, which the settings say what it starts.
     start_worker(
         &leader,
         Start {
             agent: Some(tsumugi_model::Agent::Codex),
-            profile: Some("usual".parse().unwrap()),
-            model: Some("usual-model".into()),
+            profile: Some("review".parse().unwrap()),
+            model: Some("review-model".into()),
             ..worker
         },
-        "implement",
-        "implement-model",
+        "review",
+        "review-model",
     );
-    start_worker(&leader, tiered.clone(), "implement", "implement-model");
+    start_worker(&leader, tiered.clone(), "usual", "usual-model");
     start_worker(
         &leader,
         Start {
@@ -381,8 +386,17 @@ esac
     start_worker(
         &configured_leader,
         Start {
-            dir: Some(configured_dir),
+            dir: Some(configured_dir.clone()),
             ..tiered
+        },
+        "usual",
+        "usual-model",
+    );
+    start_worker(
+        &configured_leader,
+        Start {
+            dir: Some(configured_dir),
+            ..supervised
         },
         "implement",
         "implement-configured",
