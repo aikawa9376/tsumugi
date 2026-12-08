@@ -932,6 +932,76 @@ fn writing_cli() -> i32 {
     0
 }
 
+/// What an Antigravity hook `event` is answered with: what the work host
+/// tells the agent of the conversation, put as the event's output takes it,
+/// and nothing (`{}`) when it has nothing to say or cannot be reached. The
+/// work host is told the conversation the hook runs for and, when `server`
+/// names them, where Antigravity's language server answers and the token it
+/// asks for.
+async fn antigravity(
+    event: &Value,
+    server: (Option<String>, Option<String>),
+    daemon: impl Daemon,
+) -> Value {
+    let Some(name) = event["hookEventName"].as_str() else {
+        return json!({});
+    };
+    let text = |key: &str| {
+        event[key]
+            .as_str()
+            .filter(|text| !text.is_empty())
+            .map(str::to_owned)
+    };
+    let asked = super::protocol::AntigravityHook {
+        event: name.to_owned(),
+        conversation: text("conversationId"),
+        reason: text("terminationReason"),
+        address: server.0,
+        csrf: server.1,
+    };
+    let note = daemon
+        .ask(Command::Antigravity(asked), None)
+        .await
+        .ok()
+        .and_then(|answer| serde_json::from_value::<super::protocol::Note>(answer).ok())
+        .and_then(|answer| answer.note);
+    match (name, note) {
+        (_, None) => json!({}),
+        ("Stop", Some(reason)) => json!({"decision": "continue", "reason": reason}),
+        (_, Some(note)) => json!({"injectSteps": [{"systemMessage": {"systemMessage": note}}]}),
+    }
+}
+
+/// `tsumugi mcp antigravity`: answers the Antigravity hook event on standard
+/// input, as the plugin Tsumugi writes asks. It always succeeds and answers
+/// at once with `{}` outside a session Tsumugi started, as a failing hook
+/// would hold up the agent.
+fn antigravity_cli() -> i32 {
+    use std::io::Read;
+    let mut input = String::new();
+    let event: Option<Value> = std::io::stdin()
+        .read_to_string(&mut input)
+        .ok()
+        .and_then(|_| serde_json::from_str(&input).ok());
+    let answer = match (event, std::env::var(TOKEN_ENV), std::env::var(ROOT_ENV)) {
+        (Some(event), Ok(credential), Ok(root)) => {
+            let server = (
+                std::env::var(tsumugi_agents::antigravity::ADDRESS).ok(),
+                std::env::var(tsumugi_agents::antigravity::CSRF).ok(),
+            );
+            crate::cli::block_on(antigravity(
+                &event,
+                server,
+                Socket::new(Path::new(&root), credential),
+            ))
+            .unwrap_or_else(|_| json!({}))
+        }
+        _ => json!({}),
+    };
+    println!("{answer}");
+    0
+}
+
 /// `tsumugi mcp hook`: answers the hook event on standard input. It always
 /// succeeds, adding nothing when it cannot answer, as a failing hook would
 /// hold up the user's prompt.
@@ -956,15 +1026,16 @@ fn hook_cli() -> i32 {
     0
 }
 
-/// `tsumugi mcp [--channel | hook | writing]`. Returns the process exit code.
+/// `tsumugi mcp [--channel | hook | writing | antigravity]`. Returns the process exit code.
 pub fn cli(args: &[String]) -> i32 {
     let channel = match args {
         [] => false,
         [flag] if flag == "--channel" => true,
         [verb] if verb == "hook" => return hook_cli(),
         [verb] if verb == "writing" => return writing_cli(),
+        [verb] if verb == "antigravity" => return antigravity_cli(),
         _ => {
-            eprintln!("usage: tsumugi mcp [--channel | hook | writing]");
+            eprintln!("usage: tsumugi mcp [--channel | hook | writing | antigravity]");
             return 2;
         }
     };
@@ -1044,10 +1115,71 @@ mod tests {
                 Command::Next => self.waiting.lock().unwrap().pop().unwrap_or(Value::Null),
                 Command::Send(send) => json!({"sent_to": send.to}),
                 Command::Prompted { cleared } => json!({"note": format!("cleared={cleared}")}),
+                Command::Antigravity(asked) => {
+                    json!({"note": match asked.event.as_str() {
+                        "Stop" | "SessionStart" => Some(format!("told {asked:?}")),
+                        _ => None,
+                    }})
+                }
                 Command::Timeline => json!("(no tasks)\nline two"),
                 _ => Value::Null,
             })
         }
+    }
+
+    #[tokio::test]
+    async fn an_antigravity_hook_tells_the_work_host_what_it_knows_and_adds_what_it_is_told() {
+        let fake = Fake::new();
+        let event = json!({
+            "hookEventName": "SessionStart",
+            "conversationId": "c1",
+            "terminationReason": "",
+        });
+        let answer = antigravity(
+            &event,
+            (Some("127.0.0.1:9".into()), Some("csrf".into())),
+            fake.clone(),
+        )
+        .await;
+        let told = answer["injectSteps"][0]["systemMessage"]["systemMessage"]
+            .as_str()
+            .unwrap();
+        assert!(told.contains(r#"conversation: Some("c1")"#), "{told}");
+        assert!(told.contains(r#"address: Some("127.0.0.1:9")"#), "{told}");
+        assert!(told.contains(r#"csrf: Some("csrf")"#), "{told}");
+        assert!(told.contains("reason: None"), "{told}");
+        assert_eq!(*fake.asked.lock().unwrap(), ["antigravity"]);
+    }
+
+    #[tokio::test]
+    async fn an_antigravity_stop_hook_keeps_the_agent_going_with_what_it_is_told() {
+        let event = json!({"hookEventName": "Stop", "terminationReason": "NO_TOOL_CALL"});
+        let answer = antigravity(&event, (None, None), Fake::new()).await;
+        assert_eq!(answer["decision"], "continue");
+        assert!(
+            answer["reason"]
+                .as_str()
+                .unwrap()
+                .contains(r#"reason: Some("NO_TOOL_CALL")"#)
+        );
+        assert!(answer.get("injectSteps").is_none());
+    }
+
+    #[tokio::test]
+    async fn an_antigravity_hook_with_nothing_to_say_or_no_work_host_answers_nothing() {
+        let quiet = json!({"hookEventName": "PreInvocation", "conversationId": "c1"});
+        assert_eq!(
+            antigravity(&quiet, (None, None), Fake::new()).await,
+            json!({})
+        );
+        let away = Fake::new();
+        *away.away.lock().unwrap() = 1;
+        let stop = json!({"hookEventName": "Stop"});
+        assert_eq!(antigravity(&stop, (None, None), away).await, json!({}));
+        assert_eq!(
+            antigravity(&json!({"no": "event"}), (None, None), Fake::new()).await,
+            json!({})
+        );
     }
 
     fn added(answer: Option<Value>) -> Option<(String, String)> {

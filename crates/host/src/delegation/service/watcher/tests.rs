@@ -421,3 +421,23 @@ fn a_session_of_an_agent_its_settings_gave_no_profile_is_handed_its_messages() {
     assert_eq!(message.body, "review");
     assert_eq!((handed.agent(), handed.home), (Agent::Codex, None));
 }
+
+#[test]
+fn a_message_taken_for_an_antigravity_session_is_not_handed_over_twice_unless_put_back() {
+    use crate::delegation::service::fixtures::register;
+    let (dir, context, record, _) = watching(Agent::Antigravity, None, Vec::new());
+    let mut store = context.store.lock().unwrap();
+    let from = register(&mut store, Agent::Claude, "leader", dir.path());
+    store.send(from, record.id, "review").unwrap();
+
+    let (message, sender, started) = take_delivery(&mut store, record.id).unwrap().unwrap();
+    assert_eq!(message.body, "review");
+    assert_eq!(sender.map(|sender| sender.id), Some(from));
+    assert_eq!(started.agent(), Agent::Antigravity);
+    assert!(take_delivery(&mut store, record.id).unwrap().is_none());
+    assert!(store.next_undelivered(record.id).unwrap().is_none());
+
+    store.requeue(message.id).unwrap();
+    let (again, _, _) = take_delivery(&mut store, record.id).unwrap().unwrap();
+    assert_eq!(again.id, message.id);
+}

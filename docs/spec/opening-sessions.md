@@ -94,7 +94,9 @@ cannot act as another.
   while the session that supervises it has ended.
 - **`wait`** takes the oldest message waiting for the caller, waiting up to a
   time it is given for one to arrive, and answers with none when the time is
-  up. A message it takes is not handed to the agent again between turns.
+  up. A message it takes is not handed to the agent again between turns. For
+  Antigravity, which ends every tool call after three minutes, it never waits
+  longer than that.
 - **`request_gate`** has the work host run the repository's gate on the
   caller's latest commit and answers how the commit stands
   ([the central gate](gate.md)); **`cleanup_worktrees`** lists the worktrees
@@ -194,8 +196,13 @@ message as it would any other input, and you can still read and steer it.
 A message is handed to the recipient's agent through its own way of hearing
 from outside: Claude Code's channel, Codex's queue of incoming
 notifications, for Pi the extension Tsumugi loads into every Pi session it
-starts, which also gives it the tools above, and for OpenCode the plugin Tsumugi
-loads into every OpenCode session it starts. A message for an OpenCode
+starts, which also gives it the tools above, for OpenCode the plugin Tsumugi
+loads into every OpenCode session it starts, and for Antigravity the hooks of
+Tsumugi's plugin: a message waiting as its turn ends keeps it going with the
+message, one waiting as its model is called goes in with the call, and one for
+an idle session is handed over through Antigravity's own API once its hooks
+have told where that is. An Antigravity agent so waits for messages by ending
+its turn, not by looping on `wait`. A message for an OpenCode
 conversation not yet made, as one is before its first prompt is sent, waits
 for it. It reaches the agent between turns and starts one, headed by
 who sent it: the sender's id, name and directory. A message sent while the

@@ -8,6 +8,33 @@ use super::Context;
 use crate::delegation::{Session, store::Store};
 use crate::settings::Settings;
 
+/// A session of `agent` named `name` that works in `cwd`, recorded in `store`
+/// without a conversation.
+pub(super) fn register(
+    store: &mut Store,
+    agent: Agent,
+    name: &str,
+    cwd: &std::path::Path,
+) -> tsumugi_model::SessionId {
+    store
+        .register(crate::delegation::store::NewSession {
+            parent: None,
+            agent,
+            profile: tsumugi_model::profile::ProfileId::builtin(agent),
+            home: None,
+            name: name.into(),
+            cwd: cwd.into(),
+            launch: Settings::default(),
+            model: None,
+            permissions: Default::default(),
+            started_ms: 1,
+            name_given: false,
+            code: None,
+        })
+        .unwrap()
+        .0
+}
+
 pub(super) fn conversation_watch(
     title: &str,
 ) -> (tempfile::TempDir, Context, Session, tsumugi_term::Session) {
@@ -23,22 +50,7 @@ pub(super) fn watching(
 ) -> (tempfile::TempDir, Context, Session, tsumugi_term::Session) {
     let dir = tempfile::tempdir().unwrap();
     let mut store = Store::open(&dir.path().join("state.sqlite3")).unwrap();
-    let (id, _) = store
-        .register(crate::delegation::store::NewSession {
-            parent: None,
-            agent,
-            profile: tsumugi_model::profile::ProfileId::builtin(agent),
-            home: None,
-            name: "review".into(),
-            cwd: dir.path().into(),
-            launch: Settings::default(),
-            model: None,
-            permissions: Default::default(),
-            started_ms: 1,
-            name_given: false,
-            code: None,
-        })
-        .unwrap();
+    let id = register(&mut store, agent, "review", dir.path());
     store
         .learn_conversation(id, "123e4567-e89b-12d3-a456-426614174000")
         .unwrap();
@@ -54,6 +66,7 @@ pub(super) fn watching(
             Arc::new(Mutex::new(crate::work::Host::default())),
             Arc::new(|_, _| {}),
         ),
+        antigravity: Default::default(),
     };
     let native = tsumugi_term::Session {
         id: 1,

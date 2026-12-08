@@ -2562,3 +2562,58 @@ async fn a_task_the_user_queues_keeps_the_bot_they_chose_and_has_no_requester() 
     assert_eq!(started.requester, None);
     assert_eq!(started.bot, asked.bot);
 }
+
+fn supervised_start(extra: Value) -> protocol::Start {
+    let mut start = json!({"prompt": "p", "supervised": true});
+    start
+        .as_object_mut()
+        .unwrap()
+        .extend(extra.as_object().unwrap().clone());
+    serde_json::from_value(start).unwrap()
+}
+
+#[test]
+fn a_worker_naming_no_launch_gets_the_task_s_worker_launch() {
+    let mut start = supervised_start(json!({}));
+    let worker = tsumugi_model::TryAs::parse("claude:opus").unwrap();
+    with_task_worker(&mut start, "/task".into(), &worker).unwrap();
+    assert_eq!(start.dir, Some("/task".into()));
+    assert_eq!(start.profile, Some("claude".parse().unwrap()));
+    assert_eq!(start.model.as_deref(), Some("opus"));
+    assert_eq!(start.agent, None);
+    assert!(start.tier.is_none());
+}
+
+#[test]
+fn a_worker_s_explicit_agent_profile_model_or_tier_win_over_the_task_s_worker_launch() {
+    let worker = tsumugi_model::TryAs::parse("claude:opus").unwrap();
+    for named in [
+        json!({"agent": "antigravity"}),
+        json!({"profile": "antigravity"}),
+        json!({"model": "gemini-4"}),
+        json!({"tier": "light"}),
+    ] {
+        let mut start = supervised_start(named.clone());
+        let asked = start.clone();
+        with_task_worker(&mut start, "/task".into(), &worker).unwrap();
+        assert_eq!(start.dir, Some("/task".into()), "{named}");
+        assert_eq!(
+            (&start.agent, &start.profile, &start.model, &start.tier),
+            (&asked.agent, &asked.profile, &asked.model, &asked.tier),
+            "{named}"
+        );
+    }
+}
+
+#[test]
+fn a_wait_is_as_long_as_asked_up_to_an_hour_and_for_antigravity_short_of_its_tool_deadline() {
+    use std::time::Duration;
+    let seconds = Duration::from_secs;
+    assert_eq!(waiting_limit(Agent::Claude, None), seconds(300));
+    assert_eq!(waiting_limit(Agent::Claude, Some(150)), seconds(150));
+    assert_eq!(waiting_limit(Agent::Claude, Some(100_000)), seconds(3600));
+    assert_eq!(waiting_limit(Agent::Antigravity, None), seconds(170));
+    assert_eq!(waiting_limit(Agent::Antigravity, Some(60)), seconds(60));
+    assert_eq!(waiting_limit(Agent::Antigravity, Some(3600)), seconds(170));
+    assert!(waiting_limit(Agent::Antigravity, Some(3600)) < seconds(180));
+}

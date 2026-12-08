@@ -961,6 +961,15 @@ impl Store {
             .transpose()
     }
 
+    /// Make a message taken but not handed over wait again.
+    pub fn requeue(&mut self, id: MessageId) -> Result<()> {
+        self.connection.execute(
+            "UPDATE messages SET delivered = 0 WHERE id = ?1",
+            [id.to_string()],
+        )?;
+        Ok(())
+    }
+
     pub fn delivered(&mut self, id: MessageId) -> Result<()> {
         self.connection.execute(
             "UPDATE messages SET delivered = 1 WHERE id = ?1",
