@@ -95,19 +95,40 @@ struct Entry {
     updated_ms: Option<u64>,
 }
 
-fn metadata(root: &Path) -> Vec<Entry> {
-    let path = root.join("cache").join("conversation_metadata.json");
+/// The latest conversation Antigravity began in each directory, from
+/// `cache/last_conversations.json`: the only place that names where one ran
+/// that was begun outside a Git repository, whose metadata has no workspace.
+fn last_conversations(root: &Path) -> Vec<(PathBuf, String)> {
+    let path = root.join("cache").join("last_conversations.json");
     let Ok(bytes) = std::fs::read(path) else {
         return Vec::new();
     };
-    let Ok(doc) = serde_json::from_slice::<Value>(&bytes) else {
+    let Ok(Value::Object(map)) = serde_json::from_slice::<Value>(&bytes) else {
         return Vec::new();
     };
-    let Some(map) = doc["conversations"].as_object() else {
-        return Vec::new();
-    };
+    map.into_iter()
+        .filter_map(|(dir, id)| Some((PathBuf::from(dir), id.as_str()?.to_string())))
+        .filter(|(dir, id)| dir.is_absolute() && !id.is_empty())
+        .collect()
+}
+
+/// The conversations in `cache/conversation_metadata.json`, each placed in
+/// the workspaces it names, or else in the directory
+/// `cache/last_conversations.json` says it was last begun in; one that file
+/// names and the metadata has not caught up with yet is listed too, with
+/// what its transcript says.
+fn metadata(root: &Path) -> Vec<Entry> {
+    let path = root.join("cache").join("conversation_metadata.json");
     let mut entries = Vec::new();
-    for (key, item) in map {
+    let doc = std::fs::read(path)
+        .ok()
+        .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok());
+    for (key, item) in doc
+        .as_ref()
+        .and_then(|doc| doc["conversations"].as_object())
+        .into_iter()
+        .flatten()
+    {
         let summary = &item["summary"];
         if item["is_internal"].as_bool() == Some(true)
             || summary["Internal"].as_bool() == Some(true)
@@ -125,9 +146,6 @@ fn metadata(root: &Path) -> Vec<Entry> {
             .flatten()
             .filter_map(|v| v.as_str().and_then(uri_to_path))
             .collect();
-        if workspaces.is_empty() {
-            continue;
-        }
         let updated_ms = summary["UpdatedAt"]
             .as_str()
             .and_then(crate::time::epoch_ms)
@@ -152,6 +170,21 @@ fn metadata(root: &Path) -> Vec<Entry> {
             updated_ms,
         });
     }
+    for (dir, id) in last_conversations(root) {
+        match entries.iter_mut().find(|entry| entry.id == id) {
+            Some(entry) if entry.workspaces.is_empty() => entry.workspaces.push(dir),
+            Some(_) => {}
+            None if transcript(root, &id).is_some() => entries.push(Entry {
+                id,
+                workspaces: vec![dir],
+                title: String::new(),
+                preview: String::new(),
+                updated_ms: None,
+            }),
+            None => {}
+        }
+    }
+    entries.retain(|entry| !entry.workspaces.is_empty());
     entries
 }
 
@@ -432,6 +465,113 @@ mod tests {
         );
         assert_eq!(begun(root.path(), r, t1, &[]), None, "ambiguous");
         assert_eq!(begun(root.path(), r, t1, &["a".into()]), Some("b".into()));
+    }
+
+    fn write_last(root: &Path, last: Value) {
+        let cache = root.join("cache");
+        std::fs::create_dir_all(&cache).unwrap();
+        std::fs::write(cache.join("last_conversations.json"), last.to_string()).unwrap();
+    }
+
+    #[test]
+    fn a_conversation_begun_outside_a_git_repository_is_kept_for_the_directory_agy_last_kept_it_for()
+     {
+        let root = tempfile::tempdir().unwrap();
+        let t1 = crate::time::epoch_ms("2026-12-08T02:50:44Z").unwrap();
+        write_transcript(
+            root.path(),
+            "task",
+            &[
+                json!({"type": "USER_INPUT", "created_at": "2026-12-08T02:50:44Z", "content": "<USER_REQUEST>\nlead\n</USER_REQUEST>"}),
+            ],
+        );
+        write_meta(
+            root.path(),
+            json!({
+                "task": {"summary": {"ID": "task", "Title": "Lead", "WorkspaceURIs": null, "UpdatedAt": "2026-12-08T02:51:00Z"}},
+                "old": {"summary": {"ID": "old", "Title": "Old", "WorkspaceURIs": null, "UpdatedAt": "2026-12-07T02:51:00Z"}}
+            }),
+        );
+        write_last(root.path(), json!({"/tasks/97db": "task"}));
+        let listed = read(root.path(), Some(Path::new("/tasks/97db")));
+        assert_eq!(listed.len(), 1);
+        assert_eq!(
+            (listed[0].id.as_str(), listed[0].title.as_str()),
+            ("task", "Lead")
+        );
+        assert!(read(root.path(), Some(Path::new("/elsewhere"))).is_empty());
+        assert_eq!(read(root.path(), None).len(), 1, "one with a place");
+        let dir = Path::new("/tasks/97db");
+        assert_eq!(
+            begun(root.path(), dir, t1 - 1_000, &[]),
+            Some("task".into())
+        );
+        assert_eq!(begun(root.path(), dir, t1 + 60_000, &[]), None, "older");
+        assert_eq!(begun(root.path(), dir, t1, &["task".into()]), None, "taken");
+        assert_eq!(
+            begun(root.path(), Path::new("/elsewhere"), t1 - 1_000, &[]),
+            None
+        );
+    }
+
+    #[test]
+    fn a_conversation_metadata_has_not_caught_up_with_is_found_by_the_directory_it_names() {
+        let root = tempfile::tempdir().unwrap();
+        let t1 = crate::time::epoch_ms("2026-12-08T02:50:44Z").unwrap();
+        write_transcript(
+            root.path(),
+            "new",
+            &[
+                json!({"type": "USER_INPUT", "created_at": "2026-12-08T02:50:44Z", "content": "<USER_REQUEST>\nhello\n</USER_REQUEST>"}),
+            ],
+        );
+        write_meta(root.path(), json!({}));
+        write_last(root.path(), json!({"/r": "new", "/gone": "no-transcript"}));
+        let dir = Path::new("/r");
+        assert_eq!(begun(root.path(), dir, t1 - 1_000, &[]), Some("new".into()));
+        assert_eq!(
+            begun(root.path(), Path::new("/gone"), 0, &[]),
+            None,
+            "a conversation with nothing kept is not one"
+        );
+        let listed = read(root.path(), Some(dir));
+        assert_eq!(listed.len(), 1);
+        assert_eq!(
+            (listed[0].id.as_str(), listed[0].title.as_str()),
+            ("new", "hello")
+        );
+    }
+
+    #[test]
+    fn a_directory_s_conversations_with_and_without_a_workspace_are_told_apart() {
+        let root = tempfile::tempdir().unwrap();
+        let t1 = crate::time::epoch_ms("2026-12-08T02:50:44Z").unwrap();
+        for id in ["a", "b"] {
+            write_transcript(
+                root.path(),
+                id,
+                &[
+                    json!({"type": "USER_INPUT", "created_at": "2026-12-08T02:50:44Z", "content": "hi"}),
+                ],
+            );
+        }
+        write_meta(
+            root.path(),
+            json!({
+                "a": {"summary": {"ID": "a", "WorkspaceURIs": ["file:///r"], "UpdatedAt": "2026-12-08T02:50:44Z"}},
+                "b": {"summary": {"ID": "b", "WorkspaceURIs": null, "UpdatedAt": "2026-12-08T02:50:44Z"}}
+            }),
+        );
+        write_last(root.path(), json!({"/r": "b"}));
+        assert_eq!(
+            begun(root.path(), Path::new("/r"), t1, &[]),
+            None,
+            "two begun in it"
+        );
+        assert_eq!(
+            begun(root.path(), Path::new("/r"), t1, &["a".into()]),
+            Some("b".into())
+        );
     }
 
     #[test]

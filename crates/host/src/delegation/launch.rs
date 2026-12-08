@@ -89,9 +89,9 @@ impl Delegation {
             // every run, where Tsumugi puts its own before starting it; it
             // inherits the session's credential from its environment.
             Agent::Cursor => tsumugi_agents::cursor::mcp::args(),
-            // Antigravity reads its servers from `~/.gemini/config/mcp_config.json`,
-            // where Tsumugi registers its own before starting it; it inherits
-            // the session's credential from its environment.
+            // Antigravity loads Tsumugi's server and hooks from the plugin
+            // Tsumugi writes into its global customization before starting it;
+            // it inherits the session's credential from its environment.
             Agent::Antigravity => Vec::new(),
             // A command agent is given no server either: Tsumugi knows no way to
             // hand one to a program it has no adapter for.
@@ -168,6 +168,22 @@ pub fn instructions(program: &Path, scratch: bool) -> String {
         told
     }
 }
+
+/// What an Antigravity session is told as it starts, which `agy` takes no
+/// flag for: what every session is told, and how it hears of messages.
+pub fn antigravity_instructions(program: &Path, scratch: bool) -> String {
+    format!(
+        "{}\n\n{ANTIGRAVITY_WAITING}",
+        instructions(program, scratch)
+    )
+}
+
+/// How an Antigravity session waits for messages: its tool calls end after
+/// three minutes, and every wake costs it its whole context.
+const ANTIGRAVITY_WAITING: &str = "\
+Messages from other sessions reach you through Tsumugi's hooks: one waiting as your turn ends keeps you going with it, and one waiting as you are about to think goes in with that call. \
+So to wait for another session, end your turn instead of calling `wait` again and again: you are woken when a message arrives, and every wake of a long `wait` loop reads your whole context again. \
+A tool call of yours is ended after three minutes, so `wait` never holds longer.";
 
 /// What a session whose name was made for it is told, `name` being that
 /// name: a name made from the first words of a prompt says little of the
@@ -249,6 +265,15 @@ A command terminal stays once its program ends: read `screen --json` until its `
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_antigravity_session_is_told_to_end_its_turn_to_wait_for_messages() {
+        let told = antigravity_instructions(Path::new("/bin/tsumugi"), false);
+        assert!(told.starts_with(&instructions(Path::new("/bin/tsumugi"), false)));
+        assert!(told.contains("end your turn instead of calling `wait` again and again"));
+        assert!(told.contains("three minutes"));
+        assert!(!instructions(Path::new("/bin/tsumugi"), false).contains("three minutes"));
+    }
 
     #[test]
     fn every_session_is_told_to_run_a_command_that_asks_the_user_in_a_terminal_shown_to_them() {

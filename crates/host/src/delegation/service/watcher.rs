@@ -1,11 +1,12 @@
 //! The watch kept on every recorded session: how it starts, whether it still
-//! runs, the conversation it holds, and Codex's messages handed over.
+//! runs, the conversation it holds, and the messages handed over to Codex's
+//! queue and to Antigravity's idle conversations.
 use std::{
     collections::{HashMap, HashSet},
-    time::Duration,
+    time::{Duration, Instant},
 };
 
-use tsumugi_model::{Agent, SessionId, StartupReadiness};
+use tsumugi_model::{Agent, SessionId, StartupReadiness, State};
 use tsumugi_term::tags;
 
 use super::serve::{envelope, next_message};
@@ -48,9 +49,13 @@ pub(super) async fn supervise(context: Context) {
 
 #[derive(Default)]
 struct Watcher {
-    /// Codex sessions a message is being handed to, one at a time each.
+    /// Sessions a message is being handed to, one at a time each: Codex's
+    /// through its queue, Antigravity's through its language server.
     delivering: HashSet<SessionId>,
-    deliveries: tokio::task::JoinSet<SessionId>,
+    /// Each delivery ends with its session, and whether it failed.
+    deliveries: tokio::task::JoinSet<(SessionId, bool)>,
+    /// Antigravity sessions a message failed to reach, left alone until then.
+    cooling: HashMap<SessionId, Instant>,
     /// Codex conversations being looked up from a shortened title.
     lookups: tokio::task::JoinSet<(SessionId, String, Option<String>)>,
     looking: HashSet<SessionId>,
@@ -60,10 +65,14 @@ struct Watcher {
 impl Watcher {
     async fn tick(&mut self, context: &Context) -> Result<()> {
         while let Some(done) = self.deliveries.try_join_next() {
-            if let Ok(id) = done {
+            if let Ok((id, failed)) = done {
                 self.delivering.remove(&id);
+                if failed {
+                    self.cooling.insert(id, Instant::now() + HANDING_OVER_AGAIN);
+                }
             }
         }
+        self.cooling.retain(|_, until| *until > Instant::now());
         while let Some(found) = self.lookups.try_join_next() {
             if let Ok((id, title, conversation)) = found {
                 self.looking.remove(&id);
@@ -125,6 +134,9 @@ impl Watcher {
                     .await?;
                 if record.agent == Agent::Codex && current && record.readiness == Readiness::Ready {
                     self.deliver(context, &record).await?;
+                }
+                if record.agent == Agent::Antigravity && record.readiness == Readiness::Ready {
+                    self.hand_over(context, &record, terminal).await?;
                 }
             } else {
                 Self::learn_tagged_conversation(context, &mut record, native).await?;
@@ -289,6 +301,14 @@ impl Watcher {
             Self::publish_conversation(context, record, native, &conversation).await?;
             return Ok(false);
         }
+        // Antigravity names its conversation to the work host itself, which
+        // only has to be shown as the terminal's identity.
+        if record.agent == Agent::Antigravity
+            && let Some(conversation) = record.conversation.clone()
+        {
+            Self::publish_conversation(context, record, native, &conversation).await?;
+            return Ok(true);
+        }
         let discovering = record.conversation.is_none();
         if (discovering || adapter.conversation_title_needs_lookup(title))
             && self.looking.insert(id)
@@ -389,10 +409,98 @@ impl Watcher {
                 let message = message.id;
                 let _ = context.call(move |store| store.delivered(message)).await;
             }
-            id
+            (id, false)
         });
         Ok(())
     }
+
+    /// Hands an Antigravity session that waits at its input its oldest
+    /// waiting message through its language server, which its hooks told
+    /// where to find. A session that works is left to its hooks, which hand
+    /// it the message as its turn goes on or ends; one whose hooks have not
+    /// told where its language server is is left to them too.
+    async fn hand_over(
+        &mut self,
+        context: &Context,
+        record: &Session,
+        terminal: u128,
+    ) -> Result<()> {
+        let id = record.id;
+        if self.delivering.contains(&id) || self.cooling.contains_key(&id) {
+            return Ok(());
+        }
+        let (Some(conversation), Some(endpoint)) = (
+            record.conversation.clone(),
+            context.antigravity.endpoint(id),
+        ) else {
+            return Ok(());
+        };
+        if context
+            .call(move |store| store.next_undelivered(id))
+            .await?
+            .is_none()
+        {
+            return Ok(());
+        }
+        let screen = context
+            .daemon
+            .visible(terminal)
+            .await
+            .map_err(Error::storage)?;
+        if tsumugi_agents::adapter(record.agent).screen_state(&screen) != Some(State::Idle) {
+            return Ok(());
+        }
+        let Some((message, sender, started)) =
+            context.call(move |store| take_delivery(store, id)).await?
+        else {
+            return Ok(());
+        };
+        self.delivering.insert(id);
+        let text = envelope(&message, sender.as_ref(), record.parent);
+        let (context, cwd) = (context.clone(), record.started_dir().to_path_buf());
+        self.deliveries.spawn(async move {
+            let handed = tsumugi_agents::antigravity::Antigravity::send(
+                &started,
+                cwd,
+                &endpoint,
+                &conversation,
+                &text,
+            )
+            .await;
+            let failed = match handed {
+                Ok(()) => false,
+                Err(error) => {
+                    tracing::warn!(%error, "cannot hand a message to Antigravity");
+                    let message = message.id;
+                    let _ = context.call(move |store| store.requeue(message)).await;
+                    true
+                }
+            };
+            (id, failed)
+        });
+        Ok(())
+    }
+}
+
+/// How long a message that could not be handed to an Antigravity session
+/// waits before it is tried again.
+const HANDING_OVER_AGAIN: Duration = Duration::from_secs(30);
+
+/// Takes the oldest message waiting for `id`, with its sender and the
+/// context it is handed over in, as [`next_delivery`] reads them; the
+/// message is marked delivered, so that a hook does not hand it over again.
+fn take_delivery(
+    store: &mut Store,
+    id: SessionId,
+) -> Result<Option<(Message, Option<Session>, tsumugi_agents::AgentContext)>> {
+    let (Some(launch), Some(recipient)) = (store.launch(id)?, store.session(id)?) else {
+        return Ok(None);
+    };
+    let started = crate::programs::recorded(&launch, &recipient.profile, recipient.home.as_deref())
+        .map_err(Error::storage)?;
+    Ok(store
+        .take_next(id)?
+        .map(|(message, sender)| (message, sender, started)))
 }
 
 /// The oldest message waiting for `id`, its sender, and the context it is

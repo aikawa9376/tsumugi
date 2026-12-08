@@ -14,6 +14,7 @@ use tsumugi_term::Daemon;
 use super::{Code, Error, Result, protocol, store::Store};
 use crate::settings::Settings;
 
+mod antigravity;
 mod bots;
 mod browsing;
 mod commands;
@@ -43,6 +44,8 @@ pub struct Context {
     settings: SettingsSource,
     /// The way to the windows, which render the browser pages agents drive.
     watched: crate::watch::Watched,
+    /// What the hooks of Antigravity's plugin told of the sessions they run in.
+    antigravity: antigravity::Hooks,
 }
 
 impl Context {
@@ -103,6 +106,7 @@ impl Service {
             root: root.to_path_buf(),
             settings: Arc::new(settings),
             watched,
+            antigravity: Default::default(),
         };
         let socket = protocol::socket(root);
         tsumugi_term::own_dir(&socket).map_err(Error::storage)?;

@@ -1,8 +1,10 @@
 //! The commands a session's agent sends that change or read what Tsumugi
 //! keeps: its timeline, its name, its end, and the sessions it opens or lists.
+use std::path::PathBuf;
 use std::time::Duration;
 
 use serde_json::Value;
+use tsumugi_model::Agent;
 use tsumugi_model::timeline::{Entry, Timeline};
 use tsumugi_term::tags;
 
@@ -739,6 +741,22 @@ pub(super) async fn report_done(
 const WAITING: Duration = Duration::from_secs(300);
 const WAITING_AT_MOST: Duration = Duration::from_secs(3600);
 /// How often what waits for a waiting session is looked for.
+/// How long a wait for an Antigravity caller lasts at most: Antigravity ends
+/// every MCP tool call after three minutes, and a wait that outlives it
+/// takes a message it can no longer hand over.
+const WAITING_FOR_ANTIGRAVITY: Duration = Duration::from_secs(170);
+
+/// How long a wait of `agent`'s lasts, given the `asked` seconds, if any.
+fn waiting_limit(agent: Agent, asked: Option<u64>) -> Duration {
+    let limit = asked
+        .map_or(WAITING, Duration::from_secs)
+        .min(WAITING_AT_MOST);
+    match agent {
+        Agent::Antigravity => limit.min(WAITING_FOR_ANTIGRAVITY),
+        _ => limit,
+    }
+}
+
 const LOOKING: Duration = Duration::from_millis(200);
 
 /// Take the oldest message waiting for the caller, waiting for one to arrive
@@ -749,10 +767,7 @@ pub(super) async fn wait(
     caller: &Session,
     asked: protocol::Wait,
 ) -> Result<Value> {
-    let limit = asked
-        .timeout_seconds
-        .map_or(WAITING, Duration::from_secs)
-        .min(WAITING_AT_MOST);
+    let limit = waiting_limit(caller.agent, asked.timeout_seconds);
     let until = tokio::time::Instant::now() + limit;
     let id = caller.id;
     let _held = crate::delegation::awaiting::hold(caller.terminal);
@@ -776,6 +791,26 @@ pub(super) async fn wait(
         }
         tokio::time::sleep(LOOKING.min(until - tokio::time::Instant::now())).await;
     }
+}
+
+/// Starts the supervised worker `start` in the task's `dir`, from the task's
+/// `worker` launch unless it names an agent, profile, model or tier itself.
+fn with_task_worker(
+    start: &mut protocol::Start,
+    dir: PathBuf,
+    worker: &tsumugi_model::TryAs,
+) -> Result<()> {
+    start.dir = Some(dir);
+    if start.agent.is_none()
+        && start.profile.is_none()
+        && start.model.is_none()
+        && start.tier.is_none()
+    {
+        start.profile = crate::local_issues::profile_id(worker)
+            .map_err(|error| Error::new(Code::Invalid, error))?;
+        start.model = worker.model.clone();
+    }
+    Ok(())
 }
 
 /// `prompt`, told besides who supervises the session it starts.
@@ -997,12 +1032,7 @@ pub(super) async fn start(
                 tsumugi_sys::fs::canonicalize(start.dir.as_deref().unwrap_or(&caller.cwd))
             && dir.starts_with(task_dir)
         {
-            start.dir = Some(dir);
-            start.agent = None;
-            start.profile = crate::local_issues::profile_id(&worker)
-                .map_err(|error| Error::new(Code::Invalid, error))?;
-            start.model = worker.model;
-            start.tier = None;
+            with_task_worker(&mut start, dir, &worker)?;
         }
     }
     let tier = start.tier;

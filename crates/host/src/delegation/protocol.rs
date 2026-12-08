@@ -132,6 +132,9 @@ pub enum Command {
     AwaitReply,
     /// A bot's Home Chat reserves a switch to a new one for when its turn ends.
     ResetHomeChat,
+    /// What a hook of the Antigravity plugin tells of the caller's conversation,
+    /// and what it is to say to the agent in answer.
+    Antigravity(AntigravityHook),
     /// The oldest message waiting for the caller, as its agent is to read it.
     Next,
     Delivered {
@@ -637,7 +640,7 @@ pub struct ReportDone {
 #[derive(Debug, Clone, Default, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Wait {
-    /// How long to wait at most; 300 when omitted, and no more than 3600.
+    /// How long to wait at most; 300 when omitted, and no more than 3600 (170 in Antigravity, which ends a tool call after three minutes).
     #[serde(default)]
     pub timeout_seconds: Option<u64>,
 }
@@ -936,6 +939,24 @@ pub struct Closed {
     pub closed: SessionId,
     pub code: SessionCode,
     pub name: String,
+}
+
+/// What a hook of the Antigravity plugin knows, as `tsumugi mcp antigravity`
+/// tells it: the answer is a [`Note`] for the agent, if there is anything to say.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AntigravityHook {
+    /// The event the hook runs for, as Antigravity names it: `SessionStart`,
+    /// `PreInvocation` or `Stop`.
+    pub event: String,
+    /// The conversation the agent holds.
+    pub conversation: Option<String>,
+    /// Why the turn ended, for a `Stop`.
+    pub reason: Option<String>,
+    /// Where Antigravity's language server answers, when the hook's
+    /// environment names it.
+    pub address: Option<String>,
+    /// The token the language server asks for.
+    pub csrf: Option<String>,
 }
 
 /// The answer to [`Command::Prompted`]: what the caller's agent is told, if

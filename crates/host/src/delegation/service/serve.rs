@@ -206,6 +206,7 @@ async fn dispatch(context: &Context, request: Request) -> Result<Value> {
         }
         Command::Browser(asked) => super::browsing::browser(context, &caller, asked).await,
         Command::Models => answer(context.models.lock().expect("the models' lock").view()),
+        Command::Antigravity(asked) => super::antigravity::hook(context, &caller, asked).await,
         Command::Next => {
             let id = caller.id;
             let next = context.call(move |store| next_message(store, id)).await?;
