@@ -166,6 +166,55 @@ pub struct SessionEntry {
     /// called. Its `parent` is then the listed session that holds the reports
     /// of the task, and its turn that ends still waits for the user.
     pub requested_by: Option<String>,
+    /// The code the user calls the session by; none for one started before
+    /// codes were.
+    pub code: Option<String>,
+    /// The directory it works in; empty where the host does not say.
+    pub cwd: String,
+    /// What its profile was called when it started; empty when not known.
+    pub profile: String,
+    /// The model it runs, worded as its name ("Opus 5.5"); none until the
+    /// host has learned it.
+    pub model: Option<String>,
+}
+
+/// The model `id` as the model is called: a Claude model by its family and
+/// version, anything else as it was given.
+pub(crate) fn model_label(id: &str) -> String {
+    let id = id.trim();
+    // An agent may put its provider in front, and a context size behind.
+    let given = id.rsplit('/').next().unwrap_or(id);
+    let bare = given.split('[').next().unwrap_or(given).to_lowercase();
+    let (named, rest) = match bare.strip_prefix("claude-") {
+        Some(rest) => (true, rest),
+        None => (false, bare.as_str()),
+    };
+    let parts: Vec<&str> = rest.split('-').collect();
+    let family = parts
+        .iter()
+        .copied()
+        .find(|part| ["opus", "sonnet", "haiku", "fable"].contains(part))
+        .filter(|_| named || parts.len() == 1);
+    let Some(family) = family else {
+        return given.to_owned();
+    };
+    // A date such as 20250929 is no version: versions are one or two digits.
+    let version: Vec<&str> = parts
+        .iter()
+        .copied()
+        .filter(|part| (1..=2).contains(&part.len()) && part.bytes().all(|b| b.is_ascii_digit()))
+        .collect();
+    let mut name = family.to_owned();
+    name[..1].make_ascii_uppercase();
+    match version.is_empty() {
+        true => name,
+        false => format!("{name} {}", version.join(".")),
+    }
+}
+
+/// The name of the model `id`, none while it is not known.
+pub(crate) fn model_name(id: &str) -> Option<String> {
+    (!id.trim().is_empty()).then(|| model_label(id))
 }
 
 impl SessionEntry {
@@ -247,6 +296,10 @@ pub fn sessions(work: &WorkSnapshot) -> Vec<SessionEntry> {
                 parent: opener.map(|opener| opener.id.clone()),
                 parent_name: opener.map(|opener| opener.name.clone()),
                 requested_by: session.requester.as_ref().map(|r| r.name.clone()),
+                code: session.code.as_ref().map(ToString::to_string),
+                cwd: session.cwd.to_string_lossy().into_owned(),
+                profile: session.profile_name.clone(),
+                model: model_name(&session.model),
             }
         })
         .collect();
@@ -290,6 +343,10 @@ pub fn notification_sessions(states: &[SessionState]) -> Vec<SessionEntry> {
                 parent: opener(entry).map(|opener| opener.id.clone()),
                 parent_name: opener(entry).map(|opener| opener.name.clone()),
                 requested_by: entry.requester.as_ref().map(|r| r.name.clone()),
+                code: None,
+                cwd: String::new(),
+                profile: String::new(),
+                model: None,
             }
         })
         .collect()
@@ -408,6 +465,9 @@ pub struct SessionDetail {
     /// What the user typed that waits in the agent's queue to be taken in,
     /// oldest first.
     pub queued: Vec<String>,
+    /// The model its conversation reports, worded as its name; it can differ
+    /// from the one the session was listed with when the user switched.
+    pub model: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
@@ -520,6 +580,14 @@ pub(crate) fn detail(work: &WorkSnapshot, id: &str) -> Option<SessionDetail> {
             .get(id)
             .and_then(|read| read.timeline.as_deref())
             .map(|entries| timeline_tasks(&Timeline::replay(entries))),
+        model: work
+            .details
+            .sessions
+            .get(id)
+            .and_then(|read| read.conversation.as_ref())
+            .filter(|read| read.id == session.session_id)
+            .and_then(|read| read.stats.model.as_deref())
+            .and_then(model_name),
     })
 }
 
@@ -579,6 +647,97 @@ mod tests {
         assert_eq!(bots[0].role.as_deref(), Some(reviewer.name));
         assert_eq!(bots[1].role, None);
         assert_eq!(bots[2].role, None);
+    }
+
+    #[test]
+    fn the_phone_lists_each_session_with_its_code_directory_profile_and_model_and_none_for_what_the_host_does_not_know()
+     {
+        let work = snapshot()
+            .listed(
+                listed().sessions([
+                    session("known")
+                        .code("29cf")
+                        .cwd("/work/tsumugi")
+                        .profile_name("Claude Work")
+                        .model("claude-opus-5-5"),
+                    session("old"),
+                ]),
+            )
+            .build();
+        let entries = sessions(&work);
+        let find = |id| entries.iter().find(|s| s.session == id).unwrap();
+        let known = find("known");
+        assert_eq!(known.code.as_deref(), Some("29cf"));
+        assert_eq!(known.cwd, "/work/tsumugi");
+        assert_eq!(known.profile, "Claude Work");
+        assert_eq!(known.model.as_deref(), Some("Opus 5.5"));
+        let old = find("old");
+        assert_eq!((old.code.as_deref(), old.model.as_deref()), (None, None));
+        assert_eq!(old.profile, "");
+    }
+
+    #[test]
+    fn a_model_id_is_worded_as_the_model_s_name_a_claude_model_by_its_family_and_version_and_any_other_as_given()
+     {
+        let cases = [
+            ("claude-opus-5-5", "Opus 5.5"),
+            ("claude-sonnet-4-5-20250929", "Sonnet 4.5"),
+            ("claude-3-5-haiku-20241022", "Haiku 3.5"),
+            ("claude-opus-4-1[1m]", "Opus 4.1"),
+            ("claude-fable-5-2", "Fable 5.2"),
+            ("anthropic/claude-sonnet-5-5", "Sonnet 5.5"),
+            ("opus", "Opus"),
+            ("sonnet[1m]", "Sonnet"),
+            (" haiku ", "Haiku"),
+            ("gpt-5.1-codex", "gpt-5.1-codex"),
+            ("gemini-4-neon-high", "gemini-4-neon-high"),
+            ("openai/gpt-5", "gpt-5"),
+            ("claude-unknown-9", "claude-unknown-9"),
+        ];
+        for (id, label) in cases {
+            assert_eq!(model_label(id), label, "{id}");
+        }
+        assert_eq!(model_name(""), None);
+        assert_eq!(model_name("  "), None);
+        assert_eq!(model_name("opus").as_deref(), Some("Opus"));
+    }
+
+    #[test]
+    fn the_session_detail_carries_the_model_its_conversation_reports() {
+        let mut work = snapshot()
+            .listed(listed().sessions([session("a").session_id("now").model("opus")]))
+            .build();
+        assert_eq!(detail(&work, "a").unwrap().model, None);
+        work.details.sessions.insert(
+            "a".into(),
+            SessionRead {
+                conversation: Some(tsumugi_protocol::ConversationRead {
+                    id: "now".into(),
+                    stats: tsumugi_model::ConversationStats {
+                        model: Some("claude-sonnet-5-5".into()),
+                        ..Default::default()
+                    },
+                }),
+                ..Default::default()
+            },
+        );
+        assert_eq!(
+            detail(&work, "a").unwrap().model.as_deref(),
+            Some("Sonnet 5.5")
+        );
+        work.details
+            .sessions
+            .get_mut("a")
+            .unwrap()
+            .conversation
+            .as_mut()
+            .unwrap()
+            .id = "before".into();
+        assert_eq!(
+            detail(&work, "a").unwrap().model,
+            None,
+            "a conversation the session left says nothing of it"
+        );
     }
 
     #[test]
