@@ -71,7 +71,8 @@ pub(super) async fn watch(mut watched: Watched) {
                         stats,
                     },
                 }];
-                if let Some((messages, pictures, queued)) = messages {
+                if let Some((mut messages, pictures, queued)) = messages {
+                    crate::asked::complete(&s, &mut messages);
                     changes.push(DetailsChange::Transcript {
                         session: s.id.clone(),
                         transcript: TranscriptRead {

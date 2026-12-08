@@ -817,6 +817,9 @@ async fn hook(event: &Value, daemon: impl Daemon) -> Option<Value> {
         "UserPromptSubmit" => false,
         "SessionStart" if event["source"] == "clear" => true,
         "PreToolUse" | "PostToolUse" => {
+            if let Some(asking) = asking(event, name == "PostToolUse") {
+                let _ = daemon.ask(Command::Asking(asking), None).await;
+            }
             for writing in writing(event, name == "PostToolUse") {
                 let _ = daemon.ask(Command::Writing(writing), None).await;
             }
@@ -829,6 +832,19 @@ async fn hook(event: &Value, daemon: impl Daemon) -> Option<Value> {
         .ok()?
         .note?;
     Some(json!({"hookSpecificOutput": {"hookEventName": name, "additionalContext": note}}))
+}
+
+/// The question a hook `event` of Claude Code's tool for asking the user
+/// names, told after it was answered when `done`: none for any other tool.
+fn asking(event: &Value, done: bool) -> Option<super::protocol::Asking> {
+    if event["tool_name"].as_str()? != tsumugi_agents::claude::ASKING_TOOL {
+        return None;
+    }
+    Some(super::protocol::Asking {
+        call: event["tool_use_id"].as_str()?.to_string(),
+        input: event["tool_input"].clone(),
+        done,
+    })
 }
 
 /// The files a writing tool's hook `event` names, read after the tool ran
@@ -1303,6 +1319,29 @@ mod tests {
         let input = json!({"call": "c1", "done": false, "paths": ["/w/a", "/w/b"]});
         tell_writing(&input, daemon.clone()).await;
         assert_eq!(*daemon.asked.lock().unwrap(), ["writing", "writing"]);
+    }
+
+    #[tokio::test]
+    async fn the_work_host_is_told_of_a_question_before_and_after_it_is_asked_and_the_agent_nothing()
+     {
+        let daemon = Fake::new();
+        let input = json!({"questions": [{"question": "Which?", "header": "Pick",
+            "options": [{"label": "A", "description": "a"}], "multiSelect": false}]});
+        for name in ["PreToolUse", "PostToolUse"] {
+            let event = json!({"hook_event_name": name, "tool_name": "AskUserQuestion",
+                "tool_use_id": "toolu_q", "tool_input": input});
+            assert_eq!(hook(&event, daemon.clone()).await, None);
+        }
+        assert_eq!(*daemon.asked.lock().unwrap(), ["asking", "asking"]);
+        let event = json!({"tool_name": "AskUserQuestion", "tool_use_id": "toolu_q",
+            "tool_input": input});
+        let told = asking(&event, true).unwrap();
+        assert_eq!(told.call, "toolu_q");
+        assert_eq!(told.input, input);
+        assert!(told.done);
+        assert!(!asking(&event, false).unwrap().done);
+        let other = json!({"tool_name": "Read", "tool_use_id": "toolu_1", "tool_input": {}});
+        assert!(asking(&other, false).is_none());
     }
 
     #[tokio::test]
