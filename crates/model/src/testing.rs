@@ -149,6 +149,12 @@ impl SessionBuilder {
         self
     }
 
+    /// The leader of a task a session queued, which that session asked for.
+    pub fn requester(mut self, requester: crate::Requester) -> Self {
+        self.0.requester = Some(requester);
+        self
+    }
+
     /// Asked by the session that opened it to be shown to the user.
     pub fn show(mut self) -> Self {
         self.0.show = true;

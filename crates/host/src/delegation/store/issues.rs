@@ -8,7 +8,7 @@ use tsumugi_model::{
     TryAs,
 };
 
-use super::{Code, Error, Result, Store};
+use super::{Asker, Code, Error, Result, Store};
 
 impl Store {
     pub fn edit_local_issue(
@@ -50,7 +50,7 @@ impl Store {
     }
 
     pub fn add_local_issue(&mut self, new: NewLocalIssue) -> Result<()> {
-        self.add_issue(new, None)
+        self.add_issue(new, None, None)
     }
 
     pub fn add_project_task(
@@ -58,14 +58,20 @@ impl Store {
         new: NewLocalIssue,
         leader: TryAs,
         worker: TryAs,
+        asker: Option<&Asker>,
     ) -> Result<()> {
         if new.project.is_none() {
             return Err(Error::new(Code::Invalid, "Choose a project for the task"));
         }
-        self.add_issue(new, Some((leader, worker)))
+        self.add_issue(new, Some((leader, worker)), asker)
     }
 
-    fn add_issue(&mut self, new: NewLocalIssue, launches: Option<(TryAs, TryAs)>) -> Result<()> {
+    fn add_issue(
+        &mut self,
+        new: NewLocalIssue,
+        launches: Option<(TryAs, TryAs)>,
+        asker: Option<&Asker>,
+    ) -> Result<()> {
         if new.id.parse::<SessionId>().is_err()
             || new.title.trim().is_empty()
             || new.title.len() > 256
@@ -190,6 +196,11 @@ impl Store {
                 "INSERT INTO task_worker_launches (issue, profile, model) VALUES (?1, ?2, ?3)",
                 params![new.id, worker.profile, worker.model],
             )?;
+            // The task is queued by this commit, and the queue reads its
+            // requester when it starts the leader, so both are made together.
+            if let Some(asker) = asker {
+                Self::keep_requester(&transaction, &new.id, asker)?;
+            }
         }
         transaction.commit()?;
         Ok(())
@@ -297,11 +308,13 @@ impl Store {
             Ok((row.get::<_, i64>(8)?.unsigned_abs(), issue))
         })?;
         let mut issues = rows.collect::<std::result::Result<Vec<_>, _>>()?;
+        let mut requesters = self.described_requesters()?;
         let mut followed = self.followed_by_all()?;
         for (_, issue) in &mut issues {
             issue.after = followed.remove(&issue.id).unwrap_or_default();
             issue.attempts = self.attempts_of(&issue.id)?;
             issue.members = self.task_members(&issue.id)?;
+            issue.requester = requesters.remove(&issue.id);
         }
         Ok(issues)
     }
@@ -485,6 +498,7 @@ impl Store {
         launch: TryAs,
         worker: TryAs,
         bot: Set<&str>,
+        asker: Option<&Asker>,
     ) -> Result<()> {
         let tx = self.connection.transaction()?;
         let allowed = if retry {
@@ -514,6 +528,13 @@ impl Store {
             super::bots::set_task_bot(&tx, id, &project, bot)?;
             tx.execute("INSERT INTO task_launches (issue, profile, model) VALUES (?1, ?2, ?3) ON CONFLICT(issue) DO UPDATE SET profile = excluded.profile, model = excluded.model", params![id, launch.profile, launch.model])?;
             tx.execute("INSERT INTO task_worker_launches (issue, profile, model) VALUES (?1, ?2, ?3) ON CONFLICT(issue) DO UPDATE SET profile = excluded.profile, model = excluded.model", params![id, worker.profile, worker.model])?;
+            // Whoever starts it now is its requester; the user, or a start
+            // by a command, is none, and a task started again loses the
+            // one it had.
+            match asker {
+                Some(asker) => Self::keep_requester(&tx, id, asker)?,
+                None => Self::drop_requester(&tx, id)?,
+            }
         } else {
             tx.execute("INSERT INTO issue_launches (issue, profile, model) VALUES (?1, ?2, ?3) ON CONFLICT(issue) DO UPDATE SET profile = excluded.profile, model = excluded.model", params![id, launch.profile, launch.model])?;
         }
@@ -645,6 +666,10 @@ impl Store {
                 Code::Refused,
                 "The issue cannot be changed in its current state",
             ));
+        }
+        if state == "queued" {
+            // Started again by the user, who is no session's tool.
+            Self::drop_requester(&self.connection, id)?;
         }
         Ok(())
     }
@@ -995,7 +1020,14 @@ mod tests {
         let launch = TryAs::parse("review:opus").unwrap();
         let worker = TryAs::parse("codex:gpt-5").unwrap();
         store
-            .start_local_issue_as(&saved.id, false, launch.clone(), worker.clone(), Set::Keep)
+            .start_local_issue_as(
+                &saved.id,
+                false,
+                launch.clone(),
+                worker.clone(),
+                Set::Keep,
+                None,
+            )
             .unwrap();
         assert_eq!(store.local_issue_launch(&saved.id).unwrap(), launch);
         assert!(
@@ -1005,14 +1037,15 @@ mod tests {
                     false,
                     TryAs::default(),
                     TryAs::default(),
-                    Set::Keep
+                    Set::Keep,
+                    None
                 )
                 .is_err()
         );
         assert_eq!(store.local_issue_launch(&saved.id).unwrap(), launch);
         store.fail_local_issue(&saved.id, "failed").unwrap();
         store
-            .start_local_issue_as(&saved.id, true, TryAs::default(), worker, Set::Keep)
+            .start_local_issue_as(&saved.id, true, TryAs::default(), worker, Set::Keep, None)
             .unwrap();
         assert_eq!(
             store.local_issue_launch(&saved.id).unwrap(),
@@ -1027,7 +1060,14 @@ mod tests {
         let leader = TryAs::parse("review:opus").unwrap();
         let worker = TryAs::parse("codex:gpt-5").unwrap();
         store
-            .start_local_issue_as(&task.id, false, leader.clone(), worker.clone(), Set::Keep)
+            .start_local_issue_as(
+                &task.id,
+                false,
+                leader.clone(),
+                worker.clone(),
+                Set::Keep,
+                None,
+            )
             .unwrap();
         assert_eq!(store.local_issue_launch(&task.id).unwrap(), leader);
         let kept: (Option<String>, Option<String>) = store
@@ -1053,7 +1093,7 @@ mod tests {
         let leader = TryAs::parse("review:opus").unwrap();
         let worker = TryAs::parse("codex:gpt-5").unwrap();
         store
-            .add_project_task(task.clone(), leader.clone(), worker.clone())
+            .add_project_task(task.clone(), leader.clone(), worker.clone(), None)
             .unwrap();
         store
             .connection
@@ -1103,7 +1143,7 @@ mod tests {
         let launch = TryAs::parse("review:opus").unwrap();
         let worker = TryAs::parse("codex:gpt-5").unwrap();
         store
-            .add_project_task(task.clone(), launch.clone(), worker.clone())
+            .add_project_task(task.clone(), launch.clone(), worker.clone(), None)
             .unwrap();
         store
             .connection
@@ -1116,18 +1156,18 @@ mod tests {
         assert_eq!(claimed[0].id, task.id);
         assert_eq!(store.local_issue_launch(&task.id).unwrap(), launch);
         store
-            .add_project_task(task.clone(), launch.clone(), worker.clone())
+            .add_project_task(task.clone(), launch.clone(), worker.clone(), None)
             .unwrap();
         assert!(store.claim_local_issues().unwrap().is_empty());
         let other = TryAs::parse("review:sonnet").unwrap();
         assert!(
             store
-                .add_project_task(task.clone(), other, worker.clone())
+                .add_project_task(task.clone(), other, worker.clone(), None)
                 .is_err()
         );
         assert!(
             store
-                .add_project_task(task.clone(), launch.clone(), TryAs::default())
+                .add_project_task(task.clone(), launch.clone(), TryAs::default(), None)
                 .is_err()
         );
         store.fail_local_issue(&task.id, "Try again").unwrap();
@@ -1260,7 +1300,14 @@ mod tests {
         assert!(!hidden(&store, &id), "a session taking it up lists it");
         let id = make(&mut store, "open");
         store
-            .start_local_issue_as(&id, false, TryAs::default(), TryAs::default(), Set::Keep)
+            .start_local_issue_as(
+                &id,
+                false,
+                TryAs::default(),
+                TryAs::default(),
+                Set::Keep,
+                None,
+            )
             .unwrap();
         assert!(!hidden(&store, &id), "starting it as chosen lists it");
     }

@@ -33,8 +33,8 @@ pub(super) async fn watch(mut watched: Watched) {
             tracing::warn!(%error, "cannot run the schedules");
         }
         match read_sessions(&daemon, &watched.inputs()).await {
-            Ok((sessions, terminals)) => {
-                let issue_dirs = match crate::local_issues::advance(&watched, &sessions).await {
+            Ok((mut sessions, terminals)) => {
+                let issue_dirs = match crate::local_issues::advance(&watched, &mut sessions).await {
                     Ok(dirs) => dirs,
                     Err(error) => {
                         tracing::warn!(%error, "cannot process local issues");

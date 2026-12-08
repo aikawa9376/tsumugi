@@ -426,9 +426,24 @@ pub(crate) fn leader_prompt(
     if let Some(bot) = bot {
         told.push_str(&format!(
             "6. Before the task ends, write what this task taught you that will matter for the next ones \
-             into your memory, {}, curated as your instructions say.\n",
-            bot.memory().display()
+             into a note of its own, {}. Do not edit your MEMORY.md as your instructions say: other tasks of \
+             yours run at the same time, and your next tidy folds the notes into your memory.\n",
+            bot.journal().join(format!("task-{}.md", task.id)).display()
         ));
+    }
+    if let Some(requester) = &task.requester {
+        told.push_str(&format!(
+            "\nThis task was queued by {}, a session that waits for how it ends. Once the work is taken in, or you cannot go on, \
+             call `report_done` once with the outcome, a summary and the files modified: it reaches {} between its turns. \
+             The work host tells it how the task ended itself, so your report is for what only you know. ",
+            requester.name, requester.name,
+        ));
+        match requester.holder {
+            Some(holder) => told.push_str(&format!(
+                "To ask it something meanwhile, `send` to {holder}; it hears you between its turns, so never wait on it by polling.\n"
+            )),
+            None => told.push_str("It has ended, so there is no one to ask meanwhile.\n"),
+        }
     }
     told.push_str(&format!("\nThe request:\n\n{}\n", task.body));
     told
@@ -585,8 +600,12 @@ mod tests {
             assert!(told.contains(said), "{said} in {told}");
         }
         assert!(
-            !told.contains("MEMORY.md"),
+            !told.contains("MEMORY.md") && !told.contains("memory/journal"),
             "a task led by no bot keeps no memory"
+        );
+        assert!(
+            !told.contains("report_done") && !told.contains("queued by"),
+            "a task nobody requested has no one to report to"
         );
         let empty = Project {
             repositories: Vec::new(),
@@ -599,11 +618,73 @@ mod tests {
             .bots
             .remove(0);
         let led = leader_prompt(&project, &[], &task, Some(&bot));
-        let ending = led.find("/data/projects/p1/bots/b1/MEMORY.md").unwrap();
+        let ending = led
+            .find("/data/projects/p1/bots/b1/memory/journal/task-t1.md")
+            .unwrap();
         assert!(
             ending < led.find("The request:").unwrap(),
             "the leader is told to keep what it learned before the task ends"
         );
+        assert!(
+            led.contains("Do not edit your MEMORY.md"),
+            "a leader leaves the memory to the tidy, since tasks of one bot run at once: {led}"
+        );
         assert!(led.contains("as Reviewer"));
+    }
+
+    #[test]
+    fn a_task_s_leader_is_told_who_queued_the_task_and_that_its_report_reaches_it() {
+        let project = Project {
+            id: "p1".into(),
+            name: "EC".into(),
+            description: String::new(),
+            repositories: Vec::new(),
+            archived: false,
+            folder: Default::default(),
+            bots: Vec::new(),
+        };
+        let holder = tsumugi_model::SessionId::new();
+        let mut task = tsumugi_model::LocalIssue {
+            hidden: false,
+            id: "t1".into(),
+            number: 0,
+            dir: "/data/projects/p1/tasks/t1".into(),
+            title: "Add member editing".into(),
+            body: "Members can edit their profile.".into(),
+            state: tsumugi_model::LocalIssueState::Starting,
+            record: None,
+            session: None,
+            error: None,
+            schedule: None,
+            attempts: Vec::new(),
+            project: Some("p1".into()),
+            members: Vec::new(),
+            priority: Default::default(),
+            after: Vec::new(),
+            bot: None,
+            requester: Some(tsumugi_model::Requester {
+                session: tsumugi_model::SessionId::new(),
+                bot: Some("b1".into()),
+                name: "Reviewer".into(),
+                holder: Some(holder),
+            }),
+        };
+
+        let told = leader_prompt(&project, &[], &task, None);
+
+        let at = told.find("queued by Reviewer").expect(&told);
+        assert!(at < told.find("The request:").unwrap());
+        assert!(told.contains("`report_done`"), "{told}");
+        assert!(
+            told.contains(&holder.to_string()),
+            "how to reach it: {told}"
+        );
+
+        // A requester that is gone cannot be written to, but its bot is told
+        // when the task ends.
+        task.requester.as_mut().unwrap().holder = None;
+        let gone = leader_prompt(&project, &[], &task, None);
+        assert!(gone.contains("queued by Reviewer"), "{gone}");
+        assert!(!gone.contains(&holder.to_string()), "{gone}");
     }
 }

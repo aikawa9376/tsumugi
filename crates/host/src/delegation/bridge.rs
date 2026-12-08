@@ -81,12 +81,12 @@ fn tools() -> Vec<Value> {
         ),
         tool(
             "start_local_issue",
-            "At the user's request, queue an open project task by issue number or id prefix, with its own folder and read-only leader. Choose the leader's launch, supervised workers' launch and a bot of its project if requested. Returns the queued issue, including what it waits for.",
+            "At the user's request, queue an open project task by issue number or id prefix, with its own folder and read-only leader. Choose the leader's launch, supervised workers' launch and a bot of its project if requested. Returns the queued issue, including what it waits for. You become the task's requester: the work host tells you how it ended (done, failed, cancelled, or unmerged when worktrees stay) between your turns, so end your turn instead of polling; a task queued from a bot's Home Chat is led by that bot unless you name another or `none`.",
             schemars::schema_for!(super::protocol::StartLocalIssue),
         ),
         tool(
             "start_task",
-            "At the user's request, save and queue a new task of a named project with its own folder and read-only leader. Choose the leader's launch, supervised workers' launch and a bot of its project if requested. Returns the queued issue, including what it waits for.",
+            "At the user's request, save and queue a new task of a named project with its own folder and read-only leader. Choose the leader's launch, supervised workers' launch and a bot of its project if requested. Returns the queued issue, including what it waits for. You become the task's requester: the work host tells you how it ended (done, failed, cancelled, or unmerged when worktrees stay) between your turns, so end your turn instead of polling; a task queued from a bot's Home Chat is led by that bot unless you name another or `none`.",
             schemars::schema_for!(super::protocol::StartTask),
         ),
         tool(
@@ -176,12 +176,12 @@ fn tools() -> Vec<Value> {
         ),
         tool(
             "report_done",
-            "Tell the session that opened you to supervise you how your work ended: call it once, when your work is done or you cannot go on, with the outcome (succeeded or failed), a summary and the files you modified. Only a session opened as a supervised worker can; it is refused for any other. The user can still read and steer this session.",
+            "Tell the session that opened you to supervise you, or that queued the task you lead, how your work ended: call it once, when your work is done or you cannot go on, with the outcome (succeeded or failed), a summary and the files you modified. Only a session opened as a supervised worker, or the leader of a task a session queued, can; it is refused for any other. The user can still read and steer this session.",
             schemars::schema_for!(ReportDone),
         ),
         tool(
             "wait",
-            "Wait for a message to reach you and take it, instead of ending your turn or polling: a worker you opened as supervised reports with it, or stops without a report, and another session may write. It answers with the oldest message waiting at once, or when one arrives, or with none once the time is up; call it again for the next. A message it took is not handed to you again between turns.",
+            "Wait for a message to reach you and take it, instead of ending your turn or polling: a worker you opened as supervised reports with it, or stops without a report, the work host tells you how a task you queued ended, and another session may write. It answers with the oldest message waiting at once, or when one arrives, or with none once the time is up; call it again for the next. A message it took is not handed to you again between turns.",
             schemars::schema_for!(Wait),
         ),
         tool(

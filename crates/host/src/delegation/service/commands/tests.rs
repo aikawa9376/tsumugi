@@ -1950,6 +1950,7 @@ async fn an_agent_queues_an_open_project_task_by_number_or_id_prefix_with_its_la
     for issue in ["1", &id[..12]] {
         let queued = start_local_issue(
             &context,
+            &caller,
             serde_json::from_value(json!({
                 "issue": issue,
                 "launch": {"profile": "codex", "model": "gpt-5"},
@@ -1997,6 +1998,7 @@ async fn an_agent_saves_and_queues_a_new_task_in_the_projects_own_folder() {
         Some(environment),
         start_task(
             &context,
+            &caller,
             serde_json::from_value(json!({
                 "project": "EC", "title": "Review the cart", "body": "Check the total",
                 "priority": "high", "after": ["1"], "bot": "Reviewer"
@@ -2032,13 +2034,14 @@ async fn task_starts_refuse_directory_issues_and_invalid_launches_before_changin
         json!({"issue": "1", "worker": {"model": " "}}),
     ] {
         assert!(
-            start_local_issue(&context, serde_json::from_value(asked).unwrap())
+            start_local_issue(&context, &caller, serde_json::from_value(asked).unwrap())
                 .await
                 .is_err()
         );
     }
     let refused = start_task(
         &context,
+        &caller,
         serde_json::from_value(json!({
             "project": "EC", "title": "Review", "body": "", "worker": {"profile": "missing"}
         }))
@@ -2072,6 +2075,7 @@ async fn a_saved_task_keeps_its_bot_when_a_task_start_omits_it() {
                 Default::default(),
                 Default::default(),
                 tsumugi_model::Set::To("b1"),
+                None,
             )
             .unwrap();
         store.cancel_local_issue(&id).unwrap();
@@ -2079,6 +2083,7 @@ async fn a_saved_task_keeps_its_bot_when_a_task_start_omits_it() {
     }
     let queued = start_local_issue(
         &context,
+        &caller,
         serde_json::from_value(json!({"issue": "1"})).unwrap(),
     )
     .await
@@ -2104,10 +2109,16 @@ async fn a_refused_task_start_leaves_its_bot_unchanged() {
             .unwrap();
     }
     let lead = |bot: &str| serde_json::from_value(json!({"issue": "1", "bot": bot})).unwrap();
-    assert!(start_local_issue(&context, lead("b2")).await.is_err());
-    start_local_issue(&context, lead("Reviewer")).await.unwrap();
     assert!(
-        start_local_issue(&context, lead("Another reviewer"))
+        start_local_issue(&context, &caller, lead("b2"))
+            .await
+            .is_err()
+    );
+    start_local_issue(&context, &caller, lead("Reviewer"))
+        .await
+        .unwrap();
+    assert!(
+        start_local_issue(&context, &caller, lead("Another reviewer"))
             .await
             .is_err()
     );
@@ -2293,4 +2304,261 @@ async fn an_agent_lists_only_a_projects_issues_when_it_names_the_project() {
         .collect();
     assert_eq!(titles, ["Checkout", "Fix the cart"]);
     assert_eq!(listed["issues"][0]["project"], "p1");
+}
+
+/// The environment the bots' homes are kept in, and the Home Chat of the bot
+/// `b1` of the project `p1` in it, made the caller. The project has a second
+/// bot `b3`, and an open task, and a project `p2` has an open task too.
+fn in_a_home_chat(
+    context: &Context,
+    dir: &Path,
+) -> (std::sync::Arc<crate::environment::Environment>, Session) {
+    let environment = crate::environment::Environment::at("task", dir).unwrap();
+    let projects = dir.join("environments").join("task").join("data/projects");
+    let mut store = context.store.lock().unwrap();
+    for project in ["p1", "p2"] {
+        store.create_project(project, project, "").unwrap();
+        let folder = projects.join(project).join("tasks").join("open");
+        std::fs::create_dir_all(&folder).unwrap();
+        store
+            .add_local_issue(tsumugi_model::NewLocalIssue {
+                project: Some(project.into()),
+                id: tsumugi_model::SessionId::new().to_string(),
+                dir: tsumugi_sys::fs::canonicalize(&folder).unwrap(),
+                title: format!("Task of {project}"),
+                body: String::new(),
+                priority: Default::default(),
+                after: Vec::new(),
+                bot: None,
+            })
+            .unwrap();
+    }
+    store
+        .create_bot("b1", "p1", "Reviewer", "", None, None)
+        .unwrap();
+    store
+        .create_bot("b3", "p1", "Releaser", "", None, None)
+        .unwrap();
+    let home = tsumugi_model::bot::home(&projects, "p1", "b1");
+    let (id, _) = store
+        .register(crate::delegation::store::NewSession {
+            parent: None,
+            agent: tsumugi_model::Agent::Codex,
+            profile: tsumugi_model::profile::ProfileId::builtin(tsumugi_model::Agent::Codex),
+            home: None,
+            name: "Home Chat".into(),
+            cwd: home,
+            launch: Settings::default(),
+            model: None,
+            permissions: Default::default(),
+            started_ms: 1,
+            name_given: false,
+            code: None,
+        })
+        .unwrap();
+    (environment, store.known(id).unwrap())
+}
+
+async fn queued_by(
+    environment: &std::sync::Arc<crate::environment::Environment>,
+    context: &Context,
+    caller: &Session,
+    asked: serde_json::Value,
+) -> tsumugi_model::LocalIssue {
+    let queued = crate::environment::run(
+        Some(environment.clone()),
+        start_local_issue(context, caller, serde_json::from_value(asked).unwrap()),
+    )
+    .await
+    .unwrap();
+    let id = queued["issue"]["id"].as_str().unwrap().to_owned();
+    context
+        .store
+        .lock()
+        .unwrap()
+        .local_issue_named(&id)
+        .unwrap()
+        .1
+}
+
+#[tokio::test]
+async fn a_task_queued_from_a_bots_home_chat_is_led_by_that_bot_and_names_the_chat_as_its_requester()
+ {
+    let (dir, context, caller, _) = conversation_watch("queue");
+    let (environment, chat) = in_a_home_chat(&context, dir.path());
+
+    let task = queued_by(&environment, &context, &chat, json!({"issue": "1"})).await;
+
+    assert_eq!(task.bot.as_deref(), Some("b1"));
+    let requester = task.requester.unwrap();
+    assert_eq!(
+        (
+            requester.session,
+            requester.bot.as_deref(),
+            requester.name.as_str()
+        ),
+        (chat.id, Some("b1"), "Reviewer")
+    );
+    assert_eq!(requester.holder, Some(chat.id));
+    {
+        let mut store = context.store.lock().unwrap();
+        store.cancel_local_issue(&task.id).unwrap();
+        store.reopen_local_issue(&task.id).unwrap();
+    }
+    // The issue as an agent or `tsumugi issue list --json` reads it names
+    // the requester.
+    let all = context
+        .store
+        .lock()
+        .unwrap()
+        .numbered_local_issues()
+        .unwrap();
+    let (number, listed) = all.iter().find(|(_, i)| i.id == task.id).unwrap();
+    let said = crate::local_issues::view(*number, listed, &all);
+    assert_eq!(said["requester"]["name"], "Reviewer");
+    assert_eq!(said["requester"]["bot"], "b1");
+    // A session that is no bot's Home Chat is a requester too, with no bot.
+    let other = queued_by(&environment, &context, &caller, json!({"issue": "1"}));
+    assert!(other.await.requester.is_some_and(|r| r.bot.is_none()));
+}
+
+#[tokio::test]
+async fn a_task_queued_from_a_home_chat_names_another_bot_or_none_as_asked() {
+    let (dir, context, _, _) = conversation_watch("queue");
+    let (environment, chat) = in_a_home_chat(&context, dir.path());
+
+    let other = queued_by(
+        &environment,
+        &context,
+        &chat,
+        json!({"issue": "1", "bot": "Releaser"}),
+    )
+    .await;
+    assert_eq!(other.bot.as_deref(), Some("b3"));
+    assert_eq!(other.requester.unwrap().bot.as_deref(), Some("b1"));
+    context
+        .store
+        .lock()
+        .unwrap()
+        .cancel_local_issue(&other.id)
+        .unwrap();
+    context
+        .store
+        .lock()
+        .unwrap()
+        .reopen_local_issue(&other.id)
+        .unwrap();
+
+    let none = queued_by(
+        &environment,
+        &context,
+        &chat,
+        json!({"issue": "1", "bot": "none"}),
+    )
+    .await;
+    assert_eq!(none.bot, None);
+    assert!(none.requester.is_some());
+}
+
+#[tokio::test]
+async fn a_task_of_another_project_than_the_bots_is_led_by_no_bot_unless_one_is_named() {
+    let (dir, context, _, _) = conversation_watch("queue");
+    let (environment, chat) = in_a_home_chat(&context, dir.path());
+
+    let task = queued_by(&environment, &context, &chat, json!({"issue": "2"})).await;
+
+    assert_eq!(task.project.as_deref(), Some("p2"));
+    assert_eq!(task.bot, None);
+    assert_eq!(task.requester.unwrap().session, chat.id);
+}
+
+#[tokio::test]
+async fn a_bot_saved_with_the_task_is_kept_when_a_home_chat_queues_it() {
+    let (dir, context, _, _) = conversation_watch("queue");
+    let (environment, chat) = in_a_home_chat(&context, dir.path());
+    {
+        let mut store = context.store.lock().unwrap();
+        let id = store.local_issue_named("1").unwrap().1.id;
+        store
+            .start_local_issue_as(
+                &id,
+                false,
+                Default::default(),
+                Default::default(),
+                tsumugi_model::Set::To("b3"),
+                None,
+            )
+            .unwrap();
+        store.cancel_local_issue(&id).unwrap();
+        store.reopen_local_issue(&id).unwrap();
+    }
+
+    let task = queued_by(&environment, &context, &chat, json!({"issue": "1"})).await;
+
+    assert_eq!(task.bot.as_deref(), Some("b3"));
+}
+
+#[tokio::test]
+async fn a_task_a_home_chat_saves_and_queues_is_led_by_its_bot_and_none_unless_named() {
+    let (dir, context, _, _) = conversation_watch("queue");
+    let (environment, chat) = in_a_home_chat(&context, dir.path());
+    let queue = |extra: serde_json::Value| {
+        let mut asked = json!({"project": "p1", "title": "Review", "body": "Check it"});
+        asked
+            .as_object_mut()
+            .unwrap()
+            .extend(extra.as_object().unwrap().clone());
+        let environment = environment.clone();
+        let (context, chat) = (&context, &chat);
+        async move {
+            let queued = crate::environment::run(
+                Some(environment),
+                start_task(context, chat, serde_json::from_value(asked).unwrap()),
+            )
+            .await
+            .unwrap();
+            let id = queued["issue"]["id"].as_str().unwrap().to_owned();
+            context
+                .store
+                .lock()
+                .unwrap()
+                .local_issue_named(&id)
+                .unwrap()
+                .1
+        }
+    };
+
+    let led = queue(json!({})).await;
+    assert_eq!(led.bot.as_deref(), Some("b1"));
+    assert_eq!(led.requester.as_ref().map(|r| r.session), Some(chat.id));
+    assert_eq!(queue(json!({"bot": "none"})).await.bot, None);
+    assert_eq!(
+        queue(json!({"bot": "Releaser"})).await.bot.as_deref(),
+        Some("b3")
+    );
+}
+
+#[tokio::test]
+async fn a_task_the_user_queues_keeps_the_bot_they_chose_and_has_no_requester() {
+    let (dir, context, _, _) = conversation_watch("queue");
+    let (environment, chat) = in_a_home_chat(&context, dir.path());
+    let asked = queued_by(&environment, &context, &chat, json!({"issue": "1"})).await;
+    assert!(asked.requester.is_some());
+    {
+        let mut store = context.store.lock().unwrap();
+        store.cancel_local_issue(&asked.id).unwrap();
+        store.reopen_local_issue(&asked.id).unwrap();
+    }
+
+    // The command line or the phone starts the saved task: no session's tool.
+    let queue = IssueQueue::new(&context.watched, context.root.clone(), Settings::default());
+    let (_, started) = crate::environment::run(
+        Some(environment),
+        queue.start_saved_task("1".into(), TaskLaunch::default()),
+    )
+    .await
+    .unwrap();
+
+    assert_eq!(started.requester, None);
+    assert_eq!(started.bot, asked.bot);
 }

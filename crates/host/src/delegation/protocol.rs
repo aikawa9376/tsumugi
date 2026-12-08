@@ -383,7 +383,7 @@ pub struct StartLocalIssue {
     /// The profile and model for supervised workers the leader starts in the task.
     #[serde(default)]
     pub worker: tsumugi_model::TryAs,
-    /// A bot of the task's project, by name, id or id prefix. Defaults to the bot already saved with the task.
+    /// A bot of the task's project, by name, id or id prefix, or `none` for a task led by no bot. Defaults to the bot already saved with the task, else to your own bot when you are a bot's Home Chat.
     #[serde(default)]
     pub bot: Option<String>,
 }
@@ -409,7 +409,7 @@ pub struct StartTask {
     /// The profile and model for supervised workers the leader starts in the task.
     #[serde(default)]
     pub worker: tsumugi_model::TryAs,
-    /// A bot of this project to lead the task, by name, id or id prefix.
+    /// A bot of this project to lead the task, by name, id or id prefix, or `none` for a task led by no bot. Defaults to your own bot when you are a bot's Home Chat of this project.
     #[serde(default)]
     pub bot: Option<String>,
 }
@@ -621,7 +621,7 @@ impl Outcome {
     }
 }
 
-/// Tell the session that opened you to supervise you how your work ended.
+/// Tell the session that supervises you, or that queued the task you lead, how your work ended.
 #[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ReportDone {

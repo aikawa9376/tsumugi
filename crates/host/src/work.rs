@@ -96,7 +96,7 @@ impl Work {
                         .then(|| replies.contains(&session.id))
                 }),
                 parent: listed.tree.opener(session).map(|opener| opener.id.clone()),
-                requester: None,
+                requester: session.requester.clone(),
             })
             .collect();
         sessions.sort_by(|a, b| a.id.cmp(&b.id));

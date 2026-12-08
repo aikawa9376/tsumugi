@@ -8,6 +8,7 @@ use tsumugi_term::tags;
 
 use super::Context;
 use super::serve::answer;
+use crate::delegation::store::Asker;
 use crate::delegation::{Code, Error, Result, Session, protocol};
 use crate::local_issues::{IssueQueue, TaskLaunch};
 use crate::starting::Stage;
@@ -103,11 +104,29 @@ pub(super) async fn create_local_issue(
     answer(saved?)
 }
 
+/// The session whose tool queues a task, as the task's requester: with its
+/// bot when it is that bot's Home Chat.
+async fn asker_of(context: &Context, caller: &Session) -> Result<Asker> {
+    let caller = caller.clone();
+    context
+        .call(move |store| {
+            let bot = store.bot_of_home_chat(&caller)?.map(|bot| bot.id);
+            Ok(Asker {
+                session: caller.id,
+                bot,
+            })
+        })
+        .await
+}
+
 pub(super) async fn start_local_issue(
     context: &Context,
+    caller: &Session,
     asked: protocol::StartLocalIssue,
 ) -> Result<Value> {
-    let queue = IssueQueue::new(&context.watched, context.root.clone(), context.settings()?);
+    let asker = asker_of(context, caller).await?;
+    let queue = IssueQueue::new(&context.watched, context.root.clone(), context.settings()?)
+        .asked_by(asker);
     let (number, issue) = queue
         .start_saved_task(
             asked.issue,
@@ -121,8 +140,14 @@ pub(super) async fn start_local_issue(
     queued_issue(context, number, issue).await
 }
 
-pub(super) async fn start_task(context: &Context, asked: protocol::StartTask) -> Result<Value> {
-    let queue = IssueQueue::new(&context.watched, context.root.clone(), context.settings()?);
+pub(super) async fn start_task(
+    context: &Context,
+    caller: &Session,
+    asked: protocol::StartTask,
+) -> Result<Value> {
+    let asker = asker_of(context, caller).await?;
+    let queue = IssueQueue::new(&context.watched, context.root.clone(), context.settings()?)
+        .asked_by(asker);
     let issue = tsumugi_model::NewLocalIssue {
         id: tsumugi_model::SessionId::new().to_string(),
         dir: Default::default(),
