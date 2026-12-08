@@ -250,8 +250,8 @@ again by the user loses the one it had.
 
 The work host tells the requester how the task ended, once for each end,
 whether or not its leader said anything: when the task is done, failed or
-cancelled, and again when it ended with worktrees left behind, which stand as
-unmerged ([tasks](projects.md#the-leader)). The notice names the task, how it
+cancelled, and again when it ended with worktrees left behind, which are told as
+unmerged or left ([tasks](projects.md#the-leader)). The notice names the task, how it
 ended, why when it failed, and which worktrees stayed. It reaches the
 requester as any message does, between its turns
 ([messages](opening-sessions.md#messages)), so a requester can end its turn
@@ -346,7 +346,10 @@ ends, but is itself never made to wait for a request already at work there.
 - A local issue's row marks a priority that is not normal and the issues it
   still waits for, and says no word of its state: the mark before it does,
   with the word in its tip.
-- A queued, a starting and a running issue each have a mark of their own.
+- A queued, a starting and a running issue each have a mark of their own, and
+  all three are marked blue as a session at work is.
+- A task is marked waiting only while its leader waits on you.
+- A task that ended keeps the mark of how it ended, whatever worktrees it left.
 - A local issue's row says it is local only beside GitHub's issues, and a
   task's row marks the bot that leads it.
 - The buttons of an issue's row show while the pointer is on it or it is

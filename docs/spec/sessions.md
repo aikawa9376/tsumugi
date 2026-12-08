@@ -489,22 +489,42 @@ Of the sessions whose turn ended, the work host tells those that wait for your
 reply from those that only reported. A turn waits for your reply when its agent
 called `await_reply` in that turn, or, without it, when the last paragraph of
 its last words ends with a question mark. Every other turn that ended is a
-report, which a phone shows as idle, outside what waits on you; a window marks
-it done, as below. The
-host reads the conversation of every agent it can read, and never takes a
+report, which every window and phone shows as idle, outside what waits on you.
+The host reads the conversation of every agent it can read, and never takes a
 session whose conversation it cannot read for one that waits. A question or a
 permission dialog waits on you as it always did, whatever the agent said.
 
-A session whose turn has finished is marked done, with a check, in the tree
-and in the strip of a window showing it, until it is viewed in this window;
-viewed, it shows as idle. A later turn finished out of view is marked done
-again. A window in the background views nothing, so its marks stay.
+## How a session is marked
+
+Every window marks a session as the phone does, in its row in the tree, in the
+Agents panel and the board, in its tab and in the strip of a window showing it,
+from what the work host says of it and nothing a window works out for itself.
+A session **needs you**, with an amber bell, when it waits on a dialog, a
+question, a permission or a login, whoever opened it, or when its turn ended
+waiting for your reply and it is no worker. A **worker** is a session another
+session opened for its work; the leader of a task a session queued is none, as
+its turn that ended still waits for your word about merging. The turn of a
+worker that ended, with a report or a question in words, goes to the session
+that opened it, and the worker stands as idle. The tip of the bell says which
+it is: a dialog and what it asks, or a reply.
+
+A session that works, is in the background behind a turn that ended or is
+starting is marked blue, starting as working is; one that failed, and one whose
+program exited, are marked red; one stopped to sleep is marked muted with a
+moon. A session whose turn ended with a report, and one waiting for the
+messages of its workers, stands as idle and has no mark. A session whose turn
+finished out of view has no mark of its own either: it is unread
+([below](#unread-sessions)).
+
+The counts the windows keep of the sessions, in the header, the tree's
+headings, the Agents panel and the board, count them as they are marked.
 
 ## Unread sessions
 
-A session whose turn finished out of view is **unread**, and so is one you
-marked unread: its row is drawn bold, and so are the rows of the worktree and
-the workspace that hold it, until the session is read. It is read once a
+A session whose turn finished out of view is **unread**, unless it is a worker,
+whose turn is reported to the session that opened it, and so is one you marked
+unread: its row is drawn bold, and so are the rows of the worktree and the
+workspace that hold it, until the session is read. It is read once a
 window that is in front shows it, never while the window is in the background
 or its tab is not shown. **Mark as unread** (`session.mark_unread`), on a
 session's row or its tab, marks a session unread by hand, whatever its state:

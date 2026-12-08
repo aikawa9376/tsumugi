@@ -148,9 +148,12 @@ branch is merged into the task's branch by the worker that asked for it; only
 the task's own worktree of a repository is merged into the repository's main
 checkout. It does not stand the task as unmerged when it stays.
 
-A task's leader waits on the user between its turns: while its session lives,
-the task stands as waiting for an answer, whether the leader's turn ended for
-a worker's report or for the user's reply about merging. The task ends when
+A task's leader waits between its turns: while its session lives, the task is
+at work. It stands as waiting only while the leader waits on the user, for a
+dialog or for a reply, as the leader's session does
+([how a session is marked](sessions.md#how-a-session-is-marked)); a leader whose
+turn ended with a report, or that waits for its workers' reports, leaves the task
+running. The task ends when
 the leader's session does: done when it is ended from Tsumugi, by the user,
 by `task.stop` or by the leader once the user agreed to close it, failed when
 it was lost with its terminal host or its program exited on its own.
@@ -159,13 +162,19 @@ When a task's leader ends, whether the task finished, failed or was stopped,
 the work host clears away its worktrees, with their branches, and every
 other worktree of those repositories that is done with, as a
 [cleanup](resource-limits.md#clearing-away-worktrees) does. A worktree whose
-work would be lost stays, and the task stands as unmerged: its row in the
-tree, the local issues and `tsumugi issue` say `unmerged` beside how it
-ended, and say which of its worktrees stayed and why. Before it ends, its
+work would be lost stays, and the task is told so: its row in the
+tree, the local issues and `tsumugi issue` say `unmerged` beside how it ended
+when a worktree stayed with commits the main checkout does not hold, and
+`worktree left` beside it when one stayed for another reason, with changes not
+committed, locked, detached or holding commits no remote has. They say which of
+its worktrees stayed and why. The row keeps the mark of how the task ended, and
+adds the mark of what stayed after its title. Before it ends, its
 leader asks the user whether to merge each worktree's branch into its main
 checkout, and merges those the user agrees to, so a task whose work is taken
 in ends without one. `worktree.merge` on the task's row merges what it left,
-the same way as on a worktree's row. It stays unmerged until those worktrees
+the same way as on a worktree's row, and once that merge is made the work host
+weighs the worktree again, so one that holds nothing that would be lost no
+longer keeps its task unmerged though its folder stays. It stays so until those worktrees
 are gone, deleted by the user or by a cleanup once nothing would be lost, or
 until its leader is started again. One a session or terminal still works in
 is weighed again once nothing does, and does not stand as unmerged while it
@@ -278,7 +287,9 @@ again until it is removed from the tree.
 - a task is taken off the lists only once nothing works on it, and is never deleted from its row
 - a task ends when its leader stops being at work
 - a task stays at work while its leader waits between turns
-- a task's leader reporting the end of a turn leaves the task waiting
+- a task's leader reporting the end of a turn leaves the task running
+- a task whose leader waits for a reply or on a dialog stands as waiting
+- a task whose leader waits for its workers leaves the task running
 - a task ends when its leader's session ends
 - a worktree a task's session asks for is made in the task's folder
 - a worktree a task's session asks for starts where the session is
@@ -291,8 +302,11 @@ again until it is removed from the tree.
 - an ended task with a worktree left behind is unmerged
 - a task's worktree left behind says why until its task works again
 - a worktree left behind and gone since leaves its task
-- a task that left a worktree behind is marked unmerged and says why
+- a task that left a worktree behind is marked after its title and says why, and keeps the mark of how it ended
 - a task that left a worktree behind is listed as unmerged with why
+- a task whose worktree stayed for another reason than commits not merged is left, not unmerged
+- a worktree merged into the main checkout leaves its task unmerged no more though its folder stays
+- a worktree merged with changes still not committed is left, and its task stays marked
 - the other worktrees done with go too but not those of a task at work
 - work merged into the main checkout goes though no remote has it
 - work a main checkout holds only while detached is not taken as merged
