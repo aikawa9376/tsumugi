@@ -114,9 +114,11 @@ keeps the answer given once it is answered. A message can be copied as it was
 written, and tells when it was said; a turn that ended tells how long it
 worked, when the agent recorded when it began and ended. A
 script Codex runs shows as the commands, edits and tools it ran. A Codex
-session whose terminal title does not name its conversation, and a Cursor or
-Antigravity session, are matched to the one each began in its directory, when that is
-unambiguous. Cursor records neither what a call returned nor when anything
+session whose terminal title does not name its conversation, and a Cursor
+session, are matched to the one each began in its directory, when that is
+unambiguous; an Antigravity session tells Tsumugi its own, and until it does is
+matched to the latest conversation Antigravity kept for its directory, in a
+folder that is not a Git repository too. Cursor records neither what a call returned nor when anything
 was said, so its calls open to what they were given alone.
 
 Reading keys move through the conversation rather than reaching the hidden

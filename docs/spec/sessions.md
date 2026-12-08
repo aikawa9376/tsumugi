@@ -149,11 +149,19 @@ prompt history are read from `~/.gemini/antigravity-cli/`, and its conversations
 are listed and resumed like the others ([resuming](#resuming-a-past-conversation)),
 but cannot be forked.
 
-Antigravity reads MCP servers from `~/.gemini/config/mcp_config.json`, so before
-an Antigravity session starts, once `agy` is found, Tsumugi registers its
-`tsumugi` server there while keeping every other server. A file that is not JSON
-is left as it is, and the session starts without Tsumugi's tools. Antigravity
-runs outside Tsumugi see the entry too, where the server offers no tools.
+Antigravity loads MCP servers and lifecycle hooks from plugins, so before an
+Antigravity session starts, once `agy` is found, Tsumugi writes its own plugin
+into the global customization of the work machine, naming the Tsumugi that
+starts the session, and keeps it current. The plugin carries Tsumugi's
+`tsumugi` server and hooks that tell Tsumugi which conversation the session
+holds and hand it the messages other sessions sent
+([messages](opening-sessions.md#messages)). It touches nothing else of the
+user's, and removes only the `tsumugi` entry an earlier Tsumugi wrote into the
+global `mcp_config.json`, so the server loads once; a file that is not JSON is
+left as it is. Antigravity runs outside Tsumugi load the plugin too, where the
+server offers no tools and the hooks do nothing. The session is told
+Tsumugi's instructions as it starts, and that it is woken by messages, so it
+ends its turn rather than looping on `wait`.
 
 ### Command agents
 

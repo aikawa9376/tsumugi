@@ -4,7 +4,7 @@
 
 Tsumugi が起動したセッションは、MCP サーバー `tsumugi` を通して Tsumugi の機能を道具として使えます。別のセッションを開く、ほかのセッションと話す、進み具合を記録する、issue を扱う、チェックを頼む、などです。このページの多くは **エージェントに日本語で頼めば使ってくれる** 機能です。あなたが直接操作する方法もあわせて書いています。
 
-Claude Code、Codex、Pi、OpenCode に加えて、Cursor CLI や Antigravity も同じ道具を使えます（Cursor は `~/.cursor/mcp.json` に、Antigravity は `~/.gemini/config/mcp_config.json` に、Tsumugi が作業マシンで `tsumugi` のサーバーを書き足します。ほかのサーバーはそのまま残し、JSON でないファイルは触りません）。
+Claude Code、Codex、Pi、OpenCode に加えて、Cursor CLI や Antigravity も同じ道具を使えます（Cursor は `~/.cursor/mcp.json` に、Antigravity は `~/.gemini/config/plugins/tsumugi/` に、Tsumugi が作業マシンで `tsumugi` のサーバーと hook のプラグインを書きます。ほかのサーバーやあなたの設定はそのまま残し、以前の Tsumugi が `~/.gemini/config/mcp_config.json` に書いた `tsumugi` の項目だけを消します。JSON でないファイルは触りません）。Antigravity にはメッセージが hook を通して届くので、待つときはターンを終えるだけで足ります。`wait` を繰り返さなくて構いません。
 
 ## エージェントが使える道具の一覧
 
