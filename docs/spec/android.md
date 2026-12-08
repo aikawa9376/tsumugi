@@ -136,7 +136,11 @@ takes one option shows its options as buttons; one that takes several shows
 them as checkboxes, which you tick before you go on. A call that asks several
 questions is answered one question after another, with each answer kept until
 the last is chosen, and then sent at once; the work host presses it into the
-session's dialog question by question and submits the dialog. A question
+session's dialog question by question and submits the dialog. The question is
+shown even when Claude Code has not written its call in the conversation, as
+the work host takes it from the call Claude Code told it of as it asked. A
+session started before the work host was updated is shown it only once the
+conversation holds the call. A question
 without options, and a permission dialog, is answered at a window; the session
 says so. A work machine too old for the answer says so when you send it, and
 the question stays to be answered at a window.
@@ -500,6 +504,7 @@ using the same signing key to begin receiving updates.
 - an answer that did not reach the session is told, and one that did is not
 - a question in the conversation marks the options picked and keeps words written by the user
 - a question waiting on the user is offered with its options, one question or several
+- a question Claude Code told the work host of and left out of the conversation is offered all the same, and only while it waits
 - a question the phone cannot press is left to a window
 - a question that takes several options is answered by ticking options, and one that takes one by choosing one
 - a call's questions are answered in turn and sent once the last is chosen

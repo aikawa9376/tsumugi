@@ -115,6 +115,14 @@ answered with nothing or with both a choice and words where it takes one, a
 number the dialog does not draw, and words with nothing in them. A host of
 version 22 or 23 knows only the first ask.
 
+A question with options that Claude Code asks is in the conversation the host
+reads as the call it is. When Claude Code has not written the call there by
+the time the session waits, the host adds the call its hook told it of as the
+conversation's last message, until the conversation holds the call, the call
+returns or the session stops waiting on the question. A client needs nothing
+more to draw it, and one of an older version draws it as it does any call of
+the conversation.
+
 ## Profiles with usage limits
 
 Work protocol 23 adds an ask that lists the profiles whose agent has usage
