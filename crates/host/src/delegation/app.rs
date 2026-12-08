@@ -222,6 +222,12 @@ pub async fn prepare(
     {
         tracing::warn!(%error, "Cursor was not given Tsumugi's MCP server");
     }
+    if request.agent == Agent::Antigravity
+        && let Err(error) =
+            tsumugi_agents::antigravity::mcp::register(&tsumugi_model::paths::home(), program)
+    {
+        tracing::warn!(%error, "Antigravity was not given Tsumugi's MCP server");
+    }
     let asked = tsumugi_agents::AgentContext {
         tsumugi: program.to_path_buf(),
         ..context

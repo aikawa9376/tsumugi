@@ -183,14 +183,6 @@ pub const CATALOG: &[CatalogEntry] = &[
     entry("codebuff", "Codebuff", &["codebuff"], Typed, "", ""),
     entry("mimo", "MiMo Code", &["mimo"], Flag, "--prompt", ""),
     entry(
-        "antigravity",
-        "Antigravity",
-        &["agy"],
-        Flag,
-        "--prompt-interactive",
-        "",
-    ),
-    entry(
         "qoder",
         "Qoder CLI",
         &["qodercli"],

@@ -257,12 +257,13 @@ letters, digits and `-`, starts with a letter or a digit, and is at most 64
 characters long; no two profiles share one. An id written by hand, or made
 from a name by an earlier version, is read as it is written and never
 rewritten. `agent` is `claude`, `codex`,
-`pi`, `opencode`, `cursor` or `generic`, and the profile holds options for that agent alone:
+`pi`, `opencode`, `cursor`, `antigravity` or `generic`, and the profile holds options for that agent alone:
 `[profiles.claude]` for Claude Code, `[profiles.codex]` for Codex,
 `[profiles.pi]` for Pi, `[profiles.opencode]` for OpenCode,
-`[profiles.cursor]` for Cursor CLI, `[profiles.generic]` for a command agent,
-each left out for the agent's options with nothing chosen. A `generic` profile
-names its program in `launch.command` and keeps no login of its own. `[profiles.launch]` says how
+`[profiles.cursor]` for Cursor CLI, `[profiles.antigravity]` for Antigravity,
+`[profiles.generic]` for a command agent,
+each left out for the agent's options with nothing chosen. An `antigravity` or `generic` profile
+keeps no login of its own, and a `generic` profile names its program in `launch.command`. `[profiles.launch]` says how
 the agent is started, as `[neovim]` does for Neovim. `poll_usage = false`
 stops every ask for the usage limits of the profile's login; left out, they
 are asked.

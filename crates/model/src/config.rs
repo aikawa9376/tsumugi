@@ -190,6 +190,22 @@ pub struct CursorOptions {
     pub sandbox: String,
 }
 
+/// How Antigravity CLI (`agy`) sessions start, in Antigravity's own terms.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(default, deny_unknown_fields)]
+pub struct AntigravityOptions {
+    /// Antigravity's model, as `agy models` lists it; empty for its own choice.
+    pub model: String,
+    /// Its reasoning effort: `low`, `medium`, `high`, `xhigh` or `max`; empty
+    /// for its own choice.
+    pub effort: String,
+    /// The execution mode it starts in: empty for its own setting,
+    /// `accept-edits`, `auto` or `plan`.
+    pub mode: String,
+    /// Whether terminal commands run in Antigravity's sandbox (`--sandbox`).
+    pub sandbox: bool,
+}
+
 /// How a command-line agent without an adapter of its own is handed the first
 /// prompt of a session.
 #[derive(

@@ -254,6 +254,13 @@ pub fn set_login(
     canonical: impl Fn(&Path) -> Option<PathBuf>,
 ) -> Result<(), String> {
     let at = position(settings, id)?;
+    let agent = settings.profiles[at].agent();
+    if matches!(agent, Agent::Antigravity | Agent::Generic) && login != Login::Terminal {
+        return Err(format!(
+            "{} keeps no login of its own; it always uses your terminal's login",
+            agent.label()
+        ));
+    }
     let held = |home: &Path| {
         settings
             .profiles

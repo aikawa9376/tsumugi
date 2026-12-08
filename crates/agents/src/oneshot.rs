@@ -22,12 +22,21 @@ pub const TIMEOUT: Duration = Duration::from_secs(300);
 /// The arguments that run `agent` once on `prompt`, with `extra` from the
 /// user's recipe ahead of it.
 pub fn print_args(agent: Agent, extra: &[String], prompt: &str) -> Vec<String> {
+    // `agy -p <prompt>` takes the immediately following token as the prompt,
+    // so recipe flags must precede `-p`.
+    if agent == Agent::Antigravity {
+        let mut args = extra.to_vec();
+        args.push("-p".into());
+        args.push(prompt.to_string());
+        return args;
+    }
     let (lead, separator): (&[&str], bool) = match agent {
         Agent::Claude => (&["-p"], true),
         Agent::Codex => (&["exec"], true),
         Agent::Pi => (&["-p"], false),
         Agent::OpenCode => (&["run"], false),
         Agent::Cursor => (&["-p"], false),
+        Agent::Antigravity => unreachable!(),
         // A command agent takes its prompt as it is.
         Agent::Generic => (&[], false),
     };
@@ -123,6 +132,10 @@ mod tests {
             assert_eq!(print_args(agent, &[], "go"), ["-p", "go"]);
         }
         assert_eq!(print_args(Agent::OpenCode, &[], "go"), ["run", "go"]);
+        assert_eq!(
+            print_args(Agent::Antigravity, &extra, "go"),
+            ["--model", "x", "-p", "go"]
+        );
     }
 
     #[test]

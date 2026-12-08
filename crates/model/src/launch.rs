@@ -87,6 +87,8 @@ pub enum CustomPermissions {
     },
     /// Cursor CLI's own mode and sandbox setting.
     Cursor { mode: String, sandbox: String },
+    /// Antigravity CLI's own execution mode and sandbox flag.
+    Antigravity { mode: String, sandbox: bool },
 }
 
 /// Where a launch's model came from.

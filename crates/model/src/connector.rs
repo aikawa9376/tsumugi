@@ -195,7 +195,7 @@ mod tests {
         for agent in [Agent::Claude, Agent::Codex, Agent::OpenCode] {
             assert!(taken_by(agent), "{agent:?}");
         }
-        for agent in [Agent::Pi, Agent::Cursor, Agent::Generic] {
+        for agent in [Agent::Pi, Agent::Cursor, Agent::Antigravity, Agent::Generic] {
             assert!(!taken_by(agent), "{agent:?}");
         }
     }

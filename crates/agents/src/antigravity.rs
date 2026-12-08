@@ -1,0 +1,390 @@
+//! Google Antigravity CLI (`agy`): started in its own terminal interface,
+//! asked for its available models, quota usage and login standing, and read
+//! back from the transcripts, metadata and prompt history it keeps under
+//! `~/.gemini/antigravity-cli/`.
+
+use std::time::Duration;
+
+use tsumugi_model::profile::LoginStanding;
+
+use super::*;
+
+mod history;
+pub mod mcp;
+mod models;
+mod past;
+mod transcript;
+mod usage;
+
+/// Where Antigravity CLI keeps its conversations, transcripts and prompt
+/// history under `home`. `agy` takes no environment variable to relocate it.
+fn root(home: &Path) -> PathBuf {
+    home.join(".gemini").join("antigravity-cli")
+}
+
+pub struct Antigravity;
+
+impl AgentAdapter for Antigravity {
+    fn agent(&self) -> Agent {
+        Agent::Antigravity
+    }
+
+    // `agy` takes no flag to append a system prompt, so Tsumugi's instructions
+    // are not passed on the command line.
+    fn instruction_args(&self, _instructions: &str) -> Vec<String> {
+        Vec::new()
+    }
+
+    // `agy` reads files referenced with `@` in the prompt; it takes no pasted
+    // image paths separately.
+    fn image_prompt(&self, text: &str, images: &[PathBuf]) -> String {
+        let mut prompt = text.to_string();
+        for image in images {
+            if !prompt.is_empty() {
+                prompt.push(' ');
+            }
+            prompt.push_str(&format!("@{}", image.display()));
+        }
+        prompt
+    }
+
+    fn program(&self) -> String {
+        "agy".into()
+    }
+
+    fn state_variable(&self) -> &'static str {
+        ""
+    }
+
+    fn denies(&self, _name: &str) -> bool {
+        false
+    }
+
+    fn login_args(&self) -> Vec<String> {
+        vec!["acp".into(), "--login".into()]
+    }
+
+    fn status_args(&self, _context: &AgentContext) -> Vec<String> {
+        vec!["usage".into(), "--json".into()]
+    }
+
+    fn standing(&self, code: Option<i32>, out: &str) -> LoginStanding {
+        if crate::login::missing(code) {
+            return LoginStanding::Missing;
+        }
+        if let Some(json) = crate::login::first_json(out) {
+            if json["status"].as_str() == Some("SUCCESS") && code == Some(0) {
+                return LoginStanding::LoggedIn;
+            }
+            let lower = out.to_ascii_lowercase();
+            if lower.contains("not logged in")
+                || lower.contains("login")
+                || lower.contains("sign in")
+                || lower.contains("unauthenticated")
+                || lower.contains("auth")
+            {
+                return LoginStanding::LoggedOut;
+            }
+        }
+        let lower = out.to_ascii_lowercase();
+        if code != Some(0)
+            && (lower.contains("not logged in")
+                || lower.contains("please log in")
+                || lower.contains("sign in")
+                || lower.contains("unauthenticated"))
+        {
+            return LoginStanding::LoggedOut;
+        }
+        LoginStanding::Unknown
+    }
+
+    fn capabilities(&self) -> Capabilities {
+        Capabilities {
+            command_probe: false,
+            usage_limits: true,
+            shell_bang: true,
+        }
+    }
+
+    fn models_within(
+        &self,
+        context: AgentContext,
+        dir: PathBuf,
+        timeout: Duration,
+    ) -> Probe<tsumugi_model::ProviderModel> {
+        let start = self.launch(&context, vec!["models".into()], Vec::new());
+        Box::pin(async move { models::probe(start, &dir, timeout).await })
+    }
+
+    fn usage(&self, context: AgentContext, home: PathBuf) -> Probe<crate::usage::Limit> {
+        let start = self.launch(&context, vec!["usage".into(), "--json".into()], Vec::new());
+        Box::pin(async move { usage::probe(start, &home, crate::usage::PROBE_TIMEOUT).await })
+    }
+
+    fn resume_args(&self, context: &AgentContext, conversation: &str) -> Option<Vec<String>> {
+        let mut args = options(context);
+        args.extend(["--resume".into(), conversation.into()]);
+        Some(args)
+    }
+
+    fn past(
+        &self,
+        context: &AgentContext,
+        home: &Path,
+        dir: Option<&Path>,
+    ) -> Vec<tsumugi_model::Past> {
+        crate::kept_in(context, past::read(&root(home), dir))
+    }
+
+    fn discover_conversation(
+        &self,
+        _context: AgentContext,
+        home: PathBuf,
+        cwd: PathBuf,
+        since_ms: u64,
+        taken: Vec<String>,
+    ) -> ConversationLookup {
+        let root = root(&home);
+        Box::pin(async move {
+            tokio::task::spawn_blocking(move || past::begun(&root, &cwd, since_ms, &taken))
+                .await
+                .ok()
+                .flatten()
+        })
+    }
+
+    fn transcript(
+        &self,
+        _context: &AgentContext,
+        home: &Path,
+        session: &tsumugi_model::Session,
+    ) -> Option<Box<dyn ConversationReader>> {
+        if session.session_id.is_empty() {
+            return None;
+        }
+        Some(Box::new(transcript::Transcript::open(
+            root(home),
+            session.session_id.clone(),
+            session.started_dir(),
+            home,
+        )))
+    }
+
+    fn preview(&self, past: &tsumugi_model::Past) -> Option<tsumugi_model::Preview> {
+        past::preview(past.log.as_deref()?)
+    }
+
+    fn search(
+        &self,
+        past: &tsumugi_model::Past,
+        words: &crate::Words,
+    ) -> Option<(tsumugi_model::Turn, usize)> {
+        crate::search::read(past.log.as_deref()?, words, past::turn)
+    }
+
+    fn history(&self, _context: &AgentContext, home: &Path, project: &Path) -> Vec<String> {
+        history::read(&root(home), project)
+    }
+
+    fn start_args(
+        &self,
+        context: &AgentContext,
+        _name: &str,
+        _conversation: &str,
+        prompt: &str,
+    ) -> Vec<String> {
+        let mut args = options(context);
+        if !prompt.is_empty() {
+            args.extend(["--prompt-interactive".into(), prompt.into()]);
+        }
+        args
+    }
+
+    fn rename_command(&self, name: &str) -> Option<String> {
+        let name = name.trim();
+        (!name.is_empty()).then(|| format!("/rename {name}"))
+    }
+}
+
+/// How a session runs, as `context` says.
+fn options(context: &AgentContext) -> Vec<String> {
+    let options = context.antigravity();
+    let mut args = Vec::new();
+    for (flag, value) in [
+        ("--model", &options.model),
+        ("--effort", &options.effort),
+        ("--mode", &options.mode),
+    ] {
+        if !value.trim().is_empty() {
+            args.extend([flag.into(), value.trim().into()]);
+        }
+    }
+    if options.sandbox {
+        args.push("--sandbox".into());
+    }
+    args
+}
+
+/// A session kept from changing anything: plan mode with sandbox enabled.
+pub fn read_only(context: &mut AgentContext) {
+    if let Some(options) = context.antigravity_mut() {
+        options.mode = "plan".into();
+        options.sandbox = true;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tsumugi_model::config::AntigravityOptions;
+    use tsumugi_model::profile::AgentOptions;
+
+    fn with(options: AntigravityOptions) -> AgentContext {
+        AgentContext {
+            options: AgentOptions::Antigravity(options),
+            ..AgentContext::builtin(Agent::Antigravity)
+        }
+    }
+
+    #[test]
+    fn a_session_starts_agy_with_prompt_interactive_when_a_prompt_is_given() {
+        let context = AgentContext::builtin(Agent::Antigravity);
+        assert_eq!(
+            Antigravity.start_args(&context, "fix", "", "read"),
+            ["--prompt-interactive", "read"]
+        );
+        assert!(Antigravity.start_args(&context, "fix", "", "").is_empty());
+        assert!(Antigravity.conversation().is_empty());
+        assert_eq!(Antigravity.program(), "agy");
+    }
+
+    #[test]
+    fn a_profile_s_model_effort_mode_and_sandbox_are_agy_s_own_flags() {
+        let context = with(AntigravityOptions {
+            model: " gemini-4-neon-high ".into(),
+            effort: "high".into(),
+            mode: "accept-edits".into(),
+            sandbox: true,
+        });
+        assert_eq!(
+            Antigravity.start_args(&context, "", "", "--help"),
+            [
+                "--model",
+                "gemini-4-neon-high",
+                "--effort",
+                "high",
+                "--mode",
+                "accept-edits",
+                "--sandbox",
+                "--prompt-interactive",
+                "--help"
+            ]
+        );
+    }
+
+    #[test]
+    fn a_conversation_resumes_by_its_id_with_profile_options() {
+        let context = with(AntigravityOptions {
+            model: "gemini-4-neon-high".into(),
+            ..AntigravityOptions::default()
+        });
+        assert_eq!(
+            Antigravity.resume_args(&context, "c0ffee").unwrap(),
+            ["--model", "gemini-4-neon-high", "--resume", "c0ffee"]
+        );
+    }
+
+    #[test]
+    fn a_read_only_session_runs_in_plan_mode_and_sandbox() {
+        let mut context = with(AntigravityOptions {
+            mode: "auto".into(),
+            sandbox: false,
+            ..AntigravityOptions::default()
+        });
+        read_only(&mut context);
+        assert_eq!(
+            Antigravity.start_args(&context, "", "", ""),
+            ["--mode", "plan", "--sandbox"]
+        );
+    }
+
+    #[test]
+    fn images_are_named_in_the_prompt_by_path() {
+        let images = [PathBuf::from("/tmp/a.png"), PathBuf::from("/tmp/b.png")];
+        assert_eq!(
+            Antigravity.image_prompt("look", &images),
+            "look @/tmp/a.png @/tmp/b.png"
+        );
+        assert_eq!(
+            Antigravity.image_prompt("", &images),
+            "@/tmp/a.png @/tmp/b.png"
+        );
+        assert!(Antigravity.image_pastes(&images).is_empty());
+    }
+
+    #[test]
+    fn standing_distinguishes_logged_in_logged_out_missing_and_unknown() {
+        assert_eq!(
+            Antigravity.standing(
+                Some(0),
+                r#"{"status":"SUCCESS","command":{"name":"usage"}}"#
+            ),
+            LoginStanding::LoggedIn
+        );
+        assert_eq!(
+            Antigravity.standing(Some(1), r#"{"status":"ERROR","message":"Not logged in"}"#),
+            LoginStanding::LoggedOut
+        );
+        assert_eq!(Antigravity.standing(Some(127), ""), LoginStanding::Missing);
+        assert_eq!(
+            Antigravity.standing(Some(1), "unexpected failure"),
+            LoginStanding::Unknown
+        );
+    }
+
+    #[test]
+    fn the_screen_tells_whether_antigravity_works_asks_or_waits_at_its_input() {
+        use crate::testing::screen;
+        use tsumugi_model::{StartupReadiness, State, Wait};
+        for (shown, state) in [
+            ("Thinking... (esc to interrupt)", Some(State::Working)),
+            ("❯ Type a message\n/ for commands", Some(State::Idle)),
+            (
+                "Run command?\nAllow once  Always allow  Deny",
+                Some(State::Waiting(Wait::Permission)),
+            ),
+            (
+                "Select a model\nEnter to select · Esc to cancel",
+                Some(State::Waiting(Wait::Input)),
+            ),
+            ("Loading Antigravity...", None),
+        ] {
+            assert_eq!(Antigravity.screen_state(&screen(shown)), state, "{shown:?}");
+        }
+        assert_eq!(
+            Antigravity.startup_readiness(&screen("❯ Type a message")),
+            Some(StartupReadiness::Ready)
+        );
+        assert!(Antigravity.dialog_open(&screen("Enter to select · Esc to cancel")));
+        assert!(!Antigravity.dialog_open(&screen("Thinking... (esc to interrupt)")));
+        assert!(!Antigravity.dialog_open(&screen("❯ Type a message")));
+    }
+
+    #[test]
+    fn capabilities_login_and_rename_match_agy() {
+        let capabilities = Antigravity.capabilities();
+        assert!(!capabilities.command_probe);
+        assert!(capabilities.usage_limits);
+        assert!(capabilities.shell_bang);
+        assert_eq!(Antigravity.login_args(), ["acp", "--login"]);
+        assert_eq!(
+            Antigravity.status_args(&AgentContext::builtin(Agent::Antigravity)),
+            ["usage", "--json"]
+        );
+        assert_eq!(
+            Antigravity.rename_command(" fix "),
+            Some("/rename fix".into())
+        );
+        assert_eq!(Antigravity.rename_command("   "), None);
+    }
+}

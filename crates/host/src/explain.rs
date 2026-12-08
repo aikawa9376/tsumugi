@@ -10,7 +10,7 @@ use tsumugi_model::{Agent, StartupReadiness, State};
 use crate::watch::hold::Shown;
 use crate::watch::sessions::{self, Overrule};
 
-pub(crate) const USAGE: &str = "usage: tsumugi session explain <session> [--json] | tsumugi session explain --file <path> --agent <claude|codex|pi|opencode> [--json]";
+pub(crate) const USAGE: &str = "usage: tsumugi session explain <session> [--json] | tsumugi session explain --file <path> --agent <claude|codex|pi|opencode|cursor|antigravity> [--json]";
 
 /// How many of the screen's last rows an explanation shows.
 const TAIL: usize = 20;

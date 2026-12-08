@@ -297,11 +297,22 @@ The profiles sessions start from, each `[[profiles]]` table one of them ([settin
 
 | Setting | Type | Default | Description |
 | --- | --- | --- | --- |
-| `profiles.agent` | one of `claude`, `codex`, `pi`, `opencode`, `cursor`, `generic` |  | The agent it starts, `claude`, `codex`, `pi`, `opencode`, `cursor` or `generic`, any other command-line agent, whose program is `launch.command`. |
+| `profiles.agent` | one of `claude`, `codex`, `pi`, `opencode`, `cursor`, `antigravity`, `generic` |  | The agent it starts, `claude`, `codex`, `pi`, `opencode`, `cursor`, `antigravity` or `generic`, any other command-line agent, whose program is `launch.command`. |
 | `profiles.home` | string |  | The folder of its own its agent keeps its login, history and settings in, as an absolute path without `~`, `.` or `..` and with no `/` doubled or at its end, which no other profile names; it is fixed when the login is made, since the CLIs tell logins apart by it as it is written. Left out, the agent runs in its own environment, shared with the terminal. |
 | `profiles.id` | string |  | The profile's id, a key kept when it is renamed and never shown: lowercase letters, digits and `-`; drawn at random for a new profile. |
 | `profiles.name` | string | `""` | What the profile is called; empty for its id. |
 | `profiles.poll_usage` | boolean |  | Whether the account's usage limits are asked of the agent; `false` stops every query for this login. Left out, they are asked. |
+
+### `[profiles.antigravity]`
+
+Antigravity's model, reasoning effort, mode and sandbox, for an `antigravity` profile; empty values leave Antigravity's own settings in effect.
+
+| Setting | Type | Default | Description |
+| --- | --- | --- | --- |
+| `profiles.antigravity.effort` | string | `""` | Its reasoning effort: `low`, `medium`, `high`, `xhigh` or `max`; empty for its own choice. |
+| `profiles.antigravity.mode` | string | `""` | The execution mode it starts in: empty for its own setting, `accept-edits`, `auto` or `plan`. |
+| `profiles.antigravity.model` | string | `""` | Antigravity's model, as `agy models` lists it; empty for its own choice. |
+| `profiles.antigravity.sandbox` | boolean | `false` | Whether terminal commands run in Antigravity's sandbox (`--sandbox`). |
 
 ### `[profiles.claude]`
 
@@ -469,6 +480,23 @@ via_shell = false
 model = ""
 mode = ""
 sandbox = ""
+
+[[profiles]]
+id = "antigravity"
+name = "Antigravity"
+agent = "antigravity"
+
+[profiles.launch]
+command = []
+via_shell = false
+
+[profiles.launch.env]
+
+[profiles.antigravity]
+model = ""
+effort = ""
+mode = ""
+sandbox = false
 ```
 
 ## `[shell]`

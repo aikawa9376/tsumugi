@@ -449,7 +449,7 @@ fn channel_warning_keys(
 /// Whether `agent`'s conversation is found by its terminal's title or by
 /// the conversation it began, for nothing Tsumugi gave it tags it.
 fn looked_up(agent: Agent) -> bool {
-    matches!(agent, Agent::Codex | Agent::Cursor)
+    matches!(agent, Agent::Codex | Agent::Cursor | Agent::Antigravity)
 }
 
 #[cfg(test)]
