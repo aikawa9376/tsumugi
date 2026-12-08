@@ -849,11 +849,30 @@ fn supervised_prompt(prompt: &str, supervisor: &Session) -> String {
     )
 }
 
+/// The question with options the caller's agent is about to ask the user,
+/// or has had answered, kept for the conversation the work host reads.
+pub(super) fn asking(caller: &Session, asked: protocol::Asking) -> Result<Value> {
+    let Some(terminal) = caller.terminal else {
+        return Ok(Value::Null);
+    };
+    let session = tsumugi_model::daemon::hex(terminal);
+    if asked.done {
+        crate::asked::answered(&session, &asked.call);
+    } else {
+        crate::asked::ask(&session, &asked.call, asked.input);
+    }
+    Ok(Value::Null)
+}
+
 /// What the caller's agent is told as a prompt arrives or once its
 /// conversation was cleared: of its session's name, and, while nothing is on
 /// its timeline, to record the plan of its work there. Nothing when neither
 /// applies.
 pub(super) async fn prompted(context: &Context, caller: &Session, cleared: bool) -> Result<Value> {
+    // A prompt typed answers or dismisses a question that was waiting.
+    if let Some(terminal) = caller.terminal {
+        crate::asked::forget(&tsumugi_model::daemon::hex(terminal));
+    }
     let naming = naming(context, caller, cleared).await?;
     let code = caller.code.clone();
     let empty = context

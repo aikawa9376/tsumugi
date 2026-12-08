@@ -103,6 +103,9 @@ pub enum Command {
     /// A file the caller's agent is about to write, or has just written,
     /// with one of its own tools, told by the hooks around the tool.
     Writing(Writing),
+    /// A question the caller's agent is about to ask the user, or has had
+    /// answered, told by the hooks around the tool.
+    Asking(Asking),
     /// Name the caller's own session anew.
     Rename(Rename),
     /// End the caller's own session, once its user agreed, or a session the
@@ -702,6 +705,19 @@ pub struct Writing {
     /// The tool's call, which ties the read after to the one before.
     pub call: String,
     /// Read after the write rather than before it.
+    pub done: bool,
+}
+
+/// A question with options an agent asks the user with one of its tools,
+/// told before and after, as its conversation may not hold the call while
+/// the user is asked.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Asking {
+    /// The tool's call, which ties the one after to the one before.
+    pub call: String,
+    /// What the tool is given: the questions and their options.
+    pub input: Value,
+    /// Told after the question was answered rather than before it is asked.
     pub done: bool,
 }
 

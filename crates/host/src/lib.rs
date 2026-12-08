@@ -4,6 +4,7 @@
 //! on disk from one run to the next.
 
 mod appearance;
+mod asked;
 mod asks;
 mod attachments;
 mod attempts;

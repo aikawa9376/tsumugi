@@ -11,6 +11,7 @@ use serde_json::Value;
 pub use tsumugi_model::links::*;
 
 mod conversation;
+pub use conversation::call_message;
 mod scan;
 use scan::*;
 

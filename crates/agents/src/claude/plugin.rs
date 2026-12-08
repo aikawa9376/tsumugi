@@ -27,10 +27,14 @@ pub const WRITING_TOOLS: [&str; 3] = ["Edit", "MultiEdit", "Write"];
 /// The tools that can leave Claude Code in another directory than before.
 const MOVING_TOOLS: [&str; 3] = ["Bash", "EnterWorktree", "ExitWorktree"];
 
+/// The tool Claude Code asks the user a question with.
+pub const ASKING_TOOL: &str = "AskUserQuestion";
+
 /// The hooks that ask `program` what to tell Claude: once a conversation is
 /// cleared and as each prompt arrives; that tell it of each file Claude
-/// is about to write and has written; and that tell it where Claude is
-/// after a tool that can move it.
+/// is about to write and has written; that tell it where Claude is
+/// after a tool that can move it; and that tell it of each question Claude
+/// is about to ask and has had answered.
 fn hooks(program: &Path) -> String {
     let asked = serde_json::json!([{
         "type": "command",
@@ -40,10 +44,14 @@ fn hooks(program: &Path) -> String {
     let hooks = serde_json::json!({"hooks": {
         "SessionStart": [{"matcher": "clear", "hooks": asked}],
         "UserPromptSubmit": [{"hooks": asked}],
-        "PreToolUse": [{"matcher": WRITING_TOOLS.join("|"), "hooks": asked}],
+        "PreToolUse": [
+            {"matcher": WRITING_TOOLS.join("|"), "hooks": asked},
+            {"matcher": ASKING_TOOL, "hooks": asked},
+        ],
         "PostToolUse": [
             {"matcher": WRITING_TOOLS.join("|"), "hooks": asked},
             {"matcher": MOVING_TOOLS.join("|"), "hooks": asked},
+            {"matcher": ASKING_TOOL, "hooks": asked},
         ],
     }});
     serde_json::to_string_pretty(&hooks).expect("the hooks are JSON")
@@ -123,6 +131,24 @@ mod tests {
         let after = &hooks["hooks"]["PostToolUse"][1];
         assert_eq!(after["matcher"], "Bash|EnterWorktree|ExitWorktree");
         assert_eq!(after["hooks"][0]["command"], "/bin/tsumugi mcp hook");
+    }
+
+    #[test]
+    fn the_plugin_tells_tsumugi_of_each_question_before_and_after_it_is_asked() {
+        let dir = tempfile::tempdir().unwrap();
+        install(Path::new("/bin/tsumugi"), dir.path()).unwrap();
+        let hooks: serde_json::Value = serde_json::from_str(
+            &std::fs::read_to_string(dir.path().join("hooks/hooks.json")).unwrap(),
+        )
+        .unwrap();
+        for (event, at) in [("PreToolUse", 1), ("PostToolUse", 2)] {
+            let around = &hooks["hooks"][event][at];
+            assert_eq!(around["matcher"], "AskUserQuestion", "{event}");
+            assert_eq!(
+                around["hooks"][0]["command"], "/bin/tsumugi mcp hook",
+                "{event}"
+            );
+        }
     }
 
     #[test]
