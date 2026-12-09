@@ -14,6 +14,7 @@
 .local-issue-priority.high { color: var(--fail); }
 .local-issue-priority-select { width: auto; min-width: 150px; margin-right: auto; }
 .local-issue-request { white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
+.local-issue-reference { color: var(--run); text-decoration: underline; }
 .local-issue-directory { color: var(--text-3); font: var(--ui-font-caption) var(--mono); margin: 6px 0; overflow-wrap: anywhere; }
 .local-issue-form { display: flex; flex-direction: column; gap: 8px; }
 .local-issue-form label { color: var(--text-2); font-size: var(--ui-font-small); }
