@@ -68,38 +68,86 @@ fn transcript(
     }
 }
 
+/// The lane of a session in `state` of an otherwise bare tree, `asking` being
+/// the sessions whose turn that ended the host judged to wait for a reply.
+fn lane(
+    session: tsumugi_model::testing::SessionBuilder,
+    asking: Option<&[&str]>,
+    unread: bool,
+    quiet_ms: u64,
+) -> Lane {
+    let session = session.cwd("/r").build();
+    let replies: Option<std::collections::BTreeSet<String>> =
+        asking.map(|ids| ids.iter().map(|id| id.to_string()).collect());
+    let standing = crate::standing::of(&session, replies.as_ref());
+    lane_of(&standing, session.state == State::Done, unread, quiet_ms)
+}
+
 #[test]
-fn a_state_stands_in_the_lane_of_what_it_asks_of_the_user() {
-    let quiet = 0;
-    for (state, unread, lane) in [
-        (State::Waiting(Wait::Permission), false, Lane::NeedsYou),
-        (State::Waiting(Wait::Input), false, Lane::NeedsYou),
-        (State::Failed, false, Lane::NeedsYou),
-        (State::Starting, false, Lane::Working),
-        (State::Working, false, Lane::Working),
-        (State::Background, false, Lane::Working),
-        (State::Done, true, Lane::Done),
-        (State::Done, false, Lane::Done),
-        (State::Idle, false, Lane::Idle),
+fn a_session_stands_in_the_lane_of_what_it_asks_of_the_user() {
+    use tsumugi_model::Rest;
+    let on = |state: State| session("s").state(state);
+    for (session, asking, lane_is) in [
+        (on(State::Waiting(Wait::Permission)), None, Lane::NeedsYou),
+        (
+            on(State::Waiting(Wait::Input)),
+            Some(&[][..]),
+            Lane::NeedsYou,
+        ),
+        (on(State::Failed), None, Lane::NeedsYou),
+        (on(State::Done), Some(&["s"][..]), Lane::NeedsYou),
+        (on(State::Done), None, Lane::NeedsYou),
+        (on(State::Starting), None, Lane::Working),
+        (on(State::Working), None, Lane::Working),
+        (on(State::Background), None, Lane::Working),
+        (on(State::Done), Some(&[][..]), Lane::Done),
+        (on(State::Idle), None, Lane::Idle),
+        (on(State::Awaiting), None, Lane::Idle),
+        (
+            on(State::Done).rest(Rest::Hibernated),
+            Some(&["s"][..]),
+            Lane::Idle,
+        ),
+        (on(State::Working).rest(Rest::Exited), None, Lane::Idle),
     ] {
-        assert_eq!(lane_of(&state, unread, quiet), lane, "{state:?} {unread}");
+        assert_eq!(
+            lane(session.clone(), asking, false, 0),
+            lane_is,
+            "{session:?}"
+        );
     }
 }
 
 #[test]
-fn a_finished_session_goes_idle_once_it_has_been_quiet_for_half_an_hour_and_not_before() {
-    let done = State::Done;
-    assert_eq!(lane_of(&done, false, IDLE_AFTER_MS - 1), Lane::Done);
-    assert_eq!(lane_of(&done, false, IDLE_AFTER_MS), Lane::Idle);
-    // One the user has not seen stays where it asks to be looked at.
-    assert_eq!(lane_of(&done, true, IDLE_AFTER_MS * 10), Lane::Done);
+fn a_turn_that_only_reported_goes_idle_once_it_has_been_quiet_for_half_an_hour_and_not_before() {
+    let done = || session("s").state(State::Done);
+    let reported = Some(&[][..]);
+    assert_eq!(lane(done(), reported, false, IDLE_AFTER_MS - 1), Lane::Done);
+    assert_eq!(lane(done(), reported, false, IDLE_AFTER_MS), Lane::Idle);
+    // One marked unread stays where it asks to be looked at.
+    assert_eq!(lane(done(), reported, true, IDLE_AFTER_MS * 10), Lane::Done);
     // Work and waiting are never quiet.
     assert_eq!(
-        lane_of(&State::Working, false, IDLE_AFTER_MS * 10),
+        lane(
+            session("s").state(State::Working),
+            None,
+            false,
+            IDLE_AFTER_MS * 10
+        ),
         Lane::Working
     );
     assert_eq!(
-        lane_of(&State::Waiting(Wait::Input), false, IDLE_AFTER_MS * 10),
+        lane(
+            session("s").state(State::Waiting(Wait::Input)),
+            None,
+            false,
+            IDLE_AFTER_MS * 10
+        ),
+        Lane::NeedsYou
+    );
+    // A turn waiting for a reply asks for the user, however quiet.
+    assert_eq!(
+        lane(done(), Some(&["s"][..]), false, IDLE_AFTER_MS * 10),
         Lane::NeedsYou
     );
 }

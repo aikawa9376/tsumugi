@@ -698,10 +698,7 @@ fn a_session_starting_to_wait_in_a_muted_workspace_is_not_told_of_but_still_show
     let state = run.state();
     let tree = state.hosts.own().work.as_ref().unwrap().tree.tree();
     let (_, _, a) = tree.find("a").unwrap();
-    assert!(matches!(
-        state.tree.completions.state(a),
-        tsumugi_model::State::Waiting(_)
-    ));
+    assert!(matches!(a.state, tsumugi_model::State::Waiting(_)));
 }
 
 #[test]

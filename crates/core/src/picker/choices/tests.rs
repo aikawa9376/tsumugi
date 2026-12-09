@@ -185,6 +185,7 @@ fn every_session_is_offered_in_the_sidebar_s_order_with_where_it_runs_and_how_it
         offered(&sessions(
             &EnvironmentId::default(),
             &tree(),
+            None,
             &Completions::default(),
             &Changes::default()
         )),
@@ -201,6 +202,7 @@ fn a_session_is_found_by_its_name_or_by_where_it_runs() {
     let all = sessions(
         &EnvironmentId::default(),
         &tree(),
+        None,
         &Completions::default(),
         &Changes::default(),
     );
@@ -227,6 +229,7 @@ fn a_session_named_by_the_query_comes_before_one_that_only_runs_where_it_says() 
         &sessions(
             &EnvironmentId::default(),
             &t,
+            None,
             &Completions::default(),
             &Changes::default(),
         ),
@@ -272,6 +275,7 @@ fn the_sessions_come_before_the_directories_each_ranked_among_its_own() {
     let all = sessions(
         &EnvironmentId::default(),
         &tree(),
+        None,
         &Completions::default(),
         &Changes::default(),
     );
@@ -289,6 +293,7 @@ fn each_group_keeps_no_more_than_the_cap() {
     let all = sessions(
         &EnvironmentId::default(),
         &tree(),
+        None,
         &Completions::default(),
         &Changes::default(),
     );
@@ -302,6 +307,7 @@ fn a_scratch_session_is_offered_above_everything_while_the_query_answers_to_it()
     let all = sessions(
         &EnvironmentId::default(),
         &tree(),
+        None,
         &Completions::default(),
         &Changes::default(),
     );
@@ -318,6 +324,7 @@ fn each_group_is_headed_once_above_its_first_row() {
     let all = sessions(
         &EnvironmentId::default(),
         &tree(),
+        None,
         &Completions::default(),
         &Changes::default(),
     );
@@ -345,6 +352,7 @@ fn a_row_draws_a_directory_by_its_short_path_a_session_by_its_name_and_place_and
     let all = sessions(
         &EnvironmentId::default(),
         &tree(),
+        None,
         &Completions::default(),
         &Changes::default(),
     );
@@ -553,6 +561,7 @@ fn a_query_naming_a_state_offers_only_sessions() {
     let all = sessions(
         &EnvironmentId::default(),
         &tree(),
+        None,
         &Completions::default(),
         &Changes::default(),
     );
@@ -586,13 +595,22 @@ fn the_terms_naming_states_are_taken_out_of_what_is_matched() {
 }
 
 #[test]
-fn a_finished_session_the_user_has_seen_is_offered_as_idle() {
+fn a_report_the_user_marked_unread_is_offered_as_done_and_one_not_as_idle() {
     let t = testing::tree()
         .session(session("d").cwd("/w/api").state(State::Done))
         .session(session("u").cwd("/w/api").state(State::Done))
         .build();
-    let seen = Completions::default().updated(&t, Some(Viewed::Session("d")));
-    let found = sessions(&EnvironmentId::default(), &t, &seen, &Changes::default());
+    let seen = Completions::default()
+        .updated(&t, Some(Viewed::Session("d")))
+        .marked_unread("u");
+    let replies = std::collections::BTreeSet::new();
+    let found = sessions(
+        &EnvironmentId::default(),
+        &t,
+        Some(&replies),
+        &seen,
+        &Changes::default(),
+    );
     assert_eq!(
         found
             .iter()
@@ -616,4 +634,61 @@ fn every_source_is_named_by_its_badge() {
     assert_eq!(Source::Tree.label(), "tree");
     assert_eq!(Source::Recent.label(), "recent");
     assert_eq!(Source::Ghq.label(), "ghq");
+}
+
+#[test]
+fn a_turn_that_waits_for_a_reply_is_offered_as_waiting_and_one_that_reported_as_idle() {
+    let t = testing::tree()
+        .session(session("asks").cwd("/w/api").state(State::Done))
+        .session(session("reports").cwd("/w/api").state(State::Done))
+        .build();
+    let seen =
+        Completions::default().updated(&t, Some(crate::completion::Viewed::Session("reports")));
+    let replies: std::collections::BTreeSet<String> = ["asks".to_owned()].into();
+    let found = sessions(
+        &EnvironmentId::default(),
+        &t,
+        Some(&replies),
+        &seen,
+        &Changes::default(),
+    );
+    assert_eq!(
+        found
+            .iter()
+            .map(|s| (s.id.as_str(), s.state))
+            .collect::<Vec<_>>(),
+        [("asks", "waiting"), ("reports", "idle")]
+    );
+}
+
+#[test]
+fn a_hibernated_session_and_one_whose_program_exited_are_offered_as_they_are_marked() {
+    let t = testing::tree()
+        .session(
+            session("sleeps")
+                .cwd("/w/api")
+                .state(State::Done)
+                .rest(tsumugi_model::Rest::Hibernated),
+        )
+        .session(
+            session("exited")
+                .cwd("/w/api")
+                .state(State::Working)
+                .rest(tsumugi_model::Rest::Exited),
+        )
+        .build();
+    let found = sessions(
+        &EnvironmentId::default(),
+        &t,
+        None,
+        &Completions::default(),
+        &Changes::default(),
+    );
+    assert_eq!(
+        found
+            .iter()
+            .map(|s| (s.id.as_str(), s.state))
+            .collect::<Vec<_>>(),
+        [("sleeps", "hibernated"), ("exited", "exited")]
+    );
 }

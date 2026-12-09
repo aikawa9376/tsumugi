@@ -62,6 +62,8 @@
 .issue-mark { display: inline-flex; flex: none; align-items: center; gap: 2px; font-size: var(--ui-font-tiny); font-variant-numeric: tabular-nums; }
 .issue-mark.priority-high { color: var(--wait); }
 .issue-mark.priority-low { color: var(--text-3); }
+.issue-mark.unmerged { color: var(--wait); }
+.issue-mark.left { color: var(--text-3); }
 .list-row.local-issue-row .list-row-name { flex: 1 1 auto; min-width: 5em; }
 /* Starting an issue and taking it off the list show while the pointer is on the row or it is selected. */
 .list-row .local-issue-action { display: none; }

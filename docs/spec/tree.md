@@ -573,9 +573,8 @@ marked with it:
 - the folders in each folder the settings list for the picker
   ([settings](settings.md#settingstoml)).
 
-A session stands as its row in the tree shows it, a finished one the user has
-seen as idle. With nothing typed, the sessions are listed by how much they
-need the user, those waiting on the user first and those finished unseen
+A session stands as its row in the tree shows it. With nothing typed, the sessions are listed by how much they
+need the user, those waiting on the user first and those unread
 next, and of those that stand alike the one the window last saw change comes
 first. The tree keeps its own order.
 
@@ -666,7 +665,7 @@ picker. `Ctrl+q }` and `Ctrl+q {` open a session of the next and the
 previous workspace without asking, the one last shown there.
 
 `Mod+j` goes round every session of every machine, those that need you
-first: the sessions waiting on you, then those finished unseen, then the rest
+first: the sessions waiting on you, then those unread, then the rest
 in the tree's order; `Mod+k` goes round the other way. It moves the tree's
 cursor to the session's own row, unfolding the way to it and showing its
 worktree again where a filter left it out, and shows the session as moving

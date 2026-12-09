@@ -23,7 +23,7 @@
 .agent-total.waiting { color: var(--wait); }
 .agent-total.failed { color: var(--fail); }
 .agent-total.idle { color: var(--text-3); }
-.agent-total.done { color: var(--done); }
+.agent-total.resting { color: var(--text-3); opacity: 0.7; }
 .agents-list { flex: 1; min-height: 0; overflow-y: auto; padding: 4px 0 12px; }
 .agents-empty { padding: 14px 12px; font-size: var(--ui-font-small); color: var(--text-3); }
 .agents-environment { display: flex; align-items: center; gap: 6px; padding: 10px 12px 6px; font-size: var(--ui-font-tiny); color: var(--text-3); overflow-wrap: anywhere; }

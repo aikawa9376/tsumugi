@@ -502,8 +502,9 @@ from what the work host says of it and nothing a window works out for itself.
 A session **needs you**, with an amber bell, when it waits on a dialog, a
 question, a permission or a login, whoever opened it, or when its turn ended
 waiting for your reply and it is no worker. A **worker** is a session another
-session opened for its work; the leader of a task a session queued is none, as
-its turn that ended still waits for your word about merging. The turn of a
+session opened for its work, whether that one is still listed or not; the
+leader of a task a session queued is none, as its turn that ended still waits
+for your word about merging. The turn of a
 worker that ended, with a report or a question in words, goes to the session
 that opened it, and the worker stands as idle. The tip of the bell says which
 it is: a dialog and what it asks, or a reply.
@@ -512,19 +513,22 @@ A session that works, is in the background behind a turn that ended or is
 starting is marked blue, starting as working is; one that failed, and one whose
 program exited, are marked red; one stopped to sleep is marked muted with a
 moon. A session whose turn ended with a report, and one waiting for the
-messages of its workers, stands as idle and has no mark. A session whose turn
-finished out of view has no mark of its own either: it is unread
-([below](#unread-sessions)).
+messages of its workers, stands as idle and has no mark; no check marks a turn
+that finished.
 
 The counts the windows keep of the sessions, in the header, the tree's
 headings, the Agents panel and the board, count them as they are marked.
 
 ## Unread sessions
 
-A session whose turn finished out of view is **unread**, unless it is a worker,
-whose turn is reported to the session that opened it, and so is one you marked
-unread: its row is drawn bold, and so are the rows of the worktree and the
-workspace that hold it, until the session is read. It is read once a
+A session that needs you and that no window has shown since is **unread**, and
+so is one you marked unread: its row is drawn bold, and so are the rows of the
+worktree and the workspace that hold it, until the session is read. Only what
+asks something of you is unread, a dialog it waits on or a turn that ended
+waiting for your reply ([how a session is marked](#how-a-session-is-marked));
+a turn that ended with a report, and a worker's turn that ended, are not,
+whatever the user has seen of them. Seeing a session reads it, though it goes
+on needing you until you answer. It is read once a
 window that is in front shows it, never while the window is in the background
 or its tab is not shown. **Mark as unread** (`session.mark_unread`), on a
 session's row or its tab, marks a session unread by hand, whatever its state:

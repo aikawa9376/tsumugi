@@ -4,14 +4,14 @@
 use std::path::PathBuf;
 
 use dioxus::prelude::*;
-use tsumugi_core::completion::Completions;
+use tsumugi_core::standing::{self, Replies, Standing};
 use tsumugi_core::tree as tree_view;
-use tsumugi_model::{State, TerminalProgram, TerminalSession, Tree};
+use tsumugi_model::{TerminalProgram, TerminalSession, Tree};
 
 use super::short;
 use crate::bridge::AppCtx;
 use crate::components::{
-    AgentBadge, FileGlyph, IconButton, Spacer, StateGlyph, TerminalMark, glyph, runs_of,
+    AgentBadge, FileGlyph, IconButton, Spacer, StateGlyph, TerminalMark, runs_of, standing_glyph,
 };
 use crate::content::{Axis, Border, Dir, DropAt, Rect, Tab, WindowId, side_at, thing_name};
 use crate::file_icons;
@@ -32,7 +32,8 @@ pub(super) struct Strip {
 #[derive(Debug, Clone, PartialEq)]
 enum StripMark {
     Browser,
-    State(State),
+    /// A session, as it stands; none while it is not listed.
+    Session(Option<Standing>),
     Terminal(TerminalProgram),
     Draft,
     /// A file's glyph, and the style that colours it.
@@ -42,7 +43,7 @@ enum StripMark {
 pub(super) fn window_strip(
     tree: &Tree,
     terminals: &[TerminalSession],
-    completions: &Completions,
+    replies: Replies,
     settings: &tsumugi_core::settings::Settings,
     shows: &Tab,
     title: Option<String>,
@@ -52,11 +53,7 @@ pub(super) fn window_strip(
         _ => None,
     };
     let mark = match shows {
-        Tab::Session(_, _) => StripMark::State(
-            session
-                .map(|s| completions.state(s).clone())
-                .unwrap_or_default(),
-        ),
+        Tab::Session(_, _) => StripMark::Session(session.map(|s| standing::of(s, replies))),
         Tab::Terminal(_, id) => StripMark::Terminal(runs_of(terminals, *id)),
         Tab::Draft { .. } => StripMark::Draft,
         Tab::Browser { .. } => StripMark::Browser,
@@ -95,9 +92,9 @@ pub(super) fn window_strip(
 fn WindowStrip(id: WindowId, strip: Strip) -> Element {
     let app = use_context::<AppCtx>();
     let state_mark = match &strip.mark {
-        StripMark::State(state) => glyph(state),
-        StripMark::Draft => Some(("place-mark", Icon::MessagePlus, "new session")),
-        StripMark::Browser => Some(("place-mark", Icon::World, "browser")),
+        StripMark::Session(standing) => standing.as_ref().and_then(standing_glyph),
+        StripMark::Draft => Some(("place-mark", Icon::MessagePlus, "new session".to_owned())),
+        StripMark::Browser => Some(("place-mark", Icon::World, "browser".to_owned())),
         StripMark::Terminal(_) | StripMark::File(..) => None,
     };
     let shell = matches!(strip.mark, StripMark::Terminal(_));

@@ -472,7 +472,7 @@ fn rows(tree: &Tree, folds: &Folds) -> Vec<Item> {
 /// The rows of `tree` followed, as the tree view lists them, by those of
 /// the sessions waiting on the user.
 fn rows_and_waiting(tree: &Tree, folds: &Folds) -> Vec<Item> {
-    let waiting = inbox(tree)
+    let waiting = inbox(tree, None)
         .into_iter()
         .map(|i| Item::Waiting(here(), i.session.id));
     rows(tree, folds).into_iter().chain(waiting).collect()

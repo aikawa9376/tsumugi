@@ -23,9 +23,21 @@ pub fn session(id: &str) -> SessionBuilder {
         .cwd(format!("{REPO}/{id}"))
 }
 
-/// The host's first word, listing `sessions` and no shells.
+/// The host's first word, listing `sessions` and no shells, from a host that
+/// judges which turns that ended wait for a reply and finds none: a session
+/// that is done has only reported, until a test says otherwise with
+/// [`replying`].
 pub fn listing<S: Into<Session>>(sessions: impl IntoIterator<Item = S>) -> SnapshotBuilder {
-    snapshot().listed(listed().sessions(sessions))
+    snapshot()
+        .with(|w| w.tree.replies = Some(Default::default()))
+        .listed(listed().sessions(sessions))
+}
+
+/// `snapshot` with the host judging that the turns that ended of `ids` wait
+/// for the user's reply.
+pub fn replying(snapshot: SnapshotBuilder, ids: &[&str]) -> SnapshotBuilder {
+    let ids: Vec<String> = ids.iter().map(|id| id.to_string()).collect();
+    snapshot.with(move |w| w.tree.replies = Some(ids.into_iter().collect()))
 }
 
 /// Show `thing` in the focused window, wherever the tree stands.

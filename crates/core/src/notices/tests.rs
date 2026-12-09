@@ -367,11 +367,11 @@ fn a_muted_workspace_is_not_told_of_while_its_rows_stand_as_they_do() {
     assert_eq!(told_of(&told_after(None)).len(), 1);
     let run = told_after(Some("/r"));
     assert!(told_of(&run).is_empty());
-    // The finished session still shows its check and is still noticed.
+    // The finished session is still unread and is still noticed.
     let state = run.state();
     let tree = state.hosts.own().work.as_ref().unwrap().tree.tree();
     let (_, _, s) = tree.find("a").unwrap();
-    assert_eq!(state.tree.completions.state(s), &State::Done);
+    assert!(state.tree.completions.unread(s));
     assert_eq!(
         state.hosts.own().work.as_ref().unwrap().tree.notices.len(),
         1

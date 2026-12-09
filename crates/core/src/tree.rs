@@ -291,6 +291,12 @@ pub fn listed(work: Option<&WorkSnapshot>) -> &Tree {
     facts(work).tree()
 }
 
+/// Among the sessions whose turn ended, those that wait for the user's reply,
+/// as the host last judged them; none from a host that does not judge.
+pub fn replies(work: Option<&WorkSnapshot>) -> Option<&BTreeSet<String>> {
+    facts(work).replies.as_ref()
+}
+
 /// The terminals as last listed.
 pub fn terminals(work: Option<&WorkSnapshot>) -> &[TerminalSession] {
     facts(work).terminals()
@@ -680,7 +686,12 @@ pub(crate) fn build(view: &mut TreeView, hosts: &Hosts, pages: &[(EnvironmentId,
             environment.clone(),
             view.organize.hidden(environment, &narrowed),
         );
-        let of = |tree: &Tree| inbox(tree).into_iter().map(|i| (environment.clone(), i));
+        let replies = replies(host.work.as_ref());
+        let of = |tree: &Tree| {
+            inbox(tree, replies)
+                .into_iter()
+                .map(|i| (environment.clone(), i))
+        };
         view.built.waiting.extend(of(facts.tree()));
         view.built.narrowed_waiting.extend(of(&narrowed));
         view.built.narrowed.insert(environment.clone(), narrowed);
@@ -944,7 +955,9 @@ pub(crate) fn see_completions(
         (Some(Tab::Terminal(_, id)), true) => Some(Viewed::Terminal(*id)),
         _ => None,
     };
-    let next = view.completions.updated(listed(work), shown);
+    let next = view
+        .completions
+        .updated_judging(listed(work), replies(work), shown);
     if next != view.completions {
         view.completions = next;
     }
