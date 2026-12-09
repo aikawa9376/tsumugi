@@ -20,17 +20,20 @@ watched for long enough to be sure, so a supervisor hears of a stop late or,
 when the program's wording changed, wrongly.
 
 Claude Code and Codex run commands as a turn ends, as they are about to ask
-for permission and as they fail. Such a command can tell the work host through
-its socket, which writes nothing into the terminal the agent draws on.
+for permission and as they fail. Antigravity runs one as a turn ends or fails,
+and has none for a dialog or a request for input. Such a command can tell the
+work host through its socket, which writes nothing into the terminal the agent
+draws on.
 
 ## Decision
 
 How a session stands is the program status the felis daemon holds for it, as
 its program reports it, set right at once by what the agent's own lifecycle
 hooks tell the work host: that its turn ended, that it failed, that it waits
-on a permission. A hook is told where the work host is, not written into the
-terminal, and it never holds the agent up: a work host that is away is
-passed over.
+on a permission, for each agent that has a hook for it. A hook is told where
+the work host is, not written into the terminal, and it never holds the agent
+up: a work host that is away is passed over. What an agent has no hook for, as
+Antigravity has none for a dialog, is left to the screen.
 
 The screen and the transcript win over a report where they show what neither
 a report nor a hook can say: a request that asks the user, on the screen or in
