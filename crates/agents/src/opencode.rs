@@ -8,6 +8,8 @@ use serde_json::{Value, json};
 use super::*;
 
 mod cli;
+mod commands;
+mod history;
 mod plugin;
 #[cfg(test)]
 mod screen;
@@ -300,10 +302,22 @@ impl AgentAdapter for OpenCode {
 
     fn capabilities(&self) -> Capabilities {
         Capabilities {
-            command_probe: false,
+            command_probe: true,
             usage_limits: false,
             shell_bang: true,
         }
+    }
+
+    fn builtin_commands(&self) -> Vec<crate::commands::Command> {
+        commands::builtins()
+    }
+
+    fn commands(&self, context: AgentContext, dir: PathBuf) -> Probe<crate::commands::Command> {
+        Box::pin(async move { commands::probe(&context, &dir).await })
+    }
+
+    fn history(&self, context: &AgentContext, home: &Path, project: &Path) -> Vec<String> {
+        history::read(context, home, project)
     }
 
     fn models_within(
