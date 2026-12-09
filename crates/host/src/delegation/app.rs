@@ -298,6 +298,14 @@ pub async fn prepare(
     let context =
         crate::programs::starting(settings, Some(request.agent), request.profile.as_ref())?;
     crate::programs::ready(&context, &request.cwd, &request.env)?;
+    // A folder the host keeps is new to the agent, which would ask whether to
+    // trust it before it reads the request, whoever asked for the session.
+    if crate::projects::keeps(&request.cwd)
+        && let Err(error) =
+            tsumugi_agents::trust_folder(&context, &tsumugi_model::paths::home(), &request.cwd)
+    {
+        tracing::warn!(%error, dir = %request.cwd.display(), "could not mark the folder trusted");
+    }
     // Only once Cursor is found, so a missing one writes nothing of Tsumugi's
     // into the user's files. A session it cannot be written for still starts,
     // without Tsumugi's tools.

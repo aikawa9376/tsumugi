@@ -25,12 +25,14 @@ mod tail;
 #[cfg(test)]
 mod testing;
 mod time;
+mod trust;
 pub mod usage;
 mod verdict;
 pub use codex::hook_args as codex_hook_args;
 pub use delivery::{DeliveryFailure, DeliveryFuture};
 pub use own_login::conflict;
 pub use search::Words;
+pub use trust::folder as trust_folder;
 pub use verdict::*;
 
 use std::path::{Path, PathBuf};

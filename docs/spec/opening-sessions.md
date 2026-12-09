@@ -360,6 +360,19 @@ Tsumugi cannot name — the session shows it as waiting on you; so it does when
 it neither becomes ready nor shows a dialog for long enough to count as
 stalled. Tsumugi never answers trust or permission questions for the user.
 
+It does not leave them to be asked in the folders it keeps itself: a session
+it starts in a [project](projects.md)'s task folder or one of the worktrees
+there, or in a [bot](bots.md)'s home, however it was asked for (a task's
+queue, `start_session`, a session brought back), starts with that folder
+already trusted by the agent. Claude Code, Codex, Antigravity and Pi each
+keep a record of trusted folders, and Tsumugi adds the folder to it before
+the agent starts, keeping everything else the record holds and a decision
+already made there, trusted or not. Cursor and OpenCode keep none Tsumugi can
+write safely, so their sessions start as they would anywhere. A folder
+anywhere else, one you chose yourself, is never trusted for you: its
+agent's question is shown as a session waiting on you and answered at a
+window, as above.
+
 Claude Code warns at every launch that Tsumugi's channel is a development
 channel. Tsumugi confirms that warning, once a launch and only when it names
 Tsumugi's own channel and nothing else, unless `confirm_channel_warning` is
@@ -446,3 +459,15 @@ run as the same user and set out to impersonate a session.
 - a `waiting` stop notice without a structured question carries the worker's trailing visible screen lines
 - a stop notice marks MCP unavailable when a worker started in this host run never connected, mismatched protocol version, or runs as a generic command session, and omits it once MCP connected
 - an unsupported delegation store error tells the agent that MCP is unavailable across sessions so it stops retrying
+- a task's folder, its worktrees and a bot's home are kept by the host
+- any other folder is a folder of the user's own
+- trusting a folder lists it and keeps the rest of Antigravity's settings
+- settings that cannot hold a workspace are left as they are
+- trusting a folder appends it and keeps Codex's configuration byte for byte
+- a decision already made about the folder in Codex's configuration is kept
+- a path that needs quoting is written as the one key
+- trusting a folder saves it beside the other decisions of Pi in order
+- a decision about the folder or one above it is kept in Pi's record
+- a lock held by Pi keeps its record from being written
+- a record that is a link is changed where it points and keeps its mode
+- an agent with no record to write is left alone

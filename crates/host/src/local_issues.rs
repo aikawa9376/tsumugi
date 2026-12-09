@@ -653,15 +653,6 @@ async fn start(issue: &tsumugi_model::LocalIssue) -> Result<(), String> {
         std::fs::create_dir_all(&issue.dir)
             .map_err(|error| format!("cannot make {}: {error}", issue.dir.display()))?;
     }
-    // A task's folder is new, and its leader would wait on Claude Code's
-    // trust dialog before it reads the request.
-    if project.is_some()
-        && context.agent() == tsumugi_model::Agent::Claude
-        && let Err(error) =
-            tsumugi_agents::claude::places::trust(&context, &crate::paths::home(), &issue.dir)
-    {
-        tracing::warn!(%error, dir = %issue.dir.display(), "could not mark the task's folder trusted");
-    }
     let agent = context.agent();
     let persona = match &bot {
         Some(bot) => {

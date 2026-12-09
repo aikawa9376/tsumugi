@@ -37,21 +37,10 @@ pub(crate) fn projects(context: &AgentContext, home: &Path) -> PathBuf {
 /// Mark `dir` trusted in Claude Code's state, started as `context` says, so
 /// a session started there asks nothing first: a folder Tsumugi made for a
 /// task is new each time, and its leader would otherwise wait on Claude
-/// Code's trust dialog. The state is written whole to a file beside it and
-/// moved over it, so Claude Code never reads it half written.
+/// Code's trust dialog.
 pub fn trust(context: &AgentContext, home: &Path, dir: &Path) -> std::io::Result<()> {
     let state = claude_home(config_dir(context).as_deref(), home).0;
-    let json = match std::fs::read_to_string(&state) {
-        Ok(json) => json,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => "{}".into(),
-        Err(e) => return Err(e),
-    };
-    let Some(trusted) = trusting(&json, dir) else {
-        return Ok(());
-    };
-    let next = state.with_extension("json.tsumugi");
-    std::fs::write(&next, trusted)?;
-    std::fs::rename(next, state)
+    crate::trust::edit(&state, "{}", |json| trusting(json, dir))
 }
 
 /// Claude Code's state `json` with `dir` trusted; nothing when it is

@@ -390,15 +390,6 @@ pub(crate) async fn open_chat(
                 .map_err(|e| Error::new(Code::Invalid, e.to_string()))?;
             let context = crate::programs::starting(&settings, None, profile.as_ref())
                 .map_err(|e| Error::new(Code::Refused, e))?;
-            if context.agent() == tsumugi_model::Agent::Claude
-                && let Err(error) = tsumugi_agents::claude::places::trust(
-                    &context,
-                    &crate::paths::home(),
-                    &bot.home,
-                )
-            {
-                tracing::warn!(%error, home = %bot.home.display(), "could not mark the bot's home trusted");
-            }
             crate::execution::StartRequest {
                 agent: context.agent(),
                 profile: Some(context.profile),

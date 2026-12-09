@@ -10,6 +10,9 @@ mod rpc;
 mod screen;
 mod sessions;
 mod transcript;
+mod trusted;
+
+pub(crate) use trusted::trust;
 
 pub struct Pi;
 

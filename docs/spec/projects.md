@@ -141,11 +141,12 @@ choices — and relays your answer back with `send`. A task the user started has
 requester, and a leader's `report_done` or `ask_opener` there is refused as any session's is
 that nobody supervises.
 
-A leader starts without asking to trust the task's folder. Claude Code keeps
-it read-only in its sandbox, which on Linux needs bubblewrap and socat; without
-them the task fails naming what to install, rather than starting a leader that
-can write. A task whose leader's program exited says what its screen last
-showed.
+A leader starts without asking to trust the task's folder, whichever agent it
+is, as a [session started in a folder Tsumugi keeps](opening-sessions.md#starting-up)
+is. Claude Code keeps it read-only in its sandbox, which on Linux needs
+bubblewrap and socat; without them the task fails naming what to install,
+rather than starting a leader that can write. A task whose leader's program
+exited says what its screen last showed.
 
 Two tasks that change the same repository do so on different branches in
 different worktrees.
