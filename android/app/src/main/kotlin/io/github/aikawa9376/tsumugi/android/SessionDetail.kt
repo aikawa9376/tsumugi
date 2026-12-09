@@ -26,12 +26,15 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.material3.Button
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.graphics.Color
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -336,13 +339,14 @@ private fun Composer(
                 val voice = voiceInputIcon(draft.text, enabled = !draft.sending, onDraft = onDraft)
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.Bottom,
+                    verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
+                    val colors = MaterialTheme.colorScheme
                     OutlinedTextField(
                         value = draft.text,
                         onValueChange = onDraft,
-                        placeholder = { Text(if (reply) "Reply · Waiting" else "Message") },
+                        placeholder = { Text(if (reply) "Reply · Waiting" else "Message…") },
                         leadingIcon = if (typing) null else ({ AttachImageButton(canAttach, onPickImage) }),
                         trailingIcon = if (typing) {
                             { SendButton(onSend, canSend, draft.sending, justSent, compact = true) }
@@ -351,17 +355,29 @@ private fun Composer(
                         },
                         enabled = !draft.sending,
                         maxLines = if (compactHeight) 2 else 4,
-                        shape = MaterialTheme.shapes.extraLarge,
+                        // A pill while empty; typed, a rounded box that holds several lines.
+                        shape = if (typing) RoundedCornerShape(14.dp) else CircleShape,
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedContainerColor = colors.surfaceContainerLow,
+                            unfocusedContainerColor = colors.surfaceContainerLow,
+                            disabledContainerColor = colors.surfaceContainerLow,
+                            focusedBorderColor = colors.outlineVariant,
+                            unfocusedBorderColor = colors.outlineVariant,
+                            cursorColor = SendGreen,
+                        ),
                         modifier = Modifier.weight(1f),
                     )
                     if (!typing) {
-                        SendButton(onSend, canSend, draft.sending, justSent, compact = false, Modifier.padding(bottom = 4.dp))
+                        SendButton(onSend, canSend, draft.sending, justSent, compact = false)
                     }
                 }
             }
         }
     }
 }
+
+/** The send button's colour once there is something to send. */
+private val SendGreen = Color(0xFF2BC48A)
 
 @Composable
 private fun SendButton(
@@ -379,23 +395,24 @@ private fun SendButton(
                 strokeWidth = 2.dp,
                 color = LocalContentColor.current,
             )
-            justSent -> WorkspaceIcon(R.drawable.ic_check, iconModifier.size(20.dp), description = if (compact) "Sent" else null)
-            else -> WorkspaceIcon(R.drawable.ic_send, iconModifier.size(20.dp), description = if (compact) "Send" else null)
+            justSent -> WorkspaceIcon(R.drawable.ic_check, iconModifier.size(20.dp), description = "Sent")
+            else -> WorkspaceIcon(R.drawable.ic_send, iconModifier.size(20.dp), description = "Send")
         }
     }
-    if (compact) {
-        FilledIconButton(onClick = onSend, enabled = enabled, modifier = modifier) { icon(Modifier) }
-    } else {
-        Button(
-            onClick = onSend,
-            enabled = enabled,
-            modifier = modifier,
-            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-        ) {
-            Text("Send")
-            icon(Modifier.padding(start = 6.dp))
-        }
-    }
+    // Inside the typed field it is a green disc; beside the empty field a quiet grey one.
+    val colors = MaterialTheme.colorScheme
+    FilledIconButton(
+        onClick = onSend,
+        enabled = enabled,
+        modifier = modifier.size(if (compact) 40.dp else 48.dp),
+        shape = CircleShape,
+        colors = IconButtonDefaults.filledIconButtonColors(
+            containerColor = if (compact) SendGreen else colors.surfaceContainerHighest,
+            contentColor = if (compact) Color(0xFF0B2A20) else colors.onSurfaceVariant,
+            disabledContainerColor = colors.surfaceContainerHighest.copy(alpha = 0.7f),
+            disabledContentColor = colors.onSurfaceVariant.copy(alpha = 0.6f),
+        ),
+    ) { icon(Modifier) }
 }
 
 /** How long the send button shows a check once a message went through. */

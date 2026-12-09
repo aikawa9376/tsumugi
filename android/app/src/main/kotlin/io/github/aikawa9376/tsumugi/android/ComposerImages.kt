@@ -35,7 +35,7 @@ internal fun AttachImageButton(enabled: Boolean, onPick: (ImageSource) -> Unit, 
     var expanded by remember { mutableStateOf(false) }
     Box(modifier) {
         IconButton(onClick = { expanded = true }, enabled = enabled) {
-            WorkspaceIcon(R.drawable.ic_paperclip, Modifier.size(22.dp), description = "Attach image")
+            WorkspaceIcon(R.drawable.ic_plus, Modifier.size(22.dp), description = "Attach image")
         }
         DropdownMenu(expanded = enabled && expanded, onDismissRequest = { expanded = false }) {
             DropdownMenuItem(text = { Text("Choose photo") }, onClick = {
