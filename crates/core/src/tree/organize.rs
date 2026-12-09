@@ -374,9 +374,10 @@ pub(crate) fn go_round(state: &mut ViewState, forward: bool) -> Vec<Effect> {
     for (environment, host) in state.hosts.each() {
         let mut tree = tree::listed(host.work.as_ref()).clone();
         view.organize.order(environment, &mut tree);
+        let replies = tree::replies(host.work.as_ref());
         for node in tree.worktrees() {
             for s in &node.sessions {
-                let mut need = if matches!(s.state, State::Waiting(_)) {
+                let mut need = if crate::standing::of(s, replies).needs_you() {
                     Need::Waiting
                 } else if view.completions.unread(s) {
                     Need::Unread

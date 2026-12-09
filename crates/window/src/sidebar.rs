@@ -4,10 +4,9 @@ use tsumugi_core::actions::Action;
 use tsumugi_core::content::Area;
 use tsumugi_core::msg::Msg;
 use tsumugi_core::sidebar::{Counts, Identity, Panel, Row};
-use tsumugi_model::Rest;
 
 use crate::bridge::AppCtx;
-use crate::components::{StateGlyph, session_glyph};
+use crate::components::{StateGlyph, standing_glyph};
 use crate::connection;
 use crate::icons::{Icon, IconView};
 use crate::rename::{Place as RenamePlace, SessionName};
@@ -251,15 +250,15 @@ fn AgentRow(row: Row, parent_name: Option<String>) -> Element {
                     }
                 } else { span { class: "agent-leaf" } }
                 if let Some(session) = &row.session {
-                    if let Some((class, icon, title)) = session_glyph(session.rest, &session.state) {
+                    if let Some((class, icon, title)) = row.standing.as_ref().and_then(standing_glyph) {
                         StateGlyph { class, icon, title, size: 13 }
                     }
                     span { class: "agent-name",
                         SessionName { environment: row.key.environment.clone(), id: session.id.clone(), name: name.clone(), place: RenamePlace::Sidebar, sidebar_panel: Panel::Agents }
                     }
-                    span { class: "agent-state", "{session.rest.map_or(session.state.word(), Rest::word)}" }
+                    span { class: "agent-state", "{row.standing.as_ref().map_or(\"idle\", |s| s.word)}" }
                 } else {
-                    IconView { icon: Icon::GitBranch, size: 13 }
+                    IconView { icon: Icon::Link, size: 13 }
                     span { class: "agent-name", "{name}" }
                     span { class: "agent-state", "Not listed" }
                 }
@@ -291,7 +290,7 @@ fn StateCounts(counts: Counts) -> Element {
                 (counts.waiting, "agent-total waiting", Icon::Bell, "waiting"),
                 (counts.failed, "agent-total failed", Icon::AlertTriangle, "failed"),
                 (counts.idle, "agent-total idle", Icon::Circle, "idle"),
-                (counts.done, "agent-total done", Icon::Check, "done"),
+                (counts.resting, "agent-total resting", Icon::SunMoon, "asleep"),
             ] {
                 if count > 0 { AgentCount { class, icon, count, label } }
             }
@@ -341,6 +340,7 @@ mod tests {
                 tsumugi_model::EnvironmentId::default(),
                 session.id.clone(),
             ),
+            standing: Some(tsumugi_core::standing::of(&session, None)),
             session: Some(session),
             parent: None,
             depth: 0,

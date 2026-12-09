@@ -36,7 +36,7 @@ impl Why {
             Self::Detached => "no branch is checked out".into(),
             Self::Changed(n) => format!("{n} changed files"),
             Self::Unpushed(n) => format!("{n} commits no remote has"),
-            Self::Unmerged(n) => format!("{n} commits not in the main checkout"),
+            Self::Unmerged(n) => format!("{n} commits {}", tsumugi_model::project::NOT_IN_MAIN),
             Self::InUse => "a session or terminal works in it".into(),
         }
     }

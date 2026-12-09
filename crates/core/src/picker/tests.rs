@@ -861,14 +861,18 @@ fn badges(run: &Scenario) -> Vec<(String, String)> {
 }
 
 #[test]
-fn a_finished_session_the_user_has_seen_stands_idle_in_the_picker_as_in_the_tree() {
+fn a_turn_waiting_for_a_reply_stands_waiting_and_one_that_reported_idle_in_the_picker_as_in_the_tree()
+ {
     let done = |id: &str| session(id).state(tsumugi_model::State::Done);
     let run = Scenario::new()
         .send(Msg::Opened {
             environment: here(),
             home: HOME.into(),
         })
-        .event(listing([done("a"), done("b")]))
+        .event(crate::testing::replying(
+            listing([done("a"), done("b")]),
+            &["a"],
+        ))
         .send(show_in(
             session_tab("a"),
             &format!("{}/a", crate::testing::REPO),
@@ -882,8 +886,8 @@ fn a_finished_session_the_user_has_seen_stands_idle_in_the_picker_as_in_the_tree
     assert_eq!(
         sessions,
         [
-            ("a-name".to_string(), "idle".to_string()),
-            ("b-name".to_string(), "done".to_string()),
+            ("a-name".to_string(), "waiting".to_string()),
+            ("b-name".to_string(), "idle".to_string()),
         ]
     );
 }
@@ -944,7 +948,8 @@ fn of_the_sessions_standing_alike_the_one_the_window_last_saw_change_comes_first
 
 #[test]
 fn the_cursor_stays_on_its_session_while_a_change_of_state_moves_it() {
-    use tsumugi_model::State::{Done, Idle, Working};
+    use tsumugi_model::State::{Idle, Waiting, Working};
+    let done = Waiting(tsumugi_model::Wait::Input);
     let run = Scenario::new()
         .send(Msg::Opened {
             environment: here(),
@@ -972,8 +977,8 @@ fn the_cursor_stays_on_its_session_while_a_change_of_state_moves_it() {
         panic!("the cursor is not on a session: {:?}", on(&run));
     };
     assert_eq!(was.id, "b");
-    // `b` finishing moves it above `a`.
-    let run = run.event(standing(&[("a", Working), ("b", Done)], 2));
+    // `b` coming to wait on the user moves it above `a`.
+    let run = run.event(standing(&[("a", Working), ("b", done)], 2));
     assert_eq!(session_ids(&run), ["b", "a"]);
     let Some(Choice::Session(now)) = on(&run) else {
         panic!("the cursor is not on a session: {:?}", on(&run));

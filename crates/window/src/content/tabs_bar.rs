@@ -5,16 +5,16 @@ use std::collections::HashSet;
 
 use dioxus::html::input_data::MouseButton;
 use dioxus::prelude::*;
-use tsumugi_core::completion::Completions;
 use tsumugi_core::msg::Msg;
+use tsumugi_core::standing;
 use tsumugi_core::tree as tree_view;
 use tsumugi_model::AgentPermissions;
 
 use super::short;
 use crate::bridge::AppCtx;
 use crate::components::{
-    DraftMark, IconButton, PlaceMark, SessionMark, StateGlyph, TerminalMark, glyph, runs_of,
-    session_mark,
+    DraftMark, IconButton, PlaceMark, SessionMark, StateGlyph, TerminalMark, runs_of, session_mark,
+    standing_glyph,
 };
 use crate::content::{DropAt, Tab, WindowId, thing_code, thing_name};
 use crate::icons::Icon;
@@ -26,11 +26,7 @@ use tsumugi_core::overlay::context_menu::Target;
 /// The bar. `drafted` are the tabs with something written for them kept
 /// aside.
 #[component]
-pub(super) fn TabsBar(
-    completions: ReadSignal<Completions>,
-    drafted: ReadSignal<HashSet<Tab>>,
-    onclose: EventHandler<Target>,
-) -> Element {
+pub(super) fn TabsBar(drafted: ReadSignal<HashSet<Tab>>, onclose: EventHandler<Target>) -> Element {
     let app = use_context::<AppCtx>();
     // Each tab named after what its focused window shows.
     let tabs = use_memo(move || {
@@ -46,7 +42,7 @@ pub(super) fn TabsBar(
                 let (state, mark) = match &shows {
                     Tab::Session(_, id) => nav::find(t, id).map_or((None, None), |(_, s)| {
                         (
-                            Some(completions.read().state(s).clone()),
+                            Some(standing::of(s, tree_view::replies(work))),
                             session_mark(s.reads_only()),
                         )
                     }),
@@ -146,7 +142,7 @@ pub(super) fn TabsBar(
             .flatten()
             .collect::<Vec<_>>()
             .join(" ");
-            let glyph_class = state.as_ref().and_then(glyph);
+            let glyph_class = state.as_ref().and_then(standing_glyph);
             let target = Target::Tab(tab.clone());
             let closing = Target::Tab(tab.clone());
             let has_draft = drafted.read().contains(&tab);

@@ -371,20 +371,31 @@ impl Narrowing {
 }
 
 /// Every session of `environment`, listed as `tree`, in the sidebar's
-/// order, each standing as `completions` and `changes` have it.
+/// order, each standing as it is marked ([`crate::standing`]), `replies`
+/// telling which of the turns that ended wait for the user, a finished one
+/// not yet seen, as `completions` say, standing as done, and `changes` having
+/// when it last changed.
 pub fn sessions(
     environment: &EnvironmentId,
     tree: &Tree,
+    replies: crate::standing::Replies,
     completions: &Completions,
     changes: &Changes,
 ) -> Vec<SessionOffer> {
-    let offer = |s: &Session, place: String| SessionOffer {
-        environment: environment.clone(),
-        id: s.id.clone(),
-        name: s.name.clone(),
-        place,
-        state: completions.state(s).word(),
-        changed: changes.last(environment, &s.id),
+    let offer = |s: &Session, place: String| {
+        let standing = crate::standing::of(s, replies);
+        let unseen = standing.word == "idle"
+            && s.rest.is_none()
+            && s.state == tsumugi_model::State::Done
+            && completions.unread(s);
+        SessionOffer {
+            environment: environment.clone(),
+            id: s.id.clone(),
+            name: s.name.clone(),
+            place,
+            state: if unseen { "done" } else { standing.word },
+            changed: changes.last(environment, &s.id),
+        }
     };
     tree.workspaces
         .iter()

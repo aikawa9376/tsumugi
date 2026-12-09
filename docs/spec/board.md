@@ -2,9 +2,10 @@
 
 The board is a window of the content that shows every session of every
 connected machine as a card, in the column of what it asks of you: Needs
-You for a session waiting on you or failed, Working, Done for one that
-finished, and Idle for one that finished, was seen and has been quiet for half
-an hour. Idle is hidden until asked for, with how long each card has been idle
+You for a session that needs you, for a dialog or for a reply, or failed,
+Working, Done for one whose turn ended with a report, until it is seen, and Idle
+for one that finished, was seen and has been quiet for half an hour, and for one
+that sleeps or whose program exited ([how a session is marked](sessions.md#how-a-session-is-marked)). Idle is hidden until asked for, with how long each card has been idle
 told on it. A card names its session and agent, quotes the last words of you and
 of the agent from the conversation, says what a waiting session waits on, and
 tells its worktree, project and how long ago it came to stand as it does.

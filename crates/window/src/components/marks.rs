@@ -2,38 +2,24 @@
 //! stands, whether it only reads, and what a terminal runs.
 
 use dioxus::prelude::*;
-use tsumugi_model::{Rest, State, TerminalProgram, TerminalSession};
+use tsumugi_core::standing::{self, Standing};
+use tsumugi_model::{State, TerminalProgram, TerminalSession};
 
 use crate::icons::{Icon, IconView};
 
-/// A state's mark, omitted while idle: its class, icon and pointer label.
-pub(crate) fn glyph(state: &State) -> Option<(&'static str, Icon, &'static str)> {
-    let (class, icon) = match state {
-        State::Waiting(_) => ("state-glyph wait", Icon::Bell),
-        State::Starting => ("state-glyph idle", Icon::Circle),
-        State::Working => ("state-glyph run", Icon::Loader),
-        State::Background => ("state-glyph behind", Icon::Dots),
-        State::Awaiting => ("state-glyph idle", Icon::MessageDown),
-        State::Idle => return None,
-        State::Done => ("state-glyph done", Icon::Check),
-        State::Failed => ("state-glyph fail", Icon::AlertTriangle),
-    };
-    Some((class, icon, state.word()))
+/// A mark: the class that colours it, its icon and the tip over it.
+pub(crate) type Mark = (&'static str, Icon, String);
+
+/// The mark of a session as `standing` says how it stands, omitted while it
+/// stands as idle. Every row, tab, strip and card of a session draws this one.
+pub(crate) fn standing_glyph(standing: &Standing) -> Option<Mark> {
+    standing.mark()
 }
 
-/// A session's mark: why it runs no program when it runs none, else its
-/// state's.
-pub(crate) fn session_glyph(
-    rest: Option<Rest>,
-    state: &State,
-) -> Option<(&'static str, Icon, &'static str)> {
-    match rest {
-        Some(Rest::Exited) => Some(("state-glyph idle", Icon::PlayerStop, Rest::Exited.word())),
-        Some(Rest::Hibernated) => {
-            Some(("state-glyph idle", Icon::SunMoon, Rest::Hibernated.word()))
-        }
-        None => glyph(state),
-    }
+/// The mark of what only a state says, as a terminal's program does, omitted
+/// while idle.
+pub(crate) fn glyph(state: &State) -> Option<Mark> {
+    standing::of_state(state).mark()
 }
 
 /// The mark of a session or a draft that only reads.
@@ -112,33 +98,61 @@ pub(crate) fn TerminalMark(runs: TerminalProgram) -> Element {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use tsumugi_model::Rest;
+
+    fn of(state: State, rest: Option<Rest>, replies: &[&str]) -> Option<Mark> {
+        let mut session = tsumugi_model::testing::session("s").cwd("/r").state(state);
+        if let Some(rest) = rest {
+            session = session.rest(rest);
+        }
+        let replies: std::collections::BTreeSet<String> =
+            replies.iter().map(|id| id.to_string()).collect();
+        standing_glyph(&standing::of(&session.build(), Some(&replies)))
+    }
 
     #[test]
-    fn idle_has_no_state_mark_but_active_and_special_states_do() {
-        assert_eq!(glyph(&State::Idle), None);
-        for (state, icon) in [
-            (State::Starting, Icon::Circle),
-            (State::Working, Icon::Loader),
-            (State::Background, Icon::Dots),
-            (State::Waiting(tsumugi_model::Wait::Input), Icon::Bell),
-            (State::Waiting(tsumugi_model::Wait::Permission), Icon::Bell),
-            (State::Done, Icon::Check),
-            (State::Failed, Icon::AlertTriangle),
+    fn a_session_is_marked_as_the_phone_marks_it() {
+        let wait = tsumugi_model::Wait::Input;
+        assert_eq!(of(State::Idle, None, &[]), None);
+        assert_eq!(of(State::Awaiting, None, &[]), None);
+        // A report is no check; only a turn waiting for a reply is a bell.
+        assert_eq!(of(State::Done, None, &[]), None);
+        let (class, icon, tip) = of(State::Done, None, &["s"]).unwrap();
+        assert_eq!(
+            (class, icon, tip.as_str()),
+            ("state-glyph wait", Icon::Bell, "Waiting for your reply")
+        );
+        for (state, class, icon) in [
+            (State::Starting, "state-glyph run", Icon::Loader),
+            (State::Working, "state-glyph run", Icon::Loader),
+            (State::Background, "state-glyph behind", Icon::Dots),
+            (State::Waiting(wait.clone()), "state-glyph wait", Icon::Bell),
+            (
+                State::Waiting(tsumugi_model::Wait::Permission),
+                "state-glyph wait",
+                Icon::Bell,
+            ),
+            (State::Failed, "state-glyph fail", Icon::AlertTriangle),
         ] {
-            let (_, shown, word) = glyph(&state).unwrap();
-            assert_eq!(shown, icon, "{state:?}");
-            assert_eq!(word, state.word());
+            let (c, i, _) = of(state.clone(), None, &[]).unwrap();
+            assert_eq!((c, i), (class, icon), "{state:?}");
         }
     }
 
     #[test]
-    fn a_session_whose_program_exited_is_marked_so_whatever_its_state_was() {
-        let (_, icon, word) = session_glyph(Some(Rest::Exited), &State::Done).unwrap();
-        assert_eq!((icon, word), (Icon::PlayerStop, "exited"));
-        let (_, icon, word) = session_glyph(Some(Rest::Hibernated), &State::Idle).unwrap();
-        assert_eq!((icon, word), (Icon::SunMoon, "hibernated"));
-        assert_eq!(session_glyph(None, &State::Idle), None);
-        assert_eq!(session_glyph(None, &State::Done), glyph(&State::Done));
+    fn a_session_whose_program_exited_is_red_and_one_asleep_muted_whatever_their_state_was() {
+        let (class, icon, tip) = of(State::Done, Some(Rest::Exited), &["s"]).unwrap();
+        assert_eq!((class, icon), ("state-glyph fail", Icon::PlayerStop));
+        assert_eq!(tip, "Its program exited");
+        let (class, icon, _) = of(State::Idle, Some(Rest::Hibernated), &[]).unwrap();
+        assert_eq!((class, icon), ("state-glyph idle", Icon::SunMoon));
+    }
+
+    #[test]
+    fn a_terminal_s_program_that_finished_keeps_its_check() {
+        let (class, icon, _) = glyph(&State::Done).unwrap();
+        assert_eq!((class, icon), ("state-glyph done", Icon::Check));
+        assert_eq!(glyph(&State::Idle), None);
     }
 
     #[test]

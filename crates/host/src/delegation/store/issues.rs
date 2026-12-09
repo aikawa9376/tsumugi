@@ -1,5 +1,6 @@
 //! The environment's durable queue, beside the sessions it starts.
 
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use rusqlite::{OptionalExtension, TransactionBehavior, params};
@@ -676,6 +677,17 @@ impl Store {
 
     /// Follow only a successful terminal listing; an unavailable host proves nothing.
     pub fn follow_local_issues(&mut self, sessions: &[Session]) -> Result<()> {
+        self.follow_local_issues_judging(sessions, None)
+    }
+
+    /// [`Self::follow_local_issues`], with `replies` the sessions whose turn
+    /// that ended waits for the user's reply, as the host judged them; none
+    /// when it did not, which leaves every turn that ended waiting.
+    pub fn follow_local_issues_judging(
+        &mut self,
+        sessions: &[Session],
+        replies: Option<&BTreeSet<String>>,
+    ) -> Result<()> {
         for mut issue in self.local_issues()? {
             if let Some(leader) = restarted_leader(&issue, sessions)
                 && self.connection.execute(
@@ -710,6 +722,7 @@ impl Store {
                 issue.state,
                 left,
                 issue.project.is_some(),
+                replies,
             );
             let error = match (error, left) {
                 (Some(error), Left::Lost) => Some(match self.exit_tail(issue.record)? {
@@ -833,8 +846,9 @@ pub(super) enum Left {
 /// How the work of the session `record` stands among `sessions`, with
 /// whether it was ever seen at work: an idle screen ends the work only once
 /// it was, but not a task's leader's, which waits for the user between its
-/// turns and ends its task only by ending itself (`leads_a_task`). A session
-/// the listing no longer shows is judged by how it `left`;
+/// turns and ends its task only by ending itself (`leads_a_task`), and stands
+/// it as waiting only while it waits on the user: for a dialog, or for a reply
+/// as `replies` judge it. A session the listing no longer shows is judged by how it `left`;
 /// one whose end is not recorded yet leaves the work standing as `current`.
 pub(super) fn followed(
     record: Option<SessionId>,
@@ -843,6 +857,7 @@ pub(super) fn followed(
     current: LocalIssueState,
     left: Left,
     leads_a_task: bool,
+    replies: Option<&BTreeSet<String>>,
 ) -> (LocalIssueState, Option<&'static str>, bool) {
     let found = record.and_then(|id| sessions.iter().find(|s| s.delegation == Some(id)));
     let working = found.is_some_and(|session| {
@@ -853,9 +868,16 @@ pub(super) fn followed(
     });
     let state = match found.map(|s| &s.state) {
         // A task's leader ends turns while it waits for its workers and for
-        // the user, so only its session's end ends the task.
-        Some(State::Done) if leads_a_task => LocalIssueState::Waiting,
-        Some(State::Idle) if leads_a_task && worked => LocalIssueState::Waiting,
+        // the user, so only its session's end ends the task. It waits on the
+        // user only for a reply it asked; a turn ended with a report leaves
+        // the task at work.
+        Some(State::Done) if leads_a_task => match found {
+            Some(leader) if replies.is_none_or(|r| r.contains(&leader.id)) => {
+                LocalIssueState::Waiting
+            }
+            _ => LocalIssueState::Running,
+        },
+        Some(State::Idle) if leads_a_task && worked => LocalIssueState::Running,
         Some(State::Done) => LocalIssueState::Done,
         Some(State::Idle) if worked => LocalIssueState::Done,
         Some(State::Idle | State::Starting) => LocalIssueState::Starting,
@@ -1830,8 +1852,15 @@ mod tests {
         session.state = state;
         session.delegation = Some(record);
         let sessions = [session];
-        let (state, _, worked) =
-            super::followed(Some(record), &sessions, true, State::Running, left, task);
+        let (state, _, worked) = super::followed(
+            Some(record),
+            &sessions,
+            true,
+            State::Running,
+            left,
+            task,
+            None,
+        );
         (state, worked)
     }
 
@@ -1839,19 +1868,61 @@ mod tests {
     fn a_task_stays_at_work_while_its_leader_waits_between_turns() {
         for between in [tsumugi_model::State::Idle, tsumugi_model::State::Done] {
             let (state, worked) = followed_as(between.clone(), super::Left::Not, true);
-            assert_eq!(state, State::Waiting, "{between:?}");
-            assert!(state.is_active() && worked);
+            assert!(state.is_active() && worked, "{between:?} {state:?}");
             // The agent of a plain issue is done with it as its turn ends.
             assert_eq!(followed_as(between, super::Left::Not, false).0, State::Done);
         }
     }
 
+    /// What `followed` makes of a task's leader whose turn ended, when the
+    /// host judged that the sessions in `replies` wait for the user's reply.
+    fn leader_with(state: tsumugi_model::State, replies: &[&str]) -> State {
+        let record = SessionId::new();
+        let mut session = tsumugi_model::testing::session("leader").build();
+        session.state = state;
+        session.delegation = Some(record);
+        let replies = replies.iter().map(|id| id.to_string()).collect();
+        super::followed(
+            Some(record),
+            &[session],
+            true,
+            State::Running,
+            super::Left::Not,
+            true,
+            Some(&replies),
+        )
+        .0
+    }
+
     #[test]
-    fn a_task_s_leader_reporting_the_end_of_a_turn_leaves_the_task_waiting() {
+    fn a_task_whose_leader_waits_for_a_reply_or_on_a_dialog_stands_as_waiting() {
+        assert_eq!(
+            leader_with(tsumugi_model::State::Done, &["leader"]),
+            State::Waiting
+        );
+        for dialog in [tsumugi_model::Wait::Permission, tsumugi_model::Wait::Input] {
+            assert_eq!(
+                leader_with(tsumugi_model::State::Waiting(dialog), &[]),
+                State::Waiting
+            );
+        }
+    }
+
+    #[test]
+    fn a_task_s_leader_reporting_the_end_of_a_turn_leaves_the_task_running() {
+        // Judged as a report, or an idle screen, it waits for no one.
+        for between in [tsumugi_model::State::Done, tsumugi_model::State::Idle] {
+            let state = leader_with(between.clone(), &[]);
+            assert_eq!(state, State::Running, "{between:?}");
+            assert!(state.is_active(), "the task is still at work");
+        }
+        // A host that does not judge leaves a turn that ended waiting.
         let (state, _) = followed_as(tsumugi_model::State::Done, super::Left::Not, true);
         assert_eq!(state, State::Waiting);
-        // A leader still at work, or waiting on a worker, is not waiting for
-        // the user.
+    }
+
+    #[test]
+    fn a_task_whose_leader_waits_for_its_workers_leaves_the_task_running() {
         for at_work in [
             tsumugi_model::State::Working,
             tsumugi_model::State::Awaiting,
@@ -1875,6 +1946,7 @@ mod tests {
                 State::Waiting,
                 left,
                 true,
+                None,
             );
             state
         };

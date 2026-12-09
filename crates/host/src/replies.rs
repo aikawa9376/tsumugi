@@ -129,6 +129,24 @@ pub async fn look(sessions: &[Session]) -> BTreeSet<String> {
         .look(sessions, &read, Instant::now())
 }
 
+/// The sessions whose turn ended waiting for the user's reply, as the last
+/// look found.
+pub fn awaiting() -> BTreeSet<String> {
+    REPLIES
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .as_ref()
+        .map(|replies| {
+            replies
+                .ended
+                .iter()
+                .filter(|(_, e)| e.awaits)
+                .map(|(id, _)| id.clone())
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
 /// Whether the turn of the session of `id`, a tree session's id, ended
 /// waiting for the user's reply, as the last look found.
 pub fn awaits(id: &str) -> bool {

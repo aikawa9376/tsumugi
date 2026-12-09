@@ -4,13 +4,14 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use tsumugi_model::conversation::Role;
-use tsumugi_model::{Agent, EnvironmentId, Session, State};
+use tsumugi_model::{Agent, EnvironmentId, Session};
 
 use crate::actions::Action;
 use crate::completion::Completions;
 use crate::content::{Opening, Tab};
 use crate::effect::Effect;
 use crate::host::Hosts;
+use crate::standing::{self, Asks, Standing, Tone};
 use crate::state::ViewState;
 use crate::tree;
 
@@ -46,14 +47,25 @@ impl Lane {
     }
 }
 
-/// The lane a session in `state` stands in, `quiet_ms` after its state last
-/// changed or the user last wrote to it; 0 where that is not known.
-pub fn lane_of(state: &State, unread: bool, quiet_ms: u64) -> Lane {
-    match state {
-        State::Waiting(_) | State::Failed => Lane::NeedsYou,
-        State::Starting | State::Working | State::Background => Lane::Working,
-        State::Done if unread || quiet_ms < IDLE_AFTER_MS => Lane::Done,
-        State::Done | State::Idle | State::Awaiting => Lane::Idle,
+/// The lane a session standing as `standing` is in, `quiet_ms` after its
+/// state last changed or the user last wrote to it; 0 where that is not known.
+/// `ended` says that its turn ended, which stands in the Done lane while the
+/// user has not seen it and for a while after, and `unread` that it was not
+/// seen.
+pub fn lane_of(standing: &Standing, ended: bool, unread: bool, quiet_ms: u64) -> Lane {
+    match standing.tone {
+        Tone::Attention => Lane::NeedsYou,
+        Tone::Error if standing.word == "failed" => Lane::NeedsYou,
+        Tone::Working => Lane::Working,
+        // A program that exited, a session asleep or one with nothing to say
+        // asks nothing; one whose turn ended is seen to first.
+        Tone::Error | Tone::Idle | Tone::Done => {
+            if ended && standing.word == "idle" && (unread || quiet_ms < IDLE_AFTER_MS) {
+                Lane::Done
+            } else {
+                Lane::Idle
+            }
+        }
     }
 }
 
@@ -77,7 +89,7 @@ pub struct Child {
     pub environment: EnvironmentId,
     pub id: String,
     pub name: String,
-    pub state: State,
+    pub standing: Standing,
     pub lane: Lane,
 }
 
@@ -87,7 +99,8 @@ pub struct Card {
     pub id: String,
     pub name: String,
     pub agent: Agent,
-    pub state: State,
+    /// How it is marked.
+    pub standing: Standing,
     pub lane: Lane,
     pub unread: bool,
     /// The workspace it runs in.
@@ -130,7 +143,7 @@ impl Card {
             Some(self.agent.key()),
             Some(self.project.as_str()),
             Some(self.worktree.as_str()),
-            Some(self.state.word()),
+            Some(self.standing.word),
             self.last_user.as_deref(),
             self.last_agent.as_deref(),
             self.ask.as_deref(),
@@ -208,7 +221,9 @@ impl BoardView {
             let Some(work) = host.work.as_ref() else {
                 continue;
             };
-            for workspace in &tree::listed(Some(work)).workspaces {
+            let listed = tree::listed(Some(work));
+            let replies = tree::replies(Some(work));
+            for workspace in &listed.workspaces {
                 for worktree in &workspace.worktrees {
                     for session in &worktree.sessions {
                         let key = (environment.clone(), session.id.clone());
@@ -219,18 +234,24 @@ impl BoardView {
                             self.now_ms.saturating_sub(since)
                         };
                         let unread = completions.unread(session);
+                        let standing = standing::of(session, replies);
                         let said = said(hosts, environment, session);
                         cards.push(Card {
                             environment: environment.clone(),
                             id: session.id.clone(),
                             name: session.name.clone(),
                             agent: session.agent,
-                            lane: lane_of(&session.state, unread, quiet_ms),
-                            ask: match &session.state {
-                                State::Waiting(_) => session.status_message.clone(),
+                            lane: lane_of(
+                                &standing,
+                                session.state == tsumugi_model::State::Done,
+                                unread,
+                                quiet_ms,
+                            ),
+                            ask: match &standing.asks {
+                                Some(Asks::Dialog(_)) => session.status_message.clone(),
                                 _ => None,
                             },
-                            state: session.state.clone(),
+                            standing,
                             unread,
                             project: workspace.name.clone(),
                             worktree: worktree
@@ -286,7 +307,7 @@ impl BoardView {
                         environment: c.environment,
                         id: c.id,
                         name: c.name,
-                        state: c.state,
+                        standing: c.standing,
                         lane: c.lane,
                     })
                     .collect();
@@ -341,7 +362,7 @@ impl BoardView {
             };
             for (_, session) in tree::listed(Some(work)).sessions() {
                 let key = (environment.clone(), session.id.clone());
-                let word = session.state.word();
+                let word = standing::of(session, tree::replies(Some(work))).word;
                 match self.seen.get(&key) {
                     Some((was, _)) if *was == word => {}
                     Some(_) => {

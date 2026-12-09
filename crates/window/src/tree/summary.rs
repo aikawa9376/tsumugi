@@ -2,10 +2,11 @@
 
 use dioxus::prelude::*;
 use tsumugi_core::completion::Completions;
+use tsumugi_core::standing::{self, Replies, Standing};
 use tsumugi_core::tree::nav::{self, Heading, Item};
-use tsumugi_model::{State, TerminalProgram, Tree, Wait};
+use tsumugi_model::{TerminalProgram, Tree};
 
-use crate::components::glyph;
+use crate::components::standing_glyph;
 use crate::icons::{Icon, IconView};
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -13,7 +14,8 @@ pub(super) struct Summary {
     sessions: usize,
     terminals: usize,
     neovims: usize,
-    states: Vec<(State, usize)>,
+    /// How many stand as each, one per word, those that need the user first.
+    states: Vec<(Standing, usize)>,
 }
 
 impl Summary {
@@ -21,18 +23,24 @@ impl Summary {
         self.sessions == 0 && self.terminals == 0 && self.neovims == 0
     }
 
-    fn count(&mut self, state: &State) {
-        if glyph(state).is_none() {
+    fn count(&mut self, standing: Standing) {
+        if standing.mark().is_none() {
             return;
         }
-        let state = match state {
-            State::Waiting(_) => State::Waiting(Wait::Input),
-            other => other.clone(),
-        };
-        if let Some((_, count)) = self.states.iter_mut().find(|(s, _)| *s == state) {
+        if let Some((_, count)) = self
+            .states
+            .iter_mut()
+            .find(|(s, _)| s.word == standing.word)
+        {
             *count += 1;
         } else {
-            self.states.push((state, 1));
+            // What a dialog waits on, and a reply, are told in each row; a
+            // count says only that they wait.
+            let counted = Standing {
+                tip: standing.word.to_owned(),
+                ..standing
+            };
+            self.states.push((counted, 1));
         }
     }
 
@@ -41,8 +49,8 @@ impl Summary {
             "{} sessions, {} terminals, {} Neovims",
             self.sessions, self.terminals, self.neovims
         );
-        for (state, count) in &self.states {
-            label.push_str(&format!(", {count} {}", state.word()));
+        for (standing, count) in &self.states {
+            label.push_str(&format!(", {count} {}", standing.word));
         }
         label
     }
@@ -50,7 +58,12 @@ impl Summary {
 
 /// The caller supplies the full tree for an environment, the filtered tree
 /// for rows under it. Folds do not affect the work counted here.
-pub(super) fn summarize(tree: &Tree, marks: &Completions, row: &Item) -> Option<Summary> {
+pub(super) fn summarize(
+    tree: &Tree,
+    replies: Replies,
+    marks: &Completions,
+    row: &Item,
+) -> Option<Summary> {
     let folder = match row {
         Item::InTask(_, own) => match own.as_ref() {
             Item::Heading(_, path, _)
@@ -93,7 +106,7 @@ pub(super) fn summarize(tree: &Tree, marks: &Completions, row: &Item) -> Option<
             if heading.is_none() || heading == Some(Heading::Sessions) {
                 for session in &worktree.sessions {
                     summary.sessions += 1;
-                    summary.count(marks.state(session));
+                    summary.count(standing::of(session, replies));
                 }
             }
             if heading != Some(Heading::Sessions) {
@@ -109,21 +122,20 @@ pub(super) fn summarize(tree: &Tree, marks: &Completions, row: &Item) -> Option<
                         TerminalProgram::Shell | TerminalProgram::Command => summary.terminals += 1,
                     }
                     if let Some(state) = marks.terminal_state(terminal) {
-                        summary.count(state);
+                        summary.count(standing::of_state(state));
                     }
                 }
             }
         }
     }
-    summary.states.sort_by_key(|(s, _)| match s {
-        State::Waiting(_) => 0,
-        State::Failed => 1,
-        State::Working => 2,
-        State::Done => 3,
-        State::Background => 4,
-        State::Awaiting => 5,
-        State::Starting => 6,
-        State::Idle => 7,
+    summary.states.sort_by_key(|(s, _)| match s.word {
+        "waiting" => 0,
+        "failed" | "exited" => 1,
+        "working" => 2,
+        "done" => 3,
+        "background" => 4,
+        "starting" => 5,
+        _ => 6,
     });
     Some(summary)
 }
@@ -152,13 +164,10 @@ pub(super) fn WorkSummary(summary: Summary) -> Element {
                         "{summary.neovims}"
                     }
                 }
-                for (state, count) in &summary.states {
-                    if let Some((class, icon, word)) = glyph(state) {
-                        span { class: "tree-count {class}", title: "{count} {word}",
-                            IconView {
-                                icon: if *state == State::Starting { Icon::Loader } else { icon },
-                                size: 12,
-                            }
+                for (standing, count) in &summary.states {
+                    if let Some((class, icon, _)) = standing_glyph(standing) {
+                        span { class: "tree-count {class}", title: "{count} {standing.word}",
+                            IconView { icon, size: 12 }
                             "{count}"
                         }
                     }
@@ -175,6 +184,16 @@ mod tests {
     use tsumugi_core::tree::nav::{self, Heading, Item};
     use tsumugi_model::testing::{session, shell, tree};
     use tsumugi_model::{EnvironmentId, State, TerminalProgram, Wait};
+
+    /// What each state of the summary stands for, as words, and how many.
+    fn words(summary: &Summary) -> Vec<(&'static str, usize)> {
+        summary.states.iter().map(|(s, n)| (s.word, *n)).collect()
+    }
+
+    /// A host that judges the turns that ended of `ids` to wait for a reply.
+    fn replying(ids: &[&str]) -> std::collections::BTreeSet<String> {
+        ids.iter().map(|id| id.to_string()).collect()
+    }
 
     fn environment() -> EnvironmentId {
         EnvironmentId::unbound()
@@ -199,7 +218,7 @@ mod tests {
             )),
         );
         assert_eq!(
-            summarize(&tree, &Completions::default(), &row)
+            summarize(&tree, Some(&replying(&[])), &Completions::default(), &row)
                 .unwrap()
                 .sessions,
             2
@@ -225,12 +244,18 @@ mod tests {
             Item::Heading(environment(), "/api".into(), Heading::Sessions),
             Item::Across(environment(), "/api".into(), Heading::Terminals),
         ] {
-            let summary = summarize(&tree, &marks, &row).unwrap();
+            let summary = summarize(&tree, Some(&replying(&[])), &marks, &row).unwrap();
             assert!(!summary.is_empty());
             assert!(summary.states.is_empty(), "{row:?}: {summary:?}");
             assert!(!summary.label().contains("idle"));
         }
-        let summary = summarize(&tree, &marks, &Item::Project(environment(), "p1".into())).unwrap();
+        let summary = summarize(
+            &tree,
+            Some(&replying(&[])),
+            &marks,
+            &Item::Project(environment(), "p1".into()),
+        )
+        .unwrap();
         assert_eq!((summary.sessions, summary.terminals), (2, 1));
     }
 
@@ -248,36 +273,36 @@ mod tests {
             .checkout("/api/topic", "/api", "topic")
             .build();
         let marks = Completions::default();
-        let summary = summarize(&tree, &marks, &Item::Project(environment(), "p1".into())).unwrap();
+        let summary = summarize(
+            &tree,
+            Some(&replying(&[])),
+            &marks,
+            &Item::Project(environment(), "p1".into()),
+        )
+        .unwrap();
         assert_eq!(summary.sessions, 3);
         assert_eq!(summary.terminals, 0);
         assert_eq!(
-            summary.states,
-            vec![
-                (State::Waiting(Wait::Input), 1),
-                (State::Failed, 1),
-                (State::Working, 1)
-            ]
+            words(&summary),
+            vec![("waiting", 1), ("failed", 1), ("working", 1)]
         );
         for row in [
             Item::Workspace(environment(), "/api".into()),
             Item::Across(environment(), "/api".into(), Heading::Sessions),
         ] {
-            let summary = summarize(&tree, &marks, &row).unwrap();
+            let summary = summarize(&tree, Some(&replying(&[])), &marks, &row).unwrap();
             assert_eq!(summary.sessions, 2);
-            assert_eq!(
-                summary.states,
-                vec![(State::Waiting(Wait::Input), 1), (State::Working, 1)]
-            );
+            assert_eq!(words(&summary), vec![("waiting", 1), ("working", 1)]);
         }
         let summary = summarize(
             &tree,
+            Some(&replying(&[])),
             &marks,
             &Item::Worktree(environment(), "/api/topic".into()),
         )
         .unwrap();
         assert_eq!(summary.sessions, 1);
-        assert_eq!(summary.states, vec![(State::Waiting(Wait::Input), 1)]);
+        assert_eq!(words(&summary), vec![("waiting", 1)]);
     }
 
     #[test]
@@ -299,13 +324,18 @@ mod tests {
         let narrowed = nav::narrowed(&full, "keep");
         let marks = Completions::default();
         let row = Item::Heading(environment(), "/api".into(), Heading::Sessions);
-        let summary = summarize(&narrowed, &marks, &row).unwrap();
+        let summary = summarize(&narrowed, Some(&replying(&[])), &marks, &row).unwrap();
         assert_eq!(summary.sessions, 1);
-        assert_eq!(summary.states, vec![(State::Working, 1)]);
+        assert_eq!(words(&summary), vec![("working", 1)]);
         assert_eq!(
-            summarize(&full, &marks, &Item::Project(environment(), "p1".into()))
-                .unwrap()
-                .sessions,
+            summarize(
+                &full,
+                Some(&replying(&[])),
+                &marks,
+                &Item::Project(environment(), "p1".into())
+            )
+            .unwrap()
+            .sessions,
             2
         );
     }
@@ -329,23 +359,30 @@ mod tests {
             .session(session("done").cwd("/api").state(State::Done))
             .build();
         let marks = Completions::default().updated(&tree, Some(Viewed::Session("done")));
-        let summary = summarize(&tree, &marks, &Item::Project(environment(), "p1".into())).unwrap();
+        let summary = summarize(
+            &tree,
+            Some(&replying(&[])),
+            &marks,
+            &Item::Project(environment(), "p1".into()),
+        )
+        .unwrap();
         assert_eq!(summary.sessions, 6);
         assert_eq!(
-            summary.states,
-            vec![
-                (State::Waiting(Wait::Input), 2),
-                (State::Background, 1),
-                (State::Starting, 1)
-            ]
+            words(&summary),
+            vec![("waiting", 2), ("background", 1), ("starting", 1)]
         );
-        let unseen = summarize(
+        // The turn that ended is counted waiting once it waits for a reply.
+        let asked = summarize(
             &tree,
+            Some(&replying(&["done"])),
             &Completions::default(),
             &Item::Project(environment(), "p1".into()),
         )
         .unwrap();
-        assert!(unseen.states.contains(&(State::Done, 1)));
+        assert_eq!(
+            words(&asked),
+            vec![("waiting", 3), ("background", 1), ("starting", 1)]
+        );
     }
 
     #[test]
@@ -366,14 +403,20 @@ mod tests {
             .build();
         let marks = Completions::default().updated(&tree, Some(Viewed::Terminal(2)));
         let row = Item::Heading(environment(), "/api".into(), Heading::Terminals);
-        let summary = summarize(&tree, &marks, &row).unwrap();
+        let summary = summarize(&tree, Some(&replying(&[])), &marks, &row).unwrap();
         assert_eq!(summary.sessions, 0);
         assert_eq!(summary.terminals, 3);
-        assert_eq!(summary.states, vec![(State::Working, 1)]);
-        let all = summarize(&tree, &marks, &Item::Project(environment(), "p1".into())).unwrap();
+        assert_eq!(words(&summary), vec![("working", 1)]);
+        let all = summarize(
+            &tree,
+            Some(&replying(&[])),
+            &marks,
+            &Item::Project(environment(), "p1".into()),
+        )
+        .unwrap();
         assert_eq!(all.terminals, 3);
         assert_eq!(all.neovims, 1);
-        assert!(all.states.contains(&(State::Failed, 1)));
+        assert!(words(&all).contains(&("failed", 1)));
     }
 
     #[test]
@@ -391,13 +434,14 @@ mod tests {
             .build();
         let summary = summarize(
             &tree,
+            Some(&replying(&[])),
             &Completions::default(),
             &Item::Project(environment(), "p1".into()),
         )
         .unwrap();
         assert_eq!(summary.sessions, 1);
         assert_eq!(summary.terminals, 1);
-        assert_eq!(summary.states, vec![(State::Working, 1)]);
+        assert_eq!(words(&summary), vec![("working", 1)]);
         assert_eq!(
             summary.label(),
             "1 sessions, 1 terminals, 2 Neovims, 1 working"
@@ -421,28 +465,26 @@ mod tests {
             .terminal(editor)
             .build();
         for (heading, counts, states) in [
-            (
-                Heading::Sessions,
-                (1, 0, 0),
-                vec![(State::Waiting(Wait::Input), 1)],
-            ),
-            (Heading::Terminals, (0, 1, 0), vec![(State::Failed, 1)]),
-            (Heading::Neovim, (0, 0, 1), vec![(State::Working, 1)]),
+            (Heading::Sessions, (1, 0, 0), vec![("waiting", 1)]),
+            (Heading::Terminals, (0, 1, 0), vec![("failed", 1)]),
+            (Heading::Neovim, (0, 0, 1), vec![("working", 1)]),
         ] {
             for row in [
                 Item::Heading(environment(), "/api".into(), heading),
                 Item::Across(environment(), "/api".into(), heading),
             ] {
-                let summary = summarize(&tree, &Completions::default(), &row).unwrap();
+                let summary =
+                    summarize(&tree, Some(&replying(&[])), &Completions::default(), &row).unwrap();
                 assert_eq!(
                     (summary.sessions, summary.terminals, summary.neovims),
                     counts
                 );
-                assert_eq!(summary.states, states);
+                assert_eq!(words(&summary), states);
             }
         }
         let all = summarize(
             &tree,
+            Some(&replying(&[])),
             &Completions::default(),
             &Item::Project(environment(), "p1".into()),
         )
@@ -456,15 +498,20 @@ mod tests {
         let tree = tree().build();
         let marks = Completions::default();
         assert!(
-            summarize(&tree, &marks, &Item::Project(environment(), "p1".into()))
-                .unwrap()
-                .is_empty()
+            summarize(
+                &tree,
+                Some(&replying(&[])),
+                &marks,
+                &Item::Project(environment(), "p1".into())
+            )
+            .unwrap()
+            .is_empty()
         );
         for row in [
             Item::Heading(environment(), "/api".into(), Heading::Files),
             Item::Session(environment(), "missing".into()),
         ] {
-            assert!(summarize(&tree, &marks, &row).is_none());
+            assert!(summarize(&tree, Some(&replying(&[])), &marks, &row).is_none());
         }
     }
 }

@@ -46,6 +46,23 @@ fn nowhere() -> PathBuf {
 }
 
 #[test]
+fn only_a_worktree_kept_for_commits_not_merged_is_told_so_to_the_task_that_left_it() {
+    for (why, unmerged) in [
+        (Why::Unmerged(3), true),
+        (Why::Changed(2), false),
+        (Why::Unpushed(1), false),
+        (Why::Locked, false),
+        (Why::Detached, false),
+    ] {
+        assert_eq!(
+            tsumugi_model::project::kept_unmerged(&why.text()),
+            unmerged,
+            "{why:?}"
+        );
+    }
+}
+
+#[test]
 fn a_worktree_is_kept_for_each_thing_it_would_lose() {
     let clean = WorktreeStanding {
         branch: Some("work".into()),

@@ -9,7 +9,7 @@ use tsumugi_core::tree::nav::Item;
 use tsumugi_model::time::now_ms;
 
 use crate::bridge::AppCtx;
-use crate::components::{AgentBadge, InlineField, StateGlyph, glyph};
+use crate::components::{AgentBadge, InlineField, StateGlyph, standing_glyph};
 use crate::icons::{Icon, IconView};
 
 /// How often the board looks at the clock, which tells how long its cards
@@ -167,7 +167,7 @@ fn BoardCard(card: Card, selected: bool, open: bool) -> Element {
     } else {
         card.age()
     };
-    let mark = glyph(&card.state);
+    let mark = standing_glyph(&card.standing);
     let children = card.children.len();
     rsx! {
         div {
@@ -187,7 +187,7 @@ fn BoardCard(card: Card, selected: bool, open: bool) -> Element {
                 AgentBadge { label: card.agent.label().to_string() }
                 span { class: "board-card-name", "{card.name}" }
                 if let Some((class, icon, word)) = mark {
-                    StateGlyph { class: class.to_string(), icon, size: 13, title: Some(word.to_string()) }
+                    StateGlyph { class: class.to_string(), icon, size: 13, title: Some(word) }
                 }
             }
             if let Some(said) = &card.last_user {
@@ -245,7 +245,7 @@ fn BoardCard(card: Card, selected: bool, open: bool) -> Element {
 #[component]
 fn BoardChild(child: Child) -> Element {
     let app = use_context::<AppCtx>();
-    let mark = glyph(&child.state);
+    let mark = standing_glyph(&child.standing);
     rsx! {
         div {
             class: "board-child",
@@ -258,7 +258,7 @@ fn BoardChild(child: Child) -> Element {
                 });
             },
             if let Some((class, icon, word)) = mark {
-                StateGlyph { class: class.to_string(), icon, size: 12, title: Some(word.to_string()) }
+                StateGlyph { class: class.to_string(), icon, size: 12, title: Some(word) }
             }
             span { class: "board-child-name", "{child.name}" }
         }

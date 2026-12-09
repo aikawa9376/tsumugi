@@ -6,17 +6,20 @@ use std::collections::{BTreeMap, BTreeSet};
 use tsumugi_model::{EnvironmentId, State, Tree};
 
 /// The words of the states as shown, the one that needs the user most first:
-/// one waiting on the user, one finished the user has not seen, one that
-/// failed, then those still at work, those whose work runs behind a turn that
-/// ended, and last those with nothing to say.
-pub const ORDER: [&str; 7] = [
+/// one waiting on the user, for a dialog or for a reply, one finished the user
+/// has not seen, one that failed or whose program exited, then those still at
+/// work, those whose work runs behind a turn that ended, and last those with
+/// nothing to say and those asleep.
+pub const ORDER: [&str; 9] = [
     "waiting",
     "done",
     "failed",
+    "exited",
     "working",
     "background",
     "starting",
     "idle",
+    "hibernated",
 ];
 
 /// Where `word`, a state as shown, stands in [`ORDER`]; past every state for
@@ -119,6 +122,7 @@ mod tests {
         ]
         .iter()
         .map(State::word)
+        .chain(["hibernated", "exited"])
         .collect();
         let mut sorted = words.clone();
         sorted.sort_by_key(|w| rank(w));
@@ -128,10 +132,12 @@ mod tests {
                 "waiting",
                 "done",
                 "failed",
+                "exited",
                 "working",
                 "background",
                 "starting",
-                "idle"
+                "idle",
+                "hibernated"
             ]
         );
         assert_eq!(rank("no such state"), ORDER.len());
@@ -146,6 +152,8 @@ mod tests {
             ("W", &["waiting"]),
             ("d", &["done"]),
             ("f", &["failed"]),
+            ("e", &["exited"]),
+            ("h", &["hibernated"]),
             ("b", &["background"]),
             ("s", &["starting"]),
             ("i", &["idle"]),

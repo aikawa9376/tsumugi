@@ -86,27 +86,30 @@ fn leaving_the_sidebar_or_opening_a_menu_stops_typing_into_the_filter() {
 #[test]
 fn a_finished_session_is_seen_once_shown_while_the_user_is_in_the_window() {
     let done = |id: &str| session(id).cwd("/r").state(State::Done);
-    let finished = |run: &Scenario, id: &str| -> State {
+    let unread = |run: &Scenario, id: &str| -> bool {
         let tree = listed(run.state().hosts.own().work.as_ref()).clone();
         let (_, s) = nav::find(&tree, id).unwrap();
-        run.state().tree.completions.state(s).clone()
+        run.state().tree.completions.unread(s)
     };
-    let listed_done = Scenario::new().event(listing([done("a"), done("b")]));
-    assert_eq!(finished(&listed_done, "a"), State::Done);
+    let listed_done = Scenario::new().event(testing::replying(
+        listing([done("a"), done("b")]),
+        &["a", "b"],
+    ));
+    assert!(unread(&listed_done, "a"));
     let shown = listed_done.send(show_in(session_tab("a"), "/r"));
-    assert_eq!(finished(&shown, "a"), State::Idle);
-    assert_eq!(finished(&shown, "b"), State::Done);
+    assert!(!unread(&shown, "a"));
+    assert!(unread(&shown, "b"));
     // Seen once, it stays seen when another is shown.
     let other = shown.send(show_in(session_tab("b"), "/r"));
-    assert_eq!(finished(&other, "a"), State::Idle);
+    assert!(!unread(&other, "a"));
     // Shown while the window is in the back, it is not seen yet.
     let away = Scenario::new()
         .send(Msg::WindowFocused(false))
-        .event(listing([done("a")]))
+        .event(testing::replying(listing([done("a")]), &["a"]))
         .send(show_in(session_tab("a"), "/r"));
-    assert_eq!(finished(&away, "a"), State::Done);
+    assert!(unread(&away, "a"));
     let back = away.send(Msg::WindowFocused(true));
-    assert_eq!(finished(&back, "a"), State::Idle);
+    assert!(!unread(&back, "a"));
 }
 
 #[test]
@@ -1104,12 +1107,19 @@ fn going_round_moves_the_tree_cursor_to_a_session_of_any_environment_keeping_the
 
 #[test]
 fn going_round_takes_the_sessions_waiting_then_those_unread_then_the_rest() {
-    let run = Scenario::new().event(listing([
-        session("r").cwd("/r").started_ms(100),
-        session("u1").cwd("/r").started_ms(200).state(State::Done),
-        session("w").cwd("/r").started_ms(300).waiting(Wait::Input),
-        session("u2").cwd("/r").started_ms(400).state(State::Done),
-    ]));
+    let marked = |id: &str| Msg::SessionMarkUnread {
+        environment: here(),
+        id: id.into(),
+    };
+    let run = Scenario::new()
+        .event(listing([
+            session("r").cwd("/r").started_ms(100),
+            session("u1").cwd("/r").started_ms(200).state(State::Done),
+            session("w").cwd("/r").started_ms(300).waiting(Wait::Input),
+            session("u2").cwd("/r").started_ms(400).state(State::Done),
+        ]))
+        .send(marked("u1"))
+        .send(marked("u2"));
     let tree_order: Vec<String> = rows(&run)
         .into_iter()
         .filter_map(|row| match row {

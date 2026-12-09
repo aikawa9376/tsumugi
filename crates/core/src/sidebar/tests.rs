@@ -1,5 +1,5 @@
 use super::*;
-use tsumugi_model::{SessionId, Wait};
+use tsumugi_model::{SessionId, State, Wait};
 
 use crate::content::{Area, Tab};
 use crate::msg::Msg;
@@ -104,6 +104,10 @@ fn a_parent_no_longer_running_stays_above_its_children_as_an_unavailable_parent(
         Identity::Parent(parent.to_string())
     );
     assert!(view.rows()[0].session.is_none());
+    assert!(
+        view.rows()[0].standing.is_none(),
+        "a parent no longer listed is marked as none"
+    );
     assert_eq!(view.rows()[0].children, 2);
     assert_eq!(view.rows()[0].counts.total(), 2);
     assert_eq!(view.totals.total(), 2);
@@ -630,4 +634,89 @@ fn a_tree_context_menu_focuses_tree_even_after_an_agent_had_the_cursor() {
             action: Action::SessionStop,
         });
     assert_eq!(run.state().sidebar.panel, Panel::Tree);
+}
+
+/// The counts of `sessions` the host listed, `asking` of them with a turn that
+/// ended waiting for the user's reply.
+fn counted(sessions: Vec<crate::testing::SessionBuilder>, asking: &[&str]) -> Counts {
+    let run = Scenario::new().event(crate::testing::replying(listing(sessions), asking));
+    view(&run).totals
+}
+
+#[test]
+fn a_session_waiting_for_a_reply_is_counted_with_those_waiting_on_a_dialog() {
+    let counts = counted(
+        vec![
+            session("asks").state(State::Done),
+            session("dialog").waiting(Wait::Permission),
+        ],
+        &["asks"],
+    );
+    assert_eq!((counts.waiting, counts.idle), (2, 0));
+}
+
+#[test]
+fn a_session_whose_turn_ended_with_a_report_is_counted_idle() {
+    let counts = counted(vec![session("reports").state(State::Done)], &[]);
+    assert_eq!((counts.waiting, counts.idle), (0, 1));
+}
+
+#[test]
+fn a_worker_whose_turn_ended_is_counted_idle_even_when_it_asked_in_words() {
+    let lead = SessionId::new();
+    let counts = counted(
+        vec![
+            session("lead").delegation(lead).state(State::Working),
+            session("worker").parent(lead).state(State::Done),
+        ],
+        &["worker"],
+    );
+    assert_eq!((counts.waiting, counts.working, counts.idle), (0, 1, 1));
+}
+
+#[test]
+fn a_session_that_sleeps_is_counted_apart_and_one_whose_program_exited_is_counted_failed() {
+    let counts = counted(
+        vec![
+            session("asleep")
+                .state(State::Done)
+                .rest(tsumugi_model::Rest::Hibernated),
+            session("gone")
+                .state(State::Working)
+                .rest(tsumugi_model::Rest::Exited),
+            session("broke").state(State::Failed),
+        ],
+        &["asleep"],
+    );
+    assert_eq!(
+        (
+            counts.resting,
+            counts.failed,
+            counts.waiting,
+            counts.working
+        ),
+        (1, 2, 0, 0)
+    );
+    assert_eq!(counts.total(), 3);
+}
+
+#[test]
+fn a_waiting_awaiting_or_starting_session_is_counted_as_it_is_marked() {
+    let counts = counted(
+        vec![
+            session("awaits").state(State::Awaiting),
+            session("starts").state(State::Starting),
+            session("behind").state(State::Background),
+        ],
+        &[],
+    );
+    assert_eq!(
+        (
+            counts.idle,
+            counts.starting,
+            counts.background,
+            counts.active()
+        ),
+        (1, 1, 1, 2)
+    );
 }

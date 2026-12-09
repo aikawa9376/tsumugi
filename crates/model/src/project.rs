@@ -80,6 +80,18 @@ pub struct TaskMember {
     pub kept: Option<String>,
 }
 
+/// What a worktree's reason for staying, [`TaskMember::kept`], says of commits
+/// the main checkout does not hold: the words of the cleanup's reason for it,
+/// which is what the reason is told by.
+pub const NOT_IN_MAIN: &str = "not in the main checkout";
+
+/// Whether the reason a task's worktree stayed names commits the main checkout
+/// does not hold, as opposed to changes not committed, a lock or a missing
+/// branch.
+pub fn kept_unmerged(why: &str) -> bool {
+    why.contains(NOT_IN_MAIN)
+}
+
 /// A main checkout kept at a task's worktree of its repository, so what the
 /// user runs there runs the task's work.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

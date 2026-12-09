@@ -219,6 +219,7 @@ pub fn go_rows(picker: &GoPicker, home: &Path, hosts: &Hosts, tree: &TreeView) -
                     offers.extend(sessions(
                         environment,
                         tree::listed(host.work.as_ref()),
+                        tree::replies(host.work.as_ref()),
                         &tree.completions,
                         &tree.changes,
                     ));

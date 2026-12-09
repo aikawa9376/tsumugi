@@ -21,7 +21,11 @@ parent no longer listed remains identifiable above its children, without
 pretending that it is still running. Relationships come from Tsumugi's
 session records; a shared directory does not imply a parent relationship.
 
-The panel summarizes activity across its sessions. Filtering finds sessions
+The panel summarizes activity across its sessions, counting each as it is
+marked ([how a session is marked](sessions.md#how-a-session-is-marked)): one
+waiting for a reply with those waiting on a dialog, one that sleeps apart, and
+one whose turn ended with a report with the idle. A session that is no longer
+listed is marked by what it was, never as a branch. Filtering finds sessions
 without losing the parents that explain where they came from. Machine
 connection status remains separate from agent status, so a disconnected
 machine's last report is not presented as a fresh connection.
@@ -46,6 +50,11 @@ The panel reads the requester from the work host and does not work it out.
 
 ## Tests
 
+- a session waiting for a reply is counted with those waiting on a dialog
+- a session whose turn ended with a report is counted idle
+- a worker whose turn ended is counted idle
+- a session that sleeps is counted apart and one whose program exited is counted failed
+- a parent that is no longer listed is not drawn as a branch
 - a leader is grouped under its requester, and its workers under it
 - a leader whose requester ended is grouped under the bot's current Home Chat
 - a leader whose requester ended and was no bot's is at the top, with the requester named as requested by

@@ -257,6 +257,14 @@ impl Rest {
 }
 
 impl Session {
+    /// Whether it is a worker: another session opened it for its work, and
+    /// its turns that end are reported to that session. The leader of a task
+    /// a session queued is none, as its turn that ended still waits for the
+    /// user's word about merging.
+    pub fn is_worker(&self) -> bool {
+        self.parent.is_some() && self.requester.is_none()
+    }
+
     /// The directory it started in, which its conversation is read and
     /// resumed from wherever it works now.
     pub fn started_dir(&self) -> &std::path::Path {

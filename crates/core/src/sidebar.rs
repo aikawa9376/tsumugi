@@ -1,9 +1,10 @@
 //! The sidebar's independent directory and agent-family views.
 use std::collections::{BTreeMap, BTreeSet};
 
-use tsumugi_model::{EnvironmentId, Session, State};
+use tsumugi_model::{EnvironmentId, Session};
 
 use crate::host::Hosts;
+use crate::standing::{self, Standing};
 use crate::tree;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -34,6 +35,10 @@ impl NodeKey {
     }
 }
 
+/// The sessions counted as they are marked ([`Standing`]): those that need
+/// the user, whether for a dialog or for a reply, together; those whose turn
+/// ended with a report with the idle; a program that exited with the failed;
+/// and those asleep apart.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Counts {
     pub starting: usize,
@@ -41,8 +46,9 @@ pub struct Counts {
     pub background: usize,
     pub waiting: usize,
     pub idle: usize,
-    pub done: usize,
     pub failed: usize,
+    /// Asleep: nothing runs for them.
+    pub resting: usize,
 }
 
 impl Counts {
@@ -50,17 +56,17 @@ impl Counts {
         self.starting + self.working + self.background
     }
     pub fn total(&self) -> usize {
-        self.active() + self.waiting + self.idle + self.done + self.failed
+        self.active() + self.waiting + self.idle + self.failed + self.resting
     }
-    fn add_state(&mut self, state: &State) {
-        match state {
-            State::Starting => self.starting += 1,
-            State::Working => self.working += 1,
-            State::Background => self.background += 1,
-            State::Waiting(_) => self.waiting += 1,
-            State::Idle | State::Awaiting => self.idle += 1,
-            State::Done => self.done += 1,
-            State::Failed => self.failed += 1,
+    fn add_standing(&mut self, standing: &Standing) {
+        match standing.word {
+            "starting" => self.starting += 1,
+            "working" => self.working += 1,
+            "background" => self.background += 1,
+            "waiting" => self.waiting += 1,
+            "failed" | "exited" => self.failed += 1,
+            "hibernated" => self.resting += 1,
+            _ => self.idle += 1,
         }
     }
     fn add(&mut self, other: &Self) {
@@ -69,8 +75,8 @@ impl Counts {
         self.background += other.background;
         self.waiting += other.waiting;
         self.idle += other.idle;
-        self.done += other.done;
         self.failed += other.failed;
+        self.resting += other.resting;
     }
 }
 
@@ -78,6 +84,8 @@ impl Counts {
 pub struct Row {
     pub key: NodeKey,
     pub session: Option<Session>,
+    /// How the session is marked; none for a parent no longer listed.
+    pub standing: Option<Standing>,
     pub parent: Option<NodeKey>,
     pub depth: usize,
     pub children: usize,
@@ -130,12 +138,15 @@ impl Sidebar {
         let mut identities: BTreeMap<_, Vec<NodeKey>> = BTreeMap::new();
         self.totals = Counts::default();
         for (environment, host) in hosts.each() {
-            for (_, session) in tree::listed(host.work.as_ref()).sessions() {
+            let listed = tree::listed(host.work.as_ref());
+            let replies = tree::replies(host.work.as_ref());
+            for (_, session) in listed.sessions() {
                 let key = NodeKey::session(environment.clone(), &session.id);
                 if nodes.contains_key(&key) {
                     continue;
                 }
-                self.totals.add_state(&session.state);
+                let standing = standing::of(session, replies);
+                self.totals.add_standing(&standing);
                 if let Some(id) = session.delegation {
                     identities
                         .entry((environment.clone(), id))
@@ -147,6 +158,7 @@ impl Sidebar {
                     Row {
                         key,
                         session: Some(session.clone()),
+                        standing: Some(standing),
                         parent: None,
                         depth: 0,
                         children: 0,
@@ -186,6 +198,7 @@ impl Sidebar {
             nodes.entry(parent.clone()).or_insert_with(|| Row {
                 key: parent.clone(),
                 session: None,
+                standing: None,
                 parent: None,
                 depth: 0,
                 children: 0,
@@ -300,8 +313,8 @@ fn append(
     let mut row = nodes[key].clone();
     row.parent = parent.cloned();
     row.depth = depth;
-    if let Some(session) = &row.session {
-        row.counts.add_state(&session.state);
+    if let Some(standing) = &row.standing {
+        row.counts.add_standing(standing);
     }
     let at = rows.len();
     rows.push(row);

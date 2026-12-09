@@ -19,7 +19,7 @@ use crate::bridge::AppCtx;
 use crate::completion::Completions;
 use crate::components::{
     AgentBadge, DraftMark, FileLook, FileRow, IconButton, ListRow, PlaceMark, SessionMark,
-    StateGlyph, TerminalMark, glyph, runs_of, session_glyph, session_mark,
+    StateGlyph, TerminalMark, glyph, runs_of, session_mark, standing_glyph,
 };
 use crate::content::Tab;
 use crate::files;
@@ -179,37 +179,58 @@ const SYNCED: (&str, Icon, &str) = (
 /// A row's mark: its class, icon and pointer label.
 type Glyph = (&'static str, Icon, &'static str);
 
-/// The mark of a task that ended with worktrees of its own left behind.
-const UNMERGED: Glyph = (
-    "state-glyph wait",
-    Icon::GitBranch,
-    "It ended with work not yet merged into the main checkout",
-);
+/// The worktrees of a task that stayed when it ended, in words, each with why.
+fn left_words(left: &[(&tsumugi_model::project::TaskMember, &str)]) -> String {
+    left.iter()
+        .map(|(member, why)| format!("{} ({why})", member.alias))
+        .collect::<Vec<_>>()
+        .join("; ")
+}
 
-/// The mark a task's row draws, and the tip that says which worktrees it
-/// left behind and why, for one left unmerged. How it stands is the mark's
-/// own tip, not words in the row.
+/// The mark a task's row draws, how it stands and not what it left behind,
+/// which its marks after the title tell; and the tip of the row, that says
+/// which worktrees it left behind and why.
 fn task_look(task: &LocalIssue, synced: bool) -> (Option<Glyph>, Option<String>) {
     let left = task.orphaned();
     let tip = (!left.is_empty()).then(|| {
-        let left: Vec<String> = left
-            .iter()
-            .map(|(member, why)| format!("{} ({why})", member.alias))
-            .collect();
-        format!(
-            "Its worktrees stayed when it ended, holding work not yet merged: {}. Merging their branches into the main checkouts and a cleanup, or deleting them, ends this",
-            left.join("; ")
-        )
+        let words = left_words(&left);
+        if task.unmerged().is_empty() {
+            format!(
+                "Its worktrees stayed when it ended: {words}. A cleanup, or deleting them, ends this"
+            )
+        } else {
+            format!(
+                "Its worktrees stayed when it ended, holding work not yet merged: {words}. Merging their branches into the main checkouts and a cleanup, or deleting them, ends this"
+            )
+        }
     });
     let glyph = if synced {
         SYNCED
-    } else if tip.is_some() {
-        UNMERGED
     } else {
         let (class, icon, _) = issue_glyph(task.state);
         (class, icon, task.standing())
     };
     (Some(glyph), tip)
+}
+
+/// What a task left behind, as the marks after its title: the worktrees that
+/// hold commits not merged, and those that stayed for another reason.
+fn left_marks(task: &LocalIssue) -> (Option<String>, Option<String>) {
+    let unmerged = task.unmerged();
+    let others: Vec<_> = task
+        .orphaned()
+        .into_iter()
+        .filter(|(_, why)| !tsumugi_model::project::kept_unmerged(why))
+        .collect();
+    (
+        (!unmerged.is_empty()).then(|| {
+            format!(
+                "Unmerged: its worktrees hold work not yet merged into the main checkout: {}",
+                left_words(&unmerged)
+            )
+        }),
+        (!others.is_empty()).then(|| format!("Worktree left: {}", left_words(&others))),
+    )
 }
 
 /// What a task's or a local issue's row says beside its title, as marks
@@ -224,6 +245,10 @@ struct IssueMarks {
     after: Vec<String>,
     /// The words of the mark of the bot that leads it.
     bot: Option<String>,
+    /// What says it ended with work not yet merged into the main checkout.
+    unmerged: Option<String>,
+    /// What says its worktrees stayed when it ended, for another reason.
+    left: Option<String>,
 }
 
 impl IssueMarks {
@@ -254,6 +279,8 @@ fn local_marks(issue: &LocalIssue, all: &[LocalIssue], beside_github: bool) -> I
             .map(|followed| followed.title.clone())
             .collect(),
         bot: None,
+        unmerged: None,
+        left: None,
     }
 }
 
@@ -273,7 +300,7 @@ fn issue_glyph(state: tsumugi_model::LocalIssueState) -> Glyph {
     use tsumugi_model::LocalIssueState as State;
     match state {
         State::Open => ("state-glyph idle", Icon::Circle, state.word()),
-        State::Queued => ("state-glyph wait", Icon::Clock, state.word()),
+        State::Queued => ("state-glyph run", Icon::Clock, state.word()),
         State::Starting | State::Running => ("state-glyph run", Icon::Loader, state.word()),
         State::Waiting => ("state-glyph wait", Icon::Bell, state.word()),
         State::Done => ("state-glyph done", Icon::Check, state.word()),
@@ -443,12 +470,14 @@ pub(crate) fn TreeRow(item: Item, context: RowContext, on: RowEvents) -> Element
             let issues = keeper.map_or(&[][..], |work| work.tree.local_issues.as_slice());
             summarize(
                 &project_tree(t, projects, issues, id),
+                tree::replies(keeper),
                 &context.completions.read(),
                 &it,
             )
         }
         _ => summarize(
             view.narrowed(it.environment()),
+            tree::replies(work),
             &context.completions.read(),
             &it,
         ),
@@ -544,6 +573,7 @@ pub(crate) fn TreeRow(item: Item, context: RowContext, on: RowEvents) -> Element
             let (glyph, tip) =
                 task.map_or((synced.then_some(SYNCED), None), |t| task_look(t, synced));
             task_tip = tip;
+            (marks.unmerged, marks.left) = task.map_or((None, None), left_marks);
             // A task led as a bot says which, by a mark.
             marks.bot = task.and_then(|t| {
                 let bot = t.bot.as_deref()?;
@@ -574,7 +604,8 @@ pub(crate) fn TreeRow(item: Item, context: RowContext, on: RowEvents) -> Element
                     .and_then(|s| s.code.as_ref())
                     .map(ToString::to_string)
                     .unwrap_or_default(),
-                session.and_then(|s| session_glyph(s.rest, context.completions.read().state(&s))),
+                // Marked by its standing, below.
+                None,
             )
         }
         Item::Workspace(_, root) => {
@@ -681,15 +712,15 @@ pub(crate) fn TreeRow(item: Item, context: RowContext, on: RowEvents) -> Element
                     .and_then(|s| s.code.as_ref())
                     .map(ToString::to_string)
                     .unwrap_or_default(),
-                s.and_then(|s| session_glyph(s.rest, context.completions.read().state(&s))),
+                // Marked by its standing, below.
+                None,
             )
         }
         Item::Terminal(_, id) => {
             let terminal = t.terminal(*id).map(|(_, _, s)| s);
             let name = terminal.map(|s| s.name.clone()).unwrap_or_default();
-            let state =
-                terminal.and_then(|s| context.completions.read().terminal_state(s).and_then(glyph));
-            ("", name, String::new(), state)
+            // Marked by its state, below.
+            ("", name, String::new(), None)
         }
         Item::GitHub(_, root, listing) => {
             let count = tree::github(work, root)
@@ -796,6 +827,18 @@ pub(crate) fn TreeRow(item: Item, context: RowContext, on: RowEvents) -> Element
         | Item::InTask(..)
         | Item::InProject(..) => ("", String::new(), String::new(), None),
     };
+    // A session, and a bot standing for its one Home Chat, are marked as every
+    // view of a session marks it.
+    let standing_mark = match sown {
+        Item::Session(_, id) => nav::find(t, id)
+            .and_then(|(_, s)| standing_glyph(&tsumugi_core::standing::of(s, tree::replies(work)))),
+        Item::Terminal(_, id) => t
+            .terminal(*id)
+            .and_then(|(_, _, s)| context.completions.read().terminal_state(s).and_then(glyph)),
+        _ => None,
+    };
+    let glyph_class: Option<(&'static str, Icon, String)> = standing_mark
+        .or_else(|| glyph_class.map(|(class, icon, tip)| (class, icon, tip.to_owned())));
     let indent = 14 * view.depth(&it);
     // The tabs of the content that show it.
     let chips = match sown {
@@ -1129,12 +1172,24 @@ fn IssueMarksView(marks: IssueMarks) -> Element {
         priority,
         after,
         bot,
+        unmerged,
+        left,
     } = marks;
     rsx! {
         span { class: "issue-marks",
             if let Some(bot) = bot {
                 span { class: "issue-mark", title: "{bot}",
                     IconView { icon: Icon::Cpu, size: 12 }
+                }
+            }
+            if let Some(unmerged) = unmerged {
+                span { class: "issue-mark unmerged", title: "{unmerged}",
+                    IconView { icon: Icon::GitBranch, size: 12 }
+                }
+            }
+            if let Some(left) = left {
+                span { class: "issue-mark left", title: "{left}",
+                    IconView { icon: Icon::Folder, size: 12 }
                 }
             }
             if local {
@@ -1182,7 +1237,7 @@ pub(crate) fn WaitingRow(environment: EnvironmentId, waiting: InboxItem, on: Row
             &item,
         )
     };
-    let sub = format!("{} · {}", waiting.workspace, waiting.wait);
+    let sub = format!("{} · {}", waiting.workspace, waiting.words());
     let target = Target::Row(item.clone());
     rsx! {
         ListRow {
@@ -1190,7 +1245,7 @@ pub(crate) fn WaitingRow(environment: EnvironmentId, waiting: InboxItem, on: Row
             selected: is_sel,
             onclick: move |_| on.onopen.call(item.clone()),
             oncontextmenu: menu_opener(app, target),
-            span { class: "state-glyph wait", title: "waiting", style: "margin-top:2px",
+            span { class: "state-glyph wait", title: "{waiting.words()}", style: "margin-top:2px",
                 IconView { icon: Icon::Bell, size: 13 }
             }
             div { class: "sidebar-inbox-text",
@@ -1443,10 +1498,17 @@ mod tests {
         };
 
         let (glyph, tip) = task_look(&task, false);
-        assert_eq!(glyph, Some(UNMERGED));
+        // How it ended stays the mark's; what it left is a mark after the title.
+        assert_eq!(
+            glyph,
+            Some(("state-glyph done", Icon::Check, "done · worktree left"))
+        );
         let tip = tip.unwrap();
         assert!(tip.contains("api (2 changed files)"), "{tip}");
         assert!(!tip.contains("web"), "{tip}");
+        let (unmerged, left) = left_marks(&task);
+        assert_eq!(unmerged, None, "changes not committed are not unmerged");
+        assert!(left.unwrap().contains("api (2 changed files)"));
         assert_eq!(task_look(&task, true).0, Some(SYNCED), "a sync shows first");
 
         let done = LocalIssue {
@@ -1464,7 +1526,7 @@ mod tests {
         use tsumugi_model::LocalIssueState as State;
         let cases = [
             (State::Open, "state-glyph idle", Icon::Circle),
-            (State::Queued, "state-glyph wait", Icon::Clock),
+            (State::Queued, "state-glyph run", Icon::Clock),
             (State::Starting, "state-glyph run", Icon::Loader),
             (State::Running, "state-glyph run", Icon::Loader),
             (State::Waiting, "state-glyph wait", Icon::Bell),
@@ -1502,6 +1564,56 @@ mod tests {
             assert_eq!(actual, class, "{state:?}");
             assert_eq!(actual_icon, icon, "{state:?}");
         }
+    }
+
+    #[test]
+    fn a_task_unmerged_keeps_how_it_ended_as_its_mark_and_says_unmerged_after_its_title() {
+        use tsumugi_model::LocalIssueState as State;
+        let task = |state, kept: Option<&str>| LocalIssue {
+            hidden: false,
+            id: "t".into(),
+            number: 0,
+            dir: "/tasks/t".into(),
+            title: "t".into(),
+            body: String::new(),
+            state,
+            record: None,
+            session: None,
+            error: None,
+            schedule: None,
+            attempts: Vec::new(),
+            project: Some("p".into()),
+            members: vec![tsumugi_model::project::TaskMember {
+                alias: "api".into(),
+                path: "/tasks/t/api".into(),
+                branch: "tsumugi/api".into(),
+                base: String::new(),
+                ready: true,
+                error: None,
+                kept: kept.map(Into::into),
+            }],
+            priority: Default::default(),
+            after: Vec::new(),
+            bot: None,
+            requester: None,
+        };
+        let commits = format!("2 commits {}", tsumugi_model::project::NOT_IN_MAIN);
+        for (state, class, icon) in [
+            (State::Done, "state-glyph done", Icon::Check),
+            (State::Failed, "state-glyph fail", Icon::AlertTriangle),
+            (State::Closed, "state-glyph idle", Icon::PlayerStop),
+        ] {
+            let task = task(state, Some(&commits));
+            let (glyph, _) = task_look(&task, false);
+            let (actual, actual_icon, _) = glyph.unwrap();
+            assert_eq!((actual, actual_icon), (class, icon), "{state:?}");
+            let (unmerged, left) = left_marks(&task);
+            assert!(unmerged.unwrap().contains("api (2 commits"), "{state:?}");
+            assert_eq!(left, None);
+        }
+        // A task still at work has left nothing yet.
+        let running = task(State::Running, Some(&commits));
+        assert_eq!(left_marks(&running), (None, None));
     }
 
     #[test]

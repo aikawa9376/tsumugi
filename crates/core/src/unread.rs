@@ -98,7 +98,7 @@ mod tests {
         let done = || session("a").cwd("/r").state(State::Done);
         let away = Scenario::new()
             .send(Msg::WindowFocused(false))
-            .event(listing([done()]))
+            .event(crate::testing::replying(listing([done()]), &["a"]))
             .send(show_in(session_tab("a"), "/r"));
         assert!(unread(&away, "a"));
         assert_eq!(away.state().tree.completions.unread_count(), 1);
@@ -106,7 +106,10 @@ mod tests {
         assert!(!unread(&back, "a"));
         assert_eq!(back.state().tree.completions.unread_count(), 0);
         // Finished in a tab that is not shown, it stays unread.
-        let hidden = Scenario::new().event(listing([done(), session("b").cwd("/r")]));
+        let hidden = Scenario::new().event(crate::testing::replying(
+            listing([done(), session("b").cwd("/r")]),
+            &["a"],
+        ));
         let hidden = hidden.send(show_in(session_tab("b"), "/r"));
         assert!(unread(&hidden, "a"));
     }

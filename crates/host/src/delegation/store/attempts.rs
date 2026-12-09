@@ -143,6 +143,7 @@ impl Store {
                 attempt.state,
                 left,
                 false,
+                None,
             );
             self.connection.execute(
                 "UPDATE issue_attempts SET state = ?3, error = ?4, worked = ?5 WHERE issue = ?1 AND number = ?2",

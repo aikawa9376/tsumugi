@@ -339,3 +339,71 @@ async fn a_merge_that_is_refused_leaves_the_status_as_it_was() {
         Some(tsumugi_model::WorktreeStatus::InReview)
     );
 }
+
+/// The task `w` works for, ended with the worktree `feature` left behind for
+/// `why`.
+fn left_behind(w: &Work, why: &str) {
+    let mut store = Store::open(&crate::delegation::app::database(&w.state)).unwrap();
+    store.create_project("p1", "EC", "").unwrap();
+    let new = NewLocalIssue {
+        project: Some("p1".into()),
+        id: SessionId::new().to_string(),
+        dir: w.main.clone(),
+        title: "Edit users".into(),
+        body: String::new(),
+        priority: Default::default(),
+        after: Vec::new(),
+        bot: None,
+    };
+    let id = new.id.clone();
+    store.add_local_issue(new).unwrap();
+    store
+        .claim_task_member(&id, "api", &w.feature, "feature")
+        .unwrap();
+    store.settle_task_member(&id, "api", Ok("abc")).unwrap();
+    store.keep_task_member(&id, "api", Some(why)).unwrap();
+    store.finish_merged_local_issue(&id).ok();
+}
+
+fn standing_of_task(w: &Work) -> (&'static str, Option<String>) {
+    let store = Store::open(&crate::delegation::app::database(&w.state)).unwrap();
+    let task = store
+        .local_issues()
+        .unwrap()
+        .into_iter()
+        .find(|issue| issue.project.is_some())
+        .unwrap();
+    (task.standing(), task.members[0].kept.clone())
+}
+
+#[tokio::test]
+async fn a_worktree_merged_into_the_main_checkout_leaves_its_task_unmerged_no_more_though_its_folder_stays()
+ {
+    let w = work().await;
+    commit(&w.feature, "new.txt", "new\n");
+    left_behind(&w, "1 commits not in the main checkout");
+    assert_eq!(standing_of_task(&w).0, "done · unmerged");
+
+    merge_in(&w.state, &w.feature, MainChanges::Refuse, None, false)
+        .await
+        .unwrap();
+
+    assert!(w.feature.is_dir(), "the folder stays");
+    assert_eq!(standing_of_task(&w), ("done", None));
+}
+
+#[tokio::test]
+async fn a_worktree_merged_with_changes_still_not_committed_is_left_and_its_task_stays_marked() {
+    let w = work().await;
+    commit(&w.feature, "new.txt", "new\n");
+    std::fs::write(w.feature.join("stray.txt"), "x").unwrap();
+    left_behind(&w, "1 commits not in the main checkout");
+
+    merge_in(&w.state, &w.feature, MainChanges::Refuse, None, false)
+        .await
+        .unwrap();
+
+    let (standing, kept) = standing_of_task(&w);
+    assert_eq!(standing, "done · worktree left");
+    assert!(kept.unwrap().contains("changed"));
+}

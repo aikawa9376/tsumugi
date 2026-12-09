@@ -100,7 +100,8 @@ pub(crate) fn ContentPanel(
                 let settings = &app.config.read().settings;
                 let title =
                     tree_view::github_title(work, &shows).or_else(|| crate::browser::title(&shows));
-                let strip = window_strip(t, terms, &completions.read(), settings, &shows, title);
+                let strip =
+                    window_strip(t, terms, tree_view::replies(work), settings, &shows, title);
                 // A viewer is drawn the same focused or not, so it keeps its
                 // zoom, page and playback as the focus moves.
                 let body = if let Tab::Browser {
@@ -250,7 +251,7 @@ pub(crate) fn ContentPanel(
     rsx! {
         div { class: if focused { "app-panel center-panel focused" } else { "app-panel center-panel" },
             onmousedown: move |_| app.dispatch(Msg::Focus(crate::content::Area::Console)),
-            TabsBar { completions, drafted, onclose: ontabclose }
+            TabsBar { drafted, onclose: ontabclose }
             div { class: "content-windows",
                 onresize: move |e: Event<ResizeData>| {
                     e.stop_propagation();

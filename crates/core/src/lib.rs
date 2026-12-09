@@ -46,6 +46,7 @@ pub mod scenario;
 pub mod settings;
 pub mod settle;
 pub mod sidebar;
+pub mod standing;
 pub mod state;
 pub mod status;
 #[cfg(test)]

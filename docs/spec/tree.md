@@ -40,7 +40,10 @@ directory it runs in. A repository taken out of its last project is listed as
 a project of its own again while it is kept in the tree
 ([below](#workspaces-and-worktrees)); one added to a project leaves its own.
 
-A bot's row stands for its Home Chat while the bot has just one: the row
+A session's row is marked as every window marks a session
+([how a session is marked](sessions.md#how-a-session-is-marked)); the rows of
+the Agents panel, the tabs, the strips of the windows and the board's cards
+and the counts beside the headings agree with it. A bot's row stands for its Home Chat while the bot has just one: the row
 carries the session's code, state mark, unread bold and badges, opens it, and
 offers the session's own actions beside the bot's (restart, mark as unread,
 stop), so the same name is not listed twice. A bot with several Home Chats
@@ -50,12 +53,16 @@ opens a new one when chosen ([the Home Chat](bots.md#home-chat)).
 The rows of a project's tasks and issues keep the title first. How the work
 stands is the mark before the number, told by its shape and colour (open,
 queued, starting or running, waiting, done, failed, closed) and in words by
-its tip, never as words in the row. What follows the title is a few small
+its tip, never as words in the row. A task is marked waiting, amber, only
+while its leader waits on you; one that ended keeps the mark of how it ended
+whatever it left behind. What follows the title is a few small
 marks that give way before the title does: a priority that is not normal, up
 for high and down for low; a chain with how many issues it still waits for,
 whose titles its tip names; and, on a task, the bot that leads it, whose tip
 also names the session that requested the task when one did, and says nothing
-more when that is the bot that leads it. A task is one row, under its
+more when that is the bot that leads it, and a branch for worktrees it left
+unmerged or a folder for those it left for another reason, whose tip names them
+and why. A task is one row, under its
 project's Tasks, and is not listed again under the bot that requested it
 ([the agents panel](agents-panel.md#tasks-under-the-session-that-queued-them)). A local
 issue says it is local by a mark only where the repository's GitHub issues are
@@ -535,7 +542,7 @@ The filter at the top of the tree narrows it as it is typed into, by the
 fuzzy match the pickers use, fzf's syntax included, on the names of
 projects, sessions, terminals, worktrees and workspaces; a project, a
 worktree or a workspace that matches keeps all it holds, and the rows keep the tree's order. The sessions
-waiting on you are listed again at the bottom of the tree, apart from it.
+waiting on you, for a dialog or for a reply, are listed again at the bottom of the tree, apart from it.
 
 The same directory on two machines is two rows. The sessions waiting on
 you are gathered from every machine, and going round the sessions
@@ -566,9 +573,8 @@ marked with it:
 - the folders in each folder the settings list for the picker
   ([settings](settings.md#settingstoml)).
 
-A session stands as its row in the tree shows it, a finished one the user has
-seen as idle. With nothing typed, the sessions are listed by how much they
-need the user, those waiting on the user first and those finished unseen
+A session stands as its row in the tree shows it. With nothing typed, the sessions are listed by how much they
+need the user, those waiting on the user first and those unread
 next, and of those that stand alike the one the window last saw change comes
 first. The tree keeps its own order.
 
@@ -659,7 +665,7 @@ picker. `Ctrl+q }` and `Ctrl+q {` open a session of the next and the
 previous workspace without asking, the one last shown there.
 
 `Mod+j` goes round every session of every machine, those that need you
-first: the sessions waiting on you, then those finished unseen, then the rest
+first: the sessions waiting on you, then those unread, then the rest
 in the tree's order; `Mod+k` goes round the other way. It moves the tree's
 cursor to the session's own row, unfolding the way to it and showing its
 worktree again where a filter left it out, and shows the session as moving
