@@ -105,7 +105,9 @@ Sending delivers the words and images in the receiving agent's format;
 image paths are added only at sending, never to the Neovim buffer. A
 running Claude Code or Codex session gets each image pasted into its input
 as its own attachment, as a file dragged onto a terminal is, before the
-words; a session started from a draft is given them with its first prompt,
+words. Claude Code is given the words and Enter only once it shows each
+image taken in as its `[Image #N]`, waited for up to ten seconds an image,
+from a window as from a phone, so an image never joins the next prompt; a session started from a draft is given them with its first prompt,
 which Claude Code receives as files named in the prompt. A running Pi
 session gets each image's path before the words, which Pi reads as a file
 of the conversation rather than an attachment. A running OpenCode session

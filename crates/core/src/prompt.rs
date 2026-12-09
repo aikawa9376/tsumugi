@@ -4,6 +4,7 @@
 
 pub mod base;
 pub mod branch;
+pub mod chips;
 pub mod drafts;
 pub mod fix_request;
 pub mod github_write;

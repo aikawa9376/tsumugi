@@ -80,32 +80,18 @@ pub fn compose(asked: u64, agent: Agent, text: &str, images: &[PathBuf]) -> Comp
     }
 }
 
-/// The number of the newest image the screen of a session shows as a chip,
-/// `[Image #7]`, which Claude Code gives each image it takes in.
-pub fn newest_image_number(screen: &[String]) -> Option<u32> {
-    screen
-        .iter()
-        .flat_map(|line| line.split("[Image #").skip(1))
-        .filter_map(|rest| rest.split(']').next()?.parse::<u32>().ok())
-        .max()
-}
+pub use tsumugi_core::prompt::chips::newest_image_number;
 
 /// How the typing of a prompt divides where the program is to be waited on:
-/// the steps that paste each image, and the rest. Only Claude Code is known
-/// to draw a chip when it takes an image in; waiting on another that draws
-/// none would only delay it.
+/// the steps that paste each image, and the rest.
 pub fn image_pastes<'a>(
     agent: Agent,
     shell: bool,
     images: &[PathBuf],
     typing: &'a [Typing],
 ) -> (Vec<&'a [Typing]>, &'a [Typing]) {
-    if shell || agent != Agent::Claude {
-        return (Vec::new(), typing);
-    }
     let pastes = tsumugi_agents::adapter(agent).image_pastes(images).len();
-    let (images, rest) = typing.split_at((pastes * 2).min(typing.len()));
-    (images.chunks(2).collect(), rest)
+    tsumugi_core::prompt::chips::image_steps(agent, shell, pastes, typing)
 }
 
 /// Whether the screen of Claude Code shows a message waiting in its queue,
@@ -239,20 +225,6 @@ mod tests {
         assert!(!queue_waits(&screen(&[
             "❯ Press up to edit queued messages"
         ])));
-    }
-
-    #[test]
-    fn the_newest_image_chip_on_a_screen_is_found() {
-        let screen = |lines: &[&str]| lines.iter().map(|l| l.to_string()).collect::<Vec<_>>();
-        assert_eq!(newest_image_number(&screen(&["> hello"])), None);
-        assert_eq!(
-            newest_image_number(&screen(&["> [Image #6] [Image #12]look", "  [Image #7]"])),
-            Some(12)
-        );
-        assert_eq!(
-            newest_image_number(&screen(&["[Image #x]", "[Image #"])),
-            None
-        );
     }
 
     #[test]

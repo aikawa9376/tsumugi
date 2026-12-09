@@ -49,6 +49,36 @@ async fn type_into(pane: &Pane, typing: &[Typing]) {
     }
 }
 
+/// How long an image pasted is waited for to show as a chip before the
+/// prompt goes on without it, as the work host waits for a phone's.
+const CHIP_WAIT: Duration = Duration::from_secs(10);
+
+/// Type a prompt into `pane`, waiting after each image Claude Code is given
+/// until it shows the image's chip: an Enter pressed before that sends the
+/// prompt without it, and the image joins the next prompt.
+async fn type_prompt_into(pane: &Pane, taken: &Taken) {
+    use tsumugi_core::prompt::chips::{image_steps, newest_image_number};
+    let shown = || newest_image_number(&pane.screen().text());
+    let (pastes, rest) = image_steps(taken.agent, taken.shell, taken.images.len(), &taken.typing);
+    let mut taken_in = shown();
+    for paste in pastes {
+        type_into(pane, paste).await;
+        let until = tokio::time::Instant::now() + CHIP_WAIT;
+        loop {
+            let now = shown();
+            if now > taken_in {
+                taken_in = now;
+                break;
+            }
+            if tokio::time::Instant::now() >= until || pane.exited() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    }
+    type_into(pane, rest).await;
+}
+
 /// Where a prompt sent through a remote connection goes.
 #[derive(Debug, PartialEq, Eq)]
 enum RemoteSend {
@@ -277,7 +307,7 @@ impl Ui {
                         app.status(Some("The session ended before it took the prompt".into()));
                         false
                     } else {
-                        type_into(&p, &taken.typing).await;
+                        type_prompt_into(&p, &taken).await;
                         true
                     }
                 }
