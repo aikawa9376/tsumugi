@@ -487,12 +487,6 @@ pub(crate) async fn start(
     let dir = folder(&bot);
     std::fs::create_dir_all(&dir)
         .map_err(|e| Error::new(Code::Refused, format!("cannot make {}: {e}", dir.display())))?;
-    if context.agent() == tsumugi_model::Agent::Claude
-        && let Err(error) =
-            tsumugi_agents::claude::places::trust(&context, &crate::paths::home(), &dir)
-    {
-        tracing::warn!(%error, dir = %dir.display(), "could not mark the tidy's folder trusted");
-    }
     let session = SessionId::new();
     let now_ms = tsumugi_model::time::now_ms();
     begin(&bot, session, now_ms)

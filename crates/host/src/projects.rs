@@ -48,6 +48,29 @@ pub(crate) fn projects_root() -> PathBuf {
     crate::paths::data_dir().join("projects")
 }
 
+/// Whether `dir` is in a folder the work host keeps itself under the projects'
+/// `root`: a task's folder or what is made in it, such as its worktrees, or a
+/// bot's home. Agents are not asked to trust these, as the host made them;
+/// no other folder is, whatever lies beside them.
+pub(crate) fn is_kept(root: &Path, dir: &Path) -> bool {
+    let Ok(below) = dir.strip_prefix(root) else {
+        return false;
+    };
+    let mut parts = below.components().map(|c| c.as_os_str());
+    let (_project, Some(kind), Some(_owner)) = (parts.next(), parts.next(), parts.next()) else {
+        return false;
+    };
+    kind == "tasks" || kind == "bots"
+}
+
+/// [`is_kept`] for the folder the host keeps the projects in, as `dir` stands
+/// after links are followed.
+pub(crate) fn keeps(dir: &Path) -> bool {
+    let canonical =
+        |path: &Path| tsumugi_sys::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    is_kept(&canonical(&projects_root()), &canonical(dir))
+}
+
 /// What keeps the resources kept from `dir`: the repository or directory
 /// holding it, as for any workspace, or, for a directory of a project's
 /// folder outside any repository, as a task's folder is, the project's
@@ -465,6 +488,42 @@ pub(crate) fn leader_prompt(
 
 #[cfg(test)]
 mod tests {
+    use std::path::Path;
+
+    use super::is_kept;
+
+    #[test]
+    fn a_task_s_folder_its_worktrees_and_a_bot_s_home_are_kept_by_the_host() {
+        let root = Path::new("/data/projects");
+        for dir in [
+            "/data/projects/p1/tasks/t1",
+            "/data/projects/p1/tasks/t1/api",
+            "/data/projects/p1/tasks/t1/api-fix/src",
+            "/data/projects/p1/bots/b1",
+            "/data/projects/p1/bots/b1/tidy",
+        ] {
+            assert!(is_kept(root, Path::new(dir)), "{dir}");
+        }
+    }
+
+    #[test]
+    fn any_other_folder_is_a_folder_of_the_user_s_own() {
+        let root = Path::new("/data/projects");
+        for dir in [
+            "/data/projects",
+            "/data/projects/p1",
+            "/data/projects/p1/tasks",
+            "/data/projects/p1/bots",
+            "/data/projects/p1/other/t1",
+            "/data/projects-other/p1/tasks/t1",
+            "/data/p1/tasks/t1",
+            "/home/me/src/api",
+            "tasks/t1",
+        ] {
+            assert!(!is_kept(root, Path::new(dir)), "{dir}");
+        }
+    }
+
     #[test]
     fn the_tree_keeps_the_repositories_of_every_project_not_archived() {
         use tsumugi_model::testing::project;

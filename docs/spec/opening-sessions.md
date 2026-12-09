@@ -459,10 +459,15 @@ run as the same user and set out to impersonate a session.
 - a `waiting` stop notice without a structured question carries the worker's trailing visible screen lines
 - a stop notice marks MCP unavailable when a worker started in this host run never connected, mismatched protocol version, or runs as a generic command session, and omits it once MCP connected
 - an unsupported delegation store error tells the agent that MCP is unavailable across sessions so it stops retrying
-- a session started in a task's folder or one of its worktrees, or in a bot's home, is trusted by its agent before it starts, whoever asked for it
-- a folder outside the task folders and bots' homes is never trusted for the user
-- trusting a folder for Antigravity adds it to the trusted workspaces and keeps the rest of its settings
-- trusting a folder for Codex marks the folder trusted and keeps the rest of its configuration byte for byte
-- trusting a folder for Pi saves a decision for it and keeps the others
-- trusting a folder again, or one the agent was told not to trust, changes nothing
-- trusting a folder for an agent with no way to trust one changes nothing
+- a task's folder, its worktrees and a bot's home are kept by the host
+- any other folder is a folder of the user's own
+- trusting a folder lists it and keeps the rest of Antigravity's settings
+- settings that cannot hold a workspace are left as they are
+- trusting a folder appends it and keeps Codex's configuration byte for byte
+- a decision already made about the folder in Codex's configuration is kept
+- a path that needs quoting is written as the one key
+- trusting a folder saves it beside the other decisions of Pi in order
+- a decision about the folder or one above it is kept in Pi's record
+- a lock held by Pi keeps its record from being written
+- a record that is a link is changed where it points and keeps its mode
+- an agent with no record to write is left alone
