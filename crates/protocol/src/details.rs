@@ -24,6 +24,9 @@ pub struct Sight {
     pub session: Option<String>,
     /// Whether the details panel is open.
     pub details: bool,
+    /// Whether the panel is showing turn snapshots for the session it names.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub turn_snapshots: bool,
     /// The sessions whose conversation is read in the content's windows.
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub conversations: BTreeSet<String>,
@@ -147,6 +150,30 @@ pub struct SessionRead {
     /// The prompts suggested for what the user says next.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub suggestions: Option<SuggestionsRead>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub turn_snapshots: Option<TurnSnapshotsRead>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TurnSnapshotsRead {
+    pub worktree: PathBuf,
+    pub snapshots: Vec<TurnSnapshot>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TurnSnapshot {
+    pub number: u64,
+    pub kind: TurnSnapshotKind,
+    pub commit: String,
+    pub at_ms: u64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TurnSnapshotKind {
+    Start,
+    Turn,
+    BeforeRewind,
 }
 
 /// The prompts suggested for the turn of a conversation that last ended.
@@ -290,6 +317,10 @@ pub enum DetailsChange {
         session: String,
         suggestions: Option<SuggestionsRead>,
     },
+    TurnSnapshots {
+        session: String,
+        read: Option<TurnSnapshotsRead>,
+    },
     /// The host no longer reads `session`; what it read is gone.
     SessionLeft {
         session: String,
@@ -378,6 +409,10 @@ impl DetailsWork {
                 session,
                 suggestions,
             } => set(&mut self.session(session).suggestions, suggestions),
+            DetailsChange::TurnSnapshots { session, read } => set(
+                &mut self.sessions.entry(session).or_default().turn_snapshots,
+                read,
+            ),
             DetailsChange::SessionLeft { session } => self.sessions.remove(&session).is_some(),
             DetailsChange::Repository { worktree, read } => {
                 let reads = self.repositories.entry(worktree).or_default();

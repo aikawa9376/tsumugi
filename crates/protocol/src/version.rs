@@ -60,6 +60,9 @@ pub const TRANSCRIPT_APPEND: Version = Version(32);
 /// sends an older window none, which it cannot read.
 pub const SUGGESTIONS: Version = Version(33);
 
+/// The first work protocol with a session's turn snapshots and rewind asks.
+pub const TURN_SNAPSHOTS: Version = Version(34);
+
 /// The versions this build speaks, oldest first.
 pub const SPOKEN: &[Version] = &[
     Version(20),
@@ -76,6 +79,7 @@ pub const SPOKEN: &[Version] = &[
     TASK_REQUESTER,
     TRANSCRIPT_APPEND,
     SUGGESTIONS,
+    TURN_SNAPSHOTS,
 ];
 
 /// The version two peers work in: the newest both speak, or none.

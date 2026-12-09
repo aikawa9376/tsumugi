@@ -106,6 +106,12 @@ pub enum Ask {
         comment: tsumugi_model::Set<String>,
         status: tsumugi_model::Set<tsumugi_model::WorktreeStatus>,
     },
+    /// Restore the files of one of this session's turn snapshots.
+    RewindTurn {
+        session: String,
+        worktree: PathBuf,
+        number: u64,
+    },
     /// Keep a schedule, disabled.
     SaveSchedule(tsumugi_model::NewSchedule),
     /// Change what the schedule of `id` says.
