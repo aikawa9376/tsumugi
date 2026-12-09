@@ -461,8 +461,8 @@ using the same signing key to begin receiving updates.
 - the Android core signs in to a profile's own login across paired connections
 
 - an empty input field shows the attach and dictation buttons, a typed one the whole width with send inside
-- a suggestion is put in the field and not sent, and the draft keeps what was typed after it
-- a suggestion of a turn that has since gone on is no longer shown
+- suggestions are offered while nothing is typed or being sent, each once
+- a suggestion of a turn that has since gone on, or of a session at work, is not in its detail
 - the agent's own suggestion comes before the generated ones, and none is shown twice
 - images alone can be sent as messages or replies and removed from the draft
 - attachments stay with their draft until delivery is confirmed

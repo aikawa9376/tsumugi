@@ -519,6 +519,23 @@ How a shell tab's shell starts.
 | `shell.command` | array of strings | `[]` | The shell and its arguments; empty for your account's login shell, started as a login shell. |
 | `shell.env` | table of strings | `{}` | Variables set for it. |
 
+## `[suggestions]`
+
+The prompts suggested to the Android app, and the agent asked for more than the agent's own.
+
+| Setting | Type | Default | Description |
+| --- | --- | --- | --- |
+| `suggestions.enabled` | boolean | `true` | Whether prompts are suggested at all. Off, none is read from a session and no agent is run for one. |
+
+### `[suggestions.generator]`
+
+The agent run once for more suggestions than the agent's own. Left out, none is run and only the agent's own suggestion is offered.
+
+| Setting | Type | Default | Description |
+| --- | --- | --- | --- |
+| `suggestions.generator.model` | string | `""` | The model it runs, one its profile lists; the agent's own default when empty. Choose a small one: it is run after every turn the phone shows. |
+| `suggestions.generator.profile` | string |  | The profile whose agent is run once, by id; the profile new sessions start from when left out. |
+
 ## `[usage]`
 
 Machine resources sampled for a window that does not say which it shows; the Settings window chooses them once for every environment.
