@@ -1,6 +1,7 @@
 package io.github.aikawa9376.tsumugi.android
 
 import android.app.Application
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageInstaller
 import android.graphics.ImageDecoder
@@ -90,6 +91,8 @@ data class Screen(
     val detail: SessionDetail? = null,
     val asOfMs: Long? = null,
     val watchId: Long = 0,
+    val promptSelectionRevision: Long = 0,
+    val promptPickerRevision: Long = 0,
     val generation: String? = null,
     val workGeneration: String? = null,
     val drafts: Drafts = Drafts(),
@@ -127,6 +130,36 @@ internal fun Screen.imageFailed(target: ImageTarget, message: String): Screen = 
     is ImageTarget.Issue -> copy(issueDrafts = issueDrafts.imageFailed(target.key, message))
 }
 
+internal fun Screen.showSession(session: String?): Screen =
+    if (this.session == session) this else copy(
+        session = session,
+        detail = null,
+        promptSelectionRevision = promptSelectionRevision + 1,
+    )
+
+internal fun Screen.promptPickerSource(): PromptPickerSource? {
+    val machine = machine ?: return null
+    val entry = sessions.firstOrNull { it.session == session } ?: return null
+    return PromptPickerSource(
+        selection = PromptPickerSelection(SessionKey(machine, entry.session), promptSelectionRevision),
+        watchId = watchId,
+        connectionRevision = promptPickerRevision,
+        generation = generation.takeIf { standing == Standing.Live },
+        agent = entry.agentKey,
+        directory = entry.cwd,
+        profile = entry.profile,
+    )
+}
+
+internal fun Screen.withPickedPrompt(source: PromptPickerSource, text: String, command: String? = null): Screen {
+    if (source.generation == null || promptPickerSource() != source) return this
+    if (command != null && detail?.takeIf { it.session == session }?.commands.orEmpty().none { it.name == command }) {
+        return this
+    }
+    val picked = drafts.insertPicked(source.session, text)
+    return if (picked === drafts) this else copy(drafts = picked)
+}
+
 fun SessionEntry.target(key: SessionKey, generation: String?): PromptTarget? {
     if (generation == null) return null
     return when (val kind = prompt) {
@@ -147,6 +180,15 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
     private val confirmation = MutableStateFlow<Intent?>(null)
     val installConfirmation: StateFlow<Intent?> = confirmation.asStateFlow()
     private val pictures = BytesCache(24 * 1024 * 1024)
+    private val commandPreferences = application.getSharedPreferences("recent-prompt-commands", Context.MODE_PRIVATE)
+    private val recentCommands = RecentCommands(
+        readSlot = { commandPreferences.getString(it.toString(), null) },
+        save = { names ->
+            val edit = commandPreferences.edit().clear()
+            names.forEachIndexed { index, name -> edit.putString(index.toString(), name) }
+            edit.apply()
+        },
+    )
     private val updateInstaller = UpdateInstaller(application, ::installStatus)
     private var readyUpdate: File? = null
 
@@ -254,9 +296,7 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
         state.update {
             if (session != null && (it.machine != session.machine || it.sessions.none { row -> row.session == session.session })) {
                 it
-            } else if (it.session != session?.session) {
-                it.copy(session = session?.session, detail = null)
-            } else it
+            } else it.showSession(session?.session)
         }
         watching?.select(state.value.session)
     }
@@ -266,12 +306,7 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
         if (before.machines.none { it.key == target.machine }) return
         val navigation = UUID.randomUUID().toString()
         state.update {
-            val shown = it.showMachine(target.machine)
-            shown.copy(
-                session = target.session,
-                detail = shown.detail?.takeIf { detail -> detail.session == target.session },
-                notificationOpen = navigation,
-            )
+            it.showMachine(target.machine).showSession(target.session).copy(notificationOpen = navigation)
         }
         if (before.machine == target.machine) watching?.select(target.session) else restartWatch()
     }
@@ -296,7 +331,7 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
             result.fold(
                 onSuccess = { session ->
                     state.update {
-                        val shown = if (it.session == session) it else it.copy(session = session, detail = null)
+                        val shown = it.showSession(session)
                         val machine = it.machine
                         if (prefill == null || machine == null) shown else {
                             shown.copy(drafts = shown.drafts.prefilled(SessionKey(machine, session), prefill))
@@ -321,7 +356,13 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
                 runCatching { phone.machines() }.getOrNull()
             } else null
             state.update {
-                if (it.watchId == watchId) it.copy(standing = standing, machines = currentMachines ?: it.machines) else it
+                if (it.watchId != watchId) return@update it
+                val connectionChanged = (it.standing == Standing.Live) != (standing == Standing.Live)
+                it.copy(
+                    standing = standing,
+                    machines = currentMachines ?: it.machines,
+                    promptPickerRevision = if (connectionChanged) it.promptPickerRevision + 1 else it.promptPickerRevision,
+                )
             }
         }
 
@@ -553,6 +594,33 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
 
     fun edit(session: SessionKey, text: String) {
         state.update { it.copy(drafts = it.drafts.edit(session, text)) }
+    }
+
+    internal fun recentPromptCommands(): List<String> = recentCommands.read()
+
+    internal fun pickPrompt(source: PromptPickerSource, text: String, command: String?) {
+        while (true) {
+            val before = state.value
+            val picked = before.withPickedPrompt(source, text, command)
+            if (before === picked) return
+            if (state.compareAndSet(before, picked)) break
+        }
+        if (command != null) recentCommands.used(command)
+    }
+
+    internal suspend fun promptHistory(source: PromptPickerSource): PromptHistory {
+        val watch = watching ?: return PromptHistory.Offline
+        val generation = source.generation ?: return PromptHistory.Offline
+        if (state.value.promptPickerSource() != source) return PromptHistory.Offline
+        val history = withContext(Dispatchers.IO) {
+            runCatching { phone.promptHistory(watch, generation, source.session.session) }
+        }
+        val current = state.value
+        if (watching !== watch || current.promptPickerSource() != source) return PromptHistory.Offline
+        return history.fold(
+            onSuccess = { PromptHistory.Ready(historyEntries(it, current.detail, source.session)) },
+            onFailure = { PromptHistory.Failed(it.message ?: "Could not read history") },
+        )
     }
 
     internal fun importImage(target: ImageTarget, source: ImageDecoder.Source, temporary: File? = null) {
