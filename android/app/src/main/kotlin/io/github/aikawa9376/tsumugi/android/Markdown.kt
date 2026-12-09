@@ -1,5 +1,10 @@
 package io.github.aikawa9376.tsumugi.android
 
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
@@ -216,32 +221,65 @@ private fun MarkdownTable(table: BlockKind.Table, style: TextStyle, color: Color
     val colors = MaterialTheme.colorScheme
     val border = colors.outlineVariant
     val columns = table.align.size.coerceAtLeast(table.header.cells.size)
+    if (columns == 0) return
+    val rows: List<TableRow> = listOf(table.header) + table.rows
+    val maxCell = 240.dp
     Box(Modifier.horizontalScroll(rememberScrollState())) {
-        Row(Modifier.height(IntrinsicSize.Min).border(1.dp, border, RoundedCornerShape(6.dp))) {
-            for (column in 0 until columns) {
-                val align = when (table.align.getOrNull(column)) {
-                    ColumnAlign.CENTER -> TextAlign.Center
-                    ColumnAlign.END -> TextAlign.End
-                    else -> TextAlign.Start
-                }
-                Column(Modifier.width(IntrinsicSize.Max).widthIn(max = 240.dp)) {
-                    val rows: List<TableRow> = listOf(table.header) + table.rows
-                    rows.forEachIndexed { row, cells ->
+        // Laid out row by row as a grid: each column as wide as its widest cell, up to
+        // [maxCell], and each row as tall as its tallest cell, so a cell that wraps
+        // keeps the rest of its row beside it.
+        Layout(
+            content = {
+                rows.forEachIndexed { row, cells ->
+                    for (column in 0 until columns) {
+                        val align = when (table.align.getOrNull(column)) {
+                            ColumnAlign.CENTER -> TextAlign.Center
+                            ColumnAlign.END -> TextAlign.End
+                            else -> TextAlign.Start
+                        }
                         val spans = cells.cells.getOrNull(column)?.spans.orEmpty()
+                        val lastRow = row == rows.lastIndex
+                        val lastColumn = column == columns - 1
                         Text(
                             rememberSpans(spans, colors.primary, color.copy(alpha = 0.1f)),
-                            modifier = Modifier.fillMaxWidth()
+                            modifier = Modifier
                                 .then(if (row == 0) Modifier.background(color.copy(alpha = 0.06f)) else Modifier)
+                                .drawBehind {
+                                    val w = 1.dp.toPx()
+                                    if (!lastRow) drawRect(border, Offset(0f, size.height - w), Size(size.width, w))
+                                    if (!lastColumn) drawRect(border, Offset(size.width - w, 0f), Size(w, size.height))
+                                }
                                 .padding(horizontal = 10.dp, vertical = 6.dp),
                             style = style.copy(fontWeight = if (row == 0) FontWeight.SemiBold else null),
                             color = color,
                             textAlign = align,
                         )
-                        if (row < rows.lastIndex) HorizontalDivider(color = border)
                     }
                 }
-                if (column < columns - 1) {
-                    Box(Modifier.width(1.dp).fillMaxHeight().background(border))
+            },
+            modifier = Modifier.border(1.dp, border, RoundedCornerShape(6.dp)),
+        ) { measurables, _ ->
+            val cap = maxCell.roundToPx()
+            val widths = IntArray(columns) { column ->
+                rows.indices.maxOf { row -> measurables[row * columns + column].maxIntrinsicWidth(Int.MAX_VALUE) }
+                    .coerceAtMost(cap)
+            }
+            val heights = IntArray(rows.size) { row ->
+                (0 until columns).maxOf { column -> measurables[row * columns + column].minIntrinsicHeight(widths[column]) }
+            }
+            val placeables = measurables.mapIndexed { index, cell ->
+                val (row, column) = index / columns to index % columns
+                cell.measure(Constraints.fixed(widths[column], heights[row]))
+            }
+            layout(widths.sum(), heights.sum()) {
+                var y = 0
+                for (row in rows.indices) {
+                    var x = 0
+                    for (column in 0 until columns) {
+                        placeables[row * columns + column].place(x, y)
+                        x += widths[column]
+                    }
+                    y += heights[row]
                 }
             }
         }
