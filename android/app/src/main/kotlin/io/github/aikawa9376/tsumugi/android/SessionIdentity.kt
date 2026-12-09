@@ -1,6 +1,7 @@
 package io.github.aikawa9376.tsumugi.android
 
 import androidx.annotation.DrawableRes
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -120,9 +121,19 @@ internal fun AgentGlyph(session: SessionEntry, size: Dp = 16.dp) {
 
 /** A session's second line: its agent's mark, the model it runs, its code and where it works. */
 @Composable
-internal fun SessionContext(session: SessionEntry, liveModel: String? = null) {
+internal fun SessionContext(
+    session: SessionEntry,
+    liveModel: String? = null,
+    scrolls: Boolean = false,
+    lead: (@Composable () -> Unit)? = null,
+) {
     val line = sessionLine(session, liveModel)
-    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(
+        if (scrolls) Modifier.horizontalScroll(rememberScrollState()) else Modifier,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        lead?.invoke()
         AgentGlyph(session)
         Text(
             buildAnnotatedString {
@@ -133,10 +144,11 @@ internal fun SessionContext(session: SessionEntry, liveModel: String? = null) {
                 withStyle(SpanStyle(fontFamily = FontFamily.Monospace)) { append(line.code) }
                 line.workspace?.let { append("  ·  $it") }
             },
-            Modifier.weight(1f, fill = false),
+            if (scrolls) Modifier else Modifier.weight(1f, fill = false),
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             style = MaterialTheme.typography.labelMedium,
-            maxLines = 1, overflow = TextOverflow.Ellipsis,
+            maxLines = 1, softWrap = !scrolls,
+            overflow = if (scrolls) TextOverflow.Clip else TextOverflow.Ellipsis,
         )
     }
 }

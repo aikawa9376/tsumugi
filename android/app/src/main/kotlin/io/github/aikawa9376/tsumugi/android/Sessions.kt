@@ -3,7 +3,6 @@ package io.github.aikawa9376.tsumugi.android
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -29,7 +28,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -698,16 +696,12 @@ internal fun SessionTitle(session: SessionEntry?, liveModel: String? = null) {
         if (session == null) {
             Text("Session", Modifier.semantics { heading() }, style = MaterialTheme.typography.titleLarge)
         } else {
-            // One line: a long name scrolls sideways under the finger, and the status stays beside it.
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    session.name,
-                    Modifier.weight(1f, fill = false).horizontalScroll(rememberScrollState()).semantics { heading() },
-                    style = MaterialTheme.typography.titleLarge, maxLines = 1, softWrap = false,
-                )
-                SessionStatusBadge(session)
-            }
-            SessionContext(session, liveModel)
+            Text(
+                session.name, Modifier.semantics { heading() },
+                style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
+            // The status leads the second line, and the line scrolls sideways when it is longer than the header.
+            SessionContext(session, liveModel, scrolls = true) { SessionStatusBadge(session) }
         }
     }
 }
