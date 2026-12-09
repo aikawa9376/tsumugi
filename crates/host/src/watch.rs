@@ -42,6 +42,7 @@ pub(crate) mod stuck;
 mod suggestions;
 mod system;
 mod timeline;
+mod turn_snapshots;
 mod usage;
 
 pub(crate) use past::preview as past_preview;
@@ -358,6 +359,8 @@ pub fn start(watched: Watched) {
     crate::environment::spawn(processes::watch(watched.clone()));
     crate::environment::spawn(ports::watch(watched.clone()));
     crate::environment::spawn(timeline::watch(watched.clone()));
+    crate::environment::spawn(turn_snapshots::watch(watched.clone()));
+    crate::environment::spawn(turn_snapshots::retire());
     crate::environment::spawn(suggestions::watch(watched.clone()));
     crate::environment::spawn(system::watch(watched));
 }

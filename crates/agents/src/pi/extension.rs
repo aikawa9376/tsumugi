@@ -331,6 +331,8 @@ for (const [k, tool] of tools.entries()) {
     const after = await handlers.tool_result(event, { cwd: "/w" });
     seen.push({ after, told: now() });
 }
+await handlers.agent_end({}, { cwd: "/w" });
+seen.push({ told: now() });
 console.log(JSON.stringify(seen));
 process.exit(0);
 "#;
@@ -384,6 +386,10 @@ process.exit(0);
         assert_eq!(lines(3).len(), 2, "a read was told");
         assert_eq!(lines(4)[2], write("call-2", false, "/elsewhere/b.rs"));
         assert_eq!(lines(5)[3], write("call-2", true, "/elsewhere/b.rs"));
+        assert_eq!(
+            seen[6]["told"].as_str().unwrap().lines().last(),
+            Some(r#"mcp hook {"hook_event_name":"TurnSnapshot"}"#)
+        );
         for k in 0..6 {
             assert_eq!(seen[k].get("before"), None, "a tool was held: {seen}");
             assert_eq!(seen[k].get("after"), None, "a result was changed: {seen}");

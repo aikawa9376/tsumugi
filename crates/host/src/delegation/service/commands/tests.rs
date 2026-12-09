@@ -2810,3 +2810,37 @@ fn a_wait_is_as_long_as_asked_up_to_an_hour_and_for_antigravity_short_of_its_too
     assert_eq!(waiting_limit(Agent::Antigravity, Some(3600)), seconds(170));
     assert!(waiting_limit(Agent::Antigravity, Some(3600)) < seconds(180));
 }
+
+#[tokio::test]
+async fn stopping_a_turn_saves_its_worktree_for_details() {
+    let (dir, context, mut caller, _) = conversation_watch("snapshots");
+    let repo = dir.path().join("repo");
+    std::fs::create_dir(&repo).unwrap();
+    assert!(
+        std::process::Command::new("git")
+            .args(["init", "-q"])
+            .current_dir(&repo)
+            .status()
+            .unwrap()
+            .success()
+    );
+    caller.cwd = repo.clone();
+    caller.terminal = Some(0x5a31);
+    crate::turn_snapshots::prepare(&context.root, caller.id, &repo)
+        .await
+        .unwrap();
+    std::fs::write(repo.join("made"), "completed turn\n").unwrap();
+
+    lifecycle(&context, &caller, &lifecycle_of("Stop", None))
+        .await
+        .unwrap();
+
+    let points = tsumugi_vcs::turn_snapshots::TurnSnapshots::new(&repo, caller.id)
+        .list()
+        .await
+        .unwrap();
+    assert_eq!(
+        points.iter().map(|point| point.number).collect::<Vec<_>>(),
+        [0, 1]
+    );
+}

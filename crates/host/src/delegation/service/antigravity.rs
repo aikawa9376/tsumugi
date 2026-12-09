@@ -114,9 +114,17 @@ async fn stopped(
                 Ok(None) => {}
                 Err(error) => tracing::warn!(%error, "cannot hold a turn at its stop hook"),
             }
+            if caller.terminal.is_some() {
+                crate::turn_snapshots::stopped(&context.root, caller.id, &caller.cwd).await;
+            }
             super::commands::tells(context, caller, Told::TurnEnded);
         }
-        Some("ERROR") => super::commands::tells(context, caller, Told::Failed),
+        Some("ERROR") => {
+            if caller.terminal.is_some() {
+                crate::turn_snapshots::stopped(&context.root, caller.id, &caller.cwd).await;
+            }
+            super::commands::tells(context, caller, Told::Failed);
+        }
         Some(_) => {}
     }
     None

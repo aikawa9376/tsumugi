@@ -942,6 +942,16 @@ pub(super) async fn lifecycle(
             Err(error) => tracing::warn!(%error, "cannot hold a turn at its stop hook"),
         }
     }
+    if matches!(
+        asked.event.as_str(),
+        "Stop" | "StopFailure" | "TurnSnapshot"
+    ) && caller.terminal.is_some()
+    {
+        crate::turn_snapshots::stopped(&context.root, caller.id, &caller.cwd).await;
+        if asked.event == "TurnSnapshot" {
+            context.watched.relist();
+        }
+    }
     if let Some(told) = crate::hooked::Told::of(&asked.event, asked.notification.as_deref()) {
         tells(context, caller, told);
     }

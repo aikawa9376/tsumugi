@@ -1789,3 +1789,30 @@ fn a_window_that_speaks_an_older_version_is_not_sent_suggested_prompts() {
     let mut host = asking_for(tsumugi_protocol::TRANSCRIPT_APPEND.0, "a");
     assert!(to(A, host.record([suggested("go on")])).is_empty());
 }
+
+#[test]
+fn turn_snapshots_are_sent_only_to_windows_that_can_read_them() {
+    let mut host = Host::default();
+    for (window, version, session) in [(A, 34, "a"), (B, 33, "a"), (WindowId(3), 34, "b")] {
+        host.handle(window, hello(&[version]));
+        host.handle(
+            window,
+            Request::Watch(Box::new(Sight {
+                session: Some(session.into()),
+                turn_snapshots: true,
+                ..Default::default()
+            })),
+        );
+    }
+    let change = DetailsChange::TurnSnapshots {
+        session: "a".into(),
+        read: Some(tsumugi_protocol::TurnSnapshotsRead {
+            worktree: "/repo".into(),
+            snapshots: Vec::new(),
+        }),
+    };
+    let sent = host.record([change.clone()]);
+    assert_eq!(changes(to(A, sent.clone()).pop()), vec![change]);
+    assert!(to(B, sent.clone()).is_empty());
+    assert!(to(WindowId(3), sent).is_empty());
+}

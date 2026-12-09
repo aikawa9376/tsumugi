@@ -858,7 +858,7 @@ async fn hook_within(event: &Value, daemon: impl Daemon, limit: Duration) -> Opt
     }
     if matches!(
         name,
-        "Stop" | "StopFailure" | "PermissionRequest" | "Notification"
+        "Stop" | "StopFailure" | "PermissionRequest" | "Notification" | "TurnSnapshot"
     ) {
         let lifecycle = super::protocol::Lifecycle {
             event: name.to_owned(),
@@ -1447,6 +1447,15 @@ mod tests {
             assert_eq!(hook(&event, daemon.clone()).await, None, "{event}");
             assert_eq!(*daemon.asked.lock().unwrap(), ["lifecycle"], "{event}");
         }
+    }
+
+    #[tokio::test]
+    async fn a_snapshot_hook_never_holds_the_agent_at_the_end_of_its_turn() {
+        let event = json!({"hook_event_name": "TurnSnapshot"});
+        assert_eq!(hook(&event, Holding).await, None);
+        let daemon = Fake::new();
+        assert_eq!(hook(&event, daemon.clone()).await, None);
+        assert_eq!(*daemon.asked.lock().unwrap(), ["lifecycle"]);
     }
 
     #[test]

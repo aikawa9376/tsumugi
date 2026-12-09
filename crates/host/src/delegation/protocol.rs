@@ -759,7 +759,7 @@ pub struct Asking {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Lifecycle {
     /// The event the hook runs for: `Stop`, `StopFailure`,
-    /// `PermissionRequest` or `Notification`.
+    /// `PermissionRequest`, `Notification` or `TurnSnapshot`.
     pub event: String,
     /// What a `Notification` is about.
     #[serde(default)]

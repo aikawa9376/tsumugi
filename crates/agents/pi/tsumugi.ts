@@ -54,6 +54,9 @@ export default function (pi) {
 		pi.on("tool_result", async (event, ctx) => {
 			await writing(event, ctx, true);
 		});
+		pi.on("agent_end", async () => {
+			await tell("hook", { hook_event_name: "TurnSnapshot" });
+		});
 	}
 	const record = join(RUNNING, `${process.pid}.json`);
 	pi.on("session_start", async (_event, ctx) => {
@@ -108,9 +111,12 @@ function writing(event, ctx, done) {
 	// Pi takes a path as its tools do: without a leading @, ~ for the home.
 	let named = path.replace(/^@/, "");
 	if (named === "~" || named.startsWith("~/")) named = join(homedir(), named.slice(1));
-	const told = { call: event.toolCallId, done, cwd: ctx.cwd, paths: [named] };
+	return tell("writing", { call: event.toolCallId, done, cwd: ctx.cwd, paths: [named] });
+}
+
+function tell(verb, told) {
 	return new Promise((resolve) => {
-		const child = spawn(TSUMUGI, ["mcp", "writing"], { stdio: ["pipe", "ignore", "ignore"] });
+		const child = spawn(TSUMUGI, ["mcp", verb], { stdio: ["pipe", "ignore", "ignore"] });
 		const timer = setTimeout(() => child.kill(), WRITING_MS);
 		const end = () => {
 			clearTimeout(timer);

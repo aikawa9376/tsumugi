@@ -68,9 +68,7 @@ impl Ref {
 
 /// Where Git keeps this checkout and its worktree-specific refs.
 pub async fn location(dir: &Path) -> Option<(PathBuf, PathBuf)> {
-    if crate::Backend::of(dir).is_none() {
-        return None;
-    }
+    crate::Backend::of(dir)?;
     let output = tokio::time::timeout(
         Duration::from_secs(5),
         crate::worktree::sync::git_command(dir, None)

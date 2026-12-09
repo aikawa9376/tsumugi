@@ -13,7 +13,7 @@ use tsumugi_model::{Agent, AgentPermissions, Exit, Rest, SessionCode, TerminalSe
 use super::{Code, Error, Message, MessageId, Readiness, Result, Session, SessionId};
 use crate::settings::Settings;
 
-const SCHEMA_VERSION: i64 = 35;
+const SCHEMA_VERSION: i64 = 36;
 
 mod attempts;
 mod bots;
@@ -31,6 +31,7 @@ mod resources;
 mod saved_commands;
 mod schedules;
 mod syncs;
+mod turn_snapshots;
 mod workers;
 
 /// The tables as the first schema made them; a new database is made by it
@@ -1259,6 +1260,8 @@ fn migrate(connection: &mut Connection) -> Result<()> {
             migrate_hidden(&transaction)?;
         } else if schema == 34 {
             transaction.execute_batch(REQUESTERS)?;
+        } else if schema == 35 {
+            transaction.execute_batch(turn_snapshots::SCHEMA)?;
         } else if schema == 32 {
             // Databases made at 31 before bots kept connectors skipped the
             // step that creates their table; make it for them.
@@ -1746,6 +1749,74 @@ mod tests {
         assert_eq!(
             kept.profile_of(Agent::Claude).claude().unwrap().model,
             "opus"
+        );
+    }
+
+    #[test]
+    fn a_retired_scope_is_recovered_from_the_store_for_cleanup() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = dir.path().join("state.sqlite3");
+        let git_dir = dir.path().join("repo/.git");
+        let session;
+        {
+            let mut store = Store::open(&db).unwrap();
+            session = register(&mut store, None, "review");
+            store
+                .connection
+                .execute_batch("DROP TABLE turn_snapshot_scopes; PRAGMA user_version = 35;")
+                .unwrap();
+        }
+        {
+            let mut store = Store::open(&db).unwrap();
+            assert_eq!(schema(&store.connection).unwrap(), 36);
+            assert!(
+                store
+                    .keep_turn_scope(session, &git_dir, dir.path())
+                    .unwrap()
+            );
+            assert!(store.retired_turn_scopes().unwrap().is_empty());
+            store.end(session).unwrap();
+        }
+        let store = Store::open(&db).unwrap();
+        assert_eq!(store.retired_turn_scopes().unwrap(), [(session, git_dir)]);
+    }
+
+    #[test]
+    fn a_task_that_ends_retires_its_turn_snapshots_even_while_its_session_runs() {
+        let (_dir, mut store) = store();
+        let session = register(&mut store, None, "review");
+        let issue = tsumugi_model::NewLocalIssue {
+            id: "task".into(),
+            dir: "/repo".into(),
+            title: "Task".into(),
+            body: "Review the worktree".into(),
+            project: None,
+            priority: Default::default(),
+            after: Vec::new(),
+            bot: None,
+        };
+        store.add_local_issue(issue).unwrap();
+        store.begin_local_issue("task").unwrap();
+        store.attach_local_issue("task", session).unwrap();
+        let git_dir = Path::new("/repo/.git");
+        assert!(
+            store
+                .keep_turn_scope(session, git_dir, Path::new("/repo"))
+                .unwrap()
+        );
+        store.fail_local_issue("task", "Stopped").unwrap();
+        assert!(!store.known(session).unwrap().ended);
+        assert_eq!(
+            store.retired_turn_scopes().unwrap(),
+            [(session, git_dir.to_path_buf())]
+        );
+        store.retired_turn_scope(session, git_dir).unwrap();
+        assert!(store.retired_turn_scopes().unwrap().is_empty());
+        store.delete_local_issue("task").unwrap();
+        assert!(
+            !store
+                .keep_turn_scope(session, git_dir, Path::new("/repo"))
+                .unwrap()
         );
     }
 
