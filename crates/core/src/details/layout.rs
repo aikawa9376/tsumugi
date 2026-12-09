@@ -397,7 +397,7 @@ impl Component {
             Component::Files => Icon::File,
             Component::Pinned => Icon::Folder,
             Component::Changes => Icon::FileDiff,
-            Component::TurnSnapshots => Icon::Restore,
+            Component::TurnSnapshots => Icon::Clock,
             Component::Log => Icon::GitCommit,
             Component::Prompts => Icon::Send,
             Component::History => Icon::Restore,

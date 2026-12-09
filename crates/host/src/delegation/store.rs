@@ -1785,8 +1785,9 @@ mod tests {
     fn a_task_that_ends_retires_its_turn_snapshots_even_while_its_session_runs() {
         let (_dir, mut store) = store();
         let session = register(&mut store, None, "review");
+        let issue_id = SessionId::new().to_string();
         let issue = tsumugi_model::NewLocalIssue {
-            id: "task".into(),
+            id: issue_id.clone(),
             dir: "/repo".into(),
             title: "Task".into(),
             body: "Review the worktree".into(),
@@ -1796,15 +1797,15 @@ mod tests {
             bot: None,
         };
         store.add_local_issue(issue).unwrap();
-        store.begin_local_issue("task").unwrap();
-        store.attach_local_issue("task", session).unwrap();
+        store.begin_local_issue(&issue_id).unwrap();
+        store.attach_local_issue(&issue_id, session).unwrap();
         let git_dir = Path::new("/repo/.git");
         assert!(
             store
                 .keep_turn_scope(session, git_dir, Path::new("/repo"))
                 .unwrap()
         );
-        store.fail_local_issue("task", "Stopped").unwrap();
+        store.fail_local_issue(&issue_id, "Stopped").unwrap();
         assert!(!store.known(session).unwrap().ended);
         assert_eq!(
             store.retired_turn_scopes().unwrap(),
@@ -1812,7 +1813,7 @@ mod tests {
         );
         store.retired_turn_scope(session, git_dir).unwrap();
         assert!(store.retired_turn_scopes().unwrap().is_empty());
-        store.delete_local_issue("task").unwrap();
+        store.delete_local_issue(&issue_id).unwrap();
         assert!(
             !store
                 .keep_turn_scope(session, git_dir, Path::new("/repo"))
