@@ -601,6 +601,7 @@ mod tests {
             conversations: BTreeSet::from(["s".into(), "other".into()]),
             details: true,
             overview: true,
+            suggestions: BTreeSet::from(["s".into()]),
             repositories: vec![RepositorySight {
                 worktree: "/w".into(),
                 spot: Spot::Files(Rev::Commit("abc".into())),

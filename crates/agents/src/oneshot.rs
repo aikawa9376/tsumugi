@@ -94,6 +94,15 @@ pub async fn run_once(
     Ok(text)
 }
 
+/// The arguments that run `agent` on `model`; none for an empty model, which
+/// the agent chooses, and for an agent a model cannot be named to.
+pub fn model_args(agent: Agent, model: &str) -> Vec<String> {
+    match (agent, model.trim()) {
+        (_, "") | (Agent::Generic, _) => Vec::new(),
+        (_, model) => vec!["--model".into(), model.into()],
+    }
+}
+
 /// Run the agent of `context` once in `dir` on `prompt`, with `extra`
 /// arguments, and answer with its text.
 pub async fn generate(
@@ -102,6 +111,17 @@ pub async fn generate(
     extra: &[String],
     prompt: &str,
 ) -> Result<String, String> {
+    generate_within(context, dir, extra, prompt, TIMEOUT).await
+}
+
+/// [`generate`], given up after `timeout`.
+pub async fn generate_within(
+    context: &AgentContext,
+    dir: &Path,
+    extra: &[String],
+    prompt: &str,
+    timeout: Duration,
+) -> Result<String, String> {
     if prompt.len() > MAX_PROMPT {
         return Err(format!(
             "The prompt is {} bytes, more than the {MAX_PROMPT} an agent is run with; shorten the recipe's template",
@@ -109,13 +129,24 @@ pub async fn generate(
         ));
     }
     let args = print_args(context.agent(), extra, prompt);
-    run_once(launch_in(context, args, Vec::new()), dir, TIMEOUT).await
+    run_once(launch_in(context, args, Vec::new()), dir, timeout).await
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::testing::{program, started};
+
+    #[test]
+    fn a_model_is_named_to_an_agent_that_takes_one_and_left_out_when_empty() {
+        assert_eq!(model_args(Agent::Claude, " haiku "), ["--model", "haiku"]);
+        assert_eq!(
+            model_args(Agent::Codex, "gpt-5-mini"),
+            ["--model", "gpt-5-mini"]
+        );
+        assert!(model_args(Agent::Claude, "  ").is_empty());
+        assert!(model_args(Agent::Generic, "x").is_empty());
+    }
 
     #[test]
     fn each_agent_is_run_in_its_print_mode_with_the_recipe_s_arguments_before_the_prompt() {

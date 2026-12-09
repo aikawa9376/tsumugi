@@ -55,6 +55,11 @@ pub const TASK_REQUESTER: Version = Version(31);
 /// window every transcript whole, which it cannot take an append to.
 pub const TRANSCRIPT_APPEND: Version = Version(32);
 
+/// The first work protocol whose windows can ask for the suggested prompts of
+/// the sessions they name, which `DetailsChange::Suggestions` tells. A host
+/// sends an older window none, which it cannot read.
+pub const SUGGESTIONS: Version = Version(33);
+
 /// The versions this build speaks, oldest first.
 pub const SPOKEN: &[Version] = &[
     Version(20),
@@ -70,6 +75,7 @@ pub const SPOKEN: &[Version] = &[
     HOME_CHAT_RESET,
     TASK_REQUESTER,
     TRANSCRIPT_APPEND,
+    SUGGESTIONS,
 ];
 
 /// The version two peers work in: the newest both speak, or none.

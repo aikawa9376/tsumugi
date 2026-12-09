@@ -12,6 +12,10 @@ impl AgentAdapter for Claude {
         crate::rules::judge_startup(Agent::Claude, screen)
     }
 
+    fn suggested_prompt(&self, rows: &[String]) -> Option<String> {
+        crate::suggestion::claude(rows)
+    }
+
     fn instruction_args(&self, instructions: &str) -> Vec<String> {
         vec!["--append-system-prompt".into(), instructions.into()]
     }

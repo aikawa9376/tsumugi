@@ -10,8 +10,8 @@ use tsumugi_model::{Agent, Session, State, TerminalProgram, TerminalSession};
 use tsumugi_protocol::{
     AgentFacts, AgentsWork, Change, ConfigWork, DetailsChange, DetailsWork, Event, ISSUE_HIDE,
     PastChange, PickChange, PlaceChange, PromptChange, RepositoryRead, Request, SESSION_STATES,
-    SPOKEN, SessionState, Sight, TIDY_SCHEDULE, TRANSCRIPT_APPEND, TreeChange, TreeWork, Version,
-    WorkPatch, WorkSnapshot, agree,
+    SPOKEN, SUGGESTIONS, SessionState, Sight, TIDY_SCHEDULE, TRANSCRIPT_APPEND, TreeChange,
+    TreeWork, Version, WorkPatch, WorkSnapshot, agree,
 };
 
 /// Everything the host holds of the work.
@@ -174,6 +174,9 @@ struct Shown {
     /// Whether the window can take in what a transcript gained instead of
     /// the transcript whole.
     reads_appends: bool,
+    /// Whether the window can read the suggested prompts of a session, which
+    /// are left out of what it is sent when it cannot.
+    reads_suggestions: bool,
 }
 
 impl Shown {
@@ -187,11 +190,18 @@ impl Shown {
         if !reads_hidden {
             unlist_hidden(&mut work.0.tree.local_issues);
         }
+        let reads_suggestions = version >= SUGGESTIONS;
+        if !reads_suggestions {
+            for read in work.0.details.sessions.values_mut() {
+                read.suggestions = None;
+            }
+        }
         Self {
             work,
             reads_tidy,
             reads_hidden,
             reads_appends: version >= TRANSCRIPT_APPEND,
+            reads_suggestions,
             ..Self::default()
         }
     }
@@ -736,9 +746,14 @@ impl Host {
         let reads_tidy = shown.reads_tidy;
         let reads_hidden = shown.reads_hidden;
         let reads_appends = shown.reads_appends;
+        let reads_suggestions = shown.reads_suggestions;
         let work = &mut shown.work;
         let changes: Vec<Change> = changes
             .into_iter()
+            .filter(|change| {
+                reads_suggestions
+                    || !matches!(change, Change::Details(DetailsChange::Suggestions { .. }))
+            })
             .map(|mut change| {
                 if let (false, Change::Tree(TreeChange::Schedules { schedules })) =
                     (reads_tidy, &mut change)
@@ -970,8 +985,11 @@ fn details_in_sight(change: &DetailsChange, sight: &Sight) -> bool {
         | DetailsChange::Processes { session, .. }
         | DetailsChange::Ports { session, .. }
         | DetailsChange::Timeline { session, .. } => sight.session.as_ref() == Some(session),
+        DetailsChange::Suggestions { session, .. } => sight.suggestions.contains(session),
         DetailsChange::SessionLeft { session } => {
-            sight.session.as_ref() == Some(session) || sight.conversations.contains(session)
+            sight.session.as_ref() == Some(session)
+                || sight.conversations.contains(session)
+                || sight.suggestions.contains(session)
         }
         DetailsChange::Repository {
             worktree,

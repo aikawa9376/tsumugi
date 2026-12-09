@@ -337,6 +337,12 @@ impl Daemon {
         self.rows(id, RegionSource::Visible, false).await
     }
 
+    /// The text on a session's screen, a line a row, with the styles it is
+    /// drawn in as escape sequences.
+    pub async fn visible_styled(&self, id: u128) -> Result<Vec<String>> {
+        self.rows(id, RegionSource::Visible, true).await
+    }
+
     /// The text a session keeps, from its oldest line scrolled off to the
     /// bottom of its screen, a line a row.
     pub async fn kept(&self, id: u128) -> Result<Vec<String>> {
