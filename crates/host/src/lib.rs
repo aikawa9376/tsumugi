@@ -38,6 +38,7 @@ mod generate;
 pub mod governor;
 mod held;
 mod hibernation;
+mod hooked;
 mod integrate;
 mod issue_cli;
 mod jobs;

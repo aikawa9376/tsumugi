@@ -73,6 +73,8 @@ pub(crate) enum Source {
     Screen,
     /// What its transcript tells of the subagents it started.
     Transcript,
+    /// What a hook of its agent told the work host.
+    Hook,
     /// Neither yet: it shows as starting.
     Startup,
 }
@@ -83,6 +85,7 @@ impl Source {
             Source::Reported => "osc7501",
             Source::Screen => "screen",
             Source::Transcript => "transcript",
+            Source::Hook => "hook",
             Source::Startup => "startup",
         }
     }
@@ -117,6 +120,8 @@ pub(crate) struct Explained {
     /// How long its screen has read idle under a report of working, once
     /// the report is taken as lost.
     pub lost: Option<Duration>,
+    /// How its agent's hooks say it stands, over what it reports.
+    pub hooked: Option<crate::hooked::Hooked>,
     pub startup: Judgement<StartupReadiness>,
     pub start: Option<Start>,
     pub rules: RulesUsed,
@@ -147,6 +152,12 @@ impl Explained {
         if let Some(reported) = &self.reported {
             let reported = State::reported(&reported.state, reported.kind.as_deref());
             let seen = self.screen.as_ref().and_then(|s| s.value.clone());
+            // What the hook told stands as the report, which the screen and the
+            // transcript are read past as for any other.
+            let (reported, hooked) = match &self.hooked {
+                Some(hooked) => (hooked.state.clone(), true),
+                None => (reported, false),
+            };
             return match sessions::standing(
                 &reported,
                 seen,
@@ -158,6 +169,7 @@ impl Explained {
             ) {
                 Some((state, Overrule::Screen | Overrule::Lost(_))) => (state, Source::Screen),
                 Some((state, Overrule::Transcript)) => (state, Source::Transcript),
+                None if hooked => (reported, Source::Hook),
                 None => (reported, Source::Reported),
             };
         }
@@ -214,6 +226,18 @@ impl Explained {
                 idle.as_secs()
             ));
         }
+        if let Some(hooked) = &self.hooked {
+            out.push(format!(
+                "hook: its agent's hook told {}, so it stands as {}",
+                match hooked.told {
+                    crate::hooked::Told::TurnEnded => "that its turn ended",
+                    crate::hooked::Told::Failed => "that its turn failed",
+                    crate::hooked::Told::Permission => "of a dialog asking for a permission",
+                    crate::hooked::Told::Input => "of a request for input",
+                },
+                hooked.state.word()
+            ));
+        }
         if self.subagent_running {
             out.push("subagents: one still runs".into());
         }
@@ -263,6 +287,7 @@ impl Explained {
             "subagent_running": self.subagent_running,
             "question_asked": self.question_asked,
             "report_lost_secs": self.lost.map(|idle| idle.as_secs()),
+            "hook": self.hooked.as_ref().map(|hooked| hooked.state.word()),
             "startup": {
                 "readiness": self.startup.value.map(readiness_key),
                 "verdict": verdict_json(&self.startup.verdict),
@@ -338,6 +363,7 @@ pub(crate) fn of_screen(agent: Agent, screen: &[String]) -> Explained {
         subagent_running: false,
         question_asked: false,
         lost: None,
+        hooked: None,
         startup: adapter.judge_startup(screen),
         start: None,
         rules: RulesUsed::of(agent),
@@ -414,6 +440,10 @@ async fn of_session(asked: &str) -> Result<Explained, String> {
         let seen = judged.as_ref().and_then(|j| j.value.as_ref());
         crate::watch::stuck::working_report_lost(native.id, reported, seen)
     });
+    let hooked = reported.as_ref().and_then(|reported| {
+        let seen = judged.as_ref().and_then(|j| j.value.as_ref());
+        crate::hooked::peek(&c.id, reported, seen)
+    });
     let followed = match reported.as_ref().is_some_and(sessions::reads_past) {
         true => crate::watch::behind::follow(native.id, &c).await,
         false => Followed::default(),
@@ -452,6 +482,7 @@ async fn of_session(asked: &str) -> Result<Explained, String> {
         subagent_running: followed.running,
         question_asked: followed.asking,
         lost,
+        hooked,
         startup: adapter.judge_startup(&screen),
         start,
         rules: RulesUsed::of(c.agent),
@@ -686,6 +717,37 @@ mod tests {
         );
         assert_eq!(e.json()["state"], "done");
         assert_eq!(e.json()["report_lost_secs"], 23);
+    }
+
+    #[test]
+    fn a_hook_that_told_the_turn_ended_shows_done_and_says_so() {
+        let mut e = explained(
+            Some(Reported {
+                state: "working".into(),
+                kind: None,
+                msg: None,
+            }),
+            None,
+        );
+        e.screen = of_screen(Agent::Claude, &recorded("input")).screen;
+        assert!(!e.text().contains("\nhook: "));
+        assert_eq!(e.json()["hook"], Value::Null);
+
+        e.hooked = Some(crate::hooked::Hooked {
+            state: State::Done,
+            told: crate::hooked::Told::TurnEnded,
+            late: None,
+        });
+        assert_eq!(e.state(), (State::Done, Source::Hook));
+        let text = e.text();
+        assert!(text.contains("\nstate: done (from hook)\n"), "{text}");
+        assert!(
+            text.contains(
+                "\nhook: its agent's hook told that its turn ended, so it stands as done\n"
+            ),
+            "{text}"
+        );
+        assert_eq!(e.json()["hook"], "done");
     }
 
     #[test]

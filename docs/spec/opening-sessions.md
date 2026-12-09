@@ -460,15 +460,20 @@ run as the same user and set out to impersonate a session.
 - a `waiting` stop notice without a structured question carries the worker's trailing visible screen lines
 - a stop notice marks MCP unavailable when a worker started in this host run never connected, mismatched protocol version, or runs as a generic command session, and omits it once MCP connected
 - an unsupported delegation store error tells the agent that MCP is unavailable across sessions so it stops retrying
-- a Stop hook of a worker whose report still says working tells its supervisor the turn ended at once, and once
-- a worker's turn that ended, reported by hook and then by its program, is told once
-- a permission request hook shows its session as waiting on a permission, and the dialog going away from the screen ends it
-- a hook of a session that was prompted again, or whose program reports a new turn, no longer overrules the report
-- a failure hook shows its session as failed until it is prompted again
-- an idle notification ends the turn like a Stop hook, and a notification of another kind changes nothing
-- a hook that reaches no work host, or a session Tsumugi did not start, is answered with nothing and holds the agent up not at all
-- a Stop hook whose report of the turn's end does not come is logged
-- the hooks written for Claude Code name the stop-failure event only for a Claude Code that knows it
+- a hook that told the turn ended shows a session whose program reports working as done
+- a turn the hook ended adds nothing to a report that already says so
+- a report that changed after a hook, a prompt, or a tool the agent uses ends what the hook told
+- a turn a hook ended is read past by the screen and the transcript as a turn a report ended
+- a dialog a hook told of shows its session as waiting on a permission until the screen shows none
+- a request for input a notification told of shows its session as waiting for input
+- a failure a hook told of shows its session as failed through the report that the turn ended, until a turn is reported again
+- an idle notification ends a turn like a stop hook, and a notification of another kind tells nothing
+- a hook told of a session is never taken for another's
+- a hook that told the turn ended, with the program still reporting working, is logged once
+- a hook that reaches no work host leaves the agent alone
+- a worker whose turn ends is reported once, as a hook or a report says so
+- `tsumugi session explain` says what a hook told
+- the hooks written for Claude Code name the stop-failure event only for a release that knows it
 - Codex is given the stop and permission hooks beside its patch hooks
 - a task's folder, its worktrees and a bot's home are kept by the host
 - any other folder is a folder of the user's own

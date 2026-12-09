@@ -824,7 +824,8 @@ async fn rpc_error<W: AsyncWrite + Unpin>(
 /// host tells the agent as a prompt arrives or once the conversation was
 /// cleared; nothing for any other event, or while the work host cannot say.
 /// Around a tool that writes files, the work host is told of each and
-/// nothing is said. With each of those events the work host is told the
+/// nothing is said; so it is as a turn ends or fails, a dialog asks for a
+/// permission, or a notification says the agent waits. With each of those events the work host is told the
 /// directory the agent is in, which places its session.
 async fn hook(event: &Value, daemon: impl Daemon) -> Option<Value> {
     let name = event["hook_event_name"].as_str()?;
@@ -833,6 +834,17 @@ async fn hook(event: &Value, daemon: impl Daemon) -> Option<Value> {
     if heard && let Some(dir) = event["cwd"].as_str() {
         let here = Command::Here { dir: dir.into() };
         let _ = daemon.ask(here, None).await;
+    }
+    if matches!(
+        name,
+        "Stop" | "StopFailure" | "PermissionRequest" | "Notification"
+    ) {
+        let lifecycle = super::protocol::Lifecycle {
+            event: name.to_owned(),
+            notification: event["notification_type"].as_str().map(str::to_owned),
+        };
+        let _ = daemon.ask(Command::Lifecycle(lifecycle), None).await;
+        return None;
     }
     let cleared = match name {
         "UserPromptSubmit" => false,
@@ -1387,6 +1399,41 @@ mod tests {
         assert!(!asking(&event, false).unwrap().done);
         let other = json!({"tool_name": "Read", "tool_use_id": "toolu_1", "tool_input": {}});
         assert!(asking(&other, false).is_none());
+    }
+
+    #[tokio::test]
+    async fn the_work_host_is_told_how_the_agent_stands_and_the_agent_nothing() {
+        for event in [
+            json!({"hook_event_name": "Stop", "stop_hook_active": false, "cwd": "/w"}),
+            json!({"hook_event_name": "StopFailure", "error": "rate_limit"}),
+            json!({"hook_event_name": "PermissionRequest", "tool_name": "Bash",
+                "tool_input": {"command": "ls"}}),
+            json!({"hook_event_name": "Notification", "notification_type": "idle_prompt",
+                "message": "Claude is waiting for your input"}),
+        ] {
+            let daemon = Fake::new();
+            assert_eq!(hook(&event, daemon.clone()).await, None, "{event}");
+            assert_eq!(*daemon.asked.lock().unwrap(), ["lifecycle"], "{event}");
+        }
+    }
+
+    #[test]
+    fn a_notification_is_told_with_what_it_is_about() {
+        let asked = serde_json::to_value(Command::Lifecycle(super::super::protocol::Lifecycle {
+            event: "Notification".into(),
+            notification: Some("permission_prompt".into()),
+        }))
+        .unwrap();
+        assert_eq!(asked["op"], "lifecycle");
+        assert_eq!(asked["notification"], "permission_prompt");
+    }
+
+    #[tokio::test]
+    async fn a_hook_that_reaches_no_work_host_still_leaves_the_agent_alone() {
+        let daemon = Fake::new();
+        *daemon.away.lock().unwrap() = 1;
+        let event = json!({"hook_event_name": "Stop"});
+        assert_eq!(hook(&event, daemon).await, None);
     }
 
     #[tokio::test]

@@ -347,7 +347,8 @@ pub fn resolve(
             .clone()
             .unwrap_or_else(|| adapter.conversation()),
     };
-    let mut args = adapter.integration_args(tsumugi_program, &crate::paths::instance_state());
+    let mut args =
+        adapter.integration_args_for(&context, tsumugi_program, &crate::paths::instance_state());
     if let Some(connectors) = given {
         let (bot, ids) = (&connectors.bot, &connectors.ids);
         args.extend(match request.agent {

@@ -318,17 +318,36 @@ pub async fn read_sessions(
                         let seen = screen
                             .as_ref()
                             .and_then(|screen| adapter.screen_state(screen));
-                        let lost = super::stuck::working_report_lost(s.id, &c.state, seen.as_ref());
-                        let followed = match reads_past(&c.state) {
+                        // What the agent's hook told stands as the report.
+                        let hooked = crate::hooked::adjust(&c.id, &c.state, seen.as_ref());
+                        if let Some(hooked) = &hooked {
+                            note_late(&c, hooked);
+                        }
+                        let reported = hooked.map_or_else(|| c.state.clone(), |h| h.state);
+                        let lost =
+                            super::stuck::working_report_lost(s.id, &reported, seen.as_ref());
+                        let followed = match reads_past(&reported) {
                             true => super::behind::follow(s.id, &c).await,
                             false => Followed::default(),
                         };
-                        standing(&c.state, seen, lost, followed).map(|(state, _)| state)
+                        standing(&reported, seen, lost, followed)
+                            .map(|(state, _)| state)
+                            .or((reported != c.state).then_some(reported))
                     }
                     false => super::hold::settled(
                         s.id,
                         screen.map(|screen| adapter.judge_state(&screen)).as_ref(),
-                    ),
+                    )
+                    .map(|read| {
+                        // A hook says it ahead of the screen being read so.
+                        match crate::hooked::adjust(&c.id, &read, Some(&read)) {
+                            Some(hooked) => {
+                                note_late(&c, &hooked);
+                                hooked.state
+                            }
+                            None => read,
+                        }
+                    }),
                 };
                 if let Some(state) = state {
                     c.state = state;
@@ -355,6 +374,11 @@ pub async fn read_sessions(
     }
     let ids: Vec<u128> = kept.iter().map(|s| s.id).collect();
     super::hold::keep_only(&ids);
+    crate::hooked::keep_only(
+        &ids.iter()
+            .map(|id| tsumugi_model::daemon::hex(*id))
+            .collect::<Vec<_>>(),
+    );
     super::behind::keep_only(&ids);
     super::stuck::keep_only(&ids);
     // Without Claude Code, or with a listing it cannot give, nothing is
@@ -398,6 +422,19 @@ pub async fn read_sessions(
     own.extend(resting_sessions().await);
     super::models::keep_only(&own.iter().map(|s| s.id.clone()).collect::<Vec<_>>());
     Ok((own, kept_shells))
+}
+
+/// Says in the log that the hook of `session`'s agent told its turn ended long
+/// ago and its program has not reported so.
+fn note_late(session: &Session, hooked: &crate::hooked::Hooked) {
+    if let Some(late) = hooked.late {
+        tracing::warn!(
+            session = %session.name,
+            id = %session.id,
+            seconds = late.as_secs(),
+            "its agent's hook told the turn ended, but the program still reports it working",
+        );
+    }
 }
 
 /// The sessions whose program exited on its own, which stay listed to be
@@ -794,6 +831,33 @@ mod tests {
                 "{reported:?}"
             );
         }
+    }
+
+    #[test]
+    fn a_turn_a_hook_ended_is_read_past_as_a_turn_a_report_ended() {
+        // The hook turns a report of working into done, before this.
+        let done = State::Done;
+        let at = |seen, running| {
+            standing(
+                &done,
+                seen,
+                None,
+                Followed {
+                    running,
+                    asking: false,
+                },
+            )
+        };
+
+        assert_eq!(at(None, false), None);
+        assert_eq!(
+            at(Some(State::Working), false),
+            Some((State::Working, Overrule::Screen))
+        );
+        assert_eq!(
+            at(None, true),
+            Some((State::Background, Overrule::Transcript))
+        );
     }
 
     #[test]

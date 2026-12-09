@@ -921,6 +921,32 @@ pub(super) fn asking(caller: &Session, asked: protocol::Asking) -> Result<Value>
     Ok(Value::Null)
 }
 
+/// Note how the hook `asked` says the caller's agent stands, and have the
+/// sessions listed again so that the tree and the supervisors hear of it now.
+pub(super) fn lifecycle(
+    context: &Context,
+    caller: &Session,
+    asked: &protocol::Lifecycle,
+) -> Result<Value> {
+    let (Some(terminal), Some(told)) = (
+        caller.terminal,
+        crate::hooked::Told::of(&asked.event, asked.notification.as_deref()),
+    ) else {
+        return Ok(Value::Null);
+    };
+    crate::hooked::tell(&tsumugi_model::daemon::hex(terminal), told);
+    context.watched.relist();
+    Ok(Value::Null)
+}
+
+/// The caller's agent goes on, by a prompt typed to it or a tool it uses: what
+/// its hooks told of a stop or a dialog does not stand.
+pub(super) fn goes_on(caller: &Session) {
+    if let Some(terminal) = caller.terminal {
+        crate::hooked::forget(&tsumugi_model::daemon::hex(terminal));
+    }
+}
+
 /// What the caller's agent is told as a prompt arrives or once its
 /// conversation was cleared: of its session's name, and, while nothing is on
 /// its timeline, to record the plan of its work there. Nothing when neither
@@ -929,6 +955,7 @@ pub(super) async fn prompted(context: &Context, caller: &Session, cleared: bool)
     // A prompt typed answers or dismisses a question that was waiting.
     if let Some(terminal) = caller.terminal {
         crate::asked::forget(&tsumugi_model::daemon::hex(terminal));
+        crate::hooked::forget(&tsumugi_model::daemon::hex(terminal));
     }
     let naming = naming(context, caller, cleared).await?;
     let code = caller.code.clone();
