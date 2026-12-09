@@ -127,8 +127,18 @@ who in its first prompt, with how to reach it. The leader calls
 `report_done` once the work is taken in or it cannot go on, as a supervised
 worker does ([supervised workers](opening-sessions.md#supervised-workers)),
 and the report reaches the requester. It is not needed: the work host tells
-the requester how the task ended itself. A task the user started has no
-requester, and a leader's `report_done` there is refused as any session's is
+the requester how the task ended itself. While `[delegation] ask_opener` is on
+([opening sessions](opening-sessions.md#settings)), a leader with a requester
+also consults its requester with `ask_opener` on task-scoped technical
+judgments, operational or environment blockers, and procedural choices before
+asking you, reserving direct questions to you for product decisions, external
+or irreversible actions, consent to merge into `main`, or what the requester
+told it to ask you; `ask_opener` leaves `report_done` unsettled so the leader
+can consult more than once. Whether or not the task has a requester, the leader
+answers `worker_question` messages from its supervised workers with `send` when
+they fall within the task, or asks you — naming the worker and its question and
+choices — and relays your answer back with `send`. A task the user started has no
+requester, and a leader's `report_done` or `ask_opener` there is refused as any session's is
 that nobody supervises.
 
 A leader starts without asking to trust the task's folder. Claude Code keeps
@@ -152,7 +162,8 @@ A task's leader waits between its turns: while its session lives, the task is
 at work. It stands as waiting only while the leader waits on the user, for a
 dialog or for a reply, as the leader's session does
 ([how a session is marked](sessions.md#how-a-session-is-marked)); a leader whose
-turn ended with a report, or that waits for its workers' reports, leaves the task
+turn ended with a report, that waits for its workers' reports, or that waits
+for its requester's answer after `ask_opener`, leaves the task
 running. The task ends when
 the leader's session does: done when it is ended from Tsumugi, by the user,
 by `task.stop` or by the leader once the user, or the task's requester, agreed to close it, failed when
@@ -362,6 +373,9 @@ again until it is removed from the tree.
 - a task's leader is told who queued the task, and that `report_done` reaches it
 - a task's leader that is no one's has no requester to report to
 - a leader's report reaches the requester, once
+- a task leader with a requester can consult its requester with `ask_opener` without settling `report_done`
+- a task leader waiting on its requester after `ask_opener` leaves the task running
+- a task leader is told how to answer or escalate `worker_question` messages from its workers, and to consult its requester only while `ask_opener` is on
 - a task row names its requester in the tip of the bot mark, and nothing more when the requester is the bot that leads it
 - a task queued by a session is one row under its project's Tasks and not a second one under the bot
 - a leader led as a bot is told to write its note into its own file of the journal, not the memory

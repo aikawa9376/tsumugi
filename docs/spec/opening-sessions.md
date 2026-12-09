@@ -92,6 +92,15 @@ cannot act as another.
   ended: `succeeded` or `failed`, a summary, and the files it modified. It is
   refused for a session nobody supervises, once the caller has reported, and
   while the session that supervises it has ended.
+- **`ask_opener`** asks a question of the session that supervises the caller, or
+  that queued the task the caller leads, with optional choices (`options`). It
+  sends the question as a worker message, waking a session that sleeps
+  ([hibernation](sessions.md#hibernation)), and leaves `report_done` unsettled
+  so the caller can consult more than once before reporting how its work ended.
+  A blank question is refused; so is a call while consulting the opener is
+  turned off ([settings](#settings)), when nobody supervises the caller or
+  queued its task, or when that opener or requester has ended with no running
+  Home Chat, telling the caller to ask you directly.
 - **`wait`** takes the oldest message waiting for the caller, waiting up to a
   time it is given for one to arrive, and answers with none when the time is
   up. A message it takes is not handed to the agent again between turns. For
@@ -180,12 +189,21 @@ cannot act as another.
   changes. A profile whose provider has not answered has no list, and its
   models are not checked.
 
-However many sessions run, a session can open one more. You can switch
-sessions opening sessions off ([settings](settings.md#settingstoml)), and it
-is off while the settings cannot be read: a start is then refused, telling the
-agent to carry on itself or ask you, and the sessions already running go on.
-An earlier settings file that capped how many sessions opened by sessions run
-at once still loads, and the cap is dropped.
+## Settings
+
+However many sessions run, a session can open one more. Under `[delegation]`
+([settings](reference/settings.md#delegation)), `enabled` (`true` by default)
+governs whether sessions may open sessions beside them, and is off while the
+settings cannot be read: a start is then refused, telling the agent to carry on
+itself or ask you, and the sessions already running go on. An earlier settings
+file that capped how many sessions opened by sessions run at once still loads,
+and the cap is dropped.
+
+`ask_opener` (`true` by default, and toggled on the Leader page of Settings)
+governs whether supervised workers and task leaders with a requester consult
+their opener before asking you. When it is `false`, `ask_opener` is refused,
+telling the caller to ask you directly, and session prompts omit guidance to
+consult the opener.
 
 ## Messages
 
@@ -233,12 +251,39 @@ is information the supervisor weighs.
 A supervisor is told once, as a message, each time its worker stops without a
 report: its turn ended after work, or its agent reported the turn done, it
 waits on a dialog, its agent reported a failure, or its session ended, which
-reaches it as a failure. A worker whose turn ended but that has work running
+reaches it as a failure. When the worker waits on you, the notice carries the
+open structured question and choices the worker put to you, or, when there is
+no structured question — such as a permission prompt or a terminal dialog — the
+trailing visible lines on its screen; permission prompts stay yours to answer
+in the console. When a stopped worker cannot use Tsumugi's MCP tools — a
+command session that loads no MCP server, a session started during this
+work-host run that never connected to `tsumugi`, or one whose MCP bridge spoke
+another protocol version — the notice says that MCP is unavailable and why, so
+the supervisor knows the worker cannot call `report_done`, `ask_opener` or
+`send`. When the work host's own delegation store mismatches the host's version
+so no session's MCP tools can work, a tool call tells the agent so at once so
+it stops retrying and tells you once. A worker whose turn ended but that has work running
 behind it, such as a shell or a subagent, is told too once that work has gone
 on for minutes, so a work that never ends does not keep its supervisor from
 hearing of it. A worker that has reported is not reported on again. The message reaches the supervisor
 through its agent's way of hearing from outside, so a supervisor can end its
 turn and be woken by its workers, or `wait` for them within a turn.
+
+While `ask_opener` is on ([settings](#settings)), a supervised worker — and the
+leader of a task a session queued — is told to consult its opener with
+`ask_opener` when it hits a technical judgment within its task, operational,
+environment, tool, database, worktree or profile trouble, or a procedural
+choice, and to ask you directly only for product decisions (major specification
+or design changes), external or irreversible operations, consent to merge into
+`main`, or what its opener told it to ask you. The opener receives the question
+with who asked, its code, any choices, and the task when from a task leader,
+and either answers with `send` or asks you itself — naming who asked and what
+it asked — and `send`s your answer back. While awaiting its opener's answer,
+whether in `wait` or by ending its turn after `ask_opener` without a later
+`await_reply`, the caller stands idle rather than waiting on you
+([how a session stands](sessions.md#how-a-session-stands)), and ending its turn
+right after `ask_opener` does not tell its supervisor that its turn ended
+without a report.
 
 A supervisor can also be woken at an interval by a
 [schedule](schedules.md#waking-a-session), as a safeguard that is kept by the
@@ -280,7 +325,11 @@ that session a first prompt that carries what it needs. Asked to work in
 parallel, it gives each such line a session and the rest to subagents. It
 does not open one for a step of its own work or only to have something run
 alongside. It opens one as supervised when it wants to know how it ends, then
-ends its turn or waits, and never polls the worker's console. Before touching something it shares with other sessions in the
+ends its turn or waits, and never polls the worker's console. While
+`ask_opener` is on, a supervised worker or a task leader with a requester is
+told to consult its opener with `ask_opener` before asking you, and an opener
+that receives a worker's question is told to answer with `send` or ask you —
+naming who asked and what it asked — and `send` your answer back. Before touching something it shares with other sessions in the
 same repository, such as the checkout itself, a branch, or a port, a session tells those sessions what it is about to do, and afterwards
 what it did; it neither waits for their answer nor takes a lock. A session
 asks another that knows something rather than working it out again, and
@@ -382,3 +431,18 @@ reached, the command fails with a message on standard error and exit status 1.
 The identity a session acts as comes from its environment. It keeps sessions
 from being mistaken for one another; it does not protect against programs that
 run as the same user and set out to impersonate a session.
+
+## Tests
+
+- a supervised worker's `ask_opener` question and options reach its supervisor
+- a supervisor's `send` reply reaches the worker waiting for its answer
+- a worker ending its turn right after `ask_opener` stands idle and sends no turn-ended stop notice
+- resuming work after `ask_opener` returns the worker to working
+- a turn that called `ask_opener` without a later `await_reply` does not wait on the user even when it ends with a question mark
+- a turn that called `await_reply` after `ask_opener` waits on the user
+- `ask_opener` refuses an empty question, an unsupervised session, an ended opener, and when `ask_opener` is turned off in settings
+- turning `ask_opener` off omits consult-opener guidance from worker and leader prompts
+- a `waiting` stop notice carries the worker's open structured question and options across supported agents
+- a `waiting` stop notice without a structured question carries the worker's trailing visible screen lines
+- a stop notice marks MCP unavailable when a worker started in this host run never connected, mismatched protocol version, or runs as a generic command session, and omits it once MCP connected
+- an unsupported delegation store error tells the agent that MCP is unavailable across sessions so it stops retrying
