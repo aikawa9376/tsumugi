@@ -143,6 +143,11 @@ impl TreeView {
     }
 
     /// Every row, top to bottom, the sessions waiting on the user last.
+    /// The environment whose work host keeps the projects.
+    pub fn keeper(&self) -> EnvironmentId {
+        self.built.keeper.clone()
+    }
+
     pub fn rows(&self) -> &[Item] {
         &self.built.rows
     }
@@ -903,15 +908,102 @@ pub(crate) fn follow_switch(view: &mut TreeView, showing: &Showing, work: Option
     let Some(place) = place else {
         return;
     };
-    let row = nav::row_after_switch(
+    let keeper = &view.built.keeper;
+    let row = nav::row_after_switch_with(
         &view.built.rows,
         tree,
         view.selected.as_ref(),
-        before.as_ref(),
-        &now,
+        (
+            before.as_ref(),
+            before
+                .as_ref()
+                .and_then(|tab| bot_row_of(keeper, work, tab)),
+        ),
+        (&now, bot_row_of(keeper, work, &now)),
         &place,
     );
     if let Some(row) = row.filter(|row| view.selected.as_ref() != Some(row)) {
+        view.selected = Some(row);
+    }
+}
+
+/// The bot's row that stands for what `tab` shows: its start screen, or its
+/// Home Chat while that is the bot's only one. A bot with several Home Chats
+/// lists each under its row, and any other tab has no bot's row.
+pub(crate) fn bot_row_of(
+    keeper: &EnvironmentId,
+    work: Option<&WorkSnapshot>,
+    tab: &Tab,
+) -> Option<Item> {
+    if tab.environment() != keeper {
+        return None;
+    }
+    match tab {
+        Tab::BotHome {
+            environment,
+            project,
+            bot,
+        } => Some(Item::Bot(environment.clone(), project.clone(), bot.clone())),
+        Tab::Session(environment, id) => {
+            let tree = listed(work);
+            let (_, worktree, _) = tree.find(id)?;
+            let bot = listed_projects(work)
+                .iter()
+                .filter(|p| !p.archived)
+                .flat_map(|p| &p.bots)
+                .find(|bot| bot.is_home(&worktree.worktree.path))?;
+            (nav::sole_home_chat(tree, bot).as_deref() == Some(id.as_str()))
+                .then(|| Item::Bot(environment.clone(), bot.project.clone(), bot.id.clone()))
+        }
+        _ => None,
+    }
+}
+
+/// The keys have come into the tree: its cursor goes to the row of what the
+/// focused window shows, unfolding the way to it. Under a filter the row is
+/// selected only where the filter leaves it listed.
+pub(crate) fn follow_shown(state: &mut crate::state::ViewState) {
+    let Some(tab) = state.content.active().cloned() else {
+        return;
+    };
+    let environment = tab.environment().clone();
+    let work = state.hosts.work(&environment);
+    if state.tree.filter.is_empty() {
+        let tree = listed(work).clone();
+        let projects = listed_projects(work).to_vec();
+        match &tab {
+            Tab::Session(_, id) => {
+                reveal_session(&mut state.tree, &environment, &tree, &projects, id);
+            }
+            Tab::BotHome { project, bot, .. } => {
+                for container in [
+                    Item::Project(environment.clone(), project.clone()),
+                    Item::ProjectPart(environment.clone(), project.clone(), nav::ProjectPart::Bots),
+                ] {
+                    state.tree.folds.set(&container, true);
+                }
+                state.tree.selected = Some(Item::Bot(environment, project.clone(), bot.clone()));
+            }
+            Tab::Terminal(_, id) => {
+                reveal_terminal(&mut state.tree, &environment, &tree, &projects, *id);
+            }
+            _ => {}
+        }
+        return;
+    }
+    let Some(place) = place_of_tab(listed(work), terminals(work), &tab) else {
+        return;
+    };
+    let view = &mut state.tree;
+    let standing = bot_row_of(&view.built.keeper, work, &tab);
+    if let Some(row) = nav::row_of_with(
+        &view.built.rows,
+        listed(work),
+        &environment,
+        Some(&tab),
+        &place,
+        standing,
+    ) {
         view.selected = Some(row);
     }
 }
@@ -1000,7 +1092,7 @@ pub fn place_of_tab(tree: &Tree, terminals: &[TerminalSession], tab: &Tab) -> Op
         }
         Tab::Drawn { session, .. } => nav::find(tree, session).map(|(p, _)| at(p)),
         Tab::GitHub { repository, .. } | Tab::CheckLog { repository, .. } => Some(at(repository)),
-        Tab::Board(_) => None,
+        Tab::Board(_) | Tab::BotHome { .. } => None,
         Tab::Diff { worktree, .. } => Some(at(worktree)),
     }
 }
@@ -1085,6 +1177,7 @@ pub fn crumbs(
         }
         Tab::CheckLog { job, .. } => format!("Log: {}", job.name),
         Tab::Board(_) => "Agents".into(),
+        Tab::BotHome { .. } => "Home Chat".into(),
     };
     Some(Crumbs {
         workspace,

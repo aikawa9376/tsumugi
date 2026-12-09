@@ -307,6 +307,7 @@ pub fn entries(
             | Tab::GitHub { .. }
             | Tab::CheckLog { .. }
             | Tab::Board(_)
+            | Tab::BotHome { .. }
             | Tab::Diff { .. },
         ) => vec![close_tab],
         Target::Link { file, .. } => [Action::CursorGo, Action::CursorCopy]

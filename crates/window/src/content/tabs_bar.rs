@@ -61,6 +61,7 @@ pub(super) fn TabsBar(drafted: ReadSignal<HashSet<Tab>>, onclose: EventHandler<T
                     | Tab::GitHub { .. }
                     | Tab::CheckLog { .. }
                     | Tab::Board(_)
+                    | Tab::BotHome { .. }
                     | Tab::Diff { .. } => (None, None),
                 };
                 let name = tree_view::github_title(work, &shows)
@@ -235,6 +236,7 @@ fn kind_icon(tab: &Tab) -> Icon {
         Tab::GitHub { .. } => Icon::BrandGithub,
         Tab::CheckLog { .. } => Icon::ListTree,
         Tab::Board(_) => Icon::LayoutDashboard,
+        Tab::BotHome { .. } => Icon::MessagePlus,
     }
 }
 

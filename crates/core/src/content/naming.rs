@@ -46,6 +46,7 @@ pub fn thing_name(tree: &Tree, terminals: &[TerminalSession], thing: &Tab) -> St
         Tab::GitHub { number, .. } => format!("#{number}"),
         Tab::CheckLog { job, .. } => format!("Log: {}", job.name),
         Tab::Board(_) => "Agents".into(),
+        Tab::BotHome { .. } => "Home Chat".into(),
     }
 }
 

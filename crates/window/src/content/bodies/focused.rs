@@ -135,6 +135,7 @@ pub(crate) fn FocusedBody(
         Some(Tab::Drawn { width, height, .. }) => format!("Image {width} × {height}"),
         Some(Tab::CheckLog { job, .. }) => format!("Log: {}", job.name),
         Some(Tab::Board(_)) => "Agents".into(),
+        Some(Tab::BotHome { .. }) => "Home Chat".into(),
         Some(tab @ Tab::GitHub { number, .. }) => {
             tree_view::github_title(work, tab).unwrap_or_else(|| format!("#{number}"))
         }

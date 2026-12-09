@@ -84,6 +84,22 @@ pub fn row_of(
     shown: Option<&Tab>,
     place: &Place,
 ) -> Option<Item> {
+    row_of_with(list, tree, environment, shown, place, None)
+}
+
+/// [`row_of`], but a bot's row `standing` for what `shown` shows, as a bot's
+/// row does for its only Home Chat, comes first while it is listed.
+pub fn row_of_with(
+    list: &[Item],
+    tree: &Tree,
+    environment: &EnvironmentId,
+    shown: Option<&Tab>,
+    place: &Place,
+    standing: Option<Item>,
+) -> Option<Item> {
+    if let Some(row) = standing.filter(|row| list.contains(row)) {
+        return Some(row);
+    }
     let file = match shown {
         Some(Tab::Viewer(_, path)) => Some(path.clone()),
         Some(Tab::Terminal(_, id)) => tree.terminal(*id).and_then(|(_, _, t)| t.file.clone()),
@@ -188,6 +204,19 @@ pub fn row_after_switch(
     now: &Tab,
     place: &Place,
 ) -> Option<Item> {
+    row_after_switch_with(list, tree, selected, (before, None), (now, None), place)
+}
+
+/// [`row_after_switch`], with the bot's row each tab stands for, if any, as
+/// [`row_of_with`] takes it.
+pub fn row_after_switch_with(
+    list: &[Item],
+    tree: &Tree,
+    selected: Option<&Item>,
+    (before, before_standing): (Option<&Tab>, Option<Item>),
+    (now, now_standing): (&Tab, Option<Item>),
+    place: &Place,
+) -> Option<Item> {
     let on_old = match (selected, before) {
         (None, _) => true,
         (Some(_), None) => false,
@@ -197,10 +226,28 @@ pub fn row_after_switch(
                     (item, tab),
                     (Item::Waiting(e, w), Tab::Session(f, o)) if (e, w) == (f, o)
                 )
-                || Some(item) == row_of(list, tree, tab.environment(), Some(tab), place).as_ref()
+                || Some(item)
+                    == row_of_with(
+                        list,
+                        tree,
+                        tab.environment(),
+                        Some(tab),
+                        place,
+                        before_standing,
+                    )
+                    .as_ref()
         }
     };
     on_old
-        .then(|| row_of(list, tree, now.environment(), Some(now), place))
+        .then(|| {
+            row_of_with(
+                list,
+                tree,
+                now.environment(),
+                Some(now),
+                place,
+                now_standing,
+            )
+        })
         .flatten()
 }

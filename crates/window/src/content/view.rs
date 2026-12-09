@@ -12,8 +12,8 @@ use tsumugi_core::msg::Msg;
 use tsumugi_core::tree as tree_view;
 
 use super::bodies::{
-    BoardWindow, CheckLogWindow, ConversationScreen, DiffWindow, DrawnWindow, FocusedBody,
-    GitHubWindow, GithubFrame, UnfocusedBody, ViewerWindow,
+    BoardWindow, BotHomeWindow, CheckLogWindow, ConversationScreen, DiffWindow, DrawnWindow,
+    FocusedBody, GitHubWindow, GithubFrame, UnfocusedBody, ViewerWindow,
 };
 use super::tabs_bar::TabsBar;
 use super::window::{ContentWindow, WindowBorder, WindowDrop, window_strip};
@@ -164,6 +164,13 @@ pub(crate) fn ContentPanel(
                             }
                         }
                     }
+                } else if let Tab::BotHome {
+                    environment,
+                    project,
+                    bot,
+                } = &shows
+                {
+                    rsx! { BotHomeWindow { key: "{id}", window: id, environment: environment.clone(), project: project.clone(), bot: bot.clone() } }
                 } else if let Tab::Board(_) = &shows {
                     rsx! { BoardWindow { key: "{id}", window: id } }
                 } else if let Tab::CheckLog {

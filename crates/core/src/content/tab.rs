@@ -51,6 +51,13 @@ pub enum Tab {
         worktree: PathBuf,
         id: DraftId,
     },
+    /// The start screen of the bot `bot` of the project `project`, shown
+    /// where the bot's Home Chat is not running.
+    BotHome {
+        environment: EnvironmentId,
+        project: String,
+        bot: String,
+    },
     /// A repository review, read by its work host independently of the panel.
     Diff {
         environment: EnvironmentId,
@@ -137,6 +144,7 @@ pub fn shows_prompt(tab: Option<&Tab>) -> bool {
                 | Tab::CheckLog { .. }
                 | Tab::Board(_)
                 | Tab::Diff { .. }
+                | Tab::BotHome { .. }
         )
     )
 }
@@ -210,7 +218,7 @@ impl Tab {
 
     pub fn kind(&self) -> TabKind {
         match self {
-            Tab::Session(..) | Tab::Draft { .. } => TabKind::Session,
+            Tab::Session(..) | Tab::Draft { .. } | Tab::BotHome { .. } => TabKind::Session,
             Tab::Terminal(..) => TabKind::Terminal,
             Tab::Viewer(..) | Tab::Drawn { .. } => TabKind::File,
             Tab::Browser { .. } => TabKind::Browser,
@@ -231,6 +239,7 @@ impl Tab {
             | Tab::GitHub { environment, .. }
             | Tab::CheckLog { environment, .. }
             | Tab::Board(environment)
+            | Tab::BotHome { environment, .. }
             | Tab::Diff { environment, .. } => environment,
         }
     }
@@ -511,6 +520,7 @@ pub fn kept_name(tab: &Tab) -> Option<String> {
         | Tab::GitHub { .. }
         | Tab::CheckLog { .. }
         | Tab::Board(_)
+        | Tab::BotHome { .. }
         | Tab::Diff { .. } => {
             return None;
         }

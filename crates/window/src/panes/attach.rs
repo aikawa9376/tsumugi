@@ -37,6 +37,7 @@ fn kept_id(tab: &Tab) -> Option<u128> {
         | Tab::GitHub { .. }
         | Tab::CheckLog { .. }
         | Tab::Board(_)
+        | Tab::BotHome { .. }
         | Tab::Diff { .. } => None,
     }
 }
@@ -202,6 +203,7 @@ impl Ui {
             | Tab::GitHub { .. }
             | Tab::CheckLog { .. }
             | Tab::Board(_)
+            | Tab::BotHome { .. }
             | Tab::Diff { .. } => true,
         });
         let live = |e: &EnvironmentId, id: &str| e != environment || sessions.contains(id);
