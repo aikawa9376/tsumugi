@@ -16,9 +16,20 @@ pub(super) fn register(
     name: &str,
     cwd: &std::path::Path,
 ) -> tsumugi_model::SessionId {
+    register_under(store, None, agent, name, cwd)
+}
+
+/// As [`register`], opened by `parent`.
+pub(super) fn register_under(
+    store: &mut Store,
+    parent: Option<tsumugi_model::SessionId>,
+    agent: Agent,
+    name: &str,
+    cwd: &std::path::Path,
+) -> tsumugi_model::SessionId {
     store
         .register(crate::delegation::store::NewSession {
-            parent: None,
+            parent,
             agent,
             profile: tsumugi_model::profile::ProfileId::builtin(agent),
             home: None,
@@ -67,6 +78,7 @@ pub(super) fn watching(
             Arc::new(|_, _| {}),
         ),
         antigravity: Default::default(),
+        holds: Default::default(),
     };
     let native = tsumugi_term::Session {
         id: 1,

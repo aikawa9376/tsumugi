@@ -820,14 +820,35 @@ async fn rpc_error<W: AsyncWrite + Unpin>(
     .await
 }
 
+/// How long a hook that can hold the agent waits for the work host before it
+/// lets the agent go on: well under the time the agent gives the hook, which
+/// holds the agent up for all of it.
+const QUICKLY: Duration = Duration::from_secs(2);
+
+/// What `ask` answers within `limit`; none when it fails or does not answer
+/// in time.
+async fn within<T>(
+    limit: Duration,
+    ask: impl std::future::Future<Output = Result<T>>,
+) -> Option<T> {
+    tokio::time::timeout(limit, ask).await.ok()?.ok()
+}
+
 /// What a Claude Code or Codex hook `event` is answered with: what the work
 /// host tells the agent as a prompt arrives or once the conversation was
 /// cleared; nothing for any other event, or while the work host cannot say.
 /// Around a tool that writes files, the work host is told of each and
-/// nothing is said; so it is as a turn ends or fails, a dialog asks for a
-/// permission, or a notification says the agent waits. With each of those events the work host is told the
+/// nothing is said. As a turn ends or fails, a dialog asks for a permission,
+/// or a notification says the agent waits, the work host is told, and a turn
+/// that ends is kept going, with the reason the work host gives, when it
+/// holds it. With each of those events the work host is told the
 /// directory the agent is in, which places its session.
 async fn hook(event: &Value, daemon: impl Daemon) -> Option<Value> {
+    hook_within(event, daemon, QUICKLY).await
+}
+
+/// [`hook`], waiting `limit` for the work host to say whether a turn is held.
+async fn hook_within(event: &Value, daemon: impl Daemon, limit: Duration) -> Option<Value> {
     let name = event["hook_event_name"].as_str()?;
     let heard = matches!(name, "UserPromptSubmit" | "PreToolUse" | "PostToolUse")
         || (name == "SessionStart" && event["source"] == "clear");
@@ -842,9 +863,16 @@ async fn hook(event: &Value, daemon: impl Daemon) -> Option<Value> {
         let lifecycle = super::protocol::Lifecycle {
             event: name.to_owned(),
             notification: event["notification_type"].as_str().map(str::to_owned),
+            stop_hook_active: event["stop_hook_active"].as_bool().unwrap_or(false),
         };
-        let _ = daemon.ask(Command::Lifecycle(lifecycle), None).await;
-        return None;
+        let told = within(limit, daemon.ask(Command::Lifecycle(lifecycle), None)).await;
+        let held = told
+            .and_then(|told| serde_json::from_value::<super::protocol::Note>(told).ok())
+            .and_then(|held| held.note)
+            .filter(|reason| !reason.is_empty());
+        return held
+            .filter(|_| name == "Stop")
+            .map(|reason| json!({"decision": "block", "reason": reason}));
     }
     let cleared = match name {
         "UserPromptSubmit" => false,
@@ -1007,13 +1035,17 @@ async fn antigravity(
         reason: text("terminationReason"),
         address: server.0,
         csrf: server.1,
+        continued: event["continuationActive"].as_bool().unwrap_or(false),
+        busy: event["fullyIdle"].as_bool() == Some(false),
     };
-    let note = daemon
-        .ask(Command::Antigravity(asked), None)
-        .await
-        .ok()
-        .and_then(|answer| serde_json::from_value::<super::protocol::Note>(answer).ok())
-        .and_then(|answer| answer.note);
+    let ask = daemon.ask(Command::Antigravity(asked), None);
+    // A stop hook that holds the agent never waits long for the work host.
+    let note = match name {
+        "Stop" => within(QUICKLY, ask).await,
+        _ => ask.await.ok(),
+    }
+    .and_then(|answer| serde_json::from_value::<super::protocol::Note>(answer).ok())
+    .and_then(|answer| answer.note);
     match (name, note) {
         (_, None) => json!({}),
         ("Stop", Some(reason)) => json!({"decision": "continue", "reason": reason}),
@@ -1422,6 +1454,7 @@ mod tests {
         let asked = serde_json::to_value(Command::Lifecycle(super::super::protocol::Lifecycle {
             event: "Notification".into(),
             notification: Some("permission_prompt".into()),
+            stop_hook_active: false,
         }))
         .unwrap();
         assert_eq!(asked["op"], "lifecycle");
@@ -1434,6 +1467,100 @@ mod tests {
         *daemon.away.lock().unwrap() = 1;
         let event = json!({"hook_event_name": "Stop"});
         assert_eq!(hook(&event, daemon).await, None);
+    }
+
+    /// A work host that holds every turn at its stop hook, saying what the
+    /// hook told it in the reason.
+    #[derive(Clone)]
+    struct Holding;
+
+    impl Daemon for Holding {
+        async fn ask(&self, command: Command, _thread: Option<String>) -> Result<Value> {
+            Ok(match command {
+                Command::Lifecycle(asked) => {
+                    json!({"note": format!("held {} active={}", asked.event, asked.stop_hook_active)})
+                }
+                _ => Value::Null,
+            })
+        }
+    }
+
+    /// A work host that never answers.
+    #[derive(Clone)]
+    struct Hanging;
+
+    impl Daemon for Hanging {
+        async fn ask(&self, _command: Command, _thread: Option<String>) -> Result<Value> {
+            std::future::pending().await
+        }
+    }
+
+    #[tokio::test]
+    async fn a_stop_the_work_host_holds_is_answered_with_a_block_and_its_reason() {
+        let event = json!({"hook_event_name": "Stop", "stop_hook_active": true});
+
+        let answer = hook(&event, Holding).await.unwrap();
+
+        assert_eq!(
+            answer,
+            json!({"decision": "block", "reason": "held Stop active=true"})
+        );
+    }
+
+    #[tokio::test]
+    async fn only_a_stop_can_be_held() {
+        for event in [
+            json!({"hook_event_name": "StopFailure"}),
+            json!({"hook_event_name": "PermissionRequest"}),
+            json!({"hook_event_name": "Notification", "notification_type": "idle_prompt"}),
+        ] {
+            assert_eq!(hook(&event, Holding).await, None, "{event}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_stop_the_work_host_does_not_answer_in_time_lets_the_agent_stop() {
+        let event = json!({"hook_event_name": "Stop"});
+
+        let answer = hook_within(&event, Hanging, Duration::from_millis(50)).await;
+
+        assert_eq!(answer, None);
+    }
+
+    #[test]
+    fn a_hook_waits_for_the_work_host_far_less_than_the_agent_gives_it() {
+        // The hooks Tsumugi writes are given five seconds.
+        assert!(QUICKLY * 2 < Duration::from_secs(5));
+    }
+
+    #[tokio::test]
+    async fn an_antigravity_stop_tells_whether_a_hook_kept_the_turn_going_and_whether_work_runs() {
+        let event = json!({
+            "hookEventName": "Stop",
+            "terminationReason": "NO_TOOL_CALL",
+            "continuationActive": true,
+            "fullyIdle": false,
+        });
+        let answer = antigravity(&event, (None, None), Fake::new()).await;
+        let told = answer["reason"].as_str().unwrap();
+        assert!(told.contains("continued: true"), "{told}");
+        assert!(told.contains("busy: true"), "{told}");
+
+        let bare = json!({"hookEventName": "Stop"});
+        let answer = antigravity(&bare, (None, None), Fake::new()).await;
+        let told = answer["reason"].as_str().unwrap();
+        assert!(told.contains("continued: false"), "{told}");
+        assert!(told.contains("busy: false"), "{told}");
+    }
+
+    #[tokio::test]
+    async fn an_antigravity_stop_the_work_host_does_not_answer_lets_the_agent_stop() {
+        // Waits only as long as the limit a Stop gets, so the test starts it
+        // on a clock that is not waited for.
+        let stop = json!({"hookEventName": "Stop", "terminationReason": "NO_TOOL_CALL"});
+        let ask = antigravity(&stop, (None, None), Hanging);
+        let answer = tokio::time::timeout(QUICKLY * 2, ask).await.unwrap();
+        assert_eq!(answer, json!({}));
     }
 
     #[tokio::test]

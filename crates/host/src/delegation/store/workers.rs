@@ -311,6 +311,21 @@ impl Store {
         Ok(())
     }
 
+    /// Whether `worker` is one a session supervises that has neither
+    /// reported, asked its opener nor ended, and has no worker of its own that
+    /// is still at work: its turn ending then says nothing to its supervisor.
+    pub fn owes_report(&self, worker: SessionId) -> Result<bool> {
+        Ok(self.connection.query_row(
+            "SELECT EXISTS (
+                 SELECT 1 FROM workers WHERE session = ?1 AND event NOT IN (?2, ?3, ?4))
+             AND NOT EXISTS (
+                 SELECT 1 FROM sessions child JOIN workers w ON w.session = child.id
+                 WHERE child.parent = ?1 AND child.ended = 0 AND w.event NOT IN (?2, ?3))",
+            params![worker.to_string(), REPORTED, ENDED, ASKING],
+            |row| row.get(0),
+        )?)
+    }
+
     /// Takes the oldest message waiting for `recipient` as delivered, with
     /// its sender: what its agent reads in place of hearing it between its
     /// turns.
@@ -1026,5 +1041,50 @@ mod tests {
         assert_eq!(told.len(), 2);
         assert!(told[0].contains("event: waiting"), "{told:?}");
         assert!(told[1].contains("event: ended"), "{told:?}");
+    }
+
+    #[test]
+    fn a_worker_owes_its_report_until_it_reports_asks_or_ends() {
+        let (_dir, mut one) = store();
+        let (_, worker) = supervised(&mut one);
+        assert!(one.owes_report(worker).unwrap());
+        follow(&mut one, worker, State::Working);
+        assert!(one.owes_report(worker).unwrap());
+        asked(&mut one, worker, "Which?").unwrap();
+        assert!(!one.owes_report(worker).unwrap(), "it asked its opener");
+
+        let (_dir, mut two) = store();
+        let (_, worker) = supervised(&mut two);
+        two.report_done(worker, "succeeded", "done", &[]).unwrap();
+        assert!(!two.owes_report(worker).unwrap(), "it reported");
+
+        let (_dir, mut three) = store();
+        let (_, worker) = supervised(&mut three);
+        three.end(worker).unwrap();
+        three.follow_workers(&[], &none()).unwrap();
+        assert!(!three.owes_report(worker).unwrap(), "it ended");
+    }
+
+    #[test]
+    fn a_session_nobody_supervises_owes_no_report() {
+        let (_dir, mut store) = store();
+        let alone = register(&mut store, None, "alone");
+        let opened = register(&mut store, Some(alone), "opened");
+
+        assert!(!store.owes_report(alone).unwrap());
+        assert!(!store.owes_report(opened).unwrap(), "not supervised");
+    }
+
+    #[test]
+    fn a_worker_with_a_worker_of_its_own_still_at_work_owes_no_report_yet() {
+        let (_dir, mut store) = store();
+        let (_, worker) = supervised(&mut store);
+        let child = register(&mut store, Some(worker), "child");
+        store.supervise(child).unwrap();
+        assert!(!store.owes_report(worker).unwrap());
+        assert!(store.owes_report(child).unwrap());
+
+        store.report_done(child, "succeeded", "done", &[]).unwrap();
+        assert!(store.owes_report(worker).unwrap(), "its worker reported");
     }
 }

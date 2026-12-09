@@ -24,6 +24,7 @@ mod models;
 mod moves;
 mod review;
 mod serve;
+mod stopping;
 mod watcher;
 
 pub use serve::envelope;
@@ -46,6 +47,8 @@ pub struct Context {
     watched: crate::watch::Watched,
     /// What the hooks of Antigravity's plugin told of the sessions they run in.
     antigravity: antigravity::Hooks,
+    /// How often each session's turn was held at its stop hook.
+    holds: stopping::Holds,
 }
 
 impl Context {
@@ -107,6 +110,7 @@ impl Service {
             settings: Arc::new(settings),
             watched,
             antigravity: Default::default(),
+            holds: Default::default(),
         };
         let socket = protocol::socket(root);
         tsumugi_term::own_dir(&socket).map_err(Error::storage)?;

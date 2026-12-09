@@ -922,21 +922,39 @@ pub(super) fn asking(caller: &Session, asked: protocol::Asking) -> Result<Value>
 }
 
 /// Note how the hook `asked` says the caller's agent stands, and have the
-/// sessions listed again so that the tree and the supervisors hear of it now.
-pub(super) fn lifecycle(
+/// sessions listed again so that the tree and the supervisors hear of it now;
+/// or, as its turn ends and is to go on, answer what it is told in place of
+/// stopping, which is no end of a turn to tell of.
+pub(super) async fn lifecycle(
     context: &Context,
     caller: &Session,
     asked: &protocol::Lifecycle,
 ) -> Result<Value> {
-    let (Some(terminal), Some(told)) = (
-        caller.terminal,
-        crate::hooked::Told::of(&asked.event, asked.notification.as_deref()),
-    ) else {
-        return Ok(Value::Null);
-    };
-    crate::hooked::tell(&tsumugi_model::daemon::hex(terminal), told);
-    context.watched.relist();
+    if asked.event == "Stop" {
+        let stop = super::stopping::Stop {
+            continued: asked.stop_hook_active,
+            busy: false,
+        };
+        match super::stopping::hold(context, caller, stop).await {
+            Ok(Some(note)) => return answer(protocol::Note { note: Some(note) }),
+            Ok(None) => {}
+            // A hold that cannot be made lets the agent stop.
+            Err(error) => tracing::warn!(%error, "cannot hold a turn at its stop hook"),
+        }
+    }
+    if let Some(told) = crate::hooked::Told::of(&asked.event, asked.notification.as_deref()) {
+        tells(context, caller, told);
+    }
     Ok(Value::Null)
+}
+
+/// Note that the hook of the caller's agent told `told`, and have the sessions
+/// listed again at once; nothing for a session with no terminal.
+pub(super) fn tells(context: &Context, caller: &Session, told: crate::hooked::Told) {
+    if let Some(terminal) = caller.terminal {
+        crate::hooked::tell(&tsumugi_model::daemon::hex(terminal), told);
+        context.watched.relist();
+    }
 }
 
 /// The caller's agent goes on, by a prompt typed to it or a tool it uses: what
@@ -957,6 +975,7 @@ pub(super) async fn prompted(context: &Context, caller: &Session, cleared: bool)
         crate::asked::forget(&tsumugi_model::daemon::hex(terminal));
         crate::hooked::forget(&tsumugi_model::daemon::hex(terminal));
     }
+    context.holds.begins(caller.id);
     let naming = naming(context, caller, cleared).await?;
     let code = caller.code.clone();
     let empty = context

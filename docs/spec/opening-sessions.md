@@ -216,11 +216,15 @@ from outside: Claude Code's channel, Codex's queue of incoming
 notifications, for Pi the extension Tsumugi loads into every Pi session it
 starts, which also gives it the tools above, for OpenCode the plugin Tsumugi
 loads into every OpenCode session it starts, and for Antigravity the hooks of
-Tsumugi's plugin: a message waiting as its turn ends keeps it going with the
-message, one waiting as its model is called goes in with the call, and one for
-an idle session is handed over through Antigravity's own API once its hooks
-have told where that is. An Antigravity agent so waits for messages by ending
-its turn, not by looping on `wait`. A message for an OpenCode
+Tsumugi's plugin: one waiting as its model is called goes in with the call,
+and one for an idle session is handed over through Antigravity's own API once
+its hooks have told where that is. An Antigravity agent so waits for messages
+by ending its turn, not by looping on `wait`. For Claude Code, Codex and
+Antigravity alike, a message that is waiting as a turn ends keeps that turn
+going: the agent is handed the message, headed as below, in place of stopping,
+a few times in a row at most. A turn you interrupt, one that failed and a
+session with no hook that runs as its turn ends are not held, and a hook that
+cannot reach the work host holds nothing. A message for an OpenCode
 conversation not yet made, as one is before its first prompt is sent, waits
 for it. It reaches the agent between turns and starts one, headed by
 who sent it: the sender's id, name and directory. A message sent while the
@@ -266,7 +270,13 @@ so no session's MCP tools can work, a tool call tells the agent so at once so
 it stops retrying and tells you once. A worker whose turn ended but that has work running
 behind it, such as a shell or a subagent, is told too once that work has gone
 on for minutes, so a work that never ends does not keep its supervisor from
-hearing of it. A worker that has reported is not reported on again. The message reaches the supervisor
+hearing of it. A worker that has reported is not reported on again. A worker whose turn ends
+having neither reported nor asked its opener is held once, as the agent's stop
+hook runs, and told to call `report_done` if its work is done and `ask_opener`
+if it needs an answer, or else to end its turn again, which is then let be.
+That is not asked of a worker waiting on a worker of its own, or with work
+running behind its turn, nor of the leader of a task, whose turns end waiting
+for its workers. The message reaches the supervisor
 through its agent's way of hearing from outside, so a supervisor can end its
 turn and be woken by its workers, or `wait` for them within a turn.
 
@@ -475,6 +485,16 @@ run as the same user and set out to impersonate a session.
 - `tsumugi session explain` says what a hook told
 - the hooks written for Claude Code name the stop-failure event only for a release that knows it
 - Codex is given the stop and permission hooks beside its patch hooks
+- a message waiting as a turn ends keeps the turn of a Claude Code, Codex or Antigravity session going and is handed over once
+- a turn that a hook kept going, ended again with a message waiting, is kept going only a few times in a row
+- a turn that the user interrupted or that failed is not kept going with a message
+- a worker that ends its turn with no report and no question is held once, and its next end is let be
+- a worker is not held while it asks its opener, while a worker of its own works, or while work runs behind its turn
+- the leader of a task is not held to report
+- a worker that reported, or is no worker, is not held
+- a stop hook that cannot reach the work host, or is not answered in time, holds nothing and exits successfully
+- a turn that a stop hook holds is not told to the work host as ended
+- Antigravity's stop hook tells the work host the turn ended or failed, and a user's cancelling it tells nothing
 - a task's folder, its worktrees and a bot's home are kept by the host
 - any other folder is a folder of the user's own
 - trusting a folder lists it and keeps the rest of Antigravity's settings
