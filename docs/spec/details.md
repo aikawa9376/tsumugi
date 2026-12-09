@@ -485,6 +485,7 @@ repository independently of the details panel and follows the disk.
   staged or not, and each untracked file. An untracked file's diff shows all
   of it as added.
 - Log lists the branch's most recent commits.
+- Turn snapshots lists the states of the selected session's worktree.
 
 ### Turn snapshots
 
@@ -495,12 +496,13 @@ yourself, whether or not they are staged. Git ignores are respected for
 untracked files. Snapshots last while the session, its task and the worktree
 are still in use.
 
+Opening the Turn snapshots heading with the panel's keys focuses its list.
 Choose any two points to open their diff. Choose a point and confirm to rewind
 the worktree files to it. The session's conversation, Git branch, staging and
 stash stay as they were. The files present immediately before the rewind are
 kept as another point, which you can rewind to in the same way. If an agent is
 still in a turn in that worktree, or applying the snapshot would overwrite an
-ignored file, the host refuses the rewind.
+ignored file or change a nested Git checkout, the host refuses the rewind.
 
 #### Tests
 
@@ -513,6 +515,7 @@ ignored file, the host refuses the rewind.
 - `a_worktree_with_an_agent_in_a_turn_cannot_be_rewound`
 - `a_retired_scope_is_recovered_from_the_store_for_cleanup`
 - `turn_snapshots_are_sent_only_to_windows_that_can_read_them`
+- `opening_the_turn_snapshots_heading_focuses_the_list`
 - `a_snapshot_pair_opens_a_diff_in_the_order_selected`
 
 ## Diff tabs
