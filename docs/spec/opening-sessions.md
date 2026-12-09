@@ -249,7 +249,8 @@ than a message does: you still read and steer the worker, and what it reports
 is information the supervisor weighs.
 
 A supervisor is told once, as a message, each time its worker stops without a
-report: its turn ended after work, or its agent reported the turn done, it
+report, as soon as its agent says so through a hook where it has them, and
+otherwise once the report or the screen shows it: its turn ended after work, or its agent reported the turn done, it
 waits on a dialog, its agent reported a failure, or its session ended, which
 reaches it as a failure. When the worker waits on you, the notice carries the
 open structured question and choices the worker put to you, or, when there is
@@ -459,6 +460,16 @@ run as the same user and set out to impersonate a session.
 - a `waiting` stop notice without a structured question carries the worker's trailing visible screen lines
 - a stop notice marks MCP unavailable when a worker started in this host run never connected, mismatched protocol version, or runs as a generic command session, and omits it once MCP connected
 - an unsupported delegation store error tells the agent that MCP is unavailable across sessions so it stops retrying
+- a Stop hook of a worker whose report still says working tells its supervisor the turn ended at once, and once
+- a worker's turn that ended, reported by hook and then by its program, is told once
+- a permission request hook shows its session as waiting on a permission, and the dialog going away from the screen ends it
+- a hook of a session that was prompted again, or whose program reports a new turn, no longer overrules the report
+- a failure hook shows its session as failed until it is prompted again
+- an idle notification ends the turn like a Stop hook, and a notification of another kind changes nothing
+- a hook that reaches no work host, or a session Tsumugi did not start, is answered with nothing and holds the agent up not at all
+- a Stop hook whose report of the turn's end does not come is logged
+- the hooks written for Claude Code name the stop-failure event only for a Claude Code that knows it
+- Codex is given the stop and permission hooks beside its patch hooks
 - a task's folder, its worktrees and a bot's home are kept by the host
 - any other folder is a folder of the user's own
 - trusting a folder lists it and keeps the rest of Antigravity's settings
