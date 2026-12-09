@@ -75,7 +75,7 @@ area or window breaks the pair. Overlays keep their own Escape behaviour.
 An input-source switch between the Escapes does not break the pair, including
 one sent by a keyboard's custom Escape key.
 
-Wherever they come from, the keys coming into Tree or Agents put its cursor on
+Wherever they come from, the other of the two panels with `Tab` included, the keys coming into Tree or Agents put its cursor on
 the row of the session the focused window shows
 ([the tree](tree.md#going-to-a-session-or-starting-one),
 [Agents](agents-panel.md)).

@@ -351,7 +351,10 @@ fn revealed(
         state.tree.organize.hide = Hide::default();
         effects.extend(kept(state));
     }
-    effects.extend(crate::sidebar::switch(state, crate::sidebar::Panel::Tree));
+    effects.extend(crate::sidebar::switch_to_selected(
+        state,
+        crate::sidebar::Panel::Tree,
+    ));
     effects
 }
 

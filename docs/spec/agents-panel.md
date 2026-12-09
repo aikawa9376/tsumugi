@@ -12,7 +12,7 @@ the keys stay in Agents. Agent rows offer session actions in their context
 menus, applied to the row the menu was opened on. A session already shown is
 shown where it is, not in a second window.
 When the keys come into Agents from elsewhere, as `]]`, `[[` or two Escapes
-bring them, the cursor goes to the row of the session the focused window
+bring them, or from the tree with `Tab`, the cursor goes to the row of the session the focused window
 shows, a bot's Home Chat included, unfolding the family it hangs in; a window
 showing no session leaves the cursor where it was.
 An agent can also be shown in Tree: its directory path is unfolded and its
@@ -68,4 +68,5 @@ The panel reads the requester from the work host and does not work it out.
 - a task is listed once in the tree, under its project's Tasks, and not under the bot
 - the keys coming into Agents put the cursor on the session the focused window shows
 - the keys coming into Agents unfold the family of that session
+- switching from the tree to Agents puts the cursor on the session opened from the tree
 - the keys coming into Agents with no session shown leave the cursor

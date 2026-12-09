@@ -348,6 +348,27 @@ pub(crate) fn switch(
     state: &mut crate::state::ViewState,
     panel: Panel,
 ) -> Vec<crate::effect::Effect> {
+    // The keys coming into a panel, from elsewhere or from the sidebar's
+    // other panel, find its cursor on what the focused window shows.
+    let entering =
+        state.sidebar.panel != panel || state.content.focus != crate::content::Area::Sidebar;
+    switch_with(state, panel, entering)
+}
+
+/// Switch to `panel` with its cursor where it was just put, as revealing a
+/// row there does.
+pub(crate) fn switch_to_selected(
+    state: &mut crate::state::ViewState,
+    panel: Panel,
+) -> Vec<crate::effect::Effect> {
+    switch_with(state, panel, false)
+}
+
+fn switch_with(
+    state: &mut crate::state::ViewState,
+    panel: Panel,
+    entering: bool,
+) -> Vec<crate::effect::Effect> {
     use crate::effect::Effect;
     if state.sidebar.panel != panel {
         state.overlays.rename = None;
@@ -355,6 +376,9 @@ pub(crate) fn switch(
     }
     state.sidebar.panel = panel;
     state.content.focus = crate::content::Area::Sidebar;
+    if entering {
+        follow_shown(state);
+    }
     state.console.pending.clear();
     let mut effects = crate::chrome::panels::show(
         &mut state.chrome.panels,
@@ -445,7 +469,7 @@ pub(crate) fn press(
                     &id,
                 )
             {
-                return Some(switch(state, Panel::Tree));
+                return Some(switch_to_selected(state, Panel::Tree));
             }
         }
         Action::CursorDown | Action::CursorUp | Action::CursorFirst | Action::CursorLast => {

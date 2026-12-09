@@ -201,6 +201,20 @@ fn the_keys_coming_into_agents_put_its_cursor_on_the_session_shown() {
 }
 
 #[test]
+fn switching_from_the_tree_to_agents_puts_its_cursor_on_the_session_opened_from_the_tree() {
+    let run = a_bot_chatting(&["chat", "other"])
+        .send(Msg::SidebarPanel(Panel::Agents))
+        .send(Msg::SidebarSelect(NodeKey::session(here(), "other")))
+        .send(Msg::SidebarPanel(Panel::Tree))
+        .send(show(session_tab("chat")))
+        .send(Msg::SidebarPanel(Panel::Agents));
+    assert_eq!(
+        run.state().sidebar.selected,
+        Some(NodeKey::session(here(), "chat"))
+    );
+}
+
+#[test]
 fn the_keys_coming_into_agents_with_no_session_shown_leave_the_cursor() {
     let run = a_bot_chatting(&["chat", "other"])
         .send(Msg::SidebarPanel(Panel::Agents))

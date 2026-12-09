@@ -682,7 +682,7 @@ worktree again where a filter left it out, and shows the session as moving
 the cursor does, the keys staying in the tree to go on or to open it.
 
 When the keys come into the tree from elsewhere, as `]]`, `[[` or two
-Escapes bring them, the cursor goes to the row of what the focused window
+Escapes bring them, or from Agents with `Tab`, the cursor goes to the row of what the focused window
 shows, a bot's Home Chat included, unfolding the way to it. A filter that
 leaves the row out is not cleared for it, and a window showing nothing the
 tree lists leaves the cursor where it was.

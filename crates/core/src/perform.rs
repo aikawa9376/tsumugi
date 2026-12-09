@@ -1052,14 +1052,7 @@ pub(crate) fn perform(
             None => Vec::new(),
         },
         Action::TreeToggle => step(state, Msg::PanelToggle(Side::Sidebar)),
-        Action::TreeFocus => {
-            let entering = state.content.focus != Area::Sidebar;
-            let effects = crate::sidebar::switch(state, crate::sidebar::Panel::Tree);
-            if entering {
-                crate::sidebar::follow_shown(state);
-            }
-            effects
-        }
+        Action::TreeFocus => crate::sidebar::switch(state, crate::sidebar::Panel::Tree),
         Action::DetailsToggle => step(state, Msg::PanelToggle(Side::Details)),
         Action::ZoomIn => step(state, Msg::Zoom(zoom::Step::In)),
         Action::ZoomOut => step(state, Msg::Zoom(zoom::Step::Out)),
