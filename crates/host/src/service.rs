@@ -1,6 +1,4 @@
-//! The gateway registered as the user's service, so it runs without a terminal
-//! and starts again with the machine. The gateway starts the instance's hosts
-//! itself when none runs.
+//! The gateway and its optional Tailcat tunnel registered as the user's services.
 
 use std::path::{Path, PathBuf};
 
@@ -10,6 +8,7 @@ pub enum Role {
     Terminal,
     Work,
     Gateway,
+    Tailcat,
 }
 
 impl Role {
@@ -23,6 +22,7 @@ impl Role {
             Role::Terminal => "daemon",
             Role::Work => "host",
             Role::Gateway => "gateway",
+            Role::Tailcat => "tailcat",
         }
     }
 
@@ -31,6 +31,7 @@ impl Role {
             Role::Terminal => "terminal host",
             Role::Work => "work host",
             Role::Gateway => "gateway",
+            Role::Tailcat => "Tailcat",
         }
     }
 }
@@ -117,8 +118,26 @@ fn retired(plan: &Plan, platform: Platform) -> Vec<Unit> {
         .collect()
 }
 
+fn location(home: &Path, instance: &str, platform: Platform, role: Role) -> (String, PathBuf) {
+    let command = role.subcommand();
+    match platform {
+        Platform::Launchd => {
+            let name = format!("app.tsumugi.{instance}.{command}");
+            let file = home
+                .join("Library/LaunchAgents")
+                .join(format!("{name}.plist"));
+            (name, file)
+        }
+        Platform::Systemd => {
+            let name = format!("tsumugi-{instance}-{command}.service");
+            let file = home.join(".config/systemd/user").join(&name);
+            (name, file)
+        }
+    }
+}
+
 fn launchd(plan: &Plan, role: Role) -> Unit {
-    let name = format!("app.tsumugi.{}.{}", plan.instance, role.subcommand());
+    let (name, file) = location(&plan.home, &plan.instance, Platform::Launchd, role);
     let escape = |text: &str| {
         text.replace('&', "&amp;")
             .replace('<', "&lt;")
@@ -129,6 +148,14 @@ fn launchd(plan: &Plan, role: Role) -> Unit {
         .map(|argument| format!("\t\t<string>{}</string>\n", escape(argument)))
         .collect();
     let log = plan.logs.join(format!("{}.log", role.subcommand()));
+    let stdout = if role == Role::Tailcat {
+        format!(
+            "\t<key>StandardOutPath</key>\n\t<string>{}</string>\n",
+            escape(&log.display().to_string())
+        )
+    } else {
+        String::new()
+    };
     // launchd kills the agent's whole process group when it stops, which
     // would take the hosts the gateway started with it.
     let abandon = match role {
@@ -156,6 +183,7 @@ fn launchd(plan: &Plan, role: Role) -> Unit {
 \t<key>KeepAlive</key>\n\
 \t<true/>\n\
 {abandon}\
+{stdout}\
 \t<key>StandardErrorPath</key>\n\
 \t<string>{log}</string>\n\
 </dict>\n\
@@ -165,10 +193,7 @@ fn launchd(plan: &Plan, role: Role) -> Unit {
     );
     Unit {
         role,
-        file: plan
-            .home
-            .join("Library/LaunchAgents")
-            .join(format!("{name}.plist")),
+        file,
         name,
         text,
     }
@@ -185,12 +210,25 @@ fn systemd_word(text: &str) -> String {
 }
 
 fn systemd(plan: &Plan, role: Role) -> Unit {
-    let name = format!("tsumugi-{}-{}.service", plan.instance, role.subcommand());
+    let (name, file) = location(&plan.home, &plan.instance, Platform::Systemd, role);
     // systemd kills every process of the unit's control group when it stops,
     // which would take the hosts the gateway started with it.
     let kill = match role {
         Role::Gateway => "KillMode=process\n",
         _ => "",
+    };
+    let (dependencies, tailcat_service) = if role == Role::Tailcat {
+        let (gateway, _) = location(&plan.home, &plan.instance, Platform::Systemd, Role::Gateway);
+        let log = plan.logs.join("tailcat.log");
+        (
+            format!("Wants={gateway}\nAfter={gateway}\n"),
+            format!(
+                "StandardOutput=append:{}\nStandardError=inherit\n",
+                log.display().to_string().replace('%', "%%")
+            ),
+        )
+    } else {
+        (String::new(), String::new())
     };
     let command = arguments(plan, role)
         .iter()
@@ -200,6 +238,7 @@ fn systemd(plan: &Plan, role: Role) -> Unit {
     let text = format!(
         "[Unit]\n\
 Description=Tsumugi {describe} ({instance})\n\
+{dependencies}\
 \n\
 [Service]\n\
 ExecStart={command}\n\
@@ -207,6 +246,7 @@ Environment={path}\n\
 Restart=always\n\
 RestartSec=2\n\
 {kill}\
+{tailcat_service}\
 \n\
 [Install]\n\
 WantedBy=default.target\n",
@@ -216,7 +256,7 @@ WantedBy=default.target\n",
     );
     Unit {
         role,
-        file: plan.home.join(".config/systemd/user").join(&name),
+        file,
         name,
         text,
     }
@@ -257,6 +297,22 @@ fn uid() -> u32 {
 /// starts them; returns what the operator should still know, such as a step
 /// only they may take.
 pub fn enable(plan: &Plan, platform: Platform, run: &dyn Run) -> std::io::Result<Vec<String>> {
+    enable_units(plan, platform, run, &units(plan, platform), false)
+}
+
+fn enable_tailcat(plan: &Plan, platform: Platform, run: &dyn Run) -> std::io::Result<Vec<String>> {
+    let gateway = unit(plan, platform, Role::Gateway);
+    let tailcat = unit(plan, platform, Role::Tailcat);
+    enable_units(plan, platform, run, &[gateway, tailcat], true)
+}
+
+fn enable_units(
+    plan: &Plan,
+    platform: Platform,
+    run: &dyn Run,
+    units: &[Unit],
+    keep_gateway_settings: bool,
+) -> std::io::Result<Vec<String>> {
     std::fs::create_dir_all(&plan.logs)?;
     // Stopping the retired terminal host ends the sessions it held rather
     // than leaving it beside the one the gateway starts for the instance.
@@ -265,10 +321,15 @@ pub fn enable(plan: &Plan, platform: Platform, run: &dyn Run) -> std::io::Result
         .filter(|unit| unit.file.exists())
         .collect();
     stop(&left, platform, run)?;
-    let units = units(plan, platform);
     let written = units
         .iter()
-        .map(write)
+        .map(|unit| {
+            if keep_gateway_settings && unit.role == Role::Gateway && unit.file.try_exists()? {
+                Ok(Written::Unchanged)
+            } else {
+                write(unit)
+            }
+        })
         .collect::<std::io::Result<Vec<_>>>()?;
     let mut notes = Vec::new();
     match platform {
@@ -334,9 +395,64 @@ pub fn enable(plan: &Plan, platform: Platform, run: &dyn Run) -> std::io::Result
 
 /// Stops the services, and any an earlier release left, and removes them.
 pub fn disable(plan: &Plan, platform: Platform, run: &dyn Run) -> std::io::Result<()> {
-    let mut units = units(plan, platform);
+    let mut units = vec![
+        unit(plan, platform, Role::Tailcat),
+        unit(plan, platform, Role::Gateway),
+    ];
     units.extend(retired(plan, platform));
     stop(&units, platform, run)
+}
+
+fn disable_tailcat(plan: &Plan, platform: Platform, run: &dyn Run) -> std::io::Result<()> {
+    stop(&[unit(plan, platform, Role::Tailcat)], platform, run)
+}
+
+fn tailcat_enabled(plan: &Plan, platform: Platform, run: &dyn Run) -> std::io::Result<bool> {
+    let (name, file) = location(&plan.home, &plan.instance, platform, Role::Tailcat);
+    if !file.try_exists()? {
+        return Ok(false);
+    }
+    Ok(match platform {
+        Platform::Launchd => run.run(
+            "launchctl",
+            &["print".into(), format!("gui/{}/{name}", uid())],
+        ),
+        Platform::Systemd => run.run("systemctl", &["--user".into(), "is-enabled".into(), name]),
+    }
+    .is_ok())
+}
+
+fn restart_tailcat(
+    home: &Path,
+    instance: &str,
+    platform: Platform,
+    run: &dyn Run,
+) -> std::io::Result<()> {
+    let (name, file) = location(home, instance, platform, Role::Tailcat);
+    if !file.try_exists()? {
+        return Ok(());
+    }
+    match platform {
+        Platform::Launchd => run.run(
+            "launchctl",
+            &[
+                "kickstart".into(),
+                "-k".into(),
+                format!("gui/{}/{name}", uid()),
+            ],
+        ),
+        Platform::Systemd => run.run("systemctl", &["--user".into(), "restart".into(), name]),
+    }?;
+    Ok(())
+}
+
+pub(crate) fn restart_installed_tailcat() -> std::io::Result<()> {
+    restart_tailcat(
+        &tsumugi_model::paths::home(),
+        &crate::paths::instance(),
+        Platform::current(),
+        &System,
+    )
 }
 
 fn stop(units: &[Unit], platform: Platform, run: &dyn Run) -> std::io::Result<()> {
@@ -362,21 +478,44 @@ fn stop(units: &[Unit], platform: Platform, run: &dyn Run) -> std::io::Result<()
             }
             let mut disabling = vec!["--user".into(), "disable".into(), "--now".into()];
             disabling.extend(enabled);
-            let stopped = run.run("systemctl", &disabling);
+            run.run("systemctl", &disabling)?;
             units.iter().try_for_each(remove)?;
             run.run("systemctl", &["--user".into(), "daemon-reload".into()])?;
-            stopped?;
         }
     }
     Ok(())
 }
 
-/// Runs `tsumugi remote enable` or `disable` for the settled instance.
+fn check_tailcat(path: &str) -> std::io::Result<()> {
+    let version = std::process::Command::new("tailcat")
+        .arg("version")
+        .env("PATH", path)
+        .stdin(std::process::Stdio::null())
+        .output()
+        .map_err(|error| {
+            let problem = if error.kind() == std::io::ErrorKind::NotFound {
+                "Tailcat was not found on the login shell's PATH".into()
+            } else {
+                format!("Cannot run Tailcat ({error})")
+            };
+            std::io::Error::other(format!("{problem}. Install Tailcat v0.8.0."))
+        })?;
+    if !version.status.success()
+        || String::from_utf8_lossy(&version.stdout)
+            .trim()
+            .trim_start_matches('v')
+            != "0.8.0"
+    {
+        return Err(std::io::Error::other("Tailcat v0.8.0 is required."));
+    }
+    Ok(())
+}
+
+/// Runs the service commands for the settled instance.
 pub fn cli(operation: crate::cli::RemoteCommand) -> i32 {
-    use crate::cli::RemoteCommand;
+    use crate::cli::{RemoteCommand, TailcatService};
     let done = (|| -> std::io::Result<()> {
         let logs = crate::remote::root();
-        tsumugi_sys::fs::private_dir(&logs)?;
         let path = crate::env::login_shell()
             .and_then(|shell| crate::env::login_path(&shell))
             .or_else(|| std::env::var("PATH").ok())
@@ -397,6 +536,7 @@ pub fn cli(operation: crate::cli::RemoteCommand) -> i32 {
         let platform = Platform::current();
         match operation {
             RemoteCommand::Enable { .. } => {
+                tsumugi_sys::fs::private_dir(&plan.logs)?;
                 for note in enable(&plan, platform, &System)? {
                     println!("{note}");
                 }
@@ -404,13 +544,37 @@ pub fn cli(operation: crate::cli::RemoteCommand) -> i32 {
                     println!("Started {} as {}", unit.role.describe(), unit.name);
                 }
             }
-            _ => {
+            RemoteCommand::Disable => {
                 disable(&plan, platform, &System)?;
                 println!(
                     "Stopped and removed the services of instance {}",
                     plan.instance
                 );
             }
+            RemoteCommand::TailcatService(TailcatService::Enable) => {
+                check_tailcat(&plan.path)?;
+                tsumugi_sys::fs::private_dir(&plan.logs)?;
+                for note in enable_tailcat(&plan, platform, &System)? {
+                    println!("{note}");
+                }
+                let (name, _) = location(&plan.home, &plan.instance, platform, Role::Tailcat);
+                println!("Started Tailcat as {name}");
+            }
+            RemoteCommand::TailcatService(TailcatService::Disable) => {
+                disable_tailcat(&plan, platform, &System)?;
+                println!("Stopped the Tailcat service of instance {}", plan.instance);
+            }
+            RemoteCommand::TailcatService(TailcatService::Status) => {
+                let enabled = tailcat_enabled(&plan, platform, &System)?;
+                let problem = check_tailcat(&plan.path)
+                    .err()
+                    .map(|error| error.to_string());
+                println!(
+                    "{}",
+                    serde_json::json!({ "enabled": enabled, "problem": problem })
+                );
+            }
+            _ => unreachable!("not a service command"),
         }
         Ok(())
     })();
@@ -587,6 +751,161 @@ mod tests {
         let units = units(&plan(Path::new("/home/u")), Platform::Systemd);
         assert!(units[0].text.contains("[Service]\n"));
         assert!(units[0].text.contains("\nKillMode=process\n"));
+    }
+
+    #[test]
+    fn systemd_starts_tailcat_after_the_gateway_and_keeps_its_output_private() {
+        let tailcat = unit(
+            &plan(Path::new("/home/u")),
+            Platform::Systemd,
+            Role::Tailcat,
+        );
+        assert_eq!(tailcat.name, "tsumugi-ai-tailcat.service");
+        assert_eq!(
+            tailcat.file,
+            Path::new("/home/u/.config/systemd/user/tsumugi-ai-tailcat.service")
+        );
+        assert!(tailcat.text.contains("Wants=tsumugi-ai-gateway.service\n"));
+        assert!(tailcat.text.contains("After=tsumugi-ai-gateway.service\n"));
+        assert!(tailcat.text.contains("Restart=always\n"));
+        assert!(tailcat.text.contains(
+            "ExecStart=\"/opt/Tsumugi & Co/bin/tsumugi\" \"remote\" \"tailcat\" \"--instance\" \"ai\"\n"
+        ));
+        assert!(
+            tailcat.text.contains(
+                "StandardOutput=append:/home/u/logs/tailcat.log\nStandardError=inherit\n"
+            )
+        );
+    }
+
+    #[test]
+    fn launchd_runs_tailcat_as_its_own_agent() {
+        let tailcat = unit(
+            &plan(Path::new("/Users/u")),
+            Platform::Launchd,
+            Role::Tailcat,
+        );
+        assert_eq!(tailcat.name, "app.tsumugi.ai.tailcat");
+        assert!(tailcat.text.contains("<string>tailcat</string>"));
+        assert!(tailcat.text.contains("<key>KeepAlive</key>\n\t<true/>"));
+        assert!(
+            tailcat.text.contains(
+                "<key>StandardOutPath</key>\n\t<string>/Users/u/logs/tailcat.log</string>"
+            )
+        );
+        assert!(!tailcat.text.contains("--listen"));
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn the_service_checks_tailcat_in_its_own_path_before_enabling() {
+        let bin = tempfile::tempdir().unwrap();
+        let path = bin.path().to_str().unwrap();
+        let binary = bin.path().join("tailcat");
+        assert!(
+            check_tailcat(path)
+                .unwrap_err()
+                .to_string()
+                .contains("not found")
+        );
+        std::fs::write(&binary, "#!/bin/sh\nprintf 'v0.7.0\\n'\n").unwrap();
+        tsumugi_sys::fs::set_mode(&binary, 0o700).unwrap();
+        assert!(
+            check_tailcat(path)
+                .unwrap_err()
+                .to_string()
+                .contains("v0.8.0 is required")
+        );
+        std::fs::write(&binary, "#!/bin/sh\nprintf 'v0.8.0\\n'\n").unwrap();
+        check_tailcat(path).unwrap();
+    }
+
+    #[test]
+    fn enabling_tailcat_takes_over_a_hand_written_unit_and_keeps_the_gateway_settings() {
+        let home = tempfile::tempdir().unwrap();
+        let mut plan = plan(home.path());
+        let platform = Platform::Systemd;
+        let run = Recorded::new("yes");
+        enable(&plan, platform, &run).unwrap();
+        let gateway = unit(&plan, platform, Role::Gateway);
+        let tailcat = unit(&plan, platform, Role::Tailcat);
+        std::fs::write(&tailcat.file, "hand-written unit").unwrap();
+        let key = plan.logs.join("tailcat.private.json");
+        std::fs::write(&key, "existing key").unwrap();
+
+        plan.listen = None;
+        let run = Recorded::new("yes");
+        enable_tailcat(&plan, platform, &run).unwrap();
+        assert_eq!(std::fs::read_to_string(gateway.file).unwrap(), gateway.text);
+        assert_eq!(std::fs::read_to_string(tailcat.file).unwrap(), tailcat.text);
+        assert_eq!(std::fs::read_to_string(key).unwrap(), "existing key");
+        assert!(
+            run.calls()
+                .contains(&"systemctl --user restart tsumugi-ai-tailcat.service".into())
+        );
+        assert!(
+            !run.calls()
+                .contains(&"systemctl --user restart tsumugi-ai-gateway.service".into())
+        );
+    }
+
+    #[test]
+    fn turning_on_tailcat_enables_the_gateway_and_turning_it_off_leaves_the_gateway() {
+        let home = tempfile::tempdir().unwrap();
+        let plan = plan(home.path());
+        let platform = Platform::Systemd;
+        let run = Recorded::new("yes");
+        assert!(!tailcat_enabled(&plan, platform, &run).unwrap());
+        enable_tailcat(&plan, platform, &run).unwrap();
+        assert!(tailcat_enabled(&plan, platform, &run).unwrap());
+        assert!(run.calls().contains(
+            &"systemctl --user enable --now tsumugi-ai-gateway.service tsumugi-ai-tailcat.service".into()
+        ));
+        let run = Recorded::new("yes");
+        disable_tailcat(&plan, platform, &run).unwrap();
+        assert!(
+            run.calls()
+                .contains(&"systemctl --user disable --now tsumugi-ai-tailcat.service".into())
+        );
+        assert!(unit(&plan, platform, Role::Gateway).file.exists());
+        assert!(!unit(&plan, platform, Role::Tailcat).file.exists());
+        assert!(!tailcat_enabled(&plan, platform, &run).unwrap());
+    }
+
+    #[test]
+    fn gateway_shutdown_also_turns_off_tailcat() {
+        let home = tempfile::tempdir().unwrap();
+        let plan = plan(home.path());
+        let platform = Platform::Systemd;
+        enable_tailcat(&plan, platform, &Recorded::new("yes")).unwrap();
+        let run = Recorded::new("yes");
+        disable(&plan, platform, &run).unwrap();
+        assert!(run.calls().contains(
+            &"systemctl --user disable --now tsumugi-ai-tailcat.service tsumugi-ai-gateway.service".into()
+        ));
+        assert!(!unit(&plan, platform, Role::Tailcat).file.exists());
+    }
+
+    #[test]
+    fn deployment_restarts_tailcat_only_when_its_unit_exists() {
+        let home = tempfile::tempdir().unwrap();
+        let plan = plan(home.path());
+        for platform in [Platform::Systemd, Platform::Launchd] {
+            let run = Recorded::new("yes");
+            restart_tailcat(&plan.home, &plan.instance, platform, &run).unwrap();
+            assert!(run.calls().is_empty());
+            enable_tailcat(&plan, platform, &run).unwrap();
+            let run = Recorded::new("yes");
+            restart_tailcat(&plan.home, &plan.instance, platform, &run).unwrap();
+            let expected = match platform {
+                Platform::Systemd => "systemctl --user restart tsumugi-ai-tailcat.service".into(),
+                Platform::Launchd => format!(
+                    "launchctl kickstart -k gui/{}/app.tsumugi.ai.tailcat",
+                    uid()
+                ),
+            };
+            assert_eq!(run.calls(), [expected]);
+        }
     }
 
     #[test]

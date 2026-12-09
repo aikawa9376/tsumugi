@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use std::time::Duration;
 
 use dioxus::prelude::*;
-use tsumugi_connect::serving::{Asking, Client, Serving, ThisComputer};
+use tsumugi_connect::serving::{self as services, Asking, Client, Serving, ThisComputer};
 
 use crate::components::{Button, SettingGroup, SettingRow, SettingsError, Toggle};
 
@@ -72,6 +72,7 @@ pub(crate) fn ServingPane() -> Element {
     let mut busy = use_signal(|| false);
     let mut error = use_signal(|| None::<String>);
     let mut notice = use_signal(|| None::<String>);
+    let mut tailcat = use_resource(services::tailcat_status);
     // What turning it on asks for; once on, the gateway tells what it does.
     let mut advertise = use_signal(|| true);
     use_future({
@@ -135,7 +136,8 @@ pub(crate) fn ServingPane() -> Element {
                         Button { disabled: busy(), onclick: move |_| {
                             busy.set(true); error.set(None); notice.set(None);
                             spawn(async move {
-                                if let Err(why) = tsumugi_connect::serving::disable().await { error.set(Some(why)); }
+                                if let Err(why) = services::disable().await { error.set(Some(why)); }
+                                tailcat.restart();
                                 busy.set(false);
                             });
                         }, if busy() { "Stopping…" } else { "Turn off" } }
@@ -144,6 +146,7 @@ pub(crate) fn ServingPane() -> Element {
             }
             SettingRow { label: "Announce on this network", hint: "Computers on the same network find this one without typing its address. Off, they pair with its address alone.",
                 Toggle {
+                    disabled: busy(),
                     checked: match &*serving.read() { Some(Some(now)) => now.announcing, _ => advertise() },
                     onchange: {
                         let here = here.clone();
@@ -159,6 +162,33 @@ pub(crate) fn ServingPane() -> Element {
                         }
                     },
                 }
+            }
+            match &*tailcat.read() {
+                Some(Ok(status)) => rsx! {
+                    SettingRow { label: "Internet (Tailcat)",
+                        hint: status.problem.clone().unwrap_or_else(|| "Paired phones can connect over the internet.".into()),
+                        Toggle { checked: status.enabled, disabled: busy(), label: "Internet (Tailcat)",
+                            onchange: move |enabled| {
+                                busy.set(true); error.set(None); notice.set(None);
+                                spawn(async move {
+                                    match services::set_tailcat(enabled).await {
+                                        Ok(notes) if notes.is_empty() => {}
+                                        Ok(notes) => notice.set(Some(notes.join(" "))),
+                                        Err(why) => error.set(Some(why)),
+                                    }
+                                    tailcat.restart();
+                                    busy.set(false);
+                                });
+                            },
+                        }
+                    }
+                },
+                Some(Err(why)) => rsx! {
+                    SettingRow { label: "Internet (Tailcat)", hint: why.clone() }
+                },
+                None => rsx! {
+                    SettingRow { label: "Internet (Tailcat)", hint: "Checking…" }
+                },
             }
         }
         if on {

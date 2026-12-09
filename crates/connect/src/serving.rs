@@ -324,13 +324,7 @@ pub async fn enable(advertise: bool) -> Result<Vec<String>, String> {
     if !advertise {
         args.push("--no-advertise");
     }
-    let said = tsumugi(&args).await?;
-    // What it started is shown by the gateway answering; the rest is advice.
-    Ok(said
-        .lines()
-        .filter(|line| !line.starts_with("Started "))
-        .map(str::to_string)
-        .collect())
+    service_notes(&args).await
 }
 
 /// Stops the served instance's services and removes them.
@@ -338,6 +332,31 @@ pub async fn disable() -> Result<(), String> {
     tsumugi(&["remote", "disable", "--instance", SERVED_INSTANCE])
         .await
         .map(drop)
+}
+
+#[derive(Clone, Debug, serde::Deserialize)]
+pub struct TailcatStatus {
+    pub enabled: bool,
+    pub problem: Option<String>,
+}
+
+pub async fn tailcat_status() -> Result<TailcatStatus, String> {
+    let said = tsumugi(&["remote", "tailcat", "status", "--instance", SERVED_INSTANCE]).await?;
+    serde_json::from_str(&said).map_err(|error| error.to_string())
+}
+
+pub async fn set_tailcat(enabled: bool) -> Result<Vec<String>, String> {
+    let action = if enabled { "enable" } else { "disable" };
+    service_notes(&["remote", "tailcat", action, "--instance", SERVED_INSTANCE]).await
+}
+
+async fn service_notes(args: &[&str]) -> Result<Vec<String>, String> {
+    let said = tsumugi(args).await?;
+    Ok(said
+        .lines()
+        .filter(|line| !line.starts_with("Started ") && !line.starts_with("Stopped "))
+        .map(str::to_string)
+        .collect())
 }
 
 /// Runs this very program, so the services start the executable inside the

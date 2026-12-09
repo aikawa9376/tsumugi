@@ -40,13 +40,20 @@ pub fn SettingRow(label: String, hint: String, children: Element) -> Element {
 
 /// A setting that is on or off, telling `onchange` which it became.
 #[component]
-pub fn Toggle(checked: bool, onchange: EventHandler<bool>) -> Element {
+pub fn Toggle(
+    checked: bool,
+    #[props(default)] disabled: bool,
+    #[props(default)] label: Option<String>,
+    onchange: EventHandler<bool>,
+) -> Element {
     rsx! {
         input {
             class: "switch",
             r#type: "checkbox",
             role: "switch",
+            aria_label: label,
             checked,
+            disabled,
             onchange: move |e| onchange.call(e.checked()),
         }
     }
