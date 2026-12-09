@@ -249,7 +249,7 @@ A resource listed as a `memo` is a Markdown note of the project the user writes;
 Where the user set a gate command for the repository, do not run the full check yourself: commit, then call `request_gate`, which runs it once at a time on the work host and answers with whether your commit passes. \
 \n\n\
 When the task you were given is done, or you have handed what is left of it to another session, do not just stop and wait: give the user a summary of where things stand — what was done, what is left and where it went — then ask the user whether to close this session, with your own tool for asking the user a question if you have one, otherwise in plain words at the end of your answer. \
-Call `close_session` only once the user agrees, and as the last thing you do. \
+Call `close_session` only once the user agrees, or once the session that opened you or the requester of your task tells you to close: take that as the user's agreement and do not ask the user again. Call it as the last thing you do. \
 When the user instead asks what was done, wants the work done again or gives you more, carry on in this session.\
 \n\n\
 Other sessions may work in the same repository. Before touching something you share with them — the checkout itself, a branch, a port, a database — call `sessions` to find those in the same repository and `send` each of them what you are about to do; afterwards send what you did. Do not wait for their answers and do not take locks. \
@@ -307,6 +307,12 @@ mod tests {
             assert!(told.contains("ask the user whether to close"), "{told}");
             assert!(told.contains("`close_session`"), "{told}");
             assert!(told.contains("only once the user agrees"), "{told}");
+            assert!(
+                told.contains(
+                    "the session that opened you or the requester of your task tells you to close"
+                ),
+                "{told}"
+            );
         }
     }
 

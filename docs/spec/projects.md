@@ -155,7 +155,7 @@ dialog or for a reply, as the leader's session does
 turn ended with a report, or that waits for its workers' reports, leaves the task
 running. The task ends when
 the leader's session does: done when it is ended from Tsumugi, by the user,
-by `task.stop` or by the leader once the user agreed to close it, failed when
+by `task.stop` or by the leader once the user, or the task's requester, agreed to close it, failed when
 it was lost with its terminal host or its program exited on its own.
 
 When a task's leader ends, whether the task finished, failed or was stopped,
