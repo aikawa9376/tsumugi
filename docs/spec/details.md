@@ -30,7 +30,8 @@ tabs are drawn.
 
 As Tsumugi comes, a window's panel has the tabs Overview (the session, its
 change, the branch's pull request, the three newest trees of its timeline,
-what runs for it, the ports it listens on and About), Code (changes and log), Timeline, Conversation (prompts,
+what runs for it, the ports it listens on and About), Code (changes, log and
+turn snapshots), Timeline, Conversation (prompts,
 messages, subagents and sessions) and Resources (pinned resources, files,
 links, artifacts and images) and History (the conversations kept in the
 worktree), over a foot of the conversation's context, the account's limits and
@@ -484,6 +485,35 @@ repository independently of the details panel and follows the disk.
   staged or not, and each untracked file. An untracked file's diff shows all
   of it as added.
 - Log lists the branch's most recent commits.
+
+### Turn snapshots
+
+Turn snapshots in Details show how the selected session's Git worktree looked
+after each completed turn that changed its files. The list includes the starting
+state once the session has a change to compare. It includes changes you made
+yourself, whether or not they are staged. Git ignores are respected for
+untracked files. Snapshots last while the session, its task and the worktree
+are still in use.
+
+Choose any two points to open their diff. Choose a point and confirm to rewind
+the worktree files to it. The session's conversation, Git branch, staging and
+stash stay as they were. The files present immediately before the rewind are
+kept as another point, which you can rewind to in the same way. If an agent is
+still in a turn in that worktree, or applying the snapshot would overwrite an
+ignored file, the host refuses the rewind.
+
+#### Tests
+
+- `a_turn_snapshot_keeps_the_worktree_files_and_leaves_git_state_alone`
+- `unchanged_turns_are_skipped_and_two_points_can_be_compared`
+- `a_rewind_keeps_an_undo_point_and_can_restore_it`
+- `a_rewind_refuses_to_overwrite_ignored_files`
+- `turn_snapshot_refs_are_private_to_the_worktree_and_can_be_retired`
+- `stopping_a_turn_saves_its_worktree_for_details`
+- `a_worktree_with_an_agent_in_a_turn_cannot_be_rewound`
+- `a_retired_scope_is_recovered_from_the_store_for_cleanup`
+- `turn_snapshots_are_sent_only_to_windows_that_can_read_them`
+- `a_snapshot_pair_opens_a_diff_in_the_order_selected`
 
 ## Diff tabs
 
