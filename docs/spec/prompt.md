@@ -70,6 +70,20 @@ A Pi session or draft offers Pi's built-in commands, and those its
 extensions, prompt templates and skills add, as Pi lists them for the
 login its profile runs in.
 
+An OpenCode session or draft offers OpenCode's interface commands at once, and
+those its server lists for where the session runs or a draft would start, as
+OpenCode lists them for the login its profile runs in: its own such as `/init`
+and `/review`, the project's and the user's custom commands, and the prompts
+of its MCP servers. Until OpenCode has answered, or when it cannot, only its
+interface's commands are offered. Those that appear only on some screens or
+releases, such as `/update`, are not.
+
+`Ctrl+p` in an OpenCode session or draft recalls the prompts sent in the
+session's directory, taken from the conversations OpenCode keeps there, not
+from the input history of OpenCode's own interface, which mixes every
+project's. Only the latest conversations are read, and the first recall after
+OpenCode has written may take a few seconds.
+
 A Claude Code session or draft offers Claude Code's commands, the account's own
 skills and plugins among them, as Claude Code lists them for where the shown
 session runs or a draft would start. Until
