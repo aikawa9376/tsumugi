@@ -141,8 +141,9 @@ choices — and relays your answer back with `send`. A task the user started has
 requester, and a leader's `report_done` or `ask_opener` there is refused as any session's is
 that nobody supervises.
 
-A leader starts without asking to trust the task's folder. Claude Code keeps
-it read-only in its sandbox, which on Linux needs bubblewrap and socat; without
+A leader starts without asking to trust the task's folder, whichever agent it
+is, as a [session started in a folder Tsumugi keeps](opening-sessions.md#starting-up)
+is. A leader of Claude Code is kept read-only in its sandbox, which on Linux needs bubblewrap and socat; without
 them the task fails naming what to install, rather than starting a leader that
 can write. A task whose leader's program exited says what its screen last
 showed.
@@ -339,6 +340,7 @@ again until it is removed from the tree.
 - a failed task follows a leader started again in its folder
 - a read-only session names the sandbox programs missing from its path
 - trusting a folder marks it and keeps the rest of Claude Code's state
+- a task's leader started by the queue or by `start_session` finds its folder trusted
 - a work whose program exited says what its screen last showed
 - adding to the tree from a named project adds a repository to it
 - a directory outside git added from a project is listed as a project of its own

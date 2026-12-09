@@ -360,6 +360,19 @@ Tsumugi cannot name — the session shows it as waiting on you; so it does when
 it neither becomes ready nor shows a dialog for long enough to count as
 stalled. Tsumugi never answers trust or permission questions for the user.
 
+It does not leave them to be asked in the folders it keeps itself: a session
+it starts in a [project](projects.md)'s task folder or one of the worktrees
+there, or in a [bot](bots.md)'s home, however it was asked for (a task's
+queue, `start_session`, a session brought back), starts with that folder
+already trusted by the agent. Claude Code, Codex, Antigravity and Pi each
+keep a record of trusted folders, and Tsumugi adds the folder to it before
+the agent starts, keeping everything else the record holds and a decision
+already made there, trusted or not. Cursor and OpenCode keep none Tsumugi can
+write safely, so their sessions start as they would anywhere. A folder
+anywhere else, one you chose yourself, is never trusted for you: its
+agent's question is shown as a session waiting on you and answered at a
+window, as above.
+
 Claude Code warns at every launch that Tsumugi's channel is a development
 channel. Tsumugi confirms that warning, once a launch and only when it names
 Tsumugi's own channel and nothing else, unless `confirm_channel_warning` is
@@ -446,3 +459,10 @@ run as the same user and set out to impersonate a session.
 - a `waiting` stop notice without a structured question carries the worker's trailing visible screen lines
 - a stop notice marks MCP unavailable when a worker started in this host run never connected, mismatched protocol version, or runs as a generic command session, and omits it once MCP connected
 - an unsupported delegation store error tells the agent that MCP is unavailable across sessions so it stops retrying
+- a session started in a task's folder or one of its worktrees, or in a bot's home, is trusted by its agent before it starts, whoever asked for it
+- a folder outside the task folders and bots' homes is never trusted for the user
+- trusting a folder for Antigravity adds it to the trusted workspaces and keeps the rest of its settings
+- trusting a folder for Codex marks the folder trusted and keeps the rest of its configuration byte for byte
+- trusting a folder for Pi saves a decision for it and keeps the others
+- trusting a folder again, or one the agent was told not to trust, changes nothing
+- trusting a folder for an agent with no way to trust one changes nothing
