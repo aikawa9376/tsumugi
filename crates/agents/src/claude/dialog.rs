@@ -27,7 +27,8 @@ pub fn judge_state<S: AsRef<str>>(lines: &[S]) -> Judgement<State> {
 /// channels, while that warning is the dialog open on the screen with its
 /// option to go on selected, so that Enter would confirm it; `None` for any
 /// other screen. The warning is recognised by its exact wording, so a warning
-/// worded otherwise is not taken for it.
+/// worded otherwise is not taken for it; only the case of its key hint may
+/// differ, as Claude Code 2.1.341 writes it in lower case.
 pub fn development_channels<S: AsRef<str>>(lines: &[S]) -> Option<Vec<String>> {
     if !dialog_open(lines) {
         return None;
@@ -44,7 +45,7 @@ pub fn development_channels<S: AsRef<str>>(lines: &[S]) -> Option<Vec<String>> {
     if *title != "WARNING: Loading development channels"
         || *go_on != "❯ 1. I am using this for local development"
         || *exit != "2. Exit"
-        || *keys != "Enter to confirm · Esc to cancel"
+        || !keys.eq_ignore_ascii_case("Enter to confirm · Esc to cancel")
     {
         return None;
     }
@@ -174,6 +175,24 @@ mod tests {
     fn the_development_channels_warning_names_the_channels_it_would_load() {
         assert_eq!(
             development_channels(&recorded("dev-channels")),
+            Some(vec!["server:tsumugi".to_string()])
+        );
+    }
+
+    #[test]
+    fn the_warning_with_its_key_hint_in_lower_case_is_still_recognised() {
+        // Claude Code 2.1.341 writes the hint as "enter to confirm · esc to cancel".
+        let lines = recorded("dev-channels")
+            .into_iter()
+            .map(|line| {
+                line.replace(
+                    "Enter to confirm · Esc to cancel",
+                    "enter to confirm · esc to cancel",
+                )
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(
+            development_channels(&lines),
             Some(vec!["server:tsumugi".to_string()])
         );
     }
