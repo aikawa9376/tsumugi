@@ -104,7 +104,10 @@ async fn a_rewind_keeps_an_undo_point_and_can_restore_it() {
     let index = std::fs::read(dir.join(".git/index")).unwrap();
     let head = git(dir, &["rev-parse", "HEAD"]);
 
-    snapshots.rewind(first.number).await.unwrap();
+    snapshots
+        .rewind(first.number, std::future::ready(Ok(())))
+        .await
+        .unwrap();
     assert_eq!(
         std::fs::read_to_string(dir.join("tracked")).unwrap(),
         "first turn\n"
@@ -122,7 +125,10 @@ async fn a_rewind_keeps_an_undo_point_and_can_restore_it() {
 
     let undo = snapshots.list().await.unwrap().pop().unwrap();
     assert_eq!(undo.kind, Kind::BeforeRewind);
-    snapshots.rewind(undo.number).await.unwrap();
+    snapshots
+        .rewind(undo.number, std::future::ready(Ok(())))
+        .await
+        .unwrap();
     assert_eq!(
         std::fs::read_to_string(dir.join("tracked")).unwrap(),
         "staged\n"
@@ -149,7 +155,12 @@ async fn a_rewind_refuses_to_overwrite_ignored_files() {
     std::fs::write(dir.join(".gitignore"), "*.cache\nblocked\n").unwrap();
     std::fs::write(dir.join("blocked"), "ignored\n").unwrap();
 
-    assert!(snapshots.rewind(first.number).await.is_err());
+    assert!(
+        snapshots
+            .rewind(first.number, std::future::ready(Ok(())))
+            .await
+            .is_err()
+    );
     assert_eq!(
         std::fs::read_to_string(dir.join("blocked")).unwrap(),
         "ignored\n"
@@ -180,7 +191,8 @@ async fn turn_snapshot_refs_are_private_to_the_worktree_and_can_be_retired() {
     assert_eq!(main.list().await.unwrap().last(), Some(&one));
     assert_eq!(other.list().await.unwrap().last(), Some(&two));
 
-    other.retire().await.unwrap();
+    let (_, git_dir) = location(&linked).await.unwrap();
+    TurnSnapshots::retire_at(&git_dir, id).await.unwrap();
     assert!(other.list().await.unwrap().is_empty());
     assert_eq!(main.list().await.unwrap().last(), Some(&one));
     assert!(git(&linked, &["for-each-ref", REF_ROOT]).is_empty());

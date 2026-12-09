@@ -53,8 +53,8 @@ pub async fn begin(main: &Path) -> Result<Before> {
 /// through an index of its own so the checkout's is left alone.
 pub async fn snapshot(dir: &Path) -> Result<String> {
     let index = Index::new(dir).await?;
-    git(dir, &["add", "--all", "."], Some(&index.0)).await?;
-    Ok(git(dir, &["write-tree"], Some(&index.0))
+    git(dir, &["add", "--all", "."], Some(&index)).await?;
+    Ok(git(dir, &["write-tree"], Some(&index))
         .await?
         .trim()
         .to_owned())
@@ -172,8 +172,8 @@ impl Drop for Index {
     }
 }
 
-async fn git(dir: &Path, args: &[&str], index: Option<&Path>) -> Result<String> {
-    let mut process = git_command_at(dir, index);
+async fn git(dir: &Path, args: &[&str], index: Option<&Index>) -> Result<String> {
+    let mut process = git_command(dir, index);
     process.args(args).stdin(Stdio::null());
     let output = tokio::time::timeout(Duration::from_secs(60), process.output())
         .await
@@ -190,10 +190,6 @@ async fn git(dir: &Path, args: &[&str], index: Option<&Path>) -> Result<String> 
 }
 
 pub(crate) fn git_command(dir: &Path, index: Option<&Index>) -> tokio::process::Command {
-    git_command_at(dir, index.map(|index| index.0.as_path()))
-}
-
-fn git_command_at(dir: &Path, index: Option<&Path>) -> tokio::process::Command {
     let mut process = tokio::process::Command::new("git");
     process.current_dir(dir).kill_on_drop(true);
     for key in [
@@ -205,7 +201,7 @@ fn git_command_at(dir: &Path, index: Option<&Path>) -> tokio::process::Command {
         process.env_remove(key);
     }
     if let Some(index) = index {
-        process.env("GIT_INDEX_FILE", index);
+        process.env("GIT_INDEX_FILE", &index.0);
     }
     process
 }

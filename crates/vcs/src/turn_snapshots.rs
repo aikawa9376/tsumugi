@@ -1,7 +1,7 @@
 //! The worktree's file states, kept in Git's per-worktree ref namespace.
 
 use std::collections::BTreeSet;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::Duration;
 
@@ -66,10 +66,33 @@ impl Ref {
     }
 }
 
+/// Where Git keeps this checkout and its worktree-specific refs.
+pub async fn location(dir: &Path) -> Option<(PathBuf, PathBuf)> {
+    if crate::Backend::of(dir).is_none() {
+        return None;
+    }
+    let output = tokio::time::timeout(
+        Duration::from_secs(5),
+        crate::worktree::sync::git_command(dir, None)
+            .args(["rev-parse", "--show-toplevel", "--absolute-git-dir"])
+            .output(),
+    )
+    .await
+    .ok()?
+    .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    let text = String::from_utf8(output.stdout).ok()?;
+    let (worktree, git_dir) = text.strip_suffix('\n')?.rsplit_once('\n')?;
+    Some((worktree.into(), git_dir.into()))
+}
+
 /// The caller serializes changes to snapshots and rewinds in this worktree.
 pub struct TurnSnapshots<'a> {
     dir: &'a Path,
     prefix: String,
+    in_git_dir: bool,
 }
 
 impl<'a> TurnSnapshots<'a> {
@@ -77,6 +100,7 @@ impl<'a> TurnSnapshots<'a> {
         Self {
             dir,
             prefix: format!("{REF_ROOT}/{session}/"),
+            in_git_dir: false,
         }
     }
 
@@ -139,7 +163,11 @@ impl<'a> TurnSnapshots<'a> {
         Ok(snapshots)
     }
 
-    pub async fn rewind(&self, number: u64) -> Result<()> {
+    pub async fn rewind(
+        &self,
+        number: u64,
+        before_apply: impl std::future::Future<Output = Result<()>>,
+    ) -> Result<()> {
         let refs = self.refs().await?;
         let restore = refs
             .iter()
@@ -172,6 +200,7 @@ impl<'a> TurnSnapshots<'a> {
         {
             return Err("Rewinding would change a nested Git repository".into());
         }
+        before_apply.await?;
         self.protect_ignored(&current, &restore.tree).await?;
         self.append(next(&refs)?, &current, Kind::BeforeRewind, false)
             .await?;
@@ -231,7 +260,14 @@ impl<'a> TurnSnapshots<'a> {
         Ok(())
     }
 
-    pub async fn retire(&self) -> Result<()> {
+    /// Retire the refs even if the checkout moved after they were kept.
+    pub async fn retire_at(git_dir: &'a Path, session: SessionId) -> Result<()> {
+        let mut snapshots = Self::new(git_dir, session);
+        snapshots.in_git_dir = true;
+        snapshots.retire().await
+    }
+
+    async fn retire(&self) -> Result<()> {
         let refs = self.refs().await?;
         if !refs.is_empty() {
             let commands: String = refs
@@ -328,6 +364,9 @@ impl<'a> TurnSnapshots<'a> {
         input: Option<&[u8]>,
     ) -> Result<Vec<u8>> {
         let mut command = crate::worktree::sync::git_command(self.dir, index);
+        if self.in_git_dir {
+            command.arg("--git-dir=.");
+        }
         command
             .args([
                 "-c",
@@ -340,6 +379,8 @@ impl<'a> TurnSnapshots<'a> {
             .env("GIT_AUTHOR_EMAIL", "tsumugi@localhost")
             .env("GIT_COMMITTER_NAME", "Tsumugi")
             .env("GIT_COMMITTER_EMAIL", "tsumugi@localhost")
+            .env_remove("GIT_AUTHOR_DATE")
+            .env_remove("GIT_COMMITTER_DATE")
             .env("GIT_OPTIONAL_LOCKS", "0")
             .stdin(if input.is_some() {
                 Stdio::piped()
