@@ -281,6 +281,7 @@ fn go(state: &mut ViewState, taken: Taken) -> Vec<Effect> {
             | Tab::GitHub { .. }
             | Tab::CheckLog { .. }
             | Tab::Board(_)
+            | Tab::BotHome { .. }
             | Tab::Diff { .. }
             | Tab::Browser { .. },
         )

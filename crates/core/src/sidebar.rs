@@ -116,6 +116,23 @@ impl Sidebar {
     pub fn rows(&self) -> &[Row] {
         &self.rows
     }
+
+    /// The cursor goes to `key`, unfolding the family it hangs in. Under a
+    /// filter that leaves it out, or for a session the panel does not list,
+    /// it stays where it was.
+    pub(crate) fn select_shown(&mut self, key: NodeKey) {
+        if !self.all.iter().any(|row| row.key == key)
+            || (!self.filter.is_empty() && !self.rows.iter().any(|row| row.key == key))
+        {
+            return;
+        }
+        let mut at = self.all.iter().find(|row| row.key == key);
+        while let Some(parent) = at.and_then(|row| row.parent.as_ref()) {
+            self.collapsed.remove(parent);
+            at = self.all.iter().find(|row| row.key == *parent);
+        }
+        self.selected = Some(key);
+    }
     pub(crate) fn rebuild(&mut self, hosts: &Hosts) {
         let from = (
             hosts
@@ -349,6 +366,21 @@ pub(crate) fn switch(
         effects.push(Effect::FilterFocus(false));
     }
     effects
+}
+
+/// The keys have come into the sidebar from elsewhere: the cursor of the
+/// panel in view goes to the row of what the focused window shows.
+pub(crate) fn follow_shown(state: &mut crate::state::ViewState) {
+    match state.sidebar.panel {
+        Panel::Tree => tree::follow_shown(state),
+        Panel::Agents => {
+            let Some(crate::content::Tab::Session(environment, id)) = state.content.active() else {
+                return;
+            };
+            let key = NodeKey::session(environment.clone(), id);
+            state.sidebar.select_shown(key);
+        }
+    }
 }
 
 /// The sidebar row commands act on, independently of the other tab's cursor.

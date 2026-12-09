@@ -50,7 +50,7 @@ fn repository_in(projects: Vec<tsumugi_model::project::Project>) -> Scenario {
         .send(Msg::Focus(Area::Sidebar))
 }
 
-fn perform(action: Action) -> Msg {
+pub(super) fn perform(action: Action) -> Msg {
     Msg::Perform {
         action,
         key: None,
@@ -304,30 +304,34 @@ const BOT: &str = "/data/projects/p1/bots/b1";
 
 /// The project `p1` with the bot `b1`, whose Home Chat `chat` runs in its
 /// home when `chatting` says so.
-fn a_bot(chatting: bool) -> Scenario {
+pub(super) fn a_bot(chatting: bool) -> Scenario {
     a_bot_chatting(if chatting { &["chat"] } else { &[] })
 }
 
 /// The same bot with a Home Chat for each of `chats`.
-fn a_bot_chatting(chats: &[&str]) -> Scenario {
+pub(super) fn a_bot_chatting(chats: &[&str]) -> Scenario {
+    Scenario::new().event(bot_listing(chats))
+}
+
+/// What the work host lists of the same bot with a Home Chat for each of
+/// `chats`.
+pub(super) fn bot_listing(chats: &[&str]) -> tsumugi_protocol::testing::SnapshotBuilder {
     let mut listed = listed().found(BOT, None);
     for chat in chats {
         listed = listed.session(session(chat).cwd(BOT));
     }
-    Scenario::new().event(
-        snapshot()
-            .with(|work| {
-                work.tree.projects = vec![
-                    tsumugi_model::testing::project("p1", "EC")
-                        .bot("b1", "Reviewer", BOT)
-                        .build(),
-                ];
-            })
-            .listed(listed.build()),
-    )
+    snapshot()
+        .with(|work| {
+            work.tree.projects = vec![
+                tsumugi_model::testing::project("p1", "EC")
+                    .bot("b1", "Reviewer", BOT)
+                    .build(),
+            ];
+        })
+        .listed(listed.build())
 }
 
-fn bot_row() -> Item {
+pub(super) fn bot_row() -> Item {
     Item::Bot(here(), "p1".into(), "b1".into())
 }
 

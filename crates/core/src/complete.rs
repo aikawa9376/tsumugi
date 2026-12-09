@@ -64,6 +64,7 @@ pub fn commands_dir(tree: &Tree, tab: Option<&Tab>, place: Option<&Place>) -> Op
             | Tab::GitHub { .. }
             | Tab::CheckLog { .. }
             | Tab::Board(_)
+            | Tab::BotHome { .. }
             | Tab::Diff { .. }
             | Tab::Browser { .. },
         ) => None,

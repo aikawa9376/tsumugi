@@ -119,6 +119,7 @@ fn successor(listed: &Listed, tab: &Tab) -> Option<Tab> {
         | Tab::GitHub { .. }
         | Tab::CheckLog { .. }
         | Tab::Board(_)
+        | Tab::BotHome { .. }
         | Tab::Diff { .. } => None,
     }
 }
@@ -173,6 +174,7 @@ fn waits(listed: &Listed, tab: &Tab) -> bool {
         | Tab::GitHub { .. }
         | Tab::CheckLog { .. }
         | Tab::Board(_)
+        | Tab::BotHome { .. }
         | Tab::Diff { .. } => {
             return false;
         }
@@ -202,6 +204,7 @@ fn listed_at(hosts: &Hosts, tab: &Tab) -> Option<Place> {
         | Tab::GitHub { .. }
         | Tab::CheckLog { .. }
         | Tab::Board(_)
+        | Tab::BotHome { .. }
         | Tab::Diff { .. } => None,
     }
 }
@@ -216,6 +219,25 @@ fn listed_in(state: &mut ViewState, environment: &EnvironmentId) -> Vec<Effect> 
         return Vec::new();
     };
     let view = &mut state.content;
+    // A bot's start screen gives way, in place, to the Home Chat once it runs.
+    for tab in view
+        .shown_in_layouts()
+        .into_iter()
+        .cloned()
+        .collect::<Vec<_>>()
+    {
+        if let Tab::BotHome {
+            environment: at,
+            project,
+            bot,
+        } = &tab
+            && at == environment
+            && let Some(chat) = crate::tree::listed_bot(Some(work), project, bot)
+                .and_then(|bot| nav::home_chats(&now.tree, bot).into_iter().next())
+        {
+            super::replace(view, &tab, Tab::Session(environment.clone(), chat));
+        }
+    }
     // What was brought back takes the tabs of what it stands for, in place.
     for tab in view
         .shown_in_layouts()

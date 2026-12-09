@@ -95,6 +95,11 @@
 .pic-layers .pic-old { position: absolute; left: 0; top: 0; }
 .pic-stack input[type=range] { width: 100%; max-width: 480px; }
 /* The agent board: a column for each lane, a card for each session. */
+.bot-home { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; flex: 1; min-height: 0; padding: 24px; text-align: center; }
+.bot-home-name { font-size: 1.3em; color: var(--text); }
+.bot-home-description { max-width: 48ch; color: var(--text-2); }
+.bot-home-start { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; color: var(--text); background: var(--raised); border: 1px solid var(--line); border-radius: 6px; padding: 6px 14px; font: inherit; }
+.bot-home-start:hover { border-color: var(--text-2); }
 .board { display: flex; flex-direction: column; flex: 1; min-height: 0; overflow: hidden; }
 .board-bar { display: flex; align-items: center; gap: 8px; flex-shrink: 0; padding: 8px 12px; }
 .board-title { font-weight: 600; }

@@ -37,7 +37,11 @@ fn go(state: &mut ViewState, to: Spot) {
     {
         view.windows.focus(w);
     }
+    let entering = to.area == Area::Sidebar && view.focus != Area::Sidebar;
     view.focus = settled(to.area, shows_prompt(view.active()));
+    if entering {
+        crate::sidebar::follow_shown(state);
+    }
 }
 
 /// Run `action` on the content, where the keys are now. From a side panel
@@ -387,12 +391,14 @@ pub(crate) fn show_session(
     };
     let p = Place::at(&environment, p);
     let tab = Tab::Session(environment, id);
-    if let Some(row) = nav::row_of(
+    let standing = tree::bot_row_of(&state.tree.keeper(), work, &tab);
+    if let Some(row) = nav::row_of_with(
         state.tree.rows(),
         tree::listed(work),
         tab.environment(),
         Some(&tab),
         &p,
+        standing,
     ) {
         state.tree.selected = Some(row);
     }
@@ -495,13 +501,20 @@ pub(crate) fn open_file(
 /// the sidebar's keys and both of its cursors where they are.
 pub(crate) fn preview_row(state: &mut ViewState, item: &Item) -> Vec<Effect> {
     let work = state.hosts.work(item.environment());
-    let tabs = nav::stands_for(item, tree::terminals(work));
+    let tabs = match item.own() {
+        Item::Bot(environment, project, id) => vec![bot_tab(state, environment, project, id)],
+        _ => nav::stands_for(item, tree::terminals(work)),
+    };
     let tab = tabs
         .iter()
         .find(|tab| state.content.windows.shows_anywhere(tab))
         .or_else(|| {
-            tabs.iter()
-                .find(|tab| matches!(tab, Tab::Session(..) | Tab::Terminal(..)))
+            tabs.iter().find(|tab| {
+                matches!(
+                    tab,
+                    Tab::Session(..) | Tab::Terminal(..) | Tab::BotHome { .. }
+                )
+            })
         });
     let Some(tab) = tab.cloned() else {
         return Vec::new();
@@ -545,6 +558,22 @@ fn open_resource(
             target: resource.target,
         }],
     }
+}
+
+/// What shows the bot of `id` of the project of `project`: its Home Chat
+/// while one runs, or else its start screen.
+fn bot_tab(state: &ViewState, environment: &EnvironmentId, project: &str, id: &str) -> Tab {
+    let work = state.hosts.work(environment);
+    tree::listed_bot(work, project, id)
+        .and_then(|bot| nav::home_chats(tree::listed(work), bot).into_iter().next())
+        .map_or_else(
+            || Tab::BotHome {
+                environment: environment.clone(),
+                project: project.to_owned(),
+                bot: id.to_owned(),
+            },
+            |session| Tab::Session(environment.clone(), session),
+        )
 }
 
 /// Open the Home Chat of the bot of `id` of the project of `project`: the

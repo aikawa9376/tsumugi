@@ -424,4 +424,6 @@ fn listed(state: &ViewState, environment: &EnvironmentId) -> Tree {
 #[cfg(test)]
 mod acting;
 #[cfg(test)]
+mod following;
+#[cfg(test)]
 mod tests;
