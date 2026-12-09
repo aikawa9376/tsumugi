@@ -1,6 +1,9 @@
 package io.github.aikawa9376.tsumugi.android
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.unit.dp
 import io.github.aikawa9376.tsumugi.core.Prompt
 import io.github.aikawa9376.tsumugi.core.SessionEntry
 
@@ -56,13 +59,18 @@ internal fun sessionStatus(session: SessionEntry): SessionStatusInfo {
     }
 }
 
-/** The session's status as words in its colour, for a line of other words. */
+/** The session's status as a dot and words in its colour, for a line of other words. */
 @Composable
 internal fun SessionStatusWords(session: SessionEntry) {
     val status = sessionStatus(session)
+    val color = LocalStatusColors.current.of(status.tone).content
+    androidx.compose.foundation.layout.Box(
+        androidx.compose.ui.Modifier.size(6.dp)
+            .background(color, androidx.compose.foundation.shape.CircleShape),
+    )
     androidx.compose.material3.Text(
         status.label,
-        color = LocalStatusColors.current.of(status.tone).content,
+        color = color,
         style = androidx.compose.material3.MaterialTheme.typography.labelMedium,
         fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
         maxLines = 1, softWrap = false,
