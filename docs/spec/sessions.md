@@ -455,7 +455,8 @@ supplies the state instead: its visible
 activity and requests for approval or input, read by the agent's
 [screen rules](screen-rules.md), which a set of your own may replace. Claude Code and Codex
 also tell the work host, through the hooks Tsumugi gives their sessions, as a
-turn ends, as it fails and as a dialog asks for a permission, so a session
+turn ends, as it fails and as a dialog asks for a permission, and Antigravity
+as a turn ends or fails, so a session
 shows as done, failed or waiting as its agent says so, without the report or
 the screen first having to agree. A hook that never runs, for Codex until you
 have trusted Tsumugi's hooks in its `/hooks`, or for an agent that has none,
