@@ -406,11 +406,17 @@ pub struct DelegationSettings {
     /// without ending those already running; it is off while the file cannot be
     /// read.
     pub enabled: bool,
+    /// Whether supervised workers and task leaders with a requester consult
+    /// their opener before asking you ([opening-sessions](opening-sessions.md#settings)).
+    pub ask_opener: bool,
 }
 
 impl Default for DelegationSettings {
     fn default() -> Self {
-        Self { enabled: true }
+        Self {
+            enabled: true,
+            ask_opener: true,
+        }
     }
 }
 

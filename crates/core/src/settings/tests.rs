@@ -130,6 +130,15 @@ fn sessions_open_sessions_unless_the_file_switches_it_off() {
     assert!(Settings::default().delegation.enabled);
     let off = Settings::parse("[delegation]\nenabled = false\n").unwrap();
     assert!(!off.delegation.enabled);
+    assert!(off.delegation.ask_opener);
+}
+
+#[test]
+fn supervised_sessions_consult_their_opener_unless_the_file_switches_it_off() {
+    assert!(Settings::default().delegation.ask_opener);
+    let off = Settings::parse("[delegation]\nask_opener = false\n").unwrap();
+    assert!(off.delegation.enabled);
+    assert!(!off.delegation.ask_opener);
 }
 
 #[test]
@@ -388,7 +397,10 @@ fn settings_written_read_back_the_same() {
             },
         ],
         unshared: Vec::new(),
-        delegation: DelegationSettings { enabled: false },
+        delegation: DelegationSettings {
+            enabled: false,
+            ask_opener: false,
+        },
         auto_scale: false,
         zoom: 1.1,
         prompt_min_rows: 2,
@@ -1241,7 +1253,7 @@ fn a_setting_the_file_should_not_hold_is_named_with_those_it_may() {
     );
     assert_eq!(
         error("[delegation]\nnonsense = 1\n"),
-        "unknown field `nonsense`, expected `enabled`\nin `delegation`\n"
+        "unknown field `nonsense`, expected `enabled` or `ask_opener`\nin `delegation`\n"
     );
 }
 

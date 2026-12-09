@@ -113,6 +113,9 @@ pub enum Command {
     Close(CloseSession),
     /// Tell the session that supervises the caller how its work ended.
     ReportDone(ReportDone),
+    /// Put a question to the session that supervises the caller, or that
+    /// queued the task the caller leads, before asking the user.
+    AskOpener(AskOpener),
     /// Block until a message arrives for the caller, and take it.
     Wait(Wait),
     /// What the caller's agent is to weigh as a prompt arrives, or once its
@@ -146,6 +149,21 @@ pub enum Command {
 }
 
 impl Command {
+    /// Whether a hook of the session's agent sends the command, rather than
+    /// its MCP tools or a command of Tsumugi's own.
+    pub fn is_hook(&self) -> bool {
+        matches!(
+            self,
+            Self::Prompted { .. }
+                | Self::Asking(_)
+                | Self::Here { .. }
+                | Self::Writing(_)
+                | Self::Antigravity(_)
+                | Self::Next
+                | Self::Delivered { .. }
+        )
+    }
+
     /// Whether the command acts for the session rather than reading.
     pub fn acts(&self) -> bool {
         matches!(
@@ -169,6 +187,7 @@ impl Command {
                 | Self::Rename(_)
                 | Self::Close(_)
                 | Self::ReportDone(_)
+                | Self::AskOpener(_)
                 | Self::RequestGate(_)
                 | Self::CleanupWorktrees(_)
                 | Self::MergeWorktree(_)
@@ -639,6 +658,17 @@ pub struct ReportDone {
     pub files: Vec<String>,
 }
 
+/// Put a question to the session that opened you to supervise you, or that queued the task you lead.
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct AskOpener {
+    /// What you need settled, with what it is about and what you would do otherwise.
+    pub question: String,
+    /// The choices you offer, when there are some.
+    #[serde(default)]
+    pub options: Vec<String>,
+}
+
 /// Wait for a message to reach you.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -926,6 +956,15 @@ pub struct Delivery {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Reported {
     pub reported: MessageId,
+}
+
+/// The answer to [`Command::AskOpener`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Asked {
+    pub asked: MessageId,
+    /// The session the question went to, by its code.
+    pub to: String,
+    pub name: String,
 }
 
 /// The answer to [`Command::Wait`]: the oldest message waiting, now taken, or

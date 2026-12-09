@@ -8,10 +8,18 @@ use super::{Message, Role};
 /// Code, a prefix or a separator of the agent's own for the others.
 pub const AWAIT_TOOL: &str = "await_reply";
 
+/// The tool an agent calls to put a question to the session above it. A turn
+/// that ends after it awaits that session's answer, not the user's reply,
+/// unless [`AWAIT_TOOL`] was called after it.
+pub const ASK_OPENER_TOOL: &str = "ask_opener";
+
 /// Whether the turn `messages` end with waits for the user's reply: the
 /// agent said so with [`AWAIT_TOOL`] in this turn, or the last paragraph of
-/// its last words asks something. The turn is what follows the user's last
-/// words; a call or words before them are of an earlier turn.
+/// its last words asks something. A turn whose last of the two calls is
+/// [`ASK_OPENER_TOOL`], one that went through, waits for the session it asked
+/// and not for the user, whatever its words end with. The turn is what
+/// follows the user's last words; a call or words before them are of an
+/// earlier turn.
 pub fn awaits_reply(messages: &[Message]) -> bool {
     let mut last_words = None;
     for message in messages.iter().rev() {
@@ -25,8 +33,11 @@ pub fn awaits_reply(messages: &[Message]) -> bool {
             continue;
         }
         if let Some(tool) = &message.tool {
-            if calls_await(&tool.name) {
+            if calls(&tool.name, AWAIT_TOOL) {
                 return true;
+            }
+            if calls(&tool.name, ASK_OPENER_TOOL) && !tool.failed {
+                return false;
             }
         } else if last_words.is_none() && !message.thinking && !message.text.trim().is_empty() {
             last_words = Some(message.text.as_str());
@@ -35,10 +46,10 @@ pub fn awaits_reply(messages: &[Message]) -> bool {
     last_words.is_some_and(asks)
 }
 
-/// Whether a tool named `name` is [`AWAIT_TOOL`], under whatever server
+/// Whether a tool named `name` is the tool `wanted`, under whatever server
 /// prefix its agent puts before it.
-fn calls_await(name: &str) -> bool {
-    name.strip_suffix(AWAIT_TOOL)
+fn calls(name: &str, wanted: &str) -> bool {
+    name.strip_suffix(wanted)
         .is_some_and(|before| !before.ends_with(|c: char| c.is_alphanumeric()))
 }
 
@@ -211,6 +222,57 @@ mod tests {
             called("Bash"),
         ];
         assert!(awaits_reply(&messages));
+    }
+
+    #[test]
+    fn a_turn_that_asked_its_opener_waits_for_it_and_not_for_the_user_even_when_its_words_ask() {
+        for name in [
+            "mcp__tsumugi__ask_opener",
+            "ask_opener",
+            "tsumugi_ask_opener",
+            "tsumugi.ask_opener",
+        ] {
+            let messages = vec![
+                said(Role::User, "go"),
+                called(name),
+                said(Role::Assistant, "I asked the lead. Is that all right?"),
+            ];
+            assert!(!awaits_reply(&messages), "{name}");
+        }
+    }
+
+    #[test]
+    fn a_turn_that_called_the_await_tool_after_asking_its_opener_waits_for_the_user() {
+        let messages = vec![
+            said(Role::User, "go"),
+            called("mcp__tsumugi__ask_opener"),
+            called("mcp__tsumugi__await_reply"),
+            said(Role::Assistant, "The lead has no answer; which one?"),
+        ];
+        assert!(awaits_reply(&messages));
+        let before = vec![
+            said(Role::User, "go"),
+            called("mcp__tsumugi__await_reply"),
+            called("mcp__tsumugi__ask_opener"),
+            said(Role::Assistant, "Which one?"),
+        ];
+        assert!(!awaits_reply(&before));
+    }
+
+    #[test]
+    fn a_question_to_the_opener_that_was_refused_leaves_the_turn_waiting_as_its_words_say() {
+        let mut refused = called("mcp__tsumugi__ask_opener");
+        refused.tool.as_mut().unwrap().failed = true;
+        let messages = vec![
+            say_user(),
+            refused,
+            said(Role::Assistant, "Asking you directly: which one?"),
+        ];
+        assert!(awaits_reply(&messages));
+    }
+
+    fn say_user() -> Message {
+        said(Role::User, "go")
     }
 
     #[test]

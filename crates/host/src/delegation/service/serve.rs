@@ -8,7 +8,9 @@ use tsumugi_model::timeline::Timeline;
 use tsumugi_model::{Agent, LocalIssueAction, SessionId};
 
 use super::Context;
-use super::commands::{close, listed, prompted, record_timeline, rename, report_done, start, wait};
+use super::commands::{
+    ask_opener, close, listed, prompted, record_timeline, rename, report_done, start, wait,
+};
 use crate::delegation::{
     Code, Error, Message, Result, Session,
     protocol::{self, Command, Request, Response, VERSION},
@@ -48,11 +50,17 @@ async fn reply(stream: tsumugi_sys::local::Stream, context: Context) -> Result<(
                 dispatch(&context, request).await
             }
         }
-        Ok(_) => Err(Error::new(Code::Invalid, "unsupported protocol version")),
-        Err(error) => Err(Error::new(
-            Code::Invalid,
-            format!("invalid request: {error}"),
-        )),
+        Ok(_) => {
+            other_version(&context, &frame).await;
+            Err(Error::new(Code::Invalid, "unsupported protocol version"))
+        }
+        Err(error) => {
+            other_version(&context, &frame).await;
+            Err(Error::new(
+                Code::Invalid,
+                format!("invalid request: {error}"),
+            ))
+        }
     };
     protocol::write_frame(
         &mut write,
@@ -62,6 +70,35 @@ async fn reply(stream: tsumugi_sys::local::Stream, context: Context) -> Result<(
         },
     )
     .await
+}
+
+/// What a request tells before it is read as one of this protocol's.
+#[derive(serde::Deserialize)]
+struct Peek {
+    version: Option<u32>,
+    credential: Option<String>,
+}
+
+/// Notes the session whose request spoke another protocol version than this
+/// work host's, which keeps its agent from using Tsumugi's MCP tools: its
+/// supervisor is told so when it stops without a report.
+async fn other_version(context: &Context, frame: &[u8]) {
+    let Ok(Peek {
+        version,
+        credential: Some(credential),
+    }) = serde_json::from_slice(frame)
+    else {
+        return;
+    };
+    if version == Some(VERSION) {
+        return;
+    }
+    if let Ok(id) = context
+        .call(move |store| store.authenticate(&credential))
+        .await
+    {
+        crate::delegation::reach::other_version(id);
+    }
 }
 
 async fn until_disconnected<R, F>(read: &mut R, future: F) -> Option<Result<Value>>
@@ -85,6 +122,9 @@ async fn dispatch(context: &Context, request: Request) -> Result<Value> {
             store.known(id)
         })
         .await?;
+    if !request.command.is_hook() {
+        crate::delegation::reach::reached(caller.id);
+    }
     if request.command.acts() {
         from_own_conversation(&caller, request.thread.as_deref())?;
     }
@@ -154,6 +194,7 @@ async fn dispatch(context: &Context, request: Request) -> Result<Value> {
         Command::Rename(asked) => rename(context, &caller, asked).await,
         Command::Close(asked) => close(context, &caller, asked).await,
         Command::ReportDone(asked) => report_done(context, &caller, asked).await,
+        Command::AskOpener(asked) => ask_opener(context, &caller, asked).await,
         Command::Wait(asked) => wait(context, &caller, asked).await,
         Command::Prompted { cleared } => prompted(context, &caller, cleared).await,
         Command::Here { dir } => super::moves::here(context, &caller, dir).await,

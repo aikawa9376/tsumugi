@@ -762,6 +762,56 @@ pub(super) async fn report_done(
     answer(protocol::Reported { reported })
 }
 
+/// Put the caller's question to the session above it, waking that session
+/// when it sleeps.
+pub(super) async fn ask_opener(
+    context: &Context,
+    caller: &Session,
+    asked: protocol::AskOpener,
+) -> Result<Value> {
+    if asked.question.trim().is_empty() {
+        return Err(Error::new(Code::Invalid, "the question is empty"));
+    }
+    if !context.settings()?.delegation.ask_opener {
+        return Err(Error::new(
+            Code::Refused,
+            "the user has turned off asking the session above you; ask the user directly",
+        ));
+    }
+    let id = caller.id;
+    let above = context
+        .call(move |store| store.question_recipient(id))
+        .await?;
+    // A session asleep is woken to take the question, which then goes to the
+    // session that stands for it.
+    let woken = match above.rest {
+        Some(tsumugi_model::Rest::Hibernated) => Some(
+            crate::restore::restart(above.id)
+                .await
+                .map_err(|why| {
+                    Error::new(
+                        Code::Refused,
+                        format!(
+                            "{} sleeps and could not be woken: {why}; ask the user directly",
+                            above.name
+                        ),
+                    )
+                })?
+                .id,
+        ),
+        _ => None,
+    };
+    let (question, options) = (asked.question, asked.options);
+    let (asked, to) = context
+        .call(move |store| store.ask_opener(id, &question, &options, woken))
+        .await?;
+    answer(protocol::Asked {
+        asked,
+        to: to.code.to_string(),
+        name: to.name,
+    })
+}
+
 /// How long a session waits when it says nothing, and the longest it may.
 const WAITING: Duration = Duration::from_secs(300);
 const WAITING_AT_MOST: Duration = Duration::from_secs(3600);
@@ -839,14 +889,21 @@ fn with_task_worker(
 }
 
 /// `prompt`, told besides who supervises the session it starts.
-fn supervised_prompt(prompt: &str, supervisor: &Session) -> String {
-    format!(
+fn supervised_prompt(prompt: &str, supervisor: &Session, consult_opener: bool) -> String {
+    let mut told = format!(
         "{prompt}\n\n---\nYou are a worker supervised by the session {} ({}). \
          When your work is done, or you cannot go on, call the `report_done` tool once with the outcome \
          (succeeded or failed), a summary and the files you modified. \
          The user can read this session and step into it at any time.",
         supervisor.name, supervisor.code
-    )
+    );
+    if consult_opener {
+        told.push_str(&format!(
+            "\n\n{}",
+            crate::delegation::launch::CONSULT_OPENER
+        ));
+    }
+    told
 }
 
 /// The question with options the caller's agent is about to ask the user,
@@ -1296,7 +1353,9 @@ async fn start_attempts(
     }
     let opener = crate::attempts::Opener {
         id: caller.id,
-        supervised: start.supervised.then(|| supervised_prompt("", caller)),
+        supervised: start
+            .supervised
+            .then(|| supervised_prompt("", caller, settings.delegation.ask_opener)),
         show: !start.background,
     };
     let host = crate::starting::Host {
@@ -1351,7 +1410,7 @@ async fn launch(
                 model: start.model.clone(),
                 name: crate::starting::name_for(start.name.as_deref(), &prompt, &listed),
                 prompt: if start.supervised {
-                    supervised_prompt(&prompt, caller)
+                    supervised_prompt(&prompt, caller, settings.delegation.ask_opener)
                 } else {
                     prompt
                 },

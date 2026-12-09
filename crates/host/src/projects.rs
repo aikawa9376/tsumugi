@@ -360,6 +360,7 @@ pub(crate) fn leader_prompt(
     resources: &[tsumugi_model::Resource],
     task: &tsumugi_model::LocalIssue,
     bot: Option<&tsumugi_model::bot::Bot>,
+    consult_opener: bool,
 ) -> String {
     let mut told = format!(
         "You lead the task \"{}\" of the project {}{}. Your session only reads: it cannot change a file, \
@@ -444,7 +445,20 @@ pub(crate) fn leader_prompt(
             )),
             None => told.push_str("It has ended, so there is no one to ask meanwhile.\n"),
         }
+        if consult_opener {
+            told.push_str(&format!(
+                "\n{} `ask_opener` reaches {}.\n",
+                crate::delegation::launch::CONSULT_OPENER,
+                requester.name
+            ));
+        }
     }
+    told.push_str(
+        "\nA message headed `worker_question` is a question of a worker you started. \
+         Answer it with `send` when it falls within this task. \
+         When it needs the user's own decision, ask the user yourself, naming the worker and its question with its choices, \
+         then `send` the user's answer back to the worker.\n",
+    );
     told.push_str(&format!("\nThe request:\n\n{}\n", task.body));
     told
 }
@@ -581,7 +595,13 @@ mod tests {
             label: Some("Spec".into()),
             note: Some("read first".into()),
         };
-        let told = leader_prompt(&project, std::slice::from_ref(&resource), &task, None);
+        let told = leader_prompt(
+            &project,
+            std::slice::from_ref(&resource),
+            &task,
+            None,
+            false,
+        );
         assert!(told.contains("Spec: /docs/spec.md"));
         assert!(told.contains("read first"));
         for said in [
@@ -611,13 +631,15 @@ mod tests {
             repositories: Vec::new(),
             ..project.clone()
         };
-        assert!(leader_prompt(&empty, &[], &task, None).contains("tsumugi project add-repo"));
+        assert!(
+            leader_prompt(&empty, &[], &task, None, false).contains("tsumugi project add-repo")
+        );
         let bot = tsumugi_model::testing::project("p1", "EC")
             .bot("b1", "Reviewer", "/data/projects/p1/bots/b1")
             .build()
             .bots
             .remove(0);
-        let led = leader_prompt(&project, &[], &task, Some(&bot));
+        let led = leader_prompt(&project, &[], &task, Some(&bot), false);
         let ending = led
             .find("/data/projects/p1/bots/b1/memory/journal/task-t1.md")
             .unwrap();
@@ -670,7 +692,7 @@ mod tests {
             }),
         };
 
-        let told = leader_prompt(&project, &[], &task, None);
+        let told = leader_prompt(&project, &[], &task, None, false);
 
         let at = told.find("queued by Reviewer").expect(&told);
         assert!(at < told.find("The request:").unwrap());
@@ -680,10 +702,22 @@ mod tests {
             "how to reach it: {told}"
         );
 
+        // The leader is told to consult its requester only while the user
+        // lets it, and to answer its workers' questions either way.
+        let consulting = leader_prompt(&project, &[], &task, None, true);
+        assert!(
+            consulting.contains("`ask_opener` reaches Reviewer"),
+            "{consulting}"
+        );
+        assert!(consulting.contains("product decision"), "{consulting}");
+        assert!(!told.contains("ask_opener"), "{told}");
+        assert!(told.contains("`worker_question`"), "{told}");
+        assert!(consulting.contains("`worker_question`"), "{consulting}");
+
         // A requester that is gone cannot be written to, but its bot is told
         // when the task ends.
         task.requester.as_mut().unwrap().holder = None;
-        let gone = leader_prompt(&project, &[], &task, None);
+        let gone = leader_prompt(&project, &[], &task, None, false);
         assert!(gone.contains("queued by Reviewer"), "{gone}");
         assert!(!gone.contains(&holder.to_string()), "{gone}");
     }

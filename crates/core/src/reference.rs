@@ -423,6 +423,10 @@ mod tests {
             s.contains("| `delegation.enabled` | boolean | `true` |"),
             "{s}"
         );
+        assert!(
+            s.contains("| `delegation.ask_opener` | boolean | `true` |"),
+            "{s}"
+        );
         // A setting that may be left out is of the type it has when it is not.
         assert!(s.contains("| `profiles.home` | string |  |"), "{s}");
         assert!(

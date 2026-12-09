@@ -215,7 +215,12 @@ bot the user chose, or by none.
 The task is another conversation that carries the bot's soul and memory; it
 does not share the Home Chat's conversation. The bot is told how the task
 ended, in its current Home Chat, once the task ends
-([local issues](local-issues.md#telling-the-requester)).
+([local issues](local-issues.md#telling-the-requester)). Questions the task's
+leader sends with `ask_opener`
+([opening sessions](opening-sessions.md#supervised-workers)) follow the bot to
+its current running Home Chat in the same way, waking it when it sleeps, and
+are refused — telling the leader to ask the user — when the requesting session
+has ended and no Home Chat runs.
 
 ## In the picker
 
@@ -623,3 +628,4 @@ claiming a review or lost confirmation, check its Home Chat and the
 - a task queued from a Home Chat names another bot, or none with `none`, as asked
 - a task of another project than the bot's is led by no bot unless one is named
 - a task the user starts keeps the bot the user chose, and has no requester
+- a task leader's `ask_opener` question reaches the requester bot's current Home Chat after the original Home Chat ended

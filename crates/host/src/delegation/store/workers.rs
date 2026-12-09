@@ -1,6 +1,6 @@
 //! The sessions a session opened to supervise, and what they tell it: a
 //! report of their own, or that they stopped without making one.
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use rusqlite::{OptionalExtension, TransactionBehavior, params};
 use tsumugi_model::{Rest, Session as Shown, SessionId, State};
@@ -12,9 +12,12 @@ use super::{
 
 /// What `workers.event` holds once the worker reported itself: the last word,
 /// after which nothing more is said of it.
-const REPORTED: &str = "reported";
+pub(super) const REPORTED: &str = "reported";
 /// What it holds once the worker's session ended without a report.
-const ENDED: &str = "ended";
+pub(super) const ENDED: &str = "ended";
+/// What it holds once the worker put a question to its opener and has not
+/// worked on since an answer reached it.
+pub(super) const ASKING: &str = "asking";
 
 /// How a worker stands, as far as it is told of.
 #[derive(Debug, PartialEq, Eq)]
@@ -28,7 +31,8 @@ enum Standing {
     TurnEnded {
         done: bool,
     },
-    Waiting(String),
+    /// What it waits on, and what its screen or its question says of it.
+    Waiting(String, Option<String>),
     Failed,
     Ended,
 }
@@ -39,7 +43,7 @@ impl Standing {
             Self::Working => "working",
             Self::Lingering => "lingering",
             Self::TurnEnded { .. } => "turn_ended",
-            Self::Waiting(_) => "waiting",
+            Self::Waiting(..) => "waiting",
             Self::Failed => "failed",
             Self::Ended => ENDED,
         }
@@ -47,7 +51,7 @@ impl Standing {
 
     /// How the tree shows a worker, `lingering` when it has stood in the
     /// background for a while; none while it only starts.
-    fn of(state: &State, lingering: bool) -> Option<Self> {
+    fn of(state: &State, lingering: bool, detail: Option<&String>) -> Option<Self> {
         match state {
             State::Starting => None,
             State::Background if lingering => Some(Self::Lingering),
@@ -55,7 +59,7 @@ impl Standing {
             State::Working | State::Background | State::Awaiting => Some(Self::Working),
             State::Idle => Some(Self::TurnEnded { done: false }),
             State::Done => Some(Self::TurnEnded { done: true }),
-            State::Waiting(wait) => Some(Self::Waiting(wait.to_string())),
+            State::Waiting(wait) => Some(Self::Waiting(wait.to_string(), detail.cloned())),
             State::Failed => Some(Self::Failed),
         }
     }
@@ -82,10 +86,17 @@ impl Standing {
                     .to_owned()
             }
             Self::Lingering => return None,
-            Self::Waiting(wait) => format!(
-                "worker_stopped\nevent: waiting\nThe worker waits on the user ({wait}). \
-                 It cannot go on until the user answers in its console."
-            ),
+            Self::Waiting(wait, detail) => {
+                let mut body = format!(
+                    "worker_stopped\nevent: waiting\nThe worker waits on the user ({wait}). \
+                     It cannot go on until the user answers in its console.\n"
+                );
+                if let Some(detail) = detail {
+                    body.push_str(detail);
+                    body.push('\n');
+                }
+                body.trim_end().to_owned()
+            }
             Self::Failed => "worker_stopped\nevent: failed\noutcome: failed\n\
                  The agent of the worker reported a failure."
                 .to_owned(),
@@ -95,6 +106,15 @@ impl Standing {
         };
         Some(body)
     }
+}
+
+/// What is known of the workers besides how the tree shows them.
+#[derive(Debug, Default)]
+pub struct Hints {
+    /// What each worker that waits on the user waits for.
+    pub waiting: HashMap<SessionId, String>,
+    /// Why each worker that cannot use Tsumugi's MCP tools cannot.
+    pub mcp: HashMap<SessionId, crate::delegation::reach::NoMcp>,
 }
 
 /// What a worker's report says, as its opener reads it.
@@ -207,6 +227,17 @@ impl Store {
         shown: &[Shown],
         lingering: &HashSet<SessionId>,
     ) -> Result<()> {
+        self.follow_workers_with(shown, lingering, &Hints::default())
+    }
+
+    /// As [`Self::follow_workers`], with what is known of the workers that
+    /// the tree does not show.
+    pub fn follow_workers_with(
+        &mut self,
+        shown: &[Shown],
+        lingering: &HashSet<SessionId>,
+        hints: &Hints,
+    ) -> Result<()> {
         let transaction = self
             .connection
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -233,12 +264,39 @@ impl Store {
                 shown
                     .iter()
                     .find(|shown| shown.delegation == Some(worker))
-                    .and_then(|shown| Standing::of(&shown.state, lingering.contains(&worker)))
+                    .and_then(|shown| {
+                        Standing::of(
+                            &shown.state,
+                            lingering.contains(&worker),
+                            hints.waiting.get(&worker),
+                        )
+                    })
             };
             let Some(standing) = standing.filter(|standing| standing.key() != was) else {
                 continue;
             };
-            if let Some(body) = standing.told(&was) {
+            // A worker that asked its opener stands by for the answer: its
+            // turn ending, or work behind it, is not a stop until an answer
+            // reached it and it worked on.
+            if was == ASKING
+                && match standing {
+                    Standing::TurnEnded { .. } | Standing::Lingering => true,
+                    Standing::Working => !answered(&transaction, worker)?,
+                    _ => false,
+                }
+            {
+                continue;
+            }
+            if let Some(mut body) = standing.told(&was) {
+                // A worker that cannot reach Tsumugi's MCP server cannot
+                // report: its supervisor is told why it stopped silent. One
+                // held at a dialog may only not have connected yet.
+                if let Some(lacking) = hints.mcp.get(&worker).filter(|lacking| {
+                    !(lacking.may_be_early() && matches!(standing, Standing::Waiting(..)))
+                }) {
+                    body.push('\n');
+                    body.push_str(lacking.told());
+                }
                 let opener = opener_of(&transaction, worker)?;
                 if !opener.ended {
                     insert_kind(&transaction, worker, opener.id, "worker", &body)?;
@@ -292,8 +350,23 @@ impl Store {
     }
 }
 
+/// Whether a message reached `worker` since it last asked its opener.
+fn answered(connection: &rusqlite::Connection, worker: SessionId) -> Result<bool> {
+    Ok(connection.query_row(
+        "SELECT EXISTS (
+             SELECT 1 FROM messages
+             WHERE recipient = ?1 AND delivered = 1 AND seq > COALESCE(
+                 (SELECT MAX(seq) FROM messages WHERE sender = ?1 AND body LIKE 'worker_question%'), 0))",
+        [worker.to_string()],
+        |row| row.get(0),
+    )?)
+}
+
 /// What was last told of `worker`, none when no session supervises it.
-fn event_of(connection: &rusqlite::Connection, worker: SessionId) -> Result<Option<String>> {
+pub(super) fn event_of(
+    connection: &rusqlite::Connection,
+    worker: SessionId,
+) -> Result<Option<String>> {
     Ok(connection
         .query_row(
             "SELECT event FROM workers WHERE session = ?1",
@@ -304,7 +377,7 @@ fn event_of(connection: &rusqlite::Connection, worker: SessionId) -> Result<Opti
 }
 
 /// The session that opened `worker`.
-fn opener_of(connection: &rusqlite::Connection, worker: SessionId) -> Result<Session> {
+pub(super) fn opener_of(connection: &rusqlite::Connection, worker: SessionId) -> Result<Session> {
     let parent = session(connection, worker)?
         .and_then(|record| record.parent)
         .ok_or_else(|| Error::new(Code::NotFound, "the session has no opener"))?;
@@ -315,6 +388,9 @@ fn opener_of(connection: &rusqlite::Connection, worker: SessionId) -> Result<Ses
 #[cfg(test)]
 mod tests {
     use super::super::*;
+    use std::collections::HashMap;
+
+    use crate::delegation::reach::NoMcp;
     use crate::delegation::store::NewSession;
     use tsumugi_model::{State, Wait, testing::session};
 
@@ -694,5 +770,261 @@ mod tests {
         assert_eq!(second.body, "one more thing");
         assert!(store.take_next(supervisor).unwrap().is_none());
         assert!(store.next_undelivered(supervisor).unwrap().is_none());
+    }
+
+    #[test]
+    fn a_waiting_notice_carries_what_is_known_of_what_the_worker_waits_for() {
+        let (_dir, mut store) = store();
+        let (supervisor, worker) = supervised(&mut store);
+        follow(&mut store, worker, State::Working);
+        let detail = Hints {
+            waiting: HashMap::from([(worker, "question: Which?\noptions:\n- a\n- b".to_owned())]),
+            ..Hints::default()
+        };
+
+        store
+            .follow_workers_with(
+                &shown(worker, State::Waiting(Wait::Input)),
+                &none(),
+                &detail,
+            )
+            .unwrap();
+
+        let told = told(&mut store, supervisor);
+        assert_eq!(told.len(), 1);
+        assert_eq!(
+            told[0],
+            "worker_stopped\nevent: waiting\nThe worker waits on the user (waiting for input). \
+             It cannot go on until the user answers in its console.\n\
+             question: Which?\noptions:\n- a\n- b"
+        );
+    }
+
+    fn lacking(worker: SessionId, why: NoMcp) -> Hints {
+        Hints {
+            mcp: HashMap::from([(worker, why)]),
+            ..Hints::default()
+        }
+    }
+
+    #[test]
+    fn a_stop_notice_says_when_the_worker_cannot_use_mcp_and_nothing_when_it_can() {
+        let (_dir, mut store) = store();
+        let (supervisor, worker) = supervised(&mut store);
+        follow(&mut store, worker, State::Working);
+
+        for why in [NoMcp::Command, NoMcp::OtherVersion, NoMcp::NeverConnected] {
+            store
+                .follow_workers_with(&shown(worker, State::Idle), &none(), &lacking(worker, why))
+                .unwrap();
+            let told = told(&mut store, supervisor);
+            assert_eq!(told.len(), 1, "{why:?}");
+            assert!(
+                told[0].starts_with("worker_stopped\nevent: turn_ended\n"),
+                "{why:?}: {told:?}"
+            );
+            assert!(
+                told[0].contains("\nmcp: unavailable\n"),
+                "{why:?}: {told:?}"
+            );
+            follow(&mut store, worker, State::Working);
+            told_nothing(&mut store, supervisor);
+        }
+
+        follow(&mut store, worker, State::Idle);
+        let told = told(&mut store, supervisor);
+        assert!(!told[0].contains("mcp"), "{told:?}");
+    }
+
+    fn told_nothing(store: &mut Store, supervisor: SessionId) {
+        assert!(told(store, supervisor).is_empty());
+    }
+
+    #[test]
+    fn a_worker_at_a_dialog_that_has_not_connected_yet_is_not_said_to_lack_mcp() {
+        let (_dir, mut store) = store();
+        let (supervisor, worker) = supervised(&mut store);
+        follow(&mut store, worker, State::Working);
+
+        store
+            .follow_workers_with(
+                &shown(worker, State::Waiting(Wait::Permission)),
+                &none(),
+                &lacking(worker, NoMcp::NeverConnected),
+            )
+            .unwrap();
+        store
+            .follow_workers(&shown(worker, State::Working), &none())
+            .unwrap();
+        store
+            .follow_workers_with(
+                &shown(worker, State::Waiting(Wait::Permission)),
+                &none(),
+                &lacking(worker, NoMcp::Command),
+            )
+            .unwrap();
+
+        let told = told(&mut store, supervisor);
+        assert_eq!(told.len(), 2);
+        assert!(!told[0].contains("mcp"), "{told:?}");
+        assert!(told[1].contains("mcp: unavailable"), "{told:?}");
+    }
+
+    #[test]
+    fn a_waiting_notice_without_detail_is_as_it_was() {
+        let (_dir, mut store) = store();
+        let (supervisor, worker) = supervised(&mut store);
+        follow(&mut store, worker, State::Working);
+
+        follow(&mut store, worker, State::Waiting(Wait::Permission));
+
+        let told = told(&mut store, supervisor);
+        assert!(told[0].ends_with("answers in its console."), "{told:?}");
+    }
+
+    fn asked(store: &mut Store, worker: SessionId, question: &str) -> Result<MessageId> {
+        store
+            .ask_opener(worker, question, &[], None)
+            .map(|(id, _)| id)
+    }
+
+    #[test]
+    fn a_worker_s_question_reaches_its_supervisor_with_who_asked_and_the_choices() {
+        let (_dir, mut store) = store();
+        let (supervisor, worker) = supervised(&mut store);
+        let code = store.known(worker).unwrap().code;
+
+        store
+            .ask_opener(
+                worker,
+                "Which profile do I use?",
+                &["fast".into(), "slow".into()],
+                None,
+            )
+            .unwrap();
+
+        let told = told(&mut store, supervisor);
+        assert_eq!(told.len(), 1);
+        let body = &told[0];
+        assert!(body.starts_with("worker_question\n"), "{body}");
+        assert!(body.contains(&format!("from: worker ({code})")), "{body}");
+        assert!(body.contains("question: Which profile do I use?"), "{body}");
+        assert!(body.contains("- fast\n- slow"), "{body}");
+        assert!(body.contains("`send`"), "{body}");
+        assert!(!body.contains("task:"), "{body}");
+    }
+
+    #[test]
+    fn a_blank_question_is_refused_and_tells_nothing() {
+        let (_dir, mut store) = store();
+        let (supervisor, worker) = supervised(&mut store);
+
+        let refused = asked(&mut store, worker, "  \n").unwrap_err();
+
+        assert_eq!(refused.code, Code::Invalid);
+        assert!(told(&mut store, supervisor).is_empty());
+    }
+
+    #[test]
+    fn a_session_nobody_supervises_has_no_opener_to_ask() {
+        let (_dir, mut store) = store();
+        let opener = register(&mut store, None, "opener");
+        let opened = register(&mut store, Some(opener), "opened");
+        let alone = register(&mut store, None, "alone");
+
+        for caller in [opened, alone] {
+            let refused = asked(&mut store, caller, "Which?").unwrap_err();
+            assert_eq!(refused.code, Code::Refused);
+            assert!(
+                refused.message.contains("ask the user"),
+                "{}",
+                refused.message
+            );
+        }
+        assert!(told(&mut store, opener).is_empty());
+    }
+
+    #[test]
+    fn a_worker_whose_supervisor_ended_is_told_to_ask_the_user() {
+        let (_dir, mut store) = store();
+        let (supervisor, worker) = supervised(&mut store);
+        store.end(supervisor).unwrap();
+
+        let refused = asked(&mut store, worker, "Which?").unwrap_err();
+
+        assert_eq!(refused.code, Code::Refused);
+        assert!(
+            refused.message.contains("ask the user"),
+            "{}",
+            refused.message
+        );
+    }
+
+    #[test]
+    fn asking_does_not_settle_the_report() {
+        let (_dir, mut store) = store();
+        let (supervisor, worker) = supervised(&mut store);
+
+        asked(&mut store, worker, "One?").unwrap();
+        asked(&mut store, worker, "Two?").unwrap();
+        store.report_done(worker, "succeeded", "done", &[]).unwrap();
+
+        assert_eq!(told(&mut store, supervisor).len(), 3);
+    }
+
+    #[test]
+    fn a_worker_that_ends_its_turn_after_asking_is_not_told_as_stopped_until_it_works_again() {
+        let (_dir, mut store) = store();
+        let (supervisor, worker) = supervised(&mut store);
+        follow(&mut store, worker, State::Working);
+        asked(&mut store, worker, "Which?").unwrap();
+        assert_eq!(told(&mut store, supervisor).len(), 1);
+
+        // The call returns, the turn ends, and the worker stands idle.
+        follow(&mut store, worker, State::Working);
+        follow(&mut store, worker, State::Idle);
+        follow(&mut store, worker, State::Done);
+        assert!(told(&mut store, supervisor).is_empty());
+
+        // The answer is taken and the worker works on, then ends its turn.
+        store.send(supervisor, worker, "Take fast").unwrap();
+        store.take_next(worker).unwrap().unwrap();
+        follow(&mut store, worker, State::Working);
+        follow(&mut store, worker, State::Idle);
+        let told = told(&mut store, supervisor);
+        assert_eq!(told.len(), 1);
+        assert!(told[0].contains("event: turn_ended"), "{told:?}");
+    }
+
+    #[test]
+    fn a_worker_that_asked_still_working_before_any_answer_is_not_taken_for_resumed() {
+        let (_dir, mut store) = store();
+        let (supervisor, worker) = supervised(&mut store);
+        follow(&mut store, worker, State::Working);
+        asked(&mut store, worker, "Which?").unwrap();
+        told(&mut store, supervisor);
+
+        follow(&mut store, worker, State::Working);
+        follow(&mut store, worker, State::Idle);
+
+        assert!(told(&mut store, supervisor).is_empty());
+    }
+
+    #[test]
+    fn a_worker_that_asked_is_still_told_when_it_waits_on_the_user_fails_or_ends() {
+        let (_dir, mut store) = store();
+        let (supervisor, worker) = supervised(&mut store);
+        follow(&mut store, worker, State::Working);
+        asked(&mut store, worker, "Which?").unwrap();
+        told(&mut store, supervisor);
+
+        follow(&mut store, worker, State::Waiting(Wait::Input));
+        store.end(worker).unwrap();
+        store.follow_workers(&[], &none()).unwrap();
+
+        let told = told(&mut store, supervisor);
+        assert_eq!(told.len(), 2);
+        assert!(told[0].contains("event: waiting"), "{told:?}");
+        assert!(told[1].contains("event: ended"), "{told:?}");
     }
 }

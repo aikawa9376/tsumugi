@@ -633,7 +633,13 @@ async fn start(issue: &tsumugi_model::LocalIssue) -> Result<(), String> {
     };
     let (prompt, permissions) = match &project {
         Some((project, resources)) => (
-            crate::projects::leader_prompt(project, resources, issue, bot.as_ref()),
+            crate::projects::leader_prompt(
+                project,
+                resources,
+                issue,
+                bot.as_ref(),
+                settings.delegation.ask_opener,
+            ),
             tsumugi_model::AgentPermissions::ReadOnly,
         ),
         None => (

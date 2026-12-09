@@ -122,6 +122,7 @@ How sessions opened by sessions run.
 
 | Setting | Type | Default | Description |
 | --- | --- | --- | --- |
+| `delegation.ask_opener` | boolean | `true` | Whether supervised workers and task leaders with a requester consult their opener before asking you ([opening-sessions](../opening-sessions.md#settings)). |
 | `delegation.enabled` | boolean | `true` | Whether sessions may open sessions beside them. Off, a start is refused without ending those already running; it is off while the file cannot be read. |
 
 ## `[details]`

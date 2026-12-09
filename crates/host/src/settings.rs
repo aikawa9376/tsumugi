@@ -50,7 +50,10 @@ fn load_path(path: &Path) -> Settings {
 pub(crate) fn recover(error: String) -> Settings {
     tracing::warn!(%error, "settings unreadable; delegation is off until they are fixed");
     Settings {
-        delegation: DelegationSettings { enabled: false },
+        delegation: DelegationSettings {
+            enabled: false,
+            ask_opener: false,
+        },
         ..Settings::default()
     }
 }

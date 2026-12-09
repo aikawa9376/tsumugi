@@ -66,7 +66,9 @@ impl Drop for Background {
 
 /// The tools every session has, whoever started it.
 fn tools() -> Vec<Value> {
-    use super::protocol::{CloseSession, Ports, Rename, ReportDone, Send, Sessions, Start, Wait};
+    use super::protocol::{
+        AskOpener, CloseSession, Ports, Rename, ReportDone, Send, Sessions, Start, Wait,
+    };
     let tool = |name: &str, description: &str, schema: schemars::Schema| json!({"name": name, "description": description, "inputSchema": schema});
     vec![
         tool(
@@ -178,6 +180,11 @@ fn tools() -> Vec<Value> {
             "report_done",
             "Tell the session that opened you to supervise you, or that queued the task you lead, how your work ended: call it once, when your work is done or you cannot go on, with the outcome (succeeded or failed), a summary and the files you modified. Only a session opened as a supervised worker, or the leader of a task a session queued, can; it is refused for any other. The user can still read and steer this session.",
             schemars::schema_for!(ReportDone),
+        ),
+        tool(
+            "ask_opener",
+            "Put a question, with the choices you offer if there are some, to the session that opened you to supervise you, or that queued the task you lead, before you ask the user: it answers what is within your task, such as a technical judgment, trouble with the environment, a tool, the database, a worktree or a profile, or a procedural choice, and takes to the user what is the user's. Then `wait` for its answer, or end your turn: it reaches you between your turns and does not count as waiting on the user. Ask the user directly for a product decision, an external or irreversible operation, consent to merge into `main`, or what your opener told you to ask the user. It is refused, telling you to ask the user, when the user has turned it off, when no session supervises you or queued your task, or when that session has ended. It does not settle `report_done`.",
+            schemars::schema_for!(AskOpener),
         ),
         tool(
             "wait",
@@ -531,6 +538,7 @@ fn command(name: &str, arguments: Value) -> std::result::Result<Command, String>
         "rename_session" => Command::Rename(serde_json::from_value(arguments).map_err(parsed)?),
         "close_session" => Command::Close(serde_json::from_value(arguments).map_err(parsed)?),
         "report_done" => Command::ReportDone(serde_json::from_value(arguments).map_err(parsed)?),
+        "ask_opener" => Command::AskOpener(serde_json::from_value(arguments).map_err(parsed)?),
         "wait" => Command::Wait(serde_json::from_value(arguments).map_err(parsed)?),
         "timeline_tasks" => {
             Command::TimelineTasks(serde_json::from_value(arguments).map_err(parsed)?)
@@ -721,6 +729,19 @@ where
     }
 }
 
+/// What an error of the work host says to the agent that got it. A database a
+/// newer Tsumugi upgraded is unusable for every session until the work host
+/// and the database match, so retrying a call cannot help.
+fn told(error: &Error) -> String {
+    match error.code {
+        Code::Unsupported => format!(
+            "{error}\nTsumugi's MCP tools cannot work for any session until this work host and its database are \
+             of the same version, so do not retry them: tell the user this once, and carry on without them."
+        ),
+        _ => error.to_string(),
+    }
+}
+
 async fn tool_answer(
     daemon: &impl Daemon,
     command: std::result::Result<Command, String>,
@@ -730,7 +751,7 @@ async fn tool_answer(
         Ok(command) => daemon
             .ask(command, thread)
             .await
-            .map_err(|error| error.to_string()),
+            .map_err(|error| told(&error)),
         Err(error) => Err(error),
     };
     match answer {
@@ -1141,6 +1162,30 @@ mod tests {
                 _ => Value::Null,
             })
         }
+    }
+
+    #[derive(Clone)]
+    struct Failing(Code);
+
+    impl Daemon for Failing {
+        async fn ask(&self, _command: Command, _thread: Option<String>) -> Result<Value> {
+            Err(Error::new(self.0, "the database is of schema 99"))
+        }
+    }
+
+    #[tokio::test]
+    async fn a_store_a_newer_tsumugi_upgraded_tells_the_agent_not_to_retry_and_to_tell_the_user_once()
+     {
+        let answer = tool_answer(&Failing(Code::Unsupported), Ok(Command::Context), None).await;
+
+        assert_eq!(answer["isError"], true);
+        let text = answer["content"][0]["text"].as_str().unwrap();
+        assert!(text.starts_with("the database is of schema 99"), "{text}");
+        assert!(text.contains("any session"), "{text}");
+        assert!(text.contains("do not retry"), "{text}");
+        assert!(text.contains("tell the user this once"), "{text}");
+        let other = tool_answer(&Failing(Code::Storage), Ok(Command::Context), None).await;
+        assert_eq!(other["content"][0]["text"], "the database is of schema 99");
     }
 
     #[tokio::test]
@@ -1753,6 +1798,7 @@ mod tests {
                 "remove_resource",
                 "send",
                 "report_done",
+                "ask_opener",
                 "wait",
                 "sessions",
                 "ports",
