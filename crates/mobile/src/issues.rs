@@ -128,6 +128,8 @@ pub struct Overview {
 #[derive(Debug, Clone, Default, PartialEq, Eq, uniffi::Record)]
 pub struct Board {
     pub groups: Vec<IssueGroup>,
+    /// Details available by reference for issues taken off the lists.
+    pub hidden_groups: Vec<IssueGroup>,
     pub overview: Overview,
 }
 
@@ -314,7 +316,8 @@ impl Board {
 
 pub fn board(work: &WorkSnapshot) -> Board {
     Board {
-        groups: groups(work),
+        groups: groups(work, false),
+        hidden_groups: groups(work, true),
         overview: overview(work),
     }
 }
@@ -348,22 +351,31 @@ fn ordered<'a>(
     issues.into_iter().map(|issue| entry(work, issue))
 }
 
-fn groups(work: &WorkSnapshot) -> Vec<IssueGroup> {
-    let issues = &work.tree.local_issues;
+fn groups(work: &WorkSnapshot, hidden: bool) -> Vec<IssueGroup> {
+    let issues: Vec<_> = work
+        .tree
+        .local_issues
+        .iter()
+        .filter(|issue| issue.hidden == hidden)
+        .collect();
+    if hidden && issues.is_empty() {
+        return Vec::new();
+    }
     let mut groups: Vec<IssueGroup> = Vec::new();
     for project in &work.tree.projects {
         let tasks: Vec<_> = issues
             .iter()
-            .filter(|issue| !issue.hidden && issue.project.as_deref() == Some(&project.id))
+            .copied()
+            .filter(|issue| issue.project.as_deref() == Some(&project.id))
             .collect();
-        if project.archived && tasks.is_empty() {
+        if (project.archived || hidden) && tasks.is_empty() {
             continue;
         }
         groups.push(project_group(work, project, tasks));
     }
     // Tasks of a project the host no longer lists keep a group of their own.
     let mut orphans: BTreeMap<&str, Vec<&LocalIssue>> = BTreeMap::new();
-    for issue in issues.iter().filter(|issue| !issue.hidden) {
+    for &issue in &issues {
         if let Some(id) = issue.project.as_deref()
             && !work.tree.projects.iter().any(|project| project.id == id)
         {
@@ -392,12 +404,10 @@ fn groups(work: &WorkSnapshot) -> Vec<IssueGroup> {
         .collect();
     let mut directories: BTreeMap<PathBuf, (String, Vec<&LocalIssue>)> = workspaces
         .iter()
+        .filter(|_| !hidden)
         .map(|workspace| (workspace.root.clone(), (workspace.name.clone(), Vec::new())))
         .collect();
-    for issue in issues
-        .iter()
-        .filter(|issue| !issue.hidden && issue.project.is_none())
-    {
+    for issue in issues.into_iter().filter(|issue| issue.project.is_none()) {
         let home = workspaces
             .iter()
             .filter(|workspace| {
@@ -413,7 +423,13 @@ fn groups(work: &WorkSnapshot) -> Vec<IssueGroup> {
             .unwrap_or_else(|| issue.dir.clone());
         directories
             .entry(home)
-            .or_insert_with_key(|dir| (named(dir), Vec::new()))
+            .or_insert_with_key(|dir| {
+                let name = workspaces
+                    .iter()
+                    .find(|workspace| workspace.root == *dir)
+                    .map_or_else(|| named(dir), |workspace| workspace.name.clone());
+                (name, Vec::new())
+            })
             .1
             .push(issue);
     }
@@ -650,6 +666,20 @@ mod tests {
                 }));
             })
             .build()
+    }
+
+    #[test]
+    fn a_hidden_done_issue_keeps_its_details_for_references() {
+        let mut hidden = issue("old", "/old", None, LocalIssueState::Done, Priority::Normal);
+        hidden.hidden = true;
+        hidden.body = "Kept for later readers".into();
+        let board = board(&work(vec![hidden], &[("old", 19)]));
+
+        assert!(board.groups.iter().all(|group| group.issues.is_empty()));
+        let archived = &board.hidden_groups[0].issues[0];
+        assert_eq!(archived.number, 19);
+        assert_eq!(archived.state, "done");
+        assert_eq!(archived.body, "Kept for later readers");
     }
 
     #[test]

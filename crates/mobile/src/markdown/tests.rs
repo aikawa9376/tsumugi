@@ -171,3 +171,20 @@ fn an_address_inside_a_link_or_code_is_not_linked_again() {
     assert_eq!(spans[0].link.as_deref(), Some("https://b.dev"));
     assert!(spans.iter().find(|s| s.code).unwrap().link.is_none());
 }
+
+#[test]
+fn issue_numbers_survive_inline_styles_but_stay_out_of_code_blocks_and_links() {
+    let blocks = markdown(
+        "**#12** or `#19`, but **foo**#12 or https://x/#12 or [#19](https://x).\n\n```\n#19\n```"
+            .into(),
+    );
+    let BlockKind::Paragraph { spans } = &blocks[0].kind else {
+        panic!("expected a paragraph");
+    };
+    let found: Vec<_> = spans
+        .iter()
+        .filter_map(|span| span.issue_number.map(|n| (n, span.bold, span.code)))
+        .collect();
+    assert_eq!(found, [(12, true, false), (19, false, true)]);
+    assert!(matches!(&blocks[1].kind, BlockKind::Code { text, .. } if text.trim() == "#19"));
+}

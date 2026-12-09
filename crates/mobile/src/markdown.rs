@@ -5,6 +5,7 @@
 //! receives free of recursion.
 
 use pulldown_cmark::{Alignment, CodeBlockKind, Event, HeadingLevel, Options, Parser, Tag, TagEnd};
+use tsumugi_model::issue_references;
 
 /// A run of text in one style.
 #[derive(Debug, Clone, Default, PartialEq, Eq, uniffi::Record)]
@@ -16,6 +17,8 @@ pub struct Span {
     pub code: bool,
     /// Where tapping the text goes.
     pub link: Option<String>,
+    /// A candidate number, linked only when the phone has its issue record.
+    pub issue_number: Option<u64>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
@@ -249,7 +252,7 @@ impl Reader {
                 self.links.pop();
             }
             TagEnd::TableCell => {
-                let spans = std::mem::take(&mut self.spans);
+                let spans = with_issue_references(std::mem::take(&mut self.spans));
                 if let Some(table) = &mut self.table {
                     table.row.push(TableCell { spans });
                 }
@@ -290,6 +293,7 @@ impl Reader {
             strike: self.strike > 0,
             code: false,
             link: self.links.last().cloned(),
+            issue_number: None,
         }
     }
 
@@ -313,7 +317,7 @@ impl Reader {
         if self.table.is_some() || self.spans.is_empty() {
             return;
         }
-        let spans = merged(std::mem::take(&mut self.spans));
+        let spans = with_issue_references(std::mem::take(&mut self.spans));
         match self.heading.take() {
             Some(level) => self.push(BlockKind::Heading { level, spans }),
             None => self.push(BlockKind::Paragraph { spans }),
@@ -333,6 +337,51 @@ impl Reader {
         self.flush();
         self.blocks
     }
+}
+
+/// Check boundaries in the rendered words, which may continue in another style.
+fn with_issue_references(spans: Vec<Span>) -> Vec<Span> {
+    let spans = merged(spans);
+    let text: String = spans.iter().map(|span| span.text.as_str()).collect();
+    let mut numbers = issue_references(&text).peekable();
+    let mut out = Vec::new();
+    let mut start = 0;
+    for span in spans {
+        let end = start + span.text.len();
+        let mut offset = start;
+        while let Some((range, _)) = numbers.peek()
+            && range.start < end
+        {
+            let (range, number) = numbers.next().unwrap();
+            if range.end > end || span.link.is_some() {
+                continue;
+            }
+            if offset < range.start {
+                out.push(Span {
+                    text: text[offset..range.start].into(),
+                    ..span.clone()
+                });
+            }
+            offset = range.end;
+            out.push(Span {
+                text: text[range].into(),
+                issue_number: Some(number),
+                ..span.clone()
+            });
+        }
+        if offset < end {
+            if offset == start {
+                out.push(span);
+            } else {
+                out.push(Span {
+                    text: text[offset..end].into(),
+                    ..span
+                });
+            }
+        }
+        start = end;
+    }
+    out
 }
 
 /// Neighbouring spans of one style as one.
