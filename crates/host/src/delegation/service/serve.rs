@@ -8,7 +8,9 @@ use tsumugi_model::timeline::Timeline;
 use tsumugi_model::{Agent, LocalIssueAction, SessionId};
 
 use super::Context;
-use super::commands::{close, listed, prompted, record_timeline, rename, report_done, start, wait};
+use super::commands::{
+    ask_opener, close, listed, prompted, record_timeline, rename, report_done, start, wait,
+};
 use crate::delegation::{
     Code, Error, Message, Result, Session,
     protocol::{self, Command, Request, Response, VERSION},
@@ -154,6 +156,7 @@ async fn dispatch(context: &Context, request: Request) -> Result<Value> {
         Command::Rename(asked) => rename(context, &caller, asked).await,
         Command::Close(asked) => close(context, &caller, asked).await,
         Command::ReportDone(asked) => report_done(context, &caller, asked).await,
+        Command::AskOpener(asked) => ask_opener(context, &caller, asked).await,
         Command::Wait(asked) => wait(context, &caller, asked).await,
         Command::Prompted { cleared } => prompted(context, &caller, cleared).await,
         Command::Here { dir } => super::moves::here(context, &caller, dir).await,

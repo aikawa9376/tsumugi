@@ -12,9 +12,12 @@ use super::{
 
 /// What `workers.event` holds once the worker reported itself: the last word,
 /// after which nothing more is said of it.
-const REPORTED: &str = "reported";
+pub(super) const REPORTED: &str = "reported";
 /// What it holds once the worker's session ended without a report.
-const ENDED: &str = "ended";
+pub(super) const ENDED: &str = "ended";
+/// What it holds once the worker put a question to its opener and has not
+/// worked on since an answer reached it.
+pub(super) const ASKING: &str = "asking";
 
 /// How a worker stands, as far as it is told of.
 #[derive(Debug, PartialEq, Eq)]
@@ -238,6 +241,18 @@ impl Store {
             let Some(standing) = standing.filter(|standing| standing.key() != was) else {
                 continue;
             };
+            // A worker that asked its opener stands by for the answer: its
+            // turn ending, or work behind it, is not a stop until an answer
+            // reached it and it worked on.
+            if was == ASKING
+                && match standing {
+                    Standing::TurnEnded { .. } | Standing::Lingering => true,
+                    Standing::Working => !answered(&transaction, worker)?,
+                    _ => false,
+                }
+            {
+                continue;
+            }
             if let Some(body) = standing.told(&was) {
                 let opener = opener_of(&transaction, worker)?;
                 if !opener.ended {
@@ -292,8 +307,23 @@ impl Store {
     }
 }
 
+/// Whether a message reached `worker` since it last asked its opener.
+fn answered(connection: &rusqlite::Connection, worker: SessionId) -> Result<bool> {
+    Ok(connection.query_row(
+        "SELECT EXISTS (
+             SELECT 1 FROM messages
+             WHERE recipient = ?1 AND delivered = 1 AND seq > COALESCE(
+                 (SELECT MAX(seq) FROM messages WHERE sender = ?1 AND body LIKE 'worker_question%'), 0))",
+        [worker.to_string()],
+        |row| row.get(0),
+    )?)
+}
+
 /// What was last told of `worker`, none when no session supervises it.
-fn event_of(connection: &rusqlite::Connection, worker: SessionId) -> Result<Option<String>> {
+pub(super) fn event_of(
+    connection: &rusqlite::Connection,
+    worker: SessionId,
+) -> Result<Option<String>> {
     Ok(connection
         .query_row(
             "SELECT event FROM workers WHERE session = ?1",
@@ -304,7 +334,7 @@ fn event_of(connection: &rusqlite::Connection, worker: SessionId) -> Result<Opti
 }
 
 /// The session that opened `worker`.
-fn opener_of(connection: &rusqlite::Connection, worker: SessionId) -> Result<Session> {
+pub(super) fn opener_of(connection: &rusqlite::Connection, worker: SessionId) -> Result<Session> {
     let parent = session(connection, worker)?
         .and_then(|record| record.parent)
         .ok_or_else(|| Error::new(Code::NotFound, "the session has no opener"))?;
@@ -694,5 +724,151 @@ mod tests {
         assert_eq!(second.body, "one more thing");
         assert!(store.take_next(supervisor).unwrap().is_none());
         assert!(store.next_undelivered(supervisor).unwrap().is_none());
+    }
+
+    fn asked(store: &mut Store, worker: SessionId, question: &str) -> Result<MessageId> {
+        store
+            .ask_opener(worker, question, &[], None)
+            .map(|(id, _)| id)
+    }
+
+    #[test]
+    fn a_worker_s_question_reaches_its_supervisor_with_who_asked_and_the_choices() {
+        let (_dir, mut store) = store();
+        let (supervisor, worker) = supervised(&mut store);
+        let code = store.known(worker).unwrap().code;
+
+        store
+            .ask_opener(
+                worker,
+                "Which profile do I use?",
+                &["fast".into(), "slow".into()],
+                None,
+            )
+            .unwrap();
+
+        let told = told(&mut store, supervisor);
+        assert_eq!(told.len(), 1);
+        let body = &told[0];
+        assert!(body.starts_with("worker_question\n"), "{body}");
+        assert!(body.contains(&format!("from: worker ({code})")), "{body}");
+        assert!(body.contains("question: Which profile do I use?"), "{body}");
+        assert!(body.contains("- fast\n- slow"), "{body}");
+        assert!(body.contains("`send`"), "{body}");
+        assert!(!body.contains("task:"), "{body}");
+    }
+
+    #[test]
+    fn a_blank_question_is_refused_and_tells_nothing() {
+        let (_dir, mut store) = store();
+        let (supervisor, worker) = supervised(&mut store);
+
+        let refused = asked(&mut store, worker, "  \n").unwrap_err();
+
+        assert_eq!(refused.code, Code::Invalid);
+        assert!(told(&mut store, supervisor).is_empty());
+    }
+
+    #[test]
+    fn a_session_nobody_supervises_has_no_opener_to_ask() {
+        let (_dir, mut store) = store();
+        let opener = register(&mut store, None, "opener");
+        let opened = register(&mut store, Some(opener), "opened");
+        let alone = register(&mut store, None, "alone");
+
+        for caller in [opened, alone] {
+            let refused = asked(&mut store, caller, "Which?").unwrap_err();
+            assert_eq!(refused.code, Code::Refused);
+            assert!(
+                refused.message.contains("ask the user"),
+                "{}",
+                refused.message
+            );
+        }
+        assert!(told(&mut store, opener).is_empty());
+    }
+
+    #[test]
+    fn a_worker_whose_supervisor_ended_is_told_to_ask_the_user() {
+        let (_dir, mut store) = store();
+        let (supervisor, worker) = supervised(&mut store);
+        store.end(supervisor).unwrap();
+
+        let refused = asked(&mut store, worker, "Which?").unwrap_err();
+
+        assert_eq!(refused.code, Code::Refused);
+        assert!(
+            refused.message.contains("ask the user"),
+            "{}",
+            refused.message
+        );
+    }
+
+    #[test]
+    fn asking_does_not_settle_the_report() {
+        let (_dir, mut store) = store();
+        let (supervisor, worker) = supervised(&mut store);
+
+        asked(&mut store, worker, "One?").unwrap();
+        asked(&mut store, worker, "Two?").unwrap();
+        store.report_done(worker, "succeeded", "done", &[]).unwrap();
+
+        assert_eq!(told(&mut store, supervisor).len(), 3);
+    }
+
+    #[test]
+    fn a_worker_that_ends_its_turn_after_asking_is_not_told_as_stopped_until_it_works_again() {
+        let (_dir, mut store) = store();
+        let (supervisor, worker) = supervised(&mut store);
+        follow(&mut store, worker, State::Working);
+        asked(&mut store, worker, "Which?").unwrap();
+        assert_eq!(told(&mut store, supervisor).len(), 1);
+
+        // The call returns, the turn ends, and the worker stands idle.
+        follow(&mut store, worker, State::Working);
+        follow(&mut store, worker, State::Idle);
+        follow(&mut store, worker, State::Done);
+        assert!(told(&mut store, supervisor).is_empty());
+
+        // The answer is taken and the worker works on, then ends its turn.
+        store.send(supervisor, worker, "Take fast").unwrap();
+        store.take_next(worker).unwrap().unwrap();
+        follow(&mut store, worker, State::Working);
+        follow(&mut store, worker, State::Idle);
+        let told = told(&mut store, supervisor);
+        assert_eq!(told.len(), 1);
+        assert!(told[0].contains("event: turn_ended"), "{told:?}");
+    }
+
+    #[test]
+    fn a_worker_that_asked_still_working_before_any_answer_is_not_taken_for_resumed() {
+        let (_dir, mut store) = store();
+        let (supervisor, worker) = supervised(&mut store);
+        follow(&mut store, worker, State::Working);
+        asked(&mut store, worker, "Which?").unwrap();
+        told(&mut store, supervisor);
+
+        follow(&mut store, worker, State::Working);
+        follow(&mut store, worker, State::Idle);
+
+        assert!(told(&mut store, supervisor).is_empty());
+    }
+
+    #[test]
+    fn a_worker_that_asked_is_still_told_when_it_waits_on_the_user_fails_or_ends() {
+        let (_dir, mut store) = store();
+        let (supervisor, worker) = supervised(&mut store);
+        follow(&mut store, worker, State::Working);
+        asked(&mut store, worker, "Which?").unwrap();
+        told(&mut store, supervisor);
+
+        follow(&mut store, worker, State::Waiting(Wait::Input));
+        store.end(worker).unwrap();
+        store.follow_workers(&[], &none()).unwrap();
+
+        let told = told(&mut store, supervisor);
+        assert_eq!(told.len(), 2);
+        assert!(told[0].contains("event: waiting"), "{told:?}");
+        assert!(told[1].contains("event: ended"), "{told:?}");
     }
 }

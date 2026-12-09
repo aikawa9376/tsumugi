@@ -734,6 +734,98 @@ mod tests {
         assert!(refused.unwrap_err().message.contains("has ended"));
     }
 
+    /// A task queued by `asker`, begun and led by a new session.
+    fn led(dir: &tempfile::TempDir, store: &mut Store, asker: Option<&Asker>) -> SessionId {
+        let leader = plain(store, "Leader");
+        let id = queue(dir, store, asker);
+        store.begin_local_issue(&id).unwrap();
+        store.attach_local_issue(&id, leader).unwrap();
+        leader
+    }
+
+    #[test]
+    fn the_leader_asks_the_requester_with_the_task_and_may_still_report_afterwards() {
+        let (dir, mut store) = store();
+        let chat = plain(&mut store, "Asker");
+        let leader = led(&dir, &mut store, Some(&asker(chat, None)));
+        let code = store.known(leader).unwrap().code;
+
+        store
+            .ask_opener(leader, "Merge now?", &["yes".into(), "no".into()], None)
+            .unwrap();
+        store
+            .ask_opener(leader, "And the docs?", &[], None)
+            .unwrap();
+        store
+            .report_done(leader, "succeeded", "Merged", &[])
+            .unwrap();
+
+        let told = inbox(&mut store, chat);
+        assert_eq!(told.len(), 3);
+        assert!(told[0].starts_with("worker_question\n"), "{told:?}");
+        assert!(told[0].contains("task: #1 Review the cart"), "{}", told[0]);
+        assert!(
+            told[0].contains(&format!("from: Leader ({code})")),
+            "{}",
+            told[0]
+        );
+        assert!(told[0].contains("question: Merge now?"), "{}", told[0]);
+        assert!(told[0].contains("- yes\n- no"), "{}", told[0]);
+        assert!(told[2].starts_with("worker_done\n"), "{told:?}");
+    }
+
+    #[test]
+    fn the_leader_s_question_follows_the_requester_bot_to_its_current_home_chat() {
+        let (dir, mut store) = store();
+        let old = home_chat(&mut store, "Old Home Chat");
+        let leader = led(&dir, &mut store, Some(&asker(old, Some("b1"))));
+        store.end(old).unwrap();
+        let new = home_chat(&mut store, "New Home Chat");
+
+        let (_, to) = store.ask_opener(leader, "Which?", &[], None).unwrap();
+
+        assert_eq!(to.id, new);
+        assert_eq!(inbox(&mut store, new).len(), 1);
+        assert!(inbox(&mut store, old).is_empty());
+    }
+
+    #[test]
+    fn the_leader_asks_the_session_it_is_given_in_place_of_the_one_that_sleeps() {
+        let (dir, mut store) = store();
+        let chat = plain(&mut store, "Asker");
+        let woken = plain(&mut store, "Woken");
+        let leader = led(&dir, &mut store, Some(&asker(chat, None)));
+
+        store
+            .ask_opener(leader, "Which?", &[], Some(woken))
+            .unwrap();
+
+        assert_eq!(inbox(&mut store, woken).len(), 1);
+        assert!(inbox(&mut store, chat).is_empty());
+    }
+
+    #[test]
+    fn a_leader_whose_requester_ended_with_no_home_chat_or_who_has_none_is_told_to_ask_the_user() {
+        let (dir, mut store) = store();
+        let ended = plain(&mut store, "Asker");
+        let by_session = led(&dir, &mut store, Some(&asker(ended, None)));
+        store.end(ended).unwrap();
+        let bot = home_chat(&mut store, "Home Chat");
+        let by_bot = led(&dir, &mut store, Some(&asker(bot, Some("b1"))));
+        store.end(bot).unwrap();
+        let nobody = led(&dir, &mut store, None);
+
+        for leader in [by_session, by_bot, nobody] {
+            let refused = store.ask_opener(leader, "Which?", &[], None).unwrap_err();
+            assert_eq!(refused.code, Code::Refused);
+            assert!(
+                refused.message.contains("ask the user"),
+                "{}",
+                refused.message
+            );
+        }
+    }
+
     #[test]
     fn a_database_of_version_34_gains_requesters_and_keeps_its_tasks() {
         let mut db = rusqlite::Connection::open_in_memory().unwrap();

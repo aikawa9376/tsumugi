@@ -762,6 +762,56 @@ pub(super) async fn report_done(
     answer(protocol::Reported { reported })
 }
 
+/// Put the caller's question to the session above it, waking that session
+/// when it sleeps.
+pub(super) async fn ask_opener(
+    context: &Context,
+    caller: &Session,
+    asked: protocol::AskOpener,
+) -> Result<Value> {
+    if asked.question.trim().is_empty() {
+        return Err(Error::new(Code::Invalid, "the question is empty"));
+    }
+    if !context.settings()?.delegation.ask_opener {
+        return Err(Error::new(
+            Code::Refused,
+            "the user has turned off asking the session above you; ask the user directly",
+        ));
+    }
+    let id = caller.id;
+    let above = context
+        .call(move |store| store.question_recipient(id))
+        .await?;
+    // A session asleep is woken to take the question, which then goes to the
+    // session that stands for it.
+    let woken = match above.rest {
+        Some(tsumugi_model::Rest::Hibernated) => Some(
+            crate::restore::restart(above.id)
+                .await
+                .map_err(|why| {
+                    Error::new(
+                        Code::Refused,
+                        format!(
+                            "{} sleeps and could not be woken: {why}; ask the user directly",
+                            above.name
+                        ),
+                    )
+                })?
+                .id,
+        ),
+        _ => None,
+    };
+    let (question, options) = (asked.question, asked.options);
+    let (asked, to) = context
+        .call(move |store| store.ask_opener(id, &question, &options, woken))
+        .await?;
+    answer(protocol::Asked {
+        asked,
+        to: to.code.to_string(),
+        name: to.name,
+    })
+}
+
 /// How long a session waits when it says nothing, and the longest it may.
 const WAITING: Duration = Duration::from_secs(300);
 const WAITING_AT_MOST: Duration = Duration::from_secs(3600);

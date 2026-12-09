@@ -1119,6 +1119,91 @@ async fn a_second_report_is_refused_and_tells_the_opener_nothing_more() {
     assert_eq!(count, 1);
 }
 
+fn question(text: &str, options: &[&str]) -> protocol::AskOpener {
+    protocol::AskOpener {
+        question: text.into(),
+        options: options.iter().map(|option| (*option).into()).collect(),
+    }
+}
+
+#[test]
+fn asking_the_opener_acts_for_the_session() {
+    assert!(Command::AskOpener(question("Which?", &[])).acts());
+}
+
+#[tokio::test]
+async fn a_worker_s_question_reaches_its_supervisor_and_the_reply_reaches_the_worker_waiting() {
+    let (_dir, context, supervisor, _) = conversation_watch("lead");
+    let worker = worker_of(&context, &supervisor).await;
+
+    let answered = ask_opener(&context, &worker, question("Which?", &["a", "b"]))
+        .await
+        .unwrap();
+
+    assert_eq!(answered["to"], supervisor.code.to_string());
+    let heard = context
+        .call(move |store| store.next_undelivered(supervisor.id))
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(heard.sender, Some(worker.id));
+    assert!(
+        heard.body.starts_with("worker_question\n"),
+        "{}",
+        heard.body
+    );
+    assert!(heard.body.contains("- a\n- b"), "{}", heard.body);
+    let (supervisor_id, worker_id) = (supervisor.id, worker.id);
+    context
+        .call(move |store| store.send(supervisor_id, worker_id, "Take a").map(|_| ()))
+        .await
+        .unwrap();
+    let waited = wait(
+        &context,
+        &worker,
+        protocol::Wait {
+            timeout_seconds: Some(1),
+        },
+    )
+    .await
+    .unwrap();
+    assert!(
+        waited["message"]["content"]
+            .as_str()
+            .unwrap()
+            .ends_with("Take a"),
+        "{waited}"
+    );
+}
+
+#[tokio::test]
+async fn asking_the_opener_is_refused_for_a_blank_question_an_unsupervised_session_and_when_it_is_off()
+ {
+    let (_dir, mut context, supervisor, _) = conversation_watch("lead");
+    let worker = worker_of(&context, &supervisor).await;
+
+    let blank = ask_opener(&context, &worker, question(" ", &[]))
+        .await
+        .unwrap_err();
+    let alone = ask_opener(&context, &supervisor, question("Which?", &[]))
+        .await
+        .unwrap_err();
+    with_settings(&mut context, "[delegation]\nask_opener = false\n");
+    let off = ask_opener(&context, &worker, question("Which?", &[]))
+        .await
+        .unwrap_err();
+
+    assert_eq!(blank.code, Code::Invalid);
+    assert_eq!(alone.code, Code::Refused);
+    assert_eq!(off.code, Code::Refused);
+    assert!(off.message.contains("ask the user"), "{}", off.message);
+    let count = context
+        .call(move |store| Ok(store.messages_of(supervisor.id)?.len()))
+        .await
+        .unwrap();
+    assert_eq!(count, 0);
+}
+
 #[tokio::test]
 async fn waiting_answers_with_the_oldest_message_and_takes_it_for_good() {
     let (_dir, context, supervisor, _) = conversation_watch("lead");

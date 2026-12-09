@@ -21,6 +21,7 @@ mod checkpoints;
 mod issues;
 mod order;
 mod projects;
+mod questions;
 mod requesters;
 pub use bots::BotChange;
 pub use projects::Claim;
