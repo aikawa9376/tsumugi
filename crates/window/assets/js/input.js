@@ -107,7 +107,8 @@ const optionIsAlt = () => {
 // without using them; taking focus from a list closes it as it opens.
 const typesIn = (a) => (a instanceof HTMLInputElement || a instanceof HTMLTextAreaElement || a instanceof HTMLSelectElement)
   && a !== t && a.isConnected && !a.readOnly && !a.disabled && a.getClientRects().length > 0;
-const panelControl = (a) => a instanceof Element && a.matches('.turn-snapshots button:not(:disabled)');
+const panelControl = (a) => a instanceof Element && a.tagName === 'BUTTON' && a.isConnected
+  && !a.disabled && a.getClientRects().length > 0 && a.closest('.turn-snapshots');
 const take = () => {
   if (!current()) return;
   const a = document.activeElement;
