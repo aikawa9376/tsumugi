@@ -8,7 +8,10 @@ mod models;
 mod past;
 mod rpc;
 mod transcript;
+mod trusted;
 mod usage;
+
+pub(crate) use trusted::trust;
 
 pub struct Codex;
 

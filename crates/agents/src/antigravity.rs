@@ -18,7 +18,10 @@ mod send;
 
 pub use send::{ADDRESS, CSRF, Endpoint};
 mod transcript;
+mod trusted;
 mod usage;
+
+pub(crate) use trusted::trust;
 
 /// Where Antigravity CLI keeps its conversations, transcripts and prompt
 /// history under `home`. `agy` takes no environment variable to relocate it.
