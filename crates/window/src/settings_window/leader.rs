@@ -142,6 +142,16 @@ pub(super) fn LeaderPane(
                     onchange: set_number::<u32>(change, |s, n| s.leader.max_workers = n),
                 }
             }
+            SettingRow {
+                label: "Consult opener first",
+                hint: "Supervised workers and task leaders with a requester ask their opener before asking you.",
+                Toggle {
+                    checked: now.delegation.ask_opener,
+                    onchange: move |on: bool| {
+                        change(Box::new(move |s: &mut Settings| s.delegation.ask_opener = on));
+                    },
+                }
+            }
         }
         SettingGroup { title: "Worker tiers",
             for tier in Tier::ALL {
