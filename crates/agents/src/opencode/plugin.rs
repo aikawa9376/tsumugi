@@ -260,11 +260,27 @@ const [, , plugin, told, tools] = process.argv;
 const { readFileSync } = await import("node:fs");
 const { default: definition } = await import(plugin);
 const hooks = {};
+let release, settle;
+const ready = new Promise((resolve) => { release = resolve; });
+const settled = new Promise((resolve) => { settle = resolve; });
 const ctx = {
     options: {},
     shell: { hook: async () => {} },
     tool: { hook: async (name, hook) => (hooks[name] = hook) },
-    event: { subscribe: () => ({ async *[Symbol.asyncIterator]() {} }) },
+    event: { subscribe: () => ({
+        async *[Symbol.asyncIterator]() {
+            await ready;
+            yield { type: "session.created", data: { sessionID: "main" } };
+            yield { type: "session.created", data: { sessionID: "child", parentID: "main" } };
+            for (const [sessionID, type] of [
+                ["main", "idle"], ["main", "busy"], ["child", "idle"],
+                ["main", "idle"], ["main", "idle"],
+            ]) {
+                yield { type: "session.status", data: { sessionID, status: { type } } };
+            }
+            settle();
+        }
+    }) },
     session: { prompt: async () => {} },
 };
 const stop = await definition.setup(ctx);
@@ -276,6 +292,8 @@ for (const [tool, input] of JSON.parse(tools)) {
     await hooks["execute.after"]({ tool, input, status: "completed", result: {} });
     seen.push(now());
 }
+release();
+await settled;
 await stop();
 console.log(JSON.stringify(seen));
 process.exit(0);
@@ -286,12 +304,14 @@ process.exit(0);
     fn tsumugi_is_told_of_each_file_a_tool_writes_before_and_after_it_and_of_no_other() {
         let dir = tempfile::tempdir().unwrap();
         let told = dir.path().join("told");
+        let snapshots = dir.path().join("snapshots");
         // It answers late, so a hook that does not wait for it is caught.
         let (_bin, tsumugi) = crate::testing::program(
             "tsumugi",
             &format!(
-                "[ \"$2\" = writing ] || exit 0\nsleep 0.2\n{{ cat; echo; }} >> {}",
-                told.display()
+                "case \"$2\" in writing) out={} ;; hook) out={} ;; *) exit 0 ;; esac\nsleep 0.2\n{{ cat; echo; }} >> \"$out\"",
+                told.display(),
+                snapshots.display()
             ),
         );
         let script = dir.path().join("index.mjs");
@@ -346,6 +366,10 @@ process.exit(0);
         );
         assert_eq!(lines(5)[3]["call"], patched["call"]);
         assert_eq!(lines(5)[3]["done"], true);
+        assert_eq!(
+            std::fs::read_to_string(snapshots).unwrap(),
+            "{\"hook_event_name\":\"TurnSnapshot\"}\n"
+        );
     }
 
     #[test]

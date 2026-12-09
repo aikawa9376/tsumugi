@@ -154,6 +154,34 @@ pub(super) fn PartView(
                 }
             }
         }
+        Component::TurnSnapshots => {
+            let details = app.details.read();
+            let hosts = app.hosts.read();
+            let work = hosts.work(&environment);
+            let Some((session, read)) = shown_session(&details, work).and_then(|session| {
+                let read = work?
+                    .details
+                    .sessions
+                    .get(&session.id)?
+                    .turn_snapshots
+                    .as_ref()?;
+                (worktree.as_ref() == Some(&read.worktree)).then_some((session, read))
+            }) else {
+                return rsx! {};
+            };
+            let key = format!("{}-{}", session.id, read.worktree.display());
+            rsx! {
+                super::turn_snapshots::SnapshotList {
+                    key: "{key}",
+                    session: session.clone(),
+                    read: read.clone(),
+                    environment,
+                    now_ms,
+                    selected: selected == Some(base),
+                    on_open: move |_| app.dispatch(Msg::DetailsClick(base)),
+                }
+            }
+        }
         Component::Changes => {
             rsx! { Changed { rows, said: part.said.clone(), base, selected, worktree, kind } }
         }

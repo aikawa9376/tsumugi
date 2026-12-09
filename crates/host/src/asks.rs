@@ -118,6 +118,11 @@ async fn answer(watched: &Watched, judged: &watch::Sender<Judged>, ask: Ask) -> 
             comment,
             status,
         } => crate::checkpoints::set(watched, worktree, comment, status).await,
+        Ask::RewindTurn {
+            session,
+            worktree,
+            number,
+        } => crate::turn_snapshots::rewind(watched, &session, &worktree, number).await,
         Ask::SaveSchedule(new) => crate::schedules::save(watched, new).await,
         Ask::EditSchedule { id, edit } => crate::schedules::edit(watched, id, edit).await,
         Ask::SetScheduleEnabled { id, enabled } => {

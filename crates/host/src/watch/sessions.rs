@@ -24,6 +24,7 @@ pub(super) async fn watch(mut watched: Watched) {
     let mut cache: HashMap<PathBuf, (Instant, Option<Worktree>)> = HashMap::new();
     let mut lists: HashMap<PathBuf, (Instant, Vec<Worktree>)> = HashMap::new();
     let mut ran = Ran::default();
+    let mut turns = crate::turn_snapshots::Observed::default();
     let mut quiet = crate::hibernation::Quiet::default();
     let mut notices = crate::notices::Kept::open(&crate::paths::instance_state());
     loop {
@@ -34,6 +35,7 @@ pub(super) async fn watch(mut watched: Watched) {
         }
         match read_sessions(&daemon, &watched.inputs()).await {
             Ok((mut sessions, terminals)) => {
+                turns.look(&sessions).await;
                 let issue_dirs = match crate::local_issues::advance(&watched, &mut sessions).await {
                     Ok(dirs) => dirs,
                     Err(error) => {

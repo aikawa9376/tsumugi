@@ -589,6 +589,20 @@ mod tests {
     }
 
     #[test]
+    fn a_rewind_names_the_session_and_worktree_and_is_a_mutation() {
+        let ask = crate::Ask::RewindTurn {
+            session: "s".into(),
+            worktree: "/work".into(),
+            number: 2,
+        };
+        assert!(ask.mutates());
+        round_trips(Request::Ask {
+            asked: 1,
+            ask: Box::new(ask),
+        });
+    }
+
+    #[test]
     fn every_request_round_trips() {
         round_trips(Request::Hello {
             versions: vec![Version(1), Version(2)],
@@ -601,6 +615,7 @@ mod tests {
             conversations: BTreeSet::from(["s".into(), "other".into()]),
             details: true,
             overview: true,
+            turn_snapshots: true,
             suggestions: BTreeSet::from(["s".into()]),
             repositories: vec![RepositorySight {
                 worktree: "/w".into(),

@@ -177,6 +177,7 @@ struct Shown {
     /// Whether the window can read the suggested prompts of a session, which
     /// are left out of what it is sent when it cannot.
     reads_suggestions: bool,
+    reads_turn_snapshots: bool,
 }
 
 impl Shown {
@@ -191,9 +192,13 @@ impl Shown {
             unlist_hidden(&mut work.0.tree.local_issues);
         }
         let reads_suggestions = version >= SUGGESTIONS;
-        if !reads_suggestions {
-            for read in work.0.details.sessions.values_mut() {
+        let reads_turn_snapshots = version >= tsumugi_protocol::TURN_SNAPSHOTS;
+        for read in work.0.details.sessions.values_mut() {
+            if !reads_suggestions {
                 read.suggestions = None;
+            }
+            if !reads_turn_snapshots {
+                read.turn_snapshots = None;
             }
         }
         Self {
@@ -202,6 +207,7 @@ impl Shown {
             reads_hidden,
             reads_appends: version >= TRANSCRIPT_APPEND,
             reads_suggestions,
+            reads_turn_snapshots,
             ..Self::default()
         }
     }
@@ -747,12 +753,17 @@ impl Host {
         let reads_hidden = shown.reads_hidden;
         let reads_appends = shown.reads_appends;
         let reads_suggestions = shown.reads_suggestions;
+        let reads_turn_snapshots = shown.reads_turn_snapshots;
         let work = &mut shown.work;
         let changes: Vec<Change> = changes
             .into_iter()
             .filter(|change| {
                 reads_suggestions
                     || !matches!(change, Change::Details(DetailsChange::Suggestions { .. }))
+            })
+            .filter(|change| {
+                reads_turn_snapshots
+                    || !matches!(change, Change::Details(DetailsChange::TurnSnapshots { .. }))
             })
             .map(|mut change| {
                 if let (false, Change::Tree(TreeChange::Schedules { schedules })) =
@@ -986,6 +997,9 @@ fn details_in_sight(change: &DetailsChange, sight: &Sight) -> bool {
         | DetailsChange::Ports { session, .. }
         | DetailsChange::Timeline { session, .. } => sight.session.as_ref() == Some(session),
         DetailsChange::Suggestions { session, .. } => sight.suggestions.contains(session),
+        DetailsChange::TurnSnapshots { session, .. } => {
+            sight.turn_snapshots && sight.session.as_ref() == Some(session)
+        }
         DetailsChange::SessionLeft { session } => {
             sight.session.as_ref() == Some(session)
                 || sight.conversations.contains(session)

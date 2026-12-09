@@ -32,6 +32,7 @@ export default {
 			session: process.env[SESSION] || undefined,
 			waiting: [],
 			handing: false,
+			busy: undefined,
 			listener: undefined,
 			stopped: false,
 		};
@@ -55,6 +56,14 @@ export default {
 			for await (const event of ctx.event.subscribe({ signal: controller.signal })) {
 				if (event.type === "session.created" && event.data && !event.data.parentID) {
 					state.session = event.data.sessionID ?? state.session;
+				}
+				if (delegated && event.type === "session.status" && state.session && event.data?.sessionID === state.session) {
+					if (event.data.status?.type === "busy") {
+						state.busy = state.session;
+					} else if (event.data.status?.type === "idle" && state.busy === state.session) {
+						state.busy = undefined;
+						await tell("hook", { hook_event_name: "TurnSnapshot" });
+					}
 				}
 				if (event.type.startsWith("session.")) hand(ctx, state);
 			}
@@ -108,23 +117,22 @@ async function follow(ctx) {
 		if (paths.length === 0) return;
 		const write = { tool: event.tool, call: `opencode-${process.pid}-${++writes}`, paths };
 		running.push(write);
-		await tell({ call: write.call, done: false, cwd: process.cwd(), paths });
+		await tell("writing", { call: write.call, done: false, cwd: process.cwd(), paths });
 	});
 	await ctx.tool.hook("execute.after", async (event) => {
 		const at = running.findIndex((write) => write.tool === event.tool);
 		if (at < 0) return;
 		const [write] = running.splice(at, 1);
-		await tell({ call: write.call, done: true, cwd: process.cwd(), paths: write.paths });
+		await tell("writing", { call: write.call, done: true, cwd: process.cwd(), paths: write.paths });
 	});
 }
 
 /**
- * Tells tsumugi of a write as `told` says, waiting until it has read the
- * files, and never holding the tool longer.
+ * Tells tsumugi of a tool write or the end of the displayed session's turn.
  */
-function tell(told) {
+function tell(verb, told) {
 	return new Promise((resolve) => {
-		const child = spawn(TSUMUGI, ["mcp", "writing"], { stdio: ["pipe", "ignore", "ignore"] });
+		const child = spawn(TSUMUGI, ["mcp", verb], { stdio: ["pipe", "ignore", "ignore"] });
 		const timer = setTimeout(() => child.kill(), WRITING_MS);
 		const end = () => {
 			clearTimeout(timer);

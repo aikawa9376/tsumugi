@@ -14,7 +14,11 @@ class Element {
   addEventListener() {}
   appendChild() {}
   getClientRects() { return [1]; }
-  closest(selector) { return selector === '.dialog' && this.dialog ? this.dialog : null; }
+  closest(selector) {
+    if (selector === '.dialog') return this.dialog ?? null;
+    if (selector === '.turn-snapshots') return this.snapshotPanel ?? null;
+    return null;
+  }
   focus() { document.activeElement = this; }
 }
 class HTMLInputElement extends Element {}
@@ -71,6 +75,16 @@ assert.equal(document.activeElement, hidden, 'a disabled field returns focus');
 document.activeElement = new Element();
 take();
 assert.equal(document.activeElement, hidden, 'ordinary page chrome returns focus');
+
+const snapshotButton = new Element();
+snapshotButton.tagName = 'BUTTON';
+snapshotButton.snapshotPanel = new Element();
+document.activeElement = snapshotButton;
+take();
+assert.equal(document.activeElement, snapshotButton, 'a snapshot button keeps focus');
+snapshotButton.disabled = true;
+take();
+assert.equal(document.activeElement, hidden, 'a disabled snapshot button returns focus');
 
 // MC_ESC taps Control, selects the Latin input source, then sends Escape.
 // The input-source key must reach the IME without breaking an app sequence.

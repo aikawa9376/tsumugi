@@ -332,6 +332,7 @@ pub async fn prepare(
         return Err(refused);
     }
     let recorded = record(root, settings, &mut request, parent).await?;
+    let cwd = request.cwd.clone();
     match crate::execution::resolve(settings, request, program) {
         Ok(resolved) => {
             // Known from the start for an agent whose conversation Tsumugi
@@ -344,6 +345,9 @@ pub async fn prepare(
                 })
                 .await
                 .map_err(|error| error.to_string())?;
+            }
+            if let Err(error) = crate::turn_snapshots::prepare(root, recorded.id, &cwd).await {
+                tracing::warn!(%error, dir = %cwd.display(), "cannot save the starting worktree");
             }
             Ok((resolved, recorded))
         }

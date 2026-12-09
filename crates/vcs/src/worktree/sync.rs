@@ -53,8 +53,8 @@ pub async fn begin(main: &Path) -> Result<Before> {
 /// through an index of its own so the checkout's is left alone.
 pub async fn snapshot(dir: &Path) -> Result<String> {
     let index = Index::new(dir).await?;
-    git(dir, &["add", "--all", "."], Some(&index.0)).await?;
-    Ok(git(dir, &["write-tree"], Some(&index.0))
+    git(dir, &["add", "--all", "."], Some(&index)).await?;
+    Ok(git(dir, &["write-tree"], Some(&index))
         .await?
         .trim()
         .to_owned())
@@ -153,10 +153,10 @@ async fn head(dir: &Path) -> Result<String> {
 }
 
 /// An index file of its own, removed once it is dropped.
-struct Index(PathBuf);
+pub(crate) struct Index(PathBuf);
 
 impl Index {
-    async fn new(dir: &Path) -> Result<Self> {
+    pub(crate) async fn new(dir: &Path) -> Result<Self> {
         let git_dir = git(dir, &["rev-parse", "--absolute-git-dir"], None).await?;
         let path = Path::new(git_dir.trim()).join(format!(
             "tsumugi-sync-{}.index",
@@ -172,24 +172,9 @@ impl Drop for Index {
     }
 }
 
-async fn git(dir: &Path, args: &[&str], index: Option<&Path>) -> Result<String> {
-    let mut process = tokio::process::Command::new("git");
-    process
-        .args(args)
-        .current_dir(dir)
-        .stdin(Stdio::null())
-        .kill_on_drop(true);
-    for key in [
-        "GIT_DIR",
-        "GIT_WORK_TREE",
-        "GIT_INDEX_FILE",
-        "GIT_COMMON_DIR",
-    ] {
-        process.env_remove(key);
-    }
-    if let Some(index) = index {
-        process.env("GIT_INDEX_FILE", index);
-    }
+async fn git(dir: &Path, args: &[&str], index: Option<&Index>) -> Result<String> {
+    let mut process = git_command(dir, index);
+    process.args(args).stdin(Stdio::null());
     let output = tokio::time::timeout(Duration::from_secs(60), process.output())
         .await
         .map_err(|_| "git timed out".to_owned())?
@@ -202,6 +187,23 @@ async fn git(dir: &Path, args: &[&str], index: Option<&Path>) -> Result<String> 
         ));
     }
     String::from_utf8(output.stdout).map_err(|_| "git returned invalid UTF-8".to_owned())
+}
+
+pub(crate) fn git_command(dir: &Path, index: Option<&Index>) -> tokio::process::Command {
+    let mut process = tokio::process::Command::new("git");
+    process.current_dir(dir).kill_on_drop(true);
+    for key in [
+        "GIT_DIR",
+        "GIT_WORK_TREE",
+        "GIT_INDEX_FILE",
+        "GIT_COMMON_DIR",
+    ] {
+        process.env_remove(key);
+    }
+    if let Some(index) = index {
+        process.env("GIT_INDEX_FILE", &index.0);
+    }
+    process
 }
 
 #[cfg(test)]

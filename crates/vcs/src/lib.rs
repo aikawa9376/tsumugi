@@ -16,6 +16,7 @@ mod picture;
 mod review;
 #[cfg(test)]
 mod testing;
+pub mod turn_snapshots;
 mod view;
 pub mod worktree;
 pub mod write;

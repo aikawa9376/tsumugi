@@ -86,6 +86,7 @@ pub mod terminals;
 mod testing;
 pub mod themes;
 pub mod transcript_pictures;
+mod turn_snapshots;
 pub mod viewed_files;
 mod waits;
 pub mod watch;

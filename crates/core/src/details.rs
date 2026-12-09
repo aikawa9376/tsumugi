@@ -701,6 +701,7 @@ pub enum Group {
     /// What the user keeps in the project as its resources.
     Pinned,
     Timeline,
+    TurnSnapshots,
     /// The files the working copy changes.
     Changed,
     /// The files the branch committed since it parted from its base.
@@ -738,6 +739,7 @@ impl Group {
             Group::Files => "Files",
             Group::Pinned => "Pinned",
             Group::Timeline => "Timeline",
+            Group::TurnSnapshots => "Turn snapshots",
             Group::Changed => "Changes",
             Group::Branch => "Committed on Branch",
             Group::Log => "Log",
@@ -772,6 +774,8 @@ pub enum Entry {
     Tree(TreeCard),
     /// A task of a tree, which opens its history.
     Task(TaskLine),
+    /// Enter the controls for comparing or rewinding turn snapshots.
+    TurnSnapshots,
     /// A file the working copy changes, which opens its diff.
     Changed(Change),
     /// A file the branch committed since it parted from its base, which opens
@@ -811,6 +815,7 @@ impl Entry {
                 Group::Files => "\0files",
                 Group::Pinned => "\0pinned",
                 Group::Timeline => "\0timeline",
+                Group::TurnSnapshots => "\0turn snapshots",
                 Group::Changed => "\0changed",
                 Group::Branch => "\0branch",
                 Group::Log => "\0log",
@@ -830,6 +835,7 @@ impl Entry {
             Entry::Image(s) => s.key.as_str(),
             Entry::Tree(card) => card.key.as_str(),
             Entry::Task(line) => line.id.as_str(),
+            Entry::TurnSnapshots => "\0snapshot controls",
             Entry::Changed(c) => c.path.as_str(),
             Entry::Compared(c) => c.key.as_str(),
             Entry::Branch(_) => "\0branch card",
@@ -849,6 +855,7 @@ impl Entry {
                 Group::Files => "\0more files",
                 Group::Pinned => "\0more pinned",
                 Group::Timeline => "\0more timeline",
+                Group::TurnSnapshots => "\0more snapshots",
                 Group::Changed => "\0more changed",
                 Group::Branch => "\0more branch",
                 Group::Log => "\0more log",
@@ -874,6 +881,7 @@ impl Entry {
             Entry::Pinned(_) => Group::Pinned,
             Entry::Image(_) => Group::Images,
             Entry::Tree(_) | Entry::Task(_) => Group::Timeline,
+            Entry::TurnSnapshots => Group::TurnSnapshots,
             Entry::Changed(_) | Entry::Branch(_) | Entry::Operation(_) => Group::Changed,
             Entry::Compared(_) => Group::Branch,
             Entry::Commit(_) => Group::Log,
@@ -1406,6 +1414,7 @@ pub fn said(group: Group, rows: &[Entry]) -> String {
                 })
                 .unwrap_or_default(),
         ),
+        Group::TurnSnapshots => group.title().into(),
         Group::Timeline => rows
             .iter()
             .find_map(|e| match e {
