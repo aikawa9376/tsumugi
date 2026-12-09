@@ -38,15 +38,18 @@ revoke` or Settings on the work machine does.
 
 The app lists the sessions on the selected machine and calls out those waiting
 on you as a group. It shows the last words of you and your agent where the host
-reads them. A session waits on you when its turn ends waiting for your reply or
-when it asks a question or for permission. A turn that ended with a report,
-which the work host judges ([how a session stands](sessions.md#how-a-session-stands)),
-is idle: it is not among those waiting on you and not counted. A sleeping or
-exited session can still be read while the work host lists it.
+reads them. A session waits on you only when you must answer or reply: when it
+asks a question or for permission, which any session does, a worker too, or
+when the turn of a session that answers to you ends waiting for your reply. A
+turn that ended with a report, which the work host judges
+([how a session stands](sessions.md#how-a-session-stands)), is idle whoever's
+it is: it is not among those waiting on you and not counted. A session that
+waits on other sessions, such as a leader waiting for its workers, is idle too.
+A sleeping or exited session can still be read while the work host lists it.
 
 Each session shows how it stands in a compact coloured badge beside its name,
 in the list and above its conversation: what it waits for, such as permission,
-an answer or a reply; working; idle; failed or exited. A status is worded
+a choice or a reply; working; idle; failed or exited. A status is worded
 rather than drawn as an icon because what a session waits for takes words to
 tell apart. Working is blue, waiting on you amber, done green, idle muted, and
 failed or exited red, in the light and the dark theme.
@@ -80,9 +83,11 @@ a leader's row shows its workers when tapped: two levels, one at a time, and
 never a tree. A leader whose requester has ended is folded into the bot's
 current Home Chat, and one whose requester was no bot's is a row of its own.
 The leader's subtitle says "Requested by" and the requester's name, and not
-"Reporting to": its turn that ends still waits for your answer about merging,
-so a leader's question, or its turn waiting for a reply, stays among those
-waiting on you and is not made idle, and its row names whose task it is. A
+"Reporting to": its turn that ends may wait for your answer about merging,
+so a leader's question, or its turn the work host judges to wait for your
+reply, stays among those waiting on you, and its row names whose task it is. A
+leader's turn that ended with a report is idle, as any session's is, and is
+folded into the row of the session that holds its reports. A
 task you started has no requester and is a row as before. The phone reads
 the requester from the work host and does not work it out. A session's conversation names the sessions that opened it,
 each a link to that session, and offers the workers it opened, on one row
@@ -92,8 +97,13 @@ A worker whose turn ended, whether with a report or waiting for a reply, does
 not wait on you: its report goes to the session that opened it. Its badge says so in the idle
 colour, and it is neither among those waiting on you nor counted in the drawer
 nor notified. A question or a permission dialog of a worker still waits on
-you, and so does the turn of a session the user started. A work machine too
-old to say who opened a session shows every session as one the user started.
+you, and so does the judged turn of a session the user started. A session
+that waits for its workers' reports is badged as waiting on them, in the idle
+colour: a worker says on whom, and any other says it waits for workers. A
+question you are to choose from is badged "Choice needed", and a turn waiting
+for your reply "Waiting for your reply", so the two are told apart. A work
+machine too old to say who opened a session shows every session as one the
+user started.
 
 Tapping the app's name opens a drawer from the left that covers most of the
 screen. It lists the work machines to choose among, pairing another, and the
@@ -299,8 +309,9 @@ waiting on you by name, which opens the session when chosen, and for each
 project how many of its tasks are open, queued, running, waiting, done or
 failed, with the ones running or waiting by number and title, and the issues
 of repositories and directories counted the same way. A session whose turn
-ended with a report that waits for no reply counts as idle there, as its badge
-says, and is not among those waiting on you. The drawer says how many
+ended with a report that waits for no reply counts as idle there, whoever's it
+is, as its badge says, and is not among those waiting on you. A task's leader
+is judged the same way, so the Overview and the list name the same sessions. The drawer says how many
 sessions wait on you beside **Overview**. The screen is made from the work the
 app already holds, so it changes as that does and shows the last work received
 while disconnected.
@@ -494,6 +505,8 @@ using the same signing key to begin receiving updates.
 
 - a session's status is worded by what it waits for, and toned by whether it works, waits on you, is done, is idle or has failed
 - a worker's turn ending or reply is badged by whom it reports to in the idle tone, and its question is still waiting on you
+- a session waiting on its workers is idle, badged as waiting on its opener for a worker and as waiting for workers for any other
+- a question to choose from is badged "Choice needed" and a turn waiting for a reply "Waiting for your reply", both in the attention tone
 - a turn that ended with a report is idle and one that waits for a reply is not
 - a turn that only reported is a message to send and waits on no one, and a host that does not judge leaves every turn waiting
 - the notification stream tells a turn that only reported from one that waits for a reply
@@ -503,6 +516,7 @@ using the same signing key to begin receiving updates.
 - a leader whose requester ended and was no bot's is a row of its own
 - a leader's subtitle says it was requested by its requester and never that it reports to it
 - a leader whose turn ended waiting for a reply stays among those waiting on the user, and its row says whose task it is
+- a leader whose turn only reported is idle, waits on no one and is folded into the row that holds its reports, in the list and in the notification stream
 - the tasks list says by whom a task was requested, and says nothing for a task the user started
 - a session whose opener is not listed, or that would open itself, is a row of its own
 - the names of the sessions that opened one run from the first to the last, and a long line keeps the last

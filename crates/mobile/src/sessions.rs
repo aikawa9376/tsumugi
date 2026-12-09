@@ -164,7 +164,8 @@ pub struct SessionEntry {
     pub parent_name: Option<String>,
     /// For the leader of a task that a session queued: what its requester is
     /// called. Its `parent` is then the listed session that holds the reports
-    /// of the task, and its turn that ends still waits for the user.
+    /// of the task, and its turn that ends waits for the user when the host
+    /// judges it so, as any session's does.
     pub requested_by: Option<String>,
     /// The code the user calls the session by; none for one started before
     /// codes were.
@@ -263,7 +264,6 @@ pub fn sessions(work: &WorkSnapshot) -> Vec<SessionEntry> {
                 .copied()
                 .filter(|_| session.rest.is_none());
             let reported = held.is_some()
-                && session.requester.is_none()
                 && !waits_for_reply(
                     &session.state,
                     work.tree.replies.as_ref().map(|r| r.contains(&session.id)),
@@ -317,7 +317,7 @@ pub(crate) fn waits_for_reply(state: &State, judged: Option<bool>) -> bool {
 /// Whether the turn of the session `entry` ended with a report that waits
 /// for no reply.
 fn reported(entry: &SessionState) -> bool {
-    entry.requester.is_none() && entry.wait.is_some() && !waits_for_reply(&entry.state, entry.reply)
+    entry.wait.is_some() && !waits_for_reply(&entry.state, entry.reply)
 }
 
 pub fn notification_sessions(states: &[SessionState]) -> Vec<SessionEntry> {
@@ -805,34 +805,56 @@ mod tests {
     }
 
     #[test]
-    fn a_leader_s_turn_that_ended_is_not_reported_away_but_waits_for_the_user() {
+    fn a_leader_s_turn_that_ended_waits_for_the_user_only_when_the_host_judges_it_a_reply() {
         use tsumugi_model::SessionId;
         let home = SessionId::new();
-        let listing = || {
-            listed().sessions([
-                session("home").delegation(home),
-                session("leader")
-                    .requested_by("Reviewer", Some(home))
-                    .state(State::Done),
-                session("worker").parent(home).state(State::Done),
-            ])
+        let work = |replies: Option<&[&str]>| {
+            snapshot()
+                .listed(
+                    listed().sessions([
+                        session("home").delegation(home),
+                        session("asks")
+                            .requested_by("Reviewer", Some(home))
+                            .state(State::Done),
+                        session("reports")
+                            .requested_by("Reviewer", Some(home))
+                            .state(State::Done),
+                        session("worker").parent(home).state(State::Done),
+                    ]),
+                )
+                .with(|work| {
+                    work.tree.waits = [
+                        ("asks".to_owned(), 1),
+                        ("reports".to_owned(), 2),
+                        ("worker".to_owned(), 3),
+                    ]
+                    .into();
+                    work.tree.replies =
+                        replies.map(|ids| ids.iter().map(|id| id.to_string()).collect());
+                })
+                .build()
         };
-        let work = snapshot()
-            .listed(listing())
-            .with(|work| {
-                work.tree.waits = [("leader".to_owned(), 1), ("worker".to_owned(), 2)].into();
-                work.tree.replies = Some(Default::default());
-            })
-            .build();
-        let entries = sessions(&work);
-        let find = |id| entries.iter().find(|s| s.session == id).unwrap();
-        assert_eq!(find("leader").prompt, Prompt::Reply { wait: 1 });
-        assert_eq!(find("leader").wait, Some(1));
+        let judged = sessions(&work(Some(&["asks"])));
+        let find = |id| judged.iter().find(|s| s.session == id).unwrap();
+        assert_eq!(find("asks").prompt, Prompt::Reply { wait: 1 });
+        assert_eq!(find("asks").wait, Some(1));
+        assert_eq!(
+            (&find("reports").prompt, find("reports").wait),
+            (&Prompt::Message, None),
+            "a leader that only reported waits on no one"
+        );
+        assert_eq!(find("reports").parent.as_deref(), Some("home"));
         assert_eq!(
             (&find("worker").prompt, find("worker").wait),
             (&Prompt::Message, None),
             "a worker that reported still waits on no one"
         );
+
+        // A host that does not judge leaves every turn that ended waiting.
+        let unjudged = sessions(&work(None));
+        let find = |id| unjudged.iter().find(|s| s.session == id).unwrap();
+        assert_eq!(find("reports").prompt, Prompt::Reply { wait: 2 });
+
         let state = |reply| SessionState {
             id: "leader".into(),
             name: "Task".into(),
@@ -848,9 +870,15 @@ mod tests {
                 holder: Some(home),
             }),
         };
-        let entries = notification_sessions(&[state(Some(false))]);
+        let entries = notification_sessions(&[state(Some(true)), state(Some(false))]);
         assert_eq!(entries[0].prompt, Prompt::Reply { wait: 1 });
         assert_eq!(entries[0].requested_by.as_deref(), Some("Reviewer"));
+        assert_eq!(
+            (&entries[1].prompt, entries[1].wait),
+            (&Prompt::Message, None),
+            "the notification stream judges a leader as the list does"
+        );
+        assert_eq!(entries[1].requested_by.as_deref(), Some("Reviewer"));
     }
 
     #[test]
