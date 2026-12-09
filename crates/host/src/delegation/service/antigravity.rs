@@ -1,6 +1,6 @@
 //! What the hooks of Antigravity's plugin ask of the work host: which
-//! conversation the session holds, where its language server answers, and
-//! the messages other sessions sent it.
+//! conversation the session holds, where its language server answers, the
+//! messages other sessions sent it, and how its turn ended.
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
@@ -9,11 +9,10 @@ use tsumugi_agents::antigravity::Endpoint;
 use tsumugi_model::{Agent, SessionId};
 
 use super::Context;
-use super::serve::{answer, envelope};
+use super::serve::answer;
+use super::stopping::{Stop, hold, waiting};
 use crate::delegation::{Result, Session, protocol};
-
-/// How many messages one hook hands over at most.
-const AT_MOST: usize = 16;
+use crate::hooked::Told;
 
 /// What the hooks of each session told, kept while the work host runs: the
 /// address of a language server lasts as long as its `agy` does.
@@ -48,8 +47,10 @@ impl Hooks {
 
 /// Take in what the hook `asked` tells of `caller`'s conversation and
 /// language server, and answer what its agent is to be told, if anything:
-/// Tsumugi's instructions as the conversation starts, and the messages
-/// waiting for it as it is about to think or to stop.
+/// Tsumugi's instructions as the conversation starts, the messages waiting
+/// for it as it is about to think, and, as it is about to stop, what keeps its
+/// turn going; a turn that is let end is told to the work host as ended or
+/// failed.
 pub(super) async fn hook(
     context: &Context,
     caller: &Session,
@@ -77,15 +78,48 @@ pub(super) async fn hook(
         }
     }
     let note = match asked.event.as_str() {
-        "SessionStart" => Some(instructions(context, caller)?),
-        "PreInvocation" => waiting(context, caller).await?,
-        // A turn the user cancelled or that failed is not carried on.
-        "Stop" if matches!(asked.reason.as_deref(), None | Some("NO_TOOL_CALL")) => {
+        "SessionStart" => {
+            super::commands::goes_on(caller);
+            Some(instructions(context, caller)?)
+        }
+        "PreInvocation" => {
+            // A model call begins a turn, or goes on with one.
+            super::commands::goes_on(caller);
             waiting(context, caller).await?
         }
+        "Stop" => stopped(context, caller, &asked).await,
         _ => None,
     };
     answer(protocol::Note { note })
+}
+
+/// What keeps `caller`'s agent going as the turn it ends is let end or is
+/// not: a turn that ended plainly is held by what waits for it, or told as
+/// ended; one that failed is told as failed, and one the user cancelled, or
+/// that hit a limit, is left to the screen. A hold that cannot be made lets
+/// the agent stop.
+async fn stopped(
+    context: &Context,
+    caller: &Session,
+    asked: &protocol::AntigravityHook,
+) -> Option<String> {
+    match asked.reason.as_deref() {
+        None | Some("NO_TOOL_CALL") => {
+            let stop = Stop {
+                continued: asked.continued,
+                busy: asked.busy,
+            };
+            match hold(context, caller, stop).await {
+                Ok(Some(note)) => return Some(note),
+                Ok(None) => {}
+                Err(error) => tracing::warn!(%error, "cannot hold a turn at its stop hook"),
+            }
+            super::commands::tells(context, caller, Told::TurnEnded);
+        }
+        Some("ERROR") => super::commands::tells(context, caller, Told::Failed),
+        Some(_) => {}
+    }
+    None
 }
 
 /// What `caller`'s agent is told as its conversation starts.
@@ -108,23 +142,6 @@ fn instructions(context: &Context, caller: &Session) -> Result<String> {
     } else {
         told
     })
-}
-
-/// The messages waiting for `caller`, taken, as its agent reads them.
-async fn waiting(context: &Context, caller: &Session) -> Result<Option<String>> {
-    let (id, opener) = (caller.id, caller.parent);
-    let taken = context
-        .call(move |store| {
-            let mut taken = Vec::new();
-            while taken.len() < AT_MOST
-                && let Some((message, sender)) = store.take_next(id)?
-            {
-                taken.push(envelope(&message, sender.as_ref(), opener));
-            }
-            Ok(taken)
-        })
-        .await?;
-    Ok((!taken.is_empty()).then(|| taken.join("\n\n")))
 }
 
 #[cfg(test)]
@@ -306,6 +323,134 @@ mod tests {
         );
         hook(&context, &caller, with(None, None)).await.unwrap();
         assert_eq!(context.antigravity.endpoint(caller.id), Some(endpoint));
+    }
+
+    /// A session of Antigravity that runs in the terminal `terminal`, and how
+    /// the work host sees its hooks tell the turn stands as `reported`.
+    fn terminal(terminal: u128) -> (tempfile::TempDir, Context, Session, String) {
+        let (dir, context, mut caller, _) = watching(Agent::Antigravity, None, Vec::new());
+        caller.terminal = Some(terminal);
+        (dir, context, caller, tsumugi_model::daemon::hex(terminal))
+    }
+
+    fn stood(session: &str) -> Option<tsumugi_model::State> {
+        crate::hooked::peek(session, &tsumugi_model::State::Working, None).map(|told| told.state)
+    }
+
+    #[tokio::test]
+    async fn a_turn_that_ends_plainly_is_told_to_the_work_host_and_the_next_model_call_forgets_it()
+    {
+        let (_dir, context, caller, session) = terminal(0xa701);
+
+        hook(&context, &caller, told("Stop", Some("NO_TOOL_CALL")))
+            .await
+            .unwrap();
+        assert_eq!(stood(&session), Some(tsumugi_model::State::Done));
+
+        hook(&context, &caller, told("PreInvocation", None))
+            .await
+            .unwrap();
+        assert_eq!(stood(&session), None);
+    }
+
+    #[tokio::test]
+    async fn a_turn_that_failed_is_told_as_failed_and_one_the_user_cancelled_tells_nothing() {
+        let (_dir, context, caller, session) = terminal(0xa702);
+        hook(&context, &caller, told("Stop", Some("ERROR")))
+            .await
+            .unwrap();
+        assert_eq!(stood(&session), Some(tsumugi_model::State::Failed));
+
+        let (_dir, context, caller, session) = terminal(0xa703);
+        for reason in ["USER_CANCELED", "MAX_INVOCATIONS", "TERMINAL_STEP_TYPE"] {
+            hook(&context, &caller, told("Stop", Some(reason)))
+                .await
+                .unwrap();
+            assert_eq!(stood(&session), None, "{reason}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_turn_kept_going_by_a_message_is_not_told_as_ended() {
+        let (_dir, context, mut caller, _) = watching(Agent::Antigravity, None, Vec::new());
+        caller.terminal = Some(0xa704);
+        let session = tsumugi_model::daemon::hex(0xa704);
+        {
+            let mut store = context.store.lock().unwrap();
+            let sender = register(&mut store, Agent::Claude, "leader", _dir.path());
+            store.send(sender, caller.id, "go on").unwrap();
+        }
+
+        hook(&context, &caller, told("Stop", None)).await.unwrap();
+
+        assert_eq!(stood(&session), None);
+    }
+
+    /// A worker of Antigravity a supervisor supervises.
+    fn worker(terminal: u128) -> (tempfile::TempDir, Context, Session) {
+        let (dir, context, supervisor, _) = watching(Agent::Claude, None, Vec::new());
+        let worker = {
+            let mut store = context.store.lock().unwrap();
+            let id = crate::delegation::service::fixtures::register_under(
+                &mut store,
+                Some(supervisor.id),
+                Agent::Antigravity,
+                "worker",
+                dir.path(),
+            );
+            store.supervise(id).unwrap();
+            let mut worker = store.known(id).unwrap();
+            worker.terminal = Some(terminal);
+            worker
+        };
+        (dir, context, worker)
+    }
+
+    #[tokio::test]
+    async fn a_worker_that_stops_saying_nothing_is_reminded_once_and_not_told_as_ended() {
+        let (_dir, context, worker) = worker(0xa705);
+        let session = tsumugi_model::daemon::hex(0xa705);
+
+        let first = note(
+            hook(&context, &worker, told("Stop", Some("NO_TOOL_CALL")))
+                .await
+                .unwrap(),
+        )
+        .unwrap();
+        assert!(first.contains("`report_done`"), "{first}");
+        assert_eq!(stood(&session), None);
+
+        let again = hook(&context, &worker, told("Stop", Some("NO_TOOL_CALL")))
+            .await
+            .unwrap();
+        assert_eq!(note(again), None);
+        assert_eq!(stood(&session), Some(tsumugi_model::State::Done));
+    }
+
+    #[tokio::test]
+    async fn a_worker_whose_background_work_still_runs_is_not_reminded() {
+        let (_dir, context, worker) = worker(0xa706);
+        let busy = protocol::AntigravityHook {
+            busy: true,
+            ..told("Stop", Some("NO_TOOL_CALL"))
+        };
+
+        let answer = hook(&context, &worker, busy).await.unwrap();
+
+        assert_eq!(note(answer), None);
+    }
+
+    #[tokio::test]
+    async fn a_turn_a_stop_hook_kept_going_is_not_reminded() {
+        let (_dir, context, worker) = worker(0xa707);
+        let continued = protocol::AntigravityHook {
+            continued: true,
+            ..told("Stop", Some("NO_TOOL_CALL"))
+        };
+
+        let answer = hook(&context, &worker, continued).await.unwrap();
+
+        assert_eq!(note(answer), None);
     }
 
     #[tokio::test]

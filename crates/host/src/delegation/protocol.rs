@@ -764,6 +764,9 @@ pub struct Lifecycle {
     /// What a `Notification` is about.
     #[serde(default)]
     pub notification: Option<String>,
+    /// For a `Stop`: the turn it ends was itself kept going by a stop hook.
+    #[serde(default)]
+    pub stop_hook_active: bool,
 }
 
 /// Say how the work of a worktree stands, for the user and other sessions.
@@ -1027,6 +1030,12 @@ pub struct AntigravityHook {
     pub address: Option<String>,
     /// The token the language server asks for.
     pub csrf: Option<String>,
+    /// For a `Stop`: the turn it ends was itself kept going by a stop hook.
+    #[serde(default)]
+    pub continued: bool,
+    /// For a `Stop`: background work still runs behind the turn.
+    #[serde(default)]
+    pub busy: bool,
 }
 
 /// The answer to [`Command::Prompted`]: what the caller's agent is told, if

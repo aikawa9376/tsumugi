@@ -1852,18 +1852,27 @@ fn asking_for_the_gate_and_for_a_cleanup_act_for_the_session() {
     assert!(Command::MergeWorktree(Default::default()).acts());
 }
 
-#[test]
-fn a_hook_that_tells_a_stop_is_noted_for_its_session_and_the_next_prompt_or_tool_forgets_it() {
+fn lifecycle_of(event: &str, notification: Option<&str>) -> protocol::Lifecycle {
+    protocol::Lifecycle {
+        event: event.into(),
+        notification: notification.map(str::to_owned),
+        stop_hook_active: false,
+    }
+}
+
+#[tokio::test]
+async fn a_hook_that_tells_a_stop_is_noted_for_its_session_and_the_next_prompt_or_tool_forgets_it()
+{
     let (_dir, context, mut caller, _) = conversation_watch("stopped");
     caller.terminal = Some(0x5a11);
     let session = tsumugi_model::daemon::hex(0x5a11);
     let working = tsumugi_model::State::Working;
-    let stop = protocol::Lifecycle {
-        event: "Stop".into(),
-        notification: None,
-    };
+    let stop = lifecycle_of("Stop", None);
 
-    assert_eq!(lifecycle(&context, &caller, &stop).unwrap(), Value::Null);
+    assert_eq!(
+        lifecycle(&context, &caller, &stop).await.unwrap(),
+        Value::Null
+    );
     let told = crate::hooked::peek(&session, &working, None).expect("the stop is noted");
     assert_eq!(told.state, tsumugi_model::State::Done);
 
@@ -1871,30 +1880,70 @@ fn a_hook_that_tells_a_stop_is_noted_for_its_session_and_the_next_prompt_or_tool
     assert!(crate::hooked::peek(&session, &working, None).is_none());
 }
 
-#[test]
-fn a_hook_that_tells_nothing_of_how_the_agent_stands_is_left_unnoted() {
+#[tokio::test]
+async fn a_hook_that_tells_nothing_of_how_the_agent_stands_is_left_unnoted() {
     let (_dir, context, mut caller, _) = conversation_watch("quiet");
     caller.terminal = Some(0x5a12);
     let session = tsumugi_model::daemon::hex(0x5a12);
     for (event, notification) in [("Notification", Some("auth_success")), ("Stop2", None)] {
-        let asked = protocol::Lifecycle {
-            event: event.into(),
-            notification: notification.map(str::to_owned),
-        };
-        lifecycle(&context, &caller, &asked).unwrap();
+        lifecycle(&context, &caller, &lifecycle_of(event, notification))
+            .await
+            .unwrap();
     }
     assert!(crate::hooked::peek(&session, &tsumugi_model::State::Working, None).is_none());
 }
 
-#[test]
-fn a_session_with_no_terminal_is_told_of_nothing() {
+#[tokio::test]
+async fn a_session_with_no_terminal_is_told_of_nothing() {
     let (_dir, context, caller, _) = conversation_watch("none");
     assert_eq!(caller.terminal, None);
-    let stop = protocol::Lifecycle {
-        event: "Stop".into(),
-        notification: None,
+    let stop = lifecycle_of("Stop", None);
+    assert_eq!(
+        lifecycle(&context, &caller, &stop).await.unwrap(),
+        Value::Null
+    );
+}
+
+#[tokio::test]
+async fn a_stop_hook_with_a_message_waiting_answers_it_and_tells_no_turn_ended() {
+    let (dir, context, mut caller, _) = conversation_watch("held");
+    caller.terminal = Some(0x5a13);
+    let session = tsumugi_model::daemon::hex(0x5a13);
+    {
+        let mut store = context.store.lock().unwrap();
+        let sender = crate::delegation::service::fixtures::register(
+            &mut store,
+            Agent::Claude,
+            "boss",
+            dir.path(),
+        );
+        store.send(sender, caller.id, "one more thing").unwrap();
+    }
+    let stop = lifecycle_of("Stop", None);
+
+    let held = lifecycle(&context, &caller, &stop).await.unwrap();
+
+    let note = serde_json::from_value::<protocol::Note>(held)
+        .unwrap()
+        .note
+        .unwrap();
+    assert!(note.starts_with("[message] from boss"), "{note}");
+    assert!(note.ends_with("one more thing"), "{note}");
+    assert!(
+        crate::hooked::peek(&session, &tsumugi_model::State::Working, None).is_none(),
+        "the turn goes on"
+    );
+
+    // Handed over once; the turn it kept going then ends as any other.
+    let again = protocol::Lifecycle {
+        stop_hook_active: true,
+        ..stop
     };
-    assert_eq!(lifecycle(&context, &caller, &stop).unwrap(), Value::Null);
+    assert_eq!(
+        lifecycle(&context, &caller, &again).await.unwrap(),
+        Value::Null
+    );
+    assert!(crate::hooked::peek(&session, &tsumugi_model::State::Working, None).is_some());
 }
 
 fn tiered(tier: &str) -> protocol::Start {
