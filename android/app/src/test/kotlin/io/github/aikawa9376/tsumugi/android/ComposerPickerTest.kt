@@ -6,6 +6,8 @@ import io.github.aikawa9376.tsumugi.core.PromptCommand
 import io.github.aikawa9376.tsumugi.core.SessionDetail
 import io.github.aikawa9376.tsumugi.core.Standing
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
 
 class ComposerPickerTest {
@@ -24,12 +26,14 @@ class ComposerPickerTest {
 
     @Test
     fun commands_search_names_and_descriptions_with_recents_first_only_for_an_empty_search() {
-        val offered = listOf(review, compact, skill)
-        val recent = listOf("missing", "\$study", "compact")
-        assertEquals(listOf(skill, compact, review), matchingCommands(offered, recent, "  "))
-        assertEquals(listOf(review, skill), matchingCommands(offered, recent, "ReViEw"))
-        assertEquals(listOf(review), matchingCommands(offered, recent, "/REVIEW"))
-        assertEquals(listOf(skill), matchingCommands(offered, recent, "\$study"))
+        val alias = review.copy(name = "/review", description = "Check the diff")
+        val offered = listOf(review, compact, skill, alias, skill)
+        val recent = listOf("missing", "\$study", "compact", "\$study")
+        assertEquals(CommandMatches(listOf(skill, compact), listOf(review)), matchingCommands(offered, recent, "  "))
+        assertEquals(CommandMatches(emptyList(), listOf(review, skill)), matchingCommands(offered, recent, "ReViEw"))
+        assertEquals(CommandMatches(emptyList(), listOf(review)), matchingCommands(offered, recent, "/REVIEW"))
+        assertEquals(CommandMatches(emptyList(), listOf(alias)), matchingCommands(offered, recent, "diff"))
+        assertEquals(CommandMatches(emptyList(), listOf(skill)), matchingCommands(offered, recent, "\$study"))
     }
 
     @Test
@@ -98,5 +102,32 @@ class ComposerPickerTest {
         )) {
             assertEquals("", changed.withPickedPrompt(source, "picked").drafts[session].text)
         }
+    }
+
+    @Test
+    fun an_open_history_keeps_its_selection_scope_but_gets_a_fresh_source_on_reconnect() {
+        val screen = Screen(
+            machine = session.machine,
+            session = session.session,
+            standing = Standing.Live,
+            sessions = listOf(testSession("a"), testSession("b")),
+            generation = "host:terminal",
+        )
+        val original = checkNotNull(screen.promptPickerSource())
+        val disconnected = screen.copy(standing = Standing.Connecting, promptPickerRevision = 1)
+        val offline = checkNotNull(disconnected.promptPickerSource())
+        val reconnected = disconnected.copy(standing = Standing.Live, promptPickerRevision = 2)
+        val refreshed = checkNotNull(reconnected.promptPickerSource())
+
+        assertEquals(original.selection, offline.selection)
+        assertEquals(original.selection, refreshed.selection)
+        assertNull(offline.generation)
+        assertEquals(original.generation, refreshed.generation)
+        assertEquals("", reconnected.withPickedPrompt(original, "old result").drafts[session].text)
+        assertEquals("new result", reconnected.withPickedPrompt(refreshed, "new result").drafts[session].text)
+
+        val switchedAwayAndBack = reconnected.showSession("b").showSession("a")
+        val reselected = checkNotNull(switchedAwayAndBack.promptPickerSource())
+        assertNotEquals(original.selection, reselected.selection)
     }
 }

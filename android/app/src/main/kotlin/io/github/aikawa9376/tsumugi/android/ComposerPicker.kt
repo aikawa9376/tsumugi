@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
@@ -21,6 +22,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -28,6 +30,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -41,19 +45,25 @@ internal val PromptCommand.invocation: String
 internal val PromptCommand.draftText: String
     get() = "$invocation "
 
+internal data class CommandMatches(val recent: List<PromptCommand>, val remaining: List<PromptCommand>)
+
 internal fun matchingCommands(
     catalogue: List<PromptCommand>,
     recent: List<String>,
     query: String,
-): List<PromptCommand> {
+): CommandMatches {
     val term = query.trim()
     if (term.isNotEmpty()) {
-        return catalogue.filter {
+        val found = catalogue.filter {
             it.invocation.contains(term, ignoreCase = true) || it.description.contains(term, ignoreCase = true)
-        }
+        }.distinctBy { it.invocation }
+        return CommandMatches(emptyList(), found)
     }
     val byName = catalogue.associateBy { it.name }
-    return recent.mapNotNull(byName::get) + catalogue.filter { it.name !in recent }
+    val recentCommands = recent.mapNotNull(byName::get).distinctBy { it.invocation }
+    val recentInvocations = recentCommands.map { it.invocation }.toSet()
+    val remaining = catalogue.filterNot { it.invocation in recentInvocations }.distinctBy { it.invocation }
+    return CommandMatches(recentCommands, remaining)
 }
 
 internal class RecentCommands(
@@ -82,15 +92,19 @@ internal fun matchingHistory(entries: List<String>, query: String): List<String>
     return entries.filter { it.contains(term, ignoreCase = true) }
 }
 
+internal data class PromptPickerSelection(val session: SessionKey, val revision: Long)
+
 internal data class PromptPickerSource(
-    val session: SessionKey,
+    val selection: PromptPickerSelection,
     val watchId: Long,
-    val revision: Long,
+    val connectionRevision: Long,
     val generation: String?,
     val agent: String,
     val directory: String,
     val profile: String,
-)
+) {
+    val session: SessionKey get() = selection.session
+}
 
 internal sealed interface PromptHistory {
     data object Loading : PromptHistory
@@ -120,37 +134,49 @@ internal fun CommandPicker(
         val matches = remember(commands, recent, query) { matchingCommands(commands, recent, query) }
         when {
             commands.isEmpty() -> PickerNote("No slash commands available for this session")
-            matches.isEmpty() -> PickerNote("No matching commands")
+            matches.recent.isEmpty() && matches.remaining.isEmpty() -> PickerNote("No matching commands")
             else -> LazyColumn(Modifier.weight(1f, fill = false)) {
-                items(matches) { command ->
-                    ListItem(
-                        supportingContent = command.description.takeIf { it.isNotBlank() }?.let { description ->
-                            { Text(description, maxLines = 2, overflow = TextOverflow.Ellipsis) }
-                        },
-                        modifier = Modifier.clickable { onPick(command) },
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            Text(
-                                command.invocation,
-                                fontFamily = FontFamily.Monospace,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            if (command.argumentHint.isNotBlank()) {
-                                Text(
-                                    command.argumentHint,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                        }
+                if (matches.recent.isNotEmpty()) {
+                    item(key = "recent-heading") {
+                        Text(
+                            "Recent",
+                            Modifier.padding(horizontal = 16.dp, vertical = 8.dp).semantics { heading() },
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            style = MaterialTheme.typography.titleSmall,
+                        )
+                    }
+                    items(matches.recent, key = { it.invocation }) { CommandRow(it, onPick) }
+                    if (matches.remaining.isNotEmpty()) {
+                        item(key = "recent-divider") { HorizontalDivider(Modifier.padding(horizontal = 16.dp)) }
                     }
                 }
+                items(matches.remaining, key = { it.invocation }) { CommandRow(it, onPick) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CommandRow(command: PromptCommand, onPick: (PromptCommand) -> Unit) {
+    ListItem(
+        supportingContent = command.description.takeIf { it.isNotBlank() }?.let { description ->
+            { Text(description, maxLines = 2, overflow = TextOverflow.Ellipsis) }
+        },
+        modifier = Modifier.clickable { onPick(command) },
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(command.invocation, fontFamily = FontFamily.Monospace, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (command.argumentHint.isNotBlank()) {
+                Text(
+                    command.argumentHint,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
         }
     }
@@ -163,7 +189,12 @@ internal fun HistoryPicker(
     onDismiss: () -> Unit,
     onPick: (String) -> Unit,
 ) {
-    val history by produceState<PromptHistory>(PromptHistory.Loading, source) { value = load(source) }
+    val history = if (source.generation == null) {
+        PromptHistory.Offline
+    } else key(source) {
+        // Restarting the producer alone would keep the previous read until the new one completes.
+        produceState<PromptHistory>(PromptHistory.Loading) { value = load(source) }.value
+    }
     PromptPickerSheet("History", "Search history", onDismiss) { query ->
         when (val result = history) {
             PromptHistory.Loading -> {

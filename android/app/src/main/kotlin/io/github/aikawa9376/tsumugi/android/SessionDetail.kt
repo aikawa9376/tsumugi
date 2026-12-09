@@ -308,8 +308,9 @@ private fun Composer(
     onAllowAnotherSend: () -> Unit,
 ) {
     val actions = LocalComposerPickerActions.current
-    var picker by remember(pickerSource) { mutableStateOf<ComposerPicker?>(null) }
-    var restoreFocus by remember(pickerSource) { mutableStateOf(false) }
+    var showCommands by remember(pickerSource) { mutableStateOf(false) }
+    var showHistory by remember(pickerSource.selection) { mutableStateOf(false) }
+    var restoreFocus by remember(pickerSource.selection) { mutableStateOf(false) }
     val inputFocus = remember(pickerSource.session) { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
     var field by remember(pickerSource.session) { mutableStateOf(draftInput(draft.text)) }
@@ -318,10 +319,11 @@ private fun Composer(
         if (field.text != draft.text) field = draftInput(draft.text)
     }
     val dismissPicker = {
-        picker = null
+        showCommands = false
+        showHistory = false
         restoreFocus = true
     }
-    LaunchedEffect(restoreFocus) {
+    LaunchedEffect(pickerSource.selection, restoreFocus) {
         if (restoreFocus) {
             withFrameNanos { }
             if (!draft.sending) {
@@ -395,7 +397,8 @@ private fun Composer(
                                 enabled = !draft.sending,
                                 canAttach = canAttach,
                                 canReadCommands = pickerSource.generation != null,
-                                onOpenPicker = { picker = it },
+                                onCommands = { showCommands = true },
+                                onHistory = { showHistory = true },
                                 onPickImage = onPickImage,
                             )
                         }),
@@ -426,32 +429,30 @@ private fun Composer(
         }
     }
 
-    when (picker) {
-        ComposerPicker.Command -> {
+    when {
+        showCommands -> {
             val recent = remember { actions.recentCommands() }
             CommandPicker(commands, recent, dismissPicker) { command ->
                 actions.pick(pickerSource, command.draftText, command.name)
                 dismissPicker()
             }
         }
-        ComposerPicker.History -> HistoryPicker(pickerSource, actions.history, dismissPicker) { message ->
+        showHistory -> HistoryPicker(pickerSource, actions.history, dismissPicker) { message ->
             actions.pick(pickerSource, message, null)
             dismissPicker()
         }
-        null -> Unit
     }
 }
 
 private fun draftInput(text: String) = TextFieldValue(text, selection = TextRange(text.length))
-
-private enum class ComposerPicker { Command, History }
 
 @Composable
 private fun ComposerMenuButton(
     enabled: Boolean,
     canAttach: Boolean,
     canReadCommands: Boolean,
-    onOpenPicker: (ComposerPicker) -> Unit,
+    onCommands: () -> Unit,
+    onHistory: () -> Unit,
     onPickImage: (ImageSource) -> Unit,
 ) {
     var expanded by remember { mutableStateOf(false) }
@@ -465,12 +466,12 @@ private fun ComposerMenuButton(
                 enabled = canReadCommands,
                 onClick = {
                     expanded = false
-                    onOpenPicker(ComposerPicker.Command)
+                    onCommands()
                 },
             )
             DropdownMenuItem(text = { Text("History") }, onClick = {
                 expanded = false
-                onOpenPicker(ComposerPicker.History)
+                onHistory()
             })
             HorizontalDivider()
             DropdownMenuItem(text = { Text("Choose photo") }, enabled = canAttach, onClick = {

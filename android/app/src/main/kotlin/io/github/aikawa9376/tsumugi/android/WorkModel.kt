@@ -91,6 +91,7 @@ data class Screen(
     val detail: SessionDetail? = null,
     val asOfMs: Long? = null,
     val watchId: Long = 0,
+    val promptSelectionRevision: Long = 0,
     val promptPickerRevision: Long = 0,
     val generation: String? = null,
     val workGeneration: String? = null,
@@ -129,13 +130,20 @@ internal fun Screen.imageFailed(target: ImageTarget, message: String): Screen = 
     is ImageTarget.Issue -> copy(issueDrafts = issueDrafts.imageFailed(target.key, message))
 }
 
+internal fun Screen.showSession(session: String?): Screen =
+    if (this.session == session) this else copy(
+        session = session,
+        detail = null,
+        promptSelectionRevision = promptSelectionRevision + 1,
+    )
+
 internal fun Screen.promptPickerSource(): PromptPickerSource? {
     val machine = machine ?: return null
     val entry = sessions.firstOrNull { it.session == session } ?: return null
     return PromptPickerSource(
-        session = SessionKey(machine, entry.session),
+        selection = PromptPickerSelection(SessionKey(machine, entry.session), promptSelectionRevision),
         watchId = watchId,
-        revision = promptPickerRevision,
+        connectionRevision = promptPickerRevision,
         generation = generation.takeIf { standing == Standing.Live },
         agent = entry.agentKey,
         directory = entry.cwd,
@@ -302,9 +310,6 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
         }
         if (before.machine == target.machine) watching?.select(target.session) else restartWatch()
     }
-
-    private fun Screen.showSession(session: String?): Screen =
-        if (this.session == session) this else copy(session = session, detail = null, promptPickerRevision = promptPickerRevision + 1)
 
     /** Open a bot's Home Chat, with `prefill` as its draft when the draft has no words yet. */
     fun openBot(project: String, bot: String, prefill: String? = null) {

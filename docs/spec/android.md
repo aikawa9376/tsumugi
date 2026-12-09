@@ -209,11 +209,13 @@ turn that ended: it goes when you send or the session starts working, and none
 shows when suggestions are off or the work machine is too old to make them.
 
 Open **+** to search commands available to the session or recall a message sent
-in its working directory. Recently chosen commands are kept on the phone.
-History is read when you open it. If the work machine returns an empty history,
-you can recall your messages from the selected conversation. Choosing a command
-or message puts it in the draft and returns you to the input field to edit or
-send it.
+in its working directory. The command picker groups recently chosen commands
+before you search and keeps that list on the phone.
+History is read when you open it. If an open history loses its connection, it
+shows that it is offline and reads again when the phone reconnects to the same
+session. If the work machine returns an empty history, you can recall your
+messages from the selected conversation. Choosing a command or message puts it
+in the draft and returns you to the input field to edit or send it.
 
 The **+** menu also opens the photo picker or camera. The draft shows each
 attachment and lets you remove it before sending.
@@ -475,7 +477,9 @@ using the same signing key to begin receiving updates.
 
 - an empty input field shows the plus menu and dictation button, a typed one the whole width with send inside
 - a session's command catalogue follows its agent, login and working directory
+- recently used commands have their own section when the search is empty, and each command appears once
 - a history read is tied to the selected session and live work connection
+- an open history keeps its session across reconnects and reads again on the new connection
 - command and history picks keep the draft's images and respect its send lock
 - suggestions are offered while nothing is typed or being sent, each once
 - a suggestion of a turn that has since gone on, or of a session at work, is not in its detail
