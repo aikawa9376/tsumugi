@@ -453,7 +453,14 @@ as the daemon keeps it. For every agent, when its program has reported no
 status, or what it reported was lost as its terminal was reset, its screen
 supplies the state instead: its visible
 activity and requests for approval or input, read by the agent's
-[screen rules](screen-rules.md), which a set of your own may replace. A request
+[screen rules](screen-rules.md), which a set of your own may replace. Claude Code and Codex
+also tell the work host, through the hooks Tsumugi gives their sessions, as a
+turn ends, as it fails and as a dialog asks for a permission, so a session
+shows as done, failed or waiting as its agent says so, without the report or
+the screen first having to agree. A hook that never runs, for Codex until you
+have trusted Tsumugi's hooks in its `/hooks`, or for an agent that has none,
+leaves the report and the screen to say it, and so does a turn you interrupt,
+which ends with no hook. A request
 for approval or input on its screen wins over a report that it is working or
 that its turn ended, and so does a question it asked you in its conversation
 that you have not answered yet. A turn working on its screen wins over a report
@@ -482,7 +489,7 @@ turn as done.
 came from: what its program reported, or the rule its screen was read by and
 the rows that rule went by, or that no rule's sign was shown and a default was
 taken; that a report of working was taken as lost, and how long the screen
-has shown the prompt under it; that a question it asked you has no answer yet; how its start stands and how long until it counts as stalled; the
+has shown the prompt under it; that its agent's hook told it ended its turn, failed or waits on a permission; that a question it asked you has no answer yet; how its start stands and how long until it counts as stalled; the
 screen rules in force, and why a set of yours was set aside; and the last rows
 of its screen. The session is named by its id, its code or its name, and `--json` prints
 the same as JSON. `tsumugi session explain --file <path>

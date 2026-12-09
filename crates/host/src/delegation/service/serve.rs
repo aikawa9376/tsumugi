@@ -191,13 +191,18 @@ async fn dispatch(context: &Context, request: Request) -> Result<Value> {
         Command::Annotate(asked) => super::review::annotate(&caller, asked).await,
         Command::Writing(asked) => super::review::writing(&caller, asked).await,
         Command::Asking(asked) => super::commands::asking(&caller, asked),
+        Command::Lifecycle(asked) => super::commands::lifecycle(context, &caller, &asked),
         Command::Rename(asked) => rename(context, &caller, asked).await,
         Command::Close(asked) => close(context, &caller, asked).await,
         Command::ReportDone(asked) => report_done(context, &caller, asked).await,
         Command::AskOpener(asked) => ask_opener(context, &caller, asked).await,
         Command::Wait(asked) => wait(context, &caller, asked).await,
         Command::Prompted { cleared } => prompted(context, &caller, cleared).await,
-        Command::Here { dir } => super::moves::here(context, &caller, dir).await,
+        Command::Here { dir } => {
+            // Told with each prompt and tool, so the agent has gone on.
+            super::commands::goes_on(&caller);
+            super::moves::here(context, &caller, dir).await
+        }
         Command::TimelineTasks(asked) => record_timeline(context, &caller, asked).await,
         Command::AwaitReply => Ok(Value::String(
             "Noted: this turn waits for the user's reply. End your turn now.".into(),

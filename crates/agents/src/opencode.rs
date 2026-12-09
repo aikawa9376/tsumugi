@@ -476,7 +476,7 @@ fn merge(into: &mut Value, more: Value) {
 
 /// The version of OpenCode that answered `--version` with `out`, as its
 /// major, minor and patch numbers.
-fn version(out: &str) -> Option<(u64, u64, u64)> {
+pub(crate) fn version(out: &str) -> Option<(u64, u64, u64)> {
     out.split(|c: char| c.is_whitespace() || c == '\x1b')
         .map(|word| word.trim_start_matches(|c: char| !c.is_ascii_digit()))
         .find_map(|word| {

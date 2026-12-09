@@ -106,6 +106,9 @@ pub enum Command {
     /// A question the caller's agent is about to ask the user, or has had
     /// answered, told by the hooks around the tool.
     Asking(Asking),
+    /// How the caller's agent stands, told by the hook that runs as its turn
+    /// ends or fails, or a dialog asks it for a permission.
+    Lifecycle(Lifecycle),
     /// Name the caller's own session anew.
     Rename(Rename),
     /// End the caller's own session, once its user agreed, or a session the
@@ -156,6 +159,7 @@ impl Command {
             self,
             Self::Prompted { .. }
                 | Self::Asking(_)
+                | Self::Lifecycle(_)
                 | Self::Here { .. }
                 | Self::Writing(_)
                 | Self::Antigravity(_)
@@ -749,6 +753,17 @@ pub struct Asking {
     pub input: Value,
     /// Told after the question was answered rather than before it is asked.
     pub done: bool,
+}
+
+/// What a hook of Claude Code or Codex that tells how the agent stands knows.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Lifecycle {
+    /// The event the hook runs for: `Stop`, `StopFailure`,
+    /// `PermissionRequest` or `Notification`.
+    pub event: String,
+    /// What a `Notification` is about.
+    #[serde(default)]
+    pub notification: Option<String>,
 }
 
 /// Say how the work of a worktree stands, for the user and other sessions.
