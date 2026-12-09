@@ -1,0 +1,102 @@
+package io.github.aikawa9376.tsumugi.android
+
+import io.github.aikawa9376.tsumugi.core.Conversation
+import io.github.aikawa9376.tsumugi.core.ConversationPart
+import io.github.aikawa9376.tsumugi.core.PromptCommand
+import io.github.aikawa9376.tsumugi.core.SessionDetail
+import io.github.aikawa9376.tsumugi.core.Standing
+import org.junit.Assert.assertEquals
+import org.junit.Test
+
+class ComposerPickerTest {
+    private val session = SessionKey("machine", "a")
+    private val review = PromptCommand("review", "Check the change", "[file]")
+    private val compact = PromptCommand("compact", "Compress notes", "")
+    private val skill = PromptCommand("\$study", "Review prompts", "")
+
+    @Test
+    fun a_command_keeps_its_skill_prefix_and_is_inserted_with_one_space() {
+        assertEquals("/review", review.invocation)
+        assertEquals("/review ", review.draftText)
+        assertEquals("\$study", skill.invocation)
+        assertEquals("\$study ", skill.draftText)
+    }
+
+    @Test
+    fun commands_search_names_and_descriptions_with_recents_first_only_for_an_empty_search() {
+        val offered = listOf(review, compact, skill)
+        val recent = listOf("missing", "\$study", "compact")
+        assertEquals(listOf(skill, compact, review), matchingCommands(offered, recent, "  "))
+        assertEquals(listOf(review, skill), matchingCommands(offered, recent, "ReViEw"))
+        assertEquals(listOf(review), matchingCommands(offered, recent, "/REVIEW"))
+        assertEquals(listOf(skill), matchingCommands(offered, recent, "\$study"))
+    }
+
+    @Test
+    fun recent_picks_survive_reopening_with_the_latest_five_distinct_names() {
+        var saved = emptyList<String>()
+        fun store() = RecentCommands({ saved.getOrNull(it) }, { saved = it })
+        for (name in listOf("a", "b", "c", "d", "e", "f", "c")) store().used(name)
+        assertEquals(listOf("c", "f", "e", "d", "b"), store().read())
+    }
+
+    @Test
+    fun only_an_empty_host_history_can_fall_back_to_the_same_sessions_sent_user_text() {
+        val original = "first\n second "
+        val detail = SessionDetail(
+            session = "a",
+            conversation = Conversation("conversation", listOf(
+                ConversationPart.Said(0u, true, original, null, emptyList()),
+                ConversationPart.Said(1u, false, "assistant reply", null, emptyList()),
+                ConversationPart.Work(2u, null, emptyList()),
+                ConversationPart.Said(3u, true, "next", null, emptyList()),
+                ConversationPart.Said(4u, true, original, null, emptyList()),
+            )),
+            timeline = null,
+            queued = listOf("still queued"),
+            model = null,
+            suggestions = emptyList(),
+            commands = emptyList(),
+        )
+        assertEquals(listOf(original, "next"), historyEntries(emptyList(), detail, session))
+        assertEquals(emptyList<String>(), historyEntries(emptyList(), detail, session.copy(session = "b")))
+        assertEquals(listOf("host"), historyEntries(listOf("host"), detail, session))
+        assertEquals(listOf(original), matchingHistory(listOf(original, "next"), " SeCoNd "))
+    }
+
+    @Test
+    fun picking_preserves_the_exact_text_and_images_and_respects_the_send_lock() {
+        val text = "line one\nline two "
+        val image = DraftImage("image/png", byteArrayOf(1))
+        val drafts = Drafts().attach(session, image)
+        val picked = drafts.insertPicked(session, text)[session]
+        assertEquals(text, picked.text)
+        assertEquals(listOf(image), picked.images)
+        assertEquals(" ", drafts.edit(session, " ").insertPicked(session, text)[session].text)
+        val locked = drafts.sending(PromptTarget(session, "host"))
+        assertEquals(locked[session], locked.insertPicked(session, text)[session])
+    }
+
+    @Test
+    fun a_picker_cannot_fill_a_draft_after_selection_or_connection_changes() {
+        val screen = Screen(
+            machine = session.machine,
+            session = session.session,
+            standing = Standing.Live,
+            sessions = listOf(testSession("a", cwd = "/work"), testSession("b")),
+            generation = "host:terminal",
+        )
+        val source = checkNotNull(screen.promptPickerSource())
+        assertEquals("picked", screen.withPickedPrompt(source, "picked").drafts[session].text)
+        for (changed in listOf(
+            screen.copy(session = "b"),
+            screen.copy(watchId = 1),
+            screen.copy(promptPickerRevision = 1),
+            screen.copy(generation = "other:terminal"),
+            screen.copy(standing = Standing.Connecting),
+            screen.copy(sessions = listOf(testSession("a", cwd = "/other"))),
+        )) {
+            assertEquals("", changed.withPickedPrompt(source, "picked").drafts[session].text)
+        }
+    }
+}

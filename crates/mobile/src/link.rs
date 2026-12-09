@@ -3,8 +3,8 @@
 //! versions, the work watched as snapshot and patches, and a reply applied
 //! once under its own stamp.
 
-use std::collections::BTreeSet;
-use std::path::PathBuf;
+use std::collections::{BTreeSet, HashSet};
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use base64::Engine;
@@ -12,15 +12,15 @@ use tokio::io::{AsyncWriteExt, BufReader, ReadHalf, WriteHalf};
 use tokio::net::TcpStream;
 use tokio::sync::watch::Receiver;
 use tokio_rustls::client::TlsStream;
-use tsumugi_model::Agent;
 use tsumugi_model::config::UsageSettings;
+use tsumugi_model::{Agent, Session};
 use tsumugi_net::{Channel, Remote};
 use tsumugi_protocol::client::Frames;
 use tsumugi_protocol::{
-    Answer, Ask, Change, DetailsChange, Event, Hello, MutationStamp, MutationState, PHONE_LOGIN,
-    PROFILE_USAGE, PhoneLoginAsk, QUESTION_ANSWER, QUESTIONS_ANSWER, QUEUE_NOW, QuestionAnswer,
-    QuestionReply, RemoteInfo, Request, SESSION_STATES, SPOKEN, SessionState, Sight, Version,
-    WorkSnapshot, agree, decode, encode,
+    Answer, Ask, Change, CommandsSight, DetailsChange, Event, Hello, MutationStamp, MutationState,
+    PHONE_LOGIN, PROFILE_USAGE, PhoneLoginAsk, PromptChange, QUESTION_ANSWER, QUESTIONS_ANSWER,
+    QUEUE_NOW, QuestionAnswer, QuestionReply, RemoteInfo, Request, SESSION_STATES, SPOKEN,
+    SessionState, Sight, Version, WorkSnapshot, agree, decode, encode,
 };
 
 mod issues;
@@ -260,6 +260,71 @@ fn same_hosts(hello: &Hello, info: &RemoteInfo) -> bool {
     hello.endpoint.as_ref() == Some(&info.work) && hello.terminal.as_ref() == Some(&info.terminal)
 }
 
+pub(crate) async fn prompt_history(
+    remote: &Remote,
+    identity: &RemoteInfo,
+    context: &CommandsSight,
+    still_current: impl Fn() -> bool,
+) -> Result<Vec<String>, LinkError> {
+    tokio::time::timeout(STEP, async {
+        // The history patch goes to the window that asked. A dedicated Work
+        // connection gives each read its own window and request number space.
+        let (mut work, hello) = Work::open(remote).await?;
+        let changed =
+            || LinkError::Lost("The session or connection changed while reading history".into());
+        if !same_hosts(&hello, identity) || !still_current() {
+            return Err(changed());
+        }
+        let asked = 1;
+        work.send(&history_request(asked, context)).await?;
+        loop {
+            let reply = history_reply(work.next().await?, asked, &context.dir);
+            if !still_current() {
+                return Err(changed());
+            }
+            if let Some(sent) = reply {
+                return Ok(sent);
+            }
+        }
+    })
+    .await
+    .map_err(|_| LinkError::Lost("The work machine took too long to read history".into()))?
+}
+
+fn history_request(asked: u64, context: &CommandsSight) -> Request {
+    Request::History {
+        asked,
+        agent: context.agent,
+        home: context.home.clone(),
+        // Like the desktop session prompt, use the session's current cwd.
+        project: context.dir.clone(),
+    }
+}
+
+fn history_reply(event: Event, asked: u64, project: &Path) -> Option<Vec<String>> {
+    let Event::Patch(patch) = event else {
+        return None;
+    };
+    let read = patch.changes.into_iter().find_map(|change| match change {
+        Change::Prompt(PromptChange::History { read })
+            if read.asked == asked && read.project == project =>
+        {
+            Some(read)
+        }
+        _ => None,
+    })?;
+    let mut seen = HashSet::new();
+    Some(
+        read.sent
+            .iter()
+            .rev()
+            .filter(|text| seen.insert(text.as_str()))
+            .take(200)
+            .cloned()
+            .collect(),
+    )
+}
+
 /// What the work host shows, as the phone keeps it.
 #[derive(Debug, Default)]
 pub struct Shown {
@@ -292,6 +357,7 @@ impl Shown {
             Event::Patch(_) if self.syncing => return Next::Nothing,
             Event::Patch(patch) if patch.seq == self.work.seq.next() => {
                 let before = self.conversation_id().map(str::to_owned);
+                let command_context = self.selected_session().map(sessions::command_sight);
                 for change in patch.changes {
                     self.detail_changed |= match &change {
                         Change::Details(
@@ -301,11 +367,14 @@ impl Shown {
                             | DetailsChange::Suggestions { session, .. }
                             | DetailsChange::SessionLeft { session },
                         ) => self.session.as_ref() == Some(session),
+                        Change::Prompt(PromptChange::Commands { .. }) => self.session.is_some(),
                         _ => false,
                     };
                     self.work.apply(change);
                 }
                 self.detail_changed |= before.as_deref() != self.conversation_id();
+                self.detail_changed |=
+                    command_context != self.selected_session().map(sessions::command_sight);
                 self.work.seq = patch.seq;
             }
             Event::Patch(patch) if patch.seq <= self.work.seq => return Next::Nothing,
@@ -346,11 +415,12 @@ impl Shown {
         if self.notifications_only {
             return Next::Tell;
         }
-        let wanted = sight(
+        let mut wanted = sight(
             self.session.clone(),
             sessions::conversations(&self.work),
             self.usage,
         );
+        wanted.commands = self.selected_session().map(sessions::command_sight);
         if self.asked.as_ref() == Some(&wanted) {
             return Next::Tell;
         }
@@ -358,10 +428,14 @@ impl Shown {
         Next::Ask(Box::new(Request::Watch(Box::new(wanted))))
     }
 
-    fn conversation_id(&self) -> Option<&str> {
+    pub(crate) fn selected_session(&self) -> Option<&Session> {
         self.session
             .as_deref()
             .and_then(|id| sessions::find(&self.work, id))
+    }
+
+    fn conversation_id(&self) -> Option<&str> {
+        self.selected_session()
             .map(|session| session.session_id.as_str())
     }
 
@@ -1349,6 +1423,158 @@ mod tests {
             sight.conversations.into_iter().collect::<Vec<_>>(),
             ["wait"]
         );
+    }
+
+    #[test]
+    fn only_a_listed_selection_declares_its_agent_login_and_directory_for_commands() {
+        let mut shown = Shown::default();
+        let work = snapshot()
+            .listed(
+                listed().sessions([session("a")
+                    .agent(Agent::Pi)
+                    .profile("pi", Some("/login"))
+                    .cwd("/work")]),
+            )
+            .build();
+        let watched = |next| match next {
+            Next::Ask(request) => match *request {
+                Request::Watch(sight) => sight.commands,
+                other => panic!("{other:?}"),
+            },
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(watched(shown.take(Event::Snapshot(Box::new(work)))), None);
+        assert_eq!(watched(shown.select(Some("absent".into()))), None);
+        let commands = watched(shown.select(Some("a".into()))).unwrap();
+        assert_eq!(commands.agent, Agent::Pi);
+        assert_eq!(commands.home, Some("/login".into()));
+        assert_eq!(commands.dir, PathBuf::from("/work"));
+        assert_eq!(watched(shown.select(None)), None);
+    }
+
+    #[test]
+    fn commands_refresh_the_detail_and_only_the_current_agent_login_and_directory_are_offered() {
+        use tsumugi_model::Command;
+        use tsumugi_protocol::{CommandsRead, PromptChange};
+
+        let row = || session("a").profile("claude", Some("/login")).cwd("/work");
+        let work = snapshot().seq(5).listed(listed().sessions([row()])).build();
+        let mut shown = Shown::default();
+        shown.take(Event::Snapshot(Box::new(work)));
+        shown.select(Some("a".into()));
+        assert!(shown.take_detail().unwrap().unwrap().commands.is_empty());
+
+        let catalogue = CommandsRead {
+            agent: Agent::Claude,
+            home: Some("/login".into()),
+            dir: "/work".into(),
+            commands: vec![Command {
+                name: "review".into(),
+                description: "Review the change".into(),
+                argument_hint: "[file]".into(),
+            }],
+        };
+        let event = |seq, read| patch(seq).change(PromptChange::Commands { read }).into();
+        for (seq, other) in [
+            CommandsRead {
+                agent: Agent::Pi,
+                ..catalogue.clone()
+            },
+            CommandsRead {
+                home: None,
+                ..catalogue.clone()
+            },
+            CommandsRead {
+                dir: "/elsewhere".into(),
+                ..catalogue.clone()
+            },
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            shown.take(event(6 + seq as u64, other));
+            assert!(
+                sessions::detail(shown.work(), "a")
+                    .unwrap()
+                    .commands
+                    .is_empty()
+            );
+        }
+
+        shown.take(event(9, catalogue.clone()));
+        let commands = shown.take_detail().unwrap().unwrap().commands;
+        assert_eq!(commands[0].name, "review");
+        assert_eq!(commands[0].description, "Review the change");
+        assert_eq!(commands[0].argument_hint, "[file]");
+        shown.take(event(
+            10,
+            CommandsRead {
+                dir: "/other".into(),
+                ..catalogue.clone()
+            },
+        ));
+        assert!(shown.take_detail().unwrap().unwrap().commands.is_empty());
+        shown.take(event(11, catalogue));
+        assert!(!shown.take_detail().unwrap().unwrap().commands.is_empty());
+
+        let moved = patch(12).listed(listed().sessions([row().cwd("/new-work")]));
+        let Next::Ask(request) = shown.take(moved.into()) else {
+            panic!()
+        };
+        let Request::Watch(sight) = *request else {
+            panic!()
+        };
+        assert_eq!(sight.commands.unwrap().dir, PathBuf::from("/new-work"));
+        assert!(shown.take_detail().unwrap().unwrap().commands.is_empty());
+    }
+
+    #[test]
+    fn history_matches_the_ask_and_directory_and_keeps_the_latest_two_hundred_exact_prompts() {
+        use tsumugi_protocol::{CommandsSight, HistoryRead, PromptChange};
+
+        let context = CommandsSight {
+            agent: Agent::Pi,
+            home: Some("/login".into()),
+            dir: "/worktree/subdir".into(),
+        };
+        assert_eq!(
+            history_request(3, &context),
+            Request::History {
+                asked: 3,
+                agent: Agent::Pi,
+                home: Some("/login".into()),
+                project: context.dir.clone(),
+            }
+        );
+        let mut sent: Vec<_> = (0..220).map(|n| n.to_string()).collect();
+        sent.extend(["217", "run", "run\nagain ", "run", "run "].map(str::to_owned));
+        let event = |asked, project: PathBuf| {
+            patch(6)
+                .change(PromptChange::History {
+                    read: HistoryRead {
+                        asked,
+                        project,
+                        sent: sent.clone(),
+                    },
+                })
+                .into()
+        };
+
+        assert_eq!(
+            history_reply(event(1, context.dir.clone()), 3, &context.dir),
+            None
+        );
+        assert_eq!(
+            history_reply(event(3, "/other".into()), 3, &context.dir),
+            None
+        );
+        let prompts = history_reply(event(3, context.dir.clone()), 3, &context.dir).unwrap();
+        assert_eq!(prompts.len(), 200);
+        assert_eq!(
+            &prompts[..7],
+            ["run ", "run", "run\nagain ", "217", "219", "218", "216"]
+        );
+        assert_eq!(prompts.last().unwrap(), "23");
     }
 
     #[test]

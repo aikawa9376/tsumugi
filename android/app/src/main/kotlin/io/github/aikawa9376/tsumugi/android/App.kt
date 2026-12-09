@@ -106,6 +106,9 @@ internal fun App(
         else -> CompositionLocalProvider(
             LocalPictures provides remember(model) { PictureLoader { path, whole -> model.picture(path, whole) } },
             LocalSendQueuedNow provides model::sendQueuedNow,
+            LocalComposerPickerActions provides remember(model) {
+                ComposerPickerActions(model::recentPromptCommands, model::promptHistory, model::pickPrompt)
+            },
         ) {
             WorkScreen(
                 screen = screen,

@@ -26,8 +26,11 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -52,20 +55,27 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
 import io.github.aikawa9376.tsumugi.core.QuestionChoice
 import io.github.aikawa9376.tsumugi.core.Conversation
 import io.github.aikawa9376.tsumugi.core.Prompt
+import io.github.aikawa9376.tsumugi.core.PromptCommand
 import io.github.aikawa9376.tsumugi.core.SessionEntry
 import io.github.aikawa9376.tsumugi.core.Standing
 import io.github.aikawa9376.tsumugi.core.TimelineTask
@@ -184,11 +194,14 @@ internal fun SessionPane(
                     )
                 }
                 val draft = screen.drafts[selection]
-                if (target != null || draft.text.isNotEmpty() || draft.images.isNotEmpty() ||
-                    draft.preparingImage || draft.imageProblem != null || draft.sending || draft.delivery != null
+                val pickerSource = screen.promptPickerSource()?.takeIf { it.session == selection }
+                if (pickerSource != null && (target != null || draft.text.isNotEmpty() || draft.images.isNotEmpty() ||
+                    draft.preparingImage || draft.imageProblem != null || draft.sending || draft.delivery != null)
                 ) {
                     Composer(
                         draft = draft,
+                        pickerSource = pickerSource,
+                        commands = detail?.commands.orEmpty(),
                         note = if (target == null) draft.delivery else screen.drafts.note(target),
                         reply = waitingInInput,
                         compactHeight = compactHeight,
@@ -279,6 +292,8 @@ private fun TimelineCard(task: TimelineTask) {
 @Composable
 private fun Composer(
     draft: Draft,
+    pickerSource: PromptPickerSource,
+    commands: List<PromptCommand>,
     note: Delivery?,
     reply: Boolean,
     compactHeight: Boolean,
@@ -292,6 +307,31 @@ private fun Composer(
     onSend: () -> Unit,
     onAllowAnotherSend: () -> Unit,
 ) {
+    val actions = LocalComposerPickerActions.current
+    var picker by remember(pickerSource) { mutableStateOf<ComposerPicker?>(null) }
+    var restoreFocus by remember(pickerSource) { mutableStateOf(false) }
+    val inputFocus = remember(pickerSource.session) { FocusRequester() }
+    val keyboard = LocalSoftwareKeyboardController.current
+    var field by remember(pickerSource.session) { mutableStateOf(draftInput(draft.text)) }
+    val shownField = if (field.text == draft.text) field else draftInput(draft.text)
+    LaunchedEffect(draft.text) {
+        if (field.text != draft.text) field = draftInput(draft.text)
+    }
+    val dismissPicker = {
+        picker = null
+        restoreFocus = true
+    }
+    LaunchedEffect(restoreFocus) {
+        if (restoreFocus) {
+            withFrameNanos { }
+            if (!draft.sending) {
+                inputFocus.requestFocus()
+                keyboard?.show()
+            }
+            restoreFocus = false
+        }
+    }
+
     Surface(modifier = Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.surface) {
         Column {
             HorizontalDivider()
@@ -324,7 +364,7 @@ private fun Composer(
                 }
                 ComposerImages(draft.attachments, draft.sending, compactHeight, onRemoveImage)
                 SuggestionChips(suggestions, onSuggestion)
-                // Empty, the attach and dictation buttons sit inside the field and the send
+                // Empty, the plus and dictation buttons sit inside the field and the send
                 // button beside it; once typed, the field takes the whole width and send moves
                 // inside it at the right.
                 val typing = draft.text.isNotEmpty()
@@ -344,10 +384,21 @@ private fun Composer(
                 ) {
                     val colors = MaterialTheme.colorScheme
                     OutlinedTextField(
-                        value = draft.text,
-                        onValueChange = onDraft,
+                        value = shownField,
+                        onValueChange = {
+                            field = it
+                            if (it.text != draft.text) onDraft(it.text)
+                        },
                         placeholder = { Text(if (reply) "Reply · Waiting" else "Message…") },
-                        leadingIcon = if (typing) null else ({ AttachImageButton(canAttach, onPickImage) }),
+                        leadingIcon = if (typing) null else ({
+                            ComposerMenuButton(
+                                enabled = !draft.sending,
+                                canAttach = canAttach,
+                                canReadCommands = pickerSource.generation != null,
+                                onOpenPicker = { picker = it },
+                                onPickImage = onPickImage,
+                            )
+                        }),
                         trailingIcon = if (typing) {
                             { SendButton(onSend, canSend, draft.sending, justSent, compact = true) }
                         } else {
@@ -365,13 +416,71 @@ private fun Composer(
                             unfocusedBorderColor = colors.outlineVariant,
                             cursorColor = SendGreen,
                         ),
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.weight(1f).focusRequester(inputFocus),
                     )
                     if (!typing) {
                         SendButton(onSend, canSend, draft.sending, justSent, compact = false)
                     }
                 }
             }
+        }
+    }
+
+    when (picker) {
+        ComposerPicker.Command -> {
+            val recent = remember { actions.recentCommands() }
+            CommandPicker(commands, recent, dismissPicker) { command ->
+                actions.pick(pickerSource, command.draftText, command.name)
+                dismissPicker()
+            }
+        }
+        ComposerPicker.History -> HistoryPicker(pickerSource, actions.history, dismissPicker) { message ->
+            actions.pick(pickerSource, message, null)
+            dismissPicker()
+        }
+        null -> Unit
+    }
+}
+
+private fun draftInput(text: String) = TextFieldValue(text, selection = TextRange(text.length))
+
+private enum class ComposerPicker { Command, History }
+
+@Composable
+private fun ComposerMenuButton(
+    enabled: Boolean,
+    canAttach: Boolean,
+    canReadCommands: Boolean,
+    onOpenPicker: (ComposerPicker) -> Unit,
+    onPickImage: (ImageSource) -> Unit,
+) {
+    var expanded by remember { mutableStateOf(false) }
+    Box {
+        IconButton(onClick = { expanded = true }, enabled = enabled) {
+            WorkspaceIcon(R.drawable.ic_plus, Modifier.size(22.dp), description = "Open composer menu")
+        }
+        DropdownMenu(expanded = enabled && expanded, onDismissRequest = { expanded = false }) {
+            DropdownMenuItem(
+                text = { Text("Slash command") },
+                enabled = canReadCommands,
+                onClick = {
+                    expanded = false
+                    onOpenPicker(ComposerPicker.Command)
+                },
+            )
+            DropdownMenuItem(text = { Text("History") }, onClick = {
+                expanded = false
+                onOpenPicker(ComposerPicker.History)
+            })
+            HorizontalDivider()
+            DropdownMenuItem(text = { Text("Choose photo") }, enabled = canAttach, onClick = {
+                expanded = false
+                onPickImage(ImageSource.Photos)
+            })
+            DropdownMenuItem(text = { Text("Take photo") }, enabled = canAttach, onClick = {
+                expanded = false
+                onPickImage(ImageSource.Camera)
+            })
         }
     }
 }

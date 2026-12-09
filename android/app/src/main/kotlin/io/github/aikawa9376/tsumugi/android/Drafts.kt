@@ -72,6 +72,11 @@ class Drafts(private val bySession: Map<SessionKey, Draft> = emptyMap()) {
         if (it.sending) it else it.copy(text = text)
     }
 
+    fun insertPicked(session: SessionKey, text: String): Drafts {
+        val draft = get(session)
+        return if (draft.sending || draft.text.isNotEmpty()) this else edit(session, text)
+    }
+
     /** The words of a draft with nothing in it yet, given by the app; a draft the user has written in is left alone. */
     fun prefilled(session: SessionKey, text: String) = change(session) {
         if (it.sending || it.text.isNotBlank()) it else it.copy(text = text)

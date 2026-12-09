@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 use tsumugi_model::conversation::Role;
 use tsumugi_model::timeline::{Status, Task, Timeline};
 use tsumugi_model::{Agent, Rest, Session, State, Wait};
-use tsumugi_protocol::{QuestionReply, SessionState, TranscriptRead, WorkSnapshot};
+use tsumugi_protocol::{CommandsSight, QuestionReply, SessionState, TranscriptRead, WorkSnapshot};
 
 use crate::conversation::{self, Conversation};
 
@@ -432,6 +432,14 @@ pub(crate) fn find<'a>(work: &'a WorkSnapshot, id: &str) -> Option<&'a Session> 
     work.tree.sessions().iter().find(|s| s.id == id)
 }
 
+pub(crate) fn command_sight(session: &Session) -> CommandsSight {
+    CommandsSight {
+        agent: session.agent,
+        home: session.home.clone(),
+        dir: session.cwd.clone(),
+    }
+}
+
 fn transcript<'a>(work: &'a WorkSnapshot, session: &Session) -> Option<&'a TranscriptRead> {
     work.details
         .sessions
@@ -471,6 +479,14 @@ pub struct SessionDetail {
     /// The prompts suggested for what the user says next, the agent's own
     /// first; none once the turn they are of has gone on.
     pub suggestions: Vec<String>,
+    pub commands: Vec<PromptCommand>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct PromptCommand {
+    pub name: String,
+    pub description: String,
+    pub argument_hint: String,
 }
 
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
@@ -625,6 +641,22 @@ pub(crate) fn detail(work: &WorkSnapshot, id: &str) -> Option<SessionDetail> {
             .and_then(|read| read.stats.model.as_deref())
             .and_then(model_name),
         suggestions: suggestions(work, session),
+        commands: work
+            .prompt
+            .commands
+            .as_ref()
+            .filter(|read| read.is_for(&command_sight(session)))
+            .map(|read| {
+                read.commands
+                    .iter()
+                    .map(|command| PromptCommand {
+                        name: command.name.clone(),
+                        description: command.description.clone(),
+                        argument_hint: command.argument_hint.clone(),
+                    })
+                    .collect()
+            })
+            .unwrap_or_default(),
     })
 }
 

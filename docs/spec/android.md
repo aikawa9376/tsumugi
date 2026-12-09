@@ -195,7 +195,7 @@ the device's language to add text to the draft and review it before sending.
 The app asks the recognizer to work offline. The recognizer may use its
 network service, depending on the provider.
 
-The input field holds the attach button at its left and the dictation button
+The input field holds the **+** menu at its left and the dictation button
 at its right while it is empty, with the send button beside it. Once you type,
 the field takes the whole width, the two buttons fold away, and the send button
 sits inside it at the right.
@@ -208,8 +208,15 @@ field to edit and send; it never sends at once. A suggestion belongs to the
 turn that ended: it goes when you send or the session starts working, and none
 shows when suggestions are off or the work machine is too old to make them.
 
-Use **Attach image** to choose an image from the photo picker or take a
-photo. The draft shows each attachment and lets you remove it before sending.
+Open **+** to search commands available to the session or recall a message sent
+in its working directory. Recently chosen commands are kept on the phone.
+History is read when you open it. If the work machine returns an empty history,
+you can recall your messages from the selected conversation. Choosing a command
+or message puts it in the draft and returns you to the input field to edit or
+send it.
+
+The **+** menu also opens the photo picker or camera. The draft shows each
+attachment and lets you remove it before sending.
 You can send images with text or on their own. The app fits images to the
 upload limit on the device and sends a fresh copy without the original image
 metadata, including location. The work host passes them to the agent as it
@@ -466,7 +473,10 @@ using the same signing key to begin receiving updates.
 - the same attempt can be checked after the app returns from the browser
 - the Android core signs in to a profile's own login across paired connections
 
-- an empty input field shows the attach and dictation buttons, a typed one the whole width with send inside
+- an empty input field shows the plus menu and dictation button, a typed one the whole width with send inside
+- a session's command catalogue follows its agent, login and working directory
+- a history read is tied to the selected session and live work connection
+- command and history picks keep the draft's images and respect its send lock
 - suggestions are offered while nothing is typed or being sent, each once
 - a suggestion of a turn that has since gone on, or of a session at work, is not in its detail
 - the agent's own suggestion comes before the generated ones, and none is shown twice

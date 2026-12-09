@@ -8,7 +8,7 @@ use std::time::Duration;
 use tokio::sync::watch;
 use tsumugi_model::Agent;
 use tsumugi_net::{AndroidUpdate, Fingerprint, Identity, Remote};
-use tsumugi_protocol::{Answer, PhoneLoginAsk, RemoteInfo};
+use tsumugi_protocol::{Answer, CommandsSight, PhoneLoginAsk, RemoteInfo};
 
 use crate::issues::{self, Board, IssueChange, NewIssue};
 use crate::link::{self, LinkError};
@@ -148,12 +148,14 @@ struct LiveWork {
     projects: Vec<BotProject>,
     board: Board,
     usage: Vec<AccountUsage>,
+    history: Option<(String, CommandsSight)>,
 }
 
 #[derive(Default)]
 struct WatchState {
     live: Option<LiveWork>,
     stopped: bool,
+    history_revision: u64,
 }
 
 struct Route {
@@ -371,7 +373,16 @@ pub struct WorkWatch {
 #[uniffi::export]
 impl WorkWatch {
     pub fn select(&self, session: Option<String>) {
-        self.selection.send_replace(session);
+        let mut state = self.state.lock().unwrap();
+        if self.selection.send_if_modified(|selected| {
+            if *selected == session {
+                return false;
+            }
+            *selected = session;
+            true
+        }) {
+            state.history_revision += 1;
+        }
     }
 
     /// Say whether the Overview shows agent and system usage.
@@ -417,6 +428,20 @@ impl Drop for WorkWatch {
 }
 
 impl WorkWatch {
+    fn history_route(
+        &self,
+        generation: &str,
+        session: &str,
+    ) -> Option<(Arc<SelectedRoute>, u64, CommandsSight)> {
+        let state = self.state.lock().unwrap();
+        let live = state.live.as_ref()?;
+        let (shown, context) = live.history.as_ref()?;
+        (live.route.generation == generation
+            && shown == session
+            && self.selection.borrow().as_deref() == Some(session))
+        .then(|| (live.route.clone(), state.history_revision, context.clone()))
+    }
+
     fn route_for_login(&self, generation: &str) -> Option<Arc<SelectedRoute>> {
         let state = self.state.lock().unwrap();
         let live = state.live.as_ref()?;
@@ -803,10 +828,21 @@ impl Phone {
                                     let projects = sessions::bot_projects(shown.work());
                                     let board = issues::board(shown.work());
                                     let usage = usage::accounts(shown.work());
+                                    let history = shown.selected_session().map(|session| {
+                                        (session.id.clone(), sessions::command_sight(session))
+                                    });
                                     {
                                         let mut state = current.lock().unwrap();
                                         if state.stopped {
                                             return;
+                                        }
+                                        if state
+                                            .live
+                                            .as_ref()
+                                            .and_then(|live| live.history.as_ref())
+                                            != history.as_ref()
+                                        {
+                                            state.history_revision += 1;
                                         }
                                         state.live = Some(LiveWork {
                                             route: target.clone(),
@@ -814,6 +850,7 @@ impl Phone {
                                             projects: projects.clone(),
                                             board,
                                             usage,
+                                            history,
                                         });
                                     }
                                     listener.work(
@@ -922,6 +959,37 @@ impl Phone {
 
 #[uniffi::export]
 impl Phone {
+    /// Messages the current session's agent kept in its working directory.
+    /// Called off the main thread when opening the history picker.
+    pub fn prompt_history(
+        &self,
+        watch: Arc<WorkWatch>,
+        generation: String,
+        session: String,
+    ) -> Result<Vec<String>, PhoneError> {
+        let (route, revision, context) = watch
+            .history_route(&generation, &session)
+            .ok_or_else(|| failed("The session or connection changed before reading history"))?;
+        self.runtime
+            .block_on(link::prompt_history(
+                &route.remote,
+                &route.identity,
+                &context,
+                || {
+                    watch
+                        .history_route(&generation, &session)
+                        .is_some_and(|(live, current, _)| {
+                            current == revision && Arc::ptr_eq(&live, &route)
+                        })
+                },
+            ))
+            .map_err(|error| {
+                let why = error.to_string();
+                let via_bridge = route.bridge.is_some() && why.contains("127.0.0.1:");
+                failed(connection_failure(why, via_bridge))
+            })
+    }
+
     /// Download the offered APK to the app's private cache. The caller
     /// still verifies the package's signer before offering installation.
     pub fn download_update(
