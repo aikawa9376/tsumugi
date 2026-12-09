@@ -83,7 +83,7 @@ a leader's row shows its workers when tapped: two levels, one at a time, and
 never a tree. A leader whose requester has ended is folded into the bot's
 current Home Chat, and one whose requester was no bot's is a row of its own.
 The leader's subtitle says "Requested by" and the requester's name, and not
-"Reporting to": its turn that ends still waits for your answer about merging,
+"Reporting to": its turn that ends may wait for your answer about merging,
 so a leader's question, or its turn the work host judges to wait for your
 reply, stays among those waiting on you, and its row names whose task it is. A
 leader's turn that ended with a report is idle, as any session's is, and is
