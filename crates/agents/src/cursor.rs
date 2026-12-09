@@ -5,6 +5,7 @@
 
 use super::*;
 
+mod commands;
 pub mod mcp;
 mod past;
 mod transcript;
@@ -75,10 +76,33 @@ impl AgentAdapter for Cursor {
 
     fn capabilities(&self) -> Capabilities {
         Capabilities {
-            command_probe: false,
+            command_probe: true,
             usage_limits: false,
             shell_bang: false,
         }
+    }
+
+    // Cursor's custom commands and skills are files, so they are read from
+    // them and not asked of the program.
+    fn commands(&self, context: AgentContext, dir: PathBuf) -> Probe<crate::commands::Command> {
+        Box::pin(async move {
+            let home = context
+                .variable("HOME")
+                .or_else(|| context.variable("USERPROFILE"))
+                .unwrap_or_default();
+            let root = root(&context, &home);
+            tokio::task::spawn_blocking(move || commands::found(&root, &dir, &home))
+                .await
+                .ok()
+        })
+    }
+
+    fn builtin_commands(&self) -> Vec<crate::commands::Command> {
+        commands::builtins()
+    }
+
+    fn history(&self, context: &AgentContext, home: &Path, project: &Path) -> Vec<String> {
+        past::history(&root(context, home), project)
     }
 
     fn judge_startup(&self, screen: &[String]) -> Judgement<tsumugi_model::StartupReadiness> {
@@ -260,6 +284,56 @@ mod tests {
         );
     }
 
+    #[tokio::test]
+    async fn the_commands_are_read_from_the_project_and_the_profile_s_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        let (project, own) = (dir.path().join("r"), dir.path().join("own"));
+        for file in [
+            project.join(".cursor/commands/review.md"),
+            own.join("commands/ship.md"),
+        ] {
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            std::fs::write(file, "# x").unwrap();
+        }
+        let mut context = AgentContext::builtin(Agent::Cursor);
+        context.home = Some(own);
+        context
+            .launch
+            .env
+            .insert("HOME".into(), dir.path().join("home").display().to_string());
+        let got = Cursor.commands(context, project).await.unwrap();
+        let names: Vec<&str> = got.iter().map(|c| c.name.as_str()).collect();
+        assert_eq!(names, ["review", "ship"]);
+        assert!(Cursor.builtin_commands().iter().any(|c| c.name == "plan"));
+    }
+
+    #[test]
+    fn the_history_is_read_from_the_folder_of_the_profile_s_login() {
+        let dir = tempfile::tempdir().unwrap();
+        let (usual, own) = (dir.path().join("home"), dir.path().join("own"));
+        let keep = |root: &Path, text: &str| {
+            let transcript = root.join("projects/p/agent-transcripts/c1");
+            std::fs::create_dir_all(&transcript).unwrap();
+            std::fs::write(
+                transcript.join("c1.jsonl"),
+                format!(
+                    "{}\n",
+                    serde_json::json!({"role": "user", "message": {"content": [{"type": "text", "text": text}]}})
+                ),
+            )
+            .unwrap();
+            let chat = root.join("chats/h/c1");
+            std::fs::create_dir_all(&chat).unwrap();
+            std::fs::write(chat.join("meta.json"), r#"{"cwd":"/r","title":"x"}"#).unwrap();
+        };
+        keep(&usual.join(".cursor"), "usual");
+        keep(&own, "own");
+        let mut context = AgentContext::builtin(Agent::Cursor);
+        assert_eq!(Cursor.history(&context, &usual, Path::new("/r")), ["usual"]);
+        context.home = Some(own);
+        assert_eq!(Cursor.history(&context, &usual, Path::new("/r")), ["own"]);
+    }
+
     #[test]
     fn images_are_named_in_the_prompt_by_path() {
         let images = [PathBuf::from("/tmp/a.png"), PathBuf::from("/tmp/b.png")];
@@ -322,9 +396,9 @@ mod tests {
     }
 
     #[test]
-    fn cursor_offers_neither_probes_usage_nor_shell_lines() {
+    fn cursor_offers_commands_but_neither_usage_nor_shell_lines() {
         let capabilities = Cursor.capabilities();
-        assert!(!capabilities.command_probe);
+        assert!(capabilities.command_probe);
         assert!(!capabilities.usage_limits);
         assert!(!capabilities.shell_bang);
         assert_eq!(Cursor.usage_url(), None);

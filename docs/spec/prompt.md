@@ -70,6 +70,14 @@ A Pi session or draft offers Pi's built-in commands, and those its
 extensions, prompt templates and skills add, as Pi lists them for the
 login its profile runs in.
 
+A Cursor session or draft offers Cursor CLI's built-in commands at once, and
+after them the custom commands and skills it finds in the directory it runs in
+and in the Cursor folder of its profile's login. They are read from files, not
+asked of Cursor, so a draft offers them as a session does; a command Cursor
+takes from a team's dashboard or a plugin is not offered. The prompts sent in
+the directory's Cursor conversations are the history the prompt recalls, oldest
+first.
+
 A Claude Code session or draft offers Claude Code's commands, the account's own
 skills and plugins among them, as Claude Code lists them for where the shown
 session runs or a draft would start. Until
