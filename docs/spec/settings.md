@@ -17,6 +17,10 @@ left half written, and one kept elsewhere and linked to is saved where it is
 kept, the link left as it is. A stale save is refused rather than overwriting newer work
 settings.
 
+Accept connections also has an Internet (Tailcat) switch for the
+[Tailcat service](remote-execution.md#paired-work-machines) of the default
+instance. It shows when Tailcat is missing or needs a different version.
+
 The appearance, the light theme and the dark theme are chosen once, on this
 computer, and the window writes them into the work settings of each
 machine it reaches and can write to, once as it reaches it where they

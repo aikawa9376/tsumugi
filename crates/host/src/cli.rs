@@ -91,6 +91,7 @@ pub enum RemoteCommand {
     Tailcat {
         pair: bool,
     },
+    TailcatService(TailcatService),
     /// Approve a client's pairing request with the code it shows.
     Pair,
     Devices,
@@ -106,6 +107,13 @@ pub enum RemoteCommand {
         advertise: bool,
     },
     Disable,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TailcatService {
+    Enable,
+    Disable,
+    Status,
 }
 
 /// `connect ssh <host>` and its options.
@@ -154,7 +162,20 @@ fn remote(args: &[String]) -> Option<Command> {
             listen: None,
             advertise: true,
         },
-        "tailcat" => RemoteCommand::Tailcat { pair: false },
+        "tailcat" => {
+            let service = match rest.first().map(String::as_str) {
+                Some("enable") => Some(TailcatService::Enable),
+                Some("disable") => Some(TailcatService::Disable),
+                Some("status") => Some(TailcatService::Status),
+                _ => None,
+            };
+            if let Some(service) = service {
+                rest = &rest[1..];
+                RemoteCommand::TailcatService(service)
+            } else {
+                RemoteCommand::Tailcat { pair: false }
+            }
+        }
         "pair" => RemoteCommand::Pair,
         "devices" => RemoteCommand::Devices,
         "enable" => RemoteCommand::Enable {
@@ -375,7 +396,7 @@ impl Command {
     }
 }
 
-pub const USAGE: &str = "usage: tsumugi [[--instance <name>] [--new-window] | --version | connect [--check | discover | pair <address> [--name <name>] | ssh <host> [--port <port>] [--remote-port <port>] [--start] [--install] [--name <name>]]| discover | pair <address> [--name <name>]] | terminal … | ports [--worktree <dir> | --all] | browser … | mcp … | editor … | session … | issue <list|show|create|start|cancel|retry|close|reopen|delete> … | gate [--dir <path>] [--wait <seconds>] | cleanup [--dir <path>] [--remove] | worktree merge [--dir <path> | --branch <name>] [--check] [--stash | --commit] [--message <text>] [--close-issue] [--remove] [--resolve] | skills <list|get|install|update> … | daemon [stop | restart] [--force] | host [stop | restart] [--force] | remote <daemon|host|info|gateway [--listen <address>] [--no-advertise]|tailcat [--pair]|pair|devices|revoke <fingerprint>|publish-apk <apk> <build-tools-dir>|enable [--listen <address>] [--no-advertise]|disable> [--instance <name>]]";
+pub const USAGE: &str = "usage: tsumugi [[--instance <name>] [--new-window] | --version | connect [--check | discover | pair <address> [--name <name>] | ssh <host> [--port <port>] [--remote-port <port>] [--start] [--install] [--name <name>]]| discover | pair <address> [--name <name>]] | terminal … | ports [--worktree <dir> | --all] | browser … | mcp … | editor … | session … | issue <list|show|create|start|cancel|retry|close|reopen|delete> … | gate [--dir <path>] [--wait <seconds>] | cleanup [--dir <path>] [--remove] | worktree merge [--dir <path> | --branch <name>] [--check] [--stash | --commit] [--message <text>] [--close-issue] [--remove] [--resolve] | skills <list|get|install|update> … | daemon [stop | restart] [--force] | host [stop | restart] [--force] | remote <daemon|host|info|gateway [--listen <address>] [--no-advertise]|tailcat [--pair|enable|disable|status]|pair|devices|revoke <fingerprint>|publish-apk <apk> <build-tools-dir>|enable [--listen <address>] [--no-advertise]|disable> [--instance <name>]]";
 
 /// The command `args` ask for; `None` for one tsumugi does not know, which
 /// must not open a window: a program that ran an older tsumugi's subcommand
@@ -812,6 +833,25 @@ mod tests {
         assert_eq!(asked(&["remote", "tailcat"]), command(false));
         assert_eq!(asked(&["remote", "tailcat", "--pair"]), command(true));
         assert_eq!(asked(&["remote", "tailcat", "--pair", "--pair"]), None);
+    }
+
+    #[test]
+    fn the_tailcat_service_has_its_own_commands() {
+        for (action, service) in [
+            ("enable", TailcatService::Enable),
+            ("disable", TailcatService::Disable),
+            ("status", TailcatService::Status),
+        ] {
+            assert_eq!(
+                asked(&["remote", "tailcat", action, "--instance", "ai"]),
+                Some(Command::Remote {
+                    operation: RemoteCommand::TailcatService(service),
+                    instance: Some("ai".into()),
+                })
+            );
+            assert_eq!(asked(&["remote", "tailcat", action, "--pair"]), None);
+        }
+        assert_eq!(asked(&["remote", "tailcat", "reboot"]), None);
     }
 
     #[test]

@@ -497,6 +497,7 @@ pub fn cli(asked: HostCommand) -> i32 {
                 stop(&socket).await?;
                 start(&socket, &tsumugi_program(), &serve_args()).await?;
                 println!("restarted the work host");
+                crate::service::restart_installed_tailcat()?;
                 Ok(())
             }
         }

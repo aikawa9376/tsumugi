@@ -23,7 +23,8 @@ or options changed, starts it when it stopped, and otherwise leaves it running.
 Enabling also stops and removes the separate host services an earlier release
 registered, which ends the sessions those held. On Linux it runs without a
 login only when the user has enabled lingering, which `tsumugi remote enable`
-reports rather than changes. `tsumugi remote disable` stops and removes it.
+reports rather than changes. `tsumugi remote disable` stops and removes the
+gateway and its Tailcat service.
 On macOS, enable it with the `tsumugi` inside Tsumugi.app and allow Tsumugi to
 find devices on the local network when macOS asks. macOS keeps a bare
 executable started by launchd off the local network: its gateway can still be
@@ -172,6 +173,22 @@ short-lived pairing window and asks for the client's code in the same terminal.
 Pairing is not opened without that option. Keep the displayed Tailcat address
 private, and use it in the Android app to connect from the internet or LAN.
 
+`tsumugi remote tailcat enable` keeps serving through Tailcat across logins
+and restarts under the same service manager as the gateway. It requires
+Tailcat v0.8.0 on the login shell's PATH. Turning it on enables the gateway
+with its existing service settings, or enables a gateway with the defaults.
+`tsumugi remote tailcat disable` stops the tunnel and leaves the gateway
+serving. `tsumugi remote tailcat status` reports whether the service is
+enabled and whether the required Tailcat version is available.
+`tsumugi host restart` also restarts the installed Tailcat service so it picks
+up a newly installed executable.
+
+The service keeps Tailcat's output, including its address and QR code, in
+`tailcat.log` in the instance's private remote directory. On Linux, enabling
+replaces an existing hand-written
+`tsumugi-<instance>-tailcat.service` in the user's service directory.
+It keeps the instance's existing Tailcat identity and address.
+
 To pair, run `tsumugi connect pair <address>` on the client. On the work
 machine, run `tsumugi remote pair` and type the code the client shows once its
 request appears. The client then keeps the work machine.
@@ -181,7 +198,7 @@ Settings turns the gateway on and off, chooses
 whether the gateway announces itself, allows pairing, takes the code for each
 request, and lists and revokes the paired clients. Turning it on is done once
 the gateway answers; when the gateway does not start, the window says what it
-reported. Turning it off stops only the gateway: the work paired clients
+reported. Turning it off stops accepting connections while the work paired clients
 started there keeps running as the machine's own. Every window manages the same gateway, that of the default
 instance, since a machine serves one gateway on its port. A machine can pair
 with its own gateway like with any other.
