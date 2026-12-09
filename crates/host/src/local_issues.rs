@@ -541,9 +541,12 @@ pub(crate) async fn advance(
     sessions: &mut [Session],
 ) -> Result<Vec<std::path::PathBuf>, String> {
     let listed = sessions.to_vec();
+    // What the last look found: a leader's turn that ended stands its task as
+    // waiting only once it was judged to wait for the user's reply.
+    let replies = crate::replies::awaiting();
     let (before, after, claimed) = with_store(&root(), move |store| {
         let before = store.local_issues()?;
-        store.follow_local_issues(&listed)?;
+        store.follow_local_issues_judging(&listed, Some(&replies))?;
         // A failure to tell a requester must not hold the queue back; it is
         // told on the next listing.
         if let Err(error) = store.tell_requesters() {

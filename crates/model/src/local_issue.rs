@@ -201,20 +201,38 @@ impl LocalIssue {
         !self.orphaned().is_empty()
     }
 
+    /// The worktrees [`Self::orphaned`] lists that hold commits the main
+    /// checkout does not: the ones that make a task unmerged. A worktree that
+    /// stayed for another reason, with changes not committed or locked, is
+    /// left, not unmerged.
+    pub fn unmerged(&self) -> Vec<(&crate::project::TaskMember, &str)> {
+        self.orphaned()
+            .into_iter()
+            .filter(|(_, why)| crate::project::kept_unmerged(why))
+            .collect()
+    }
+
     /// How it stands in words: its state's, followed by `unmerged` once it
-    /// ended with worktrees of its own left behind. Work not yet merged is how
-    /// most tasks end, so it is said beside how the task ended rather than in
-    /// place of it.
+    /// ended with worktrees of its own left behind that hold commits the main
+    /// checkout lacks, or `worktree left` for any other that stayed. Work not
+    /// yet merged is how most tasks end, so it is said beside how the task
+    /// ended rather than in place of it.
     pub fn standing(&self) -> &'static str {
         if !self.is_orphan() {
             return self.state.word();
         }
-        match self.state {
-            LocalIssueState::Done => "done · unmerged",
-            LocalIssueState::Failed => "failed · unmerged",
-            LocalIssueState::Cancelled => "cancelled · unmerged",
-            LocalIssueState::Closed => "closed · unmerged",
-            _ => "unmerged",
+        let unmerged = !self.unmerged().is_empty();
+        match (self.state, unmerged) {
+            (LocalIssueState::Done, true) => "done · unmerged",
+            (LocalIssueState::Failed, true) => "failed · unmerged",
+            (LocalIssueState::Cancelled, true) => "cancelled · unmerged",
+            (LocalIssueState::Closed, true) => "closed · unmerged",
+            (_, true) => "unmerged",
+            (LocalIssueState::Done, false) => "done · worktree left",
+            (LocalIssueState::Failed, false) => "failed · worktree left",
+            (LocalIssueState::Cancelled, false) => "cancelled · worktree left",
+            (LocalIssueState::Closed, false) => "closed · worktree left",
+            (_, false) => "worktree left",
         }
     }
 }
@@ -603,12 +621,25 @@ mod tests {
     fn an_ended_task_with_a_worktree_left_behind_is_unmerged() {
         use LocalIssueState::*;
         let cases: &[(LocalIssueState, &[Option<&str>], &str)] = &[
-            (Done, &[None, Some("2 changed files")], "done · unmerged"),
-            (Failed, &[Some("1 unmerged commit")], "failed · unmerged"),
+            (
+                Done,
+                &[None, Some("2 commits not in the main checkout")],
+                "done · unmerged",
+            ),
+            (
+                Failed,
+                &[Some("1 commits not in the main checkout")],
+                "failed · unmerged",
+            ),
             (
                 Cancelled,
-                &[Some("1 unmerged commit")],
+                &[Some("1 commits not in the main checkout")],
                 "cancelled · unmerged",
+            ),
+            (
+                Done,
+                &[Some("2 changed files, 1 commits not in the main checkout")],
+                "done · unmerged",
             ),
             (Done, &[None, None], "done"),
             (Done, &[], "done"),
@@ -625,6 +656,26 @@ mod tests {
             .map(|(m, why)| (m.alias.as_str(), why))
             .collect();
         assert_eq!(left, [("r1", "2 changed files")]);
+    }
+
+    #[test]
+    fn a_worktree_that_stayed_for_another_reason_than_commits_not_merged_is_left_not_unmerged() {
+        use LocalIssueState::*;
+        for why in ["2 changed files", "locked", "no branch is checked out"] {
+            let task = task(Done, &[Some(why)]);
+            assert!(task.is_orphan(), "{why}");
+            assert!(task.unmerged().is_empty(), "{why}");
+            assert_eq!(task.standing(), "done · worktree left", "{why}");
+        }
+        assert_eq!(
+            task(Failed, &[Some("1 commits no remote has")]).standing(),
+            "failed · worktree left"
+        );
+        assert_eq!(
+            task(Waiting, &[Some("locked")]).standing(),
+            "waiting",
+            "a task at work is none"
+        );
     }
 
     #[test]

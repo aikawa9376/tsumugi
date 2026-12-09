@@ -960,8 +960,7 @@ mod tests {
         );
     }
 
-    #[test]
-    fn a_task_that_left_a_worktree_behind_is_listed_as_unmerged_with_why() {
+    fn left_behind(why: &str) -> LocalIssue {
         let mut task = saved(LocalIssueState::Done);
         task.members.push(tsumugi_model::project::TaskMember {
             alias: "api".into(),
@@ -970,14 +969,35 @@ mod tests {
             base: String::new(),
             ready: true,
             error: None,
-            kept: Some("2 changed files".into()),
+            kept: Some(why.into()),
         });
+        task
+    }
+
+    #[test]
+    fn a_task_that_left_a_worktree_behind_is_listed_as_unmerged_with_why() {
+        let task = left_behind("2 commits not in the main checkout");
         assert_eq!(
             Shown::Issues(vec![(3, task.clone())]).render(false, &[]),
             "#3  done · unmerged  /project  Fix it"
         );
         let shown = Shown::One(3, task).render(false, &[]);
         assert!(shown.contains("state: done · unmerged"), "{shown}");
+        assert!(
+            shown.contains("left behind: api  /tasks/t/api  (2 commits not in the main checkout)"),
+            "{shown}"
+        );
+    }
+
+    #[test]
+    fn a_task_whose_worktree_stayed_for_another_reason_is_listed_as_left_not_unmerged() {
+        let task = left_behind("2 changed files");
+        assert_eq!(
+            Shown::Issues(vec![(3, task.clone())]).render(false, &[]),
+            "#3  done · worktree left  /project  Fix it"
+        );
+        let shown = Shown::One(3, task).render(false, &[]);
+        assert!(!shown.contains("unmerged"), "{shown}");
         assert!(
             shown.contains("left behind: api  /tasks/t/api  (2 changed files)"),
             "{shown}"

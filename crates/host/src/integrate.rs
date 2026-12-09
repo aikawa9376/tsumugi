@@ -82,10 +82,11 @@ pub(crate) async fn merge_in(
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_millis() as u64);
+    let checkpoint_dir = dir.clone();
     with_store(state, move |store| {
         store
             .set_checkpoint(
-                &dir,
+                &checkpoint_dir,
                 Set::Keep,
                 Set::To(tsumugi_model::WorktreeStatus::Completed),
                 now,
@@ -96,6 +97,11 @@ pub(crate) async fn merge_in(
     .map_err(|error| {
         format!("{branch} was merged into {base} at {commit}, but its status is not set: {error}")
     })?;
+    // The merge is made whatever comes of weighing what stays, so a failure
+    // to say so is only logged.
+    if let Err(error) = reweigh_left_behind(state, &dir).await {
+        tracing::warn!(%error, worktree = %dir.display(), "cannot weigh a merged worktree a task left");
+    }
     let mut closed = None;
     if close_issue && let Some((number, issue)) = issue {
         let selector = number.to_string();
@@ -118,6 +124,44 @@ pub(crate) async fn merge_in(
         stash,
         closed,
     })
+}
+
+/// Weigh again the worktree at `dir` that an ended task left behind, now that
+/// its branch is merged: what it still holds that would be lost keeps it
+/// said, and nothing keeps its task unmerged once it holds none, though its
+/// folder stays.
+async fn reweigh_left_behind(state: &Path, dir: &Path) -> Result<(), String> {
+    let found = with_store(state, {
+        let dir = dir.to_path_buf();
+        move |store| {
+            Ok(store.local_issues()?.into_iter().find_map(|issue| {
+                let member = issue.orphaned().into_iter().find_map(|(member, _)| {
+                    let at = tsumugi_sys::fs::canonicalize(&member.path)
+                        .unwrap_or_else(|_| member.path.clone());
+                    (at == dir).then(|| member.alias.clone())
+                })?;
+                Some((issue.id.clone(), member))
+            }))
+        }
+    })
+    .await
+    .map_err(|error| error.to_string())?;
+    let Some((issue, alias)) = found else {
+        return Ok(());
+    };
+    let standing = tsumugi_vcs::worktree::standing(dir).await?;
+    // What a merge brings in is not lost by deleting it, as in `remove_unused`.
+    let why: Vec<String> = crate::cleanup::reasons(&standing, false, true)
+        .iter()
+        .filter(|why| !matches!(why, crate::cleanup::Why::Unpushed(_)))
+        .map(crate::cleanup::Why::text)
+        .collect();
+    let why = (!why.is_empty()).then(|| why.join(", "));
+    with_store(state, move |store| {
+        store.keep_task_member(&issue, &alias, why.as_deref())
+    })
+    .await
+    .map_err(|error| error.to_string())
 }
 
 pub(crate) async fn merge(
