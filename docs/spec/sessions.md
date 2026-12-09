@@ -327,7 +327,9 @@ session stays, when its directory is gone.
 
 A session does not sit waiting once its task is done or it has handed what is
 left to another session. Its agent shows a summary of where things stand, then
-asks you whether to close the session, the way that agent asks you anything.
+asks you whether to close the session, the way that agent asks you anything. A
+session that reports to another, a supervised worker or the leader of a task
+with a requester, does not ask you: it reports and waits for that session's word.
 When you agree, or the session that opened it or the requester of the task it
 leads tells it to close, the session ends itself as ending it from Tsumugi would: its
 worktree stays, and its conversation can be resumed
