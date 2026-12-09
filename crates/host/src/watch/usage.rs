@@ -23,30 +23,36 @@ pub(super) async fn watch(mut watched: Watched) {
             &crate::settings::current().profiles,
             |agent| tsumugi_agents::adapter(agent).capabilities().usage_limits,
         );
+        // Each login is read at once beside the others, and told as soon as
+        // it is read, so a slow agent holds back only its own numbers.
+        let mut probes = tokio::task::JoinSet::new();
+        let mut ready = Vec::new();
         for account in shown {
             let held = fresh.entry(account.clone()).or_default();
-            if held.want(Instant::now()) {
-                let got =
-                    match super::asked_in(&watched.seen(), account.agent, account.home.as_deref())
-                        .await
-                    {
-                        Some(context) => {
-                            tsumugi_agents::adapter(account.agent)
-                                .usage(context, crate::paths::home())
-                                .await
-                        }
-                        None => None,
-                    };
+            if !held.want(Instant::now()) {
+                ready.push(account);
+                continue;
+            }
+            match super::asked_in(&watched.seen(), account.agent, account.home.as_deref()).await {
+                Some(context) => {
+                    let probe =
+                        tsumugi_agents::adapter(account.agent).usage(context, crate::paths::home());
+                    probes.spawn(async move { (account, probe.await) });
+                }
+                None => {
+                    held.settle(Instant::now(), None);
+                    ready.push(account);
+                }
+            }
+        }
+        for account in ready {
+            tell(&mut watched, &fresh, account);
+        }
+        while let Some(Ok((account, got))) = probes.join_next().await {
+            if let Some(held) = fresh.get_mut(&account) {
                 held.settle(Instant::now(), got);
             }
-            if let Some(limits) = held.get().filter(|_| !held.failed()) {
-                watched.record([DetailsChange::Usage {
-                    account,
-                    limits: limits.to_vec(),
-                }]);
-            } else if held.failed() {
-                watched.record([DetailsChange::UsageUnavailable { account }]);
-            }
+            tell(&mut watched, &fresh, account);
         }
         watched
             .wait(Duration::from_secs(30), |seen| {
@@ -55,6 +61,22 @@ pub(super) async fn watch(mut watched: Watched) {
                     .collect::<Vec<_>>()
             })
             .await;
+    }
+}
+
+/// Record what is known of `account`'s limits: its numbers, or that they
+/// could not be read.
+fn tell(watched: &mut Watched, fresh: &HashMap<Account, Fresh>, account: Account) {
+    let Some(held) = fresh.get(&account) else {
+        return;
+    };
+    if let Some(limits) = held.get().filter(|_| !held.failed()) {
+        watched.record([DetailsChange::Usage {
+            account,
+            limits: limits.to_vec(),
+        }]);
+    } else if held.failed() {
+        watched.record([DetailsChange::UsageUnavailable { account }]);
     }
 }
 

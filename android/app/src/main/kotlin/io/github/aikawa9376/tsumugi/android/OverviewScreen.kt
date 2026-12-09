@@ -109,16 +109,6 @@ internal fun OverviewScreen(
                     }
                 }
             }
-            item(key = "usage") {
-                Panel("AI usage") { UsageRows(usageView(screen.usageProfiles, screen.usage, nowMs), nowMs) }
-            }
-            item(key = "system-usage") {
-                Panel("System usage") {
-                    val resources = screen.systemResources
-                    if (resources == null) Quiet("No system readings received.")
-                    else for (resource in resources) SystemResourceRow(resource)
-                }
-            }
             for (project in overview.projects) {
                 item(key = "project/${project.id}") { ProjectPanel(project) }
             }
@@ -128,6 +118,16 @@ internal fun OverviewScreen(
             }
             if (overview.projects.isEmpty() && issues.isEmpty()) {
                 item(key = "no-issues") { Panel("Issues and tasks") { Quiet("None yet.") } }
+            }
+            item(key = "usage") {
+                Panel("AI usage") { UsageRows(usageView(screen.usageProfiles, screen.usage, nowMs), nowMs) }
+            }
+            item(key = "system-usage") {
+                Panel("System usage") {
+                    val resources = screen.systemResources
+                    if (resources == null) Quiet("No system readings received.")
+                    else for (resource in resources) SystemResourceRow(resource)
+                }
             }
         }
     }

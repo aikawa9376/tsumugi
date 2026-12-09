@@ -316,18 +316,20 @@ sessions wait on you beside **Overview**. The screen is made from the work the
 app already holds, so it changes as that does and shows the last work received
 while disconnected.
 
-Below the counts, **AI usage** lists each agent profile of the machine whose
+Below the projects and issues, **AI usage** lists each agent profile of the machine whose
 agent has usage limits, as the [details panel's profiles](details.md#usage)
 list them: the session limit, the week's and the model limits, each as a bar
 of what is used with when it resets, the login nearest its limits first. A bar
 is muted under ordinary use, amber once the limit is high and red near it, in
 the light and the dark theme. A login that is signed out, whose usage could not
 be read, that is set not to poll or that has not been read yet says so in place
-of numbers. The work machine asks the agents for their limits only while the
+of numbers. The profiles are listed at once, each login as it stood when last
+asked, without waiting on a slow agent, and each login's numbers appear as they
+are read. The work machine asks the agents for their limits only while the
 Overview is open; leaving it stops that. A work machine that cannot list its
 profiles to a phone is said to need an update.
 
-**System usage** shows the work machine's CPU, GPU, memory and storage use,
+**System usage**, last, shows the work machine's CPU, GPU, memory and storage use,
 with the same readings and notes as the desktop details panel. The phone
 requests readings while the Overview is open. It keeps the last readings from
 that machine while disconnected and indicates when readings are unavailable.

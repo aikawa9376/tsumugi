@@ -19,9 +19,22 @@ pub(super) async fn login_standing(profile: &ProfileId) -> Result<Answer, String
     Ok(Answer::LoginStanding { standing })
 }
 
-/// How long a login's standing is waited for before the profile is listed
-/// with it unknown.
+/// How long a login's standing is waited for before its probe is given up.
 const STANDING_WINDOW: std::time::Duration = std::time::Duration::from_secs(8);
+
+/// How long the profiles wait for their logins' standings before they are
+/// listed with the standing last learned; the probes still running go on and
+/// leave what they learn for the next listing, so one slow CLI never holds the
+/// list back.
+const LISTING_WINDOW: std::time::Duration = std::time::Duration::from_millis(1500);
+
+/// Each profile's login standing as its last probe found it.
+fn standings() -> &'static std::sync::Mutex<std::collections::HashMap<ProfileId, LoginStanding>> {
+    static STANDINGS: std::sync::OnceLock<
+        std::sync::Mutex<std::collections::HashMap<ProfileId, LoginStanding>>,
+    > = std::sync::OnceLock::new();
+    STANDINGS.get_or_init(Default::default)
+}
 
 /// The profiles whose agent has usage limits, each with the login its limits
 /// are of and how that login stands. A profile that is not polled is not
@@ -30,7 +43,7 @@ pub(super) async fn usage_profiles() -> Result<Answer, String> {
     let settings = settings::current();
     let cwd = crate::paths::home();
     let mut profiles = Vec::new();
-    let mut probes = tokio::task::JoinSet::new();
+    let mut probes = Vec::new();
     for profile in &settings.profiles {
         let agent = profile.agent();
         if !tsumugi_agents::adapter(agent).capabilities().usage_limits {
@@ -39,16 +52,18 @@ pub(super) async fn usage_profiles() -> Result<Answer, String> {
         if profile.poll_usage
             && let Ok(context) = programs::for_profile(&settings, &profile.id)
         {
-            let (at, cwd) = (profiles.len(), cwd.clone());
-            probes.spawn(async move {
+            let (id, cwd) = (profile.id.clone(), cwd.clone());
+            probes.push(tokio::spawn(async move {
                 let standing = tokio::time::timeout(
                     STANDING_WINDOW,
                     tsumugi_agents::login::standing(&context, &cwd),
                 )
                 .await
                 .unwrap_or(LoginStanding::Unknown);
-                (at, standing)
-            });
+                if let Ok(mut known) = standings().lock() {
+                    known.insert(id, standing);
+                }
+            }));
         }
         profiles.push(UsageProfile {
             id: profile.id.clone(),
@@ -62,8 +77,20 @@ pub(super) async fn usage_profiles() -> Result<Answer, String> {
             standing: LoginStanding::Unknown,
         });
     }
-    while let Some(Ok((at, standing))) = probes.join_next().await {
-        profiles[at].standing = standing;
+    let _ = tokio::time::timeout(LISTING_WINDOW, async {
+        for probe in probes {
+            let _ = probe.await;
+        }
+    })
+    .await;
+    if let Ok(known) = standings().lock() {
+        for profile in &mut profiles {
+            if profile.poll_usage
+                && let Some(standing) = known.get(&profile.id)
+            {
+                profile.standing = *standing;
+            }
+        }
     }
     Ok(Answer::UsageProfiles { profiles })
 }
