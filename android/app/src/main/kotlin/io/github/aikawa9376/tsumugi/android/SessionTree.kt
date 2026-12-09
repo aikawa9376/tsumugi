@@ -10,7 +10,8 @@ import io.github.aikawa9376.tsumugi.core.SessionEntry
  */
 internal fun needsUser(session: SessionEntry): Boolean = when (session.prompt) {
     is Prompt.Question, is Prompt.AtWindow -> true
-    // A task's leader answers to the user about merging, as the session the user started does.
+    // A task's leader answers to the user as the session the user started does; the host has
+    // already left a turn that only reported out of Reply.
     is Prompt.Reply -> session.parent == null || session.requestedBy != null
     else -> false
 }

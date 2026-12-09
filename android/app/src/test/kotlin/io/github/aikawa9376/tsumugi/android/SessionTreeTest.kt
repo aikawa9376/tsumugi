@@ -91,7 +91,7 @@ class SessionTreeTest {
             sessionStatus(testSession("w", "awaiting", parent = lead)),
         )
         assertEquals(
-            SessionStatusInfo("Waiting for your answer", StatusTone.Attention),
+            SessionStatusInfo("Choice needed", StatusTone.Attention),
             sessionStatus(testSession("w", "waiting", Prompt.Question(1uL, emptyList()), 1uL, lead)),
         )
         assertEquals(
@@ -127,6 +127,16 @@ class SessionTreeTest {
         assertEquals(SessionStatusInfo("Requested by Reviewer", StatusTone.Idle), sessionStatus(reported))
         val orphan = testSession("leader", "done", Prompt.Message, requestedBy = "Planner")
         assertEquals(SessionStatusInfo("Requested by Planner", StatusTone.Idle), sessionStatus(orphan))
+    }
+
+    @Test
+    fun a_leader_whose_turn_only_reported_waits_on_no_one_and_is_folded_into_its_requester_s_row() {
+        val reported = testSession("leader", "done", Prompt.Message, parent = home, name = "Task", requestedBy = "Reviewer")
+        assertEquals(false, needsUser(reported))
+        val (waiting, other) = sessionSections(listOf(home, reported))
+        assertEquals(emptyList<String>(), waiting.map { it.session })
+        assertEquals(listOf("home"), other.map { it.session })
+        assertEquals(listOf("leader"), SessionTree(listOf(home, reported)).folded(home).map { it.session })
     }
 
     @Test

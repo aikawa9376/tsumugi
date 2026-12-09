@@ -14,7 +14,7 @@ class SessionStatusTest {
             session("waiting", Prompt.AtWindow("waiting for input")) to "Waiting for input",
             session("waiting", Prompt.AtWindow("a login")) to "Waiting for a login",
             session("done", Prompt.Reply(3uL)) to "Waiting for your reply",
-            session("waiting", Prompt.Question(3uL, listOf(PendingQuestion("", "Which?", emptyList(), false)))) to "Waiting for your answer",
+            session("waiting", Prompt.Question(3uL, listOf(PendingQuestion("", "Which?", emptyList(), false)))) to "Choice needed",
         )
         for ((entry, label) in cases) {
             assertEquals(SessionStatusInfo(label, StatusTone.Attention), sessionStatus(entry))
@@ -45,6 +45,25 @@ class SessionStatusTest {
         assertEquals(SessionStatusInfo("Idle", StatusTone.Idle), sessionStatus(reports))
         val asks = session("done", Prompt.Reply(3uL))
         assertEquals(SessionStatusInfo("Waiting for your reply", StatusTone.Attention), sessionStatus(asks))
+    }
+
+    @Test
+    fun a_session_waiting_on_its_workers_is_idle_whoever_it_is() {
+        assertEquals(
+            SessionStatusInfo("Waiting for workers", StatusTone.Idle),
+            sessionStatus(session("awaiting", Prompt.Message)),
+        )
+        val leader = session("awaiting", Prompt.Message).copy(requestedBy = "Reviewer")
+        assertEquals(SessionStatusInfo("Waiting for workers", StatusTone.Idle), sessionStatus(leader))
+        val worker = session("awaiting", Prompt.Message).copy(parent = "lead", parentName = "Leader")
+        assertEquals(SessionStatusInfo("Waiting on Leader", StatusTone.Idle), sessionStatus(worker))
+    }
+
+    @Test
+    fun a_choice_and_a_reply_are_worded_apart() {
+        val choice = Prompt.Question(3uL, listOf(PendingQuestion("", "Which?", emptyList(), false)))
+        assertEquals("Choice needed", sessionStatus(session("waiting", choice)).label)
+        assertEquals("Waiting for your reply", sessionStatus(session("done", Prompt.Reply(3uL))).label)
     }
 
     @Test

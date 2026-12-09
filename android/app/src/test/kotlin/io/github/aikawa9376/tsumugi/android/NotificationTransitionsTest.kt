@@ -25,7 +25,7 @@ class NotificationTransitionsTest {
     fun notifications_follow_permission_question_reply_and_done_transitions() {
         listing(working)
         assertEquals("Waiting for permission", listing(permission).single().status)
-        assertEquals("Waiting for your answer", listing(question).single().status)
+        assertEquals("Choice needed", listing(question).single().status)
         assertEquals("Turn finished · Waiting for your reply", listing(reply).single().status)
         assertEquals(emptyList<SessionAlert>(), listing(done))
         assertEquals(emptyList<SessionAlert>(), listing(session("awaiting")))
