@@ -168,3 +168,15 @@ class IssuesModelTest {
         )
     }
 }
+
+class IssueDetailPathTest {
+    @Test
+    fun following_references_keeps_the_previous_details_for_back() {
+        val first = issuePathAfterOpening(arrayListOf(), "first")
+        val second = issuePathAfterOpening(first, "second")
+        assertEquals(listOf("first", "second"), second)
+        assertEquals(second, issuePathAfterOpening(second, "second"))
+        assertEquals(first, issuePathAfterBack(second))
+        assertEquals(emptyList<String>(), issuePathAfterBack(first))
+    }
+}

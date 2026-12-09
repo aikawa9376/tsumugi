@@ -217,18 +217,20 @@ internal fun WorkScreen(
                 }
             },
         ) {
-            WorkContent(
-                screen, machine, view, selection, selected, paneState, open,
-                onOpenSessionFromOverview = { session ->
-                    view = WorkView.Sessions
-                    open(SessionKey(machine.key, session))
-                },
-                usageActions, issueActions, onAskBot = { group, issue -> asking = group to issue },
-                onOpenDrawer = { scope.launch { drawer.open() } },
-                onEdit, onBots = { choosingBot = true },
-                onDraft, onPickImage, onRemoveImage, onSend, onAllowAnotherSend, onChoose,
-                onDownloadUpdate, onInstallUpdate, onAgentLogin, notifications,
-            )
+            WithIssueSheets(screen, issueActions, onAskBot = { group, issue -> asking = group to issue }) { issueNavigation ->
+                WorkContent(
+                    screen, machine, view, selection, selected, paneState, open,
+                    onOpenSessionFromOverview = { session ->
+                        view = WorkView.Sessions
+                        open(SessionKey(machine.key, session))
+                    },
+                    usageActions, issueNavigation,
+                    onOpenDrawer = { scope.launch { drawer.open() } },
+                    onEdit, onBots = { choosingBot = true },
+                    onDraft, onPickImage, onRemoveImage, onSend, onAllowAnotherSend, onChoose,
+                    onDownloadUpdate, onInstallUpdate, onAgentLogin, notifications,
+                )
+            }
         }
     }
 }
@@ -252,8 +254,7 @@ private fun WorkContent(
     open: (SessionKey?) -> Unit,
     onOpenSessionFromOverview: (String) -> Unit,
     usageActions: UsageActions,
-    issueActions: IssueActions,
-    onAskBot: (IssueGroup, IssueEntry) -> Unit,
+    issueNavigation: IssueNavigator,
     onOpenDrawer: () -> Unit,
     onEdit: (MachineEntry) -> Unit,
     onBots: () -> Unit,
@@ -308,7 +309,7 @@ private fun WorkContent(
                 if (screen.openingBot) LinearProgressIndicator(Modifier.fillMaxWidth())
                 when (view) {
                     WorkView.Overview -> OverviewScreen(screen, usageActions, onOpenSessionFromOverview, Modifier.weight(1f).fillMaxWidth())
-                    WorkView.Issues -> IssuesScreen(screen, issueActions, onAskBot, Modifier.weight(1f).fillMaxWidth())
+                    WorkView.Issues -> IssuesScreen(screen, issueNavigation, Modifier.weight(1f).fillMaxWidth())
                     WorkView.Sessions -> Row(Modifier.weight(1f).fillMaxWidth()) {
                         if (!detailsOnly) {
                             val list = if (split) Modifier.width(352.dp) else Modifier.weight(1f)

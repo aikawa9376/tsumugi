@@ -28,7 +28,9 @@ import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalUriHandler
@@ -60,6 +62,10 @@ import io.github.aikawa9376.tsumugi.core.markdown
 private val ListMarkerWidth = 24.dp
 private val ListIndent = 16.dp
 
+internal class IssueLinks(val numbers: Set<ULong>, val open: (ULong) -> Unit)
+
+internal val LocalIssueLinks = compositionLocalOf { IssueLinks(emptySet()) {} }
+
 /** Whether tapping `url` can be handed to Android: a page or a mail address. */
 internal fun isOpenable(url: String): Boolean {
     val scheme = url.substringBefore(':', "").lowercase()
@@ -86,7 +92,10 @@ internal fun rememberCode(text: String, language: String?): AnnotatedString {
 @Composable
 internal fun rememberSpans(spans: List<Span>, linkColor: Color, codeBackground: Color): AnnotatedString {
     val uri = LocalUriHandler.current
-    return remember(spans, linkColor, codeBackground, uri) {
+    val issueLinks = LocalIssueLinks.current
+    val openIssue = rememberUpdatedState(issueLinks.open)
+    return remember(spans, linkColor, codeBackground, uri, issueLinks.numbers) {
+        val styles = TextLinkStyles(SpanStyle(color = linkColor, textDecoration = TextDecoration.Underline))
         buildAnnotatedString {
             for (span in spans) {
                 val style = SpanStyle(
@@ -98,19 +107,20 @@ internal fun rememberSpans(spans: List<Span>, linkColor: Color, codeBackground: 
                     background = if (span.code) codeBackground else Color.Unspecified,
                 )
                 val link = span.link?.takeIf(::isOpenable)
-                if (link == null) {
-                    withStyle(style) { append(span.text) }
-                } else {
-                    val styles = TextLinkStyles(SpanStyle(color = linkColor, textDecoration = TextDecoration.Underline))
-                    withLink(
-                        LinkAnnotation.Url(link, styles) {
-                            try {
-                                uri.openUri(link)
-                            } catch (_: Exception) {
-                                // No program takes the address; the text stays as it is.
-                            }
-                        },
-                    ) { withStyle(style) { append(span.text) } }
+                val number = span.issueNumber?.takeIf { it in issueLinks.numbers }
+                val annotation = when {
+                    link != null -> LinkAnnotation.Url(link, styles) {
+                        try {
+                            uri.openUri(link)
+                        } catch (_: Exception) {
+                            // No program takes the address; the text stays as it is.
+                        }
+                    }
+                    number != null -> LinkAnnotation.Clickable("issue/$number", styles) { openIssue.value(number) }
+                    else -> null
+                }
+                withStyle(style) {
+                    if (annotation == null) append(span.text) else withLink(annotation) { append(span.text) }
                 }
             }
         }
