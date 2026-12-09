@@ -50,6 +50,11 @@ pub const HOME_CHAT_RESET: Version = Version(30);
 /// An older host names none, which a client reads as a task nobody requested.
 pub const TASK_REQUESTER: Version = Version(31);
 
+/// The first work protocol whose transcripts are sent on by what was added to
+/// them, as `DetailsChange::TranscriptAppend` tells. A host sends an older
+/// window every transcript whole, which it cannot take an append to.
+pub const TRANSCRIPT_APPEND: Version = Version(32);
+
 /// The versions this build speaks, oldest first.
 pub const SPOKEN: &[Version] = &[
     Version(20),
@@ -64,6 +69,7 @@ pub const SPOKEN: &[Version] = &[
     ISSUE_DONE,
     HOME_CHAT_RESET,
     TASK_REQUESTER,
+    TRANSCRIPT_APPEND,
 ];
 
 /// The version two peers work in: the newest both speak, or none.
@@ -263,4 +269,15 @@ fn clients_without_the_task_requester_can_still_speak_to_the_work_host() {
         Some(TASK_REQUESTER)
     );
     assert!(TASK_REQUESTER > HOME_CHAT_RESET);
+}
+
+#[cfg(test)]
+#[test]
+fn clients_without_transcript_appends_can_still_speak_to_the_work_host() {
+    assert_eq!(agree(SPOKEN, &[TASK_REQUESTER]), Some(TASK_REQUESTER));
+    assert_eq!(
+        agree(SPOKEN, &[TASK_REQUESTER, TRANSCRIPT_APPEND]),
+        Some(TRANSCRIPT_APPEND)
+    );
+    assert!(TRANSCRIPT_APPEND > TASK_REQUESTER);
 }

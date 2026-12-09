@@ -10,8 +10,8 @@ use tsumugi_model::{Agent, Session, State, TerminalProgram, TerminalSession};
 use tsumugi_protocol::{
     AgentFacts, AgentsWork, Change, ConfigWork, DetailsChange, DetailsWork, Event, ISSUE_HIDE,
     PastChange, PickChange, PlaceChange, PromptChange, RepositoryRead, Request, SESSION_STATES,
-    SPOKEN, SessionState, Sight, TIDY_SCHEDULE, TreeChange, TreeWork, Version, WorkPatch,
-    WorkSnapshot, agree,
+    SPOKEN, SessionState, Sight, TIDY_SCHEDULE, TRANSCRIPT_APPEND, TreeChange, TreeWork, Version,
+    WorkPatch, WorkSnapshot, agree,
 };
 
 /// Everything the host holds of the work.
@@ -171,6 +171,9 @@ struct Shown {
     /// Whether the window can tell the issues taken off the lists, which are
     /// left out of what it is sent when it cannot.
     reads_hidden: bool,
+    /// Whether the window can take in what a transcript gained instead of
+    /// the transcript whole.
+    reads_appends: bool,
 }
 
 impl Shown {
@@ -188,6 +191,7 @@ impl Shown {
             work,
             reads_tidy,
             reads_hidden,
+            reads_appends: version >= TRANSCRIPT_APPEND,
             ..Self::default()
         }
     }
@@ -731,6 +735,7 @@ impl Host {
         let shown = self.windows.get_mut(&window)?;
         let reads_tidy = shown.reads_tidy;
         let reads_hidden = shown.reads_hidden;
+        let reads_appends = shown.reads_appends;
         let work = &mut shown.work;
         let changes: Vec<Change> = changes
             .into_iter()
@@ -747,7 +752,15 @@ impl Host {
                 }
                 change
             })
-            .filter(|c| work.apply(c.clone()))
+            .filter_map(|change| {
+                // What the window is sent is what it needs of the change to
+                // hold the same as the host does.
+                let sent = reads_appends
+                    .then(|| appended(&work.0.details, &change))
+                    .flatten();
+                work.apply(change.clone())
+                    .then(|| sent.map_or(change, Change::Details))
+            })
             .collect();
         if changes.is_empty() {
             return None;
@@ -761,6 +774,48 @@ impl Host {
             }),
         ))
     }
+}
+
+/// What a window that holds `details` needs of the transcript `change` reads,
+/// when it holds the same conversation already: what it gained from the
+/// first message that is not as the window holds it. None for any other
+/// change, and for a transcript that is not one it goes on from.
+/// How many of the last messages a transcript may change in, and still be
+/// gone on from: a call finishes after the ones asked beside it.
+const REWRITTEN: usize = 64;
+
+fn appended(details: &DetailsWork, change: &Change) -> Option<DetailsChange> {
+    let Change::Details(DetailsChange::Transcript {
+        session,
+        transcript: read,
+    }) = change
+    else {
+        return None;
+    };
+    let held = details.sessions.get(session)?.transcript.as_ref()?;
+    if held.id != read.id {
+        return None;
+    }
+    let keep = held
+        .messages
+        .iter()
+        .zip(&read.messages)
+        .take_while(|(held, read)| held == read)
+        .count();
+    // A transcript that shrank, or changed anywhere but at its end, was
+    // compacted or rewound and not gone on from: it is told whole. Calls
+    // finishing change messages near the end.
+    if read.messages.len() < held.messages.len() || keep + REWRITTEN < held.messages.len() {
+        return None;
+    }
+    Some(DetailsChange::TranscriptAppend {
+        session: session.clone(),
+        id: read.id.clone(),
+        keep,
+        messages: read.messages[keep..].to_vec(),
+        pictures: read.pictures.clone(),
+        queued: read.queued.clone(),
+    })
 }
 
 /// What `work` holds of sessions and worktrees none of `sights` shows, to
@@ -905,7 +960,8 @@ fn in_sight(change: &Change, sight: &Sight) -> bool {
 
 fn details_in_sight(change: &DetailsChange, sight: &Sight) -> bool {
     match change {
-        DetailsChange::Transcript { session, .. } => sight.conversations.contains(session),
+        DetailsChange::Transcript { session, .. }
+        | DetailsChange::TranscriptAppend { session, .. } => sight.conversations.contains(session),
         DetailsChange::Conversation { session, .. }
         | DetailsChange::Context { session, .. }
         | DetailsChange::Links { session, .. }

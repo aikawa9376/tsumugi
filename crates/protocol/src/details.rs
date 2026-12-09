@@ -215,6 +215,21 @@ pub enum DetailsChange {
         session: String,
         transcript: TranscriptRead,
     },
+    /// What was added to the transcript of `session`, which a window that
+    /// holds the conversation `id` is sent in place of all of it: its first
+    /// `keep` messages stand, `messages` come after them, and the pictures
+    /// and the queue are as told. A window that holds another conversation,
+    /// or fewer than `keep` messages, cannot take it in.
+    TranscriptAppend {
+        session: String,
+        id: String,
+        keep: usize,
+        messages: Vec<tsumugi_model::conversation::Message>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        pictures: Vec<MessagePictures>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        queued: Vec<String>,
+    },
     Conversation {
         session: String,
         conversation: ConversationRead,
@@ -281,6 +296,31 @@ impl DetailsWork {
                 session,
                 transcript,
             } => set(&mut self.session(session).transcript, Some(transcript)),
+            DetailsChange::TranscriptAppend {
+                session,
+                id,
+                keep,
+                messages,
+                pictures,
+                queued,
+            } => {
+                let Some(held) = self
+                    .sessions
+                    .get_mut(&session)
+                    .and_then(|read| read.transcript.as_mut())
+                    .filter(|held| held.id == id && held.messages.len() >= keep)
+                else {
+                    return false;
+                };
+                let changed = held.messages[keep..] != messages[..]
+                    || held.pictures != pictures
+                    || held.queued != queued;
+                held.messages.truncate(keep);
+                held.messages.extend(messages);
+                held.pictures = pictures;
+                held.queued = queued;
+                changed
+            }
             DetailsChange::Conversation {
                 session,
                 conversation,
@@ -404,6 +444,96 @@ mod tests {
                 .messages
                 .is_empty()
         );
+    }
+
+    fn said(text: &str) -> tsumugi_model::conversation::Message {
+        tsumugi_model::conversation::Message {
+            role: tsumugi_model::conversation::Role::Assistant,
+            text: text.into(),
+            at_ms: None,
+            thinking: false,
+            tool: None,
+        }
+    }
+
+    fn append(id: &str, keep: usize, texts: &[&str]) -> DetailsChange {
+        DetailsChange::TranscriptAppend {
+            session: "a".into(),
+            id: id.into(),
+            keep,
+            messages: texts.iter().map(|t| said(t)).collect(),
+            pictures: Vec::new(),
+            queued: Vec::new(),
+        }
+    }
+
+    fn held(work: &DetailsWork) -> Vec<&str> {
+        work.sessions["a"]
+            .transcript
+            .as_ref()
+            .unwrap()
+            .messages
+            .iter()
+            .map(|m| m.text.as_str())
+            .collect()
+    }
+
+    #[test]
+    fn a_transcript_append_goes_on_from_the_messages_it_keeps() {
+        let mut work = DetailsWork::default();
+        work.apply(DetailsChange::Transcript {
+            session: "a".into(),
+            transcript: TranscriptRead {
+                id: "c".into(),
+                messages: vec![said("one"), said("two"), said("three")],
+                ..Default::default()
+            },
+        });
+
+        assert!(work.apply(append("c", 3, &["four"])));
+        assert_eq!(held(&work), ["one", "two", "three", "four"]);
+
+        // One of the messages kept was changed after it was sent: what
+        // follows it is told again.
+        assert!(work.apply(append("c", 2, &["THREE", "four"])));
+        assert_eq!(held(&work), ["one", "two", "THREE", "four"]);
+
+        assert!(!work.apply(append("c", 2, &["THREE", "four"])), "no change");
+        assert!(work.apply(DetailsChange::TranscriptAppend {
+            session: "a".into(),
+            id: "c".into(),
+            keep: 4,
+            messages: vec![],
+            pictures: vec![],
+            queued: vec!["next".into()],
+        }));
+        assert_eq!(
+            work.sessions["a"].transcript.as_ref().unwrap().queued,
+            ["next"]
+        );
+    }
+
+    #[test]
+    fn a_transcript_append_that_does_not_follow_on_from_what_is_held_is_not_taken_in() {
+        let mut work = DetailsWork::default();
+        assert!(!work.apply(append("c", 0, &["one"])), "nothing is held");
+        work.apply(DetailsChange::Transcript {
+            session: "a".into(),
+            transcript: TranscriptRead {
+                id: "c".into(),
+                messages: vec![said("one")],
+                ..Default::default()
+            },
+        });
+        assert!(
+            !work.apply(append("other", 1, &["two"])),
+            "another conversation"
+        );
+        assert!(
+            !work.apply(append("c", 2, &["three"])),
+            "more kept than held"
+        );
+        assert_eq!(held(&work), ["one"]);
     }
 
     #[test]

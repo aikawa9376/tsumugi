@@ -49,6 +49,13 @@ a window one version behind still shows the rest. A window that is sent work
 it cannot read says so and stops, instead of waiting for work that will not
 come.
 
+A conversation a window shows grows as its session goes on, so a window that
+speaks work protocol 32 or newer is sent what it gained, from the first
+message that differs from what the window holds, and not the conversation
+whole each time; the first it is sent, one that shrank or was rewritten, and
+one of another conversation are sent whole, and so is every conversation to a
+window that speaks an older version.
+
 Each window connected is told only of what it shows. A change one window
 makes, such as a session started, ended or renamed, reaches every window that
 shows it.
@@ -68,6 +75,13 @@ with older hosts.
 - a notification watch uses the lean greeting only with a host that speaks it
 - a window that speaks an older version is not sent a memory tidy among the schedules
 - a window that speaks the current version is sent every schedule
+- a window that reads appends is sent only what a transcript gained
+- a message changed after it was sent is sent again with what follows it
+- a transcript that shrank, was rewritten or is of another conversation is sent whole
+- a window that does not read appends is sent every transcript whole
+- a transcript append goes on from the messages it keeps
+- a transcript append that does not follow on from what is held is not taken in
+- clients without transcript appends can still speak to the work host
 - a snapshot or patch that cannot be read is told as an app too old for the host
 - an event of a kind the window does not know is skipped
 

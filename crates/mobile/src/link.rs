@@ -296,6 +296,7 @@ impl Shown {
                     self.detail_changed |= match &change {
                         Change::Details(
                             DetailsChange::Transcript { session, .. }
+                            | DetailsChange::TranscriptAppend { session, .. }
                             | DetailsChange::Timeline { session, .. }
                             | DetailsChange::SessionLeft { session },
                         ) => self.session.as_ref() == Some(session),
@@ -1204,6 +1205,78 @@ mod tests {
                 ("Storage", Some(95.01), "950 / 1000 GiB"),
             ]
         );
+    }
+
+    #[test]
+    fn a_transcript_append_brings_the_question_a_waiting_session_asks_to_the_phone() {
+        use tsumugi_model::Wait;
+        use tsumugi_model::conversation::{Message, Role, Tool};
+        use tsumugi_protocol::TranscriptRead;
+
+        let said = |text: &str| Message {
+            role: Role::Assistant,
+            text: text.into(),
+            at_ms: None,
+            thinking: false,
+            tool: None,
+        };
+        let ask = Message {
+            tool: Some(Tool {
+                id: "q".into(),
+                name: "AskUserQuestion".into(),
+                summary: String::new(),
+                input: r#"{"questions":[{"header":"Way","question":"Which way?","multiSelect":false,
+                    "options":[{"label":"Fast","description":""},{"label":"Slow","description":""}]}]}"#
+                    .into(),
+                output: None,
+                failed: false,
+            }),
+            ..said("")
+        };
+        let mut work = snapshot()
+            .seq(5)
+            .listed(
+                listed().sessions([session("a")
+                    .session_id("c")
+                    .state(State::Waiting(Wait::Input))]),
+            )
+            .with(|w| {
+                w.tree.waits.insert("a".into(), 3);
+            })
+            .build();
+        work.details.sessions.insert(
+            "a".into(),
+            tsumugi_protocol::SessionRead {
+                transcript: Some(TranscriptRead {
+                    id: "c".into(),
+                    messages: vec![said("working")],
+                    ..Default::default()
+                }),
+                ..Default::default()
+            },
+        );
+        let mut shown = Shown::default();
+        shown.take(Event::Snapshot(Box::new(work)));
+        let prompt = |shown: &Shown| crate::sessions::sessions(shown.work())[0].prompt.clone();
+        assert!(matches!(
+            prompt(&shown),
+            crate::sessions::Prompt::AtWindow { .. }
+        ));
+
+        let append = DetailsChange::TranscriptAppend {
+            session: "a".into(),
+            id: "c".into(),
+            keep: 1,
+            messages: vec![ask],
+            pictures: Vec::new(),
+            queued: Vec::new(),
+        };
+        shown.take(Event::Patch(patch(6).change(append).build()));
+
+        assert!(matches!(
+            prompt(&shown),
+            crate::sessions::Prompt::Question { wait: 3, .. }
+        ));
     }
 
     #[test]
