@@ -1,7 +1,7 @@
 //! The Markdown viewer's document: the file as Arto renders it, drawn in the
 //! viewer's frame by Arto's frontend.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Component, Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::SystemTime;
@@ -202,8 +202,15 @@ pub fn conversation_document(
     theme: &Document,
     nonce: &str,
     conversation: &str,
+    issue_numbers: &BTreeSet<String>,
 ) -> String {
-    discussion_document(fragment, libraries, theme, nonce, Some(conversation))
+    discussion_document(
+        fragment,
+        libraries,
+        theme,
+        nonce,
+        Some((conversation, issue_numbers)),
+    )
 }
 
 fn discussion_document(
@@ -211,10 +218,17 @@ fn discussion_document(
     libraries: Libraries,
     theme: &Document,
     nonce: &str,
-    conversation: Option<&str>,
+    conversation: Option<(&str, &BTreeSet<String>)>,
 ) -> String {
     let metadata = conversation
-        .map(|id| format!(" data-conversation=\"{}\"", escape(id)))
+        .map(|(id, issue_numbers)| {
+            let numbers = serde_json::to_string(issue_numbers).expect("issue numbers are strings");
+            format!(
+                " data-conversation=\"{}\" data-issue-numbers=\"{}\"",
+                escape(id),
+                escape(&numbers)
+            )
+        })
         .unwrap_or_default();
     let (class, style, script) = if conversation.is_some() {
         (

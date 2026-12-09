@@ -32,6 +32,10 @@ workspace and of a project, a project's started tasks and the Issues sheet.
 Only local issues carry it there; a GitHub issue keeps its own number, and a
 local issue stays marked as local beside it.
 
+A local issue number in a conversation or an issue's description opens
+the issue's usual details on that work machine. The link works for issues
+taken off the lists, too.
+
 Agents can save local issues from a conversation, including research findings
 and follow-up work. These issues also wait for the user to start them.
 
@@ -292,6 +296,11 @@ ends, but is itself never made to wait for a request already at work there.
 
 ## Tests
 
+- Issue references in prose and inline code open existing local issues.
+- References inside code blocks and URLs, beside a word, and to missing
+  issues stay as text.
+- The window opens a reference with that issue selected, including an issue
+  taken off the lists.
 - A priority is read back from its word, and sorts high first.
 - A task queued by an agent remembers the session that queued it, and its
   bot when that session is a bot's Home Chat.

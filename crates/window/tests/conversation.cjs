@@ -23,9 +23,9 @@ const context = {
     addEventListener: on,
     documentElement: { scrollHeight: 2000 },
     querySelector: () => ({
-      getAttribute: () => 'initial',
+      getAttribute: (name) => name === 'data-conversation' ? 'initial' : null,
       childNodes: [],
-      querySelectorAll: (selector) => (selector.startsWith('time') ? times : details),
+      querySelectorAll: (selector) => selector.startsWith('time') ? times : selector.startsWith('details') ? details : [],
     }),
   },
   scrollTo: (x, y) => { context.scrollY = Math.min(y, 1500); scrolls.push(y); },
@@ -118,6 +118,7 @@ assert.equal(delivered.at(-1).tsumugiViewer, 1);
 // keep their nodes, highlighted code and all, so the page does not flash.
 const thread = {
   childNodes: [],
+  querySelectorAll: () => [],
   replaceChild(n, was) { this.childNodes[this.childNodes.indexOf(was)] = n; },
   appendChild(n) { this.childNodes.push(n); },
   removeChild(n) { this.childNodes.splice(this.childNodes.indexOf(n), 1); },
@@ -131,3 +132,55 @@ assert.notEqual(thread.childNodes[1], b, 'a changed block is drawn again');
 assert.deepEqual(thread.childNodes.map(n => n.tsumugiSource), ['<p>a</p>', '<p>b, more</p>', '<p>c</p>']);
 context.tsumugiPatch(thread, '<p>a</p>');
 assert.equal(thread.childNodes.length, 1, 'blocks no longer drawn are taken out');
+
+fire('click', {
+  target: { closest: selector => selector === 'a[data-local-issue]' ? { tsumugiLocalIssue: '19' } : null },
+  preventDefault() {},
+  stopImmediatePropagation() {},
+});
+assert.equal(sent.at(-1).tsumugiLocalIssue, '19', 'an issue link asks the window to open the matching issue');
+
+// The rendered words of a paragraph can be split across Markdown styles.
+// Feed those nodes to the same walker the conversation frame uses.
+const paragraph = {};
+const pre = {};
+const text = (data, container = paragraph, excluded = false) => ({
+  nodeType: 3, data,
+  parentElement: { closest: selector => selector === 'a,pre' ? excluded : container },
+  replaceWith(fragment) {
+    rendered.splice(rendered.indexOf(this), 1, ...fragment.children.map(child =>
+      typeof child === 'string' ? text(child, container) : child));
+  },
+});
+const rendered = [
+  text('Read #12 and '),
+  text('#19'), // an inline code span in the paragraph
+  text(' but '),
+  text('foo'), // the preceding bold text still supplies the word boundary
+  text('#12 or https://example/#12 or #12word or #111111.'),
+  text('#12', pre, true),
+  text('#19', paragraph, true), // already linked by Markdown
+];
+context.NodeFilter = { SHOW_ELEMENT: 1, SHOW_TEXT: 4 };
+context.document.createTreeWalker = () => {
+  const pending = [...rendered];
+  return { nextNode: () => pending.shift() };
+};
+context.document.createDocumentFragment = () => ({
+  children: [],
+  append(child) { this.children.push(child); },
+});
+const createElement = context.document.createElement;
+context.document.createElement = tag => tag !== 'a' ? createElement(tag) : {
+  nodeType: 1, dataset: {}, tagName: 'A',
+  replaceWith(words) { rendered.splice(rendered.indexOf(this), 1, text(words)); },
+};
+const links = () => rendered.filter(node => node.tsumugiLocalIssue);
+const body = { querySelectorAll: links, normalize() {} };
+thread.querySelectorAll = () => [body];
+fire('message', { source: parent, data: { tsumugiViewer: 1, markdown: '<p>a</p>', issueNumbers: ['12', '19'] } });
+context.tsumugiPatch(thread, '<p>a</p>');
+assert.deepEqual(links().map(link => link.textContent), ['#12', '#19']);
+fire('message', { source: parent, data: { tsumugiViewer: 1, markdown: '<p>a</p>', issueNumbers: [] } });
+context.tsumugiPatch(thread, '<p>a</p>');
+assert.equal(links().length, 0, 'existing links follow the synced numbers even when the transcript does not change');

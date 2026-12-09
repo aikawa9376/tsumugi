@@ -1,5 +1,6 @@
 //! The session's human conversation, drawn in the document viewer's frame.
 
+use std::collections::BTreeSet;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use arto_frontend::Libraries;
@@ -46,6 +47,19 @@ pub(crate) fn ConversationScreen(
         let tab = tab.clone();
         move || tsumugi_core::content::conversation_read(&app.hosts.read(), &tab).cloned()
     });
+    let issue_numbers = use_memo({
+        let environment = tab.environment().clone();
+        move || {
+            app.hosts
+                .read()
+                .work(&environment)
+                .into_iter()
+                .flat_map(|work| &work.tree.local_issues)
+                .filter(|issue| issue.number != 0)
+                .map(|issue| issue.number.to_string())
+                .collect::<BTreeSet<_>>()
+        }
+    });
     // The session is still at its turn: its last calls may run and its
     // time is not yet known.
     let working = use_memo({
@@ -79,6 +93,7 @@ pub(crate) fn ConversationScreen(
                 .unwrap_or_default();
             let fragment = viewers::conversation_fragment(messages, working);
             let libraries = Libraries::for_fragment(&fragment);
+            let issue_numbers = issue_numbers();
             if frame_doc.peek().is_none() {
                 frame_doc.set(Some(viewers::conversation_document(
                     &fragment,
@@ -86,6 +101,7 @@ pub(crate) fn ConversationScreen(
                     &theme.peek(),
                     &nonce,
                     conversation,
+                    &issue_numbers,
                 )));
             } else {
                 let scripts: Vec<_> = viewers::library_names(libraries)
@@ -93,7 +109,7 @@ pub(crate) fn ConversationScreen(
                     .map(|n| format!("{}{}/{n}", viewers::ORIGIN, viewers::ARTO_PREFIX))
                     .collect();
                 let message =
-                    serde_json::json!({"markdown":fragment,"scripts":scripts,"conversation":conversation}).to_string();
+                    serde_json::json!({"markdown":fragment,"scripts":scripts,"conversation":conversation,"issueNumbers":issue_numbers}).to_string();
                 document::eval(&viewers::conversation_update_script(&media_id, &message));
             }
         }
@@ -114,7 +130,7 @@ pub(crate) fn ConversationScreen(
                     const f=document.getElementById({media_id:?});
                     if(!f || e.source!==f.contentWindow)return;
                     const m=e.data;
-                    if(m && (m.tsumugiConversationCopy===1 || m.tsumugiViewerOpen===1 || m.tsumugiConversationFocus===1))dioxus.send(m);
+                    if(m && (m.tsumugiConversationCopy===1 || m.tsumugiViewerOpen===1 || m.tsumugiConversationFocus===1 || typeof m.tsumugiLocalIssue==='string'))dioxus.send(m);
                 }}); await new Promise(() => {{}});"
             ));
                 while let Ok(m) = heard.recv::<serde_json::Value>().await {
@@ -125,6 +141,10 @@ pub(crate) fn ConversationScreen(
                         if let Some(text) = m["text"].as_str() {
                             let _ = crate::clipboard::copy_to_clipboard(text);
                         }
+                    } else if let Some(number) = m["tsumugiLocalIssue"].as_str()
+                        && let Ok(number) = number.parse()
+                    {
+                        crate::local_issues::show_reference(app, &environment, number);
                     } else if let Some(url) = m["url"].as_str()
                         && (url.starts_with("https://") || url.starts_with("http://"))
                     {

@@ -286,6 +286,10 @@ task you started says nothing of the kind. **Ask a bot** there opens the
 and the bot's Home Chat opens with "issue #12 を進めて" written in its input
 field. Nothing is sent until you send it.
 
+Tapping a [local issue reference](local-issues.md) in a conversation or a
+request opens the same details. Back returns through the issues opened from
+references, then to the conversation or list.
+
 An issue not at work has **Edit** there, which opens a sheet with its title and
 request, and the same attachments. While the issue is open they are changed
 and saved with **Save**; a project's task keeps its twenty-five characters.
@@ -440,6 +444,8 @@ using the same signing key to begin receiving updates.
 
 ## Tests
 
+- a conversation or request can link to a synced issue taken off the lists
+- following issue references lets Back return through the details already opened
 - the first listing for a work host sets the baseline for notifications
 - notifications follow permission, question, reply and done transitions
 - a turn waiting for a reply notifies as a question, and one that reported as a turn ending

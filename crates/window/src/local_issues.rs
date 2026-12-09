@@ -4,7 +4,10 @@ use tsumugi_core::attach::{Input, with_references};
 use tsumugi_core::msg::Msg;
 use tsumugi_core::settings::{Discretion, Settings, Tier};
 use tsumugi_core::tree::Place;
-use tsumugi_model::{LocalIssue, LocalIssueState, NewLocalIssue, Priority, SessionId};
+use tsumugi_model::{
+    EnvironmentId, LocalIssue, LocalIssueState, NewLocalIssue, Priority, SessionId,
+    markdown_issue_references,
+};
 use tsumugi_protocol::{Answer, Ask};
 
 use crate::bridge::AppCtx;
@@ -12,6 +15,64 @@ use crate::components::{Button, Dialog};
 use crate::icons::{Icon, IconView};
 
 mod attempts;
+
+pub(crate) fn show_reference(app: AppCtx, environment: &EnvironmentId, number: u64) {
+    let id = app.hosts.read().work(environment).and_then(|work| {
+        work.tree
+            .local_issues
+            .iter()
+            .find(|issue| number != 0 && issue.number == number)
+            .map(|issue| issue.id.clone())
+    });
+    if let Some(id) = id {
+        app.dispatch(Msg::LocalIssueShow(environment.clone(), id));
+    }
+}
+
+#[component]
+fn IssueRequest(environment: EnvironmentId, body: String) -> Element {
+    let app = use_context::<AppCtx>();
+    let references = use_memo(use_reactive((&body,), |(body,)| {
+        markdown_issue_references(&body)
+    }));
+    let shown = references();
+    let hosts = app.hosts.read();
+    let mut parts = Vec::new();
+    let mut start = 0;
+    if let Some(work) = hosts.work(&environment) {
+        for (range, number) in shown {
+            if work
+                .tree
+                .local_issues
+                .iter()
+                .any(|issue| issue.number == number)
+            {
+                parts.push((&body[start..range.start], &body[range.clone()], number));
+                start = range.end;
+            }
+        }
+    }
+    rsx! {
+        p { class: "local-issue-request",
+            for (before, label, number) in parts {
+                "{before}"
+                a {
+                    href: "#local-issue-{number}",
+                    class: "local-issue-reference",
+                    onclick: {
+                        let environment = environment.clone();
+                        move |event| {
+                            event.prevent_default();
+                            show_reference(app, &environment, number);
+                        }
+                    },
+                    "{label}"
+                }
+            }
+            {&body[start..]}
+        }
+    }
+}
 
 #[component]
 pub(crate) fn StartIssue(environment: tsumugi_model::EnvironmentId, issue: LocalIssue) -> Element {
@@ -193,7 +254,9 @@ fn IssueSheet(
                     p { class: "adding-note", "Save issues for later, then choose an agent and model to start, or try one several ways, each in a worktree of its own. One issue runs at a time in each working directory." }
                 }
                 div { class: "local-issues-list",
-                    if issues.iter().all(|issue| issue.hidden) { p { class: "adding-note", "No local issues yet." } }
+                    if selected.is_none() && issues.iter().all(|issue| issue.hidden) {
+                        p { class: "adding-note", "No local issues yet." }
+                    }
                     for issue in issues.clone() {
                         if selected.as_ref().map_or(!issue.hidden, |id| *id == issue.id) {
                             IssueRow { key: "{issue.id}", environment: place.environment.clone(), waiting: titles_of(&issue), issue, busy: busy(), mutate }
@@ -363,7 +426,7 @@ fn IssueRow(
                         span { class: "local-issue-priority {issue.priority.word()}", "{priority_label(issue.priority)}" }
                     }
                 }
-                p { class: "local-issue-request", "{issue.body}" }
+                IssueRequest { environment: environment.clone(), body: issue.body.clone() }
             }
             }
             div { class: "local-issue-directory",

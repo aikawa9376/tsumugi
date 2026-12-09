@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
@@ -41,8 +40,10 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -77,22 +78,106 @@ internal class IssueActions(
     val removeImage: (IssueSlot, DraftImage) -> Unit,
 )
 
+internal class IssueNavigator(
+    val compose: (IssueSlot) -> Unit,
+    val show: (String) -> Unit,
+    val hide: (IssueEntry) -> Unit,
+    val hideFailure: String?,
+)
+
+internal fun issuePathAfterOpening(path: ArrayList<String>, id: String): ArrayList<String> =
+    if (path.lastOrNull() == id) path else ArrayList(path + id)
+
+internal fun issuePathAfterBack(path: ArrayList<String>): ArrayList<String> = ArrayList(path.dropLast(1))
+
+private data class IssueDetails(val group: IssueGroup, val issue: IssueEntry, val hidden: Boolean)
+
 @Composable
-internal fun IssuesScreen(
+internal fun WithIssueSheets(
     screen: Screen,
     actions: IssueActions,
     onAskBot: (IssueGroup, IssueEntry) -> Unit,
+    content: @Composable (IssueNavigator) -> Unit,
+) {
+    val machine = screen.machine ?: return
+    val board = screen.board
+    val live = screen.standing == Standing.Live
+    var composing by rememberSaveable(machine) { mutableStateOf<String?>(null) }
+    var viewing by rememberSaveable(machine) { mutableStateOf(arrayListOf<String>()) }
+    var hideFailure by remember(machine) { mutableStateOf<String?>(null) }
+    val details = remember(board) {
+        buildMap {
+            for (group in board?.groups.orEmpty()) {
+                for (issue in group.issues) put(issue.id, IssueDetails(group, issue, hidden = false))
+            }
+            for (group in board?.hiddenGroups.orEmpty()) {
+                for (issue in group.issues) put(issue.id, IssueDetails(group, issue, hidden = true))
+            }
+        }
+    }
+    val numbers = remember(details) {
+        details.values.filter { it.issue.number != 0uL }.associate { it.issue.number to it.issue.id }
+    }
+    val path = viewing.filter(details::containsKey)
+    val show: (String) -> Unit = {
+        hideFailure = null
+        viewing = issuePathAfterOpening(ArrayList(viewing.filter(details::containsKey)), it)
+    }
+    val close = {
+        hideFailure = null
+        viewing = issuePathAfterBack(ArrayList(viewing.filter(details::containsKey)))
+    }
+    val compose: (IssueSlot) -> Unit = { slot ->
+        actions.open(slot)
+        composing = slot.key(machine)
+    }
+    val hide: (IssueEntry) -> Unit = { issue ->
+        hideFailure = null
+        actions.hide(issue) { outcome ->
+            hideFailure = hideNote(outcome)
+            if (hideFailure == null && viewing.lastOrNull() == issue.id) close()
+        }
+    }
+    val links = IssueLinks(numbers.keys) { number -> numbers[number]?.let(show) }
+    CompositionLocalProvider(LocalIssueLinks provides links) {
+        content(IssueNavigator(compose, show, hide, hideFailure))
+        val written = board?.let { slotWritten(machine, it, composing) }
+        if (written != null) {
+            ComposeSheet(
+                slot = written,
+                draft = composing?.let { screen.issueDrafts[it] },
+                connected = live,
+                actions = actions,
+                onClose = { composing = null },
+            )
+        } else {
+            val shown = path.lastOrNull()?.let(details::get)
+            if (shown != null) key(shown.issue.id) {
+                IssueDetailSheet(
+                    shown.group, shown.issue, live, shown.hidden, hideFailure,
+                    onAskBot = { group, issue ->
+                        viewing = arrayListOf()
+                        onAskBot(group, issue)
+                    },
+                    onHide = { hide(shown.issue) },
+                    onEdit = {
+                        compose(IssueSlot(shown.group, shown.issue))
+                        close()
+                    },
+                    onClose = close,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+internal fun IssuesScreen(
+    screen: Screen,
+    navigation: IssueNavigator,
     modifier: Modifier = Modifier,
 ) {
     var filter by rememberSaveable { mutableStateOf(IssueFilter.All) }
-    var composing by rememberSaveable { mutableStateOf<String?>(null) }
-    var viewing by rememberSaveable { mutableStateOf<String?>(null) }
-    var hideFailure by remember { mutableStateOf<String?>(null) }
-    val hide = { issue: IssueEntry ->
-        hideFailure = null
-        actions.hide(issue) { outcome -> hideFailure = hideNote(outcome) }
-    }
-    val machine = screen.machine ?: return
     val live = screen.standing == Standing.Live
     val board = screen.board
     val groups = remember(board, filter) { visibleGroups(board?.groups.orEmpty(), filter) }
@@ -112,7 +197,7 @@ internal fun IssuesScreen(
                 )
             }
         }
-        hideFailure?.let {
+        navigation.hideFailure?.let {
             Text(
                 it, Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error,
@@ -135,9 +220,7 @@ internal fun IssuesScreen(
                 for (group in groups) {
                     item(key = "group/${group.kind}/${group.key}") {
                         GroupHeader(group, enabled = live, Modifier.padding(top = 10.dp)) {
-                            val slot = IssueSlot(group)
-                            actions.open(slot)
-                            composing = slot.key(machine)
+                            navigation.compose(IssueSlot(group))
                         }
                     }
                     if (group.issues.isEmpty()) {
@@ -150,39 +233,11 @@ internal fun IssuesScreen(
                         }
                     }
                     items(group.issues, key = { "issue/${group.kind}/${group.key}/${it.id}" }) { issue ->
-                        IssueRow(issue, live, onHide = { hide(issue) }) { viewing = issue.id }
+                        IssueRow(issue, live, onHide = { navigation.hide(issue) }) { navigation.show(issue.id) }
                     }
                 }
             }
         }
-    }
-
-    val written = board?.let { slotWritten(machine, it, composing) }
-    if (written != null) {
-        ComposeSheet(
-            slot = written,
-            draft = screen.issueDrafts[composing!!],
-            connected = live,
-            actions = actions,
-            onClose = { composing = null },
-        )
-    }
-    val shown = viewing?.let { id -> board?.let { found(it, id) } }
-    if (shown != null) {
-        IssueDetailSheet(
-            shown.first, shown.second, live, onAskBot,
-            onHide = {
-                hide(shown.second)
-                viewing = null
-            },
-            onEdit = {
-                val slot = IssueSlot(shown.first, shown.second)
-                actions.open(slot)
-                composing = slot.key(machine)
-                viewing = null
-            },
-            onClose = { viewing = null },
-        )
     }
 }
 
@@ -196,9 +251,6 @@ private fun slotWritten(machine: String, board: Board, key: String?): IssueSlot?
     }
     return null
 }
-
-private fun found(board: Board, id: String): Pair<IssueGroup, IssueEntry>? =
-    board.groups.firstNotNullOfOrNull { group -> group.issues.firstOrNull { it.id == id }?.let { group to it } }
 
 @Composable
 private fun GroupHeader(group: IssueGroup, enabled: Boolean, modifier: Modifier, onAdd: () -> Unit) {
@@ -306,6 +358,8 @@ private fun IssueDetailSheet(
     group: IssueGroup,
     issue: IssueEntry,
     connected: Boolean,
+    hidden: Boolean,
+    hideFailure: String?,
     onAskBot: (IssueGroup, IssueEntry) -> Unit,
     onHide: () -> Unit,
     onEdit: () -> Unit,
@@ -335,7 +389,7 @@ private fun IssueDetailSheet(
                 }
             }
             if (issue.body.isNotBlank()) {
-                SelectionContainer { Text(issue.body, style = MaterialTheme.typography.bodyMedium) }
+                MarkdownText(issue.body)
             } else {
                 Text("No request written.", color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
@@ -347,21 +401,26 @@ private fun IssueDetailSheet(
                 "A bot starts it on the work machine. Nothing is sent until you send the message.",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            if (issue.sheetable()) {
+            if (!hidden && issue.sheetable()) {
                 OutlinedButton(onClick = onEdit, enabled = connected, modifier = Modifier.fillMaxWidth()) {
                     WorkspaceIcon(R.drawable.ic_pencil, Modifier.size(18.dp))
                     Text("Edit", Modifier.padding(start = 8.dp))
                 }
             }
-            OutlinedButton(onClick = onHide, enabled = connected && issue.hideable(), modifier = Modifier.fillMaxWidth()) {
-                WorkspaceIcon(R.drawable.ic_x, Modifier.size(18.dp))
-                Text("Hide", Modifier.padding(start = 8.dp))
+            if (hidden) {
+                Text("Taken off the lists.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            } else {
+                OutlinedButton(onClick = onHide, enabled = connected && issue.hideable(), modifier = Modifier.fillMaxWidth()) {
+                    WorkspaceIcon(R.drawable.ic_x, Modifier.size(18.dp))
+                    Text("Hide", Modifier.padding(start = 8.dp))
+                }
+                Text(
+                    if (issue.hideable()) "Takes it off the lists here and in the window. It is not deleted."
+                    else "It is at work, so it cannot be taken off the list.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                hideFailure?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             }
-            Text(
-                if (issue.hideable()) "Takes it off the lists here and in the window. It is not deleted."
-                else "It is at work, so it cannot be taken off the list.",
-                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
         }
     }
 }
