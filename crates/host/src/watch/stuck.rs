@@ -18,7 +18,8 @@ const AFTER: Duration = Duration::from_secs(20);
 static SINCE: LazyLock<Mutex<HashMap<u128, Instant>>> = LazyLock::new(Default::default);
 
 /// How long the screen of the session `id`, whose program reports
-/// `reported` while its screen reads `seen`, has read idle under that report
+/// `reported` while its screen reads `seen`, has read idle (or with work
+/// running behind it) under that report
 /// as of `now`, noted in `since`, once that is `after` or more: the report
 /// is then taken as lost.
 fn lost(
@@ -29,7 +30,8 @@ fn lost(
     now: Instant,
     after: Duration,
 ) -> Option<Duration> {
-    if *reported != State::Working || seen != Some(&State::Idle) {
+    // Work running behind the turn shows no spinner either.
+    if *reported != State::Working || !matches!(seen, Some(State::Idle | State::Background)) {
         since.remove(&id);
         return None;
     }
@@ -103,6 +105,26 @@ mod tests {
         assert!(!at(50, &State::Done, Some(&State::Idle)));
         assert!(!at(60, &State::Working, Some(&State::Idle)));
         assert!(at(80, &State::Working, Some(&State::Idle)));
+    }
+
+    #[test]
+    fn work_running_behind_a_turn_reads_as_idle_under_a_report_of_working() {
+        let (mut since, start) = (HashMap::new(), Instant::now());
+        let behind = Some(&State::Background);
+        let mut at = |s: u64| {
+            lost(
+                &mut since,
+                7,
+                &State::Working,
+                behind,
+                start + Duration::from_secs(s),
+                AFTER,
+            )
+            .is_some()
+        };
+
+        assert!(!at(0));
+        assert!(at(20));
     }
 
     #[test]
