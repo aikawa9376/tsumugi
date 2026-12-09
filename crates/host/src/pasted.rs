@@ -7,6 +7,8 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use base64::Engine;
 
+use tsumugi_protocol::MAX_KEPT_FILE_BYTES;
+
 use crate::paths::state_dir;
 
 /// How long a pasted image is kept: a prompt can be set aside and sent
@@ -26,6 +28,8 @@ pub enum Error {
     /// An image outside the supported attachment formats.
     Unsupported(String),
     Undecodable,
+    /// A file larger than one ask carries.
+    TooLarge,
     /// A file dropped could not be read.
     Unread(std::io::Error),
     Io(std::io::Error),
@@ -38,6 +42,11 @@ impl fmt::Display for Error {
                 write!(f, "Images must be PNG, JPEG, GIF or WebP, not {mime}")
             }
             Error::Undecodable => write!(f, "The pasted image could not be read"),
+            Error::TooLarge => write!(
+                f,
+                "The file is larger than {} KiB and cannot be attached from another computer",
+                MAX_KEPT_FILE_BYTES / 1024
+            ),
             Error::Unread(e) => write!(f, "The dropped image could not be read: {e}"),
             Error::Io(e) => write!(f, "The pasted image could not be saved: {e}"),
         }
@@ -95,6 +104,21 @@ pub fn copy(dir: &Path, from: &Path, now: SystemTime) -> Result<PathBuf, Error> 
 /// after `now`. A pasted image is often a screenshot, so the file and a `dir`
 /// made for it are the user's alone.
 fn write(dir: &Path, ext: &str, bytes: &[u8], now: SystemTime) -> Result<PathBuf, Error> {
+    write_named(dir, bytes, now, |millis, n| match n {
+        0 => format!("{millis}.{ext}"),
+        n => format!("{millis}-{n}.{ext}"),
+    })
+}
+
+/// Write `bytes` as a new file in `dir`, named by `name` from the moment in
+/// milliseconds and the number of names taken already, so that no file is
+/// overwritten.
+fn write_named(
+    dir: &Path,
+    bytes: &[u8],
+    now: SystemTime,
+    name: impl Fn(u128, u32) -> String,
+) -> Result<PathBuf, Error> {
     use tsumugi_sys::fs::{DirBuilderExt, OpenOptionsExt};
     std::fs::DirBuilder::new()
         .recursive(true)
@@ -106,11 +130,7 @@ fn write(dir: &Path, ext: &str, bytes: &[u8], now: SystemTime) -> Result<PathBuf
         .unwrap_or_default()
         .as_millis();
     for n in 0.. {
-        let name = match n {
-            0 => format!("{millis}.{ext}"),
-            n => format!("{millis}-{n}.{ext}"),
-        };
-        let path = dir.join(name);
+        let path = dir.join(name(millis, n));
         let created = std::fs::OpenOptions::new()
             .write(true)
             .create_new(true)
@@ -126,6 +146,66 @@ fn write(dir: &Path, ext: &str, bytes: &[u8], now: SystemTime) -> Result<PathBuf
         }
     }
     unreachable!("some name is free")
+}
+
+/// The longest a kept file's name is, extension included, in bytes.
+const NAME_BYTES: usize = 100;
+
+/// The longest extension that is kept apart from a name's stem when it is
+/// shortened.
+const EXTENSION_BYTES: usize = 16;
+
+/// What a name sent with a file may be kept as: only its last part, with
+/// nothing that could name another place or confuse a shell, a dialog or a
+/// path in a prompt, and no longer than [`NAME_BYTES`], its extension kept.
+pub fn safe_name(name: &str) -> String {
+    let last = name.rsplit(['/', '\\']).next().unwrap_or_default();
+    let replaced: String = last
+        .chars()
+        .map(|c| {
+            if c.is_alphanumeric() || matches!(c, '.' | '-' | '_') {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    let trimmed = replaced.trim_start_matches('.');
+    let (stem, ext) = match trimmed.rfind('.') {
+        Some(at) if at > 0 && trimmed.len() - at <= EXTENSION_BYTES => trimmed.split_at(at),
+        _ => (trimmed, ""),
+    };
+    let room = NAME_BYTES.saturating_sub(ext.len());
+    let mut end = stem.len().min(room);
+    while !stem.is_char_boundary(end) {
+        end -= 1;
+    }
+    let stem = &stem[..end];
+    if stem.is_empty() {
+        return "file".into();
+    }
+    format!("{stem}{ext}")
+}
+
+/// Write the file given in base64, whatever its kind, as a new file in `dir`
+/// named after `now` and a safe form of `name`, and return its path. A file
+/// of more than [`MAX_KEPT_FILE_BYTES`] is refused and nothing is written.
+pub fn save_file(dir: &Path, name: &str, base64: &str, now: SystemTime) -> Result<PathBuf, Error> {
+    let base64 = base64.trim();
+    if base64.len() > (MAX_KEPT_FILE_BYTES as usize).div_ceil(3) * 4 {
+        return Err(Error::TooLarge);
+    }
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(base64)
+        .map_err(|_| Error::Undecodable)?;
+    if bytes.len() > MAX_KEPT_FILE_BYTES as usize {
+        return Err(Error::TooLarge);
+    }
+    let name = safe_name(name);
+    write_named(dir, &bytes, now, |millis, n| match n {
+        0 => format!("{millis}-{name}"),
+        n => format!("{millis}-{n}-{name}"),
+    })
 }
 
 /// Remove the images in `dir` pasted longer than [`KEPT_FOR`] before `now`.
@@ -272,6 +352,104 @@ mod tests {
         let now = SystemTime::now();
         let old = save(dir.path(), "image/png", PNG_BASE64, at(1)).unwrap();
         let recent = save(dir.path(), "image/png", PNG_BASE64, at(2)).unwrap();
+        std::fs::File::options()
+            .write(true)
+            .open(&old)
+            .unwrap()
+            .set_modified(now - KEPT_FOR - Duration::from_secs(60))
+            .unwrap();
+
+        prune(dir.path(), now);
+
+        assert!(!old.exists());
+        assert!(recent.exists());
+    }
+
+    #[test]
+    fn a_name_keeps_only_its_last_part_and_nothing_that_names_another_place() {
+        for (sent, kept) in [
+            ("../../etc/passwd", "passwd"),
+            ("/etc/shadow", "shadow"),
+            ("C:\\Users\\me\\report.pdf", "report.pdf"),
+            ("a/b\\c/notes.txt", "notes.txt"),
+            ("..", "file"),
+            (".", "file"),
+            ("dir/", "file"),
+            ("", "file"),
+            ("...", "file"),
+            ("..hidden.txt", "hidden.txt"),
+            (".bashrc", "bashrc"),
+            ("a..b", "a..b"),
+        ] {
+            assert_eq!(safe_name(sent), kept, "{sent:?}");
+        }
+    }
+
+    #[test]
+    fn control_characters_and_unsafe_ones_in_a_name_are_replaced() {
+        assert_eq!(safe_name("a\0b\nc\x1b[0m.txt"), "a_b_c__0m.txt");
+        assert_eq!(safe_name("my file (1)*?.md"), "my_file__1___.md");
+        assert_eq!(safe_name("日本語のメモ.txt"), "日本語のメモ.txt");
+    }
+
+    #[test]
+    fn a_long_name_is_shortened_on_a_character_and_keeps_its_extension() {
+        let long = format!("{}.tar.gz", "あ".repeat(100));
+        let kept = safe_name(&long);
+        assert!(kept.len() <= NAME_BYTES, "{}", kept.len());
+        assert!(kept.ends_with(".gz") && kept.starts_with('あ'));
+        let ascii = format!("{}.pdf", "x".repeat(300));
+        assert_eq!(safe_name(&ascii).len(), NAME_BYTES);
+        assert!(safe_name(&ascii).ends_with(".pdf"));
+        let no_extension = "y".repeat(300);
+        assert_eq!(safe_name(&no_extension).len(), NAME_BYTES);
+    }
+
+    #[test]
+    fn a_file_is_saved_with_its_bytes_under_its_safe_name_inside_the_folder() {
+        let dir = tempfile::tempdir().unwrap();
+
+        let path = save_file(dir.path(), "../x/Notes v2.txt", "aGk=", at(1_000)).unwrap();
+
+        assert_eq!(path.parent(), Some(dir.path()));
+        assert_eq!(path.file_name().unwrap(), "1000000-Notes_v2.txt");
+        assert_eq!(std::fs::read(&path).unwrap(), b"hi");
+    }
+
+    #[test]
+    fn files_of_one_name_sent_at_the_same_moment_are_kept_apart() {
+        let dir = tempfile::tempdir().unwrap();
+
+        let first = save_file(dir.path(), "a.txt", "aGk=", at(5)).unwrap();
+        let second = save_file(dir.path(), "a.txt", "aGk=", at(5)).unwrap();
+
+        assert_ne!(first, second);
+        assert!(first.exists() && second.exists());
+        assert_eq!(second.extension().unwrap(), "txt");
+    }
+
+    #[test]
+    fn a_file_over_the_limit_or_not_base64_is_refused_and_nothing_is_written() {
+        use base64::Engine;
+        let dir = tempfile::tempdir().unwrap();
+        let encode = |n: usize| base64::engine::general_purpose::STANDARD.encode(vec![0u8; n]);
+
+        let limit = MAX_KEPT_FILE_BYTES as usize;
+        let largest = save_file(dir.path(), "big.bin", &encode(limit), at(1)).unwrap();
+        assert_eq!(std::fs::metadata(largest).unwrap().len(), limit as u64);
+        let over = save_file(dir.path(), "big.bin", &encode(limit + 1), at(2));
+        assert!(matches!(over, Err(Error::TooLarge)));
+        let junk = save_file(dir.path(), "a.txt", "not base64!", at(3));
+        assert!(matches!(junk, Err(Error::Undecodable)));
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn files_kept_for_a_prompt_are_removed_after_a_week_with_the_images() {
+        let dir = tempfile::tempdir().unwrap();
+        let now = SystemTime::now();
+        let old = save_file(dir.path(), "old.txt", "aGk=", at(1)).unwrap();
+        let recent = save_file(dir.path(), "new.txt", "aGk=", at(2)).unwrap();
         std::fs::File::options()
             .write(true)
             .open(&old)

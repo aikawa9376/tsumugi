@@ -349,6 +349,20 @@ async fn answer(watched: &Watched, judged: &watch::Sender<Judged>, ask: Ask) -> 
         Ask::KeepAttachmentFile { path } => {
             blocking(move || crate::attachments::keep_file(&path)).await
         }
+        Ask::KeepFile {
+            name,
+            data,
+            persist,
+        } => {
+            blocking(move || {
+                if persist {
+                    crate::attachments::keep_bytes(&name, &data)
+                } else {
+                    keep_file(&name, &data)
+                }
+            })
+            .await
+        }
         Ask::MakeEntry { path, dir } => {
             let made = blocking(move || crate::making::make(&path, dir)).await;
             // The listing shows what was made without waiting on the disk's watch.
@@ -1035,6 +1049,17 @@ fn keep_image(mime: &str, data: &str) -> Result<Answer, String> {
     let now = std::time::SystemTime::now();
     pasted::prune(&dir, now);
     pasted::save(&dir, mime, data, now)
+        .map(|path| Answer::Kept { path })
+        .map_err(|e| e.to_string())
+}
+
+/// Keep a file of any kind where the prompt's images are kept, dropping
+/// those kept too long.
+fn keep_file(name: &str, data: &str) -> Result<Answer, String> {
+    let dir = pasted::dir();
+    let now = std::time::SystemTime::now();
+    pasted::prune(&dir, now);
+    pasted::save_file(&dir, name, data, now)
         .map(|path| Answer::Kept { path })
         .map_err(|e| e.to_string())
 }
