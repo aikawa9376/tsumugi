@@ -154,6 +154,80 @@ fn lingering(
         .collect()
 }
 
+/// What a supervisor is told of what a worker waits for besides that it
+/// waits: the questions with options it put to the user, as its hooks told
+/// the work host; when it asked none, such as at a permission prompt or a
+/// dialog of its terminal, the last lines its screen shows.
+pub(crate) fn waiting_detail(
+    question: Option<(String, serde_json::Value)>,
+    screen: &[String],
+) -> Option<String> {
+    let asked = question.and_then(|(call, input)| {
+        tsumugi_agents::links::call_message(
+            &call,
+            tsumugi_agents::claude::ASKING_TOOL,
+            &input,
+            None,
+        )
+        .tool?
+        .questions()
+    });
+    if let Some(asked) = asked {
+        let mut told = Vec::new();
+        for question in asked {
+            let mut text = format!("question: {}", question.text);
+            if !question.header.is_empty() {
+                text = format!("{} ({})", text, question.header);
+            }
+            if !question.options.is_empty() {
+                text.push_str(if question.multiple {
+                    "\noptions (more than one may be chosen):"
+                } else {
+                    "\noptions:"
+                });
+                for (label, about) in question.options {
+                    text.push_str(&format!("\n- {label}"));
+                    if !about.is_empty() {
+                        text.push_str(&format!(": {about}"));
+                    }
+                }
+            }
+            told.push(text);
+        }
+        return Some(told.join("\n"));
+    }
+    let shown = crate::explain::tail(screen);
+    let shown: Vec<&str> = shown.iter().map(String::as_str).collect();
+    (!shown.iter().all(|row| row.trim().is_empty()))
+        .then(|| format!("what its screen shows last:\n{}", shown.join("\n")))
+}
+
+/// What the workers among `sessions` that wait on the user wait for.
+async fn waiting_details(sessions: &[tsumugi_model::Session]) -> HashMap<SessionId, String> {
+    let waiting: Vec<(SessionId, u128)> = sessions
+        .iter()
+        .filter(|s| matches!(s.state, tsumugi_model::State::Waiting(_)))
+        .filter_map(|s| Some((s.delegation?, tsumugi_model::daemon::id_of(&s.id)?)))
+        .collect();
+    let mut details = HashMap::new();
+    if waiting.is_empty() {
+        return details;
+    }
+    let daemon = crate::daemon::daemon();
+    for (worker, terminal) in waiting {
+        let question = crate::asked::pending(&tsumugi_model::daemon::hex(terminal));
+        let screen = if question.is_some() {
+            Vec::new()
+        } else {
+            daemon.visible(terminal).await.unwrap_or_default()
+        };
+        if let Some(detail) = waiting_detail(question, &screen) {
+            details.insert(worker, detail);
+        }
+    }
+    details
+}
+
 /// Tells the sessions that supervise workers how the workers stand, as the
 /// tree shows them.
 pub async fn follow_workers(sessions: &[tsumugi_model::Session]) -> Result<()> {
@@ -163,9 +237,10 @@ pub async fn follow_workers(sessions: &[tsumugi_model::Session]) -> Result<()> {
         Instant::now(),
         LINGER,
     );
+    let waiting = waiting_details(sessions).await;
     let sessions = sessions.to_vec();
     with_store(&root(), move |store| {
-        store.follow_workers(&sessions, &lingering)
+        store.follow_workers_with(&sessions, &lingering, &waiting)
     })
     .await
 }
@@ -382,6 +457,57 @@ mod tests {
     /// A message delivered from `from` to `to`.
     fn message(from: SessionId, to: SessionId) -> Message {
         crate::testing::message(from, to).delivered().build()
+    }
+
+    fn asking() -> (String, serde_json::Value) {
+        (
+            "toolu_q".into(),
+            serde_json::json!({"questions": [{
+                "header": "Profile",
+                "question": "Which profile do I use?",
+                "multiSelect": false,
+                "options": [
+                    {"label": "fast", "description": "the light one"},
+                    {"label": "slow", "description": ""},
+                ],
+            }]}),
+        )
+    }
+
+    #[test]
+    fn what_a_worker_waits_for_is_the_question_and_choices_it_put_to_the_user() {
+        let told = waiting_detail(Some(asking()), &["ignored".into()]).unwrap();
+
+        assert_eq!(
+            told,
+            "question: Which profile do I use? (Profile)\noptions:\n- fast: the light one\n- slow"
+        );
+    }
+
+    #[test]
+    fn a_worker_that_asked_nothing_structured_is_told_by_the_last_lines_of_its_screen() {
+        let screen: Vec<String> = ["", "Allow Bash(rm -rf x)?", "  1. Yes", "  2. No", "", ""]
+            .map(Into::into)
+            .into();
+
+        let told = waiting_detail(None, &screen).unwrap();
+
+        assert!(told.starts_with("what its screen shows last:\n"), "{told}");
+        assert!(
+            told.contains("Allow Bash(rm -rf x)?\n  1. Yes\n  2. No"),
+            "{told}"
+        );
+        assert_eq!(waiting_detail(None, &["".into()]), None);
+        assert_eq!(waiting_detail(None, &[]), None);
+    }
+
+    #[test]
+    fn a_question_that_is_no_choice_of_the_asking_tool_falls_back_to_the_screen() {
+        let odd = ("toolu_q".to_owned(), serde_json::json!({"nothing": 1}));
+
+        let told = waiting_detail(Some(odd), &["Pick a file".into()]).unwrap();
+
+        assert!(told.contains("Pick a file"), "{told}");
     }
 
     #[test]

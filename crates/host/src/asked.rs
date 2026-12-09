@@ -106,6 +106,17 @@ pub fn answered(session: &str, call: &str) {
     with(|asked| asked.answered(session, call));
 }
 
+/// The call and the input of the question `session` was last told of, while
+/// it stands unanswered.
+pub fn pending(session: &str) -> Option<(String, Value)> {
+    with(|asked| {
+        asked
+            .by_session
+            .get(session)
+            .map(|question| (question.call.clone(), question.input.clone()))
+    })
+}
+
 /// `session` goes on without the question it asked.
 pub fn forget(session: &str) {
     with(|asked| asked.forget(session));
@@ -141,6 +152,16 @@ mod tests {
 
     fn written(call: &str) -> Message {
         tsumugi_agents::links::call_message(call, "AskUserQuestion", &input(), None)
+    }
+
+    #[test]
+    fn the_question_a_session_was_told_of_is_read_until_it_is_answered() {
+        ask("pending-s", "toolu_p", input());
+        assert_eq!(pending("pending-s"), Some(("toolu_p".into(), input())));
+
+        answered("pending-s", "toolu_p");
+
+        assert_eq!(pending("pending-s"), None);
     }
 
     #[test]

@@ -1,6 +1,6 @@
 //! The sessions a session opened to supervise, and what they tell it: a
 //! report of their own, or that they stopped without making one.
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use rusqlite::{OptionalExtension, TransactionBehavior, params};
 use tsumugi_model::{Rest, Session as Shown, SessionId, State};
@@ -31,7 +31,8 @@ enum Standing {
     TurnEnded {
         done: bool,
     },
-    Waiting(String),
+    /// What it waits on, and what its screen or its question says of it.
+    Waiting(String, Option<String>),
     Failed,
     Ended,
 }
@@ -42,7 +43,7 @@ impl Standing {
             Self::Working => "working",
             Self::Lingering => "lingering",
             Self::TurnEnded { .. } => "turn_ended",
-            Self::Waiting(_) => "waiting",
+            Self::Waiting(..) => "waiting",
             Self::Failed => "failed",
             Self::Ended => ENDED,
         }
@@ -50,7 +51,7 @@ impl Standing {
 
     /// How the tree shows a worker, `lingering` when it has stood in the
     /// background for a while; none while it only starts.
-    fn of(state: &State, lingering: bool) -> Option<Self> {
+    fn of(state: &State, lingering: bool, detail: Option<&String>) -> Option<Self> {
         match state {
             State::Starting => None,
             State::Background if lingering => Some(Self::Lingering),
@@ -58,7 +59,7 @@ impl Standing {
             State::Working | State::Background | State::Awaiting => Some(Self::Working),
             State::Idle => Some(Self::TurnEnded { done: false }),
             State::Done => Some(Self::TurnEnded { done: true }),
-            State::Waiting(wait) => Some(Self::Waiting(wait.to_string())),
+            State::Waiting(wait) => Some(Self::Waiting(wait.to_string(), detail.cloned())),
             State::Failed => Some(Self::Failed),
         }
     }
@@ -85,10 +86,17 @@ impl Standing {
                     .to_owned()
             }
             Self::Lingering => return None,
-            Self::Waiting(wait) => format!(
-                "worker_stopped\nevent: waiting\nThe worker waits on the user ({wait}). \
-                 It cannot go on until the user answers in its console."
-            ),
+            Self::Waiting(wait, detail) => {
+                let mut body = format!(
+                    "worker_stopped\nevent: waiting\nThe worker waits on the user ({wait}). \
+                     It cannot go on until the user answers in its console.\n"
+                );
+                if let Some(detail) = detail {
+                    body.push_str(detail);
+                    body.push('\n');
+                }
+                body.trim_end().to_owned()
+            }
             Self::Failed => "worker_stopped\nevent: failed\noutcome: failed\n\
                  The agent of the worker reported a failure."
                 .to_owned(),
@@ -210,6 +218,17 @@ impl Store {
         shown: &[Shown],
         lingering: &HashSet<SessionId>,
     ) -> Result<()> {
+        self.follow_workers_with(shown, lingering, &HashMap::new())
+    }
+
+    /// As [`Self::follow_workers`], telling of each worker that waits on the
+    /// user what `waiting` says of what it waits for, by worker.
+    pub fn follow_workers_with(
+        &mut self,
+        shown: &[Shown],
+        lingering: &HashSet<SessionId>,
+        waiting: &HashMap<SessionId, String>,
+    ) -> Result<()> {
         let transaction = self
             .connection
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -236,7 +255,13 @@ impl Store {
                 shown
                     .iter()
                     .find(|shown| shown.delegation == Some(worker))
-                    .and_then(|shown| Standing::of(&shown.state, lingering.contains(&worker)))
+                    .and_then(|shown| {
+                        Standing::of(
+                            &shown.state,
+                            lingering.contains(&worker),
+                            waiting.get(&worker),
+                        )
+                    })
             };
             let Some(standing) = standing.filter(|standing| standing.key() != was) else {
                 continue;
@@ -724,6 +749,46 @@ mod tests {
         assert_eq!(second.body, "one more thing");
         assert!(store.take_next(supervisor).unwrap().is_none());
         assert!(store.next_undelivered(supervisor).unwrap().is_none());
+    }
+
+    #[test]
+    fn a_waiting_notice_carries_what_is_known_of_what_the_worker_waits_for() {
+        let (_dir, mut store) = store();
+        let (supervisor, worker) = supervised(&mut store);
+        follow(&mut store, worker, State::Working);
+        let detail = std::collections::HashMap::from([(
+            worker,
+            "question: Which?\noptions:\n- a\n- b".to_owned(),
+        )]);
+
+        store
+            .follow_workers_with(
+                &shown(worker, State::Waiting(Wait::Input)),
+                &none(),
+                &detail,
+            )
+            .unwrap();
+
+        let told = told(&mut store, supervisor);
+        assert_eq!(told.len(), 1);
+        assert_eq!(
+            told[0],
+            "worker_stopped\nevent: waiting\nThe worker waits on the user (waiting for input). \
+             It cannot go on until the user answers in its console.\n\
+             question: Which?\noptions:\n- a\n- b"
+        );
+    }
+
+    #[test]
+    fn a_waiting_notice_without_detail_is_as_it_was() {
+        let (_dir, mut store) = store();
+        let (supervisor, worker) = supervised(&mut store);
+        follow(&mut store, worker, State::Working);
+
+        follow(&mut store, worker, State::Waiting(Wait::Permission));
+
+        let told = told(&mut store, supervisor);
+        assert!(told[0].ends_with("answers in its console."), "{told:?}");
     }
 
     fn asked(store: &mut Store, worker: SessionId, question: &str) -> Result<MessageId> {
