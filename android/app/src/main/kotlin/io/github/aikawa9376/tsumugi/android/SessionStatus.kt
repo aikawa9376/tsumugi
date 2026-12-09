@@ -56,6 +56,19 @@ internal fun sessionStatus(session: SessionEntry): SessionStatusInfo {
     }
 }
 
+/** The session's status as words in its colour, for a line of other words. */
+@Composable
+internal fun SessionStatusWords(session: SessionEntry) {
+    val status = sessionStatus(session)
+    androidx.compose.material3.Text(
+        status.label,
+        color = LocalStatusColors.current.of(status.tone).content,
+        style = androidx.compose.material3.MaterialTheme.typography.labelMedium,
+        fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
+        maxLines = 1, softWrap = false,
+    )
+}
+
 /** The session's status as a compact badge, to stand beside its name. */
 @Composable
 internal fun SessionStatusBadge(session: SessionEntry) {

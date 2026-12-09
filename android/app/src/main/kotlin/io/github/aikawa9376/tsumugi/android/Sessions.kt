@@ -700,8 +700,11 @@ internal fun SessionTitle(session: SessionEntry?, liveModel: String? = null) {
                 session.name, Modifier.semantics { heading() },
                 style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
-            // The status leads the second line, and the line scrolls sideways when it is longer than the header.
-            SessionContext(session, liveModel, scrolls = true) { SessionStatusBadge(session) }
+            // The status, in its colour as words, leads the second line, and the line scrolls sideways when it is longer than the header.
+            SessionContext(session, liveModel, scrolls = true) {
+                SessionStatusWords(session)
+                Text("·", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelMedium)
+            }
         }
     }
 }
