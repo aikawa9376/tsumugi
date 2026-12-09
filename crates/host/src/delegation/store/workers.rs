@@ -108,6 +108,15 @@ impl Standing {
     }
 }
 
+/// What is known of the workers besides how the tree shows them.
+#[derive(Debug, Default)]
+pub struct Hints {
+    /// What each worker that waits on the user waits for.
+    pub waiting: HashMap<SessionId, String>,
+    /// Why each worker that cannot use Tsumugi's MCP tools cannot.
+    pub mcp: HashMap<SessionId, crate::delegation::reach::NoMcp>,
+}
+
 /// What a worker's report says, as its opener reads it.
 pub(super) fn report(outcome: &str, summary: &str, files: &[String]) -> String {
     let mut body = format!("worker_done\noutcome: {outcome}\nsummary: {summary}\n");
@@ -218,16 +227,16 @@ impl Store {
         shown: &[Shown],
         lingering: &HashSet<SessionId>,
     ) -> Result<()> {
-        self.follow_workers_with(shown, lingering, &HashMap::new())
+        self.follow_workers_with(shown, lingering, &Hints::default())
     }
 
-    /// As [`Self::follow_workers`], telling of each worker that waits on the
-    /// user what `waiting` says of what it waits for, by worker.
+    /// As [`Self::follow_workers`], with what is known of the workers that
+    /// the tree does not show.
     pub fn follow_workers_with(
         &mut self,
         shown: &[Shown],
         lingering: &HashSet<SessionId>,
-        waiting: &HashMap<SessionId, String>,
+        hints: &Hints,
     ) -> Result<()> {
         let transaction = self
             .connection
@@ -259,7 +268,7 @@ impl Store {
                         Standing::of(
                             &shown.state,
                             lingering.contains(&worker),
-                            waiting.get(&worker),
+                            hints.waiting.get(&worker),
                         )
                     })
             };
@@ -278,7 +287,16 @@ impl Store {
             {
                 continue;
             }
-            if let Some(body) = standing.told(&was) {
+            if let Some(mut body) = standing.told(&was) {
+                // A worker that cannot reach Tsumugi's MCP server cannot
+                // report: its supervisor is told why it stopped silent. One
+                // held at a dialog may only not have connected yet.
+                if let Some(lacking) = hints.mcp.get(&worker).filter(|lacking| {
+                    !(lacking.may_be_early() && matches!(standing, Standing::Waiting(..)))
+                }) {
+                    body.push('\n');
+                    body.push_str(lacking.told());
+                }
                 let opener = opener_of(&transaction, worker)?;
                 if !opener.ended {
                     insert_kind(&transaction, worker, opener.id, "worker", &body)?;
@@ -370,6 +388,9 @@ pub(super) fn opener_of(connection: &rusqlite::Connection, worker: SessionId) ->
 #[cfg(test)]
 mod tests {
     use super::super::*;
+    use std::collections::HashMap;
+
+    use crate::delegation::reach::NoMcp;
     use crate::delegation::store::NewSession;
     use tsumugi_model::{State, Wait, testing::session};
 
@@ -756,10 +777,10 @@ mod tests {
         let (_dir, mut store) = store();
         let (supervisor, worker) = supervised(&mut store);
         follow(&mut store, worker, State::Working);
-        let detail = std::collections::HashMap::from([(
-            worker,
-            "question: Which?\noptions:\n- a\n- b".to_owned(),
-        )]);
+        let detail = Hints {
+            waiting: HashMap::from([(worker, "question: Which?\noptions:\n- a\n- b".to_owned())]),
+            ..Hints::default()
+        };
 
         store
             .follow_workers_with(
@@ -777,6 +798,76 @@ mod tests {
              It cannot go on until the user answers in its console.\n\
              question: Which?\noptions:\n- a\n- b"
         );
+    }
+
+    fn lacking(worker: SessionId, why: NoMcp) -> Hints {
+        Hints {
+            mcp: HashMap::from([(worker, why)]),
+            ..Hints::default()
+        }
+    }
+
+    #[test]
+    fn a_stop_notice_says_when_the_worker_cannot_use_mcp_and_nothing_when_it_can() {
+        let (_dir, mut store) = store();
+        let (supervisor, worker) = supervised(&mut store);
+        follow(&mut store, worker, State::Working);
+
+        for why in [NoMcp::Command, NoMcp::OtherVersion, NoMcp::NeverConnected] {
+            store
+                .follow_workers_with(&shown(worker, State::Idle), &none(), &lacking(worker, why))
+                .unwrap();
+            let told = told(&mut store, supervisor);
+            assert_eq!(told.len(), 1, "{why:?}");
+            assert!(
+                told[0].starts_with("worker_stopped\nevent: turn_ended\n"),
+                "{why:?}: {told:?}"
+            );
+            assert!(
+                told[0].contains("\nmcp: unavailable\n"),
+                "{why:?}: {told:?}"
+            );
+            follow(&mut store, worker, State::Working);
+            told_nothing(&mut store, supervisor);
+        }
+
+        follow(&mut store, worker, State::Idle);
+        let told = told(&mut store, supervisor);
+        assert!(!told[0].contains("mcp"), "{told:?}");
+    }
+
+    fn told_nothing(store: &mut Store, supervisor: SessionId) {
+        assert!(told(store, supervisor).is_empty());
+    }
+
+    #[test]
+    fn a_worker_at_a_dialog_that_has_not_connected_yet_is_not_said_to_lack_mcp() {
+        let (_dir, mut store) = store();
+        let (supervisor, worker) = supervised(&mut store);
+        follow(&mut store, worker, State::Working);
+
+        store
+            .follow_workers_with(
+                &shown(worker, State::Waiting(Wait::Permission)),
+                &none(),
+                &lacking(worker, NoMcp::NeverConnected),
+            )
+            .unwrap();
+        store
+            .follow_workers(&shown(worker, State::Working), &none())
+            .unwrap();
+        store
+            .follow_workers_with(
+                &shown(worker, State::Waiting(Wait::Permission)),
+                &none(),
+                &lacking(worker, NoMcp::Command),
+            )
+            .unwrap();
+
+        let told = told(&mut store, supervisor);
+        assert_eq!(told.len(), 2);
+        assert!(!told[0].contains("mcp"), "{told:?}");
+        assert!(told[1].contains("mcp: unavailable"), "{told:?}");
     }
 
     #[test]

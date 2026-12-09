@@ -729,6 +729,19 @@ where
     }
 }
 
+/// What an error of the work host says to the agent that got it. A database a
+/// newer Tsumugi upgraded is unusable for every session until the work host
+/// and the database match, so retrying a call cannot help.
+fn told(error: &Error) -> String {
+    match error.code {
+        Code::Unsupported => format!(
+            "{error}\nTsumugi's MCP tools cannot work for any session until this work host and its database are \
+             of the same version, so do not retry them: tell the user this once, and carry on without them."
+        ),
+        _ => error.to_string(),
+    }
+}
+
 async fn tool_answer(
     daemon: &impl Daemon,
     command: std::result::Result<Command, String>,
@@ -738,7 +751,7 @@ async fn tool_answer(
         Ok(command) => daemon
             .ask(command, thread)
             .await
-            .map_err(|error| error.to_string()),
+            .map_err(|error| told(&error)),
         Err(error) => Err(error),
     };
     match answer {
@@ -1149,6 +1162,30 @@ mod tests {
                 _ => Value::Null,
             })
         }
+    }
+
+    #[derive(Clone)]
+    struct Failing(Code);
+
+    impl Daemon for Failing {
+        async fn ask(&self, _command: Command, _thread: Option<String>) -> Result<Value> {
+            Err(Error::new(self.0, "the database is of schema 99"))
+        }
+    }
+
+    #[tokio::test]
+    async fn a_store_a_newer_tsumugi_upgraded_tells_the_agent_not_to_retry_and_to_tell_the_user_once()
+     {
+        let answer = tool_answer(&Failing(Code::Unsupported), Ok(Command::Context), None).await;
+
+        assert_eq!(answer["isError"], true);
+        let text = answer["content"][0]["text"].as_str().unwrap();
+        assert!(text.starts_with("the database is of schema 99"), "{text}");
+        assert!(text.contains("any session"), "{text}");
+        assert!(text.contains("do not retry"), "{text}");
+        assert!(text.contains("tell the user this once"), "{text}");
+        let other = tool_answer(&Failing(Code::Storage), Ok(Command::Context), None).await;
+        assert_eq!(other["content"][0]["text"], "the database is of schema 99");
     }
 
     #[tokio::test]

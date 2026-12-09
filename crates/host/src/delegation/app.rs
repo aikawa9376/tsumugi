@@ -10,7 +10,7 @@ use tsumugi_model::{Agent, SessionId};
 use super::{
     Message, Result,
     launch::Delegation,
-    store::{NewSession, Store},
+    store::{Hints, NewSession, Store},
 };
 use crate::{execution::StartRequest, settings::Settings};
 
@@ -114,6 +114,7 @@ async fn record(
     })
     .await
     .map_err(|error| error.to_string())?;
+    super::reach::started(id);
     let mut delegation = Delegation::new(id, parent, root.to_path_buf(), token);
     delegation.show = request.show;
     delegation.code = Some(code.clone());
@@ -237,10 +238,19 @@ pub async fn follow_workers(sessions: &[tsumugi_model::Session]) -> Result<()> {
         Instant::now(),
         LINGER,
     );
-    let waiting = waiting_details(sessions).await;
+    let hints = Hints {
+        waiting: waiting_details(sessions).await,
+        mcp: sessions
+            .iter()
+            .filter_map(|s| {
+                let worker = s.delegation?;
+                Some((worker, super::reach::lacking(worker, s.agent)?))
+            })
+            .collect(),
+    };
     let sessions = sessions.to_vec();
     with_store(&root(), move |store| {
-        store.follow_workers_with(&sessions, &lingering, &waiting)
+        store.follow_workers_with(&sessions, &lingering, &hints)
     })
     .await
 }

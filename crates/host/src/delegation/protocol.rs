@@ -149,6 +149,21 @@ pub enum Command {
 }
 
 impl Command {
+    /// Whether a hook of the session's agent sends the command, rather than
+    /// its MCP tools or a command of Tsumugi's own.
+    pub fn is_hook(&self) -> bool {
+        matches!(
+            self,
+            Self::Prompted { .. }
+                | Self::Asking(_)
+                | Self::Here { .. }
+                | Self::Writing(_)
+                | Self::Antigravity(_)
+                | Self::Next
+                | Self::Delivered { .. }
+        )
+    }
+
     /// Whether the command acts for the session rather than reading.
     pub fn acts(&self) -> bool {
         matches!(

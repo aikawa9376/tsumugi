@@ -26,6 +26,7 @@ mod requesters;
 pub use bots::BotChange;
 pub use projects::Claim;
 pub use requesters::{Asker, KeptRequester};
+pub use workers::Hints;
 mod resources;
 mod saved_commands;
 mod schedules;

@@ -152,3 +152,82 @@ fn a_codex_subagent_cannot_act_for_the_session_it_runs_in() {
     let claude = record("review").conversation("x").build();
     assert!(from_own_conversation(&claude, Some("y")).is_ok());
 }
+
+/// A session recorded in the context's store, and the credential it acts with.
+async fn credentialed(context: &Context) -> (SessionId, String) {
+    context
+        .call(|store| {
+            store.register(crate::delegation::store::NewSession {
+                parent: None,
+                agent: Agent::Claude,
+                profile: tsumugi_model::profile::ProfileId::builtin(Agent::Claude),
+                home: None,
+                name: "bridged".into(),
+                cwd: "/repo".into(),
+                launch: Settings::default(),
+                model: None,
+                permissions: Default::default(),
+                started_ms: 1,
+                name_given: false,
+                code: None,
+            })
+        })
+        .await
+        .unwrap()
+}
+
+fn request(credential: &str, command: Command) -> Request {
+    Request {
+        version: VERSION,
+        credential: credential.into(),
+        command,
+        thread: None,
+    }
+}
+
+#[tokio::test]
+async fn a_session_is_known_to_reach_mcp_by_a_command_that_is_no_hooks() {
+    use crate::delegation::reach::{NoMcp, lacking};
+    let (_dir, context, _, _) = super::super::fixtures::conversation_watch("lead");
+    let (hooked, hook_credential) = credentialed(&context).await;
+    let (bridged, credential) = credentialed(&context).await;
+    crate::delegation::reach::started(hooked);
+    crate::delegation::reach::started(bridged);
+
+    dispatch(&context, request(&hook_credential, Command::Next))
+        .await
+        .unwrap();
+    dispatch(&context, request(&credential, Command::Context))
+        .await
+        .unwrap();
+
+    assert_eq!(lacking(hooked, Agent::Claude), Some(NoMcp::NeverConnected));
+    assert_eq!(lacking(bridged, Agent::Claude), None);
+}
+
+#[tokio::test]
+async fn a_request_of_another_protocol_version_marks_its_session_and_a_request_of_none_marks_nothing()
+ {
+    use crate::delegation::reach::{NoMcp, lacking};
+    let (_dir, context, _, _) = super::super::fixtures::conversation_watch("lead");
+    let (id, credential) = credentialed(&context).await;
+    let (other, _) = credentialed(&context).await;
+
+    other_version(&context, b"not json").await;
+    other_version(&context, br#"{"version": 99, "credential": "unknown"}"#).await;
+    other_version(
+        &context,
+        format!(r#"{{"version": {VERSION}, "credential": "{credential}"}}"#).as_bytes(),
+    )
+    .await;
+    assert_eq!(lacking(id, Agent::Claude), None);
+    other_version(
+        &context,
+        format!(r#"{{"version": 99, "credential": "{credential}", "command": {{"op": "later"}}}}"#)
+            .as_bytes(),
+    )
+    .await;
+
+    assert_eq!(lacking(id, Agent::Claude), Some(NoMcp::OtherVersion));
+    assert_eq!(lacking(other, Agent::Claude), None);
+}
