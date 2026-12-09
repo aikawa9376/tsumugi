@@ -208,6 +208,28 @@ read as the light or the dark theme by its kind, with the appearance kept to
 that kind, so the look stays as it was; it is dropped the next time the file is
 written.
 
+## Prompt suggestions
+
+The Android app offers prompts to tap above its input field
+([the app](android.md#sending)). Under Prompt suggestions in the Settings
+window, and `[suggestions]` in `settings.toml`
+([reference](reference/settings.md#suggestions)), you choose what the work
+machine makes of them:
+
+- **Suggest prompts** switches them on or off. Off, no suggestion is read and
+  no agent is run for one, and the app shows none. It is on by default.
+- **Ask a model for more** names a profile and its model, such as Claude's
+  `haiku`, which the work host runs once through the profile's agent, in its
+  non-interactive mode and login, after a turn ends, for a few short
+  follow-ups in the language of the conversation. It is off by default, so
+  nothing is spent until you choose a profile. The model is one that profile
+  lists; the agent's own default when left empty.
+
+The agent's own suggestion costs nothing. It is read from the screen only for
+a session the phone shows or one that waits on you, and the agent is run at
+most once for a turn that ended, and again only for the next one. What the run
+cannot start or does not answer shows no suggestion and nothing else.
+
 ## Profiles
 
 A session starts from a profile, which names the agent it starts, where the
