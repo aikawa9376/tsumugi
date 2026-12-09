@@ -628,6 +628,16 @@ pub trait AgentAdapter: Sync {
     fn integration_args(&self, _program: &Path, _state: &Path) -> Vec<String> {
         Vec::new()
     }
+    /// [`Self::integration_args`] for the agent `context` starts, which may
+    /// run more or less than another release of it does.
+    fn integration_args_for(
+        &self,
+        _context: &AgentContext,
+        program: &Path,
+        state: &Path,
+    ) -> Vec<String> {
+        self.integration_args(program, state)
+    }
     fn environment(&self) -> Vec<(String, String)> {
         Vec::new()
     }

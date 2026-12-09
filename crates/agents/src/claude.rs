@@ -23,6 +23,7 @@ pub use plugin::{ASKING_TOOL, WRITING_TOOLS};
 pub mod subagents;
 mod transcript;
 pub mod usage;
+mod version;
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {

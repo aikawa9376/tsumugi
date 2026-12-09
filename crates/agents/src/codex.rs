@@ -16,7 +16,8 @@ pub(crate) use trusted::trust;
 pub struct Codex;
 
 /// The arguments that give a Codex session hooks asking `program` to read
-/// each file a patch writes, before and after it.
+/// each file a patch writes, before and after it, and telling it as a turn
+/// ends or a dialog asks for a permission.
 // Codex runs hooks given so only once the user has trusted them in its
 // `/hooks`, and takes no trust given alongside: Tsumugi leaves that to the
 // user rather than writing it into Codex's configuration.
@@ -26,9 +27,13 @@ pub fn hook_args(program: &Path) -> Vec<String> {
         "[{{matcher=\"^{}$\",hooks=[{{type=\"command\",command={command},timeout=5}}]}}]",
         crate::patch::CODEX_TOOL
     );
-    ["PreToolUse", "PostToolUse"]
+    let everywhere = format!("[{{hooks=[{{type=\"command\",command={command},timeout=5}}]}}]");
+    let patches = ["PreToolUse", "PostToolUse"].map(|event| (event, hooks.as_str()));
+    let turns = ["Stop", "PermissionRequest"].map(|event| (event, everywhere.as_str()));
+    patches
         .into_iter()
-        .flat_map(|event| ["-c".into(), format!("hooks.{event}={hooks}")])
+        .chain(turns)
+        .flat_map(|(event, groups)| ["-c".into(), format!("hooks.{event}={groups}")])
         .collect()
 }
 
@@ -558,6 +563,36 @@ mod tests {
             assert_eq!(groups[0]["matcher"].as_str(), Some("^apply_patch$"));
             let hook = &groups[0]["hooks"].as_array().unwrap()[0];
             assert_eq!(hook["type"].as_str(), Some("command"));
+            assert_eq!(
+                hook["command"].as_str(),
+                Some("'/My Apps/tsumugi' mcp hook")
+            );
+        }
+    }
+
+    #[test]
+    fn codex_is_given_hooks_that_tell_tsumugi_its_turn_ended_and_a_dialog_asks_for_a_permission() {
+        let args = hook_args(Path::new("/My Apps/tsumugi"));
+        let overrides: Vec<&str> = args
+            .chunks(2)
+            .filter(|pair| pair[0] == "-c")
+            .map(|pair| pair[1].as_str())
+            .collect();
+        for event in ["Stop", "PermissionRequest"] {
+            let given = overrides
+                .iter()
+                .find_map(|o| o.strip_prefix(&format!("hooks.{event}=")))
+                .unwrap_or_else(|| panic!("no {event} in {overrides:?}"));
+            let value: toml::Value = toml::from_str(&format!("v = {given}")).unwrap();
+            let groups = value["v"].as_array().unwrap();
+            assert_eq!(groups.len(), 1, "{event}");
+            assert!(
+                groups[0].get("matcher").is_none(),
+                "{event} is told of every one"
+            );
+            let hook = &groups[0]["hooks"].as_array().unwrap()[0];
+            assert_eq!(hook["type"].as_str(), Some("command"));
+            assert_eq!(hook["timeout"].as_integer(), Some(5));
             assert_eq!(
                 hook["command"].as_str(),
                 Some("'/My Apps/tsumugi' mcp hook")

@@ -207,7 +207,20 @@ impl AgentAdapter for Claude {
         super::start_args(name, conversation, &options, prompt)
     }
     fn integration_args(&self, program: &Path, state: &Path) -> Vec<String> {
-        super::plugin::args(program, &state.join("plugin"))
+        super::plugin::args(program, &state.join("plugin"), false)
+    }
+    fn integration_args_for(
+        &self,
+        context: &AgentContext,
+        program: &Path,
+        state: &Path,
+    ) -> Vec<String> {
+        // Kept apart from the plugin of a release that does not know the
+        // event, as sessions of both may run at once.
+        match super::version::runs_stop_failure(context) {
+            true => super::plugin::args(program, &state.join("plugin-stop-failure"), true),
+            false => self.integration_args(program, state),
+        }
     }
     fn environment(&self) -> Vec<(String, String)> {
         super::ENV
