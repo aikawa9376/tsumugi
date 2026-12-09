@@ -155,6 +155,14 @@ conversations are in the conversation history. Where no Home Chat runs, a new
 one is simply opened; the Home Chat opened next is also a new one, not the
 last conversation resumed, where a switch was due while none ran.
 
+A switch sets the Home Chats it leaves aside before it ends the old one, and
+a Home Chat set aside is never resumed: opening the bot's row afterwards, from
+a window or the phone, shows the new Home Chat, or starts another when that
+one ended before its first prompt and so holds no conversation of its own. The
+bot's last conversation is resumed again once a Home Chat after the switch
+holds one. A Home Chat the user resumes from the conversation history later is
+a new one and not set aside.
+
 A switch never cuts what someone is in the middle of. The work host judges how
 the old Home Chat stands, as it judges a turn that waits for the user's reply
 ([`await_reply`](opening-sessions.md#what-a-session-can-do), [how a session stands](sessions.md#how-a-session-stands)):
@@ -535,7 +543,10 @@ claiming a review or lost confirmation, check its Home Chat and the
 - a home chat that works or waits is not settled
 - a switch ends a settled home chat leaves one that works and marks where none runs
 - the switch after a tidy is on until the user turns it off
-- where none runs the next home chat is new until one starts
+- where none runs the next home chat is new until a conversation of its own is recorded
+- a conversation the user resumes from the history is resumed after a switch
+- setting aside keeps each record once and nothing where there is none
+- a reserved switch that opens a chat which ends unprompted is not followed by a resume
 - the record of a tidy keeps what became of the home chat
 - a home chat is told how to start over and a new one that it is new
 - only the home chat that runs can reserve a switch

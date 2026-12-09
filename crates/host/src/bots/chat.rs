@@ -19,9 +19,14 @@ use crate::watch::Watched;
 /// Present in a bot's tidy folder while the user has the switch after a tidy
 /// off; absent, which is how every bot begins, it is on.
 const OFF: &str = "keep-chat";
-/// Present in a bot's tidy folder while its next Home Chat opened is a new
-/// one, as a switch was due when none ran.
-const FRESH: &str = "fresh";
+/// In a bot's tidy folder, the Home Chat records a switch set aside, one
+/// session id a line. A Home Chat never resumes one of them, so the Home Chat
+/// opened after a switch is a new one until a conversation of its own is
+/// recorded, however its start went: a new Home Chat that ended before its
+/// first prompt holds no conversation, and the last one resumed would be the
+/// old one it replaced. A record made later, as when the user resumes the old
+/// conversation from the history, is not set aside.
+const ASIDE: &str = "set-aside";
 /// How long a session must stand with its turn ended before a reserved switch
 /// is made, so that the agent has written the end of its last message down.
 const QUIET: Duration = Duration::from_secs(3);
@@ -47,19 +52,36 @@ pub(crate) fn set_after_tidy(bot: &Bot, on: bool) -> std::io::Result<()> {
     }
 }
 
-/// Whether the next Home Chat of `bot` opened is a new one.
-pub(super) fn fresh_next(bot: &Bot) -> bool {
-    super::tidy::folder(bot).join(FRESH).exists()
+/// The ids of the records of `bot` a switch set aside.
+pub(super) fn set_aside(bot: &Bot) -> Vec<String> {
+    std::fs::read_to_string(super::tidy::folder(bot).join(ASIDE))
+        .map(|text| text.lines().map(str::to_owned).collect())
+        .unwrap_or_default()
 }
 
-fn mark_fresh(bot: &Bot) -> std::io::Result<()> {
+/// Set aside every record of a Home Chat of `bot` among `records`, so that the
+/// next one opened is a new one. Done before the Home Chat is
+/// ended: a switch that fails after that leaves the old one set aside all
+/// the same.
+pub(super) fn put_aside(bot: &Bot, records: &[Session]) -> std::io::Result<()> {
+    let mut aside = set_aside(bot);
+    let before = aside.len();
+    for id in super::home_records(bot, records)
+        .into_iter()
+        .map(|s| s.id.to_string())
+    {
+        if !aside.contains(&id) {
+            aside.push(id);
+        }
+    }
+    if aside.len() == before {
+        return Ok(());
+    }
     std::fs::create_dir_all(super::tidy::folder(bot))?;
-    std::fs::write(super::tidy::folder(bot).join(FRESH), "")
-}
-
-/// Note that a Home Chat of `bot` was started, new or not.
-pub(super) fn started(bot: &Bot) {
-    let _ = std::fs::remove_file(super::tidy::folder(bot).join(FRESH));
+    std::fs::write(
+        super::tidy::folder(bot).join(ASIDE),
+        aside.join("\n") + "\n",
+    )
 }
 
 /// Whether a Home Chat that stands as `state` neither works nor waits: it
@@ -174,7 +196,7 @@ pub(crate) async fn switch(
     match decide(&chat, &records, state.as_ref(), awaits) {
         Decision::Left => Ok(Outcome::Left),
         Decision::Mark => {
-            mark_fresh(bot).map_err(|e| Error::new(Code::Refused, e.to_string()))?;
+            put_aside(bot, &records).map_err(|e| Error::new(Code::Refused, e.to_string()))?;
             Ok(Outcome::Marked)
         }
         Decision::End(old, terminal) => {
@@ -192,6 +214,8 @@ async fn end_and_open(
     old: SessionId,
     terminal: Option<u128>,
 ) -> crate::delegation::Result<super::Opened> {
+    let records = with_store(&root(), |store| store.sessions()).await?;
+    put_aside(bot, &records).map_err(|e| Error::new(Code::Refused, e.to_string()))?;
     if let Some(terminal) = terminal
         && let Err(error) = crate::daemon::daemon().end(terminal).await
     {
@@ -520,16 +544,114 @@ mod tests {
         assert!(after_tidy(&bot), "turning it on twice changes nothing");
     }
 
+    fn chat_record(home: &std::path::Path, at: u64) -> crate::testing::RecordBuilder {
+        crate::testing::record("Reviewer")
+            .cwd(home)
+            .started_ms(at)
+            .terminal(at as u128)
+    }
+
     #[test]
-    fn where_none_runs_the_next_home_chat_is_new_until_one_starts() {
+    fn where_none_runs_the_next_home_chat_is_new_until_a_conversation_of_its_own_is_recorded() {
         let dir = tempfile::tempdir().unwrap();
         let bot = bot(dir.path());
-        assert!(!fresh_next(&bot));
-        mark_fresh(&bot).unwrap();
-        assert!(fresh_next(&bot));
-        started(&bot);
-        assert!(!fresh_next(&bot));
-        started(&bot);
+        let old = chat_record(dir.path(), 1)
+            .conversation("c1")
+            .ended()
+            .build();
+        let mut records = vec![old.clone()];
+        assert_eq!(
+            crate::bots::chat_for(&bot, &records, false),
+            Chat::Resume(Box::new(old.clone()))
+        );
+        put_aside(&bot, &records).unwrap();
+        assert_eq!(crate::bots::chat_for(&bot, &records, false), Chat::Start);
+        // A Home Chat started and ended before its first prompt holds no
+        // conversation, and opening again still starts a new one.
+        records.push(chat_record(dir.path(), 2).ended().build());
+        assert_eq!(crate::bots::chat_for(&bot, &records, false), Chat::Start);
+        // Once it holds a conversation of its own, that one is resumed.
+        let own = chat_record(dir.path(), 3)
+            .conversation("c3")
+            .ended()
+            .build();
+        records.push(own.clone());
+        assert_eq!(
+            crate::bots::chat_for(&bot, &records, false),
+            Chat::Resume(Box::new(own))
+        );
+    }
+
+    #[test]
+    fn a_conversation_the_user_resumes_from_the_history_is_resumed_after_a_switch() {
+        let dir = tempfile::tempdir().unwrap();
+        let bot = bot(dir.path());
+        let old = chat_record(dir.path(), 1)
+            .conversation("c1")
+            .ended()
+            .build();
+        let mut records = vec![old];
+        put_aside(&bot, &records).unwrap();
+        let again = chat_record(dir.path(), 5)
+            .conversation("c1")
+            .ended()
+            .build();
+        records.push(again.clone());
+        assert_eq!(
+            crate::bots::chat_for(&bot, &records, false),
+            Chat::Resume(Box::new(again))
+        );
+    }
+
+    #[test]
+    fn setting_aside_keeps_each_record_once_and_nothing_where_there_is_none() {
+        let dir = tempfile::tempdir().unwrap();
+        let bot = bot(dir.path());
+        let elsewhere = crate::testing::record("Other").cwd("/repo").build();
+        put_aside(&bot, std::slice::from_ref(&elsewhere)).unwrap();
+        assert!(set_aside(&bot).is_empty(), "not a Home Chat of the bot");
+        let one = chat_record(dir.path(), 1).conversation("c1").build();
+        put_aside(&bot, std::slice::from_ref(&one)).unwrap();
+        put_aside(&bot, std::slice::from_ref(&one)).unwrap();
+        assert_eq!(set_aside(&bot), vec![one.id.to_string()]);
+    }
+
+    #[test]
+    fn a_reserved_switch_that_opens_a_chat_which_ends_unprompted_is_not_followed_by_a_resume() {
+        // reserve -> the turn ends -> the switch is due -> the old Home Chat is
+        // ended and a new one started with no first prompt -> that one ends ->
+        // the bot is opened again: a new Home Chat, not the old conversation.
+        let dir = tempfile::tempdir().unwrap();
+        let bot = bot(dir.path());
+        let old = chat_record(dir.path(), 1).conversation("c1").build();
+        let mut records = vec![old.clone()];
+        let at = Instant::now();
+        let mut held = Reserved::new("b1", at);
+        assert_eq!(held.step(Some(&State::Working), at), Step::Hold);
+        assert_eq!(held.step(Some(&State::Done), at), Step::Hold);
+        let later = at + QUIET;
+        assert_eq!(held.step(Some(&State::Done), later), Step::Switch);
+        let chat = crate::bots::chat_for(&bot, &records, false);
+        assert_eq!(chat, Chat::Running(old.id));
+        assert_eq!(
+            decide(&chat, &records, Some(&State::Done), false),
+            Decision::End(old.id, old.terminal)
+        );
+        // end_and_open sets the records aside before it ends the old one.
+        put_aside(&bot, &records).unwrap();
+        records[0].ended = true;
+        assert_eq!(crate::bots::chat_for(&bot, &records, true), Chat::Start);
+        records.push(chat_record(dir.path(), 2).build());
+        assert_eq!(
+            crate::bots::chat_for(&bot, &records, false),
+            Chat::Running(records[1].id)
+        );
+        records[1].ended = true;
+        assert_eq!(
+            crate::bots::chat_for(&bot, &records, false),
+            Chat::Start,
+            "opened from the phone, it is a new Home Chat"
+        );
     }
 
     #[test]

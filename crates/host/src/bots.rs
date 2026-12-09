@@ -305,23 +305,30 @@ pub(crate) async fn enter_chat(
     Ok(open_chat(watched, bot.id, false, None).await?.session)
 }
 
-/// How `bot`'s Home Chat opens among the sessions `records`: the one that
-/// runs in its home, else its last conversation, else a new one; `fresh`
-/// starts a new one whatever ran before.
-pub(crate) fn chat_for(bot: &Bot, records: &[Session], fresh: bool) -> Chat {
-    let home: Vec<&Session> = records
+/// The records among `records` that ran in `bot`'s home.
+fn home_records<'a>(bot: &Bot, records: &'a [Session]) -> Vec<&'a Session> {
+    records
         .iter()
         .filter(|s| bot.is_home(s.started_in.as_deref().unwrap_or(&s.cwd)))
-        .collect();
+        .collect()
+}
+
+/// How `bot`'s Home Chat opens among the sessions `records`: the one that
+/// runs in its home, else its last conversation, else a new one; `fresh`
+/// starts a new one whatever ran before. A record a switch set aside is not
+/// resumed, whatever conversation it holds.
+pub(crate) fn chat_for(bot: &Bot, records: &[Session], fresh: bool) -> Chat {
+    let home = home_records(bot, records);
     if let Some(running) = home.iter().find(|s| !s.ended) {
         return Chat::Running(running.id);
     }
     if fresh {
         return Chat::Start;
     }
+    let aside = chat::set_aside(bot);
     match home
         .iter()
-        .filter(|s| s.conversation.is_some())
+        .filter(|s| s.conversation.is_some() && !aside.contains(&s.id.to_string()))
         .max_by_key(|s| s.started_ms)
     {
         Some(last) => Chat::Resume(Box::new((*last).clone())),
@@ -351,9 +358,13 @@ pub(crate) async fn open_chat(
         ));
     }
     let records = with_store(&root(), |store| store.sessions()).await?;
-    // A switch due while none ran makes the next Home Chat a new one.
-    let fresh = fresh || chat::fresh_next(&bot);
     let chat = chat_for(&bot, &records, fresh);
+    // A new Home Chat set the conversations aside before it starts, so that
+    // one that ends before its first prompt is not followed by a resume of
+    // the conversation it replaced.
+    if fresh && !matches!(chat, Chat::Running(_)) {
+        chat::put_aside(&bot, &records).map_err(|e| Error::new(Code::Refused, e.to_string()))?;
+    }
     let earlier = records.iter().any(|s| {
         bot.is_home(s.started_in.as_deref().unwrap_or(&s.cwd)) && s.conversation.is_some()
     });
@@ -430,7 +441,6 @@ pub(crate) async fn open_chat(
     let started = crate::starting::start(host, &settings, opener, place, request)
         .await
         .map_err(|failure| Error::new(Code::Refused, failure.message))?;
-    chat::started(&bot);
     watched.relist();
     let session = ChatSession {
         id: started.recorded.id,
