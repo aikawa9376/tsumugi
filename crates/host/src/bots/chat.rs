@@ -165,7 +165,13 @@ pub(crate) async fn switch(
         _ => None,
     };
     let awaits = reply_waits && standing.is_some_and(|s| crate::replies::awaits(&s.id));
-    match decide(&chat, &records, standing.map(|s| &s.state), awaits) {
+    // A switch the bot reserved (`only`) is made once its turn ended, though
+    // work runs behind it or a call of `wait` is left open.
+    let state = standing.map(|s| match only.is_some() && turn_ended(&s.state) {
+        true => State::Done,
+        false => s.state.clone(),
+    });
+    match decide(&chat, &records, state.as_ref(), awaits) {
         Decision::Left => Ok(Outcome::Left),
         Decision::Mark => {
             mark_fresh(bot).map_err(|e| Error::new(Code::Refused, e.to_string()))?;
@@ -305,7 +311,7 @@ impl Reserved {
         if now.duration_since(self.at) > HOLD {
             return Step::Drop;
         }
-        if !matches!(state, State::Idle | State::Done | State::Failed) {
+        if !turn_ended(state) {
             self.ended = None;
             return Step::Hold;
         }
@@ -316,6 +322,17 @@ impl Reserved {
             Step::Hold
         }
     }
+}
+
+/// Whether a Home Chat that stands as `state` is past the turn it reserved a
+/// switch in. Work that runs behind the turn, or a call of `wait` it left
+/// open, keeps it from standing still, but the bot itself asked for the
+/// switch, so neither keeps the switch from being made.
+fn turn_ended(state: &State) -> bool {
+    matches!(
+        state,
+        State::Idle | State::Done | State::Failed | State::Background | State::Awaiting
+    )
 }
 
 static RESERVED: Mutex<BTreeMap<SessionId, Reserved>> = Mutex::new(BTreeMap::new());
@@ -552,6 +569,43 @@ mod tests {
         );
         assert_eq!(held.step(Some(&State::Done), at(4)), Step::Hold);
         assert_eq!(held.step(Some(&State::Done), at(5)), Step::Switch);
+    }
+
+    #[test]
+    fn work_running_behind_the_turn_or_a_wait_left_open_does_not_keep_a_reservation() {
+        let start = Instant::now();
+        let at = |s: u64| start + Duration::from_secs(s);
+        for behind in [State::Background, State::Awaiting] {
+            let mut held = Reserved::new("b1", start);
+            assert_eq!(held.step(Some(&State::Working), at(1)), Step::Hold);
+            assert_eq!(held.step(Some(&behind), at(2)), Step::Hold, "{behind:?}");
+            assert_eq!(held.step(Some(&behind), at(5)), Step::Switch, "{behind:?}");
+        }
+        let mut held = Reserved::new("b1", start);
+        for state in [
+            State::Starting,
+            State::Waiting(tsumugi_model::Wait::Permission),
+            State::Waiting(tsumugi_model::Wait::Input),
+        ] {
+            assert_eq!(held.step(Some(&state), at(10)), Step::Hold, "{state:?}");
+            assert_eq!(held.step(Some(&state), at(20)), Step::Hold, "{state:?}");
+        }
+    }
+
+    #[test]
+    fn a_reservation_ends_a_home_chat_with_work_behind_it_which_a_plain_switch_leaves() {
+        let record = crate::testing::record("Reviewer").terminal(7).build();
+        let records = std::slice::from_ref(&record);
+        let running = Chat::Running(record.id);
+        for behind in [State::Background, State::Awaiting] {
+            assert!(turn_ended(&behind));
+            assert_eq!(
+                decide(&running, records, Some(&behind), false),
+                Decision::Left,
+                "{behind:?}"
+            );
+        }
+        assert!(!turn_ended(&State::Working));
     }
 
     #[test]

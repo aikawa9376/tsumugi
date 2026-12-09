@@ -184,8 +184,9 @@ There are three ways to a switch, and each says what became of it:
   `/bot-reset`, and a Home Chat of any agent is told the same in its
   instructions: write what the conversation taught into the memory, reserve
   the switch, and end the turn. The switch is made when that turn has ended,
-  whether or not it waits for a reply, since the user asked for it, and it is
-  the same switch as one asked for by hand.
+  whether or not it waits for a reply, and though work runs behind the turn or
+  a call of `wait` is left open, since the bot asked for it, and it is the same
+  switch as one asked for by hand.
 - **After a tidy.** A tidy that ended with its turn, and not one the user
   stopped, that ran too long or that failed, is followed by a switch when the
   bot's setting, on unless the user turned it off, says so. A Home Chat that
@@ -539,6 +540,8 @@ claiming a review or lost confirmation, check its Home Chat and the
 - a home chat is told how to start over and a new one that it is new
 - only the home chat that runs can reserve a switch
 - a reservation waits for its turn to end and for the session to stand still
+- work running behind the turn or a wait left open does not keep a reservation
+- a reservation ends a home chat with work behind it which a plain switch leaves
 - a turn that begins again starts the wait anew
 - a reservation of a session that is gone or a turn that never ends is dropped
 - a switch is reserved once for a turn

@@ -491,12 +491,19 @@ pub(crate) fn standing(
         // Asked in its own dialog, which its program may not report.
         return Some((State::Waiting(Wait::Input), Overrule::Transcript));
     }
+    let background = seen == Some(State::Background);
     if let Some(state) = seen.and_then(|seen| past(reported, seen)) {
         return Some((state, Overrule::Screen));
     }
     if let Some(idle) = lost {
-        // Its turn ended, and the report that says so was lost.
-        return Some((State::Done, Overrule::Lost(idle)));
+        // Its turn ended, and the report that says so was lost; work its
+        // screen shows running behind it stays shown.
+        let state = if background {
+            State::Background
+        } else {
+            State::Done
+        };
+        return Some((state, Overrule::Lost(idle)));
     }
     behind(reported, followed.running).map(|state| (state, Overrule::Transcript))
 }
@@ -881,6 +888,11 @@ mod tests {
             Some((State::Done, Overrule::Lost(Duration::from_secs(23))))
         );
         assert_eq!(at(State::Working, idle.clone(), None, false), None);
+        assert_eq!(
+            at(State::Working, Some(State::Background), lost, false),
+            Some((State::Background, Overrule::Lost(Duration::from_secs(23)))),
+            "no spinner, work running behind: the turn ended"
+        );
         assert_eq!(
             at(
                 State::Working,

@@ -469,7 +469,8 @@ that the turn before it ended, so a turn that began without a prompt of yours,
 as a finished background task or a message calls one up, shows as working.
 A report that it is working that its screen has contradicted for good, by showing
 the agent at its prompt for some seconds without a break, is taken as lost, and
-the session shows as done.
+the session shows as done; one whose screen shows no turn but work running
+behind it shows as in the background.
 Work it started, such as subagents or shells, still running after a report
 that its turn ended, as its screen or its transcript tells, shows it as in the
 background, not done, until that work ends. A session waiting in Tsumugi's
