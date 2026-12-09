@@ -9,6 +9,7 @@ use tsumugi_model::profile::LoginStanding;
 
 use super::*;
 
+mod commands;
 mod history;
 mod mcp;
 mod models;
@@ -126,10 +127,23 @@ impl AgentAdapter for Antigravity {
 
     fn capabilities(&self) -> Capabilities {
         Capabilities {
-            command_probe: false,
+            command_probe: true,
             usage_limits: true,
             shell_bang: true,
         }
+    }
+
+    fn builtin_commands(&self) -> Vec<crate::commands::Command> {
+        commands::builtins()
+    }
+
+    fn commands(&self, context: AgentContext, dir: PathBuf) -> Probe<crate::commands::Command> {
+        Box::pin(async move {
+            let home = context.variable("HOME");
+            tokio::task::spawn_blocking(move || commands::found(&dir, home.as_deref()))
+                .await
+                .ok()
+        })
     }
 
     fn models_within(
@@ -424,7 +438,7 @@ mod tests {
     #[test]
     fn capabilities_login_and_rename_match_agy() {
         let capabilities = Antigravity.capabilities();
-        assert!(!capabilities.command_probe);
+        assert!(capabilities.command_probe);
         assert!(capabilities.usage_limits);
         assert!(capabilities.shell_bang);
         assert_eq!(Antigravity.login_args(), ["acp", "--login"]);
