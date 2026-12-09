@@ -108,6 +108,16 @@ pub fn units(plan: &Plan, platform: Platform) -> Vec<Unit> {
     vec![unit(plan, platform, Role::Gateway)]
 }
 
+pub(crate) fn gateway_installed() -> std::io::Result<bool> {
+    let (_, file) = location(
+        &tsumugi_model::paths::home(),
+        &crate::paths::instance(),
+        Platform::current(),
+        Role::Gateway,
+    );
+    file.try_exists()
+}
+
 /// The services an earlier release ran for the hosts, by the names and files
 /// it gave them.
 fn retired(plan: &Plan, platform: Platform) -> Vec<Unit> {
@@ -117,8 +127,26 @@ fn retired(plan: &Plan, platform: Platform) -> Vec<Unit> {
         .collect()
 }
 
+fn location(home: &Path, instance: &str, platform: Platform, role: Role) -> (String, PathBuf) {
+    let command = role.subcommand();
+    match platform {
+        Platform::Launchd => {
+            let name = format!("app.tsumugi.{instance}.{command}");
+            let file = home
+                .join("Library/LaunchAgents")
+                .join(format!("{name}.plist"));
+            (name, file)
+        }
+        Platform::Systemd => {
+            let name = format!("tsumugi-{instance}-{command}.service");
+            let file = home.join(".config/systemd/user").join(&name);
+            (name, file)
+        }
+    }
+}
+
 fn launchd(plan: &Plan, role: Role) -> Unit {
-    let name = format!("app.tsumugi.{}.{}", plan.instance, role.subcommand());
+    let (name, file) = location(&plan.home, &plan.instance, Platform::Launchd, role);
     let escape = |text: &str| {
         text.replace('&', "&amp;")
             .replace('<', "&lt;")
@@ -165,10 +193,7 @@ fn launchd(plan: &Plan, role: Role) -> Unit {
     );
     Unit {
         role,
-        file: plan
-            .home
-            .join("Library/LaunchAgents")
-            .join(format!("{name}.plist")),
+        file,
         name,
         text,
     }
@@ -185,7 +210,7 @@ fn systemd_word(text: &str) -> String {
 }
 
 fn systemd(plan: &Plan, role: Role) -> Unit {
-    let name = format!("tsumugi-{}-{}.service", plan.instance, role.subcommand());
+    let (name, file) = location(&plan.home, &plan.instance, Platform::Systemd, role);
     // systemd kills every process of the unit's control group when it stops,
     // which would take the hosts the gateway started with it.
     let kill = match role {
@@ -216,7 +241,7 @@ WantedBy=default.target\n",
     );
     Unit {
         role,
-        file: plan.home.join(".config/systemd/user").join(&name),
+        file,
         name,
         text,
     }
