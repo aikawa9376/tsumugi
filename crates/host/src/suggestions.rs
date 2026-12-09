@@ -63,7 +63,7 @@ pub(crate) fn said(read: &TranscriptRead) -> Option<(usize, &str)> {
         && !last.thinking
         && last.tool.is_none()
         && !last.text.trim().is_empty())
-    .then(|| (read.messages.len(), last.text.as_str()))
+    .then_some((read.messages.len(), last.text.as_str()))
 }
 
 /// Whether `session` is at the end of a turn, which suggestions are for.

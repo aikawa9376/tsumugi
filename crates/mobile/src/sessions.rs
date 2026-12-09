@@ -468,6 +468,9 @@ pub struct SessionDetail {
     /// The model its conversation reports, worded as its name; it can differ
     /// from the one the session was listed with when the user switched.
     pub model: Option<String>,
+    /// The prompts suggested for what the user says next, the agent's own
+    /// first; none once the turn they are of has gone on.
+    pub suggestions: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
@@ -555,6 +558,39 @@ fn at_turn(session: &Session) -> bool {
         )
 }
 
+/// The prompts suggested for the turn of `session` that last ended, the
+/// agent's own first, none twice. They are of the conversation as it stands:
+/// a session that went on since, or is not at the end of a turn, has none.
+fn suggestions(work: &WorkSnapshot, session: &Session) -> Vec<String> {
+    let Some(read) = work
+        .details
+        .sessions
+        .get(&session.id)
+        .and_then(|read| read.suggestions.as_ref())
+    else {
+        return Vec::new();
+    };
+    let held = transcript(work, session).map_or(0, |t| t.messages.len());
+    if session.rest.is_some()
+        || read.conversation != session.session_id
+        || read.turn != held
+        || matches!(
+            session.state,
+            State::Working | State::Starting | State::Background
+        )
+    {
+        return Vec::new();
+    }
+    let mut found: Vec<String> = Vec::new();
+    for text in read.own.iter().chain(&read.generated) {
+        let text = text.trim();
+        if !text.is_empty() && !found.iter().any(|f| f == text) {
+            found.push(text.to_string());
+        }
+    }
+    found
+}
+
 pub(crate) fn detail(work: &WorkSnapshot, id: &str) -> Option<SessionDetail> {
     let session = find(work, id)?;
     Some(SessionDetail {
@@ -588,6 +624,7 @@ pub(crate) fn detail(work: &WorkSnapshot, id: &str) -> Option<SessionDetail> {
             .filter(|read| read.id == session.session_id)
             .and_then(|read| read.stats.model.as_deref())
             .and_then(model_name),
+        suggestions: suggestions(work, session),
     })
 }
 
@@ -905,6 +942,53 @@ mod tests {
         assert_eq!(
             named,
             [(None, None), (Some("lead"), Some("Leader")), (None, None)]
+        );
+    }
+
+    #[test]
+    fn suggested_prompts_come_with_the_detail_of_the_turn_that_ended_the_agents_own_first() {
+        let say = |text: &str| Message {
+            role: Role::Assistant,
+            text: text.into(),
+            thinking: false,
+            tool: None,
+            at_ms: None,
+        };
+        let read = |state: State, turn: usize, conversation: &str| {
+            let mut work = snapshot()
+                .listed(listed().sessions([session("a").session_id("now").state(state)]))
+                .build();
+            work.details.sessions.insert(
+                "a".into(),
+                SessionRead {
+                    transcript: Some(TranscriptRead {
+                        id: "now".into(),
+                        messages: vec![say("one"), say("two")],
+                        ..Default::default()
+                    }),
+                    suggestions: Some(tsumugi_protocol::SuggestionsRead {
+                        conversation: conversation.into(),
+                        turn,
+                        own: Some("Run the tests".into()),
+                        generated: vec!["Commit it".into(), "Run the tests".into(), " ".into()],
+                    }),
+                    ..Default::default()
+                },
+            );
+            detail(&work, "a").unwrap().suggestions
+        };
+        assert_eq!(read(State::Idle, 2, "now"), ["Run the tests", "Commit it"]);
+        assert!(
+            read(State::Idle, 1, "now").is_empty(),
+            "the turn has gone on"
+        );
+        assert!(
+            read(State::Idle, 2, "other").is_empty(),
+            "another conversation"
+        );
+        assert!(
+            read(State::Working, 2, "now").is_empty(),
+            "the agent is working"
         );
     }
 

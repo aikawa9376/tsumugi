@@ -298,6 +298,7 @@ impl Shown {
                             DetailsChange::Transcript { session, .. }
                             | DetailsChange::TranscriptAppend { session, .. }
                             | DetailsChange::Timeline { session, .. }
+                            | DetailsChange::Suggestions { session, .. }
                             | DetailsChange::SessionLeft { session },
                         ) => self.session.as_ref() == Some(session),
                         _ => false,
@@ -392,6 +393,9 @@ impl Shown {
 
 fn sight(session: Option<String>, mut conversations: BTreeSet<String>, usage: bool) -> Sight {
     conversations.extend(session.iter().cloned());
+    // Suggested prompts are asked for the sessions whose conversation is read;
+    // a host that does not know them reads the sight as it did before.
+    let suggestions = conversations.clone();
     // Hosts sample system usage only with details open. A session alone
     // needs its details without sampling the machine's resources.
     let details = session.is_some() || usage;
@@ -399,6 +403,7 @@ fn sight(session: Option<String>, mut conversations: BTreeSet<String>, usage: bo
         details,
         session,
         conversations,
+        suggestions,
         agents: usage,
         system: details.then(|| {
             if usage {
@@ -1325,6 +1330,10 @@ mod tests {
         };
         assert_eq!(sight.session.as_deref(), Some("opened"));
         assert!(sight.details);
+        assert_eq!(
+            sight.suggestions, sight.conversations,
+            "suggested prompts are asked for the sessions whose conversation is read"
+        );
         assert_eq!(
             sight.conversations.into_iter().collect::<Vec<_>>(),
             ["opened", "wait"]
