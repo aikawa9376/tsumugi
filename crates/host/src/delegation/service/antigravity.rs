@@ -95,7 +95,11 @@ fn instructions(context: &Context, caller: &Session) -> Result<String> {
         &crate::settings::scratch_folder(&settings, &crate::paths::home()),
         &caller.cwd,
     );
-    let told = crate::delegation::launch::antigravity_instructions(&context.program, scratch);
+    let told = crate::delegation::launch::antigravity_instructions(
+        &context.program,
+        scratch,
+        settings.delegation.ask_opener,
+    );
     Ok(if settings.rename_sessions && !caller.name_given {
         format!(
             "{told}\n\n{}",

@@ -889,14 +889,21 @@ fn with_task_worker(
 }
 
 /// `prompt`, told besides who supervises the session it starts.
-fn supervised_prompt(prompt: &str, supervisor: &Session) -> String {
-    format!(
+fn supervised_prompt(prompt: &str, supervisor: &Session, consult_opener: bool) -> String {
+    let mut told = format!(
         "{prompt}\n\n---\nYou are a worker supervised by the session {} ({}). \
          When your work is done, or you cannot go on, call the `report_done` tool once with the outcome \
          (succeeded or failed), a summary and the files you modified. \
          The user can read this session and step into it at any time.",
         supervisor.name, supervisor.code
-    )
+    );
+    if consult_opener {
+        told.push_str(&format!(
+            "\n\n{}",
+            crate::delegation::launch::CONSULT_OPENER
+        ));
+    }
+    told
 }
 
 /// The question with options the caller's agent is about to ask the user,
@@ -1346,7 +1353,9 @@ async fn start_attempts(
     }
     let opener = crate::attempts::Opener {
         id: caller.id,
-        supervised: start.supervised.then(|| supervised_prompt("", caller)),
+        supervised: start
+            .supervised
+            .then(|| supervised_prompt("", caller, settings.delegation.ask_opener)),
         show: !start.background,
     };
     let host = crate::starting::Host {
@@ -1401,7 +1410,7 @@ async fn launch(
                 model: start.model.clone(),
                 name: crate::starting::name_for(start.name.as_deref(), &prompt, &listed),
                 prompt: if start.supervised {
-                    supervised_prompt(&prompt, caller)
+                    supervised_prompt(&prompt, caller, settings.delegation.ask_opener)
                 } else {
                     prompt
                 },

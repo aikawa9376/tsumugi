@@ -369,7 +369,11 @@ pub fn resolve(
             &crate::settings::scratch_folder(settings, &crate::paths::home()),
             &request.cwd,
         );
-        let mut told = crate::delegation::launch::instructions(tsumugi_program, scratch);
+        let mut told = crate::delegation::launch::instructions(
+            tsumugi_program,
+            scratch,
+            settings.delegation.ask_opener,
+        );
         if settings.rename_sessions && !request.name_given {
             told = format!(
                 "{told}\n\n{}",

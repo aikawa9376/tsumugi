@@ -1288,12 +1288,26 @@ async fn a_session_waiting_is_woken_by_a_report_made_meanwhile() {
 fn a_worker_is_told_who_supervises_it_and_to_report_when_done() {
     let supervisor = record("lead").build();
 
-    let brief = supervised_prompt("Fix the flaky test", &supervisor);
+    let brief = supervised_prompt("Fix the flaky test", &supervisor, false);
 
     assert!(brief.starts_with("Fix the flaky test"), "{brief}");
     assert!(brief.contains("report_done"), "{brief}");
     assert!(brief.contains(supervisor.code.as_str()), "{brief}");
     assert!(brief.contains("user"), "{brief}");
+}
+
+#[test]
+fn a_worker_is_told_what_to_ask_its_supervisor_and_what_the_user_only_while_consulting_is_on() {
+    let supervisor = record("lead").build();
+
+    let on = supervised_prompt("Fix the flaky test", &supervisor, true);
+    let off = supervised_prompt("Fix the flaky test", &supervisor, false);
+
+    assert!(on.contains("`ask_opener`"), "{on}");
+    assert!(on.contains("technical judgment"), "{on}");
+    assert!(on.contains("product decision"), "{on}");
+    assert!(on.contains("consent to merge into `main`"), "{on}");
+    assert!(!off.contains("ask_opener"), "{off}");
 }
 
 #[test]
