@@ -231,6 +231,12 @@ the issues it waits for. The caller is the task's **requester**
 ([below](#telling-the-requester)), which gives it no say over the task: the
 user still reads and steers the leader.
 
+For one issue or a few the user wants done now, rather than many worked
+through, the agent is told it may lead them itself instead, which is faster:
+it reads the code they touch, opens supervised workers in worktrees with
+first prompts that name the files, the change and each worker's share, and
+merges their branches with the user's agreement once they report.
+
 An issue an agent saves for a directory inside a project's task folder, as
 the task's leader and workers do by default, is saved as a task of that
 project ([tasks](projects.md#tasks)), under the same rule for its title; an

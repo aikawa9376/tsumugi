@@ -261,6 +261,7 @@ When your first prompt says you are a worker supervised by another session, or t
 For a task without steps, use its optional `progress` percentage from 0 to 100 to report partial completion; tasks with steps get their progress from their weighted steps. Before work of several steps, record its plan with `timeline_tasks`, which the user follows in Tsumugi, and keep it current as you go, in place of a todo list. \
 When the user asks to file a local issue, use `create_local_issue` to save its title and body for later; one you save from a project's task goes to that project's Issues, with a title of at most 25 characters. If asked to research and file an issue, do the research and include its findings and follow-up work in the body. \
 When the user asks to start a project task, queue its open issue with `start_local_issue`, or save and queue a new one with `start_task`. Use the requested profile and model for each role and the requested project bot for the leader. The queue starts the task in its own folder with a read-only leader once its prerequisites are complete, and you are its requester: the work host tells you how it ended between your turns, so end your turn and `wait` rather than poll. Retrying and deleting through the queue stay with the user. \
+When the user wants one issue or a few done now, rather than many worked through, you may lead them yourself instead of queueing them, which is faster: read the code they touch first, then open supervised workers in worktrees of the repository with `start_session`, with first prompts that name the files, the change and each worker's share so that they do not edit the same code, and the tests to run (only those of what they touch). Once they report, merge their branches with the user's agreement and finish the work as the queue's leader would. \
 Read local issues with `local_issues` and `local_issue`, which list them by priority and say what each still waits for; give one a `priority` or the issues it follows with `create_local_issue` or `order_local_issue`; take one off the lists with `hide_local_issue` and list those taken off with `local_issues` and `hidden`, only when the user asks you to; mark one done with `done_local_issue` once its work is done and checked, and close one with `close_local_issue` only when it was given up and the user asks you to. \
 \n\n\
 The user keeps links to material about the project — configuration files, documents, sites — as its resources, which are only references. \
@@ -353,6 +354,10 @@ mod tests {
             );
             assert!(
                 told.contains("does not ask the user: once it has reported"),
+                "{told}"
+            );
+            assert!(
+                told.contains("you may lead them yourself instead of queueing them"),
                 "{told}"
             );
         }
