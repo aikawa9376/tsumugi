@@ -75,6 +75,11 @@ area or window breaks the pair. Overlays keep their own Escape behaviour.
 An input-source switch between the Escapes does not break the pair, including
 one sent by a keyboard's custom Escape key.
 
+Wherever they come from, the keys coming into Tree or Agents put its cursor on
+the row of the session the focused window shows
+([the tree](tree.md#going-to-a-session-or-starting-one),
+[Agents](agents-panel.md)).
+
 Keys go where the mode chip at the bottom left says, whatever in the window a
 click or macOS left focused, but for a text field being typed in that is
 shown: the filter, a name being typed, the picker's query. When the window is

@@ -48,7 +48,8 @@ carries the session's code, state mark, unread bold and badges, opens it, and
 offers the session's own actions beside the bot's (restart, mark as unread,
 stop), so the same name is not listed twice. A bot with several Home Chats
 lists each under its row as "Home Chat" with its code, and one with none
-opens a new one when chosen ([the Home Chat](bots.md#home-chat)).
+shows its start screen, from which a Home Chat is started
+([the Home Chat](bots.md#home-chat)).
 
 The rows of a project's tasks and issues keep the title first. How the work
 stands is the mark before the number, told by its shape and colour (open,
@@ -221,6 +222,15 @@ session's row does not name its agent, which the details tell, unless
 Moving the cursor to one of these rows, wherever it is listed, under a task
 too, shows its tab while the keys stay in Tree. A file already open in a tab follows the cursor too; moving through
 files does not start an editor.
+A bot's row, or the "Home Chat" row under it, is one of these rows: the
+cursor follows the tab shown to the bot's row while the bot has just one
+Home Chat, to its "Home Chat" row while it has several. Where no Home Chat
+runs, the cursor on the bot's row shows the bot's
+[start screen](bots.md#home-chat) instead, and the cursor stays on the bot's
+row once a Home Chat is started from it.
+A session already shown is shown where it is: choosing its row, or moving the
+cursor to it, goes to its window and opens no second one; only a split or a
+tab asked for shows it again.
 
 A session opened by another session is listed where the directory it runs
 in puts it, like any other; the session it came from is told in its details
@@ -670,6 +680,12 @@ in the tree's order; `Mod+k` goes round the other way. It moves the tree's
 cursor to the session's own row, unfolding the way to it and showing its
 worktree again where a filter left it out, and shows the session as moving
 the cursor does, the keys staying in the tree to go on or to open it.
+
+When the keys come into the tree from elsewhere, as `]]`, `[[` or two
+Escapes bring them, the cursor goes to the row of what the focused window
+shows, a bot's Home Chat included, unfolding the way to it. A filter that
+leaves the row out is not cleared for it, and a window showing nothing the
+tree lists leaves the cursor where it was.
 
 ## Searching more than sessions and directories
 
