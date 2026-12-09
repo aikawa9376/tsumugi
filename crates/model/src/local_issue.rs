@@ -1,9 +1,82 @@
 //! A request kept locally until an agent session has worked on it.
-use std::path::PathBuf;
+use std::{ops::Range, path::PathBuf};
 
+use pulldown_cmark::{Event, Options, Parser, Tag, TagEnd};
 use serde::{Deserialize, Serialize};
 
 use crate::SessionId;
+
+/// Candidate issue numbers in prose, with the original range of each tag.
+pub fn issue_references(text: &str) -> impl Iterator<Item = (Range<usize>, u64)> {
+    text.split_inclusive(char::is_whitespace)
+        .scan(0, |start, word| {
+            let at = *start;
+            *start += word.len();
+            Some((at, word))
+        })
+        .flat_map(|(at, word)| {
+            let scheme = word.find("://");
+            let url = url_prefix(word);
+            word.match_indices('#').filter_map(move |(hash, _)| {
+                let before = &word[..hash];
+                if before.chars().next_back().is_some_and(issue_word_char)
+                    || scheme.is_some_and(|scheme| hash > scheme)
+                    || url
+                {
+                    return None;
+                }
+                let digits = &word[hash + 1..];
+                let len = digits.bytes().take_while(u8::is_ascii_digit).count();
+                if digits[len..].chars().next().is_some_and(issue_word_char) {
+                    return None;
+                }
+                let number = digits[..len].parse::<u64>().ok().filter(|n| *n != 0)?;
+                Some((at + hash..at + hash + 1 + len, number))
+            })
+        })
+}
+
+fn issue_word_char(c: char) -> bool {
+    c.is_ascii_alphanumeric() || c == '_'
+}
+
+fn url_prefix(word: &str) -> bool {
+    let word = word.trim_start_matches(|c: char| !c.is_ascii_alphanumeric());
+    ["www.", "mailto:"].iter().any(|prefix| {
+        word.get(..prefix.len())
+            .is_some_and(|head| head.eq_ignore_ascii_case(prefix))
+    })
+}
+
+/// Ranges in a Markdown request that can be linked while drawing its source.
+pub fn markdown_issue_references(text: &str) -> Vec<(Range<usize>, u64)> {
+    let mut candidates = issue_references(text).peekable();
+    let mut found = Vec::new();
+    let mut links = 0;
+    let mut code_block = false;
+    let options =
+        Options::ENABLE_TABLES | Options::ENABLE_STRIKETHROUGH | Options::ENABLE_TASKLISTS;
+    for (event, source) in Parser::new_ext(text, options).into_offset_iter() {
+        match event {
+            Event::Start(Tag::CodeBlock(_)) => code_block = true,
+            Event::End(TagEnd::CodeBlock) => code_block = false,
+            Event::Start(Tag::Link { .. } | Tag::Image { .. }) => links += 1,
+            Event::End(TagEnd::Link | TagEnd::Image) => links -= 1,
+            Event::Text(_) | Event::Code(_) if !code_block && links == 0 => {
+                while let Some((range, _)) = candidates.peek()
+                    && range.start < source.end
+                {
+                    let (range, number) = candidates.next().unwrap();
+                    if range.start >= source.start && range.end <= source.end {
+                        found.push((range, number));
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    found
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct NewLocalIssue {
@@ -696,5 +769,29 @@ mod tests {
         assert_eq!(TryAs::parse(""), None);
         assert_eq!(TryAs::parse(":opus"), None);
         assert_eq!(TryAs::parse("codex:"), None);
+    }
+}
+
+#[cfg(test)]
+mod reference_tests {
+    use super::*;
+
+    #[test]
+    fn references_require_word_boundaries_and_stay_out_of_urls() {
+        let text = "See (#12), #012, issueは#12を, #19; foo#12 #12foo _#12 #12_ https://x/#12 www.x/#12 mailto:x#12 #18446744073709551616";
+        let found: Vec<_> = issue_references(text)
+            .map(|(range, number)| (&text[range], number))
+            .collect();
+        assert_eq!(found, [("#12", 12), ("#012", 12), ("#12", 12), ("#19", 19)]);
+    }
+
+    #[test]
+    fn markdown_references_include_inline_code_but_skip_code_blocks_and_links() {
+        let text = "See #12, `#19`, [#12](https://x/#12).\n\n> ~~~\n> #12\n> ~~~\n\n    #19\n";
+        let found: Vec<_> = markdown_issue_references(text)
+            .into_iter()
+            .map(|(range, number)| (&text[range], number))
+            .collect();
+        assert_eq!(found, [("#12", 12), ("#19", 19)]);
     }
 }
