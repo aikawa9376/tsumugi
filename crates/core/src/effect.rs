@@ -143,6 +143,8 @@ pub enum Effect {
     Copy { text: String, done: String },
     /// Scroll the details panel's sheet.
     ScrollDetails(Scroll),
+    /// Give the turn snapshot list the keys from its heading in Details.
+    FocusTurnSnapshots,
     /// Show the session by this id of this environment in the middle.
     ShowSession(EnvironmentId, String),
     /// Show `thing` in the content as `how` says, the keys staying where

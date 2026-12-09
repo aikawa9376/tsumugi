@@ -13,6 +13,7 @@ mod parts;
 mod process;
 mod subagent;
 mod timeline;
+mod turn_snapshots;
 mod usage;
 
 pub(crate) use panel::*;

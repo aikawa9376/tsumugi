@@ -107,13 +107,14 @@ const optionIsAlt = () => {
 // without using them; taking focus from a list closes it as it opens.
 const typesIn = (a) => (a instanceof HTMLInputElement || a instanceof HTMLTextAreaElement || a instanceof HTMLSelectElement)
   && a !== t && a.isConnected && !a.readOnly && !a.disabled && a.getClientRects().length > 0;
+const panelControl = (a) => a instanceof Element && a.matches('.turn-snapshots button:not(:disabled)');
 const take = () => {
   if (!current()) return;
   const a = document.activeElement;
   // Dialog buttons need their focus for Tab, Enter and Space as fields do.
   const dialog = a instanceof Element && a.isConnected && !a.disabled
     && a.getClientRects().length > 0 && a.closest('.dialog');
-  if (a !== t && !typesIn(a) && !dialog) t.focus();
+  if (a !== t && !typesIn(a) && !dialog && !panelControl(a)) t.focus();
 };
 const keep = () => setTimeout(take, 0);
 document.addEventListener('mouseup', keep);
@@ -215,7 +216,24 @@ t.addEventListener('keydown', (e) => onKey(e, false));
 // keys are its own.
 window.addEventListener('keydown', (e) => {
   const on = e.target;
-  if (!current() || e.defaultPrevented || on === t || typesIn(on) || (on instanceof Element && on.closest('.dialog'))) return;
+  if (!current() || e.defaultPrevented || on === t) return;
+  if (on instanceof Element && on.closest('.turn-snapshots')) {
+    if (e.key === 'Escape') {
+      t.focus();
+      return;
+    }
+    if (on instanceof HTMLSelectElement && (e.key === 'j' || e.key === 'k')
+        && !e.ctrlKey && !e.altKey && !e.metaKey) {
+      const next = on.selectedIndex + (e.key === 'j' ? 1 : -1);
+      if (next >= 0 && next < on.options.length) {
+        on.selectedIndex = next;
+        on.dispatchEvent(new Event('change', { bubbles: true }));
+      }
+      e.preventDefault();
+      return;
+    }
+  }
+  if (typesIn(on) || panelControl(on) || (on instanceof Element && on.closest('.dialog'))) return;
   t.focus();
   onKey(e, true);
 });

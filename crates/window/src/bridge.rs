@@ -1332,6 +1332,11 @@ impl AppCtx {
                 };
                 self.notice(told);
             }
+            Effect::FocusTurnSnapshots => {
+                document::eval(
+                    "document.querySelector('.details-scroll .snapshot-target')?.focus()",
+                );
+            }
             Effect::ScrollDetails(scroll) => {
                 let by = match scroll {
                     Scroll::Down => "17",

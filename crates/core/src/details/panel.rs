@@ -778,6 +778,7 @@ fn opened(details: &mut Details, l: &Listing, entry: &Entry, how: Opening) -> Ve
     match entry {
         Entry::Image(_) | Entry::Pinned(_) => used(details, entry, Use::Open(how)),
         _ if !in_place => Vec::new(),
+        Entry::TurnSnapshots => vec![Effect::FocusTurnSnapshots],
         Entry::More { group, .. } => {
             details.opened.insert(*group);
             Vec::new()
@@ -915,7 +916,7 @@ fn used(details: &Details, entry: &Entry, how: Use) -> Vec<Effect> {
         Entry::Operation(_) => Vec::new(),
         Entry::Commit(c) => copied(how, &c.short, format!("Copied {}", c.short)),
         Entry::Prompt(p) => copied(how, &p.prompt.text, "Copied the prompt".into()),
-        Entry::Heading { .. } | Entry::More { .. } => Vec::new(),
+        Entry::Heading { .. } | Entry::More { .. } | Entry::TurnSnapshots => Vec::new(),
     }
 }
 
@@ -1139,6 +1140,15 @@ fn rows_of(
         Some(View::of(worktree.clone(), read.clone()))
     };
     match c {
+        Component::TurnSnapshots => {
+            return session_read(details, work)
+                .and_then(|read| read.turn_snapshots.as_ref())
+                .filter(|read| details.shown.worktree.as_ref() == Some(&read.worktree))
+                .filter(|read| !read.snapshots.is_empty())
+                .map(|_| Entry::TurnSnapshots)
+                .into_iter()
+                .collect();
+        }
         Component::Changes => {
             let files = match repository(Spot::Files(Rev::WorkingCopy)).map(|v| v.listing) {
                 Some(Listing::Files(files)) => files,
@@ -1708,6 +1718,7 @@ pub(crate) fn sight(details: &Details) -> Sight {
         past: history_sight(details),
         details: shown.open,
         overview: reads_entries,
+        turn_snapshots: shown.open && shown.session.is_some() && has(Component::TurnSnapshots),
         repositories,
         usage: shown.usage.clone().filter(|_| {
             Component::ALL.iter().any(|c| {
@@ -1968,6 +1979,29 @@ pub(crate) mod tests {
                 (None, false, vec![("/w".into(), Spot::Log)]),
             ]
         );
+    }
+
+    #[test]
+    fn opening_the_turn_snapshots_heading_focuses_the_list() {
+        use tsumugi_protocol::{TurnSnapshot, TurnSnapshotKind, TurnSnapshotsRead};
+        let run = Scenario::new()
+            .event(work(DetailsWork::default()))
+            .send(shown(Some("a"), Some("/w")))
+            .send(Msg::DetailsTab(1))
+            .event(patch(2).change(DetailsChange::TurnSnapshots {
+                session: "a".into(),
+                read: Some(TurnSnapshotsRead {
+                    worktree: "/w".into(),
+                    snapshots: vec![TurnSnapshot {
+                        number: 1,
+                        kind: TurnSnapshotKind::Turn,
+                        commit: "abc".into(),
+                        at_ms: 0,
+                    }],
+                }),
+            }))
+            .send(Msg::DetailsKey(Key::Open));
+        assert!(run.effects().contains(&Effect::FocusTurnSnapshots));
     }
 
     #[test]

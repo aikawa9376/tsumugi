@@ -62,6 +62,8 @@ pub enum Component {
     Pinned,
     /// The current change's description and the files it changes.
     Changes,
+    /// The file states the session can compare and rewind to.
+    TurnSnapshots,
     /// The changes that lead to the worktree, as a graph.
     Log,
     /// The prompts sent to the session, newest first.
@@ -182,6 +184,7 @@ impl Component {
         Component::Files,
         Component::Pinned,
         Component::Changes,
+        Component::TurnSnapshots,
         Component::Log,
         Component::Prompts,
         Component::History,
@@ -228,6 +231,7 @@ impl Component {
             Component::Files => "files",
             Component::Pinned => "pinned",
             Component::Changes => "changes",
+            Component::TurnSnapshots => "turn-snapshots",
             Component::Log => "log",
             Component::Prompts => "prompts",
             Component::History => "history",
@@ -275,6 +279,7 @@ impl Component {
             Component::Files => "Files",
             Component::Pinned => "Pinned",
             Component::Changes => "Changes",
+            Component::TurnSnapshots => "Turn snapshots",
             Component::Log => "Log",
             Component::Prompts => "Prompts",
             Component::History => "History",
@@ -332,6 +337,7 @@ impl Component {
             Component::Files => "The files the session wrote, edited, read or named.",
             Component::Pinned => "The paths and addresses the user keeps in the project.",
             Component::Changes => "The current change's description and its files.",
+            Component::TurnSnapshots => "The file states the session can compare and rewind to.",
             Component::Log => "The changes that lead to the worktree, as a graph.",
             Component::Prompts => "The prompts sent to the session, newest first.",
             Component::History => {
@@ -391,6 +397,7 @@ impl Component {
             Component::Files => Icon::File,
             Component::Pinned => Icon::Folder,
             Component::Changes => Icon::FileDiff,
+            Component::TurnSnapshots => Icon::Restore,
             Component::Log => Icon::GitCommit,
             Component::Prompts => Icon::Send,
             Component::History => Icon::Restore,
@@ -439,6 +446,7 @@ impl Component {
             | Component::Files
             | Component::Pinned => Kind::Resources,
             Component::Changes
+            | Component::TurnSnapshots
             | Component::Log
             | Component::History
             | Component::Github
@@ -920,7 +928,11 @@ impl Surface {
                         p(C::About).folded(),
                     ],
                 ),
-                DetailsTab::new("Code", Icon::GitBranch, &[p(C::Changes), p(C::Log)]),
+                DetailsTab::new(
+                    "Code",
+                    Icon::GitBranch,
+                    &[p(C::TurnSnapshots), p(C::Changes), p(C::Log)],
+                ),
                 DetailsTab::new("Timeline", Icon::TimelineEvent, &[p(C::Timeline)]),
                 DetailsTab::new(
                     "Conversation",

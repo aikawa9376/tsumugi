@@ -43,6 +43,14 @@
 .git-error { color: var(--fail); font-size: var(--ui-font-small); padding: 8px; white-space: pre-wrap; }
 .details-block { padding: 0 16px 14px; display: flex; flex-direction: column; gap: 6px; line-height: 1.6; }
 .details-label { font-size: var(--ui-font-small); font-weight: 500; color: var(--text-2); }
+.turn-snapshots { margin-top: 8px; font-size: var(--ui-font-small); }
+.turn-snapshots label { display: grid; gap: 3px; }
+.turn-snapshots select { width: 100%; }
+.turn-snapshots select[size] { height: auto; padding: 4px 6px; }
+.turn-snapshot-actions .button { height: 28px; }
+.turn-snapshot-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.turn-snapshots p { margin: 0; }
+.turn-snapshots [role="status"]:empty { display: none; }
 .details-facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 2px 12px; font-size: var(--ui-font-size); }
 .process-command { margin: 4px 0; white-space: pre-wrap; overflow-wrap: anywhere; font: var(--ui-font-caption) var(--mono); user-select: text; }
 .process-kill { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 22px; height: 22px; padding: 0; border: 0; border-radius: 4px; color: var(--text-3); background: transparent; cursor: pointer; }

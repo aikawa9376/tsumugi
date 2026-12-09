@@ -43,6 +43,26 @@ pub(super) fn Specimen(placed: Placed) -> Element {
         Component::Section => rsx! {},
         Component::Change => change(),
         Component::Timeline => timeline(),
+        Component::TurnSnapshots => rsx! {
+            div { class: "details-block turn-snapshots",
+                div { class: "details-label", "Turn snapshots" }
+                label { "Compare from",
+                    select { class: "adding-input", disabled: true,
+                        option { "Before the first turn" }
+                    }
+                }
+                label { "Compare to or rewind to",
+                    select { class: "adding-input", size: 2, disabled: true,
+                        option { selected: true, "Turn snapshot 1" }
+                        option { "Before the first turn" }
+                    }
+                }
+                div { class: "turn-snapshot-actions",
+                    button { class: "button", "Compare" }
+                    button { class: "button", "Rewind" }
+                }
+            }
+        },
         Component::Running => running(),
         Component::Processes => processes(),
         Component::Ports => ports(),

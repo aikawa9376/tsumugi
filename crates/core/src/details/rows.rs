@@ -107,7 +107,8 @@ pub fn link_sections(
             | Entry::Compared(_)
             | Entry::Branch(_)
             | Entry::Operation(_)
-            | Entry::Commit(_) => None,
+            | Entry::Commit(_)
+            | Entry::TurnSnapshots => None,
             Entry::More { hidden, .. } => {
                 if let Some(section) = out.last_mut() {
                     section.more = Some((at, *hidden));
