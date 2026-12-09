@@ -13,8 +13,8 @@ class SuggestionsTest {
 
     @Test
     fun nothing_is_offered_once_the_user_types_or_while_a_send_is_going() {
-        assertEquals(emptyList(), offeredSuggestions(suggested, Draft(text = "go")))
-        assertEquals(emptyList(), offeredSuggestions(suggested, Draft(sending = true)))
+        assertEquals(emptyList<String>(), offeredSuggestions(suggested, Draft(text = "go")))
+        assertEquals(emptyList<String>(), offeredSuggestions(suggested, Draft(sending = true)))
     }
 
     @Test
