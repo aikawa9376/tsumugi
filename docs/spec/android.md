@@ -217,8 +217,15 @@ session. If the work machine returns an empty history, you can recall your
 messages from the selected conversation. Choosing a command or message puts it
 in the draft and returns you to the input field to edit or send it.
 
-The **+** menu also opens the photo picker or camera. The draft shows each
-attachment and lets you remove it before sending.
+The **+** menu also opens the photo picker or camera, and **Choose file**,
+which opens the system's document picker for any file. A picked image goes
+the way a photo does; another file becomes a chip with an icon, its name and
+a ×. A file larger than the work machine's upload limit is refused right
+after it is picked, with its name and the limit; a work machine too old to
+take files says so. Files are uploaded when the message is sent, and the paths
+they were kept at are added to the end of the message, one to a line. If an
+upload fails the message is not sent and the draft keeps its files for another
+try. The draft shows each attachment and lets you remove it before sending.
 You can send images with text or on their own. The app fits images to the
 upload limit on the device and sends a fresh copy without the original image
 metadata, including location. The work host passes them to the agent as it
@@ -281,10 +288,11 @@ the sheet says so and offers to ask again, which saves it once, or to save it
 as a new issue.
 
 The sheet takes images as a message does: **Attach image** chooses a photo or
-takes one, and each attachment can be removed before saving. The images are
+takes one, **Choose file** takes any other file as the composer does, and each
+attachment can be removed before saving. The images are
 uploaded to the work machine first, and the issue is saved only once every
-upload is confirmed; its request then names each image's path on a line of its
-own below the words, as the window does, so whoever works the issue can open
+upload is confirmed; its request then names each image's and file's path on a
+line of its own below the words, as the window does, so whoever works the issue can open
 them. An upload that fails saves nothing and keeps the draft.
 
 Choosing an issue shows its request, state, priority, what it waits for and
@@ -619,3 +627,10 @@ using the same signing key to begin receiving updates.
 - every coloured word of code has a colour of its own in both themes and plain text has none
 - code keeps its text whatever it is coloured by
 - only a web or mail address is opened when tapped
+- the composer's plus menu and the issue sheets offer choosing any file, and a picked image goes the way a photo does
+- a file picked shows as a chip with its name and can be removed, and the same file is not attached twice
+- a file over the work host's upload limit is refused as it is picked, naming the limit
+- files are uploaded as persisting to the work host when a message is sent, and as persisting for an issue or a task when it is saved
+- the paths of uploaded files are added to the end of a message or a request, one to a line
+- a failed upload sends and saves nothing and keeps the draft with its files
+- a work host before version 35 is not sent a file, and the app says it needs updating
