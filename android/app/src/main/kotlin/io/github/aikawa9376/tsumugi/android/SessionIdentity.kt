@@ -30,10 +30,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
@@ -101,7 +104,14 @@ internal fun AgentGlyph(session: SessionEntry, size: Dp = 16.dp) {
             Box(Modifier.size(size), contentAlignment = Alignment.Center) {
                 Text(
                     agentInitial(session.agent), Modifier.semantics { contentDescription = session.agent },
-                    fontSize = (size.value * 0.62f).sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center,
+                    // A line as tall as the letter, centred, so the initial sits inside the square and is not cut.
+                    style = TextStyle(
+                        fontSize = (size.value * 0.62f).sp, lineHeight = (size.value * 0.62f).sp,
+                        fontWeight = FontWeight.Bold, textAlign = TextAlign.Center,
+                        platformStyle = PlatformTextStyle(includeFontPadding = false),
+                        lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.Both),
+                    ),
+                    maxLines = 1, softWrap = false,
                 )
             }
         }
