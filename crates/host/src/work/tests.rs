@@ -1634,3 +1634,117 @@ fn a_window_that_cannot_tell_an_issue_taken_off_is_not_sent_it() {
     assert_eq!(issue_ids(&to(A, sent.clone())[0]), ["kept"]);
     assert_eq!(to(B, sent).len(), 1);
 }
+
+fn said(text: &str) -> tsumugi_model::conversation::Message {
+    tsumugi_model::conversation::Message {
+        role: tsumugi_model::conversation::Role::Assistant,
+        text: text.into(),
+        at_ms: None,
+        thinking: false,
+        tool: None,
+    }
+}
+
+fn transcript(id: &str, texts: &[&str]) -> DetailsChange {
+    DetailsChange::Transcript {
+        session: "a".into(),
+        transcript: tsumugi_protocol::TranscriptRead {
+            id: id.into(),
+            messages: texts.iter().map(|t| said(t)).collect(),
+            ..Default::default()
+        },
+    }
+}
+
+/// A host a window speaking `version` is watching the conversation of "a" in,
+/// which it has been sent whole.
+fn reading_a(version: u32, texts: &[&str]) -> Host {
+    let mut host = Host::default();
+    host.handle(A, hello(&[SPOKEN[0].0, version]));
+    host.handle(
+        A,
+        Request::Watch(Box::new(Sight {
+            conversations: ["a".into()].into(),
+            ..Default::default()
+        })),
+    );
+    let sent = host.record([transcript("c", texts)]);
+    assert_eq!(changes(to(A, sent).pop()), vec![transcript("c", texts)]);
+    host
+}
+
+fn append_of(sent: Vec<Sent>) -> (usize, Vec<String>) {
+    match changes(to(A, sent).pop()).as_slice() {
+        [DetailsChange::TranscriptAppend { keep, messages, .. }] => {
+            (*keep, messages.iter().map(|m| m.text.clone()).collect())
+        }
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn a_window_that_reads_appends_is_sent_only_what_a_transcript_gained() {
+    let mut host = reading_a(tsumugi_protocol::TRANSCRIPT_APPEND.0, &["one", "two"]);
+
+    let sent = host.record([transcript("c", &["one", "two", "three"])]);
+
+    assert_eq!(append_of(sent), (2, vec!["three".to_string()]));
+    assert_eq!(
+        host.windows[&A].work.details().sessions["a"]
+            .transcript
+            .as_ref()
+            .unwrap()
+            .messages
+            .len(),
+        3,
+        "the host keeps what the window holds whole"
+    );
+}
+
+#[test]
+fn a_message_changed_after_it_was_sent_is_sent_again_with_what_follows_it() {
+    let mut host = reading_a(
+        tsumugi_protocol::TRANSCRIPT_APPEND.0,
+        &["one", "two", "three"],
+    );
+
+    let sent = host.record([transcript("c", &["one", "TWO", "three", "four"])]);
+
+    assert_eq!(
+        append_of(sent),
+        (1, vec!["TWO".into(), "three".into(), "four".into()])
+    );
+}
+
+#[test]
+fn a_transcript_that_shrank_was_rewritten_or_is_of_another_conversation_is_sent_whole() {
+    let long: Vec<String> = (0..80).map(|n| n.to_string()).collect();
+    let long: Vec<&str> = long.iter().map(String::as_str).collect();
+    let mut rewritten = long.clone();
+    rewritten[3] = "again";
+    rewritten.push("81");
+    for next in [
+        transcript("c", &["x"]),
+        transcript("other", &["one", "two", "three"]),
+    ] {
+        let mut host = reading_a(tsumugi_protocol::TRANSCRIPT_APPEND.0, &["one", "two"]);
+        let sent = host.record([next.clone()]);
+        assert_eq!(changes(to(A, sent).pop()), vec![next]);
+    }
+    let mut host = reading_a(tsumugi_protocol::TRANSCRIPT_APPEND.0, &long);
+    let next = transcript("c", &rewritten);
+    let sent = host.record([next.clone()]);
+    assert_eq!(changes(to(A, sent).pop()), vec![next]);
+}
+
+#[test]
+fn a_window_that_does_not_read_appends_is_sent_every_transcript_whole() {
+    let mut host = reading_a(SPOKEN[0].0, &["one", "two"]);
+
+    let sent = host.record([transcript("c", &["one", "two", "three"])]);
+
+    assert_eq!(
+        changes(to(A, sent).pop()),
+        vec![transcript("c", &["one", "two", "three"])]
+    );
+}

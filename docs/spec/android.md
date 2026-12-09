@@ -542,6 +542,7 @@ using the same signing key to begin receiving updates.
 - a question in the conversation marks the options picked and keeps words written by the user
 - a question waiting on the user is offered with its options, one question or several
 - a question Claude Code told the work host of and left out of the conversation is offered all the same, and only while it waits
+- a question that arrives as an append to the conversation is offered at once
 - a question the phone cannot press is left to a window
 - a question that takes several options is answered by ticking options, and one that takes one by choosing one
 - a call's questions are answered in turn and sent once the last is chosen
