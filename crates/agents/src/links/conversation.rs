@@ -33,7 +33,7 @@ impl Conversation {
         }
         let at_ms = record["timestamp"].as_str().and_then(crate::time::epoch_ms);
         if role == Role::User
-            && let Some(notice) = notice_of(record)
+            && let Some(notice) = summary_of(record).or_else(|| notice_of(record))
         {
             self.messages.push(Message {
                 role: Role::Assistant,
@@ -222,6 +222,23 @@ pub fn call_message(id: &str, name: &str, input: &Value, at_ms: Option<u64>) -> 
 /// background ended, as a call folded in among the others: what ended in
 /// its line, and what it returned to open. A worker's report that came
 /// through Tsumugi says whose it is.
+/// The summary Claude Code puts in the user's turn when it compacts a long
+/// conversation: a notice that folds, not words the user said.
+fn summary_of(record: &Value) -> Option<Tool> {
+    if record["isCompactSummary"] != true {
+        return None;
+    }
+    let text = flatten(&record["message"]["content"]);
+    Some(Tool {
+        id: record["uuid"].as_str().unwrap_or_default().to_string(),
+        name: tsumugi_model::conversation::tools::NOTICE.into(),
+        summary: "Summarized the conversation so far".into(),
+        input: String::new(),
+        output: Some(kept(&text)),
+        failed: false,
+    })
+}
+
 fn notice_of(record: &Value) -> Option<Tool> {
     let text = flatten(&record["message"]["content"]);
     let start = text.find("<task-notification>")?;

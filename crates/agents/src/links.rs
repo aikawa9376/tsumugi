@@ -599,5 +599,7 @@ fn delivered_follow_up(record: &Value) -> Option<Value> {
 /// notice that a background task ended: neither said by the user nor a
 /// prompt of theirs.
 pub(crate) fn from_the_system(record: &Value) -> bool {
-    record["promptSource"] == "system" || record["origin"]["kind"] == "task-notification"
+    record["promptSource"] == "system"
+        || record["origin"]["kind"] == "task-notification"
+        || record["isCompactSummary"] == true
 }

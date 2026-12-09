@@ -3,6 +3,34 @@ use super::*;
 use serde_json::json;
 
 #[test]
+fn the_summary_of_a_compacted_conversation_folds_in_as_a_notice_and_is_not_a_prompt() {
+    let mut c = Collector::new("/w", "/home/me");
+    for line in [
+        json!({"type":"user","isCompactSummary":true,"uuid":"s1",
+            "message":{"role":"user","content":"This session is being continued from a previous conversation.\nSummary: ..."}})
+        .to_string(),
+        user(json!("Go on")),
+    ] {
+        c.feed(&line, &|_| false);
+    }
+    let messages = c.messages();
+    assert_eq!(
+        messages.iter().map(|m| m.text.as_str()).collect::<Vec<_>>(),
+        ["", "Go on"]
+    );
+    let summary = messages[0].tool.as_ref().expect("the summary folds in");
+    assert_eq!(summary.name, tsumugi_model::conversation::tools::NOTICE);
+    assert!(
+        summary
+            .output
+            .as_deref()
+            .unwrap_or_default()
+            .contains("Summary: ...")
+    );
+    assert_eq!(c.links().prompts.len(), 1);
+}
+
+#[test]
 fn a_background_task_s_notice_in_the_user_s_turn_folds_in_as_a_call_and_is_not_a_prompt() {
     let mut c = Collector::new("/w", "/home/me");
     let notice = "<task-notification>\n<task-id>k1</task-id>\n<status>completed</status>\n</task-notification>";
