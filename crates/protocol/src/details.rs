@@ -31,6 +31,10 @@ pub struct Sight {
     /// session's entries: its overview, agents or resources. Named for the
     /// overview the sheets were split from, as the wire still calls it.
     pub overview: bool,
+    /// The sessions whose suggested prompts the window offers, which the host
+    /// reads and makes only for these.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub suggestions: BTreeSet<String>,
     /// The worktree shown and each spot of its repository the panel lists.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub repositories: Vec<RepositorySight>,
@@ -140,6 +144,25 @@ pub struct SessionRead {
     pub ports: Option<Vec<Port>>,
     /// The journal of what its agent recorded of its work, oldest first.
     pub timeline: Option<Vec<tsumugi_model::timeline::Entry>>,
+    /// The prompts suggested for what the user says next.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub suggestions: Option<SuggestionsRead>,
+}
+
+/// The prompts suggested for the turn of a conversation that last ended.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SuggestionsRead {
+    /// The conversation they are of.
+    pub conversation: String,
+    /// How many messages the conversation held when the turn ended, which
+    /// tells the turn they are of.
+    pub turn: usize,
+    /// The prompt the agent itself suggests, as it shows it in its input.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub own: Option<String>,
+    /// The prompts a model made, best first.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub generated: Vec<String>,
 }
 
 /// What a conversation says of itself, with the conversation's id, which
@@ -262,6 +285,11 @@ pub enum DetailsChange {
         session: String,
         entries: Vec<tsumugi_model::timeline::Entry>,
     },
+    /// What is suggested for `session`'s next prompt; none once it is not.
+    Suggestions {
+        session: String,
+        suggestions: Option<SuggestionsRead>,
+    },
     /// The host no longer reads `session`; what it read is gone.
     SessionLeft {
         session: String,
@@ -346,6 +374,10 @@ impl DetailsWork {
             DetailsChange::Timeline { session, entries } => {
                 set(&mut self.session(session).timeline, Some(entries))
             }
+            DetailsChange::Suggestions {
+                session,
+                suggestions,
+            } => set(&mut self.session(session).suggestions, suggestions),
             DetailsChange::SessionLeft { session } => self.sessions.remove(&session).is_some(),
             DetailsChange::Repository { worktree, read } => {
                 let reads = self.repositories.entry(worktree).or_default();
@@ -720,5 +752,34 @@ mod tests {
         }));
         assert_eq!(work.repository(&w, &log), None);
         assert!(work.repository(&w, &files).is_some());
+    }
+
+    #[test]
+    fn suggestions_are_kept_by_session_and_replaced_or_cleared_as_they_change() {
+        let mut work = DetailsWork::default();
+        let read = |own: &str| SuggestionsRead {
+            conversation: "c".into(),
+            turn: 4,
+            own: Some(own.into()),
+            generated: vec!["Run the tests".into()],
+        };
+        let set = |suggestions| DetailsChange::Suggestions {
+            session: "s".into(),
+            suggestions,
+        };
+        assert!(work.apply(set(Some(read("Commit it")))));
+        assert!(!work.apply(set(Some(read("Commit it")))));
+        assert!(work.apply(set(Some(read("Push it")))));
+        assert_eq!(
+            work.sessions["s"]
+                .suggestions
+                .as_ref()
+                .unwrap()
+                .own
+                .as_deref(),
+            Some("Push it")
+        );
+        assert!(work.apply(set(None)));
+        assert!(work.sessions["s"].suggestions.is_none());
     }
 }

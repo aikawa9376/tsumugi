@@ -21,6 +21,7 @@ mod preview;
 pub mod rules;
 mod search;
 pub mod skills;
+mod suggestion;
 mod tail;
 #[cfg(test)]
 mod testing;
@@ -645,6 +646,12 @@ pub trait AgentAdapter: Sync {
     /// `context`'s login keeps them, `home` being the user's home.
     fn history(&self, _context: &AgentContext, _home: &Path, _project: &Path) -> Vec<String> {
         Vec::new()
+    }
+    /// The prompt the agent suggests in its input box, read from `rows`, its
+    /// screen with the styles as escape sequences; none for an agent that
+    /// suggests none.
+    fn suggested_prompt(&self, _rows: &[String]) -> Option<String> {
+        None
     }
     /// Whether a dialog holds the keys on `screen`, by its agent's rules.
     fn dialog_open(&self, screen: &[String]) -> bool {

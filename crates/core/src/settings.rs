@@ -384,6 +384,9 @@ pub struct Settings {
     pub leader: LeaderSettings,
     /// The tiers a leader starts its workers by, each one a profile and a model.
     pub worker_tiers: WorkerTiers,
+    /// The prompts suggested to the Android app, and the agent asked for more
+    /// than the agent's own.
+    pub suggestions: SuggestionsSettings,
 }
 
 impl Serialize for Settings {
@@ -507,6 +510,7 @@ impl Default for Settings {
             language: String::new(),
             leader: LeaderSettings::default(),
             worker_tiers: WorkerTiers::default(),
+            suggestions: SuggestionsSettings::default(),
         }
     }
 }
@@ -737,6 +741,7 @@ impl Settings {
         {
             tier.model = tier.model.trim().to_string();
         }
+        self.suggestions.normalise();
         let d = &mut self.details;
         d.log_commits = d.log_commits.clamp(1, 1000);
         d.diff_lines = d.diff_lines.clamp(1, 100_000);
@@ -855,12 +860,14 @@ mod ai_actions;
 mod earlier;
 mod governor;
 mod leader;
+mod suggestions;
 pub use ai_actions::{AiActionsSettings, Recipe, RepositoryRecipe, Resolved};
 pub use governor::{BuildCache, GateSettings, GovernorSettings, RepositoryGate};
 pub use leader::{
     Act, Discretion, DiscretionSettings, LeaderSettings, Tier, WorkerTier, WorkerTiers, language,
     language_instructions,
 };
+pub use suggestions::{Suggester, SuggestionsSettings};
 
 #[cfg(test)]
 pub(crate) mod tests;

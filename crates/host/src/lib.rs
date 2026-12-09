@@ -77,6 +77,7 @@ pub mod skills;
 pub mod standing;
 pub mod start;
 mod starting;
+mod suggestions;
 mod syncs;
 pub mod system_usage;
 mod terminal_host;

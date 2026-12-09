@@ -34,7 +34,7 @@ fn held(settings: &Settings, tier: Tier) -> Option<&WorkerTier> {
     settings.worker_tiers.resolve(tier).ok()
 }
 
-fn profile_choices(profiles: &[AgentProfile]) -> Vec<(String, String)> {
+pub(super) fn profile_choices(profiles: &[AgentProfile]) -> Vec<(String, String)> {
     std::iter::once((String::new(), "Default".into()))
         .chain(profiles.iter().map(|profile| {
             (
@@ -45,7 +45,7 @@ fn profile_choices(profiles: &[AgentProfile]) -> Vec<(String, String)> {
         .collect()
 }
 
-fn model_choices(models: &[ProviderModel]) -> Vec<(String, String)> {
+pub(super) fn model_choices(models: &[ProviderModel]) -> Vec<(String, String)> {
     std::iter::once((String::new(), "Default".into()))
         .chain(
             models
@@ -55,7 +55,7 @@ fn model_choices(models: &[ProviderModel]) -> Vec<(String, String)> {
         .collect()
 }
 
-fn catalog_models<'a>(
+pub(super) fn catalog_models<'a>(
     catalog: &'a [ProfileModels],
     profiles: &[AgentProfile],
     profile: &ProfileId,

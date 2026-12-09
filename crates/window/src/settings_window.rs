@@ -38,6 +38,7 @@ mod machines;
 mod neovim;
 mod profiles;
 mod specimen;
+mod suggestions;
 
 pub(crate) use neovim::use_asks;
 
@@ -125,6 +126,7 @@ enum Pane {
     Agents,
     Programs,
     Leader,
+    Suggestions,
     Keys,
     Serving,
     Machines,
@@ -134,7 +136,13 @@ enum Pane {
 impl Pane {
     /// The panes of the machine edited, in the order the sidebar lists them
     /// under its name.
-    const MACHINE: [Pane; 4] = [Pane::General, Pane::Agents, Pane::Programs, Pane::Leader];
+    const MACHINE: [Pane; 5] = [
+        Pane::General,
+        Pane::Agents,
+        Pane::Programs,
+        Pane::Leader,
+        Pane::Suggestions,
+    ];
 
     /// The panes of this computer, for every machine, in the order the
     /// sidebar lists them below the machine's; About is set apart below
@@ -154,7 +162,7 @@ impl Pane {
     fn available_offline(self) -> bool {
         !matches!(
             self,
-            Pane::General | Pane::Agents | Pane::Programs | Pane::Leader
+            Pane::General | Pane::Agents | Pane::Programs | Pane::Leader | Pane::Suggestions
         )
     }
 
@@ -182,6 +190,7 @@ impl Pane {
             Pane::Agents => "Agents",
             Pane::Programs => "Programs",
             Pane::Leader => "Leader",
+            Pane::Suggestions => "Prompt suggestions",
             Pane::Keys => "Keys",
             Pane::About => "About",
         }
@@ -205,6 +214,7 @@ impl Pane {
             Pane::Agents => Icon::Message,
             Pane::Programs => Icon::Terminal2,
             Pane::Leader => Icon::UsersGroup,
+            Pane::Suggestions => Icon::MessageQuestion,
             Pane::Keys => Icon::Keyboard,
             Pane::About => Icon::InfoCircle,
         }
@@ -408,6 +418,7 @@ fn SettingsWindow(agents: AgentsWork, hosts: Signal<Hosts>) -> Element {
                         },
                         Pane::Programs => rsx! { ProgramsPane { now: now(), change } },
                         Pane::Leader => rsx! { leader::LeaderPane { now: now(), catalog: catalog.clone(), change } },
+                        Pane::Suggestions => rsx! { suggestions::SuggestionsPane { now: now(), catalog: catalog.clone(), change } },
                         Pane::Keys => rsx! { KeysPane {} },
                         Pane::Serving => rsx! { crate::serving_pane::ServingPane {} },
                         Pane::Machines => rsx! { machines::MachinesPane {} },

@@ -56,6 +56,13 @@ whole each time; the first it is sent, one that shrank or was rewritten, and
 one of another conversation are sent whole, and so is every conversation to a
 window that speaks an older version.
 
+A client that speaks work protocol 33 or newer can ask for the suggested
+prompts of the sessions it names in what it shows
+([suggested prompts](settings.md#prompt-suggestions)), and is told them with
+the session's details: the one the agent itself suggests, and those a model
+made for the turn that last ended. A client that does not ask, or an older one,
+is told none.
+
 Each window connected is told only of what it shows. A change one window
 makes, such as a session started, ended or renamed, reaches every window that
 shows it.
@@ -75,6 +82,8 @@ with older hosts.
 - a notification watch uses the lean greeting only with a host that speaks it
 - a window that speaks an older version is not sent a memory tidy among the schedules
 - a window that speaks the current version is sent every schedule
+- suggested prompts are read only for the sessions a window asks for
+- a window that speaks an older version is not sent suggested prompts
 - a window that reads appends is sent only what a transcript gained
 - a message changed after it was sent is sent again with what follows it
 - a transcript that shrank, was rewritten or is of another conversation is sent whole

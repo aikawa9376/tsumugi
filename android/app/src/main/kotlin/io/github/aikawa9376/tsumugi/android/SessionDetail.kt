@@ -27,6 +27,7 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.Button
+import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -190,6 +191,8 @@ internal fun SessionPane(
                         compactHeight = compactHeight,
                         canSend = target != null && screen.standing == Standing.Live && screen.drafts.canSend(target),
                         canAttach = screen.drafts.canAttach(selection),
+                        suggestions = offeredSuggestions(detail?.suggestions.orEmpty(), draft),
+                        onSuggestion = { onDraft(selection, it) },
                         onDraft = { onDraft(selection, it) },
                         onPickImage = { onPickImage(selection, it) },
                         onRemoveImage = { onRemoveImage(selection, it) },
@@ -278,6 +281,8 @@ private fun Composer(
     compactHeight: Boolean,
     canSend: Boolean,
     canAttach: Boolean,
+    suggestions: List<String>,
+    onSuggestion: (String) -> Unit,
     onDraft: (String) -> Unit,
     onPickImage: (ImageSource) -> Unit,
     onRemoveImage: (DraftImage) -> Unit,
@@ -315,49 +320,80 @@ private fun Composer(
                     TextButton(onClick = onAllowAnotherSend) { Text("Allow another send") }
                 }
                 ComposerImages(draft.attachments, draft.sending, compactHeight, onRemoveImage)
+                SuggestionChips(suggestions, onSuggestion)
+                // Empty, the attach and dictation buttons sit inside the field and the send
+                // button beside it; once typed, the field takes the whole width and send moves
+                // inside it at the right.
+                val typing = draft.text.isNotEmpty()
+                var justSent by remember { mutableStateOf(false) }
+                LaunchedEffect(note) {
+                    if (note == Delivery.Sent) {
+                        justSent = true
+                        delay(SentMarkMs)
+                        justSent = false
+                    }
+                }
+                val voice = voiceInputIcon(draft.text, enabled = !draft.sending, onDraft = onDraft)
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.Bottom,
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    AttachImageButton(canAttach, onPickImage, Modifier.padding(bottom = 4.dp))
                     OutlinedTextField(
                         value = draft.text,
                         onValueChange = onDraft,
-                        label = { Text(if (reply) "Reply · Waiting" else "Message") },
-                        trailingIcon = voiceInputIcon(draft.text, enabled = !draft.sending, onDraft = onDraft),
+                        placeholder = { Text(if (reply) "Reply · Waiting" else "Message") },
+                        leadingIcon = if (typing) null else ({ AttachImageButton(canAttach, onPickImage) }),
+                        trailingIcon = if (typing) {
+                            { SendButton(onSend, canSend, draft.sending, justSent, compact = true) }
+                        } else {
+                            voice
+                        },
                         enabled = !draft.sending,
                         maxLines = if (compactHeight) 2 else 4,
-                        shape = MaterialTheme.shapes.medium,
+                        shape = MaterialTheme.shapes.extraLarge,
                         modifier = Modifier.weight(1f),
                     )
-                    var justSent by remember { mutableStateOf(false) }
-                    LaunchedEffect(note) {
-                        if (note == Delivery.Sent) {
-                            justSent = true
-                            delay(SentMarkMs)
-                            justSent = false
-                        }
-                    }
-                    Button(
-                        onClick = onSend,
-                        enabled = canSend,
-                        modifier = Modifier.padding(bottom = 4.dp),
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                    ) {
-                        Text("Send")
-                        when {
-                            draft.sending -> CircularProgressIndicator(
-                                modifier = Modifier.padding(start = 6.dp).size(18.dp),
-                                strokeWidth = 2.dp,
-                                color = LocalContentColor.current,
-                            )
-                            justSent -> WorkspaceIcon(R.drawable.ic_check, Modifier.padding(start = 6.dp).size(20.dp))
-                            else -> WorkspaceIcon(R.drawable.ic_send, Modifier.padding(start = 6.dp).size(20.dp))
-                        }
+                    if (!typing) {
+                        SendButton(onSend, canSend, draft.sending, justSent, compact = false, Modifier.padding(bottom = 4.dp))
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun SendButton(
+    onSend: () -> Unit,
+    enabled: Boolean,
+    sending: Boolean,
+    justSent: Boolean,
+    compact: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val icon: @Composable (Modifier) -> Unit = { iconModifier ->
+        when {
+            sending -> CircularProgressIndicator(
+                modifier = iconModifier.size(18.dp),
+                strokeWidth = 2.dp,
+                color = LocalContentColor.current,
+            )
+            justSent -> WorkspaceIcon(R.drawable.ic_check, iconModifier.size(20.dp), description = if (compact) "Sent" else null)
+            else -> WorkspaceIcon(R.drawable.ic_send, iconModifier.size(20.dp), description = if (compact) "Send" else null)
+        }
+    }
+    if (compact) {
+        FilledIconButton(onClick = onSend, enabled = enabled, modifier = modifier) { icon(Modifier) }
+    } else {
+        Button(
+            onClick = onSend,
+            enabled = enabled,
+            modifier = modifier,
+            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+        ) {
+            Text("Send")
+            icon(Modifier.padding(start = 6.dp))
         }
     }
 }

@@ -1748,3 +1748,44 @@ fn a_window_that_does_not_read_appends_is_sent_every_transcript_whole() {
         vec![transcript("c", &["one", "two", "three"])]
     );
 }
+
+fn suggested(own: &str) -> DetailsChange {
+    DetailsChange::Suggestions {
+        session: "a".into(),
+        suggestions: Some(tsumugi_protocol::SuggestionsRead {
+            conversation: "c".into(),
+            turn: 2,
+            own: Some(own.into()),
+            generated: Vec::new(),
+        }),
+    }
+}
+
+fn asking_for(version: u32, session: &str) -> Host {
+    let mut host = Host::default();
+    host.handle(A, hello(&[SPOKEN[0].0, version]));
+    host.handle(
+        A,
+        Request::Watch(Box::new(Sight {
+            suggestions: [session.into()].into(),
+            ..Default::default()
+        })),
+    );
+    host
+}
+
+#[test]
+fn suggested_prompts_are_read_only_for_the_sessions_a_window_asks_for() {
+    let mut host = asking_for(tsumugi_protocol::SUGGESTIONS.0, "a");
+    let sent = host.record([suggested("go on")]);
+    assert_eq!(changes(to(A, sent).pop()), vec![suggested("go on")]);
+
+    let mut host = asking_for(tsumugi_protocol::SUGGESTIONS.0, "b");
+    assert!(to(A, host.record([suggested("go on")])).is_empty());
+}
+
+#[test]
+fn a_window_that_speaks_an_older_version_is_not_sent_suggested_prompts() {
+    let mut host = asking_for(tsumugi_protocol::TRANSCRIPT_APPEND.0, "a");
+    assert!(to(A, host.record([suggested("go on")])).is_empty());
+}

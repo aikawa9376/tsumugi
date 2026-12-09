@@ -195,6 +195,19 @@ the device's language to add text to the draft and review it before sending.
 The app asks the recognizer to work offline. The recognizer may use its
 network service, depending on the provider.
 
+The input field holds the attach button at its left and the dictation button
+at its right while it is empty, with the send button beside it. Once you type,
+the field takes the whole width, the two buttons fold away, and the send button
+sits inside it at the right.
+
+Above the field, one row of suggested prompts scrolls sideways while the
+session can take a message ([suggested prompts](settings.md#prompt-suggestions)).
+The first is the one the agent itself suggests, where it shows one; the others
+are made by the model you chose. Tapping a suggestion puts its text in the
+field to edit and send; it never sends at once. A suggestion belongs to the
+turn that ended: it goes when you send or the session starts working, and none
+shows when suggestions are off or the work machine is too old to make them.
+
 Use **Attach image** to choose an image from the photo picker or take a
 photo. The draft shows each attachment and lets you remove it before sending.
 You can send images with text or on their own. The app fits images to the
@@ -447,6 +460,10 @@ using the same signing key to begin receiving updates.
 - the same attempt can be checked after the app returns from the browser
 - the Android core signs in to a profile's own login across paired connections
 
+- an empty input field shows the attach and dictation buttons, a typed one the whole width with send inside
+- suggestions are offered while nothing is typed or being sent, each once
+- a suggestion of a turn that has since gone on, or of a session at work, is not in its detail
+- the agent's own suggestion comes before the generated ones, and none is shown twice
 - images alone can be sent as messages or replies and removed from the draft
 - attachments stay with their draft until delivery is confirmed
 - the draft allows up to four images and locks them during a send

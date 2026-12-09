@@ -39,6 +39,7 @@ mod search;
 pub(crate) mod sessions;
 mod standings;
 pub(crate) mod stuck;
+mod suggestions;
 mod system;
 mod timeline;
 mod usage;
@@ -357,5 +358,6 @@ pub fn start(watched: Watched) {
     crate::environment::spawn(processes::watch(watched.clone()));
     crate::environment::spawn(ports::watch(watched.clone()));
     crate::environment::spawn(timeline::watch(watched.clone()));
+    crate::environment::spawn(suggestions::watch(watched.clone()));
     crate::environment::spawn(system::watch(watched));
 }
