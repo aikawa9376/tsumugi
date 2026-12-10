@@ -158,6 +158,18 @@ returns or the session stops waiting on the question. A client needs nothing
 more to draw it, and one of an older version draws it as it does any call of
 the conversation.
 
+Work protocol 38 also carries the active question in the session's details
+for clients watching its conversation. The detail carries the number of the
+wait it belongs to. Each question names its header, text, options and whether
+it accepts several options or words of the user's own. The host removes
+the detail when it can no longer identify an answerable question.
+
+The existing answer asks still name the wait. The host checks the answer
+against the current question before pressing its agent's keys, and a changed
+question gets a new wait even if the session is still waiting for input.
+A client negotiating an older version receives neither the question detail
+nor changes to it and can continue using the Claude Code conversation.
+
 ## Answering a permission dialog
 
 Work protocol 37 adds the request a session of Claude Code's permission dialog
@@ -258,6 +270,12 @@ disk, the rest it reads again, and the sessions run on in the terminal host.
 - clients without question answers can still speak to the work host
 - only a choice for the current question of a session asking one answers it
 - a question answered once takes no second answer
+- a changed question gets its own wait even while the session keeps waiting for input
+- a question's details are sent only to clients that watch the session and speak the question detail
+- a Codex rate-limit choice yields the title, question and all three options from the live dialog
+- a list in the transcript, an unrelated picker and a partial rate-limit dialog yield no question
+- a Codex tool question matches the visible question and choices to its pending rollout call
+- Codex's rate-limit choice accepts by number, and its tool question moves from the selected row and submits
 - an answer to several questions names its wait and reads back as it was sent
 - clients without the answer to several questions can still speak to the work host
 - an option is pressed by its number alone, and one's own words are pasted under the number drawn for them and entered
