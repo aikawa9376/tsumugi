@@ -79,6 +79,9 @@ pub const TIMELINE_ROLLUP: Version = Version(36);
 /// client does not send the ask to a host that does not speak it.
 pub const PERMISSION_ANSWER: Version = Version(37);
 
+/// The first work protocol with the read-only gate and review readiness ask.
+pub const READINESS: Version = Version(38);
+
 /// The versions this build speaks, oldest first.
 pub const SPOKEN: &[Version] = &[
     Version(20),
@@ -99,6 +102,7 @@ pub const SPOKEN: &[Version] = &[
     KEEP_FILE,
     TIMELINE_ROLLUP,
     PERMISSION_ANSWER,
+    READINESS,
 ];
 
 /// The version two peers work in: the newest both speak, or none.

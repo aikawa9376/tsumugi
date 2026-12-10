@@ -57,6 +57,47 @@ mod tests {
     }
 
     #[test]
+    fn readiness_reads_round_trip_without_marking_a_mutation() {
+        use crate::{
+            Answer, Ask, GateRead, GateStatus, LocalReview, ReadinessRead, UnmergedWorktree,
+        };
+        let ask = Ask::Readiness {
+            worktree: "/task/api".into(),
+        };
+        assert!(!ask.mutates());
+        round_trips(Request::Ask {
+            asked: 9,
+            ask: Box::new(ask),
+        });
+        round_trips(Event::Answer {
+            asked: 9,
+            answer: Answer::Readiness(ReadinessRead {
+                gate: Some(GateRead {
+                    commit: "abc".into(),
+                    status: GateStatus::Failed {
+                        terminal: Some(tsumugi_model::TerminalResourceId::new()),
+                    },
+                }),
+                local_review: Some(LocalReview {
+                    open: 1,
+                    first: Some(Rev::WorkingCopy),
+                }),
+                unmerged_worktrees: None,
+            }),
+        });
+        round_trips(Event::Answer {
+            asked: 10,
+            answer: Answer::Readiness(ReadinessRead {
+                unmerged_worktrees: Some(vec![UnmergedWorktree {
+                    path: "/task/api".into(),
+                    repository: "/repo/api".into(),
+                }]),
+                ..ReadinessRead::default()
+            }),
+        });
+    }
+
+    #[test]
     fn the_waits_are_told_with_or_without_the_replies_among_them() {
         // What a host that does not judge sends, and what an older reader
         // makes of what one that does.
