@@ -33,3 +33,5 @@
 .dialog.cleanup-dialog { width: 860px; }
 .cleanup-box { font-family: var(--mono-font, monospace); color: var(--text-3); margin-right: 8px; }
 .dialog.cleanup-dialog .list-row-meta { white-space: normal; text-align: right; max-width: 55%; }
+.cleanup-pin { flex: none; min-width: 4.5em; padding: 2px 8px; font-size: var(--ui-font-small); }
+.cleanup-size-warning, .cleanup-size-warning .list-row-meta { color: var(--wait); }

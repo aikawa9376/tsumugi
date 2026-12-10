@@ -430,6 +430,9 @@ async fn answer(watched: &Watched, judged: &watch::Sender<Judged>, ask: Ask) -> 
                 .await
                 .map(|entries| Answer::CleanupEntries { entries })
         }
+        Ask::SetWorktreePinned { path, pinned } => tsumugi_vcs::worktree::set_pinned(&path, pinned)
+            .await
+            .map(|()| Answer::Done),
         Ask::WorktreeStanding { path } => tsumugi_vcs::worktree::standing(&path)
             .await
             .map(|standing| Answer::WorktreeStanding { standing }),

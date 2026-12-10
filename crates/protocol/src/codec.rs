@@ -98,6 +98,30 @@ mod tests {
     }
 
     #[test]
+    fn worktree_pin_asks_carry_the_desired_state_and_are_mutations() {
+        for pinned in [true, false] {
+            let ask = crate::Ask::SetWorktreePinned {
+                path: "/w-wt/keep".into(),
+                pinned,
+            };
+            assert!(ask.mutates());
+            round_trips(Request::Ask {
+                asked: 24,
+                ask: Box::new(ask),
+            });
+        }
+    }
+
+    #[test]
+    fn an_older_cleanup_row_keeps_its_git_lock_without_a_pin() {
+        let standing = crate::decode::<tsumugi_model::WorktreeStanding>(
+            r#"{"branch":"keep","changed":0,"unpushed":0,"unmerged":0,"locked":true,"main":false}"#,
+        )
+        .unwrap();
+        assert!(standing.locked && !standing.pinned);
+    }
+
+    #[test]
     fn the_waits_are_told_with_or_without_the_replies_among_them() {
         // What a host that does not judge sends, and what an older reader
         // makes of what one that does.
@@ -927,6 +951,8 @@ mod tests {
                     standing: tsumugi_model::WorktreeStanding {
                         branch: Some("fix-login".into()),
                         changed: 1,
+                        locked: true,
+                        pinned: true,
                         ..Default::default()
                     },
                     bytes: 4096,

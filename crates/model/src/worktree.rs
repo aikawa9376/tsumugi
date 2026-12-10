@@ -61,6 +61,9 @@ pub struct WorktreeStanding {
     pub unmerged: usize,
     /// Whether git keeps it from being removed, as `git worktree lock` does.
     pub locked: bool,
+    /// Whether the Git lock was put there by Tsumugi's pin control.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub pinned: bool,
     /// Whether it is the repository's main checkout, which is never deleted.
     pub main: bool,
 }

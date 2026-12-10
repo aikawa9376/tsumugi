@@ -7,11 +7,13 @@ use tsumugi_model::{BranchFate, KeptBranch, WorktreeRemoved, WorktreeStanding};
 
 use super::{Result, canonical, command, output};
 
-/// One worktree of `git worktree list --porcelain`.
+const PIN_REASON: &str = "Tsumugi: pinned for cleanup";
+
+/// One worktree of `git worktree list --porcelain -z`.
 pub(super) struct Listed {
     pub(super) path: PathBuf,
     pub(super) branch: Option<String>,
-    pub(super) locked: bool,
+    pub(super) lock: Option<String>,
 }
 
 /// Every worktree of the repository `at` belongs to, the main checkout first.
@@ -19,25 +21,32 @@ pub(super) async fn listed(at: &Path) -> Result<Vec<Listed>> {
     let out = command(
         at,
         "git",
-        &["worktree".as_ref(), "list".as_ref(), "--porcelain".as_ref()],
+        &[
+            "worktree".as_ref(),
+            "list".as_ref(),
+            "--porcelain".as_ref(),
+            "-z".as_ref(),
+        ],
     )
     .await?;
     Ok(out
-        .split("\n\n")
+        .split("\0\0")
         .filter_map(|entry| {
             let mut found = Listed {
                 path: PathBuf::new(),
                 branch: None,
-                locked: false,
+                lock: None,
             };
-            for line in entry.lines() {
+            for line in entry.split('\0') {
                 if let Some(path) = line.strip_prefix("worktree ") {
                     found.path = path.into();
                 } else if let Some(branch) = line.strip_prefix("branch ") {
                     found.branch =
                         Some(branch.strip_prefix("refs/heads/").unwrap_or(branch).into());
-                } else if line == "locked" || line.starts_with("locked ") {
-                    found.locked = true;
+                } else if let Some(reason) = line.strip_prefix("locked ") {
+                    found.lock = Some(reason.into());
+                } else if line == "locked" {
+                    found.lock = Some(String::new());
                 }
             }
             (!found.path.as_os_str().is_empty()).then_some(found)
@@ -82,7 +91,8 @@ pub async fn standing(path: &Path) -> Result<WorktreeStanding> {
     let mut standing = WorktreeStanding {
         branch: found.branch.clone(),
         changed,
-        locked: found.locked,
+        locked: found.lock.is_some(),
+        pinned: found.lock.as_deref() == Some(PIN_REASON),
         main: is_main,
         ..WorktreeStanding::default()
     };
@@ -129,6 +139,28 @@ pub async fn standing(path: &Path) -> Result<WorktreeStanding> {
         count(&main, &["rev-list", "--count", branch, "--not", "HEAD"]).await
     };
     Ok(standing)
+}
+
+/// Keeps a linked worktree using Git's lock, or removes a lock made this way.
+pub async fn set_pinned(path: &Path, pinned: bool) -> Result<()> {
+    let (found, main) = find(path).await?;
+    let path = canonical(&found.path)?;
+    if path == main {
+        return Err("the main checkout cannot be pinned".into());
+    }
+    let args: &[&std::ffi::OsStr] = match (pinned, found.lock.as_deref()) {
+        (true, Some(PIN_REASON)) | (false, None) => return Ok(()),
+        (true, None) => &[
+            "worktree".as_ref(),
+            "lock".as_ref(),
+            "--reason".as_ref(),
+            PIN_REASON.as_ref(),
+            path.as_os_str(),
+        ],
+        (false, Some(PIN_REASON)) => &["worktree".as_ref(), "unlock".as_ref(), path.as_os_str()],
+        (_, Some(_)) => return Err(format!("{} has a separate Git lock", path.display())),
+    };
+    command(&main, "git", args).await.map(|_| ())
 }
 
 /// What a cleanup weighs of a worktree besides how it stands.
@@ -196,7 +228,7 @@ pub async fn delete(path: &Path, force: bool, fate: BranchFate) -> Result<Worktr
     if canonical(&found.path).is_ok_and(|p| p == main) {
         return Err("the main checkout is not a worktree to delete".into());
     }
-    if found.locked {
+    if found.lock.is_some() {
         return Err(format!(
             "{} is locked; unlock it with git worktree unlock first",
             found.path.display()

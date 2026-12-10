@@ -82,6 +82,10 @@ pub const PERMISSION_ANSWER: Version = Version(37);
 /// The first work protocol with the read-only gate and review readiness ask.
 pub const READINESS: Version = Version(38);
 
+/// The first work protocol with the ask that sets a worktree's pin. An older
+/// host's standings still tell a client which worktrees are locked.
+pub const WORKTREE_PIN: Version = Version(39);
+
 /// The versions this build speaks, oldest first.
 pub const SPOKEN: &[Version] = &[
     Version(20),
@@ -103,6 +107,7 @@ pub const SPOKEN: &[Version] = &[
     TIMELINE_ROLLUP,
     PERMISSION_ANSWER,
     READINESS,
+    WORKTREE_PIN,
 ];
 
 /// The version two peers work in: the newest both speak, or none.

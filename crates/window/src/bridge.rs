@@ -966,6 +966,32 @@ impl AppCtx {
                     });
                 });
             }
+            Effect::CleanupSetPinned {
+                environment,
+                path,
+                pinned,
+            } => {
+                let asked = self.ask_in(
+                    &environment,
+                    Ask::SetWorktreePinned {
+                        path: path.clone(),
+                        pinned,
+                    },
+                );
+                let app = *self;
+                spawn(async move {
+                    let result = match asked.await {
+                        Answer::Done => Ok(pinned),
+                        Answer::Failed { text } | Answer::Unconfirmed { text } => Err(text),
+                        answer => Err(format!("the work host answered {answer:?}")),
+                    };
+                    app.dispatch(Msg::CleanupPinned {
+                        environment,
+                        path,
+                        result,
+                    });
+                });
+            }
             Effect::SwitchBranch {
                 environment,
                 worktree,

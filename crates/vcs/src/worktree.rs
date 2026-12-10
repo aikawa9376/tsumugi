@@ -20,7 +20,7 @@ pub mod sync;
 pub use gating::{head, place_gate};
 pub use listing::{Entry, all};
 pub use placing::{included, place, relative};
-pub use removal::{Facts, delete, facts, standing};
+pub use removal::{Facts, delete, facts, set_pinned, standing};
 pub use starts::starts;
 
 type Result<T> = std::result::Result<T, String>;
@@ -1123,6 +1123,45 @@ mod tests {
 
         assert!(refused.contains("locked"), "{refused}");
         assert!(made.path.exists());
+    }
+
+    #[tokio::test]
+    async fn a_pin_is_a_git_lock_that_survives_until_unpinned() {
+        let dir = tempfile::tempdir().unwrap();
+        let source = git_repository(dir.path());
+        let made = create_new(&source, &new("keep")).await.unwrap();
+
+        set_pinned(&made.path, true).await.unwrap();
+        set_pinned(&made.path, true).await.unwrap();
+        let pinned = standing(&made.path).await.unwrap();
+        assert!(pinned.locked && pinned.pinned);
+        assert!(all(&source).await.unwrap()[1].locked);
+        assert!(delete(&made.path, true, BranchFate::Keep).await.is_err());
+
+        set_pinned(&made.path, false).await.unwrap();
+        set_pinned(&made.path, false).await.unwrap();
+        let unpinned = standing(&made.path).await.unwrap();
+        assert!(!unpinned.locked && !unpinned.pinned);
+        delete(&made.path, false, BranchFate::Keep).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn pinning_does_not_replace_or_remove_an_independent_git_lock() {
+        let dir = tempfile::tempdir().unwrap();
+        let source = git_repository(dir.path());
+        let made = create_new(&source, &new("external-lock")).await.unwrap();
+        let path = made.path.to_str().unwrap();
+        run(
+            &source,
+            "git",
+            &["worktree", "lock", "--reason", "offline\nreview", path],
+        );
+
+        assert!(set_pinned(&made.path, true).await.is_err());
+        assert!(set_pinned(&made.path, false).await.is_err());
+        let exterior = standing(&made.path).await.unwrap();
+        assert!(exterior.locked && !exterior.pinned);
+        assert!(set_pinned(&source, true).await.is_err());
     }
 
     fn checking_out(start: StartPoint) -> NewWorktree {

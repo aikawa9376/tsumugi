@@ -225,6 +225,12 @@ pub enum Effect {
         environment: EnvironmentId,
         repository: PathBuf,
     },
+    /// Set a worktree's pin on the work host.
+    CleanupSetPinned {
+        environment: EnvironmentId,
+        path: PathBuf,
+        pinned: bool,
+    },
     /// Ask the work host of `environment` how the worktree at `path` stands,
     /// before the person is asked to delete it.
     WorktreeInspect {
