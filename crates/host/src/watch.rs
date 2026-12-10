@@ -1,8 +1,7 @@
 //! What the work host keeps read while windows show it, and the sessions
-//! it lists whatever they show: one watcher per fact, each reading again on
-//! its own beat or as soon as what it reads for comes into any window's
-//! sight, reading once what several windows show, and recording what it
-//! read as changes of the work.
+//! it lists whatever they show. Each fact is read on its own beat or when it
+//! comes into sight, with one reading shared across windows that show it.
+//! The watchers record what they read as changes of the work.
 
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -32,7 +31,6 @@ mod offers;
 mod owners;
 mod past;
 mod place;
-mod ports;
 mod processes;
 mod repository;
 mod search;
@@ -380,7 +378,6 @@ pub fn start(watched: Watched) {
     crate::environment::spawn(context::watch(watched.clone()));
     crate::environment::spawn(usage::watch(watched.clone()));
     crate::environment::spawn(processes::watch(watched.clone()));
-    crate::environment::spawn(ports::watch(watched.clone()));
     crate::environment::spawn(timeline::watch(watched.clone()));
     crate::environment::spawn(turn_snapshots::watch(watched.clone()));
     crate::environment::spawn(turn_snapshots::retire());
