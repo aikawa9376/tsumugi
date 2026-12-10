@@ -277,7 +277,7 @@ pub(crate) fn GitHubButton(
 /// `root`, asked of the work host as the component that shows it appears
 /// and again now and then: none until it answers, and what it last said
 /// while a later ask fails.
-fn use_thread(
+pub(super) fn use_thread(
     environment: EnvironmentId,
     root: PathBuf,
     listing: Listing,

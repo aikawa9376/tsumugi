@@ -42,6 +42,16 @@
 .diff-ctx { color: var(--text-2); }
 .git-error { color: var(--fail); font-size: var(--ui-font-small); padding: 8px; white-space: pre-wrap; }
 .details-block { padding: 0 16px 14px; display: flex; flex-direction: column; gap: 6px; line-height: 1.6; }
+.readiness { padding-top: 12px; gap: 2px; }
+.readiness-summary, .readiness-row { display: flex; align-items: baseline; gap: 7px; }
+.readiness-summary { margin-bottom: 4px; }
+.readiness-row { width: 100%; text-align: left; }
+.readiness-row > .state-glyph, .readiness-summary > .state-glyph { align-self: center; flex: none; }
+.readiness-label { color: var(--text-2); }
+.readiness-value { flex: 1; min-width: 0; overflow-wrap: anywhere; text-align: right; }
+button.readiness-row { border: 0; padding: 0; background: transparent; color: inherit; font: inherit; cursor: pointer; }
+button.readiness-row:hover, button.readiness-row:focus-visible { background: var(--raised); }
+.readiness-check { display: block; margin-left: 21px; text-align: left; overflow-wrap: anywhere; }
 .details-label { font-size: var(--ui-font-small); font-weight: 500; color: var(--text-2); }
 .turn-snapshots { margin-top: 8px; font-size: var(--ui-font-small); }
 .turn-snapshots label { display: grid; gap: 3px; }

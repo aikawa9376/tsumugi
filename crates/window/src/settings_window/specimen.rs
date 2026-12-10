@@ -40,6 +40,24 @@ pub(super) fn Specimen(placed: Placed) -> Element {
     }
     match component {
         Component::Session => session(),
+        Component::Readiness => rsx! {
+            div { class: "details-block readiness",
+                div { class: "readiness-summary",
+                    span { class: "state-glyph wait", IconView { icon: Icon::AlertTriangle, size: 14 } }
+                    strong { "1 warning" }
+                }
+                div { class: "readiness-row",
+                    span { class: "state-glyph wait", IconView { icon: Icon::AlertTriangle, size: 14 } }
+                    span { class: "readiness-label", "Working copy" }
+                    span { class: "readiness-value", "2 changed, 1 untracked" }
+                }
+                div { class: "readiness-row",
+                    span { class: "state-glyph done", IconView { icon: Icon::Check, size: 14 } }
+                    span { class: "readiness-label", "Gate" }
+                    span { class: "readiness-value", "Passed" }
+                }
+            }
+        },
         Component::Section => rsx! {},
         Component::Change => change(),
         Component::Timeline => timeline(),

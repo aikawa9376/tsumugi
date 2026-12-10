@@ -347,6 +347,10 @@ pub fn update(state: &mut ViewState, msg: Msg) -> Vec<Effect> {
         Msg::DetailsTab(tab) => details::show_tab(&mut state.details, tab),
         Msg::DetailsTabStep(delta) => details::step_tab(&mut state.details, delta),
         Msg::DetailsShowComponent(c) => details::show_component(&mut state.details, c),
+        Msg::OpenWorktreeCleanup { environment, path } => crate::worktree::cleanup_open(
+            state,
+            &crate::tree::nav::Item::Worktree(environment, path),
+        ),
         Msg::DetailsKey(details::Key::Discard) => overlay::ask_discard(state),
         Msg::DetailsKey(details::Key::Amend) => overlay::ask_rewrite(state, true),
         Msg::DetailsKey(details::Key::ForcePush) => overlay::ask_rewrite(state, false),

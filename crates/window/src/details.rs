@@ -11,6 +11,7 @@ mod overview;
 mod panel;
 mod parts;
 mod process;
+mod readiness;
 mod subagent;
 mod timeline;
 mod turn_snapshots;

@@ -477,11 +477,9 @@ fn watched(state: &mut ViewState, effects: &mut Vec<Effect>) {
 /// What the window shows that the host of `environment` keeps read.
 pub(crate) fn sight(state: &ViewState, environment: &EnvironmentId) -> Sight {
     let shown = content::shown_environment(state) == *environment;
-    let mut shown_part = if shown {
-        Sight {
-            commands: prompt::commands_sight(state),
-            ..details::sight(&state.details)
-        }
+    let described = state.details.shown.environment == *environment;
+    let mut shown_part = if described {
+        details::sight(&state.details)
     } else {
         // The foot of the details tells the machine of the environment the
         // tree is at, which its host samples while the details are read.
@@ -494,6 +492,9 @@ pub(crate) fn sight(state: &ViewState, environment: &EnvironmentId) -> Sight {
             ..Sight::default()
         }
     };
+    if shown {
+        shown_part.commands = prompt::commands_sight(state);
+    }
     for tab in state.content.windows.shown() {
         if let Tab::Diff {
             environment: e,
@@ -584,7 +585,7 @@ pub(crate) fn sight(state: &ViewState, environment: &EnvironmentId) -> Sight {
             .then(|| details::meters(&state.details).unwrap_or(UsageSettings::NONE)),
         tree: {
             let mut tree = tree::sight(&state.tree, environment);
-            if shown
+            if described
                 && let Some(root) =
                     details::pulls_wanted(&state.details, state.hosts.work(environment))
             {

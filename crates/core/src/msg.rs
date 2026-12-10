@@ -357,6 +357,11 @@ pub enum Msg {
     DetailsTabStep(isize),
     /// The tab that shows this component was asked for.
     DetailsShowComponent(Component),
+    /// Open Cleanup for the repository that holds the worktree.
+    OpenWorktreeCleanup {
+        environment: EnvironmentId,
+        path: PathBuf,
+    },
     /// A key was pressed on the panel.
     DetailsKey(details::Key),
     /// A row of the overview was clicked.
