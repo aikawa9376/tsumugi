@@ -487,11 +487,12 @@ fn the_android_core_browses_reads_and_sends_images_to_a_session_through_the_pair
         let info = link::info(&remote).await.unwrap();
         let (select, selected) = tokio::sync::watch::channel(None);
         let (_usage, usage_wanted) = tokio::sync::watch::channel(false);
+        let (_session_usage, session_usage_wanted) = tokio::sync::watch::channel(false);
         let (told, mut updates) = tokio::sync::mpsc::unbounded_channel();
         let watching = {
             let (remote, info) = (remote.clone(), info.clone());
             tokio::spawn(async move {
-                link::watch(&remote, &info, selected, usage_wanted, |shown| {
+                link::watch(&remote, &info, selected, usage_wanted, session_usage_wanted, |shown| {
                     if let Some(shown) = shown {
                         let session = shown.work().tree.sessions().iter()
                             .find(|s| s.name == "phone-test").cloned();
@@ -941,11 +942,12 @@ fn the_android_core_lists_saves_and_groups_issues_and_tasks_through_the_paired_g
         let info = link::info(&remote).await.unwrap();
         let (_select, selected) = tokio::sync::watch::channel(None);
         let (_usage, usage_wanted) = tokio::sync::watch::channel(false);
+        let (_session_usage, session_usage_wanted) = tokio::sync::watch::channel(false);
         let (told, mut boards) = tokio::sync::mpsc::unbounded_channel();
         let watching = {
             let (remote, info) = (remote.clone(), info.clone());
             tokio::spawn(async move {
-                link::watch(&remote, &info, selected, usage_wanted, |shown| {
+                link::watch(&remote, &info, selected, usage_wanted, session_usage_wanted, |shown| {
                     if let Some(shown) = shown {
                         let _ = told.send(board(shown.work()));
                     }
