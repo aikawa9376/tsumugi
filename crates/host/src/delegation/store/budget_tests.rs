@@ -162,10 +162,15 @@ fn missing_tokens_and_unpriced_models_do_not_reach_a_cost_limit() {
         ..Limits::default()
     };
     let (id, _) = store.register_with_limits(worker, limits).unwrap();
+    let mixed = ConversationStats {
+        token_pricing: Some(tsumugi_model::TokenPricing::Unattributed),
+        ..saw(4, Some(2_000_000), "claude-opus-4-7")
+    };
     for stats in [
         saw(1, None, "claude-opus-4-7"),
         saw(2, Some(1_000_000), "unpriced"),
         saw(3, Some(1_001_000), "claude-opus-4-7"),
+        mixed,
     ] {
         assert!(
             store

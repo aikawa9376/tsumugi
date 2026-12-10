@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 
 use serde::{Deserialize, Serialize};
-use tsumugi_model::{ConversationStats, SessionId, Tokens, cost};
+use tsumugi_model::{ConversationStats, SessionId, Tokens};
 
 use super::MessageId;
 
@@ -121,10 +121,11 @@ impl Budget {
             self.tokens = Some(greater_tokens(tokens, previous));
             let added = added_tokens(tokens, previous);
             self.allowance.tokens = self.allowance.tokens.saturating_add(added.total());
-            stats
-                .model
-                .as_deref()
-                .and_then(|model| cost::estimate(model, added))
+            ConversationStats {
+                tokens: Some(added),
+                ..stats.clone()
+            }
+            .estimated_cost()
         });
         if let Some(cost) = cost {
             self.allowance.cost_usd += cost;
@@ -171,6 +172,7 @@ fn greater_tokens(current: Tokens, previous: Tokens) -> Tokens {
         input: current.input.max(previous.input),
         output: current.output.max(previous.output),
         cached: current.cached.max(previous.cached),
+        cache_write: current.cache_write.max(previous.cache_write),
     }
 }
 
@@ -178,6 +180,11 @@ fn added_tokens(current: Tokens, previous: Tokens) -> Tokens {
     Tokens {
         input: current.input.saturating_sub(previous.input),
         output: current.output.saturating_sub(previous.output),
-        cached: current.cached.saturating_sub(previous.cached),
+        cached: current
+            .cached
+            .map(|count| count.saturating_sub(previous.cached.unwrap_or_default())),
+        cache_write: current
+            .cache_write
+            .map(|count| count.saturating_sub(previous.cache_write.unwrap_or_default())),
     }
 }

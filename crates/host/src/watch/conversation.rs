@@ -50,7 +50,12 @@ pub(super) async fn watch(mut watched: Watched) {
             let mut kept = std::mem::take(&mut thumbs);
             let read = crate::environment::spawn_blocking(move || {
                 let mut reader = reader;
-                let (links, stats) = sample_conversation(&mut *reader, overview);
+                let (links, stats) = if transcript {
+                    let links = reader.read();
+                    (overview.then_some(links), reader.stats())
+                } else {
+                    sample_conversation(&mut *reader, overview)
+                };
                 let messages = transcript.then(|| {
                     let messages = reader.messages();
                     let pictures = crate::transcript_pictures::kept(
@@ -141,7 +146,7 @@ async fn reader_of(session: &Session) -> Option<Reader> {
 /// records since the watcher's last read.
 pub(crate) async fn stats_at_stop(session: &Session) -> Option<ConversationStats> {
     let mut reader = reader_of(session).await?;
-    crate::environment::spawn_blocking(move || sample_conversation(&mut *reader, false).1)
+    crate::environment::spawn_blocking(move || reader.refresh_stats())
         .await
         .ok()
 }
@@ -232,9 +237,12 @@ fn sample_conversation(
     reader: &mut dyn ConversationReader,
     overview: bool,
 ) -> (Option<Links>, ConversationStats) {
-    let links = reader.read();
-    let stats = reader.stats();
-    (overview.then_some(links), stats)
+    if overview {
+        let links = reader.read();
+        (Some(links), reader.stats())
+    } else {
+        (None, reader.refresh_stats())
+    }
 }
 
 #[cfg(test)]
