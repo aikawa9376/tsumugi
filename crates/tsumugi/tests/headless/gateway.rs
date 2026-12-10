@@ -947,11 +947,18 @@ fn the_android_core_lists_saves_and_groups_issues_and_tasks_through_the_paired_g
         let watching = {
             let (remote, info) = (remote.clone(), info.clone());
             tokio::spawn(async move {
-                link::watch(&remote, &info, selected, usage_wanted, session_usage_wanted, |shown| {
-                    if let Some(shown) = shown {
-                        let _ = told.send(board(shown.work()));
-                    }
-                })
+                link::watch(
+                    &remote,
+                    &info,
+                    selected,
+                    usage_wanted,
+                    session_usage_wanted,
+                    |shown| {
+                        if let Some(shown) = shown {
+                            let _ = told.send(board(shown.work()));
+                        }
+                    },
+                )
                 .await
             })
         };
