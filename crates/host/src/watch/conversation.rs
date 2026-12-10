@@ -223,6 +223,19 @@ async fn reader_of(session: &Session) -> Option<Reader> {
     tsumugi_agents::adapter(session.agent).transcript(&started, &crate::paths::home(), session)
 }
 
+/// Read the same queue that the phone lists, afresh for a request to send it.
+pub(crate) async fn still_has_queued(session: &Session) -> Option<bool> {
+    let mut reader = reader_of(session).await?;
+    crate::environment::spawn_blocking(move || {
+        reader.stamp()?;
+        reader.read();
+        Some(!reader.queued().is_empty())
+    })
+    .await
+    .ok()
+    .flatten()
+}
+
 /// The latest usage at a stop hook, where the agent may have written new
 /// records since the watcher's last read.
 pub(crate) async fn stats_at_stop(session: &Session) -> Option<ConversationStats> {

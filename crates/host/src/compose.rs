@@ -5,8 +5,9 @@
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-use tsumugi_model::Agent;
+use tsumugi_model::{Agent, Key};
 use tsumugi_protocol::{Composed, Typing};
+use tsumugi_term::Input;
 
 /// How long a program is left after `!` before the command is pasted, and
 /// after the prompt before Enter.
@@ -94,12 +95,55 @@ pub fn image_pastes<'a>(
     tsumugi_core::prompt::chips::image_steps(agent, shell, pastes, typing)
 }
 
-/// Whether the screen of Claude Code shows a message waiting in its queue,
-/// which it marks with the key that sends it now.
-pub fn queue_waits(screen: &[String]) -> bool {
-    screen
-        .iter()
-        .any(|line| line.contains("ctrl+enter to send now"))
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum QueueSendNow {
+    Keys(Vec<Input>),
+    ScrolledUp,
+    Unavailable(&'static str),
+    Hidden,
+}
+
+/// What the current Claude Code screen offers for sending its queue.
+pub(crate) fn queue_send_now(screen: &[String]) -> QueueSendNow {
+    let ctrl = |name| Input::Key(Key::new(name).ctrl());
+    for line in screen.iter().rev() {
+        let line = line.trim();
+        let hint = line.strip_prefix('⎿').map_or(line, str::trim_start);
+        let queued = hint.strip_prefix("Queued · ");
+        let keys = match queued.unwrap_or(hint) {
+            "ctrl+enter to send now" => vec![ctrl("Enter")],
+            "ctrl+x ctrl+s to send now" => vec![ctrl("x"), ctrl("s")],
+            "held" if queued.is_some() => {
+                return QueueSendNow::Unavailable("Claude Code is holding the queued messages");
+            }
+            "click to send now" => {
+                return QueueSendNow::Unavailable(
+                    "Claude Code requires a click to send these queued messages",
+                );
+            }
+            _ if queued.is_some() => {
+                return QueueSendNow::Unavailable("Claude Code's Send now shortcut is unavailable");
+            }
+            _ => continue,
+        };
+        return QueueSendNow::Keys(keys);
+    }
+    // In fullscreen, the queue scrolls with the transcript while the prompt
+    // still tells us it is there. Use only a scroll shortcut Claude shows.
+    let can_scroll = screen.iter().any(|line| {
+        line.rsplit_once("Jump to bottom ")
+            .is_some_and(|(_, hint)| hint.trim_end().eq_ignore_ascii_case("(ctrl+end) ↓"))
+    });
+    let can_edit = screen.iter().any(|line| {
+        line.trim_start()
+            .strip_prefix('❯')
+            .is_some_and(|prompt| prompt.trim() == "Press up to edit queued messages")
+    });
+    if can_scroll && can_edit {
+        QueueSendNow::ScrolledUp
+    } else {
+        QueueSendNow::Hidden
+    }
 }
 
 /// How long an image pasted is waited for to show as a chip before the
@@ -217,14 +261,74 @@ mod tests {
 
     #[test]
     fn a_queued_message_is_told_by_the_key_claude_code_draws_for_it() {
-        let screen = |lines: &[&str]| lines.iter().map(|l| l.to_string()).collect::<Vec<_>>();
-        assert!(queue_waits(&screen(&[
-            "❯ say one",
-            "  ⎿  Queued · ctrl+enter to send now"
-        ])));
-        assert!(!queue_waits(&screen(&[
-            "❯ Press up to edit queued messages"
-        ])));
+        let keys = QueueSendNow::Keys(vec![Input::Key(Key::new("Enter").ctrl())]);
+        for hint in [
+            "  ⎿  Queued · ctrl+enter to send now",
+            "  ctrl+enter to send now",
+        ] {
+            let screen = ["❯ say one", hint].map(str::to_owned);
+            assert_eq!(queue_send_now(&screen), keys);
+        }
+        for line in [
+            "❯ Press up to edit queued messages",
+            "❯ Explain ctrl+enter to send now",
+        ] {
+            assert_eq!(queue_send_now(&[line.to_owned()]), QueueSendNow::Hidden);
+        }
+    }
+
+    #[test]
+    fn a_foreground_bash_queue_can_show_the_send_now_chord() {
+        let screen = [
+            "  Printing start marker, sleeping 105 seconds, printing end marker · 2s",
+            "  ⎿  $ printf \"ALTERNATE_START\\n\"; sleep 105; printf \"ALTERNATE_END\\n\" (3s · 1 line)",
+            "",
+            "❯ Queued alternate binding. Reply only QUEUE_ALTERNATE.",
+            "  ⎿  Queued · ctrl+x ctrl+s to send now",
+            "",
+            "❯\u{a0}Press up to edit queued messages",
+        ]
+        .map(str::to_owned);
+        assert_eq!(
+            queue_send_now(&screen),
+            QueueSendNow::Keys(vec![
+                Input::Key(Key::new("x").ctrl()),
+                Input::Key(Key::new("s").ctrl()),
+            ])
+        );
+    }
+
+    #[test]
+    fn a_fullscreen_queue_can_be_scrolled_out_of_view() {
+        let screen = [
+            "  36",
+            "  37                                           Jump to bottom (ctrl+end) ↓",
+            "",
+            "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "❯\u{a0}Press up to edit queued messages",
+            "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "  ⏵⏵ bypass permissions on (shift+tab to cycle) · esc to interrupt",
+        ]
+        .map(str::to_owned);
+        assert_eq!(queue_send_now(&screen), QueueSendNow::ScrolledUp);
+        assert_eq!(queue_send_now(&screen[..3]), QueueSendNow::Hidden);
+    }
+
+    #[test]
+    fn a_held_or_click_only_message_still_waits_in_claude_code_s_queue() {
+        for (hint, reason) in [
+            (
+                "Queued · held",
+                "Claude Code is holding the queued messages",
+            ),
+            (
+                "Queued · click to send now",
+                "Claude Code requires a click to send these queued messages",
+            ),
+        ] {
+            let screen = ["❯ reply later".to_owned(), format!("  ⎿  {hint}")];
+            assert_eq!(queue_send_now(&screen), QueueSendNow::Unavailable(reason));
+        }
     }
 
     #[test]
