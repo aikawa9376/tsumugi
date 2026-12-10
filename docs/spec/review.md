@@ -96,6 +96,28 @@ numbers. A comment that does not is marked outdated and listed after the diff
 with the lines it was made on. It is never moved to other lines. Only you
 resolve a comment, to fold it away, and you can open it again.
 
+## Guided review
+
+On request, an agent can write a short summary and an ordered guide to the
+change open in a diff tab. The work host keeps one guide per worktree and
+change. By default the diff tab compares the worktree against its branch's
+base. Switching to another change reads its own guide.
+
+The host checks saved guides against the current diff and names the files
+whose diffs changed, were added or went away. A stale guide is still kept.
+Successful generation replaces the guide for that change. A failed attempt
+leaves it alone.
+
+A guide's content is JSON. `summary` is a string with two or three nonempty
+lines. `sections` is an array in reading order. Each section has a `title`, a
+`kind` (`core`, `supporting`, `glue` or `test`), an `explanation` and an
+`items` array. Each item has a worktree-relative `path` from the changed files
+and may name `hunks`, an array of hunk numbers starting at one within the
+file's line diff. Leaving out `hunks` names the whole file, including changes
+without line hunks. The saved guide adds `rev` for the change and `digests`
+for every file in it, including files the guide leaves out. The host supplies
+those fields and returns the freshness judgment separately.
+
 ## Sending
 
 Sending shows the prompt first: one text naming, for every comment not
@@ -131,6 +153,10 @@ is not marked as sent.
   each remark's author and links the thread.
 - The threads of a branch's pull request are read from its head's owner only.
 - A viewed mark goes once the file's diff changes, and stays while it does not.
+- A guide round-trips with its reading order, hunk references and change.
+- A guide is stale when a file changes, is added or goes away.
+- A guide is kept, replaced and deleted only for its own worktree and change.
+- Generating from invalid guide content leaves the prior guide alone.
 - A write marks the lines it changed or added and no other.
 - A person's edit turns the line back, and undoing it brings the mark back.
 - A line moved keeps who wrote it.
