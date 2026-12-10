@@ -167,12 +167,14 @@ fn claude_visible(live: &Live, screen: &[String]) -> bool {
         .iter()
         .rposition(|line| line.starts_with("───────────────────"))
         .map_or(preceding.len().saturating_sub(30), |at| at + 1);
+    // Claude Code wraps a long question wherever the row ends, inside a word
+    // when the text has no spaces (Japanese), so rows are compared with every
+    // space taken out rather than joined with one.
+    let normalized = |text: &str| text.split_whitespace().collect::<String>();
     let body = preceding[start..]
         .iter()
-        .flat_map(|line| line.split_whitespace())
-        .collect::<Vec<_>>()
-        .join(" ");
-    let normalized = |text: &str| text.split_whitespace().collect::<Vec<_>>().join(" ");
+        .map(|line| normalized(line))
+        .collect::<String>();
     let prompt = normalized(&first.text);
     if prompt.is_empty() {
         return false;

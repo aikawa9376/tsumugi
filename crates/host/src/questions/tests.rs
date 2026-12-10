@@ -236,3 +236,24 @@ fn claude_confirms_the_structured_question_in_the_open_dialog() {
         &screen(&actual.replace("Slow", "Sometimes"))
     ));
 }
+
+#[test]
+fn claude_confirms_a_question_wrapped_inside_a_word() {
+    let call = tsumugi_agents::links::call_message(
+        "toolu_question",
+        "AskUserQuestion",
+        &json!({"questions":[{"header":"マージ","question":"検証が終わりました。main を取り込んでマージしますか？","multiSelect":false,
+            "options":[{"label":"マージする","description":"main にマージする"},{"label":"まだしない","description":"残す"}]}]}),
+        None,
+    );
+    let live = find(Agent::Claude, &[call], &[]).unwrap();
+    let separator = "─".repeat(45);
+    let wrapped = format!(
+        "{separator}\n  検証が終わりました。main を取り込\n  んでマージしますか？\n\n❯ 1. マージする\n     main にマージする\n  2. まだしない\n     残す\n  3. Type something\n\n  Enter to select · Esc to cancel"
+    );
+    assert!(claude_visible(&live, &screen(&wrapped)));
+    assert!(!claude_visible(
+        &live,
+        &screen(&wrapped.replace("まだしない", "あとで"))
+    ));
+}
