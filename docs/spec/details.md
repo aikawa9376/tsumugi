@@ -447,6 +447,22 @@ Claude Code, Codex, Pi and OpenCode, is kept for as long as the session's
 record is, and goes on with the session when it is brought back. A session
 whose agent never recorded one has an empty Timeline.
 
+An agent that keeps a plan in a tool of its own need not also call Tsumugi's:
+that plan is followed onto the timeline as one tree of its items, with their
+statuses, as the agent writes it. Claude Code and OpenCode are followed as each
+call ends; Codex and Antigravity as their turn ends or their next model call
+begins, from their transcripts. A list the agent writes whole replaces the
+tree, and an unchanged list changes nothing; a tool that creates, changes or
+deletes one item changes that task. An item the agent cancelled or deleted is
+not shown, and a plan a subagent keeps is not the session's. Pi has no plan tool
+of its own and records only through Tsumugi's. Once a session records
+with Tsumugi's own tool, only that is shown: the tree followed so far is
+removed, and later calls of the agent's own tool add nothing. A session that
+reports how its work ended ([sessions that open sessions](opening-sessions.md#what-a-session-can-do))
+has its timeline settled to match: its summary becomes the note of each tree
+settled, a success completes every task not completed, and a failure blocks
+the tasks in progress and leaves those not started.
+
 Each tree is a card: its title, its status, a bar split into what is
 completed, in progress, blocked and not started, the share completed, how
 many of its leaf tasks are completed and how long it has taken, until it was
@@ -469,6 +485,23 @@ completed task counts whole whatever its steps or reported percentage say. A
 tree is completed once every leaf task is, or its top task is; blocked while a
 leaf task is blocked; in progress once a leaf task is in progress or
 completed; and not started otherwise.
+
+### Tests
+
+- a list of items written whole becomes one tree of tasks with the items' titles and statuses
+- the same list written again adds nothing to the history, and an item still in it keeps its history
+- an item taken out of a list, or cancelled, leaves the tree, and one added joins it
+- an item created, changed or deleted by itself changes only its task
+- each agent's own plan tool is read into tasks: Claude Code's todo and task tools, Codex's plan, Antigravity's steps and OpenCode's todos
+- a call made inside a subagent changes nothing
+- a plan followed from a transcript is read as a turn ends or a model call begins, and one already read is not read twice
+- a session that never recorded and whose agent kept a plan has a timeline that is not empty
+- the first call of Tsumugi's own tool removes the followed tree, and the agent's own tool then adds nothing
+- Tsumugi's own tool refuses a task id of the followed tree
+- a report that succeeded completes the tasks in progress and not started, and records its summary on the top task of each tree it settles
+- a report that failed blocks the tasks in progress with the summary as their note, and leaves those not started
+- a report that is refused changes nothing, and a timeline with nothing unfinished is left as it is
+- the timeline settled by a report counts the followed tree and the agent's own tasks alike
 
 ## In a git repository
 
