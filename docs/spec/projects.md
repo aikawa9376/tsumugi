@@ -91,6 +91,12 @@ worktrees is saved as a task of the project too
 
 Opening a saved issue shows its request and offers editing before it starts.
 
+A started task's details show consumption from its leader and the sessions
+that worked in the task's folder or its worktrees, including sessions that
+have ended. The figures add recorded tokens and estimated costs. They show
+how many sessions have no token records and how many have usage that cannot be
+priced, so a partial total can be told apart from a complete one.
+
 `task.stop` on a task's row ends, after asking, what runs for it: its leader
 and the sessions and terminals of its folder and its worktrees, which stay.
 `task.hide` takes a task off the lists once nothing works on it, as the X of its
@@ -268,6 +274,12 @@ its last project, or of one archived, is listed as a project of its own
 again until it is removed from the tree.
 
 ## Tests
+
+- a task counts its leader and sessions in its folder and worktrees, including ended sessions
+- resuming the same conversation does not count its transcript twice in a task
+- a task counts sessions with no token records and sessions whose usage cannot be priced
+- a task with no recorded consumption shows no token or cost figures
+- a peer before the consumption feature receives no task consumption
 
 - an alias is a plain directory name
 - an alias cannot take the name of a file Tsumugi writes

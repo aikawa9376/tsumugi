@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 use tsumugi_model::links::Links;
 use tsumugi_model::repository::{Listing, Revision, Spot};
 use tsumugi_model::usage::Limit;
-use tsumugi_model::{Agent, ConversationStats, Note, Port, Process};
+use tsumugi_model::{Agent, ConversationStats, Note, Port, Process, TaskUsage};
 
 use crate::work::set;
 use crate::{CommandsSight, HostPath, PastSight, PickSight, TreeSight};
@@ -41,6 +41,9 @@ pub struct Sight {
     /// The worktree shown and each spot of its repository the panel lists.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub repositories: Vec<RepositorySight>,
+    /// The task whose recorded consumption its details show.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub task_usage: Option<String>,
     /// The account whose usage the panel shows.
     pub usage: Option<Account>,
     /// Whether the details list the environment's agents, with the usage of
@@ -115,6 +118,9 @@ pub struct DetailsWork {
     pub sessions: BTreeMap<String, SessionRead>,
     /// By the worktree, one for each spot read.
     pub repositories: BTreeMap<PathBuf, Vec<RepositoryRead>>,
+    /// Recorded consumption, by task id.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub task_usage: BTreeMap<String, TaskUsage>,
     /// Each account's usage limits.
     #[serde(with = "crate::wire::pairs")]
     pub usage: BTreeMap<Account, Vec<Limit>>,
@@ -352,6 +358,11 @@ pub enum DetailsChange {
         session: String,
         read: Option<TurnSnapshotsRead>,
     },
+    /// Recorded consumption of a task, or none when it leaves sight.
+    TaskUsage {
+        task: String,
+        usage: Option<TaskUsage>,
+    },
     /// The host no longer reads `session`; what it read is gone.
     SessionLeft {
         session: String,
@@ -411,6 +422,14 @@ impl DetailsWork {
                 held.queued = queued;
                 changed
             }
+            DetailsChange::TaskUsage { task, usage } => match usage {
+                Some(usage) if self.task_usage.get(&task) == Some(&usage) => false,
+                Some(usage) => {
+                    self.task_usage.insert(task, usage);
+                    true
+                }
+                None => self.task_usage.remove(&task).is_some(),
+            },
             DetailsChange::Conversation {
                 session,
                 conversation,

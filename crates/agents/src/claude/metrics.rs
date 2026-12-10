@@ -30,21 +30,21 @@ impl Collector {
                     self.stats.model = Some(model.into());
                 }
                 let usage = &message["usage"];
-                if usage.is_object()
-                    && let Some(id) = message["id"].as_str().or_else(|| record["uuid"].as_str())
+                let n = |key: &str| usage[key].as_u64();
+                if let Some(id) = message["id"].as_str().or_else(|| record["uuid"].as_str())
+                    && let Some(next) = Tokens::from_fresh_input(
+                        n("input_tokens"),
+                        n("output_tokens"),
+                        n("cache_read_input_tokens"),
+                        n("cache_creation_input_tokens"),
+                    )
                 {
-                    let n = |key: &str| usage[key].as_u64().unwrap_or(0);
-                    let next = Tokens {
-                        input: n("input_tokens")
-                            .saturating_add(n("cache_read_input_tokens"))
-                            .saturating_add(n("cache_creation_input_tokens")),
-                        output: n("output_tokens"),
-                        cached: n("cache_read_input_tokens"),
-                    };
+                    self.stats.note_token_model();
                     let held = self.messages.entry(id.into()).or_default();
                     held.input = held.input.max(next.input);
                     held.output = held.output.max(next.output);
                     held.cached = held.cached.max(next.cached);
+                    held.cache_write = held.cache_write.max(next.cache_write);
                 }
                 if let Some(parts) = message["content"].as_array() {
                     for part in parts {
@@ -97,9 +97,7 @@ impl Collector {
                 self.messages
                     .values()
                     .fold(Tokens::default(), |mut total, n| {
-                        total.input = total.input.saturating_add(n.input);
-                        total.output = total.output.saturating_add(n.output);
-                        total.cached = total.cached.saturating_add(n.cached);
+                        total.accumulate(*n);
                         total
                     }),
             );
@@ -128,7 +126,11 @@ mod tests {
         collector.feed(&json!({"type":"assistant","message":{"id":"m2","usage":{"input_tokens":5,"output_tokens":2}}}));
         let stats = collector.stats();
         let tokens = stats.tokens.unwrap();
-        assert_eq!((tokens.input, tokens.output, tokens.cached), (65, 10, 20));
+        assert_eq!(
+            (tokens.input, tokens.output, tokens.cached),
+            (65, 10, Some(20))
+        );
+        assert_eq!(tokens.cache_write, Some(30));
         assert_eq!(stats.model.as_deref(), Some("claude-test"));
         assert_eq!(stats.tool_calls, 1);
     }

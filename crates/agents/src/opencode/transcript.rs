@@ -32,7 +32,8 @@ const SETTLED_AFTER: Duration = Duration::from_secs(3);
 
 /// When the database was last written as of an export, and when that export
 /// was asked for.
-type Asked = (Vec<Option<SystemTime>>, Instant);
+type FileStamp = Option<(SystemTime, u64)>;
+type Asked = (Vec<FileStamp>, Instant);
 
 /// An export running apart from the reader: what it was asked for at, and
 /// the conversation as it was exported, if it was.
@@ -96,10 +97,13 @@ impl Transcript {
         if self.running.is_some() {
             return;
         }
-        let written: Vec<Option<SystemTime>> = self
+        let written: Vec<FileStamp> = self
             .database()
             .iter()
-            .map(|file| std::fs::metadata(file).and_then(|m| m.modified()).ok())
+            .map(|file| {
+                let metadata = std::fs::metadata(file).ok()?;
+                Some((metadata.modified().ok()?, metadata.len()))
+            })
             .collect();
         let last = self
             .exported
@@ -112,7 +116,12 @@ impl Transcript {
             .map(String::from)
             .to_vec();
         let start = crate::launch_in(&self.context, args, Vec::new());
-        let cwd = self.cwd.clone();
+        let cwd = self
+            .cwd
+            .ancestors()
+            .find(|dir| dir.is_dir())
+            .unwrap_or(&self.home)
+            .to_path_buf();
         self.running = Some(std::thread::spawn(move || {
             let asked = (written, Instant::now());
             let exported = match super::cli::ask_blocking(start, &cwd, super::cli::ASKED_FOR) {
@@ -212,11 +221,7 @@ impl Transcript {
 /// say and how long ago. A database that keeps changing is some conversation
 /// of the login at work, maybe another one, so it is exported at most once
 /// in [`BUSY_FOR`], and once more as soon as the writing stops.
-fn due(
-    last: Option<(&[Option<SystemTime>], Duration)>,
-    written: &[Option<SystemTime>],
-    now: SystemTime,
-) -> bool {
+fn due(last: Option<(&[FileStamp], Duration)>, written: &[FileStamp], now: SystemTime) -> bool {
     let Some((was, ago)) = last else {
         return true;
     };
@@ -226,6 +231,7 @@ fn due(
     let quiet = written
         .iter()
         .flatten()
+        .map(|(modified, _)| modified)
         .max()
         .and_then(|newest| now.duration_since(*newest).ok());
     ago >= BUSY_FOR || quiet.is_some_and(|quiet| quiet >= SETTLED_AFTER)
@@ -237,12 +243,13 @@ fn count(stats: &mut ConversationStats, message: &Value) {
         stats.model = Some(model.into());
     }
     let used = &message["tokens"];
-    if used.is_object() {
-        let n = |value: &Value| value.as_u64().unwrap_or(0);
-        let tokens = stats.tokens.get_or_insert_with(Tokens::default);
-        tokens.input += n(&used["input"]) + n(&used["cache"]["read"]) + n(&used["cache"]["write"]);
-        tokens.output += n(&used["output"]);
-        tokens.cached += n(&used["cache"]["read"]);
+    if let Some(tokens) = Tokens::from_fresh_input(
+        used["input"].as_u64(),
+        used["output"].as_u64(),
+        used["cache"]["read"].as_u64(),
+        used["cache"]["write"].as_u64(),
+    ) {
+        stats.accumulate_tokens(tokens);
     }
 }
 
@@ -265,6 +272,11 @@ impl ConversationReader for Transcript {
     }
     fn stats(&self) -> ConversationStats {
         self.stats.clone()
+    }
+
+    fn refresh_stats(&mut self) -> tsumugi_model::ConversationStats {
+        self.refresh();
+        self.stats()
     }
 
     fn read(&mut self) -> Links {
@@ -374,7 +386,8 @@ mod tests {
             Some(Tokens {
                 input: 14,
                 output: 6,
-                cached: 4
+                cached: Some(4),
+                cache_write: Some(0),
             })
         );
     }
@@ -413,8 +426,8 @@ mod tests {
     #[test]
     fn a_busy_database_is_exported_at_most_once_in_a_while_and_again_once_it_settles() {
         let at = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
-        let then = [Some(at), Some(at)];
-        let written = [Some(at + Duration::from_secs(5)), Some(at)];
+        let then = [Some((at, 0)), Some((at, 0))];
+        let written = [Some((at + Duration::from_secs(5), 0)), Some((at, 0))];
         let unknown = [None, None];
         let just = Duration::from_secs(1);
         let busy = at + Duration::from_secs(5);

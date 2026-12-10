@@ -136,6 +136,7 @@ internal fun App(
                         screen.machine?.let { pickImage(ImageTarget.Issue(slot.key(it)), source) }
                     },
                     removeImage = model::removeIssueAttachment,
+                    showTaskUsage = model::showTaskUsage,
                 ),
                 onDraft = model::edit,
                 onPickImage = { session, source -> pickImage(ImageTarget.Prompt(session), source) },

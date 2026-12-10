@@ -83,8 +83,8 @@ window or such a row is described.
   machine's loopback, so `localhost` there is never taken for `localhost`
   here. Forwards end with the connection to the work machine, and none opens
   a port on the work machine's network. It lists nothing where nothing listens.
-- **about** — the facts that change little: the tokens the whole
-  conversation has used, its prompt and tool call counts, the profile and the
+- **about** — the facts that change little: the whole conversation’s
+  recorded consumption, its prompt and tool call counts, the profile and the
   login it started from, the workspace and the worktree, and the
   conversation's ID. Copying a fact copies its value. What was not reported
   is left out.
@@ -425,9 +425,22 @@ limits, and its rows say it is not polled. A login that is logged out, and
 one whose ask got no answer, are shown as such rather than with the numbers
 last read.
 
-A conversation whose agent records its tokens, with a model Tsumugi knows the
-prices of, shows an estimated cost beside them, marked as inferred from those
-prices; a model it does not know is not priced.
+A conversation shows its recorded input and output tokens, with cache reads
+and writes where the agent reports them. The input total includes both kinds
+of cache tokens. An agent that reports no tokens has no consumption figures.
+Where the recorded model can be priced, the conversation shows an estimated
+cost marked as inferred from the local price table.
+
+The details of a started project task show the [task’s total
+consumption](projects.md#tasks) where it could be read.
+
+### Tests
+
+- a conversation lists recorded cache reads and writes within total input
+- a priced conversation shows its estimated cost as inferred
+- a conversation with an unpriced model shows its tokens and omits cost
+- a conversation without token records shows no consumption
+- a peer before the consumption feature receives the earlier conversation fields
 
 ## Following what is read
 

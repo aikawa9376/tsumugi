@@ -39,6 +39,8 @@ pub(crate) fn spawn_failure(error: &tsumugi_term::Error) -> String {
 
 #[derive(Debug, Clone, Default)]
 pub struct StartRequest {
+    /// The resolved limits of a supervised launch.
+    pub limits: crate::delegation::budget::Limits,
     /// A local issue reserved for this session, linked before its program starts.
     pub local_issue: Option<String>,
     /// The attempt at `local_issue` it is, by its number; none when it

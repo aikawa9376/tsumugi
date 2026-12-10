@@ -11,6 +11,7 @@ pub use tsumugi_model::{MessageId, SessionId};
 pub mod app;
 pub(crate) mod awaiting;
 pub mod bridge;
+pub mod budget;
 pub mod launch;
 pub mod protocol;
 pub(crate) mod reach;

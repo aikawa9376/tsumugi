@@ -13,10 +13,13 @@ use tsumugi_model::{Agent, AgentPermissions, Exit, Rest, SessionCode, TerminalSe
 use super::{Code, Error, Message, MessageId, Readiness, Result, Session, SessionId};
 use crate::settings::Settings;
 
-const SCHEMA_VERSION: i64 = 36;
+const SCHEMA_VERSION: i64 = 37;
+
+use super::budget::{Budget, Limits};
 
 mod attempts;
 mod bots;
+mod budget;
 mod checkpoints;
 mod issues;
 mod order;
@@ -434,6 +437,14 @@ impl Store {
 
     /// Records a session and returns the identity and credential it acts with.
     pub fn register(&mut self, new: NewSession) -> Result<(SessionId, String)> {
+        self.register_with_limits(new, Limits::default())
+    }
+
+    pub fn register_with_limits(
+        &mut self,
+        new: NewSession,
+        limits: Limits,
+    ) -> Result<(SessionId, String)> {
         let transaction = self
             .connection
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -471,6 +482,9 @@ impl Store {
                 code.as_str(),
             ],
         )?;
+        if !limits.is_empty() {
+            budget::save(&transaction, id, &Budget::new(limits))?;
+        }
         transaction.commit()?;
         Ok((id, token))
     }
@@ -776,6 +790,9 @@ impl Store {
     /// Records that the interrupted `id` was brought back as `by`.
     pub fn brought_back(&mut self, id: SessionId, by: SessionId) -> Result<()> {
         let slept = known(&self.connection, id)?.rest == Some(Rest::Hibernated);
+        if let Some(budget) = budget::load(&self.connection, id)? {
+            budget::save(&self.connection, by, &budget)?;
+        }
         if slept {
             // Woken, it goes on being supervised by the session that
             // supervised it, as the same worker.
@@ -921,6 +938,9 @@ impl Store {
             ));
         }
         let id = insert_kind(&transaction, from, to, kind, body)?;
+        if kind == "message" {
+            Self::renew_on_send(&transaction, from, &recipient, id)?;
+        }
         transaction.commit()?;
         Ok(id)
     }
@@ -940,19 +960,7 @@ impl Store {
 
     /// The oldest message waiting for `recipient` while it runs.
     pub fn next_undelivered(&self, recipient: SessionId) -> Result<Option<Message>> {
-        if session(&self.connection, recipient)?.is_none_or(|session| session.ended) {
-            return Ok(None);
-        }
-        self.connection
-            .query_row(
-                &format!(
-                    "SELECT {MESSAGE_COLUMNS} FROM messages WHERE recipient = ?1 AND delivered = 0 AND kind != 'bot_prompt' ORDER BY seq LIMIT 1"
-                ),
-                [recipient.to_string()],
-                read_message,
-            )
-            .optional()?
-            .transpose()
+        waiting_message(&self.connection, recipient)
     }
 
     /// Make a message taken but not handed over wait again.
@@ -965,10 +973,18 @@ impl Store {
     }
 
     pub fn delivered(&mut self, id: MessageId) -> Result<()> {
-        self.connection.execute(
-            "UPDATE messages SET delivered = 1 WHERE id = ?1",
+        let transaction = self
+            .connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let recipient: Option<String> = transaction.query_row(
+            "UPDATE messages SET delivered = 1 WHERE id = ?1 AND delivered = 0 RETURNING recipient",
             [id.to_string()],
-        )?;
+            |row| row.get(0),
+        ).optional()?;
+        if let Some(recipient) = recipient {
+            budget::note_delivery(&transaction, recipient.parse().map_err(Error::storage)?)?;
+        }
+        transaction.commit()?;
         Ok(())
     }
 
@@ -1187,6 +1203,36 @@ fn read_message(row: &rusqlite::Row<'_>) -> rusqlite::Result<Result<Message>> {
     })())
 }
 
+/// A continuation authorized by the supervisor is handed over before the
+/// messages that were already held when the budget stopped.
+fn waiting_message(connection: &Connection, recipient: SessionId) -> Result<Option<Message>> {
+    if session(connection, recipient)?.is_none_or(|session| session.ended) {
+        return Ok(None);
+    }
+    let budget = budget::load(connection, recipient)?;
+    if budget
+        .as_ref()
+        .is_some_and(|budget| !budget.permits_delivery())
+    {
+        return Ok(None);
+    }
+    let first = budget
+        .and_then(|budget| budget.continuation)
+        .map(|id| id.to_string());
+    connection
+        .query_row(
+            &format!(
+                "SELECT {MESSAGE_COLUMNS} FROM messages WHERE recipient = ?1 AND delivered = 0
+                 AND kind != 'bot_prompt'
+                 ORDER BY (id IS ?2) DESC, seq LIMIT 1"
+            ),
+            params![recipient.to_string(), first],
+            read_message,
+        )
+        .optional()?
+        .transpose()
+}
+
 /// A tick of a schedule, sent by no session.
 fn insert_tick(
     connection: &Connection,
@@ -1279,6 +1325,8 @@ fn migrate(connection: &mut Connection) -> Result<()> {
             transaction.execute_batch(REQUESTERS)?;
         } else if version == 35 {
             transaction.execute_batch(turn_snapshots::SCHEMA)?;
+        } else if version == 36 {
+            transaction.execute_batch(budget::SCHEMA)?;
         } else if version == 32 {
             // Databases made at 31 before bots kept connectors skipped the
             // step that creates their table; make it for them.
@@ -1654,7 +1702,7 @@ mod tests {
         assert_eq!(store.known(id).unwrap().name, "legacy");
     }
 
-    fn store() -> (tempfile::TempDir, Store) {
+    pub(super) fn store() -> (tempfile::TempDir, Store) {
         let dir = tempfile::tempdir().unwrap();
         let store = Store::open(&dir.path().join("delegation/state.sqlite3")).unwrap();
         (dir, store)
@@ -1951,7 +1999,7 @@ mod tests {
         }
         {
             let mut store = Store::open(&db).unwrap();
-            assert_eq!(schema(&store.connection).unwrap(), 36);
+            assert_eq!(schema(&store.connection).unwrap(), SCHEMA_VERSION);
             assert!(
                 store
                     .keep_turn_scope(session, &git_dir, dir.path())
@@ -2821,3 +2869,6 @@ PRAGMA user_version = 1;
         assert_eq!(store.timeline_of(&code).unwrap(), [entry(1, "a")]);
     }
 }
+
+#[cfg(test)]
+mod budget_tests;

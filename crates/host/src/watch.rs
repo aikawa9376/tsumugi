@@ -15,10 +15,11 @@ use crate::work::{Host, Seen, Sent, WindowId};
 
 pub(crate) mod behind;
 mod branches;
+pub(crate) mod budget;
 mod commands;
 mod config;
 mod context;
-mod conversation;
+pub(crate) mod conversation;
 mod dialog;
 mod entries;
 mod files;
@@ -40,6 +41,7 @@ mod standings;
 pub(crate) mod stuck;
 mod suggestions;
 mod system;
+mod task_usage;
 mod timeline;
 mod turn_snapshots;
 mod usage;
@@ -60,6 +62,7 @@ pub struct Watched {
     relist: watch::Receiver<u64>,
     commands: watch::Receiver<u64>,
     inputs: watch::Receiver<BTreeMap<u128, u64>>,
+    budgets: Arc<Mutex<crate::delegation::budget::Statuses>>,
 }
 
 impl Watched {
@@ -82,12 +85,21 @@ impl Watched {
             relist,
             commands,
             inputs,
+            budgets: Arc::default(),
         }
     }
 
     /// What every window shows now, with the session each shows.
     pub(crate) fn seen(&self) -> Vec<Seen> {
         self.seen.borrow().clone()
+    }
+
+    fn budgets(&self) -> crate::delegation::budget::Statuses {
+        lock(&self.budgets).clone()
+    }
+
+    fn set_budgets(&self, budgets: crate::delegation::budget::Statuses) {
+        *lock(&self.budgets) = budgets;
     }
 
     /// What every window shows now.
@@ -332,7 +344,7 @@ async fn asked_in(
         .find(|c| c.agent() == agent && c.home.as_deref() == home)
 }
 
-fn lock(host: &Mutex<Host>) -> MutexGuard<'_, Host> {
+fn lock<T>(host: &Mutex<T>) -> MutexGuard<'_, T> {
     host.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
@@ -380,6 +392,7 @@ pub fn start(watched: Watched) {
     crate::environment::spawn(github::watch(watched.clone()));
     crate::environment::spawn(repository::watch(watched.clone()));
     crate::environment::spawn(conversation::watch(watched.clone()));
+    crate::environment::spawn(task_usage::watch(watched.clone()));
     crate::environment::spawn(session_questions::watch(watched.clone()));
     crate::environment::spawn(context::watch(watched.clone()));
     crate::environment::spawn(usage::watch(watched.clone()));

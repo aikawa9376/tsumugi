@@ -95,6 +95,9 @@ pub const REVIEW_MOBILE: Version = Version(41);
 /// receive the schedules they can read.
 pub const BOT_SCHEDULE: Version = Version(42);
 
+/// The first version with cache-write counts and the consumption of tasks.
+pub const SESSION_USAGE: Version = Version(43);
+
 /// The versions this build speaks, oldest first.
 pub const SPOKEN: &[Version] = &[
     Version(20),
@@ -120,6 +123,7 @@ pub const SPOKEN: &[Version] = &[
     QUESTION_STATES,
     REVIEW_MOBILE,
     BOT_SCHEDULE,
+    SESSION_USAGE,
 ];
 
 /// The version two peers work in: the newest both speak, or none.
@@ -391,5 +395,29 @@ fn hosts_and_phones_without_mobile_review_can_still_connect() {
         SPOKEN
             .windows(2)
             .any(|pair| pair == [QUESTION_STATES, REVIEW_MOBILE])
+    );
+}
+
+#[cfg(test)]
+#[test]
+fn peers_without_consumption_can_still_speak_to_the_work_host() {
+    let old = &[
+        REVIEW_GUIDE,
+        QUESTION_DETAILS,
+        QUESTION_STATES,
+        REVIEW_MOBILE,
+        BOT_SCHEDULE,
+    ];
+    assert_eq!(agree(SPOKEN, old), Some(Version(42)));
+    assert_eq!(agree(old, SPOKEN), Some(Version(42)));
+    assert_eq!(
+        agree(SPOKEN, &[BOT_SCHEDULE, SESSION_USAGE]),
+        Some(SESSION_USAGE)
+    );
+    assert_eq!(SESSION_USAGE, Version(43));
+    assert!(
+        SPOKEN
+            .windows(2)
+            .any(|pair| pair == [BOT_SCHEDULE, SESSION_USAGE])
     );
 }

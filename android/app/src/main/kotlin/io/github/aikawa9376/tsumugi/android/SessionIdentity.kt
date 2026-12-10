@@ -48,6 +48,7 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.github.aikawa9376.tsumugi.core.Consumption
 import io.github.aikawa9376.tsumugi.core.SessionEntry
 import kotlinx.coroutines.delay
 
@@ -166,17 +167,17 @@ internal fun SessionContext(
 
 /** The button at the header's right that opens the session's details in a sheet. */
 @Composable
-internal fun SessionDetailsButton(session: SessionEntry, liveModel: String?) {
+internal fun SessionDetailsButton(session: SessionEntry, liveModel: String?, consumption: Consumption?) {
     var open by rememberSaveable(session.session) { mutableStateOf(false) }
     IconButton(onClick = { open = true }) {
         WorkspaceIcon(R.drawable.ic_menu_2, description = "Session details")
     }
-    if (open) SessionDetailsSheet(session, liveModel) { open = false }
+    if (open) SessionDetailsSheet(session, liveModel, consumption) { open = false }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun SessionDetailsSheet(session: SessionEntry, liveModel: String?, onClose: () -> Unit) {
+private fun SessionDetailsSheet(session: SessionEntry, liveModel: String?, consumption: Consumption?, onClose: () -> Unit) {
     ModalBottomSheet(onDismissRequest = onClose, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(
             Modifier.fillMaxWidth().navigationBarsPadding().verticalScroll(rememberScrollState())
@@ -201,6 +202,7 @@ private fun SessionDetailsSheet(session: SessionEntry, liveModel: String?, onClo
                     }
                 }
             }
+            consumption?.let { ConsumptionFacts(it) }
             SessionUsageSection(session)
         }
     }

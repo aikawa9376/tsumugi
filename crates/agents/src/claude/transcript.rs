@@ -44,7 +44,7 @@ impl Transcript {
         self.agents.look() || changed
     }
 
-    fn read_own(&mut self, exists: &dyn Fn(&Path) -> bool) -> bool {
+    pub(super) fn read_own(&mut self, exists: &dyn Fn(&Path) -> bool) -> bool {
         let had = self.tail.opened();
         let Tailed::Lines {
             restarted,

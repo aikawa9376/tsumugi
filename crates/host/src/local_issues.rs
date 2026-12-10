@@ -660,7 +660,13 @@ async fn start(issue: &tsumugi_model::LocalIssue) -> Result<(), String> {
         }
         None => None,
     };
+    let limits = if project.is_some() {
+        crate::delegation::budget::Limits::default().resolve(&settings.delegation)
+    } else {
+        Default::default()
+    };
     let request = crate::execution::StartRequest {
+        limits,
         local_issue: Some(issue.id.clone()),
         agent: context.agent(),
         profile: Some(context.profile),
