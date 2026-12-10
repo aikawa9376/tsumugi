@@ -4,6 +4,7 @@ import android.content.ActivityNotFoundException
 import android.graphics.ImageDecoder
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts.OpenDocument
 import androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia
 import androidx.activity.result.contract.ActivityResultContracts.TakePicture
 import androidx.compose.runtime.Composable
@@ -19,7 +20,7 @@ import java.io.IOException
 
 class PromptCameraProvider : FileProvider()
 
-internal enum class ImageSource { Photos, Camera }
+internal enum class ImageSource { Photos, Camera, Files }
 
 /** What a picked image is written into: a session's message, or the issue being written under a key. */
 internal sealed interface ImageTarget {
@@ -57,6 +58,11 @@ internal fun rememberImagePicker(model: WorkModel): (ImageTarget, ImageSource) -
             model.importImage(request.target, ImageDecoder.createSource(context.contentResolver, uri))
         }
     }
+    val documents = rememberLauncherForActivityResult(OpenDocument()) { uri ->
+        val request = pending
+        pending = null
+        if (uri != null && request != null) model.importDocument(request.target, context.contentResolver, uri)
+    }
     val camera = rememberLauncherForActivityResult(TakePicture()) { saved ->
         val request = pending
         pending = null
@@ -77,6 +83,10 @@ internal fun rememberImagePicker(model: WorkModel): (ImageTarget, ImageSource) -
                     pending = PendingImage(target)
                     photos.launch(PickVisualMediaRequest(PickVisualMedia.ImageOnly))
                 }
+                ImageSource.Files -> {
+                    pending = PendingImage(target)
+                    documents.launch(arrayOf("*/*"))
+                }
                 ImageSource.Camera -> {
                     captures.mkdirs()
                     val file = File.createTempFile("capture-", ".jpg", captures)
@@ -87,7 +97,14 @@ internal fun rememberImagePicker(model: WorkModel): (ImageTarget, ImageSource) -
             }
             launched = true
         } catch (_: ActivityNotFoundException) {
-            model.imageFailed(target, if (source == ImageSource.Camera) "No camera app is available" else "The photo picker is unavailable")
+            model.imageFailed(
+                target,
+                when (source) {
+                    ImageSource.Camera -> "No camera app is available"
+                    ImageSource.Files -> "The file picker is unavailable"
+                    ImageSource.Photos -> "The photo picker is unavailable"
+                },
+            )
         } catch (_: IOException) {
             model.imageFailed(target, "Could not create a file for the photo")
         } catch (_: SecurityException) {

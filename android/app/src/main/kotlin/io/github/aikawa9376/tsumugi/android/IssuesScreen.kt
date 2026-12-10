@@ -75,7 +75,7 @@ internal class IssueActions(
     val hide: (IssueEntry, (IssueOutcome) -> Unit) -> Unit,
     val move: (IssueEntry, IssueMove, (IssueOutcome) -> Unit) -> Unit,
     val pickImage: (IssueSlot, ImageSource) -> Unit,
-    val removeImage: (IssueSlot, DraftImage) -> Unit,
+    val removeImage: (IssueSlot, DraftAttachment) -> Unit,
 )
 
 internal class IssueNavigator(
@@ -486,11 +486,12 @@ private fun ComposeSheet(
             if (wordsChange) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     AttachImageButton(
-                        enabled = draft != null && draft.attachments.canAttach(draft.locked),
+                        enabled = draft != null && draft.attachments.canChoose(draft.locked),
+                        canTakeImage = draft != null && draft.attachments.canAttach(draft.locked),
                         onPick = { actions.pickImage(slot, it) },
                     )
                     Text(
-                        "Images are saved on the work machine and named in the request.",
+                        "Images and files are saved on the work machine and named in the request.",
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
