@@ -199,12 +199,13 @@ pub fn composer(keymap: &Keymap) -> Vec<Hint> {
 }
 
 /// What the list of worktrees to clean up names along its foot.
-pub fn cleanup(keymap: &Keymap) -> Vec<Hint> {
+pub fn cleanup(keymap: &Keymap, pins_supported: bool) -> Vec<Hint> {
     let over = [Context::Overlay];
     [
         moving(keymap, "move"),
         Some(Hint::new("Space", "choose")),
         Some(Hint::new("a", "all that lose nothing")),
+        pins_supported.then_some(Hint::new("p", "pin or unpin")),
         bound(keymap, &over, &Action::OverlayChoose, "delete the chosen"),
         bound(keymap, &over, &Action::OverlayClose, "cancel"),
     ]

@@ -17,8 +17,8 @@ pub use pending::{PIPELINE, Pending, Progress, Step};
 
 pub(crate) use branch::{diff as branch_diff, draft as branch_draft};
 pub(crate) use cleanup::{
-    deletions, key as cleanup_key, open as cleanup_open, read as cleanup_read,
-    toggle as cleanup_toggle,
+    deletions, key as cleanup_key, open as cleanup_open, pin as cleanup_pin,
+    pinned as cleanup_pinned, read as cleanup_read, toggle as cleanup_toggle,
 };
 pub(crate) use composer::{composer_key, cursor_at, focus, open, open_at, read_starts, type_into};
 pub(crate) use delete::{

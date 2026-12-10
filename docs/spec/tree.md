@@ -485,6 +485,16 @@ last commit. Worktrees whose pull request GitHub says is merged or closed are
 chosen beforehand, when `gh` can say; one with changes or commits not pushed,
 and a locked one, never is. A locked worktree cannot be chosen at all.
 
+Press `p`, right-click the row, or use its pin button to keep a worktree.
+The pin is a Git worktree lock and protects the worktree from cleanup outside
+this dialog too. Use the same control to unpin it. The list distinguishes pins
+from other Git locks, which must be managed in Git.
+
+The dialog highlights large worktrees whose branches are merged into the base
+or whose pull requests have ended, and shows how much disk space they take
+together. It uses the sizes read for the list. The project tree and notifications
+do not carry this reminder.
+
 The chosen worktrees are deleted together. A worktree that loses nothing, with
 nothing running in it, is deleted without a question; as soon as one of them
 would lose changes, commits not pushed, a detached head's commits or running

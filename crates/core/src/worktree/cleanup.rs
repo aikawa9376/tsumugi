@@ -5,12 +5,13 @@
 use std::path::{Path, PathBuf};
 
 use tsumugi_model::{BranchFate, CleanupEntry, EnvironmentId, Key, Session};
-use tsumugi_protocol::Request;
+use tsumugi_protocol::{Request, WORKTREE_PIN};
 
 use crate::actions::Action;
 use crate::chrome::status_line;
 use crate::cursor;
 use crate::effect::Effect;
+use crate::host::{Hosts, Link};
 use crate::overlay::confirm::Ask;
 use crate::overlay::{Holder, action_over};
 use crate::state::ViewState;
@@ -21,12 +22,24 @@ use crate::tree::{self, nav::Item};
 pub struct Row {
     pub entry: CleanupEntry,
     pub selected: bool,
+    pub pin_pending: bool,
 }
 
 impl Row {
     /// Whether it can be chosen at all: git keeps a locked worktree.
     pub fn choosable(&self) -> bool {
-        !self.entry.standing.locked
+        !self.entry.standing.locked && !self.pin_pending
+    }
+
+    /// Whether the row can be pinned or unpinned by Tsumugi.
+    pub fn can_pin(&self) -> bool {
+        !self.entry.standing.locked || self.entry.standing.pinned
+    }
+
+    /// Whether to call attention to the disk taken by work that has ended.
+    pub fn large_finished(&self) -> bool {
+        const LIMIT: u64 = 5 * 1024 * 1024 * 1024;
+        self.entry.bytes > LIMIT && (self.entry.merged || self.entry.finished())
     }
 
     /// Whether deleting it loses nothing that is on disk alone: no changed
@@ -42,7 +55,18 @@ impl Row {
     pub fn facts(&self, now: u64) -> Vec<String> {
         let e = &self.entry;
         let mut facts = Vec::new();
-        if e.standing.locked {
+        if self.pin_pending {
+            facts.push(
+                if e.standing.pinned {
+                    "unpinning…"
+                } else {
+                    "pinning…"
+                }
+                .into(),
+            );
+        } else if e.standing.pinned {
+            facts.push("pinned".into());
+        } else if e.standing.locked {
             facts.push("locked".into());
         }
         if e.standing.branch.is_none() {
@@ -155,6 +179,13 @@ impl Cleanup {
         }
     }
 
+    pub fn pins_supported(&self, hosts: &Hosts) -> bool {
+        matches!(
+            hosts.get(&self.environment).map(|host| &host.link),
+            Some(Link::Ready { version }) if *version >= WORKTREE_PIN
+        )
+    }
+
     fn rows_mut(&mut self) -> &mut [Row] {
         match &mut self.rows {
             Rows::Read(rows) => rows,
@@ -188,6 +219,15 @@ impl Cleanup {
             .map(|r| r.entry.bytes)
             .sum()
     }
+
+    /// The disk space taken by the rows highlighted for their size.
+    pub fn large_finished_bytes(&self) -> u64 {
+        self.rows()
+            .iter()
+            .filter(|row| row.large_finished())
+            .map(|row| row.entry.bytes)
+            .fold(0, u64::saturating_add)
+    }
 }
 
 /// The rows of the entries the host listed: what goes first, then what has
@@ -199,6 +239,7 @@ fn rows_of(entries: Vec<CleanupEntry>) -> Vec<Row> {
         .map(|entry| Row {
             entry,
             selected: false,
+            pin_pending: false,
         })
         .collect();
     for row in &mut rows {
@@ -413,6 +454,10 @@ pub(crate) fn key(state: &mut ViewState, key: &Key) -> Vec<Effect> {
             let at = cleanup.cursor;
             toggle(state, at)
         }
+        _ if key.key == "p" && plain => {
+            let at = cleanup.cursor;
+            pin(state, at)
+        }
         _ if key.key == "a" && plain => {
             let all_chosen = cleanup
                 .rows()
@@ -440,13 +485,75 @@ pub(crate) fn toggle(state: &mut ViewState, at: usize) -> Vec<Effect> {
     cleanup.cursor = at;
     let row = &mut cleanup.rows_mut()[at];
     if !row.choosable() {
-        return status_line::notice(
-            &mut state.chrome.status,
-            "That worktree is locked: unlock it with git worktree unlock first".into(),
-        );
+        let reason = if row.pin_pending {
+            "Wait for the work host to finish changing the pin"
+        } else if row.entry.standing.pinned {
+            "That worktree is pinned: press p to unpin it first"
+        } else {
+            "That worktree is locked: unlock it with git worktree unlock first"
+        };
+        return status_line::notice(&mut state.chrome.status, reason.into());
     }
     row.selected = !row.selected;
     Vec::new()
+}
+
+/// Change the pin on this row. It cannot be chosen while the host applies it.
+pub(crate) fn pin(state: &mut ViewState, at: usize) -> Vec<Effect> {
+    let Some(cleanup) = state.overlays.cleanup.as_mut() else {
+        return Vec::new();
+    };
+    if at >= cleanup.rows().len() {
+        return Vec::new();
+    }
+    cleanup.cursor = at;
+    if !cleanup.pins_supported(&state.hosts) {
+        return status_line::notice(
+            &mut state.chrome.status,
+            "This work host cannot pin worktrees".into(),
+        );
+    }
+    let environment = cleanup.environment.clone();
+    let row = &mut cleanup.rows_mut()[at];
+    if row.pin_pending || !row.can_pin() {
+        return Vec::new();
+    }
+    row.selected = false;
+    row.pin_pending = true;
+    vec![Effect::CleanupSetPinned {
+        environment,
+        path: row.entry.path.clone(),
+        pinned: !row.entry.standing.pinned,
+    }]
+}
+
+pub(crate) fn pinned(
+    state: &mut ViewState,
+    environment: &EnvironmentId,
+    path: &Path,
+    result: Result<bool, String>,
+) -> Vec<Effect> {
+    if let Some(cleanup) = state
+        .overlays
+        .cleanup
+        .as_mut()
+        .filter(|c| c.environment == *environment)
+        && let Some(row) = cleanup
+            .rows_mut()
+            .iter_mut()
+            .find(|row| row.entry.path == path)
+    {
+        row.pin_pending = false;
+        if let Ok(pinned) = &result {
+            row.entry.standing.pinned = *pinned;
+            row.entry.standing.locked = *pinned;
+            row.selected = false;
+        }
+    }
+    match result {
+        Ok(_) => Vec::new(),
+        Err(why) => status_line::notice(&mut state.chrome.status, why),
+    }
 }
 
 /// Delete what is chosen: at once when none of it loses anything, else after

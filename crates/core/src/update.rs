@@ -586,6 +586,12 @@ pub fn update(state: &mut ViewState, msg: Msg) -> Vec<Effect> {
         Msg::Slept { result } => crate::worktree::slept(state, result),
         Msg::CleanupKey(key) => crate::worktree::cleanup_key(state, &key),
         Msg::CleanupToggle(at) => crate::worktree::cleanup_toggle(state, at),
+        Msg::CleanupPin(at) => crate::worktree::cleanup_pin(state, at),
+        Msg::CleanupPinned {
+            environment,
+            path,
+            result,
+        } => crate::worktree::cleanup_pinned(state, &environment, &path, result),
         Msg::CleanupRead {
             environment,
             repository,

@@ -67,6 +67,14 @@ fn opened() -> Scenario {
         .send(perform(Action::WorktreeCleanup))
 }
 
+fn with_pin_support(run: Scenario) -> Scenario {
+    run.with_state(|state| {
+        state.hosts.own_mut().link = crate::host::Link::Ready {
+            version: *tsumugi_protocol::SPOKEN.last().unwrap(),
+        };
+    })
+}
+
 fn read(run: Scenario, entries: Vec<CleanupEntry>) -> Scenario {
     run.send(Msg::CleanupRead {
         environment: here(),
@@ -435,6 +443,7 @@ fn row(entry: CleanupEntry) -> Row {
     Row {
         entry,
         selected: false,
+        pin_pending: false,
     }
 }
 
@@ -493,4 +502,127 @@ fn a_click_moves_the_cursor_and_the_box_chooses() {
 
     assert_eq!(selected(&run), ["/r/c"]);
     assert_eq!(run.state().overlays.cleanup.as_ref().unwrap().cursor, 1);
+}
+
+#[test]
+fn pinning_a_chosen_worktree_takes_it_out_of_the_deletion_batch_immediately() {
+    let run = read(
+        with_pin_support(opened()),
+        vec![merged_pull(entry("/r/a", "a"))],
+    );
+    assert_eq!(selected(&run), ["/r/a"]);
+
+    let run = press(run, "p");
+    assert!(selected(&run).is_empty());
+    let run = press(run, "a");
+    assert!(selected(&run).is_empty());
+    let run = press(run, "Enter");
+    assert!(run.last_effects().is_empty());
+    assert!(run.state().overlays.cleanup.is_some());
+}
+
+#[test]
+fn pins_and_other_git_locks_are_distinct_and_neither_is_suggested_for_deletion() {
+    let mut pinned = merged_pull(entry("/r/a", "a"));
+    pinned.standing.locked = true;
+    pinned.standing.pinned = true;
+    let mut locked = merged_pull(entry("/r/b", "b"));
+    locked.standing.locked = true;
+    let run = read(with_pin_support(opened()), vec![pinned, locked]);
+    let rows = run.state().overlays.cleanup.as_ref().unwrap().rows();
+    assert!(selected(&run).is_empty());
+    assert!(!rows[0].choosable() && !rows[1].choosable());
+    assert_eq!(rows[0].facts(1_700_000_000)[0], "pinned");
+    assert_eq!(rows[1].facts(1_700_000_000)[0], "locked");
+
+    let run = run.send(Msg::CleanupPin(1));
+    assert!(
+        !run.last_effects()
+            .iter()
+            .any(|effect| matches!(effect, Effect::CleanupSetPinned { .. }))
+    );
+}
+
+#[test]
+fn the_host_answer_changes_the_pin_without_choosing_the_worktree_again() {
+    let path = std::path::PathBuf::from("/r/a");
+    let run = read(
+        with_pin_support(opened()),
+        vec![merged_pull(entry("/r/a", "a"))],
+    );
+    let run = run.send(Msg::CleanupPin(0));
+    assert_eq!(
+        run.last_effects(),
+        [Effect::CleanupSetPinned {
+            environment: here(),
+            path: path.clone(),
+            pinned: true,
+        }]
+    );
+    let run = run.send(Msg::CleanupPinned {
+        environment: here(),
+        path: path.clone(),
+        result: Ok(true),
+    });
+    let run = press(run, "p");
+    assert_eq!(
+        run.last_effects(),
+        [Effect::CleanupSetPinned {
+            environment: here(),
+            path: path.clone(),
+            pinned: false,
+        }]
+    );
+    let run = run.send(Msg::CleanupPinned {
+        environment: here(),
+        path,
+        result: Ok(false),
+    });
+    let row = &run.state().overlays.cleanup.as_ref().unwrap().rows()[0];
+    assert!(row.choosable());
+    assert!(!row.entry.standing.pinned);
+    assert!(selected(&run).is_empty());
+}
+
+#[test]
+fn a_host_without_pin_support_never_receives_a_pin_request() {
+    let run = opened().with_state(|state| {
+        state.hosts.own_mut().link = crate::host::Link::Ready {
+            version: tsumugi_protocol::PERMISSION_ANSWER,
+        };
+    });
+    let run = press(read(run, vec![merged_pull(entry("/r/a", "a"))]), "p");
+    assert_eq!(selected(&run), ["/r/a"]);
+    assert!(
+        !run.last_effects()
+            .iter()
+            .any(|effect| matches!(effect, Effect::CleanupSetPinned { .. }))
+    );
+}
+
+#[test]
+fn the_size_reminder_adds_only_large_worktrees_that_are_merged_or_have_finished_pulls() {
+    const GIB: u64 = 1024 * 1024 * 1024;
+    let mut merged = entry("/r/a", "a");
+    merged.merged = true;
+    merged.bytes = 6 * GIB;
+    let mut closed = merged_pull(entry("/r/b", "b"));
+    closed.pull.as_mut().unwrap().state = PullState::Closed;
+    closed.bytes = 7 * GIB;
+    let mut open = merged_pull(entry("/r/c", "c"));
+    open.pull.as_mut().unwrap().state = PullState::Open;
+    open.bytes = 9 * GIB;
+    let mut at_limit = merged_pull(entry("/r/d", "d"));
+    at_limit.bytes = 5 * GIB;
+
+    let run = read(opened(), vec![merged, closed, open, at_limit]);
+    let cleanup = run.state().overlays.cleanup.as_ref().unwrap();
+    let large: Vec<_> = cleanup
+        .rows()
+        .iter()
+        .filter(|row| row.large_finished())
+        .map(|row| row.entry.path.to_str().unwrap())
+        .collect();
+    assert_eq!(large, ["/r/b", "/r/a"]);
+    assert_eq!(cleanup.large_finished_bytes(), 13 * GIB);
 }
