@@ -144,7 +144,10 @@ impl<'a> Builder<'a, '_> {
             });
         }
         for record in self.facts.sessions {
+            // A session that ended is settled and leaves the rollup, as a
+            // task done or closed does.
             if record.parent.is_some_and(|p| mine.contains(&p))
+                && !record.ended
                 && record.brought_back_by.is_none()
                 && self.seen.insert(record.id.to_string())
             {

@@ -484,7 +484,8 @@ it stands. It lists the sessions it opened and the tasks it queued, each with
 the sessions and tasks below it in turn: a task queued by a bot's Home Chat is
 below that bot's current Home Chat whichever session queued it, and shows its
 leader's session once it has one, and as a waiting task until then. A task
-marked done or closed leaves the rollup; one that failed or was cancelled stays.
+marked done or closed leaves the rollup, and so does a session that ended; a
+task that failed or was cancelled stays.
 While its issue runs, a task stands running though its leader's turn has ended,
 as a leader waiting on its workers does. A session
 below the shown one is listed once however it is reached, the rollup goes down

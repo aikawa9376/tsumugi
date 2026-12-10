@@ -168,7 +168,8 @@ mod tests {
             kinds,
             [(Kind::Task, "led task"), (Kind::Task, "queued task")]
         );
-        assert_eq!(rollup.nodes[0].children[0].title, "worker");
+        // The worker ended, so it has left the rollup.
+        assert!(rollup.nodes[0].children.is_empty());
         assert_eq!(rollup.nodes[1].record, None);
     }
 }

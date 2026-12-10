@@ -247,12 +247,12 @@ fn only_the_newest_finished_children_of_a_node_are_listed_and_the_rest_counted()
     let mut w = World::new();
     let root = w.running(record("root").build(), State::Idle);
     for n in 0..(KEEP_FINISHED + 3) {
-        w.add(
+        w.running(
             record(&format!("old {n}"))
                 .parent(root)
                 .started_ms(n as u64)
-                .ended()
                 .build(),
+            State::Done,
         );
     }
     w.running(record("busy").parent(root).build(), State::Working);
@@ -319,6 +319,15 @@ fn a_node_s_standing_is_read_from_its_session_its_issue_and_its_agent_s_tasks() 
 }
 
 #[test]
+fn a_session_that_ended_leaves_the_rollup() {
+    let mut w = World::new();
+    let root = w.running(record("root").build(), State::Idle);
+    w.add(record("closed").parent(root).ended().build());
+    w.running(record("busy").parent(root).build(), State::Working);
+    assert_eq!(titles(&w.rollup(root).unwrap().nodes), ["busy"]);
+}
+
+#[test]
 fn a_task_done_or_closed_leaves_the_rollup() {
     let mut w = World::new();
     let root = w.running(record("root").build(), State::Idle);
@@ -368,7 +377,7 @@ fn a_node_s_share_is_that_of_its_agent_s_tasks_and_a_done_node_s_is_whole() {
     let root = w.running(record("root").build(), State::Idle);
     let half = w.running(record("half").parent(root).build(), State::Working);
     let none = w.running(record("none").parent(root).build(), State::Working);
-    let done = w.add(record("done").parent(root).ended().build());
+    let done = w.running(record("done").parent(root).build(), State::Done);
     let code = |w: &World, id| w.sessions.iter().find(|s| s.id == id).unwrap().code.clone();
     let key = code(&w, half);
     w.journals.insert(
@@ -396,7 +405,10 @@ fn a_node_s_share_is_that_of_its_agent_s_tasks_and_a_done_node_s_is_whole() {
 fn a_node_carries_its_agent_s_journal_and_when_it_began_and_ended() {
     let mut w = World::new();
     let root = w.running(record("root").build(), State::Idle);
-    let worker = w.add(record("worker").parent(root).started_ms(7).ended().build());
+    let worker = w.running(
+        record("worker").parent(root).started_ms(7).build(),
+        State::Done,
+    );
     let code = w
         .sessions
         .iter()
