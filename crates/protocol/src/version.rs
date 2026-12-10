@@ -68,6 +68,11 @@ pub const TURN_SNAPSHOTS: Version = Version(34);
 /// read it.
 pub const KEEP_FILE: Version = Version(35);
 
+/// The first work protocol whose details of a session carry the rollup of the
+/// sessions and tasks below it, which `DetailsChange::TimelineRollup` tells. A
+/// host sends an older window none, which it cannot read.
+pub const TIMELINE_ROLLUP: Version = Version(36);
+
 /// The versions this build speaks, oldest first.
 pub const SPOKEN: &[Version] = &[
     Version(20),
@@ -86,6 +91,7 @@ pub const SPOKEN: &[Version] = &[
     SUGGESTIONS,
     TURN_SNAPSHOTS,
     KEEP_FILE,
+    TIMELINE_ROLLUP,
 ];
 
 /// The version two peers work in: the newest both speak, or none.
@@ -296,4 +302,15 @@ fn clients_without_transcript_appends_can_still_speak_to_the_work_host() {
         Some(TRANSCRIPT_APPEND)
     );
     assert!(TRANSCRIPT_APPEND > TASK_REQUESTER);
+}
+
+#[cfg(test)]
+#[test]
+fn clients_without_the_timeline_rollup_can_still_speak_to_the_work_host() {
+    assert_eq!(agree(SPOKEN, &[KEEP_FILE]), Some(KEEP_FILE));
+    assert_eq!(
+        agree(SPOKEN, &[KEEP_FILE, TIMELINE_ROLLUP]),
+        Some(TIMELINE_ROLLUP)
+    );
+    assert!(TIMELINE_ROLLUP > KEEP_FILE);
 }

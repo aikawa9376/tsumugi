@@ -147,6 +147,10 @@ pub struct SessionRead {
     pub ports: Option<Vec<Port>>,
     /// The journal of what its agent recorded of its work, oldest first.
     pub timeline: Option<Vec<tsumugi_model::timeline::Entry>>,
+    /// What the sessions it opened and the tasks it queued come to; none for
+    /// a session with nothing below it, and from a host that does not tell.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rollup: Option<tsumugi_model::timeline::rollup::Rollup>,
     /// The prompts suggested for what the user says next.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub suggestions: Option<SuggestionsRead>,
@@ -312,6 +316,13 @@ pub enum DetailsChange {
         session: String,
         entries: Vec<tsumugi_model::timeline::Entry>,
     },
+    /// What is below `session` as its timeline rolls it up; none once
+    /// nothing is. Told only to a window that speaks
+    /// [`crate::TIMELINE_ROLLUP`].
+    TimelineRollup {
+        session: String,
+        rollup: Option<tsumugi_model::timeline::rollup::Rollup>,
+    },
     /// What is suggested for `session`'s next prompt; none once it is not.
     Suggestions {
         session: String,
@@ -404,6 +415,9 @@ impl DetailsWork {
             }
             DetailsChange::Timeline { session, entries } => {
                 set(&mut self.session(session).timeline, Some(entries))
+            }
+            DetailsChange::TimelineRollup { session, rollup } => {
+                set(&mut self.session(session).rollup, rollup)
             }
             DetailsChange::Suggestions {
                 session,
@@ -816,5 +830,50 @@ mod tests {
         );
         assert!(work.apply(set(None)));
         assert!(work.sessions["s"].suggestions.is_none());
+    }
+
+    #[test]
+    fn a_rollup_is_kept_by_session_and_replaced_or_cleared_as_it_changes() {
+        use tsumugi_model::timeline::rollup::{Kind, Node, Rollup, Standing, Summary};
+        let mut work = DetailsWork::default();
+        let node = |standing| Node {
+            kind: Kind::Task,
+            id: "i".into(),
+            title: "t".into(),
+            standing,
+            progress: None,
+            session: None,
+            record: None,
+            code: None,
+            started_ms: None,
+            ended_ms: None,
+            entries: Vec::new(),
+            children: Vec::new(),
+            cut: 0,
+        };
+        let set = |standing: Option<Standing>| DetailsChange::TimelineRollup {
+            session: "s".into(),
+            rollup: standing.map(|standing| Rollup {
+                summary: Summary::default(),
+                nodes: vec![node(standing)],
+                cut: 0,
+            }),
+        };
+        assert!(work.apply(set(Some(Standing::Waiting))));
+        assert!(!work.apply(set(Some(Standing::Waiting))));
+        assert!(work.apply(set(Some(Standing::Running))));
+        assert_eq!(
+            work.sessions["s"].rollup.as_ref().unwrap().nodes[0].standing,
+            Standing::Running
+        );
+        assert!(work.apply(set(None)));
+        assert!(work.sessions["s"].rollup.is_none());
+    }
+
+    #[test]
+    fn what_was_read_of_a_session_before_the_rollup_existed_still_reads_and_has_none() {
+        let read: SessionRead = serde_json::from_str(r#"{"conversation":null,"context":null,"links":null,"thumbs":{},"notes":null,"processes":null,"timeline":[]}"#).unwrap();
+        assert!(read.rollup.is_none());
+        assert!(!serde_json::to_string(&read).unwrap().contains("rollup"));
     }
 }

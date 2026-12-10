@@ -178,6 +178,9 @@ struct Shown {
     /// are left out of what it is sent when it cannot.
     reads_suggestions: bool,
     reads_turn_snapshots: bool,
+    /// Whether the window can read the rollup of a session's timeline, which
+    /// is left out of what it is sent when it cannot.
+    reads_rollup: bool,
 }
 
 impl Shown {
@@ -193,7 +196,11 @@ impl Shown {
         }
         let reads_suggestions = version >= SUGGESTIONS;
         let reads_turn_snapshots = version >= tsumugi_protocol::TURN_SNAPSHOTS;
+        let reads_rollup = version >= tsumugi_protocol::TIMELINE_ROLLUP;
         for read in work.0.details.sessions.values_mut() {
+            if !reads_rollup {
+                read.rollup = None;
+            }
             if !reads_suggestions {
                 read.suggestions = None;
             }
@@ -208,6 +215,7 @@ impl Shown {
             reads_appends: version >= TRANSCRIPT_APPEND,
             reads_suggestions,
             reads_turn_snapshots,
+            reads_rollup,
             ..Self::default()
         }
     }
@@ -754,6 +762,7 @@ impl Host {
         let reads_appends = shown.reads_appends;
         let reads_suggestions = shown.reads_suggestions;
         let reads_turn_snapshots = shown.reads_turn_snapshots;
+        let reads_rollup = shown.reads_rollup;
         let work = &mut shown.work;
         let changes: Vec<Change> = changes
             .into_iter()
@@ -764,6 +773,10 @@ impl Host {
             .filter(|change| {
                 reads_turn_snapshots
                     || !matches!(change, Change::Details(DetailsChange::TurnSnapshots { .. }))
+            })
+            .filter(|change| {
+                reads_rollup
+                    || !matches!(change, Change::Details(DetailsChange::TimelineRollup { .. }))
             })
             .map(|mut change| {
                 if let (false, Change::Tree(TreeChange::Schedules { schedules })) =
@@ -995,7 +1008,8 @@ fn details_in_sight(change: &DetailsChange, sight: &Sight) -> bool {
         | DetailsChange::Notes { session, .. }
         | DetailsChange::Processes { session, .. }
         | DetailsChange::Ports { session, .. }
-        | DetailsChange::Timeline { session, .. } => sight.session.as_ref() == Some(session),
+        | DetailsChange::Timeline { session, .. }
+        | DetailsChange::TimelineRollup { session, .. } => sight.session.as_ref() == Some(session),
         DetailsChange::Suggestions { session, .. } => sight.suggestions.contains(session),
         DetailsChange::TurnSnapshots { session, .. } => {
             sight.turn_snapshots && sight.session.as_ref() == Some(session)
