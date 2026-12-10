@@ -358,7 +358,9 @@ leader's task waits for continuation.
 To continue, submit a prompt to the agent or send it a message from its
 supervisor or task requester. This grants the same limits again, measured
 from the latest usage before the new input. Messages already waiting do
-not renew a budget. The console stays open and the work stays available.
+not renew a budget. A supervisor’s continuation message is delivered ahead
+of messages that waited while the session was stopped. The console stays
+open and the work stays available.
 
 ## Working an issue
 
@@ -515,6 +517,7 @@ run as the same user and set out to impersonate a session.
 - absent tokens and unpriced models never cause a cost stop
 - a guard stop tells the supervisor once and an ordinary peer message cannot lift the stop
 - a supervisor's reply or a new user turn grants an equal budget from current usage
+- a project task waits at its leader's limit and the leader's requester can continue it
 - a supervised worker's `ask_opener` question and options reach its supervisor
 - a supervisor's `send` reply reaches the worker waiting for its answer
 - a worker ending its turn right after `ask_opener` stands idle and sends no turn-ended stop notice
