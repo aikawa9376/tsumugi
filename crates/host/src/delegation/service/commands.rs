@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use serde_json::Value;
 use tsumugi_model::Agent;
-use tsumugi_model::timeline::{Entry, Timeline};
+use tsumugi_model::timeline::{Entry, Timeline, mirror};
 use tsumugi_term::tags;
 
 use super::Context;
@@ -522,17 +522,47 @@ pub(super) async fn record_timeline(
     if asked.ops.is_empty() {
         return Err(Error::new(Code::Invalid, "ops names no change to make"));
     }
+    if let Some(id) = asked.ops.iter().find_map(|op| {
+        let parent = match op {
+            tsumugi_model::timeline::Op::Add { parent, .. } => parent.as_deref(),
+            _ => None,
+        };
+        [Some(op.id()), parent]
+            .into_iter()
+            .flatten()
+            .find(|id| mirror::reserved(id))
+    }) {
+        return Err(Error::new(
+            Code::Invalid,
+            format!(
+                "{id} is a task Tsumugi keeps of your own plan tool: ids beginning {} are not yours to use",
+                mirror::PREFIX
+            ),
+        ));
+    }
     let code = caller.code.clone();
     let cwd = caller.cwd.clone();
     context
         .call(move |store| {
             let mut timeline = Timeline::replay(&store.timeline_of(&code)?);
+            // The plan written on purpose is the only one: the tree followed
+            // from the agent's own tool goes in the same step.
+            let retired = timeline.task(mirror::TOP).is_some();
+            let mut ops = asked.ops;
+            if retired {
+                ops.insert(
+                    0,
+                    tsumugi_model::timeline::Op::Remove {
+                        id: mirror::TOP.into(),
+                    },
+                );
+            }
             let entry = Entry {
                 at_ms: crate::delegation::now_ms(),
-                ops: asked.ops,
+                ops,
             };
             let refused = timeline.apply(&entry);
-            if refused.len() == entry.ops.len() {
+            if refused.len() == entry.ops.len() - usize::from(retired) {
                 return Err(Error::new(
                     Code::Invalid,
                     format!(
@@ -980,6 +1010,7 @@ pub(super) fn goes_on(caller: &Session) {
 /// its timeline, to record the plan of its work there. Nothing when neither
 /// applies.
 pub(super) async fn prompted(context: &Context, caller: &Session, cleared: bool) -> Result<Value> {
+    super::mirroring::sync(context, caller).await;
     // A prompt typed answers or dismisses a question that was waiting.
     if let Some(terminal) = caller.terminal {
         crate::asked::forget(&tsumugi_model::daemon::hex(terminal));

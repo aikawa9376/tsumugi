@@ -103,6 +103,9 @@ pub enum Command {
     /// A file the caller's agent is about to write, or has just written,
     /// with one of its own tools, told by the hooks around the tool.
     Writing(Writing),
+    /// A call of the plan tool of the caller's agent, told by the hook around
+    /// the tool as it ended, which the work host follows onto its timeline.
+    Plan(Plan),
     /// A question the caller's agent is about to ask the user, or has had
     /// answered, told by the hooks around the tool.
     Asking(Asking),
@@ -162,6 +165,7 @@ impl Command {
                 | Self::Lifecycle(_)
                 | Self::Here { .. }
                 | Self::Writing(_)
+                | Self::Plan(_)
                 | Self::Antigravity(_)
                 | Self::Next
                 | Self::Delivered { .. }
@@ -740,6 +744,18 @@ pub struct Writing {
     pub call: String,
     /// Read after the write rather than before it.
     pub done: bool,
+}
+
+/// A call of an agent's own plan tool, told once it ended.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Plan {
+    /// The tool's name, as its agent calls it.
+    pub tool: String,
+    /// What the tool was given.
+    pub input: Value,
+    /// What it returned, where the agent's hook tells.
+    #[serde(default)]
+    pub output: Option<Value>,
 }
 
 /// A question with options an agent asks the user with one of its tools,

@@ -83,6 +83,7 @@ pub(super) async fn hook(
             Some(instructions(context, caller)?)
         }
         "PreInvocation" => {
+            super::mirroring::sync(context, caller).await;
             // A model call begins a turn, or goes on with one.
             super::commands::goes_on(caller);
             waiting(context, caller).await?

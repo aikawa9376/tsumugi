@@ -76,6 +76,7 @@ pub(super) async fn hold(
     caller: &Session,
     stop: Stop,
 ) -> Result<Option<String>> {
+    super::mirroring::sync(context, caller).await;
     let id = caller.id;
     if !stop.continued {
         context.holds.begins(id);

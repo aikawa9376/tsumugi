@@ -884,6 +884,11 @@ async fn hook_within(event: &Value, daemon: impl Daemon, limit: Duration) -> Opt
             for writing in writing(event, name == "PostToolUse") {
                 let _ = daemon.ask(Command::Writing(writing), None).await;
             }
+            if name == "PostToolUse"
+                && let Some(plan) = planning(event)
+            {
+                let _ = daemon.ask(Command::Plan(plan), None).await;
+            }
             return None;
         }
         _ => return None,
@@ -906,6 +911,31 @@ fn asking(event: &Value, done: bool) -> Option<super::protocol::Asking> {
         input: event["tool_input"].clone(),
         done,
     })
+}
+
+/// The change a hook `event` of one of Claude Code's plan tools, told after
+/// it ran, makes to the plan: none for any other tool, or for a call made
+/// inside a subagent, which is not the session's plan.
+fn planning(event: &Value) -> Option<super::protocol::Plan> {
+    let tool = event["tool_name"].as_str()?;
+    if !tsumugi_agents::claude::PLAN_TOOLS.contains(&tool) || in_a_subagent(event) {
+        return None;
+    }
+    Some(super::protocol::Plan {
+        tool: tool.to_owned(),
+        input: event["tool_input"].clone(),
+        output: Some(event["tool_response"].clone()).filter(|output| !output.is_null()),
+    })
+}
+
+/// Whether a hook `event` ran for a call a subagent made: Claude Code names
+/// the subagent in it, and a subagent's transcript is one of its own under the
+/// session's `subagents` folder.
+fn in_a_subagent(event: &Value) -> bool {
+    event["agent_id"].as_str().is_some_and(|id| !id.is_empty())
+        || event["transcript_path"]
+            .as_str()
+            .is_some_and(|path| path.contains("/subagents/") || path.contains("\\subagents\\"))
 }
 
 /// The files a writing tool's hook `event` names, read after the tool ran
@@ -983,6 +1013,30 @@ async fn tell_writing(input: &Value, daemon: impl Daemon) {
     for writing in writings(input) {
         let _ = daemon.ask(Command::Writing(writing), None).await;
     }
+}
+
+/// `tsumugi mcp plan`: tells the work host of the call of the agent's plan
+/// tool the JSON on standard input names, from a plugin of an agent whose
+/// hooks are not Claude Code's. It always succeeds, as a failing plugin call
+/// would hold up the agent's tool.
+fn plan_cli() -> i32 {
+    use std::io::Read;
+    let mut input = String::new();
+    let told: Option<super::protocol::Plan> = std::io::stdin()
+        .read_to_string(&mut input)
+        .ok()
+        .and_then(|_| serde_json::from_str(&input).ok());
+    let (Some(told), Ok(credential), Ok(root)) =
+        (told, std::env::var(TOKEN_ENV), std::env::var(ROOT_ENV))
+    else {
+        return 0;
+    };
+    let socket = Socket::new(Path::new(&root), credential);
+    crate::cli::block_on(async move {
+        let _ = socket.ask(Command::Plan(told), None).await;
+    })
+    .ok();
+    0
 }
 
 /// `tsumugi mcp writing`: tells the work host of the write the JSON on
@@ -1107,16 +1161,17 @@ fn hook_cli() -> i32 {
     0
 }
 
-/// `tsumugi mcp [--channel | hook | writing | antigravity]`. Returns the process exit code.
+/// `tsumugi mcp [--channel | hook | writing | plan | antigravity]`. Returns the process exit code.
 pub fn cli(args: &[String]) -> i32 {
     let channel = match args {
         [] => false,
         [flag] if flag == "--channel" => true,
         [verb] if verb == "hook" => return hook_cli(),
         [verb] if verb == "writing" => return writing_cli(),
+        [verb] if verb == "plan" => return plan_cli(),
         [verb] if verb == "antigravity" => return antigravity_cli(),
         _ => {
-            eprintln!("usage: tsumugi mcp [--channel | hook | writing | antigravity]");
+            eprintln!("usage: tsumugi mcp [--channel | hook | writing | plan | antigravity]");
             return 2;
         }
     };
@@ -1348,6 +1403,40 @@ mod tests {
             "tool_use_id": "toolu_1", "tool_input": {}});
         hook(&nowhere, daemon.clone()).await;
         assert!(daemon.asked.lock().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn the_work_host_is_told_of_each_plan_call_of_claude_code_once_it_ran_and_of_no_other() {
+        let event = |name: &str, tool: &str, extra: Value| {
+            let mut event = json!({"hook_event_name": name, "tool_name": tool,
+                "tool_use_id": "toolu_1", "tool_input": {"todos": []}});
+            for (key, value) in extra.as_object().unwrap() {
+                event[key] = value.clone();
+            }
+            event
+        };
+        for tool in ["TodoWrite", "TaskCreate", "TaskUpdate"] {
+            let daemon = Fake::new();
+            hook(&event("PostToolUse", tool, json!({})), daemon.clone()).await;
+            assert_eq!(*daemon.asked.lock().unwrap(), ["plan"], "{tool}");
+        }
+        for (name, tool, extra) in [
+            ("PreToolUse", "TodoWrite", json!({})),
+            ("PostToolUse", "Read", json!({})),
+            ("PostToolUse", "TodoWrite", json!({"agent_id": "a1f"})),
+            (
+                "PostToolUse",
+                "TodoWrite",
+                json!({"transcript_path": "/p/s/subagents/agent-a1f.jsonl"}),
+            ),
+        ] {
+            let daemon = Fake::new();
+            hook(&event(name, tool, extra.clone()), daemon.clone()).await;
+            assert!(
+                daemon.asked.lock().unwrap().is_empty(),
+                "{name} {tool} {extra}"
+            );
+        }
     }
 
     #[test]
