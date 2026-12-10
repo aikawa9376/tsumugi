@@ -84,6 +84,14 @@ from the input history of OpenCode's own interface, which mixes every
 project's. Only the latest conversations are read, and the first recall after
 OpenCode has written may take a few seconds.
 
+A Cursor session or draft offers Cursor CLI's built-in commands at once, and
+after them the custom commands and skills it finds in the directory it runs in
+and in the Cursor folder of its profile's login. They are read from files, not
+asked of Cursor, so a draft offers them as a session does; a command Cursor
+takes from a team's dashboard or a plugin is not offered. The prompts sent in
+the directory's Cursor conversations are the history the prompt recalls, oldest
+first.
+
 An Antigravity session or draft offers Antigravity's built-in commands, and
 the skills it finds for the directory, in the workspace and in the user's own
 folders, as slash commands. Antigravity does not list its commands without

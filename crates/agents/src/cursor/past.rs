@@ -191,6 +191,53 @@ pub(super) fn turn(record: &Value) -> Option<Turn> {
     (!text.is_empty()).then_some(Turn { speaker, text })
 }
 
+/// The prompts sent in `project`, oldest first, from every conversation
+/// Cursor kept under `root` that ran there: Cursor documents no history file
+/// of its own, so the transcripts are the history.
+pub(super) fn history(root: &Path, project: &Path) -> Vec<String> {
+    let mut spelt = vec![project.to_path_buf()];
+    spelt.extend(
+        tsumugi_sys::fs::canonicalize(project)
+            .ok()
+            .filter(|real| real != project),
+    );
+    let chats = chats(&root.join("chats"));
+    let mut kept: Vec<(u64, Vec<String>)> = transcripts(&root.join("projects"))
+        .into_iter()
+        .filter(|(id, _)| chats.get(id).is_some_and(|meta| spelt.contains(&meta.cwd)))
+        .filter_map(|(_, path)| prompts(&path))
+        .collect();
+    kept.sort_by_key(|(at_ms, _)| *at_ms);
+    kept.into_iter().flat_map(|(_, prompts)| prompts).collect()
+}
+
+/// When the transcript at `path` was last written, and what the user typed
+/// in it, in order. Only a line that names a user is read as a record.
+fn prompts(path: &Path) -> Option<(u64, Vec<String>)> {
+    let file = File::open(path).ok()?;
+    let at_ms = file
+        .metadata()
+        .ok()?
+        .modified()
+        .ok()?
+        .duration_since(UNIX_EPOCH)
+        .ok()?
+        .as_millis() as u64;
+    let prompts = BufReader::new(file)
+        .split(b'\n')
+        .map_while(Result::ok)
+        .filter(|line| line.windows(6).any(|w| w == b"\"user\""))
+        .filter_map(|line| match turn(&serde_json::from_slice(&line).ok()?)? {
+            Turn {
+                speaker: Speaker::User,
+                text,
+            } => Some(text),
+            _ => None,
+        })
+        .collect();
+    Some((at_ms, prompts))
+}
+
 /// What the conversation kept in the transcript at `path` says.
 pub(super) fn preview(path: &Path) -> Option<Preview> {
     crate::preview::read(path, turn)
@@ -311,6 +358,101 @@ mod tests {
         keep(root.path(), "b", "/r", "x", &[said("user", "hi")]);
         assert_eq!(begun(root.path(), r, 0, &[]), None, "two begun");
         assert_eq!(begun(root.path(), r, 0, &["a".into()]), Some("b".into()));
+    }
+
+    fn set_modified(path: &Path, secs: u64) {
+        let time = UNIX_EPOCH + std::time::Duration::from_secs(secs);
+        std::fs::File::options()
+            .write(true)
+            .open(path)
+            .unwrap()
+            .set_modified(time)
+            .unwrap();
+    }
+
+    #[test]
+    fn the_history_is_every_prompt_sent_in_the_project_oldest_first() {
+        let root = tempfile::tempdir().unwrap();
+        let newer = keep(
+            root.path(),
+            "newer",
+            "/r",
+            "x",
+            &[
+                said("user", "<user_query>\nthird\n</user_query>"),
+                said("assistant", "ok"),
+                said("user", "<user_query>\nfourth\n</user_query>"),
+            ],
+        );
+        let older = keep(
+            root.path(),
+            "older",
+            "/r",
+            "x",
+            &[
+                said("user", "<user_query>\nfirst\n</user_query>"),
+                said("assistant", "user"),
+                said("user", "<user_query>\nsecond\n</user_query>"),
+            ],
+        );
+        keep(
+            root.path(),
+            "elsewhere",
+            "/other",
+            "x",
+            &[said("user", "<user_query>\nnot here\n</user_query>")],
+        );
+        set_modified(&older, 1_000);
+        set_modified(&newer, 2_000);
+        assert_eq!(
+            history(root.path(), Path::new("/r")),
+            ["first", "second", "third", "fourth"]
+        );
+        assert!(history(root.path(), Path::new("/none")).is_empty());
+    }
+
+    #[test]
+    fn the_history_skips_blank_prompts_and_lines_that_are_not_records() {
+        let root = tempfile::tempdir().unwrap();
+        keep(
+            root.path(),
+            "c1",
+            "/r",
+            "x",
+            &[
+                "not json \"user\"\n".into(),
+                said("user", "<user_query>\n  \n</user_query>"),
+                said("user", "plain words"),
+                "{\"role\":\"user\",\"message\":{\"content\":3}}\n".into(),
+                "{\"role\":\"user\"".into(),
+            ],
+        );
+        assert_eq!(history(root.path(), Path::new("/r")), ["plain words"]);
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn the_history_follows_the_project_through_a_link() {
+        let root = tempfile::tempdir().unwrap();
+        let real = tempfile::tempdir().unwrap();
+        let link = root.path().join("link");
+        std::os::unix::fs::symlink(real.path(), &link).unwrap();
+        keep(
+            root.path(),
+            "c1",
+            real.path().to_str().unwrap(),
+            "x",
+            &[said("user", "via the real path")],
+        );
+        assert_eq!(history(root.path(), &link), ["via the real path"]);
+    }
+
+    #[test]
+    fn a_missing_cursor_folder_has_no_history() {
+        let root = tempfile::tempdir().unwrap();
+        assert!(history(&root.path().join("missing"), Path::new("/r")).is_empty());
+        std::fs::create_dir_all(root.path().join("projects/p/agent-transcripts/c1")).unwrap();
+        assert!(history(root.path(), Path::new("/r")).is_empty());
     }
 
     #[test]
