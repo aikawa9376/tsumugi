@@ -84,6 +84,19 @@ internal fun sentByChoosing(questions: List<PendingQuestion>): Boolean =
 
 internal fun showsAnswerField(question: PendingQuestion): Boolean = question.allowsOwn
 
+internal data class QuestionNotificationActions(val options: List<String>, val reply: Boolean)
+
+private const val MAX_NOTIFICATION_ACTIONS = 3
+
+internal fun questionNotificationActions(questions: List<PendingQuestion>): QuestionNotificationActions {
+    val question = questions.singleOrNull() ?: return QuestionNotificationActions(emptyList(), reply = false)
+    val options = question.options
+        .takeIf { !question.multiple && it.size <= MAX_NOTIFICATION_ACTIONS }
+        .orEmpty()
+        .map { it.label }
+    return QuestionNotificationActions(options, reply = question.allowsOwn && options.size < MAX_NOTIFICATION_ACTIONS)
+}
+
 internal fun showsContinueButton(question: PendingQuestion): Boolean =
     question.multiple || showsAnswerField(question)
 

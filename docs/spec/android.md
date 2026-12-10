@@ -451,6 +451,21 @@ all work machines. The notification uses the same session states as the
 badges and skips the session you're viewing in the foreground. Tap an alert to
 open that session on its work machine.
 
+A choice question that the work machine shares includes its text in the
+expanded alert. A short single-choice question can offer its options as
+buttons. A question that accepts your own words can offer **Reply**, which
+opens a text field in the shade. Tap the alert to answer in the app when the
+shade cannot offer the answer you want. When three options fill the action
+slots, tap the alert to answer in your own words. The alert is private and answers
+require the device to be unlocked. Android 12 and later can prompt you to
+unlock from the shade.
+
+The phone sends an answer for the question shown in the alert only while that
+question is still current. The alert briefly confirms a sent answer. If the
+phone cannot send or confirm it, the alert says so and still opens the
+session. An alert without a question from the work machine still opens the
+session, including alerts for permission requests.
+
 The service waits for a network when the phone is offline and reconnects over
 the available route with increasing delays after failures. Android can delay
 delivery in Doze. Alerts reflect the session states the app sees through the
@@ -541,6 +556,13 @@ using the same signing key to begin receiving updates.
 - a new numbered wait can notify after a reconnect
 - a selected foreground session stays quiet without deferring an alert
 - notification targets keep the machine and session together
+- a notification session carries the active question and the agent that can answer it
+- an answer from an alert is refused if the stream shows a different wait
+- an alert already posted is updated quietly when the question for its wait arrives
+- a single-choice notification offers a numbered action for each of up to three options
+- several questions, multiple choice and more than three options offer no option buttons
+- a single question that accepts words can offer a reply action
+- three option buttons leave the alert tap to open the app for an answer in your own words
 - the notification watch leaves conversation and usage reads to the foreground client
 - availability is lost only when the current default network is lost
 

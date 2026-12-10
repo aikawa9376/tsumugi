@@ -34,6 +34,7 @@ mod place;
 mod processes;
 mod repository;
 mod search;
+mod session_questions;
 pub(crate) mod sessions;
 mod standings;
 pub(crate) mod stuck;
@@ -142,6 +143,10 @@ impl Watched {
         for (window, event) in sent {
             (self.events)(window, event);
         }
+    }
+
+    pub(crate) fn refresh_session_question(&self, session: &str) {
+        self.host().refresh_session_question(session);
     }
 
     /// Place `terminal`, which was opened, in every window's tree.
@@ -375,6 +380,7 @@ pub fn start(watched: Watched) {
     crate::environment::spawn(github::watch(watched.clone()));
     crate::environment::spawn(repository::watch(watched.clone()));
     crate::environment::spawn(conversation::watch(watched.clone()));
+    crate::environment::spawn(session_questions::watch(watched.clone()));
     crate::environment::spawn(context::watch(watched.clone()));
     crate::environment::spawn(usage::watch(watched.clone()));
     crate::environment::spawn(processes::watch(watched.clone()));

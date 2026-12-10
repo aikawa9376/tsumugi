@@ -667,6 +667,8 @@ fn a_session_subscriber_sees_only_changes_to_the_states_that_can_notify() {
                 reply: None,
                 parent: None,
                 requester: None,
+                question: None,
+                question_agent: None,
             }]),
         }]
     );
@@ -728,6 +730,139 @@ fn a_session_subscriber_is_told_which_listed_session_opened_each_session() {
         parents,
         [("lead", None), ("stray", None), ("worker", Some("lead"))]
     );
+}
+
+#[test]
+fn a_waiting_question_is_sent_only_to_subscribers_that_speak_question_states() {
+    use tsumugi_model::Wait;
+    use tsumugi_protocol::{ChoiceQuestion, QUESTION_DETAILS, QUESTION_STATES, QuestionRead};
+
+    let mut host = Host::default();
+    let hello = |version| Request::HelloSessionStates {
+        versions: vec![version],
+    };
+    let listing = |state| TreeChange::Listed {
+        listed: Box::new(
+            listed()
+                .session(session("a").agent(Agent::Claude).state(state))
+                .build(),
+        ),
+    };
+    let waiting = State::Waiting(Wait::Input);
+    host.record([
+        Change::from(listing(waiting)),
+        TreeChange::Waits {
+            waits: [("a".into(), 5)].into(),
+            replies: None,
+        }
+        .into(),
+    ]);
+    host.handle(A, hello(QUESTION_STATES));
+    host.handle(B, hello(QUESTION_DETAILS));
+
+    let received = |window, sent| {
+        to(window, sent).into_iter().find_map(|event| match event {
+            Event::SessionStates { sessions } => Some(sessions.unwrap().pop().unwrap()),
+            _ => None,
+        })
+    };
+    let question = |wait, text: &str| QuestionRead {
+        wait,
+        questions: vec![ChoiceQuestion {
+            header: String::new(),
+            text: text.into(),
+            options: vec![],
+            multiple: false,
+            allows_own: true,
+        }],
+    };
+    let read = |question| DetailsChange::Question {
+        session: "a".into(),
+        question: Some(question),
+    };
+
+    let first = question(5, "Which way?");
+    let sent = host.record([read(first.clone())]);
+    let state = received(A, sent.clone()).unwrap();
+    assert_eq!(state.question, Some(first.clone()));
+    assert_eq!(state.question_agent, Some(Agent::Claude));
+    assert!(received(B, sent).is_none());
+    let late = WindowId(11);
+    assert_eq!(
+        received(late, host.handle(late, hello(QUESTION_STATES)))
+            .unwrap()
+            .question,
+        Some(first)
+    );
+    let old = WindowId(12);
+    let state = received(old, host.handle(old, hello(QUESTION_DETAILS))).unwrap();
+    assert_eq!((state.question, state.question_agent), (None, None));
+
+    let next = question(6, "Which file?");
+    let sent = host.record([read(next.clone())]);
+    assert_eq!(received(A, sent.clone()).unwrap().question, Some(next));
+    assert!(received(B, sent).is_none());
+    assert!(host.record([read(question(6, "Which file?"))]).is_empty());
+
+    let sent = host.record([listing(State::Working)]);
+    let state = received(A, sent.clone()).unwrap();
+    assert_eq!((state.question, state.question_agent), (None, None));
+    assert_eq!(received(B, sent).unwrap().state, State::Working);
+    assert!(host.record([read(question(6, "Which file?"))]).is_empty());
+}
+
+#[test]
+fn a_background_question_read_is_for_the_wait_it_started_in() {
+    use tsumugi_model::Wait;
+    use tsumugi_protocol::{QUESTION_STATES, QuestionRead};
+
+    let mut host = Host::default();
+    let listing = |state| TreeChange::Listed {
+        listed: Box::new(
+            listed()
+                .session(session("a").agent(Agent::Claude).state(state))
+                .build(),
+        ),
+    };
+    let waits = |wait| TreeChange::Waits {
+        waits: [("a".into(), wait)].into(),
+        replies: None,
+    };
+    host.record([
+        Change::from(listing(State::Waiting(Wait::Input))),
+        waits(5).into(),
+    ]);
+    assert!(host.pending_session_questions().is_empty());
+    host.handle(
+        A,
+        Request::HelloSessionStates {
+            versions: vec![QUESTION_STATES],
+        },
+    );
+    let first = host.pending_session_questions().pop().unwrap();
+    assert_eq!(first.session.id, "a");
+    host.record([waits(6)]);
+    let next = host.pending_session_questions().pop().unwrap();
+    assert_eq!(next.wait, 6);
+    assert!(
+        host.record_session_question(&first, || panic!("wait changed"))
+            .is_empty()
+    );
+    let question = QuestionRead {
+        wait: 6,
+        questions: vec![],
+    };
+    let sent = host.record_session_question(&next, || Some(Some(question.clone())));
+    let Event::SessionStates {
+        sessions: Some(states),
+    } = to(A, sent).pop().unwrap()
+    else {
+        panic!("the background read is sent on the session-state stream");
+    };
+    assert_eq!(states[0].question.as_ref(), Some(&question));
+    assert!(host.pending_session_questions().is_empty());
+    host.record([listing(State::Working)]);
+    assert!(host.pending_session_questions().is_empty());
 }
 
 #[test]
@@ -841,6 +976,8 @@ fn a_client_of_the_version_before_requesters_is_agreed_with_and_reads_the_states
         reply: None,
         parent: None,
         requester: None,
+        question: None,
+        question_agent: None,
     };
     // Without a requester the states are written exactly as before, and with
     // one the only addition is a field an older client does not read.

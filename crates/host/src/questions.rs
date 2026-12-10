@@ -95,7 +95,12 @@ async fn visible(id: u128) -> Option<Vec<String>> {
 /// What a client watching the conversation can answer. A Codex local picker
 /// can appear before the agent has a conversation to read.
 pub(crate) async fn shown(session: &Session, messages: &[Message]) -> Option<QuestionRead> {
-    let active = if session.rest.is_none() && session.state == State::Waiting(Wait::Input) {
+    let active = active(session, messages).await;
+    crate::waits::observe_question(&session.id, active)
+}
+
+async fn active(session: &Session, messages: &[Message]) -> Option<Active> {
+    if session.rest.is_none() && session.state == State::Waiting(Wait::Input) {
         let screen = if session.agent == Agent::Codex {
             visible(crate::sessions::id_of(&session.id)?)
                 .await
@@ -106,8 +111,16 @@ pub(crate) async fn shown(session: &Session, messages: &[Message]) -> Option<Que
         find(session.agent, messages, &screen).map(|live| live.active)
     } else {
         None
-    };
-    crate::waits::observe_question(&session.id, active)
+    }
+}
+
+/// Read just what identifies the question for a session-state subscriber.
+pub(crate) async fn read(session: &Session) -> Option<Active> {
+    let mut messages = messages(session).await;
+    if session.agent == Agent::Claude {
+        crate::asked::complete(session, &mut messages);
+    }
+    active(session, &messages).await
 }
 
 /// Read the conversation and terminal afresh before reserving its wait.

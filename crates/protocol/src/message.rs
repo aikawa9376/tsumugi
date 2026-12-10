@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use serde::{Deserialize, Serialize};
 use tsumugi_model::{Agent, Process, Rest, Session, State, TerminalSession};
 
-use crate::{Answer, Ask, Sight, Typing, Version, WorkPatch, WorkSnapshot};
+use crate::{Answer, Ask, QuestionRead, Sight, Typing, Version, WorkPatch, WorkSnapshot};
 
 /// What the window asks of the work host.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -152,6 +152,12 @@ pub struct SessionState {
     /// other session, and by a host that does not tell it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub requester: Option<tsumugi_model::Requester>,
+    /// The active choice and its wait, sent only to subscribers that can read it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub question: Option<QuestionRead>,
+    /// The agent that the answer to this question must name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub question_agent: Option<Agent>,
 }
 
 /// What the work host tells a window.
@@ -194,4 +200,54 @@ pub enum Told {
     Notice { text: String },
     /// Said until something else is.
     Failure { text: String },
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+    use crate::{ChoiceOption, ChoiceQuestion};
+
+    fn old_session_state() -> serde_json::Value {
+        json!({"id": "a", "name": "A", "state": "Done", "rest": null, "wait": 12})
+    }
+
+    #[test]
+    fn a_session_state_from_before_questions_reads_and_writes_without_them() {
+        let old = old_session_state();
+        let state: SessionState = serde_json::from_value(old.clone()).unwrap();
+        assert_eq!(
+            (state.question.as_ref(), state.question_agent),
+            (None, None)
+        );
+        assert_eq!(serde_json::to_value(state).unwrap(), old);
+    }
+
+    #[test]
+    fn a_question_and_its_agent_round_trip_in_a_session_state() {
+        let mut state: SessionState = serde_json::from_value(old_session_state()).unwrap();
+        state.state = State::Waiting(tsumugi_model::Wait::Input);
+        state.question = Some(QuestionRead {
+            wait: 12,
+            questions: vec![ChoiceQuestion {
+                header: "Plan".into(),
+                text: "Which way?".into(),
+                options: vec![ChoiceOption {
+                    label: "Fast".into(),
+                    about: "Quicker".into(),
+                }],
+                multiple: false,
+                allows_own: true,
+            }],
+        });
+        state.question_agent = Some(Agent::Codex);
+        let encoded = serde_json::to_value(&state).unwrap();
+        assert_eq!(encoded["question"]["wait"], 12);
+        assert_eq!(encoded["question_agent"], "codex");
+        assert_eq!(
+            serde_json::from_value::<SessionState>(encoded).unwrap(),
+            state
+        );
+    }
 }

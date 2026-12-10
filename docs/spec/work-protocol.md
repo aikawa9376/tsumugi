@@ -83,9 +83,23 @@ and sends a fresh list when any of those entries changes. A ping on this
 connection gets a pong. Clients continue to use the ordinary work greeting
 with older hosts.
 
+With work protocol 40, a session state can also carry the active choice
+question and the agent that can answer it. The host sends these only to
+subscribers that agree on version 40 or later. The question names the same
+numbered wait as the conversation details and is answered through the
+existing question ask. It can arrive or change on its own and is dropped
+when the session stops waiting for input.
+
 ### Tests
 
 - a session subscriber sees only changes to the states that can notify
+- a question and its agent round trip in a session state
+- a session state from before questions reads without a question or agent, and leaves both out when written
+- a subscriber that speaks question states gets the active question of a waiting session
+- an older subscriber receives neither the active question nor its agent
+- a question-only change is sent to subscribers that can read it
+- a background question read belongs to the wait it started in
+- a question is dropped from the stream when its session stops waiting
 - a session subscriber's ping returns only a pong
 - a notification watch uses the lean greeting only with a host that speaks it
 - a window that speaks an older version is not sent a memory tidy among the schedules

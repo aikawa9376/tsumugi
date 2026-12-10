@@ -154,9 +154,38 @@ struct LiveWork {
     session_account: Option<SessionAccount>,
 }
 
+struct NotificationWork {
+    route: Arc<SelectedRoute>,
+    sessions: Vec<SessionEntry>,
+}
+
+fn choice_route(
+    route: &Arc<SelectedRoute>,
+    sessions: &[SessionEntry],
+    choice: &OutgoingChoice,
+) -> Option<(Arc<SelectedRoute>, Vec<PendingQuestion>)> {
+    if route.generation != choice.generation {
+        return None;
+    }
+    let questions = sessions
+        .iter()
+        .find_map(|entry| entry.asking(&choice.session, &choice.agent, choice.wait))?;
+    Some((route.clone(), questions.to_vec()))
+}
+
+impl NotificationWork {
+    fn route_for_choice(
+        &self,
+        choice: &OutgoingChoice,
+    ) -> Option<(Arc<SelectedRoute>, Vec<PendingQuestion>)> {
+        choice_route(&self.route, &self.sessions, choice)
+    }
+}
+
 #[derive(Default)]
 struct WatchState {
     live: Option<LiveWork>,
+    notifications: Option<NotificationWork>,
     stopped: bool,
     history_revision: u64,
 }
@@ -474,6 +503,7 @@ impl WorkWatch {
         let mut state = self.state.lock().unwrap();
         state.stopped = true;
         state.live = None;
+        state.notifications = None;
         self.task.abort();
     }
 }
@@ -564,24 +594,18 @@ impl WorkWatch {
     /// questions the session asks.
     fn route_for_choice(
         &self,
-        generation: &str,
-        session: &str,
-        agent: &str,
-        wait: u64,
+        choice: &OutgoingChoice,
+        notification: bool,
     ) -> Option<(Arc<SelectedRoute>, Vec<PendingQuestion>)> {
-        if self.selection.borrow().as_deref() != Some(session) {
-            return None;
-        }
         let state = self.state.lock().unwrap();
-        let live = state.live.as_ref()?;
-        if live.route.generation != generation {
+        if notification {
+            return state.notifications.as_ref()?.route_for_choice(choice);
+        }
+        if self.selection.borrow().as_deref() != Some(&choice.session) {
             return None;
         }
-        let questions = live
-            .sessions
-            .iter()
-            .find_map(|entry| entry.asking(session, agent, wait))?;
-        Some((live.route.clone(), questions.to_vec()))
+        let live = state.live.as_ref()?;
+        choice_route(&live.route, &live.sessions, choice)
     }
 
     /// The route the permission request `request` of `session` is answered
@@ -899,13 +923,40 @@ impl Phone {
                                 notifications_only,
                                 |shown| {
                                     let Some(shown) = shown else {
-                                        current.lock().unwrap().live = None;
+                                        let mut state = current.lock().unwrap();
+                                        state.live = None;
+                                        state.notifications = None;
+                                        drop(state);
                                         live = false;
                                         listener.standing(Standing::Connecting);
                                         return;
                                     };
                                     if notifications_only {
-                                        if let Some(sessions) = shown.notification_sessions() {
+                                        let sessions = shown.notification_sessions();
+                                        {
+                                            let mut state = current.lock().unwrap();
+                                            if state.stopped {
+                                                return;
+                                            }
+                                            state.notifications =
+                                                sessions.as_ref().map(|sessions| {
+                                                    NotificationWork {
+                                                        route: target.clone(),
+                                                        sessions:
+                                                            sessions
+                                                                .iter()
+                                                                .filter(|entry| {
+                                                                    matches!(
+                                                                entry.prompt,
+                                                                sessions::Prompt::Question { .. }
+                                                            )
+                                                                })
+                                                                .cloned()
+                                                                .collect(),
+                                                    }
+                                                });
+                                        }
+                                        if let Some(sessions) = sessions {
                                             listener.work(
                                                 target.generation.clone(),
                                                 target.identity.work.generation.clone(),
@@ -970,7 +1021,11 @@ impl Phone {
                         Err(error) => error,
                     }
                 };
-                current.lock().unwrap().live = None;
+                {
+                    let mut state = current.lock().unwrap();
+                    state.live = None;
+                    state.notifications = None;
+                }
                 if live {
                     listener.standing(Standing::Connecting);
                     backoff = Duration::from_secs(1);
@@ -1332,51 +1387,23 @@ impl Phone {
     /// Answer the question the selected session waits on, once, via the view
     /// the user acted on. Called off the main thread.
     pub fn send_choice(&self, watch: Arc<WorkWatch>, choice: OutgoingChoice) -> ReplyOutcome {
-        let OutgoingChoice {
-            generation,
-            session,
-            agent,
-            wait,
-            choices,
-        } = choice;
-        let not_sent = |why: &str| ReplyOutcome::NotSent { why: why.into() };
-        let Some((route, questions)) = watch.route_for_choice(&generation, &session, &agent, wait)
-        else {
-            return not_sent("the question or connection changed before answering");
-        };
-        let Some(kind) = Agent::parse(&agent) else {
-            return not_sent("the session's agent cannot take the answer");
-        };
-        let answers = match sessions::replies(&questions, &choices) {
-            Ok(answers) => answers,
-            Err(why) => return not_sent(&why),
-        };
-        let reply = ReplyKey {
-            machine: watch.key,
-            generation: generation.clone(),
-            session: session.clone(),
-            wait,
-        };
-        if let Err(held) = self.replies.lock().unwrap().begin(&reply) {
-            return ReplyOutcome::Held {
-                why: held.to_string(),
+        self.send_choice_on(&watch, &choice, false)
+    }
+
+    /// Answer the question the machine's background watch still shows.
+    /// Called off the main thread.
+    pub fn send_notification_choice(
+        &self,
+        watch: Arc<WorkWatch>,
+        machine: String,
+        choice: OutgoingChoice,
+    ) -> ReplyOutcome {
+        if key(&machine).ok() != Some(watch.key) {
+            return ReplyOutcome::NotSent {
+                why: "the watch is for a different machine".into(),
             };
         }
-        let outcome = self.runtime.block_on(link::send_answer(
-            &route.remote,
-            &route.identity,
-            &session,
-            kind,
-            wait,
-            answers,
-            || {
-                watch
-                    .route_for_choice(&generation, &session, &agent, wait)
-                    .is_some_and(|(live, _)| Arc::ptr_eq(&live, &route))
-            },
-        ));
-        self.replies.lock().unwrap().end(reply, &outcome);
-        outcome.into()
+        self.send_choice_on(&watch, &choice, true)
     }
 
     /// Answer the permission dialog the selected session waits on, once, via
@@ -1657,6 +1684,51 @@ impl Phone {
 }
 
 impl Phone {
+    fn send_choice_on(
+        &self,
+        watch: &WorkWatch,
+        choice: &OutgoingChoice,
+        notification: bool,
+    ) -> ReplyOutcome {
+        let not_sent = |why: &str| ReplyOutcome::NotSent { why: why.into() };
+        let Some((route, questions)) = watch.route_for_choice(choice, notification) else {
+            return not_sent("the question or connection changed before answering");
+        };
+        let Some(kind) = Agent::parse(&choice.agent) else {
+            return not_sent("the session's agent cannot take the answer");
+        };
+        let answers = match sessions::replies(&questions, &choice.choices) {
+            Ok(answers) => answers,
+            Err(why) => return not_sent(&why),
+        };
+        let reply = ReplyKey {
+            machine: watch.key,
+            generation: choice.generation.clone(),
+            session: choice.session.clone(),
+            wait: choice.wait,
+        };
+        if let Err(held) = self.replies.lock().unwrap().begin(&reply) {
+            return ReplyOutcome::Held {
+                why: held.to_string(),
+            };
+        }
+        let outcome = self.runtime.block_on(link::send_answer(
+            &route.remote,
+            &route.identity,
+            &choice.session,
+            kind,
+            choice.wait,
+            answers,
+            || {
+                watch
+                    .route_for_choice(choice, notification)
+                    .is_some_and(|(live, _)| Arc::ptr_eq(&live, &route))
+            },
+        ));
+        self.replies.lock().unwrap().end(reply, &outcome);
+        outcome.into()
+    }
+
     fn login_ask(
         &self,
         watch: &WorkWatch,
@@ -1775,6 +1847,58 @@ impl From<LinkError> for PhoneError {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_notification_answer_for_a_stale_wait_has_no_route() {
+        use tsumugi_protocol::{RemoteEndpoint, SessionState};
+
+        let endpoint = RemoteEndpoint {
+            instance: "test".into(),
+            generation: "work".into(),
+            pid: 1,
+            socket: "/test".into(),
+            build: "test".into(),
+            protocols: vec![40],
+        };
+        let mut state: SessionState = serde_json::from_value(serde_json::json!({
+            "id": "asking", "name": "Asking", "state": {"Waiting": "Input"},
+            "rest": null, "wait": 9, "question_agent": "claude",
+            "question": {"wait": 9, "questions": [{
+                "header": "", "text": "Which way?", "options": [{"label": "Fast", "about": ""}],
+                "multiple": false, "allows_own": false
+            }]}
+        }))
+        .unwrap();
+        let mut work = NotificationWork {
+            route: Arc::new(SelectedRoute {
+                remote: Remote::new(Identity::generate().unwrap(), Fingerprint::of(b"test"), ""),
+                identity: RemoteInfo {
+                    instance: "test".into(),
+                    work: endpoint.clone(),
+                    terminal: endpoint,
+                },
+                generation: "generation".into(),
+                bridge: None,
+            }),
+            sessions: sessions::notification_sessions(&[state.clone()]),
+        };
+        let mut choice = OutgoingChoice {
+            generation: "generation".into(),
+            session: "asking".into(),
+            agent: "claude".into(),
+            wait: 8,
+            choices: vec![QuestionChoice {
+                picked: vec![1],
+                own: None,
+            }],
+        };
+        assert!(work.route_for_choice(&choice).is_none());
+        choice.wait = 9;
+        assert!(work.route_for_choice(&choice).is_some());
+        state.question = None;
+        work.sessions = sessions::notification_sessions(&[state]);
+        assert!(work.route_for_choice(&choice).is_none());
+    }
 
     #[test]
     fn ordinary_hostnames_starting_with_tc_remain_local_addresses() {
