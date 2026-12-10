@@ -27,12 +27,15 @@ internal fun appendDictation(draft: String, results: List<String?>?): String {
     return draft + separator + transcript
 }
 
+/** Dictation, once the device offers a recognizer: whether it can start now and how to start it. */
+internal class VoiceInput(val enabled: Boolean, val start: () -> Unit)
+
 @Composable
-internal fun voiceInputIcon(
+internal fun rememberVoiceInput(
     draft: String,
     enabled: Boolean,
     onDraft: (String) -> Unit,
-): (@Composable () -> Unit)? {
+): VoiceInput? {
     val context = LocalContext.current
     val action = RecognizerIntent.ACTION_RECOGNIZE_SPEECH
     var available by remember(context) {
@@ -51,29 +54,30 @@ internal fun voiceInputIcon(
             Toast.makeText(context, "Speech recognizer could not connect", Toast.LENGTH_SHORT).show()
         }
     }
-    return {
-        IconButton(
-            enabled = enabled && !listening,
-            onClick = {
-                val intent = Intent(action)
-                    .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                    .putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale.getDefault().toLanguageTag())
-                    .putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
-                listening = try {
-                    launcher.launch(intent)
-                    true
-                } catch (_: ActivityNotFoundException) {
-                    false
-                } catch (_: SecurityException) {
-                    false
-                }
-                if (!listening) {
-                    available = false
-                    Toast.makeText(context, "Voice input is unavailable", Toast.LENGTH_SHORT).show()
-                }
-            },
-        ) {
-            WorkspaceIcon(R.drawable.ic_microphone, Modifier.size(24.dp), description = "Dictate")
+    return VoiceInput(enabled = enabled && !listening) {
+        val intent = Intent(action)
+            .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            .putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale.getDefault().toLanguageTag())
+            .putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
+        listening = try {
+            launcher.launch(intent)
+            true
+        } catch (_: ActivityNotFoundException) {
+            false
+        } catch (_: SecurityException) {
+            false
         }
+        if (!listening) {
+            available = false
+            Toast.makeText(context, "Voice input is unavailable", Toast.LENGTH_SHORT).show()
+        }
+    }
+}
+
+/** The microphone button that starts [voice]. */
+@Composable
+internal fun VoiceInputButton(voice: VoiceInput) {
+    IconButton(enabled = voice.enabled, onClick = voice.start) {
+        WorkspaceIcon(R.drawable.ic_microphone, Modifier.size(24.dp), description = "Dictate")
     }
 }

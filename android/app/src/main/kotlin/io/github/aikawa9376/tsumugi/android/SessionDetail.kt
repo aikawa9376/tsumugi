@@ -13,6 +13,7 @@ import kotlinx.coroutines.launch
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -368,9 +369,10 @@ private fun Composer(
                 }
                 ComposerImages(draft.attachments, draft.sending, compactHeight, onRemoveImage)
                 SuggestionChips(suggestions, onSuggestion)
-                // Empty, the plus and dictation buttons sit inside the field and the send
-                // button beside it; once typed, the field takes the whole width and send moves
-                // inside it at the right.
+                // Send always sits beside the field at the right, grey while there is nothing
+                // to send and green once typed. Empty, the plus sits inside the field at the
+                // left and dictation at the right; once typed, dictation folds into the plus
+                // menu and the plus moves to the field's top left corner.
                 val typing = draft.text.isNotEmpty()
                 var justSent by remember { mutableStateOf(false) }
                 LaunchedEffect(note) {
@@ -380,53 +382,55 @@ private fun Composer(
                         justSent = false
                     }
                 }
-                val voice = voiceInputIcon(draft.text, enabled = !draft.sending, onDraft = onDraft)
+                val voice = rememberVoiceInput(draft.text, enabled = !draft.sending, onDraft = onDraft)
+                val menu: @Composable () -> Unit = {
+                    ComposerMenuButton(
+                        enabled = !draft.sending,
+                        canAttach = canAttach,
+                        canChoose = canChoose,
+                        canReadCommands = pickerSource.generation != null,
+                        voice = if (typing) voice else null,
+                        onCommands = { showCommands = true },
+                        onHistory = { showHistory = true },
+                        onPickImage = onPickImage,
+                    )
+                }
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     val colors = MaterialTheme.colorScheme
-                    OutlinedTextField(
-                        value = shownField,
-                        onValueChange = {
-                            field = it
-                            if (it.text != draft.text) onDraft(it.text)
-                        },
-                        placeholder = { Text(if (reply) "Reply · Waiting" else "Message…") },
-                        leadingIcon = if (typing) null else ({
-                            ComposerMenuButton(
-                                enabled = !draft.sending,
-                                canAttach = canAttach,
-                                canChoose = canChoose,
-                                canReadCommands = pickerSource.generation != null,
-                                onCommands = { showCommands = true },
-                                onHistory = { showHistory = true },
-                                onPickImage = onPickImage,
-                            )
-                        }),
-                        trailingIcon = if (typing) {
-                            { SendButton(onSend, canSend, draft.sending, justSent, compact = true) }
-                        } else {
-                            voice
-                        },
-                        enabled = !draft.sending,
-                        maxLines = if (compactHeight) 2 else 4,
-                        // A pill while empty; typed, a rounded box that holds several lines.
-                        shape = if (typing) RoundedCornerShape(14.dp) else CircleShape,
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedContainerColor = colors.surfaceContainerLow,
-                            unfocusedContainerColor = colors.surfaceContainerLow,
-                            disabledContainerColor = colors.surfaceContainerLow,
-                            focusedBorderColor = colors.outlineVariant,
-                            unfocusedBorderColor = colors.outlineVariant,
-                            cursorColor = SendGreen,
-                        ),
-                        modifier = Modifier.weight(1f).focusRequester(inputFocus),
-                    )
-                    if (!typing) {
-                        SendButton(onSend, canSend, draft.sending, justSent, compact = false)
+                    Box(Modifier.weight(1f)) {
+                        OutlinedTextField(
+                            value = shownField,
+                            onValueChange = {
+                                field = it
+                                if (it.text != draft.text) onDraft(it.text)
+                            },
+                            placeholder = { Text(if (reply) "Reply · Waiting" else "Message…") },
+                            // Typed, the slot keeps the text clear of the plus drawn at the top left.
+                            leadingIcon = if (typing) ({ Spacer(Modifier.size(MenuButtonSize)) }) else menu,
+                            trailingIcon = if (typing || voice == null) null else ({ VoiceInputButton(voice) }),
+                            enabled = !draft.sending,
+                            maxLines = if (compactHeight) 2 else 4,
+                            // A pill while empty; typed, a rounded box that holds several lines.
+                            shape = if (typing) RoundedCornerShape(14.dp) else CircleShape,
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedContainerColor = colors.surfaceContainerLow,
+                                unfocusedContainerColor = colors.surfaceContainerLow,
+                                disabledContainerColor = colors.surfaceContainerLow,
+                                focusedBorderColor = colors.outlineVariant,
+                                unfocusedBorderColor = colors.outlineVariant,
+                                cursorColor = SendGreen,
+                            ),
+                            modifier = Modifier.fillMaxWidth().focusRequester(inputFocus),
+                        )
+                        if (typing) {
+                            Box(Modifier.align(Alignment.TopStart).padding(start = 4.dp, top = 4.dp)) { menu() }
+                        }
                     }
+                    SendButton(onSend, canSend, draft.sending, justSent, ready = typing)
                 }
             }
         }
@@ -455,6 +459,7 @@ private fun ComposerMenuButton(
     canAttach: Boolean,
     canChoose: Boolean,
     canReadCommands: Boolean,
+    voice: VoiceInput?,
     onCommands: () -> Unit,
     onHistory: () -> Unit,
     onPickImage: (ImageSource) -> Unit,
@@ -465,6 +470,12 @@ private fun ComposerMenuButton(
             WorkspaceIcon(R.drawable.ic_plus, Modifier.size(22.dp), description = "Open composer menu")
         }
         DropdownMenu(expanded = enabled && expanded, onDismissRequest = { expanded = false }) {
+            if (voice != null) {
+                DropdownMenuItem(text = { Text("Voice input") }, enabled = voice.enabled, onClick = {
+                    expanded = false
+                    voice.start()
+                })
+            }
             DropdownMenuItem(
                 text = { Text("Slash command") },
                 enabled = canReadCommands,
@@ -494,6 +505,9 @@ private fun ComposerMenuButton(
     }
 }
 
+/** The size of the plus button, kept free in the typed field for it. */
+private val MenuButtonSize = 48.dp
+
 /** The send button's colour once there is something to send. */
 private val SendGreen = Color(0xFF2BC48A)
 
@@ -503,7 +517,7 @@ private fun SendButton(
     enabled: Boolean,
     sending: Boolean,
     justSent: Boolean,
-    compact: Boolean,
+    ready: Boolean,
     modifier: Modifier = Modifier,
 ) {
     val icon: @Composable (Modifier) -> Unit = { iconModifier ->
@@ -517,16 +531,16 @@ private fun SendButton(
             else -> WorkspaceIcon(R.drawable.ic_send, iconModifier.size(20.dp), description = "Send")
         }
     }
-    // Inside the typed field it is a green disc; beside the empty field a quiet grey one.
+    // A green disc once there is text to send; a quiet grey one before.
     val colors = MaterialTheme.colorScheme
     FilledIconButton(
         onClick = onSend,
         enabled = enabled,
-        modifier = modifier.size(if (compact) 40.dp else 48.dp),
+        modifier = modifier.size(48.dp),
         shape = CircleShape,
         colors = IconButtonDefaults.filledIconButtonColors(
-            containerColor = if (compact) SendGreen else colors.surfaceContainerHighest,
-            contentColor = if (compact) Color(0xFF0B2A20) else colors.onSurfaceVariant,
+            containerColor = if (ready) SendGreen else colors.surfaceContainerHighest,
+            contentColor = if (ready) Color(0xFF0B2A20) else colors.onSurfaceVariant,
             disabledContainerColor = colors.surfaceContainerHighest.copy(alpha = 0.7f),
             disabledContentColor = colors.onSurfaceVariant.copy(alpha = 0.6f),
         ),
