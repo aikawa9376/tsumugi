@@ -119,7 +119,8 @@ cannot act as another.
 - **`await_reply`** says that the turn the caller ends waits for the user's
   reply: it asked them something in words. It takes nothing and is called in
   that turn; a later turn is judged on its own. It is refused while workers
-  the caller supervises are still at work, whose reports the caller waits for
+  the caller supervises are still at work (starting or working, not waiting on
+  the user), whose reports the caller waits for
   with `wait` instead, and a refused call does not mark the turn as waiting
   ([how a session stands](sessions.md#how-a-session-stands)).
 - **`rename_session`** names the caller's own session anew

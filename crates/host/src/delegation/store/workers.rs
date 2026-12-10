@@ -311,15 +311,19 @@ impl Store {
         Ok(())
     }
 
-    /// Whether `supervisor` has a worker it opened still at work: one that has
-    /// neither reported nor ended. Its turn then waits on that worker, not on
-    /// the user.
+    /// Whether `supervisor` has a worker it opened still at work: one starting
+    /// or working, not one that reported, ended, stopped or waits on the user.
+    /// Its turn then waits on that worker, not on the user.
     pub fn has_working_workers(&self, supervisor: SessionId) -> Result<bool> {
         Ok(self.connection.query_row(
             "SELECT EXISTS (
                  SELECT 1 FROM sessions child JOIN workers w ON w.session = child.id
-                 WHERE child.parent = ?1 AND child.ended = 0 AND w.event NOT IN (?2, ?3))",
-            params![supervisor.to_string(), REPORTED, ENDED],
+                 WHERE child.parent = ?1 AND child.ended = 0 AND w.event IN ('', ?2, ?3))",
+            params![
+                supervisor.to_string(),
+                Standing::Working.key(),
+                Standing::Lingering.key()
+            ],
             |row| row.get(0),
         )?)
     }
@@ -567,6 +571,20 @@ mod tests {
         assert!(store.has_working_workers(supervisor).unwrap());
         assert!(!store.has_working_workers(worker).unwrap());
         store.report_done(worker, "succeeded", "done", &[]).unwrap();
+        assert!(!store.has_working_workers(supervisor).unwrap());
+    }
+
+    #[test]
+    fn a_worker_waiting_on_the_user_is_not_at_work() {
+        let (_dir, mut store) = store();
+        let (supervisor, worker) = supervised(&mut store);
+        store
+            .connection
+            .execute(
+                "UPDATE workers SET event = 'waiting' WHERE session = ?1",
+                [worker.to_string()],
+            )
+            .unwrap();
         assert!(!store.has_working_workers(supervisor).unwrap());
     }
 
