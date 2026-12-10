@@ -12,9 +12,9 @@ the repository and commit whose result the panel needs.
 ## Decision
 
 Details assembles readiness from the reports the work host already sends,
-supplemented by a read-only report of the current commit's central gate and
-the local review. The host records the gate's verdict with the repository and
-commit that were checked.
+supplemented by a read-only report of the current commit's central gate,
+the local review and the worktrees in a task's folder. The host records the
+gate's verdict with the repository and commit that were checked.
 
 ## Alternatives considered
 
@@ -28,5 +28,6 @@ commit that were checked.
 ## Consequences
 
 - Placing the component reads the facts it needs without starting a check.
+- It can report worktrees in a task with no session running in them.
 - A finished gate verdict survives the work host's restart. Active runs are
   reported by the host that schedules them.

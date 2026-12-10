@@ -219,6 +219,7 @@ unfolds them; one alone in its tab lists them without it.
 - a rerun takes precedence over the preceding verdict while it is active
 - failed checks take precedence over pending checks in the pull request summary
 - unresolved comments and unmerged task worktrees warn
+- an idle worktree that belongs to the task counts even when hidden from the tree
 - GitHub review counts appear only for a complete list of threads
 
 ## Changes
