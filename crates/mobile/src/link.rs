@@ -2057,6 +2057,33 @@ mod tests {
         );
     }
     #[test]
+    fn another_agents_answer_needs_a_work_machine_that_reads_questions() {
+        let replies = vec![reply(false, 3, &[1], None)];
+        for agent in [Agent::Codex, Agent::Pi] {
+            assert!(
+                answer(
+                    tsumugi_protocol::PERMISSION_ANSWER,
+                    "a",
+                    agent,
+                    7,
+                    replies.clone()
+                )
+                .is_err()
+            );
+            assert!(
+                answer(
+                    tsumugi_protocol::QUESTION_DETAILS,
+                    "a",
+                    agent,
+                    7,
+                    replies.clone()
+                )
+                .is_ok()
+            );
+        }
+    }
+
+    #[test]
     fn a_permission_answer_names_the_session_wait_and_request_it_answers() {
         let Request::Ask { ask, .. } = permission_answer(
             PERMISSION_ANSWER,

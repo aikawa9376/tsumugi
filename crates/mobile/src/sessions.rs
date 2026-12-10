@@ -1769,61 +1769,122 @@ mod tests {
         assert!(replies(&asked, &[chose(&[1, 2], None), chose(&[1], None)]).is_err());
         assert!(replies(&[], &[]).is_err());
     }
-}
 
-#[cfg(test)]
-#[test]
-fn the_phone_uses_the_question_the_work_host_read_for_the_same_wait() {
-    use tsumugi_model::testing::session;
-    use tsumugi_protocol::testing::{listed, snapshot};
-    use tsumugi_protocol::{ChoiceOption, ChoiceQuestion, QuestionRead};
+    fn the_phone_uses_the_question_the_work_host_read_for_the_same_wait() {
+        use tsumugi_model::testing::session;
+        use tsumugi_protocol::testing::{listed, snapshot};
+        use tsumugi_protocol::{ChoiceOption, ChoiceQuestion, QuestionRead};
 
-    let mut work = snapshot()
-        .listed(
-            listed().sessions([session("a")
-                .agent(Agent::Codex)
-                .state(State::Waiting(Wait::Input))]),
-        )
-        .with(|w| {
-            w.tree.waits.insert("a".into(), 3);
-        })
-        .build();
-    let ask = |wait| tsumugi_protocol::SessionRead {
-        question: Some(QuestionRead {
-            wait,
-            questions: vec![ChoiceQuestion {
-                header: "Rate limit".into(),
-                text: "Switch?".into(),
-                options: vec![ChoiceOption {
-                    label: "Keep".into(),
-                    about: String::new(),
+        let mut work = snapshot()
+            .listed(
+                listed().sessions([session("a")
+                    .agent(Agent::Codex)
+                    .state(State::Waiting(Wait::Input))]),
+            )
+            .with(|w| {
+                w.tree.waits.insert("a".into(), 3);
+            })
+            .build();
+        let ask = |wait| tsumugi_protocol::SessionRead {
+            question: Some(QuestionRead {
+                wait,
+                questions: vec![ChoiceQuestion {
+                    header: "Rate limit".into(),
+                    text: "Switch?".into(),
+                    options: vec![ChoiceOption {
+                        label: "Keep".into(),
+                        about: String::new(),
+                    }],
+                    multiple: false,
+                    allows_own: false,
                 }],
-                multiple: false,
-                allows_own: false,
-            }],
-        }),
-        ..Default::default()
-    };
-    work.details.sessions.insert("a".into(), ask(2));
-    assert!(matches!(
-        sessions_with_questions(&work, true)[0].prompt,
-        Prompt::AtWindow { .. }
-    ));
-    work.details.sessions.insert("a".into(), ask(3));
-    let Prompt::Question { wait, questions } = &sessions_with_questions(&work, true)[0].prompt
-    else {
-        panic!("expected the host's question");
-    };
-    assert_eq!(*wait, 3);
-    assert!(!questions[0].allows_own);
-    assert!(
-        replies(
-            questions,
-            &[QuestionChoice {
-                picked: vec![],
-                own: Some("other".into())
-            }]
-        )
-        .is_err()
-    );
+            }),
+            ..Default::default()
+        };
+        work.details.sessions.insert("a".into(), ask(2));
+        assert!(matches!(
+            sessions_with_questions(&work, true)[0].prompt,
+            Prompt::AtWindow { .. }
+        ));
+        work.details.sessions.insert("a".into(), ask(3));
+        let Prompt::Question { wait, questions } = &sessions_with_questions(&work, true)[0].prompt
+        else {
+            panic!("expected the host's question");
+        };
+        assert_eq!(*wait, 3);
+        assert!(!questions[0].allows_own);
+        assert!(
+            replies(
+                questions,
+                &[QuestionChoice {
+                    picked: vec![],
+                    own: Some("other".into())
+                }]
+            )
+            .is_err()
+        );
+    }
+
+
+    #[test]
+    fn a_work_machine_without_question_details_leaves_another_agents_dialog_at_the_window() {
+        use tsumugi_model::testing::session;
+        use tsumugi_protocol::testing::{listed, snapshot};
+
+        let work = snapshot()
+            .listed(
+                listed().sessions([session("a")
+                    .agent(Agent::Codex)
+                    .state(State::Waiting(Wait::Input))]),
+            )
+            .with(|w| {
+                w.tree.waits.insert("a".into(), 3);
+            })
+            .build();
+        assert!(matches!(
+            sessions(&work)[0].prompt,
+            Prompt::AtWindow { .. }
+        ));
+    }
+
+    #[test]
+    fn a_question_left_over_from_an_earlier_wait_or_state_is_not_offered() {
+        use tsumugi_model::testing::session;
+        use tsumugi_protocol::testing::{listed, snapshot};
+        use tsumugi_protocol::{ChoiceOption, ChoiceQuestion, QuestionRead};
+
+        let mut work = snapshot()
+            .listed(
+                listed().sessions([session("a")
+                    .agent(Agent::Codex)
+                    .state(State::Waiting(Wait::Permission))]),
+            )
+            .with(|w| {
+                w.tree.waits.insert("a".into(), 3);
+            })
+            .build();
+        work.details.sessions.insert(
+            "a".into(),
+            tsumugi_protocol::SessionRead {
+                question: Some(QuestionRead {
+                    wait: 3,
+                    questions: vec![ChoiceQuestion {
+                        header: String::new(),
+                        text: "Switch?".into(),
+                        options: vec![ChoiceOption {
+                            label: "Keep".into(),
+                            about: String::new(),
+                        }],
+                        multiple: false,
+                        allows_own: false,
+                    }],
+                }),
+                ..Default::default()
+            },
+        );
+        assert!(!matches!(
+            sessions_with_questions(&work, true)[0].prompt,
+            Prompt::Question { .. }
+        ));
+    }
 }
