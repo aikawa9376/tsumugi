@@ -18,10 +18,10 @@ use tsumugi_net::{Channel, Remote};
 use tsumugi_protocol::client::Frames;
 use tsumugi_protocol::{
     Account, Answer, Ask, Change, CommandsSight, DetailsChange, Event, Hello, KEEP_FILE,
-    MAX_KEPT_FILE_BYTES, MutationStamp, MutationState, PHONE_LOGIN, PROFILE_USAGE, PhoneLoginAsk,
-    PromptChange, QUESTION_ANSWER, QUESTIONS_ANSWER, QUEUE_NOW, QuestionAnswer, QuestionReply,
-    RemoteInfo, Request, SESSION_STATES, SPOKEN, SessionState, Sight, Version, WorkSnapshot, agree,
-    decode, encode,
+    MAX_KEPT_FILE_BYTES, MutationStamp, MutationState, PERMISSION_ANSWER, PHONE_LOGIN,
+    PROFILE_USAGE, PermissionAnswer, PhoneLoginAsk, PromptChange, QUESTION_ANSWER,
+    QUESTIONS_ANSWER, QUEUE_NOW, QuestionAnswer, QuestionReply, RemoteInfo, Request,
+    SESSION_STATES, SPOKEN, SessionState, Sight, Version, WorkSnapshot, agree, decode, encode,
 };
 
 mod issues;
@@ -776,6 +776,61 @@ fn answer(
     })
 }
 
+/// The ask that gives `answer` to the permission request `request` of the
+/// wait `wait` of `session`, in the work protocol `version`, or why that
+/// version cannot take it.
+fn permission_answer(
+    version: Version,
+    session: &str,
+    agent: Agent,
+    wait: u64,
+    request: u64,
+    answer: PermissionAnswer,
+) -> Result<Request, String> {
+    if version < PERMISSION_ANSWER {
+        return Err(
+            "the work machine is too old to take a permission answer from a phone; answer at a window"
+                .into(),
+        );
+    }
+    Ok(Request::Ask {
+        asked: 1,
+        ask: Box::new(Ask::AnswerPermission {
+            session: session.into(),
+            agent,
+            wait,
+            request,
+            answer,
+        }),
+    })
+}
+
+/// Answer the permission dialog of a session once, to the host whose work the
+/// user saw.
+pub async fn send_permission(
+    remote: &Remote,
+    identity: &RemoteInfo,
+    ask: (&str, Agent, u64, u64),
+    answer: PermissionAnswer,
+    still_current: impl FnOnce() -> bool,
+) -> Outcome {
+    let (session, agent, wait, request) = ask;
+    let applied = async {
+        let (mut work, epoch) = open_mutation(remote, identity).await?;
+        let request = permission_answer(work.version, session, agent, wait, request, answer)
+            .map_err(|why| not_sent(&why))?;
+        check_current(still_current)?;
+        apply(&mut work, stamp(identity, epoch), request)
+            .await
+            .map_err(unknown)
+    }
+    .await;
+    match applied {
+        Ok(status) => settled(status),
+        Err(outcome) => outcome,
+    }
+}
+
 /// Send the messages waiting in a session's queue now, once, to the host
 /// whose work the user saw. A host older than [`QUEUE_NOW`] has no ask for it.
 pub async fn send_queued_now(
@@ -1478,6 +1533,56 @@ mod tests {
     }
 
     #[test]
+    fn a_permission_request_told_while_a_session_waits_turns_its_prompt_and_clearing_it_returns_the_window()
+     {
+        use tsumugi_model::Wait;
+        let request = |id| tsumugi_protocol::PermissionRequest {
+            id,
+            tool: "Bash".into(),
+            target: "ls".into(),
+            text: String::new(),
+            offers_session: false,
+            dangerous: false,
+        };
+        let work = snapshot()
+            .seq(5)
+            .listed(
+                listed().sessions([session("a")
+                    .session_id("c")
+                    .state(State::Waiting(Wait::Permission))]),
+            )
+            .with(|w| {
+                w.tree.waits.insert("a".into(), 3);
+            })
+            .build();
+        let mut shown = Shown::default();
+        shown.take(Event::Snapshot(Box::new(work)));
+        let prompt = |shown: &Shown| crate::sessions::sessions(shown.work())[0].prompt.clone();
+        assert!(matches!(
+            prompt(&shown),
+            crate::sessions::Prompt::AtWindow { .. }
+        ));
+
+        let told = |request| DetailsChange::Permission {
+            session: "a".into(),
+            request,
+        };
+        shown.take(Event::Patch(
+            patch(6).change(told(Some(request(8)))).build(),
+        ));
+        let crate::sessions::Prompt::Permission { wait: 3, request } = prompt(&shown) else {
+            panic!("{:?}", prompt(&shown));
+        };
+        assert_eq!(request.request, 8);
+
+        shown.take(Event::Patch(patch(7).change(told(None)).build()));
+        assert!(matches!(
+            prompt(&shown),
+            crate::sessions::Prompt::AtWindow { .. }
+        ));
+    }
+
+    #[test]
     fn a_transcript_append_brings_the_question_a_waiting_session_asks_to_the_phone() {
         use tsumugi_model::Wait;
         use tsumugi_model::conversation::{Message, Role, Tool};
@@ -1945,5 +2050,40 @@ mod tests {
             )
             .is_err()
         );
+    }
+    #[test]
+    fn a_permission_answer_names_the_session_wait_and_request_it_answers() {
+        let Request::Ask { ask, .. } = permission_answer(
+            PERMISSION_ANSWER,
+            "a",
+            Agent::Claude,
+            7,
+            3,
+            PermissionAnswer::AllowSession,
+        )
+        .unwrap() else {
+            panic!()
+        };
+        assert_eq!(
+            *ask,
+            Ask::AnswerPermission {
+                session: "a".into(),
+                agent: Agent::Claude,
+                wait: 7,
+                request: 3,
+                answer: PermissionAnswer::AllowSession,
+            }
+        );
+    }
+
+    #[test]
+    fn a_permission_answer_the_older_work_machine_cannot_take_is_told_and_not_sent() {
+        for version in [Version(20), QUEUE_NOW, tsumugi_protocol::TIMELINE_ROLLUP] {
+            assert!(
+                permission_answer(version, "a", Agent::Claude, 7, 3, PermissionAnswer::Allow)
+                    .is_err(),
+                "{version:?}"
+            );
+        }
     }
 }

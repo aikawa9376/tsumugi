@@ -158,6 +158,27 @@ returns or the session stops waiting on the question. A client needs nothing
 more to draw it, and one of an older version draws it as it does any call of
 the conversation.
 
+## Answering a permission dialog
+
+Work protocol 37 adds the request a session of Claude Code's permission dialog
+asks about, and an ask that answers it. The request is told with the session's
+details to a client that shows the session, and is none while the session
+waits on no such dialog. It names the tool, what the dialog acts on (the
+command, the path or the address), what else the call is given, whether the
+dialog offers to allow the same for the rest of the session, whether the host
+judges the call dangerous, and a number the host gave it. A client that does
+not speak version 37 is told none and leaves the dialog to a window.
+
+The ask names the session, the wait as the tree's waits number it, the
+request's number, and the answer: allow once, allow for the session, or deny.
+The host presses the key of the session's dialog for it only while the session
+still stands in that wait, the request is still the session's, and the screen
+shows the dialog the request is about with the answer among its rows. It
+refuses an answer otherwise, an answer to allow for the session where the
+dialog does not offer it or the call is dangerous, and a second answer to the
+same request, so a dialog answered from two places is answered once. The
+dialog of an agent other than Claude Code is refused.
+
 ## Profiles with usage limits
 
 Work protocol 23 adds an ask that lists the profiles whose agent has usage
@@ -246,6 +267,21 @@ disk, the rest it reads again, and the sessions run on in the terminal host.
 - a dialog with several questions is answered question by question and submitted after the last
 - a single question that takes one option is answered without a submit
 - an answer with no question, a question answered with nothing or with both a choice and words, and a number the dialog does not draw are refused
+- an answer to a permission dialog names its session, wait and request and reads back as it was sent
+- clients without the permission answer can still speak to the work host
+- a window that speaks an older version is not sent a session's permission request
+- a payload written before permission requests existed still reads, and has none
+- a request is kept by session and replaced or cleared as it changes
+- the hook of a permission dialog tells what it asks about and returns at once
+- only Claude Code's permission request is kept
+- a request is let go when its session stops waiting on a permission, goes on, or waits on another dialog
+- a tool's command, path or address is the target of a request, and what else it is given is its text, cut at a limit
+- a command that deletes recursively, force-pushes, resets hard, formats or writes a disk, or pipes a download into a shell is dangerous, and a command that merely mentions one is not
+- allow once is pressed by 1, deny by Escape, and allow for the session by the number the dialog draws for it
+- the dialog is found on the screen by its numbered rows after a question, wherever a box drawn around it, a pointer or an indent put them
+- an answer is refused when the screen shows no dialog, another dialog than the request's, or no row for the answer
+- an answer to allow for the session is refused where the dialog draws no such row, and for a dangerous request
+- an answer for a request already answered, a wait that moved on, or another request of the session is refused and presses nothing
 - the work carries each local issue's number, and an older host's issues read as number 0
 - an issue saved twice by the same id is saved once
 

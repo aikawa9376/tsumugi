@@ -73,6 +73,12 @@ pub const KEEP_FILE: Version = Version(35);
 /// host sends an older window none, which it cannot read.
 pub const TIMELINE_ROLLUP: Version = Version(36);
 
+/// The first work protocol whose details of a session carry the request of the
+/// permission dialog it waits on, which `DetailsChange::Permission` tells, and
+/// with the ask that answers it. A host sends an older window no request, and a
+/// client does not send the ask to a host that does not speak it.
+pub const PERMISSION_ANSWER: Version = Version(37);
+
 /// The versions this build speaks, oldest first.
 pub const SPOKEN: &[Version] = &[
     Version(20),
@@ -92,6 +98,7 @@ pub const SPOKEN: &[Version] = &[
     TURN_SNAPSHOTS,
     KEEP_FILE,
     TIMELINE_ROLLUP,
+    PERMISSION_ANSWER,
 ];
 
 /// The version two peers work in: the newest both speak, or none.
@@ -313,4 +320,15 @@ fn clients_without_the_timeline_rollup_can_still_speak_to_the_work_host() {
         Some(TIMELINE_ROLLUP)
     );
     assert!(TIMELINE_ROLLUP > KEEP_FILE);
+}
+
+#[cfg(test)]
+#[test]
+fn clients_without_the_permission_answer_can_still_speak_to_the_work_host() {
+    assert_eq!(agree(SPOKEN, &[TIMELINE_ROLLUP]), Some(TIMELINE_ROLLUP));
+    assert_eq!(
+        agree(SPOKEN, &[TIMELINE_ROLLUP, PERMISSION_ANSWER]),
+        Some(PERMISSION_ANSWER)
+    );
+    assert!(PERMISSION_ANSWER > TIMELINE_ROLLUP);
 }

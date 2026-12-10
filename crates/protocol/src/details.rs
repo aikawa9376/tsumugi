@@ -151,6 +151,10 @@ pub struct SessionRead {
     /// a session with nothing below it, and from a host that does not tell.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rollup: Option<tsumugi_model::timeline::rollup::Rollup>,
+    /// What the permission dialog it waits on asks about; none while it waits
+    /// on none, and from a host that does not tell.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub permission: Option<crate::PermissionRequest>,
     /// The prompts suggested for what the user says next.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub suggestions: Option<SuggestionsRead>,
@@ -323,6 +327,13 @@ pub enum DetailsChange {
         session: String,
         rollup: Option<tsumugi_model::timeline::rollup::Rollup>,
     },
+    /// What the permission dialog `session` waits on asks about; none once it
+    /// waits on none. Told only to a window that speaks
+    /// [`crate::PERMISSION_ANSWER`].
+    Permission {
+        session: String,
+        request: Option<crate::PermissionRequest>,
+    },
     /// What is suggested for `session`'s next prompt; none once it is not.
     Suggestions {
         session: String,
@@ -418,6 +429,9 @@ impl DetailsWork {
             }
             DetailsChange::TimelineRollup { session, rollup } => {
                 set(&mut self.session(session).rollup, rollup)
+            }
+            DetailsChange::Permission { session, request } => {
+                set(&mut self.session(session).permission, request)
             }
             DetailsChange::Suggestions {
                 session,
@@ -868,6 +882,39 @@ mod tests {
         );
         assert!(work.apply(set(None)));
         assert!(work.sessions["s"].rollup.is_none());
+    }
+
+    fn request(id: u64) -> crate::PermissionRequest {
+        crate::PermissionRequest {
+            id,
+            tool: "Bash".into(),
+            target: "ls".into(),
+            text: String::new(),
+            offers_session: true,
+            dangerous: false,
+        }
+    }
+
+    #[test]
+    fn a_permission_request_is_kept_by_session_and_replaced_or_cleared_as_it_changes() {
+        let mut work = DetailsWork::default();
+        let set = |request| DetailsChange::Permission {
+            session: "s".into(),
+            request,
+        };
+        assert!(work.apply(set(Some(request(1)))));
+        assert!(!work.apply(set(Some(request(1)))));
+        assert!(work.apply(set(Some(request(2)))));
+        assert_eq!(work.sessions["s"].permission.as_ref().unwrap().id, 2);
+        assert!(work.apply(set(None)));
+        assert!(work.sessions["s"].permission.is_none());
+    }
+
+    #[test]
+    fn what_was_read_of_a_session_before_permission_requests_existed_still_reads_and_has_none() {
+        let read: SessionRead = serde_json::from_str(r#"{"conversation":null,"context":null,"links":null,"thumbs":{},"notes":null,"processes":null,"timeline":[]}"#).unwrap();
+        assert!(read.permission.is_none());
+        assert!(!serde_json::to_string(&read).unwrap().contains("permission"));
     }
 
     #[test]

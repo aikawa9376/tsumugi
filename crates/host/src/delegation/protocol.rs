@@ -783,6 +783,19 @@ pub struct Lifecycle {
     /// For a `Stop`: the turn it ends was itself kept going by a stop hook.
     #[serde(default)]
     pub stop_hook_active: bool,
+    /// For a `PermissionRequest`: what the dialog asks about.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub permission: Option<PermissionHook>,
+}
+
+/// What the hook that runs as a permission dialog opens knows of it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PermissionHook {
+    /// The tool the agent asks to run, as it names it.
+    pub tool: String,
+    /// What the tool is given.
+    #[serde(default)]
+    pub input: Value,
 }
 
 /// Say how the work of a worktree stands, for the user and other sessions.

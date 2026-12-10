@@ -493,6 +493,7 @@ run as the same user and set out to impersonate a session.
 - a report that changed after a hook, a prompt, or a tool the agent uses ends what the hook told
 - a turn a hook ended is read past by the screen and the transcript as a turn a report ended
 - a dialog a hook told of shows its session as waiting on a permission until the screen shows none
+- the hook of a permission dialog is answered at once, never held for the user
 - a request for input a notification told of shows its session as waiting for input
 - a failure a hook told of shows its session as failed through the report that the turn ended, until a turn is reported again
 - an idle notification ends a turn like a stop hook, and a notification of another kind tells nothing

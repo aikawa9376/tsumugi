@@ -2054,6 +2054,7 @@ fn lifecycle_of(event: &str, notification: Option<&str>) -> protocol::Lifecycle 
         event: event.into(),
         notification: notification.map(str::to_owned),
         stop_hook_active: false,
+        permission: None,
     }
 }
 
@@ -2075,6 +2076,39 @@ async fn a_hook_that_tells_a_stop_is_noted_for_its_session_and_the_next_prompt_o
 
     goes_on(&caller);
     assert!(crate::hooked::peek(&session, &working, None).is_none());
+}
+
+#[tokio::test]
+async fn only_claude_codes_permission_request_is_kept_and_a_prompt_typed_lets_it_go() {
+    let (_dir, context, mut caller, _) = conversation_watch("asks");
+    caller.terminal = Some(0x5a21);
+    caller.agent = Agent::Claude;
+    let session = tsumugi_model::daemon::hex(0x5a21);
+    let asked = protocol::Lifecycle {
+        permission: Some(protocol::PermissionHook {
+            tool: "Bash".into(),
+            input: json!({"command": "ls"}),
+        }),
+        ..lifecycle_of("PermissionRequest", None)
+    };
+    let waiting = tsumugi_model::State::Waiting(tsumugi_model::Wait::Permission);
+
+    // Codex's dialog is not driven from a phone.
+    let mut codex = caller.clone();
+    codex.agent = Agent::Codex;
+    lifecycle(&context, &codex, &asked).await.unwrap();
+    assert!(crate::permissions::live(&session, &waiting, false).is_none());
+
+    // A notification alone tells nothing of what is asked.
+    let notified = lifecycle_of("Notification", Some("permission_prompt"));
+    lifecycle(&context, &caller, &notified).await.unwrap();
+    assert!(crate::permissions::live(&session, &waiting, false).is_none());
+
+    lifecycle(&context, &caller, &asked).await.unwrap();
+    assert!(crate::permissions::live(&session, &waiting, false).is_some());
+
+    prompted(&context, &caller, false).await.unwrap();
+    assert!(crate::permissions::live(&session, &waiting, false).is_none());
 }
 
 #[tokio::test]

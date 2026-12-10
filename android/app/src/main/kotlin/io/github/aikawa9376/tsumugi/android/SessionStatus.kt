@@ -31,6 +31,7 @@ internal fun sessionStatus(session: SessionEntry): SessionStatusInfo {
     return when (val prompt = session.prompt) {
         is Prompt.AtWindow -> SessionStatusInfo(waitingFor(prompt.asks), attention)
         is Prompt.Question -> SessionStatusInfo("Choice needed", attention)
+        is Prompt.Permission -> SessionStatusInfo(waitingFor("permission prompt"), attention)
         is Prompt.Reply -> when (lead) {
             null -> SessionStatusInfo("Waiting for your reply", attention)
             else -> SessionStatusInfo("Reporting to $lead", StatusTone.Idle)

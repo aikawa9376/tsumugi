@@ -1,5 +1,6 @@
 package io.github.aikawa9376.tsumugi.android
 
+import io.github.aikawa9376.tsumugi.core.PendingPermission
 import io.github.aikawa9376.tsumugi.core.Prompt
 import io.github.aikawa9376.tsumugi.core.SessionEntry
 import org.junit.Assert.assertEquals
@@ -9,6 +10,9 @@ class NotificationTransitionsTest {
     private val tracker = NotificationTransitions("work")
     private val working = session("working")
     private val permission = session("waiting", Prompt.AtWindow("permission prompt"), 1uL)
+    private val granted = session(
+        "waiting", Prompt.Permission(1uL, PendingPermission(5uL, "Bash", "ls", "", false, false)), 1uL,
+    )
     private val input = session("waiting", Prompt.AtWindow("waiting for input"), 2uL)
     private val question = session("waiting", Prompt.Question(2uL, emptyList()), 2uL)
     private val reply = session("done", Prompt.Reply(3uL), 3uL)
@@ -25,6 +29,10 @@ class NotificationTransitionsTest {
     fun notifications_follow_permission_question_reply_and_done_transitions() {
         listing(working)
         assertEquals("Waiting for permission", listing(permission).single().status)
+        assertEquals("Choice needed", listing(question).single().status)
+        listing(working)
+        assertEquals("Waiting for permission", listing(granted).single().status)
+        listing(working)
         assertEquals("Choice needed", listing(question).single().status)
         assertEquals("Turn finished · Waiting for your reply", listing(reply).single().status)
         assertEquals(emptyList<SessionAlert>(), listing(done))
