@@ -672,12 +672,13 @@ pinned to the line diff; none of this moves them ([review](review.md)).
 
 ### Guide
 
-The switch above the diff chooses Files or Guide. Files reads the change in
-file order as usual. Guide reads it in the order of a saved
+The switch above the diff chooses Files or Guide for the worktree. Files
+reads the change in file order as usual. Guide reads it in the order of a saved
 [review guide](review.md#guided-review). Its list shows sections and their
 file and hunk counts and Viewed progress. The diff starts with the guide's
 summary. Each section opens with its explanation and contains only the hunks
 it names, drawn with the same line diff. Glue and test sections start folded.
+Changes the guide leaves out appear at the end.
 
 Comments, agent notes, Viewed, line staging and opening a line in Neovim work
 on the same files and lines in either mode. Where there is no guide, Guide

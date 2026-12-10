@@ -155,6 +155,7 @@ pub(crate) fn perform(
         | Action::DiffNextNote
         | Action::DiffPrevNote
         | Action::DiffFiles
+        | Action::DiffGuide
         | Action::DiffPictures
         | Action::DiffNeovim
         | Action::GithubNext

@@ -140,3 +140,22 @@
 .board-card-age { flex: none; font-variant-numeric: tabular-nums; }
 .diff-files-count { padding:4px 8px; color:var(--text-3); font-size:var(--ui-font-small); }
 .diff-file-viewed { margin-left:auto; color:var(--done); }
+
+/* The guide rides on the diff's usual file list and scroll pane. */
+.diff-modes { display: inline-flex; margin-right: 8px; }
+.diff-modes button:first-child { border-radius: 4px 0 0 4px; }
+.diff-modes button:last-child { border-radius: 0 4px 4px 0; margin-left: -1px; }
+.diff-modes button.on { position: relative; background: var(--select); }
+.guide-group { padding: 8px 10px 3px; color: var(--text-3); font-size: var(--ui-font-caption); }
+.guide-section-row { display: grid; gap: 3px; padding: 6px 10px; }
+.guide-section-name { overflow-wrap: anywhere; }
+.guide-section-meta { color: var(--text-3); font-size: var(--ui-font-caption); }
+.guide-card { box-sizing: border-box; max-width: 70ch; margin-bottom: 8px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 6px; background: var(--raised); font-family: var(--sans); }
+.guide-card h2 { margin: 0; font-size: 1em; }
+.guide-card p { margin: 4px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--text-2); }
+.guide-section-title { display: flex; align-items: baseline; gap: 6px; width: 100%; background: transparent; border: 0; padding: 0; color: inherit; cursor: pointer; font: inherit; font-weight: 600; text-align: left; overflow-wrap: anywhere; }
+.guide-section-title:hover { color: var(--text-2); }
+.guide-status { display: flex; gap: 12px; justify-content: space-between; align-items: flex-start; padding: 8px 12px; border-block: 1px solid var(--line); color: var(--text); background: var(--raised); }
+.guide-status ul { max-height: 4em; overflow: auto; margin: 4px 0 0; padding-left: 18px; overflow-wrap: anywhere; font: var(--ui-font-small) var(--mono, monospace); }
+.guide-generate { flex: none; padding: 5px 9px; border: 1px solid var(--focus-border); border-radius: 4px; background: var(--raised); color: inherit; cursor: pointer; font: inherit; }
+.guide-generate:disabled { opacity: .7; cursor: wait; }

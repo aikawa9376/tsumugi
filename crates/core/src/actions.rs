@@ -255,6 +255,7 @@ pub enum Action {
     DiffNextNote,
     DiffPrevNote,
     DiffFiles,
+    DiffGuide,
     DiffPictures,
     DiffNeovim,
     GithubNext,
@@ -847,6 +848,7 @@ pub static ACTIONS: &[ActionSpec] = &[
     S::new(A::DiffNextNote, "diff.next_note", "in a diff tab, move to the next line an agent left a note under ([review](review.md#notes-from-agents))").says("Next note"),
     S::new(A::DiffPrevNote, "diff.prev_note", "in a diff tab, move to the previous line an agent left a note under").says("Previous note"),
     S::new(A::DiffFiles, "diff.files", "in a diff tab, show or hide the list of files changed; kept for the worktree").says("Show or hide the files"),
+    S::new(A::DiffGuide, "diff.guide", "in a diff tab, switch between Files and Guide for the worktree ([details](details.md#guide))").says("Switch Files or Guide"),
     S::new(A::DiffPictures, "diff.pictures", "in a diff tab on a picture, compare its versions side by side, with a divider swiped across them, or faded over each other; kept for the worktree").says("Compare pictures another way"),
     S::new(A::DiffNeovim, "diff.neovim", "in a diff tab, open the diff of the file the cursor is in in your Neovim, on the line the cursor is on; the whole change where the cursor is in no file ([details](details.md#diff-tabs))").says("Open the file in Neovim")
         .icon(Icon::Code)
@@ -1281,6 +1283,7 @@ mod tests {
             DiffNextNote,
             DiffPrevNote,
             DiffFiles,
+            DiffGuide,
             DiffPictures,
             DiffNeovim,
             GithubNext,

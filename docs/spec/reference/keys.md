@@ -253,6 +253,7 @@ changes them ([keys](../keys.md)).
 | `diff.next_note` |  | in a diff tab, move to the next line an agent left a note under ([review](../review.md#notes-from-agents)) | `viewer`: `] n` |
 | `diff.prev_note` |  | in a diff tab, move to the previous line an agent left a note under | `viewer`: `[ n` |
 | `diff.files` |  | in a diff tab, show or hide the list of files changed; kept for the worktree | `viewer`: `f` |
+| `diff.guide` |  | in a diff tab, switch between Files and Guide for the worktree ([details](../details.md#guide)) | `viewer`: `g r` |
 | `diff.pictures` |  | in a diff tab on a picture, compare its versions side by side, with a divider swiped across them, or faded over each other; kept for the worktree | `viewer`: `m` |
 | `diff.neovim` |  | in a diff tab, open the diff of the file the cursor is in in your Neovim, on the line the cursor is on; the whole change where the cursor is in no file ([details](../details.md#diff-tabs)) | `viewer`: `E` |
 | `github.next` |  | in a pull request's or an issue's tab, select the next card of its conversation, which `github.reply`, `github.resolve` and `github.react` act on ([tree](../tree.md#writing-on-a-pull-request-or-an-issue)) | `github`: `n` |
@@ -676,6 +677,7 @@ changes them ([keys](../keys.md)).
 "[ f" = "diff.prev_file"
 "w" = "diff.wrap"
 "f" = "diff.files"
+"g r" = "diff.guide"
 "m" = "diff.pictures"
 "t" = "diff.change"
 "C" = "diff.compare"
