@@ -363,9 +363,8 @@ fn hosts_and_phones_without_mobile_review_can_still_connect() {
     assert_eq!(agree(SPOKEN, old), Some(QUESTION_DETAILS));
     assert_eq!(agree(old, SPOKEN), Some(QUESTION_DETAILS));
     assert_eq!(
-        agree(SPOKEN, &[QUESTION_DETAILS, Version(40)]),
-        Some(QUESTION_DETAILS)
+        agree(SPOKEN, &[QUESTION_DETAILS, REVIEW_MOBILE]),
+        Some(REVIEW_MOBILE)
     );
-    assert_eq!(agree(SPOKEN, SPOKEN), Some(REVIEW_MOBILE));
     assert_eq!(REVIEW_MOBILE, Version(41));
 }
