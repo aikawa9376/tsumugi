@@ -382,6 +382,8 @@ fn images_are_named_by_their_quoted_paths_in_the_first_prompt_and_pasted_after()
 #[test]
 fn opencode_offers_no_account_usage_and_runs_shell_lines_typed_after_a_bang() {
     let capabilities = OpenCode.capabilities();
+    assert!(capabilities.command_probe);
+    assert!(!OpenCode.builtin_commands().is_empty());
     assert!(!capabilities.usage_limits);
     assert!(capabilities.shell_bang);
     assert_eq!(OpenCode.usage_url(), None);
