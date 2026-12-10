@@ -85,7 +85,8 @@ A schedule for a bot wakes its Home Chat by default. It opens the chat on
 demand and delivers the prompt when the bot can take a new turn. A turn in
 progress or a wait for the user holds the tick. The host keeps one tick
 across restarts, using the same held-tick and missed-time rules as for
-sessions. The bot sees which schedule asked.
+sessions. The bot sees which schedule asked. The work host can deliver the
+first prompt of a Home Chat whose agent needs one before it can take messages.
 
 A bot schedule in task mode queues an ordinary task of the bot's project,
 led by that bot. The prompt is the task's request and the schedule's name
@@ -131,6 +132,7 @@ A failed command exits 1 and a command not understood exits 2.
 - a bot chat tick is delivered once and names the schedule and its journal
 - a busy bot chat holds one tick across a restart
 - a bot chat opens only for a held tick and waits for the user
+- a bot chat that needs terminal input keeps the scheduled prompt outside the inbox
 - a missed bot chat tick is skipped and a missing bot pauses the schedule
 - a bot chat schedule run by hand holds a tick without queueing an issue
 - a bot task schedule queues only one unfinished bot led project task
