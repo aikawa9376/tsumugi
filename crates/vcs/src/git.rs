@@ -500,9 +500,15 @@ pub async fn range_files(path: &Path, from: &str, to: &str) -> Result<Vec<Change
     compared_files(path, &[from, to]).await
 }
 
-/// At most `max` bytes from the start of a file.
+/// At most `max` bytes from the start of a file or its link text.
 fn read_head(file: &Path, max: usize) -> std::io::Result<Vec<u8>> {
     use std::io::Read;
+    if std::fs::symlink_metadata(file)?.is_symlink() {
+        let target = std::fs::read_link(file)?;
+        let text = target.to_string_lossy();
+        let bytes = text.as_bytes();
+        return Ok(bytes[..bytes.len().min(max)].to_vec());
+    }
     let mut kept = Vec::new();
     std::fs::File::open(file)?
         .take(u64::try_from(max).unwrap_or(u64::MAX))

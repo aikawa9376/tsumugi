@@ -381,6 +381,30 @@ mod tests {
         }
     }
 
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_review_guide_and_the_tab_both_show_an_untracked_symlink_as_a_link() {
+        let dir = repo();
+        std::os::unix::fs::symlink("a.rs", dir.path().join("link")).unwrap();
+        let files = review_diff(dir.path(), &Rev::WorkingCopy, crate::DIFF_LINES)
+            .await
+            .unwrap();
+        let view = crate::Repo::open(dir.path())
+            .load(
+                &crate::Spot::Stream(Rev::WorkingCopy),
+                crate::Limits {
+                    diff_lines: crate::DIFF_LINES,
+                    log_commits: 10,
+                },
+            )
+            .await;
+        let crate::Listing::Diff(lines) = view.listing.unwrap() else {
+            panic!("expected a line diff");
+        };
+        assert_eq!(files[0].lines, lines);
+        assert!(lines.iter().any(|line| line.text == "+a.rs"));
+    }
+
     #[tokio::test]
     async fn a_commit_message_is_written_from_what_is_staged_and_not_from_what_is_not() {
         let dir = repo();
