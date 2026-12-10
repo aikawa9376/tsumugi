@@ -435,9 +435,34 @@ mod tests {
                 model: None,
                 background: false,
                 supervised: false,
+                limits: Limits::default(),
                 prompt: Some("find why --it fails".into()),
             })
         );
+    }
+
+    #[test]
+    fn limits_require_supervision_and_can_switch_off_an_individual_default() {
+        let asked = parse(&args(&[
+            "--supervised",
+            "--max-tokens",
+            "2000",
+            "--max-turns",
+            "0",
+            "--max-cost-usd",
+            "1.25",
+        ]))
+        .unwrap();
+        assert_eq!(
+            asked.limits,
+            Limits {
+                turns: Some(0),
+                tokens: Some(2_000),
+                cost_usd: Some(1.25),
+            }
+        );
+        assert!(parse(&args(&["--max-tokens", "100"])).is_none());
+        assert!(parse(&args(&["--supervised", "--max-cost-usd", "nan"])).is_none());
     }
 
     #[test]

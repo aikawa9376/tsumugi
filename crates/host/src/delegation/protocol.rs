@@ -630,7 +630,7 @@ pub struct Start {
     #[serde(default)]
     pub supervised: bool,
     /// Override the usage limits of a new supervised session. Omitted fields inherit the configured defaults.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub limits: Option<super::budget::Limits>,
     /// With `issue`, try it several ways at once: one session for each entry, each in a new worktree of the issue's directory made from the commit it is at, started from the entry's profile and model and opened by you (supervised by you with `supervised`). The user compares them and merges the one to keep. `dir`, `worktree`, `base`, `agent`, `profile`, `model`, `tier` and `resume` are refused beside it. Answered with the issue and its attempts.
     #[serde(default)]
@@ -1215,6 +1215,7 @@ mod tests {
                 id,
                 code: code.clone(),
                 name: "review".into(),
+                usage_note: None,
                 dir: "/repo".into(),
             }),
             json!({"id": id, "code": "ku8c", "name": "review", "dir": "/repo"})
