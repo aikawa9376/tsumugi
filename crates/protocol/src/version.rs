@@ -336,3 +336,18 @@ fn clients_without_the_permission_answer_can_still_speak_to_the_work_host() {
     );
     assert!(PERMISSION_ANSWER > TIMELINE_ROLLUP);
 }
+
+#[cfg(test)]
+#[test]
+fn clients_without_question_details_can_still_speak_to_the_work_host() {
+    assert_eq!(
+        agree(SPOKEN, &[PERMISSION_ANSWER]),
+        Some(PERMISSION_ANSWER)
+    );
+    assert_eq!(
+        agree(SPOKEN, &[PERMISSION_ANSWER, QUESTION_DETAILS]),
+        Some(QUESTION_DETAILS)
+    );
+    assert!(QUESTION_DETAILS > PERMISSION_ANSWER);
+    assert_eq!(SPOKEN.last(), Some(&QUESTION_DETAILS));
+}

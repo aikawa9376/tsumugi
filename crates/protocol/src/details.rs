@@ -935,14 +935,44 @@ mod tests {
         assert!(read.rollup.is_none());
         assert!(!serde_json::to_string(&read).unwrap().contains("rollup"));
     }
-}
 
-#[cfg(test)]
-#[test]
-fn a_session_from_before_question_details_has_no_question() {
-    let read: SessionRead = serde_json::from_str(
-        r#"{"conversation":null,"context":null,"links":null,"thumbs":{},"notes":null,"processes":null,"timeline":[]}"#,
-    ).unwrap();
-    assert!(read.question.is_none());
-    assert!(!serde_json::to_string(&read).unwrap().contains("question"));
+    #[test]
+    fn what_was_read_of_a_session_before_question_details_still_reads_and_has_none() {
+        let read: SessionRead = serde_json::from_str(r#"{"conversation":null,"context":null,"links":null,"thumbs":{},"notes":null,"processes":null,"timeline":[]}"#).unwrap();
+        assert!(read.question.is_none());
+        assert!(!serde_json::to_string(&read).unwrap().contains("question"));
+    }
+
+    #[test]
+    fn an_active_question_is_kept_by_session_and_replaced_or_cleared_as_it_changes() {
+        use crate::{ChoiceOption, ChoiceQuestion, QuestionRead};
+        let ask = |wait, label: &str| QuestionRead {
+            wait,
+            questions: vec![ChoiceQuestion {
+                header: "Route".into(),
+                text: "Which way?".into(),
+                options: vec![ChoiceOption {
+                    label: label.into(),
+                    about: String::new(),
+                }],
+                multiple: false,
+                allows_own: false,
+            }],
+        };
+        let mut work = DetailsWork::default();
+        let set = |question| DetailsChange::Question {
+            session: "s".into(),
+            question,
+        };
+        assert!(work.apply(set(Some(ask(1, "Fast")))));
+        assert!(!work.apply(set(Some(ask(1, "Fast")))));
+        assert!(work.apply(set(Some(ask(2, "Fast")))));
+        assert!(work.apply(set(Some(ask(2, "Slow")))));
+        assert_eq!(work.sessions["s"].question.as_ref().unwrap().wait, 2);
+        let json = serde_json::to_string(&work.sessions["s"]).unwrap();
+        let back: SessionRead = serde_json::from_str(&json).unwrap();
+        assert_eq!(back.question, work.sessions["s"].question);
+        assert!(work.apply(set(None)));
+        assert!(work.sessions["s"].question.is_none());
+    }
 }
