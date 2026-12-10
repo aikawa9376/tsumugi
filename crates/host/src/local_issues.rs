@@ -545,17 +545,17 @@ pub(crate) async fn advance(
     // waiting only once it was judged to wait for the user's reply.
     let replies = crate::replies::awaiting();
     let (before, after, claimed) = with_store(&root(), move |store| {
-        let before = store.local_issues()?;
+        let before = store.local_issue_records()?;
         store.follow_local_issues_judging(&listed, Some(&replies))?;
         // A failure to tell a requester must not hold the queue back; it is
         // told on the next listing.
         if let Err(error) = store.tell_requesters() {
             tracing::warn!(%error, "cannot tell the requesters of tasks how they ended");
         }
-        for (id, alias) in crate::cleanup::tasks::gone(&store.local_issues()?) {
+        for (id, alias) in crate::cleanup::tasks::gone(&store.local_issue_records()?) {
             store.forget_task_member(&id, &alias)?;
         }
-        let after = store.local_issues()?;
+        let after = store.local_issue_records()?;
         Ok((before, after, store.claim_local_issues()?))
     })
     .await
@@ -572,11 +572,11 @@ pub(crate) async fn advance(
         }
     }
     publish(watched).await?;
-    let issues = with_store(&root(), |store| store.local_issues())
+    let issues = with_store(&root(), |store| store.local_issue_records())
         .await
         .map_err(|e| e.to_string())?;
     name_requesters(sessions, &issues);
-    Ok(issues.into_iter().map(|issue| issue.dir).collect())
+    Ok(issues.iter().map(|issue| issue.dir.clone()).collect())
 }
 
 /// Names, on the session that leads each task of `issues` that a session

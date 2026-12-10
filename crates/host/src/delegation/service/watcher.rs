@@ -87,11 +87,13 @@ impl Watcher {
             .map_err(Error::storage)?;
         let now = context.daemon.generation();
         let mut interrupted = self.terminals(context, &native, now.as_deref()).await?;
-        let records = context.call(|store| store.sessions()).await?;
-        for mut record in records.into_iter().filter(|record| !record.ended) {
-            let Some(terminal) = record.terminal else {
-                continue;
-            };
+        let records = context.call(|store| store.session_records()).await?;
+        for (record, terminal) in records
+            .iter()
+            .filter(|record| !record.ended)
+            .filter_map(|record| Some((record, record.terminal?)))
+        {
+            let mut record = record.clone();
             let listed = native.iter().find(|native| native.id == terminal);
             if listed.is_none_or(|native| native.exited) {
                 let id = record.id;

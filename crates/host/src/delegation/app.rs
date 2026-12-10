@@ -408,7 +408,7 @@ pub async fn peers_at(root: &Path, record: SessionId) -> Vec<tsumugi_agents::cla
     with_store(root, move |store| {
         Ok(peers(
             record,
-            &store.sessions()?,
+            &store.session_records()?,
             &store.messages_of(record)?,
         ))
     })
@@ -452,7 +452,7 @@ pub async fn notes_at(root: &Path, record: SessionId) -> Vec<crate::details::Not
     with_store(root, move |store| {
         Ok(notes(
             record,
-            &store.sessions()?,
+            &store.session_records()?,
             &store.messages_of(record)?,
         ))
     })
@@ -482,8 +482,8 @@ pub async fn rollups_at(
     live: std::collections::HashMap<SessionId, crate::rollup::Live>,
 ) -> Result<Vec<Option<tsumugi_model::timeline::rollup::Rollup>>> {
     with_store(root, move |store| {
-        let sessions = store.sessions()?;
-        let issues = store.local_issues()?;
+        let sessions = store.session_records()?;
+        let issues = store.local_issue_records()?;
         let facts = crate::rollup::Facts {
             sessions: &sessions,
             issues: &issues,

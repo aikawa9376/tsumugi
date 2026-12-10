@@ -38,8 +38,8 @@ impl Store {
                 ),
             ));
         };
-        let mut records = None;
-        let requester = self.describe_requester(&kept, &mut records)?;
+        let requester =
+            self.describe_requester(&kept, &crate::projects::projects_root(), &mut None)?;
         let Some(holder) = requester.holder else {
             return Err(Error::new(
                 Code::Refused,

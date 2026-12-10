@@ -1,10 +1,13 @@
 //! The session that queued a task, kept beside the task: who to tell how it
 //! ended, and what was told already.
 
+use std::path::Path;
+use std::sync::Arc;
+
 use rusqlite::{OptionalExtension, params};
 use tsumugi_model::{LocalIssue, LocalIssueState, Requester, SessionId};
 
-use super::{Code, Error, MessageId, Result, Session, Store};
+use super::{Code, Error, MessageId, Result, RunningSessionDirs, Session, Store};
 
 /// The session that queues a task by a tool, and its bot when it is a bot's
 /// Home Chat.
@@ -137,41 +140,44 @@ impl Store {
 
 impl Store {
     /// `kept` as clients read it: its name, and the session holding what
-    /// reaches it now. `records` is read once, and only when a bot's Home Chat
+    /// reaches it now. `dirs` is read once, and only when a bot's Home Chat
     /// has to be found.
     pub(super) fn describe_requester(
         &self,
         kept: &KeptRequester,
-        records: &mut Option<Vec<Session>>,
+        projects: &Path,
+        dirs: &mut Option<Arc<RunningSessionDirs>>,
     ) -> Result<Requester> {
-        let session = self.session(kept.asker.session)?;
+        let session: Option<(String, bool)> = self
+            .connection
+            .prepare_cached("SELECT name, ended FROM sessions WHERE id = ?1")?
+            .query_row([kept.asker.session.to_string()], |row| {
+                Ok((row.get(0)?, row.get(1)?))
+            })
+            .optional()?;
         let bot = match &kept.asker.bot {
             Some(id) => self.bot(id).ok().map(|mut bot| {
-                bot.home = tsumugi_model::bot::home(
-                    &crate::projects::projects_root(),
-                    &bot.project,
-                    &bot.id,
-                );
+                bot.home = tsumugi_model::bot::home(projects, &bot.project, &bot.id);
                 bot
             }),
             None => None,
         };
         let name = match (&bot, &session) {
             (Some(bot), _) => bot.name.clone(),
-            (None, Some(session)) => session.name.clone(),
+            (None, Some((name, _))) => name.clone(),
             (None, None) => String::new(),
         };
-        let live = session.as_ref().filter(|s| !s.ended).map(|s| s.id);
+        let live = session
+            .filter(|(_, ended)| !ended)
+            .map(|_| kept.asker.session);
         let holder = match (live, &bot) {
             (Some(live), _) => Some(live),
             (None, Some(bot)) => {
-                if records.is_none() {
-                    *records = Some(self.sessions()?);
-                }
-                match crate::bots::chat_for(bot, records.as_deref().unwrap_or_default(), false) {
-                    crate::bots::Chat::Running(id) => Some(id),
-                    _ => None,
-                }
+                let dirs = match dirs {
+                    Some(dirs) => dirs,
+                    slot @ None => slot.insert(self.running_session_dirs()?),
+                };
+                dirs.first_at(&bot.home)
             }
             (None, None) => None,
         };
@@ -186,12 +192,13 @@ impl Store {
     /// The requester of every task that has one, by the task's id.
     pub(super) fn described_requesters(
         &self,
+        projects: &Path,
     ) -> Result<std::collections::HashMap<String, Requester>> {
-        let mut records = None;
+        let mut dirs = None;
         self.requesters()?
             .into_iter()
             .map(|kept| {
-                let described = self.describe_requester(&kept, &mut records)?;
+                let described = self.describe_requester(&kept, projects, &mut dirs)?;
                 Ok((kept.issue, described))
             })
             .collect()
@@ -221,10 +228,12 @@ impl Store {
     /// Chat running is told when it has one. Returns how many were told.
     pub fn tell_requesters(&mut self) -> Result<usize> {
         let mut told = 0;
-        let issues = self.numbered_local_issues()?;
-        for (number, issue) in issues {
-            let (Some(requester), Some(kept)) = (&issue.requester, self.requester_of(&issue.id)?)
-            else {
+        let issues = self.local_issue_records()?;
+        for issue in issues.iter() {
+            let Some(requester) = &issue.requester else {
+                continue;
+            };
+            let Some(kept) = self.requester_of(&issue.id)? else {
                 continue;
             };
             let end = match issue.state {
@@ -258,11 +267,11 @@ impl Store {
                 continue;
             };
             if ended {
-                self.notice(holder, &ended_notice(number, &issue, end))?;
+                self.notice(holder, &ended_notice(issue.number, issue, end))?;
                 told += 1;
             }
             if left {
-                self.notice(holder, &unmerged_notice(number, &issue, end))?;
+                self.notice(holder, &unmerged_notice(issue.number, issue, end))?;
                 told += 1;
             }
             self.record_told(&issue.id, end, unmerged)?;
@@ -299,8 +308,8 @@ impl Store {
         if kept.reported {
             return Err(Error::new(Code::Refused, "this session already reported"));
         }
-        let mut records = None;
-        let requester = self.describe_requester(&kept, &mut records)?;
+        let requester =
+            self.describe_requester(&kept, &crate::projects::projects_root(), &mut None)?;
         let Some(holder) = requester.holder else {
             return Err(Error::new(
                 Code::Refused,

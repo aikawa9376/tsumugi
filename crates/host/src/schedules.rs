@@ -80,16 +80,17 @@ fn wake_due(
     let visible = |id: SessionId| shown.iter().find(|shown| shown.delegation == Some(id));
     let waits = |id| visible(id).is_some_and(|s| matches!(s.state, State::Idle | State::Done));
     let ticks = store.tick_schedules()?;
-    let records = if ticks.iter().any(|(schedule, _)| {
+    let dirs = if ticks.iter().any(|(schedule, _)| {
         matches!(
             schedule.target,
             ScheduleTarget::Tidy { .. } | ScheduleTarget::Bot { .. }
         )
     }) {
-        store.sessions()?
+        Some(store.running_session_dirs()?)
     } else {
-        Vec::new()
+        None
     };
+    let running_chat = |bot: &tsumugi_model::bot::Bot| dirs.as_ref()?.first_at(&bot.home);
     let projects = crate::projects::projects_root();
     let bot_of = |store: &Store, id: &str| {
         let mut found = match store.bot(id) {
@@ -110,7 +111,7 @@ fn wake_due(
             }
             ScheduleTarget::Tidy { bot } => {
                 let free = bot_of(store, bot.as_str())?
-                    .map(|bot| crate::bots::tidy::free(&bot, &records, shown));
+                    .map(|bot| crate::bots::tidy::free(&bot, running_chat(&bot), shown));
                 store.settle_tidy(&schedule.id, due, now_ms, &|_| free)?
             }
             ScheduleTarget::Bot {
@@ -118,9 +119,7 @@ fn wake_due(
                 mode: BotScheduleMode::Chat,
             } => {
                 let found = bot_of(store, bot.as_str())?;
-                let running = found
-                    .as_ref()
-                    .and_then(|bot| crate::bots::running_chat(bot, &records));
+                let running = found.as_ref().and_then(running_chat);
                 let ready = running.filter(|&id| {
                     visible(id).is_some_and(|s| {
                         crate::bots::chat::settled(&s.state, crate::replies::awaits(&s.id))
