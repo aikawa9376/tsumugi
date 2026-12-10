@@ -57,7 +57,10 @@ window or such a row is described.
   git or the scratch directory, the directory it runs in, with your home
   written as `~` on this computer, how the branch stands against its base, a
   merge, rebase, cherry-pick or revert Git has not finished there, the work
-  machine when it is not this computer, and the session that opened it.
+  machine when it is not this computer, the bot it runs as, which is the one
+  that leads its task when it is a task's leader and the one whose Home Chat it
+  is, and the session that opened it. A worker and any other session run as no
+  bot and say none.
 - **change** — the change the worktree is on: its description's first line
   and how many files it changes; a click on it shows the tab that holds
   **changes**.
