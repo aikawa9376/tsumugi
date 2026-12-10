@@ -1479,7 +1479,10 @@ fn delegation_usage_limits_are_optional_and_can_be_set_independently() {
     assert_eq!(settings.delegation.worker_max_cost_usd, Some(0.75));
     let launch = serde_json::to_value(&settings).unwrap();
     assert!(launch["delegation"].get("worker_max_tokens").is_none());
-    assert_eq!(serde_json::from_value::<Settings>(launch).unwrap(), settings);
+    assert_eq!(
+        serde_json::from_value::<Settings>(launch).unwrap(),
+        settings
+    );
     for value in ["-1.0", "nan", "inf"] {
         assert!(
             toml::from_str::<Settings>(&format!("[delegation]\nworker_max_cost_usd = {value}\n"))
