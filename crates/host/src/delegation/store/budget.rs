@@ -130,6 +130,12 @@ impl Store {
         if budget != before {
             save(&tx, id, &budget)?;
         }
+        if reached.is_some() {
+            tx.execute(
+                "UPDATE workers SET event = 'turn_ended' WHERE session = ?1 AND event NOT IN ('reported', 'ended')",
+                [id.to_string()],
+            )?;
+        }
         if let Some(reason) = &reached
             && let Some(opener) = supervisor(&tx, &record)?
             && session(&tx, opener)?.is_some_and(|record| !record.ended)

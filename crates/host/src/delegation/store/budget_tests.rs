@@ -76,6 +76,14 @@ fn a_supervised_worker_finishes_its_last_allowed_turn_and_waits_for_its_opener()
     assert!(store.take_next(id).unwrap().is_none());
     let resume = store.send(opener, id, "Continue").unwrap();
     assert!(store.budget_stop(id).unwrap().is_none());
+    // The last turn can still be listed after the supervisor has renewed
+    // the budget, before its continuation reaches the agent.
+    let mut shown = tsumugi_model::testing::session("worker")
+        .state(tsumugi_model::State::Done)
+        .build();
+    shown.delegation = Some(id);
+    store.follow_workers(&[shown], &Default::default()).unwrap();
+    assert!(store.take_next(opener).unwrap().is_none());
     assert_eq!(store.take_next(id).unwrap().unwrap().0.id, resume);
     assert!(store.take_next(id).unwrap().is_none());
     assert!(

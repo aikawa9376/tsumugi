@@ -447,7 +447,6 @@ impl Store {
     }
 
     /// Records a session and returns the identity and credential it acts with.
-    #[cfg(test)]
     pub fn register(&mut self, new: NewSession) -> Result<(SessionId, String)> {
         self.register_with_limits(new, Limits::default())
     }
