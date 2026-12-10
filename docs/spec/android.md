@@ -192,9 +192,23 @@ shown even when Claude Code has not written its call in the conversation, as
 the work host takes it from the call Claude Code told it of as it asked. A
 session started before the work host was updated is shown it only once the
 conversation holds the call. A question
-without options, and a permission dialog, is answered at a window; the session
-says so. A work machine too old for the answer says so when you send it, and
-the question stays to be answered at a window.
+without options is answered at a window; the session says so. A work machine
+too old for the answer says so when you send it, and the question stays to be
+answered at a window.
+
+A permission dialog that Claude Code opens is shown the same way: the tool it
+asks to run and the command, file or address it is to act on, in full, with
+what else the call is given, and **Allow once** and **Deny** under it. Where
+the dialog offers to allow the same for the rest of the session, **Allow for
+this session** is there too, except for a request the work machine judges
+dangerous, such as a command that deletes recursively, force-pushes, resets a
+repository to discard its changes, or writes to a disk. Allowing a dangerous
+request asks again before it is sent, naming what it is about. Nothing is sent
+until you tap, and an answer is sent once; if the dialog was answered at a
+window meanwhile, or a newer one stands in its place, the answer is refused and
+the session shows the dialog that stands. A permission dialog of Codex, and one
+the work machine has not been told what it asks about, is answered at a window;
+the session says so.
 
 ## Agent sign-in
 
@@ -499,6 +513,11 @@ using the same signing key to begin receiving updates.
 - only the kinds switched on notify, and a session that changed while a kind was off stays quiet when it is switched on
 - a worker's turn ending or failing notifies only as a worker's report, and its question or permission request as any question
 - a session failing notifies once
+- a session waiting on a permission shows the request and the answers it offers, and one that waits on a dialog it was not told of shows that it is answered at a window
+- a permission request offers to allow for the session only where the dialog does, and never for a dangerous one
+- a dangerous request is sent only after a second confirmation
+- an answer to a permission request is sent once, and a second tap while it is sent is held
+- a permission request of Codex, and one from a work machine too old for the answer, is answered at a window
 - the notification kinds start with questions and permission requests on and the rest off, and each is switched on its own
 - repeated listings and a change in how the same answer is shown stay quiet
 - a new numbered wait can notify after a reconnect
