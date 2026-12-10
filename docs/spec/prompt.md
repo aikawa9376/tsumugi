@@ -191,3 +191,27 @@ reads the image off the clipboard itself. A file dropped there is not taken.
 - a work machine speaking a version before 35 is not sent a file and the user is told to update it
 - a file kept for a prompt is kept with the prompt's pasted images, and one kept for a task or an issue with theirs
 - cancelling the chooser attaches nothing
+
+## Annotating a draft image
+
+Click an image thumbnail in the prompt or an attachment form to open its
+editor over the window. Draw with the pen, rectangle or arrow, or place a
+numbered pin with an optional short note. Zoom and pan while working on
+the same image. Change the drawing color or width, undo or redo an edit,
+remove a pin, or clear the marks.
+
+Save replaces that attachment with an annotated PNG in the same position.
+Open it again in the draft to revise the saved marks, or cancel to return to
+the attachment as it was when opened. The editable marks stay in memory
+while the draft is open. Sending the draft or saving the form uses the PNG.
+
+### Tests
+
+- saving replaces only the image opened and keeps its attachment position
+- a later save response cannot replace a changed or removed attachment
+- reopening uses the original and the saved marks, and cancel keeps the previous save
+- a failed save leaves the draft and the open edit available
+- undo and redo restore the shape list, including clear and pin removal
+- pin numbering follows placement order after deletion and undo
+- zoom and pan leave the coordinates of the marks unchanged
+- flattening draws at original size and writes a PNG regardless of the input format

@@ -114,7 +114,7 @@ const take = () => {
   const a = document.activeElement;
   // Dialog buttons need their focus for Tab, Enter and Space as fields do.
   const dialog = a instanceof Element && a.isConnected && !a.disabled
-    && a.getClientRects().length > 0 && a.closest('.dialog');
+    && a.getClientRects().length > 0 && a.closest('.dialog, [role=dialog]');
   if (a !== t && !typesIn(a) && !dialog && !panelControl(a)) t.focus();
 };
 const keep = () => setTimeout(take, 0);
@@ -234,7 +234,7 @@ window.addEventListener('keydown', (e) => {
       return;
     }
   }
-  if (typesIn(on) || panelControl(on) || (on instanceof Element && on.closest('.dialog'))) return;
+  if (typesIn(on) || panelControl(on) || (on instanceof Element && on.closest('.dialog, [role=dialog]'))) return;
   t.focus();
   onKey(e, true);
 });

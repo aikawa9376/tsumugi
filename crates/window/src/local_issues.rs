@@ -281,7 +281,7 @@ fn IssueSheet(
                     label { r#for: "local-issue-priority", "Priority" }
                     PrioritySelect { id: "local-issue-priority", current: priority(), disabled: busy(),
                         onkeydown: field_key, onpick: move |picked| priority.set(picked) }
-                    crate::attach::FormAttachments { input: Input::LocalIssue, environment: place.environment.clone(), paths: attached.clone() }
+                    crate::attach::FormAttachments { input: Input::LocalIssue, environment: place.environment.clone(), paths: attached.clone(), disabled: busy() }
                     if let Some(text) = error() { p { class: "adding-error", role: "alert", "{text}" } }
                     div { class: "local-issue-actions",
                         Button { onclick: move |_| close(), "Close" }
@@ -409,7 +409,7 @@ fn IssueRow(
                     label { "Description" }
                     textarea { class: "local-issue-description", value: "{edit_body}", rows: 5, disabled: edit_busy(),
                         onkeydown: edit_key, oninput: move |e| edit_body.set(e.value()) }
-                    crate::attach::FormAttachments { input: Input::IssueEdit, environment: attach_environment, paths: edit_attached.clone() }
+                    crate::attach::FormAttachments { input: Input::IssueEdit, environment: attach_environment, paths: edit_attached.clone(), disabled: edit_busy() }
                     if let Some(text) = edit_error() { p { class: "adding-error", role: "alert", "{text}" } }
                     div { class: "local-issue-actions",
                         Button { disabled: edit_busy(), onclick: move |_| { app.dispatch(Msg::IssueEdit(None)); edit_error.set(None); }, "Cancel" }

@@ -34,6 +34,7 @@ pub(crate) struct Local {
     pub win_boxes: Signal<HashMap<WindowId, (f64, f64)>>,
     /// The images the consoles drew.
     pub gallery: Signal<Gallery>,
+    pub annotation: Signal<crate::annotation::Session>,
     /// The latest action for a viewer, with the window whose viewer it is
     /// for.
     pub viewer_command: Signal<Option<(WindowId, viewers::Command)>>,
@@ -57,6 +58,7 @@ pub(crate) fn use_local() -> Local {
         prompt_width: use_signal(|| 0.0),
         win_boxes: use_signal(HashMap::new),
         gallery: use_signal(Gallery::default),
+        annotation: use_signal(crate::annotation::Session::default),
         viewer_command: use_signal(|| None),
         filter_field: use_signal(|| None),
         board_field: use_signal(|| None),

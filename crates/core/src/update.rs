@@ -564,6 +564,16 @@ pub fn update(state: &mut ViewState, msg: Msg) -> Vec<Effect> {
         }
         Msg::CaptureDrag { from, to, done } => crate::capture::drag(state, from, to, done),
         Msg::LightboxOpen(thing) => overlay::lightbox::open(state, thing),
+        Msg::AnnotationOpen(open) => {
+            state.overlays.annotation = open;
+            Vec::new()
+        }
+        Msg::AnnotationReplace { input, slot, path } => {
+            if let Some(paths) = crate::attach::attached_mut(state, input) {
+                slot.replace(paths, path);
+            }
+            Vec::new()
+        }
         Msg::LightboxAction(action) => overlay::lightbox::act(state, action),
         Msg::LightboxPan { dx, dy } => overlay::lightbox::pan(state, dx, dy),
         Msg::SwitcherRelease => overlay::switcher::commit(state),

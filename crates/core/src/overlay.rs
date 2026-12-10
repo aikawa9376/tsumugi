@@ -72,6 +72,8 @@ pub struct Overlays {
     pub resources: Option<ResourceSheet>,
     /// A session's images looked at one at a time.
     pub lightbox: Option<Lightbox>,
+    /// A draft image is being edited over the window.
+    pub annotation: bool,
     /// The screen being captured for a project's resources.
     pub capture: Option<crate::capture::Capture>,
     /// The tabs listed while the keys that opened the switcher are held.
@@ -222,6 +224,7 @@ pub enum Holder {
     Adding,
     Confirm,
     Lightbox,
+    Annotation,
     Capture,
     Switcher,
     /// The field taking a link or a path to attach.
@@ -231,6 +234,7 @@ pub enum Holder {
 /// Every overlay open, the one that takes a key first.
 pub fn holding(overlays: &Overlays, picker: &PickerView, chrome: &Chrome) -> Vec<Holder> {
     [
+        (overlays.annotation, Holder::Annotation),
         (overlays.menu.is_some(), Holder::Menu),
         // The stills cover the window, a form asking for them too.
         (
@@ -294,6 +298,7 @@ pub fn holds_menu_bar(held: &[Holder]) -> bool {
                 | Holder::Resources
                 | Holder::Confirm
                 | Holder::Lightbox
+                | Holder::Annotation
                 | Holder::Capture
                 | Holder::Switcher
                 | Holder::Linking
@@ -306,6 +311,7 @@ pub fn contexts_of(holder: Holder) -> &'static [Context] {
     match holder {
         Holder::Confirm => &[Context::Confirm, Context::Overlay],
         Holder::Lightbox => &[Context::Lightbox],
+        Holder::Annotation => &[Context::Annotation],
         Holder::Switcher => &[Context::Overlay, Context::Global],
         Holder::Rename | Holder::Naming | Holder::Linking => &[],
         Holder::Menu
@@ -360,6 +366,7 @@ pub(crate) fn press(state: &mut ViewState, key: Key) -> Vec<Effect> {
                 Press::Nothing => Vec::new(),
             }
         }
+        Holder::Annotation => action.into_iter().map(Effect::Annotation).collect(),
         Holder::Lightbox => match action {
             Some(action) => lightbox::act(state, action),
             None => Vec::new(),

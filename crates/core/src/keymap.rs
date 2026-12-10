@@ -55,6 +55,8 @@ pub enum Context {
     Board,
     /// The lightbox over the window, while it is open.
     Lightbox,
+    /// The draft image editor over the window.
+    Annotation,
     /// The floating terminal over the window, while it has the keys.
     Floating,
     /// What else is drawn over the window and holds the keys: a picker, a
@@ -71,7 +73,7 @@ pub enum Context {
 }
 
 impl Context {
-    pub const ALL: [Context; 24] = [
+    pub const ALL: [Context; 25] = [
         Context::Global,
         Context::Tree,
         Context::Agents,
@@ -86,6 +88,7 @@ impl Context {
         Context::Conversation,
         Context::Board,
         Context::Lightbox,
+        Context::Annotation,
         Context::Floating,
         Context::Overlay,
         Context::Confirm,
@@ -113,6 +116,7 @@ impl Context {
             Context::Conversation => "conversation",
             Context::Board => "board",
             Context::Lightbox => "lightbox",
+            Context::Annotation => "annotation",
             Context::Floating => "floating",
             Context::Overlay => "overlay",
             Context::Confirm => "confirm",
@@ -142,6 +146,7 @@ impl Context {
             Context::Conversation => "Conversation",
             Context::Board => "Agent board",
             Context::Lightbox => "Lightbox",
+            Context::Annotation => "Image annotation",
             Context::Floating => "Floating terminal",
             Context::Overlay => "Over the window",
             Context::Confirm => "Question",
@@ -180,6 +185,7 @@ impl Context {
             Context::Lightbox => {
                 "The lightbox of a session's images, while it is open over the window."
             }
+            Context::Annotation => "While editing a draft image over the window.",
             Context::Floating => {
                 "The floating terminal, while it has the keys; every other key goes to its shell."
             }

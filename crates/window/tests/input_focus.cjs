@@ -15,7 +15,9 @@ class Element {
   appendChild() {}
   getClientRects() { return [1]; }
   closest(selector) {
-    if (selector === '.dialog') return this.dialog ?? null;
+    const selectors = selector.split(',').map(part => part.trim());
+    if (selectors.includes('.dialog') && this.dialog) return this.dialog;
+    if (selectors.includes('[role=dialog]') && this.dialogRole) return this.dialogRole;
     if (selector === '.turn-snapshots') return this.snapshotPanel ?? null;
     return null;
   }
@@ -55,7 +57,14 @@ document.activeElement = button;
 take();
 assert.equal(document.activeElement, button, 'a dialog button keeps focus');
 
+const annotationButton = new Element();
+annotationButton.dialogRole = new Element();
+document.activeElement = annotationButton;
+take();
+assert.equal(document.activeElement, annotationButton, 'an annotation editor button keeps focus');
+
 // A dialog closing or hiding must give the terminal its keys back.
+document.activeElement = button;
 button.isConnected = false;
 take();
 assert.equal(document.activeElement, hidden, 'a removed dialog returns focus');

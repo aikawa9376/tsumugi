@@ -12,7 +12,6 @@ use dioxus::prelude::*;
 use tokio::sync::mpsc;
 use tsumugi_core::msg::Msg;
 use tsumugi_nvim::{Embedded, UiState};
-use tsumugi_protocol::{Answer, Ask};
 use tsumugi_term::{Daemon, Palette, Pane};
 
 use crate::components::{EmptyState, Hint, KeyHint, Spacer};
@@ -432,31 +431,8 @@ pub fn Composer(
     onremoveimage: EventHandler<std::path::PathBuf>,
 ) -> Element {
     let app = use_context::<crate::bridge::AppCtx>();
-    // The small copies the work host made, by path; none yet for one asked.
-    let mut thumbs = use_signal(HashMap::<std::path::PathBuf, Option<Arc<str>>>::new);
-    use_effect(use_reactive((&images,), move |(images,)| {
-        for path in images {
-            // Files and links are drawn as chips; only images are drawn small.
-            if thumbs.peek().contains_key(&path) || !tsumugi_core::attach::is_picture(&path) {
-                continue;
-            }
-            // Attached where the prompt shown goes, and drawn from there.
-            let asked = app.ask_in(
-                &app.active_environment(),
-                Ask::Picture {
-                    path: path.clone(),
-                    whole: false,
-                },
-            );
-            spawn(async move {
-                let url = match asked.await {
-                    Answer::Picture { url } => url.map(Arc::from),
-                    _ => None,
-                };
-                thumbs.write().insert(path, url);
-            });
-        }
-    }));
+    let ui = use_context::<crate::shell::Ui>();
+    let thumbs = crate::attach::use_thumbs(app.active_environment(), images.clone());
     let previews: Vec<_> = images
         .iter()
         .map(|path| (path.clone(), thumbs.read().get(path).cloned()))
@@ -554,10 +530,14 @@ pub fn Composer(
                     class: "prompt-attachments",
                     role: "group",
                     aria_label: "Attachments",
-                    for (path, preview) in previews.iter() {
+                    for (index, (path, preview)) in previews.iter().enumerate() {
                         crate::attach::Attachment {
-                            key: "{path.display()}",
+                            key: "{index}:{path.display()}",
                             path: path.clone(),
+                            onedit: {
+                                let ui = ui.clone();
+                                move |path| crate::annotation::open(&ui, tsumugi_core::attach::Input::Prompt, tsumugi_core::annotation::Slot { path, index })
+                            },
                             thumb: preview.clone(),
                             selected: selected_image.as_ref() == Some(path),
                             onselect: move |path| onselectimage.call(path),

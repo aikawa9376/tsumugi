@@ -99,6 +99,7 @@ internal fun SessionPane(
     onDraft: (SessionKey, String) -> Unit,
     onPickImage: (SessionKey, ImageSource) -> Unit,
     onRemoveImage: (SessionKey, DraftAttachment) -> Unit,
+    onReplaceImage: (SessionKey, DraftImage, DraftImage) -> Unit,
     onSend: (PromptTarget) -> Unit,
     onAllowAnotherSend: (SessionKey) -> Unit,
     onChoose: (SessionKey, ULong, List<QuestionChoice>) -> Unit,
@@ -260,6 +261,7 @@ internal fun SessionPane(
                         onDraft = { onDraft(selection, it) },
                         onPickImage = { onPickImage(selection, it) },
                         onRemoveImage = { onRemoveImage(selection, it) },
+                        onReplaceImage = { old, new -> onReplaceImage(selection, old, new) },
                         onSend = { if (target != null) onSend(target) },
                         onAllowAnotherSend = { onAllowAnotherSend(selection) },
                     )
@@ -394,6 +396,7 @@ private fun Composer(
     onDraft: (String) -> Unit,
     onPickImage: (ImageSource) -> Unit,
     onRemoveImage: (DraftAttachment) -> Unit,
+    onReplaceImage: (DraftImage, DraftImage) -> Unit,
     onSend: () -> Unit,
     onAllowAnotherSend: () -> Unit,
 ) {
@@ -454,7 +457,7 @@ private fun Composer(
                 if (draft.canAllowAnotherSend) {
                     TextButton(onClick = onAllowAnotherSend) { Text("Allow another send") }
                 }
-                ComposerImages(draft.attachments, draft.sending, compactHeight, onRemoveImage)
+                ComposerImages(draft.attachments, draft.sending, compactHeight, onRemoveImage, onReplaceImage)
                 SuggestionChips(suggestions, onSuggestion)
                 // Send always sits beside the field at the right, grey while there is nothing
                 // to send and green once typed. Empty, the plus sits inside the field at the

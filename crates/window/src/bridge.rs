@@ -133,6 +133,9 @@ pub(crate) struct AppCtx {
     pub(crate) console: Signal<ConsoleView>,
     pub(crate) prompt: Signal<PromptView>,
     pub(crate) drafts_ready: Signal<bool>,
+    pub(crate) annotation_edits: CopyValue<
+        std::collections::HashMap<std::path::PathBuf, tsumugi_core::annotation::SavedEdit>,
+    >,
     /// What the window knows of each profile's login.
     pub(crate) logins: Signal<crate::logins::Logins>,
     /// How the window stands with each environment on a work machine, as
@@ -289,6 +292,7 @@ pub(crate) fn use_app() -> AppCtx {
             console: Signal::new(view.console.clone()),
             prompt: Signal::new(view.prompt.clone()),
             drafts_ready: Signal::new(false),
+            annotation_edits: CopyValue::new(Default::default()),
             logins: Signal::new(Default::default()),
             remotes: Signal::new(BTreeMap::new()),
             clock: Signal::new(tsumugi_model::time::now_ms()),
@@ -593,6 +597,19 @@ impl AppCtx {
     pub(crate) fn dispatch(&self, msg: Msg) {
         let mut view = self.view;
         let from_host = matches!(msg, Msg::Host { .. });
+        use tsumugi_core::attach::{Input, attached};
+        match &msg {
+            Msg::Detach { path, .. } => {
+                crate::annotation::forget(*self, std::slice::from_ref(path))
+            }
+            Msg::AttachClear(input) => {
+                crate::annotation::forget(*self, attached(&view.read(), *input))
+            }
+            Msg::IssueEdit(_) | Msg::LocalIssuesClose => {
+                crate::annotation::forget(*self, attached(&view.read(), Input::IssueEdit));
+            }
+            _ => {}
+        }
         let mut effects = step(&mut view.write(), msg);
         if from_host {
             crate::client_settings::apply(&mut view.write().config.settings);
@@ -1699,6 +1716,7 @@ impl AppCtx {
             | Effect::PromptText { .. }
             | Effect::KeepImage { .. }
             | Effect::KeepImageFiles(_)
+            | Effect::Annotation(_)
             | Effect::PromptAttach(_)
             | Effect::AskInput(_)
             | Effect::PromptRecall { .. }

@@ -17,3 +17,22 @@
 .lightbox-step:hover { color: var(--text); border-color: var(--focus-border); }
 .lightbox-step.prev { left: 12px; }
 .lightbox-step.next { right: 12px; }
+
+.annotation-overlay { z-index: 80; }
+.annotation-frame { outline: none; }
+.annotation-heading { height: auto; min-height: 44px; }
+.annotation-tools { display: flex; flex-wrap: wrap; gap: 6px 12px; padding: 6px 12px; border-bottom: 1px solid var(--line); }
+.annotation-group { display: inline-flex; gap: 3px; align-items: center; }
+.annotation-button { padding: 4px 9px; min-height: 28px; color: var(--text); background: var(--raised); border: 1px solid var(--line); border-radius: 5px; font-size: var(--ui-font-small); cursor: pointer; }
+.annotation-button:hover:not(:disabled), .annotation-button[aria-pressed="true"] { background: var(--select); border-color: var(--focus-border); }
+.annotation-button:disabled { opacity: .5; cursor: default; }
+.annotation-save { border-color: var(--focus-border); background: var(--select); }
+.annotation-color { padding: 4px 6px; }
+.annotation-color span { display: block; width: 14px; height: 14px; border-radius: 50%; }
+.annotation-note { display: flex; align-items: center; gap: 8px; padding: 6px 12px; }
+.annotation-note input { width: min(25rem, 65%); }
+.annotation-stage { display: block; width: 100%; flex: 1 1 0; min-height: 0; overflow: hidden; touch-action: none; user-select: none; cursor: crosshair; }
+.annotation-stage[data-pan="true"] { cursor: grab; }
+.annotation-stage[data-pan="true"]:active { cursor: grabbing; }
+.annotation-stage > g { pointer-events: none; }
+.annotation-loading, .annotation-error { margin: 10px 14px; color: var(--text-2); }

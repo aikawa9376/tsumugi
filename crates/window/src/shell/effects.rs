@@ -66,6 +66,7 @@ impl Ui {
             Effect::EndShell { environment, id } => self.end_shell(&environment, id),
             Effect::AskInput(tab) => self.ask_input(tab),
             Effect::TakePrompt => self.take_prompt(),
+            Effect::Annotation(action) => crate::annotation::action(self, action),
             Effect::SendPrompt(taken) => self.send_prompt(*taken),
             Effect::TakeSuggestion {
                 key,

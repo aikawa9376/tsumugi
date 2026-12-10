@@ -37,6 +37,17 @@ impl Attachments {
         }
     }
 
+    pub fn replace(
+        &mut self,
+        tab: Option<Tab>,
+        slot: &crate::annotation::Slot,
+        replacement: PathBuf,
+    ) -> bool {
+        self.kept
+            .get_mut(&tab)
+            .is_some_and(|images| slot.replace(images, replacement))
+    }
+
     pub fn take(&mut self) -> Vec<PathBuf> {
         self.kept.remove(&self.shown).unwrap_or_default()
     }

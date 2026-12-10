@@ -648,6 +648,14 @@ pub enum Msg {
     /// Look at the image `Tab` in the lightbox over the window, holding the
     /// keys until it closes.
     LightboxOpen(Tab),
+    /// The draft image editor opened or closed.
+    AnnotationOpen(bool),
+    /// Replace the image still at the opened slot of a form.
+    AnnotationReplace {
+        input: crate::attach::Input,
+        slot: crate::annotation::Slot,
+        path: PathBuf,
+    },
     /// Run the lightbox's action.
     LightboxAction(Action),
     /// Move the lightbox's image by shares of its width and height.

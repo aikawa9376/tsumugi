@@ -181,7 +181,7 @@ fn Sheet(asked: NewTask) -> Element {
                     label { r#for: "new-task-request", "Request" }
                     textarea { id: "new-task-request", class: "local-issue-description", value: "{request}", disabled: busy(),
                         rows: 8, onkeydown: field_key, oninput: move |e| { request.set(e.value()); keep_request(title(), e.value()); } }
-                    crate::attach::FormAttachments { input: Input::NewTask, environment: asked.environment.clone(), paths: asked.attached.clone() }
+                    crate::attach::FormAttachments { input: Input::NewTask, environment: asked.environment.clone(), paths: asked.attached.clone(), disabled: busy() }
                     if asked.start {
                         div { class: "new-task-roles",
                             {bot_field("new-task-bot", &bots, as_bot(), EventHandler::new(move |bot| as_bot.set(bot)), busy())}

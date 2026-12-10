@@ -75,7 +75,7 @@ fn attach_kept(app: AppCtx, input: Input, answer: Answer) {
 }
 
 /// The ask that keeps the image of `mime`, its bytes in base64, for `input`.
-fn keep_ask(input: Input, mime: String, data: String) -> Ask {
+pub(crate) fn keep_ask(input: Input, mime: String, data: String) -> Ask {
     match input {
         Input::Prompt => Ask::KeepImage { mime, data },
         Input::NewTask | Input::LocalIssue | Input::IssueEdit => Ask::KeepAttachment { mime, data },
@@ -195,7 +195,7 @@ pub(crate) fn chip_icon(path: &Path) -> Icon {
 
 /// The `+` of `input`, which opens its menu.
 #[component]
-pub(crate) fn AttachButton(input: Input) -> Element {
+pub(crate) fn AttachButton(input: Input, #[props(default)] disabled: bool) -> Element {
     let app = use_context::<AppCtx>();
     let keys = app.chrome.read().keymap.keys_in(
         &[
@@ -213,6 +213,7 @@ pub(crate) fn AttachButton(input: Input) -> Element {
             r#type: "button",
             id: input.button(),
             class: "icon-button attach-button",
+            disabled,
             title: "{title}",
             aria_label: "Attach",
             aria_haspopup: "menu",
@@ -270,21 +271,28 @@ pub(crate) fn FormAttachments(
     input: Input,
     environment: EnvironmentId,
     paths: Vec<PathBuf>,
+    disabled: bool,
 ) -> Element {
     let app = use_context::<AppCtx>();
     let thumbs = use_thumbs(environment, paths.clone());
+    let ui = use_context::<crate::shell::Ui>();
     rsx! {
         div { class: "form-attachments", role: "group", aria_label: "Attachments",
-            AttachButton { input }
+            AttachButton { input, disabled }
             if paths.is_empty() {
                 span { class: "form-attachments-hint", "Screenshots, files and links are named in the text when saved" }
             }
-            for path in paths {
+            for (index, path) in paths.into_iter().enumerate() {
                 Attachment {
-                    key: "{path.display()}",
+                    key: "{index}:{path.display()}",
                     path: path.clone(),
+                    onedit: {
+                        let ui = ui.clone();
+                        move |path| crate::annotation::open(&ui, input, tsumugi_core::annotation::Slot { path, index })
+                    },
                     thumb: thumbs.read().get(&path).cloned(),
                     selected: false,
+                    disabled,
                     onremove: move |path| app.dispatch(Msg::Detach { from: input, path }),
                 }
             }
@@ -299,7 +307,9 @@ pub(crate) fn Attachment(
     /// The image's small copy; `Some(None)` when it could not be drawn.
     thumb: Option<Option<Arc<str>>>,
     selected: bool,
+    #[props(default)] disabled: bool,
     #[props(default)] onselect: Option<EventHandler<PathBuf>>,
+    onedit: EventHandler<PathBuf>,
     onremove: EventHandler<PathBuf>,
 ) -> Element {
     let picture = is_picture(&path);
@@ -332,10 +342,17 @@ pub(crate) fn Attachment(
                 }
             } },
             if picture {
-                match thumb {
-                    Some(Some(preview)) => rsx! { img { src: "{preview}", alt: "Attached image: {name}" } },
-                    Some(None) => rsx! { span { class: "attachment-missing", "Image unavailable" } },
-                    None => rsx! {},
+                button { class: "attachment-preview", r#type: "button", disabled,
+                    aria_label: "Annotate {name}", title: "Annotate {name}",
+                    onclick: { let path = path.clone(); move |e: Event<MouseData>| {
+                        e.stop_propagation();
+                        onedit.call(path.clone());
+                    } },
+                    match thumb {
+                        Some(Some(preview)) => rsx! { img { src: "{preview}", alt: "" } },
+                        Some(None) => rsx! { span { class: "attachment-missing", "Image unavailable" } },
+                        None => rsx! {},
+                    }
                 }
             } else {
                 IconView { icon: chip_icon(&path), size: 14 }
@@ -348,7 +365,10 @@ pub(crate) fn Attachment(
                 aria_label: "Remove attachment {name}",
                 title: "Remove",
                 onmousedown: move |e: Event<MouseData>| e.stop_propagation(),
-                onclick: { let path = path.clone(); move |e: Event<MouseData>| { e.stop_propagation(); onremove.call(path.clone()); } },
+                onclick: { let path = path.clone(); move |e: Event<MouseData>| {
+                    e.stop_propagation();
+                    if !disabled { onremove.call(path.clone()); }
+                } },
             }
         }
     }

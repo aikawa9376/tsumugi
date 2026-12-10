@@ -16,13 +16,16 @@ internal fun fitPromptImage(width: Int, height: Int): Pair<Int, Int> {
     return scaledWidth to scaledHeight
 }
 
-internal fun preparePromptImage(source: ImageDecoder.Source, maxBytes: Int): DraftImage {
-    var bitmap = ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
+internal fun decodeDraftBitmap(source: ImageDecoder.Source): Bitmap =
+    ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
         val (width, height) = fitPromptImage(info.size.width, info.size.height)
         decoder.setTargetSize(width, height)
         decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
         decoder.setTargetColorSpace(ColorSpace.get(ColorSpace.Named.SRGB))
     }
+
+internal fun preparePromptImage(source: ImageDecoder.Source, maxBytes: Int): DraftImage {
+    var bitmap = decodeDraftBitmap(source)
     try {
         // Encoding only the decoded pixels keeps the applied orientation and drops source metadata.
         val alpha = bitmap.hasAlpha()
