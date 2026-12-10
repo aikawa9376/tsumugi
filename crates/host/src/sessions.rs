@@ -323,34 +323,45 @@ fn program_of(key: &str) -> Option<TerminalProgram> {
 
 #[cfg(test)]
 mod tests {
+    use crate::execution::{StartRequest, resolve};
+
+    fn in_test_environment<T>(f: impl FnOnce() -> T) -> T {
+        let dir = tempfile::tempdir().unwrap();
+        let environment = crate::environment::Environment::at("test", dir.path()).unwrap();
+        tokio::runtime::Builder::new_current_thread()
+            .build()
+            .unwrap()
+            .block_on(crate::environment::run(Some(environment), async { f() }))
+    }
+
     #[test]
     fn a_session_launched_with_tsumugi_s_editor_is_known_to_hand_its_input_back() {
-        use crate::execution::{StartRequest, resolve};
-        let launched = |env: Vec<(String, String)>| {
-            let launch = resolve(
-                &crate::settings::Settings::default(),
-                StartRequest {
-                    cwd: "/repo".into(),
-                    env,
-                    ..Default::default()
-                },
-                std::path::Path::new("/tsumugi"),
-            )
-            .unwrap();
-            let Some(Kept::Agent(session)) = read(&kept(42, launch.spawn.tags)) else {
-                panic!("an agent session")
+        in_test_environment(|| {
+            let launched = |env: Vec<(String, String)>| {
+                let launch = resolve(
+                    &crate::settings::Settings::default(),
+                    StartRequest {
+                        cwd: "/repo".into(),
+                        env,
+                        ..Default::default()
+                    },
+                    std::path::Path::new("/tsumugi"),
+                )
+                .unwrap();
+                let Some(Kept::Agent(session)) = read(&kept(42, launch.spawn.tags)) else {
+                    panic!("an agent session")
+                };
+                session
             };
-            session
-        };
-        let script = crate::editor::current_script();
-        let with_editor = crate::editor::session_env(Some(&script), |_| None);
-        assert!(launched(with_editor).tsumugi_editor);
-        assert!(!launched(Vec::new()).tsumugi_editor);
+            let script = crate::editor::current_script();
+            let with_editor = crate::editor::session_env(Some(&script), |_| None);
+            assert!(launched(with_editor).tsumugi_editor);
+            assert!(!launched(Vec::new()).tsumugi_editor);
+        });
     }
 
     #[test]
     fn a_conversation_resumed_runs_its_agent_s_resume_and_keeps_its_id() {
-        use crate::execution::{StartRequest, resolve};
         let id = "019f7a4b-fee9-74d3-9977-5bc9bb134d11";
         let state = tempfile::tempdir().unwrap();
         let transcript = state
@@ -372,47 +383,50 @@ mod tests {
             (tsumugi_model::Agent::Claude, ["--resume", id]),
             (tsumugi_model::Agent::Codex, ["resume", id]),
         ] {
-            let launch = resolve(
-                &settings,
-                StartRequest {
-                    agent,
-                    cwd: "/repo".into(),
-                    resume: Some(id.into()),
-                    ..Default::default()
-                },
-                std::path::Path::new("/tsumugi"),
-            )
-            .unwrap();
-            let args = &launch.spawn.args;
-            assert!(args.windows(2).any(|w| w == resume), "{agent:?}: {args:?}");
-            assert!(
-                !args.iter().any(|a| a == "--session-id"),
-                "{agent:?}: {args:?}"
-            );
-            assert_eq!(launch.conversation, id);
-            let Some(Kept::Agent(session)) = read(&kept(42, launch.spawn.tags)) else {
-                panic!("an agent session")
-            };
-            assert_eq!(session.session_id, id);
+            in_test_environment(|| {
+                let launch = resolve(
+                    &settings,
+                    StartRequest {
+                        agent,
+                        cwd: "/repo".into(),
+                        resume: Some(id.into()),
+                        ..Default::default()
+                    },
+                    std::path::Path::new("/tsumugi"),
+                )
+                .unwrap();
+                let args = &launch.spawn.args;
+                assert!(args.windows(2).any(|w| w == resume), "{agent:?}: {args:?}");
+                assert!(
+                    !args.iter().any(|a| a == "--session-id"),
+                    "{agent:?}: {args:?}"
+                );
+                assert_eq!(launch.conversation, id);
+                let Some(Kept::Agent(session)) = read(&kept(42, launch.spawn.tags)) else {
+                    panic!("an agent session")
+                };
+                assert_eq!(session.session_id, id);
+            });
         }
     }
 
     #[test]
     fn a_conversation_forked_runs_its_agent_s_fork_and_is_not_the_conversation_it_copies() {
-        use crate::execution::{StartRequest, resolve};
         let id = "019f7a4b-fee9-74d3-9977-5bc9bb134d11";
         let fork = |agent| {
-            resolve(
-                &crate::settings::Settings::default(),
-                StartRequest {
-                    agent,
-                    cwd: "/repo".into(),
-                    resume: Some(id.into()),
-                    fork: true,
-                    ..Default::default()
-                },
-                std::path::Path::new("/tsumugi"),
-            )
+            in_test_environment(|| {
+                resolve(
+                    &crate::settings::Settings::default(),
+                    StartRequest {
+                        agent,
+                        cwd: "/repo".into(),
+                        resume: Some(id.into()),
+                        fork: true,
+                        ..Default::default()
+                    },
+                    std::path::Path::new("/tsumugi"),
+                )
+            })
         };
         let claude = fork(tsumugi_model::Agent::Claude).unwrap();
         let args = &claude.spawn.args;

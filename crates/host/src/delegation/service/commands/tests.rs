@@ -1923,20 +1923,22 @@ async fn serving_an_agent(dir: &Path) -> (Daemon, tempfile::TempDir) {
         }
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
+    let mut tags = crate::sessions::agent_tags(
+        Agent::Claude,
+        "busy",
+        dir,
+        "",
+        &tsumugi_model::AgentPermissions::Default,
+        1,
+    );
+    tags.extend(crate::environment::tags());
     daemon
         .spawn(tsumugi_term::Spawn {
             program: "/bin/sh".into(),
             args: vec!["-c".into(), "read answer".into()],
             cwd: dir.into(),
             env: Vec::new(),
-            tags: crate::sessions::agent_tags(
-                tsumugi_model::Agent::Claude,
-                "busy",
-                dir,
-                "",
-                &tsumugi_model::AgentPermissions::Default,
-                1,
-            ),
+            tags,
             cols: 80,
             rows: 24,
         })
@@ -1979,20 +1981,37 @@ async fn a_start_beyond_the_most_sessions_is_refused_with_how_many_run_and_leave
 #[cfg_attr(windows, ignore = "runs its terminal's program with /bin/sh")]
 async fn with_no_limit_set_the_same_start_is_not_held_by_the_running_session() {
     let (dir, mut context, caller, _) = conversation_watch("review");
-    let (daemon, _sockets) = serving_an_agent(dir.path()).await;
+    let environment = crate::environment::Environment::at("test", dir.path()).unwrap();
+    let (daemon, _sockets) =
+        crate::environment::run(Some(environment.clone()), serving_an_agent(dir.path())).await;
     context.daemon = daemon;
-    context.settings = Arc::new(|| Ok(Settings::parse("[governor]\nwait_seconds = 0\n").unwrap()));
+    context.settings = Arc::new(|| {
+        let mut settings = Settings::parse("[governor]\nwait_seconds = 0\n").unwrap();
+        let launch = &mut settings.profile_of_mut(Agent::Claude).launch;
+        launch.command = vec!["/bin/sh".into(), "-c".into(), "read answer".into()];
+        launch.via_shell = false;
+        Ok(settings)
+    });
     let work = dir.path().join("repo");
     std::fs::create_dir(&work).unwrap();
 
-    let result = start(&context, &caller, plain_start(&work)).await;
-
-    // It goes on to start its agent, which this test has no program for; what
-    // matters is that no limit refused it.
-    if let Err(error) = result {
-        assert!(!error.message.contains("of 0"), "{}", error.message);
-        assert!(!error.message.contains("agent sessions run"));
-    }
+    let result = crate::environment::run(Some(environment), async {
+        let listed = context.daemon.sessions().await.unwrap();
+        assert_eq!(crate::governor::running(&listed), 1);
+        start(&context, &caller, plain_start(&work)).await
+    })
+    .await
+    .unwrap();
+    let started: protocol::Started = serde_json::from_value(result).unwrap();
+    let session = context
+        .call(move |store| store.known(started.id))
+        .await
+        .unwrap();
+    assert!(session.terminal.is_some());
+    assert_eq!(
+        session.generation,
+        Some(context.daemon.generation().unwrap())
+    );
 }
 
 #[tokio::test]
@@ -2357,6 +2376,20 @@ fn filed(title: &str, dir: Option<&Path>, project: Option<&str>) -> protocol::Cr
     }
 }
 
+async fn file_in(
+    root: &Path,
+    context: &Context,
+    caller: &Session,
+    issue: protocol::CreateLocalIssue,
+) -> Result<Value> {
+    let environment = crate::environment::Environment::at("test", root).unwrap();
+    crate::environment::run(
+        Some(environment),
+        create_local_issue(context, caller, issue),
+    )
+    .await
+}
+
 #[tokio::test]
 async fn an_agent_queues_an_open_project_task_by_number_or_id_prefix_with_its_launch_choices() {
     use tsumugi_model::{LocalIssueState, TryAs};
@@ -2562,9 +2595,14 @@ async fn an_issue_an_agent_saves_from_a_projects_task_is_a_task_of_that_project_
     let (dir, context, caller, _) = conversation_watch("task");
     let worker = in_a_task(&context, &caller, dir.path());
     let saved: tsumugi_model::LocalIssue = serde_json::from_value(
-        create_local_issue(&context, &worker, filed("Fix the cart", None, None))
-            .await
-            .unwrap(),
+        file_in(
+            dir.path(),
+            &context,
+            &worker,
+            filed("Fix the cart", None, None),
+        )
+        .await
+        .unwrap(),
     )
     .unwrap();
     assert_eq!(saved.project.as_deref(), Some("p1"));
@@ -2591,7 +2629,7 @@ async fn an_agent_saves_a_projects_task_led_as_a_bot_of_that_project_alone() {
         ..filed("Review the cart", None, None)
     };
     let saved: tsumugi_model::LocalIssue = serde_json::from_value(
-        create_local_issue(&context, &worker, led("reviewer"))
+        file_in(dir.path(), &context, &worker, led("reviewer"))
             .await
             .unwrap(),
     )
@@ -2634,7 +2672,8 @@ async fn an_issue_an_agent_saves_for_a_project_it_names_is_a_task_of_that_projec
         .create_project("p2", "Shop", "")
         .unwrap();
     let saved: tsumugi_model::LocalIssue = serde_json::from_value(
-        create_local_issue(
+        file_in(
+            dir.path(),
             &context,
             &caller,
             filed("Fix the cart", Some(dir.path()), Some("Shop")),
@@ -2675,7 +2714,8 @@ async fn an_issue_an_agent_saves_from_a_task_for_a_directory_outside_its_folder_
 async fn an_agents_issue_for_a_project_with_a_title_too_long_for_a_task_is_refused_with_the_rule() {
     let (dir, context, caller, _) = conversation_watch("long");
     let worker = in_a_task(&context, &caller, dir.path());
-    let refused = create_local_issue(
+    let refused = file_in(
+        dir.path(),
         &context,
         &worker,
         filed("Fix the cart when the coupon expires", None, None),
@@ -2705,9 +2745,14 @@ async fn an_agent_lists_only_a_projects_issues_when_it_names_the_project() {
     let (dir, context, caller, _) = conversation_watch("project list");
     let worker = in_a_task(&context, &caller, dir.path());
     saved(&context, &caller, "Of the directory", dir.path()).await;
-    create_local_issue(&context, &worker, filed("Fix the cart", None, None))
-        .await
-        .unwrap();
+    file_in(
+        dir.path(),
+        &context,
+        &worker,
+        filed("Fix the cart", None, None),
+    )
+    .await
+    .unwrap();
     let listed = local_issues(
         &context,
         &caller,

@@ -609,13 +609,17 @@ mod tests {
             ..Default::default()
         };
 
-        let refused = start(
-            &Daemon::new(dir.path().join("unused.sock")),
-            &settings,
-            &asked,
-            source.clone(),
-            "review the change",
-            &[],
+        let environment = crate::environment::Environment::at("test", dir.path()).unwrap();
+        let refused = crate::environment::run(
+            Some(environment),
+            start(
+                &Daemon::new(dir.path().join("unused.sock")),
+                &settings,
+                &asked,
+                source.clone(),
+                "review the change",
+                &[],
+            ),
         )
         .await
         .unwrap_err();

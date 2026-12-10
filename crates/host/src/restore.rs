@@ -454,7 +454,7 @@ async fn resume(
     spawn.tags.extend(crate::sessions::restored_tags(&old));
     let attach = recorded.clone();
     let spawned = crate::execution::spawn_headless_prepared(daemon, spawn, &palette, {
-        move |terminal| async move { attach.attach(terminal).await }
+        move |terminal| async move { attach.attach(daemon, terminal).await }
     })
     .await;
     let terminal = match spawned {
