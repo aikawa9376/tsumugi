@@ -240,6 +240,17 @@ pub(crate) fn observe_question(session: &str, active: Option<Active>) -> Option<
         .observe_question(session, active)
 }
 
+/// Observe an async read only in the wait that was current when it started.
+pub(crate) fn observe_question_at(
+    session: &str,
+    wait: u64,
+    active: Option<Active>,
+) -> Option<Option<QuestionRead>> {
+    let mut held = WAITS.lock().unwrap();
+    let waits = held.as_mut()?;
+    (waits.number(session) == Some(wait)).then(|| waits.observe_question(session, active))
+}
+
 /// The number of the wait `session` stands in, if any.
 pub fn current(session: &str) -> Option<u64> {
     WAITS.lock().unwrap().as_ref()?.number(session)

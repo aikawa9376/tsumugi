@@ -73,6 +73,40 @@ class QuestionsTest {
     }
 
     @Test
+    fun a_single_choice_notification_offers_an_action_for_each_of_up_to_three_options() {
+        val three = pending.copy(options = options + QuestionOption("Other", ""), allowsOwn = false)
+        assertEquals(
+            QuestionNotificationActions(listOf("Fast", "Slow", "Other"), reply = false),
+            questionNotificationActions(listOf(three)),
+        )
+    }
+
+    @Test
+    fun several_questions_multiple_choice_and_many_options_offer_no_option_buttons() {
+        val many = pending.copy(options = options + options)
+        assertEquals(QuestionNotificationActions(emptyList(), reply = true), questionNotificationActions(listOf(many)))
+        assertEquals(QuestionNotificationActions(emptyList(), reply = true), questionNotificationActions(listOf(extras)))
+        assertEquals(QuestionNotificationActions(emptyList(), reply = false), questionNotificationActions(listOf(pending, extras)))
+    }
+
+    @Test
+    fun a_single_question_can_offer_a_reply_action_alongside_options() {
+        assertEquals(
+            QuestionNotificationActions(listOf("Fast", "Slow"), reply = true),
+            questionNotificationActions(listOf(pending)),
+        )
+    }
+
+    @Test
+    fun three_option_buttons_keep_all_the_choices_and_leave_words_to_the_app() {
+        val three = pending.copy(options = options + QuestionOption("Other", ""))
+        assertEquals(
+            QuestionNotificationActions(listOf("Fast", "Slow", "Other"), reply = false),
+            questionNotificationActions(listOf(three)),
+        )
+    }
+
+    @Test
     fun an_answer_that_did_not_go_as_chosen_is_told_and_one_that_did_is_not() {
         assertNull(choiceNote(ReplyOutcome.Sent))
         assertEquals("Not sent. offline", choiceNote(ReplyOutcome.NotSent("offline")))

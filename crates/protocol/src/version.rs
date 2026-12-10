@@ -85,6 +85,9 @@ pub const REVIEW_GUIDE: Version = Version(38);
 /// The first work protocol whose session details carry active choice questions.
 pub const QUESTION_DETAILS: Version = Version(39);
 
+/// The first work protocol whose session-state stream carries active choice questions.
+pub const QUESTION_STATES: Version = Version(40);
+
 /// The versions this build speaks, oldest first.
 pub const SPOKEN: &[Version] = &[
     Version(20),
@@ -107,6 +110,7 @@ pub const SPOKEN: &[Version] = &[
     PERMISSION_ANSWER,
     REVIEW_GUIDE,
     QUESTION_DETAILS,
+    QUESTION_STATES,
 ];
 
 /// The version two peers work in: the newest both speak, or none.
@@ -350,5 +354,14 @@ fn clients_without_question_details_can_still_speak_to_the_work_host() {
         Some(QUESTION_DETAILS)
     );
     assert!(QUESTION_DETAILS > REVIEW_GUIDE);
-    assert_eq!(SPOKEN.last(), Some(&QUESTION_DETAILS));
+}
+
+#[test]
+fn session_state_subscribers_can_agree_with_and_without_questions() {
+    assert_eq!(
+        agree(SPOKEN, &[QUESTION_DETAILS, QUESTION_STATES]),
+        Some(QUESTION_STATES)
+    );
+    assert_eq!(agree(SPOKEN, &[QUESTION_DETAILS]), Some(QUESTION_DETAILS));
+    assert!(QUESTION_STATES > QUESTION_DETAILS);
 }

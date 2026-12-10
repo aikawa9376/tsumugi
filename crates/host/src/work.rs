@@ -9,10 +9,13 @@ use tokio::sync::{mpsc, watch};
 use tsumugi_model::{Agent, Session, State, TerminalProgram, TerminalSession};
 use tsumugi_protocol::{
     AgentFacts, AgentsWork, Change, ConfigWork, DetailsChange, DetailsWork, Event, ISSUE_HIDE,
-    PastChange, PickChange, PlaceChange, PromptChange, RepositoryRead, Request, SESSION_STATES,
-    SPOKEN, SUGGESTIONS, SessionState, Sight, TIDY_SCHEDULE, TRANSCRIPT_APPEND, TreeChange,
-    TreeWork, Version, WorkPatch, WorkSnapshot, agree,
+    PastChange, PickChange, PlaceChange, PromptChange, QUESTION_STATES, RepositoryRead, Request,
+    SESSION_STATES, SPOKEN, SUGGESTIONS, SessionState, Sight, TIDY_SCHEDULE, TRANSCRIPT_APPEND,
+    TreeChange, TreeWork, Version, WorkPatch, WorkSnapshot, agree,
 };
+
+mod session_questions;
+use session_questions::SessionQuestion;
 
 /// Everything the host holds of the work.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -101,6 +104,8 @@ impl Work {
                     .or_else(|| listed.tree.opener(session))
                     .map(|parent| parent.id.clone()),
                 requester: session.requester.clone(),
+                question: None,
+                question_agent: None,
             })
             .collect();
         sessions.sort_by(|a, b| a.id.cmp(&b.id));
@@ -254,7 +259,9 @@ pub struct Host {
     work: Work,
     /// Each window the host serves.
     windows: BTreeMap<WindowId, Shown>,
-    session_watchers: BTreeSet<WindowId>,
+    session_watchers: BTreeMap<WindowId, Version>,
+    session_questions: BTreeMap<String, SessionQuestion>,
+    question_reads: watch::Sender<u64>,
     /// What every window shows, in the order the windows came, which the
     /// host keeps read.
     seen: watch::Sender<Vec<Seen>>,
@@ -304,7 +311,9 @@ impl Host {
         Self {
             work,
             windows: BTreeMap::new(),
-            session_watchers: BTreeSet::new(),
+            session_watchers: BTreeMap::new(),
+            session_questions: BTreeMap::new(),
+            question_reads: watch::Sender::new(0),
             seen: watch::Sender::new(Vec::new()),
             sight_revision: 0,
             again: watch::Sender::new(0),
@@ -395,7 +404,7 @@ impl Host {
 
     /// What the host tells the windows for `request`, which `window` asked.
     pub fn handle(&mut self, window: WindowId, request: Request) -> Vec<Sent> {
-        if self.session_watchers.contains(&window) {
+        if self.session_watchers.contains_key(&window) {
             return match request {
                 Request::Ping => vec![(window, Event::Pong)],
                 _ => Vec::new(),
@@ -422,13 +431,16 @@ impl Host {
                     )];
                 };
                 self.leave(window);
-                self.session_watchers.insert(window);
+                self.session_watchers.insert(window, version);
+                if version >= QUESTION_STATES {
+                    self.refresh_session_questions();
+                }
                 vec![
                     (window, Event::Welcome { version }),
                     (
                         window,
                         Event::SessionStates {
-                            sessions: self.work.session_states(),
+                            sessions: self.session_states(version),
                         },
                     ),
                 ]
@@ -532,7 +544,14 @@ impl Host {
     /// The window `window` is gone: nothing more is read for what it showed
     /// alone, and what it typed no longer counts.
     pub fn leave(&mut self, window: WindowId) {
-        self.session_watchers.remove(&window);
+        if self
+            .session_watchers
+            .remove(&window)
+            .is_some_and(|v| v >= QUESTION_STATES)
+            && !self.reads_session_questions()
+        {
+            self.session_questions.clear();
+        }
         self.browser.window_left(window);
         if self.windows.remove(&window).is_none() {
             return;
@@ -714,9 +733,24 @@ impl Host {
         let waits_changed = shared
             .iter()
             .any(|c| matches!(c, Change::Tree(TreeChange::Waits { .. })));
-        let previous_states = (!self.session_watchers.is_empty() && (relisted || waits_changed))
-            .then(|| self.work.session_states());
+        let questions_changed = self.reads_session_questions()
+            && changes
+                .iter()
+                .any(|change| matches!(change, Change::Details(DetailsChange::Question { .. })));
+        let previous_states = (!self.session_watchers.is_empty()
+            && (relisted || waits_changed || questions_changed))
+            .then(|| self.session_states(QUESTION_STATES));
         self.patch_shared(shared);
+        if (relisted || waits_changed) && self.reads_session_questions() {
+            self.refresh_session_questions();
+        }
+        if questions_changed {
+            for change in &changes {
+                if let Change::Details(DetailsChange::Question { session, question }) = change {
+                    self.reuse_session_question(session, question.as_ref());
+                }
+            }
+        }
         if relisted {
             self.relisted();
         }
@@ -739,11 +773,7 @@ impl Host {
             })
             .collect();
         if let Some(before) = previous_states {
-            let after = self.work.session_states();
-            if before != after {
-                let event = Event::SessionStates { sessions: after };
-                sent.extend(self.session_watchers.iter().map(|id| (*id, event.clone())));
-            }
+            sent.extend(self.session_state_updates(before));
         }
         sent
     }
