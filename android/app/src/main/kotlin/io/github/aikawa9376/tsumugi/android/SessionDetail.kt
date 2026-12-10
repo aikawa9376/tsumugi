@@ -45,6 +45,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.runtime.LaunchedEffect
@@ -79,6 +80,7 @@ import io.github.aikawa9376.tsumugi.core.Prompt
 import io.github.aikawa9376.tsumugi.core.PromptCommand
 import io.github.aikawa9376.tsumugi.core.SessionEntry
 import io.github.aikawa9376.tsumugi.core.Standing
+import io.github.aikawa9376.tsumugi.core.TimelineRollup
 import io.github.aikawa9376.tsumugi.core.TimelineTask
 import kotlin.math.roundToInt
 
@@ -169,7 +171,7 @@ internal fun SessionPane(
                 ) { index ->
                     when (DetailPage.at(index)) {
                         DetailPage.Conversation -> ConversationContent(detail?.conversation, session.agent, loading)
-                        DetailPage.Timeline -> TimelineContent(detail?.timeline, loading)
+                        DetailPage.Timeline -> TimelineContent(detail?.timeline, detail?.rollup, loading, onOpenSession)
                     }
                 }
             }
@@ -224,21 +226,62 @@ internal fun SessionPane(
 }
 
 @Composable
-private fun TimelineContent(tasks: List<TimelineTask>?, loading: Boolean) {
-    if (tasks.isNullOrEmpty()) {
+private fun TimelineContent(
+    tasks: List<TimelineTask>?,
+    rollup: TimelineRollup?,
+    loading: Boolean,
+    onOpenSession: (String) -> Unit,
+) {
+    // A session with nothing below it, or a host that does not tell, shows its own timeline alone.
+    val own = tasks.orEmpty()
+    if (own.isEmpty() && rollup == null) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             WorkspaceEmpty(R.drawable.ic_timeline_event, if (loading) "Loading timeline…" else "No tasks recorded")
         }
         return
+    }
+    // What the user folded or unfolded, over how each card's standing starts it.
+    var chosen by rememberSaveable { mutableStateOf(HashMap<String, Boolean>()) }
+    val now by produceState(System.currentTimeMillis(), rollup) {
+        while (true) {
+            delay(ROLLUP_CLOCK_MS)
+            value = System.currentTimeMillis()
+        }
     }
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        items(tasks, key = { it.id }) { task -> TimelineCard(task) }
+        if (rollup != null) {
+            item(key = "rollup-summary") { RollupSummaryBar(rollup.summary) }
+            items(rollupItems(rollup, chosen), key = { it.key }) { item ->
+                when (item) {
+                    is RollupItem.Card -> RollupCardView(
+                        item,
+                        now,
+                        onToggle = { chosen = HashMap(chosen).apply { put(item.card.key, !item.unfolded) } },
+                        onOpen = onOpenSession,
+                    )
+                    is RollupItem.More -> RollupMoreRow(item)
+                }
+            }
+            if (own.isNotEmpty()) {
+                item(key = "own-timeline") {
+                    Text(
+                        "This session",
+                        Modifier.padding(top = 6.dp),
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+        items(own, key = { "task:${it.id}" }) { task -> TimelineCard(task) }
     }
 }
+
+private const val ROLLUP_CLOCK_MS = 30_000L
 
 @Composable
 private fun TimelineCard(task: TimelineTask) {

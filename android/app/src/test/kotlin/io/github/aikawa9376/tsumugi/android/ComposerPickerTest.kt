@@ -57,6 +57,7 @@ class ComposerPickerTest {
                 ConversationPart.Said(4u, true, original, null, emptyList()),
             )),
             timeline = null,
+            rollup = null,
             queued = listOf("still queued"),
             model = null,
             suggestions = emptyList(),
