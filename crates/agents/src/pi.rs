@@ -68,7 +68,7 @@ impl AgentAdapter for Pi {
         Agent::Pi
     }
 
-    fn instruction_args(&self, instructions: &str) -> Vec<String> {
+    fn instruction_args(&self, instructions: &str, _state: &Path) -> Vec<String> {
         vec!["--append-system-prompt".into(), instructions.into()]
     }
 
@@ -517,7 +517,7 @@ mod tests {
     #[test]
     fn tsumugi_s_instructions_are_added_to_pi_s_own_system_prompt() {
         assert_eq!(
-            Pi.instruction_args("be brief"),
+            Pi.instruction_args("be brief", Path::new("/state")),
             ["--append-system-prompt", "be brief"]
         );
     }

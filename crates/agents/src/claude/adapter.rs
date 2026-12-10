@@ -16,7 +16,7 @@ impl AgentAdapter for Claude {
         crate::suggestion::claude(rows)
     }
 
-    fn instruction_args(&self, instructions: &str) -> Vec<String> {
+    fn instruction_args(&self, instructions: &str, _state: &Path) -> Vec<String> {
         vec!["--append-system-prompt".into(), instructions.into()]
     }
 

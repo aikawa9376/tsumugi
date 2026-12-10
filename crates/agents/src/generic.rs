@@ -16,7 +16,7 @@ impl AgentAdapter for Generic {
 
     // A program Tsumugi knows nothing of has no flag for instructions to
     // be added to.
-    fn instruction_args(&self, _instructions: &str) -> Vec<String> {
+    fn instruction_args(&self, _instructions: &str, _state: &Path) -> Vec<String> {
         Vec::new()
     }
 
@@ -212,7 +212,11 @@ mod tests {
     #[test]
     fn a_command_agent_is_no_login_and_no_conversation_for_tsumugi() {
         assert!(Generic.conversation().is_empty());
-        assert!(Generic.instruction_args("be brief").is_empty());
+        assert!(
+            Generic
+                .instruction_args("be brief", Path::new("/state"))
+                .is_empty()
+        );
         assert_eq!(
             Generic.image_prompt("look", &[PathBuf::from("/a.png")]),
             "look"

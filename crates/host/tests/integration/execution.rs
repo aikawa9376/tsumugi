@@ -1,9 +1,31 @@
 use std::path::Path;
 use tsumugi_host::delegation::launch::Delegation;
-use tsumugi_host::execution::{ModelSource, StartRequest, resolve};
+use tsumugi_host::environment::{self, Environment};
+use tsumugi_host::execution::{ModelSource, ResolvedLaunch, StartRequest};
 use tsumugi_host::settings::Settings;
 use tsumugi_model::Agent;
 use tsumugi_model::{AgentPermissions, CustomPermissions, SessionId};
+
+thread_local! {
+    // Keep generated launch assets until the test has checked their contents.
+    static LAUNCH_ROOT: tempfile::TempDir = tempfile::tempdir().unwrap();
+}
+
+fn resolve(
+    settings: &Settings,
+    request: StartRequest,
+    program: &Path,
+) -> Result<ResolvedLaunch, String> {
+    LAUNCH_ROOT.with(|root| {
+        let environment = Environment::at("test", root.path()).unwrap();
+        tokio::runtime::Builder::new_current_thread()
+            .build()
+            .unwrap()
+            .block_on(environment::run(Some(environment), async {
+                tsumugi_host::execution::resolve(settings, request, program)
+            }))
+    })
+}
 
 fn request(agent: Agent, model: Option<&str>) -> StartRequest {
     StartRequest {
@@ -687,10 +709,12 @@ fn opencode_reaches_tsumugi_through_its_server_and_the_plugin_tsumugi_writes_for
         config["permissions"].as_array().unwrap().last(),
         Some(&serde_json::json!({"action": "tsumugi_*", "resource": "*", "effect": "allow"}))
     );
-    let plugin = config["plugins"][0].as_str().unwrap();
-    let script = std::fs::read_to_string(Path::new(plugin).join("index.js")).unwrap();
+    let plugin = Path::new(config["plugins"][0].as_str().unwrap());
+    let script = std::fs::read_to_string(plugin.join("index.js")).unwrap();
     assert!(script.contains("const TSUMUGI = "), "{script}");
-    let told = std::fs::read_to_string(config["instructions"][0].as_str().unwrap()).unwrap();
+    let instructions = Path::new(config["instructions"][0].as_str().unwrap());
+    assert!(instructions.starts_with(plugin.with_file_name("instructions")));
+    let told = std::fs::read_to_string(instructions).unwrap();
     assert!(told.contains("start_session"), "{told}");
     let args = &launch.spawn.args;
     assert!(args.iter().any(|a| a == "--standalone"));

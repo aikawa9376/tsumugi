@@ -37,7 +37,7 @@ impl AgentAdapter for Cursor {
 
     // Cursor takes no flag for a system prompt, so Tsumugi's instructions
     // are not added to its own.
-    fn instruction_args(&self, _instructions: &str) -> Vec<String> {
+    fn instruction_args(&self, _instructions: &str, _state: &Path) -> Vec<String> {
         Vec::new()
     }
 

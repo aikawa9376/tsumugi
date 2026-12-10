@@ -436,8 +436,9 @@ pub trait AgentAdapter: Sync {
         Box::pin(async { Ok(None) })
     }
 
-    /// Arguments that add Tsumugi's `instructions` to the agent's own.
-    fn instruction_args(&self, instructions: &str) -> Vec<String>;
+    /// Arguments that add Tsumugi's `instructions` to the agent's own, with
+    /// any file written under the launch's `state` folder.
+    fn instruction_args(&self, instructions: &str, state: &Path) -> Vec<String>;
 
     fn deliver(
         &self,

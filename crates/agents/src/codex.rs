@@ -115,7 +115,7 @@ impl AgentAdapter for Codex {
         })
     }
 
-    fn instruction_args(&self, instructions: &str) -> Vec<String> {
+    fn instruction_args(&self, instructions: &str, _state: &Path) -> Vec<String> {
         vec![
             "-c".into(),
             format!(

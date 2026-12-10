@@ -58,7 +58,7 @@ impl AgentAdapter for Antigravity {
 
     // `agy` takes no flag to append a system prompt, so Tsumugi's instructions
     // are not passed on the command line.
-    fn instruction_args(&self, _instructions: &str) -> Vec<String> {
+    fn instruction_args(&self, _instructions: &str, _state: &Path) -> Vec<String> {
         Vec::new()
     }
 

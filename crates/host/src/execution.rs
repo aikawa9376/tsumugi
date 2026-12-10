@@ -349,8 +349,8 @@ pub fn resolve(
             .clone()
             .unwrap_or_else(|| adapter.conversation()),
     };
-    let mut args =
-        adapter.integration_args_for(&context, tsumugi_program, &crate::paths::instance_state());
+    let state = crate::paths::instance_state();
+    let mut args = adapter.integration_args_for(&context, tsumugi_program, &state);
     if let Some(connectors) = given {
         let (bot, ids) = (&connectors.bot, &connectors.ids);
         args.extend(match request.agent {
@@ -391,7 +391,7 @@ pub fn resolve(
             Some(persona) => format!("{persona}\n\n{instructions}"),
             None => instructions,
         };
-        let given = adapter.instruction_args(&instructions);
+        let given = adapter.instruction_args(&instructions, &state);
         if given.is_empty() {
             request.prompt = with_persona(request.persona.as_deref(), &request.prompt);
         }
