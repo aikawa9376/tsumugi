@@ -57,17 +57,27 @@ pub(super) async fn watch(mut watched: Watched) {
         });
         let mut notes = None;
         for (s, overview, transcript) in shown {
+            let reads_question = transcript && crate::questions::supported(s.agent);
             let mut held = match readers.remove(&s.id) {
                 Some(held) => held,
                 None => {
-                    let Ok(started) = crate::programs::of_session(&s).await else {
-                        continue;
+                    let reader = if has_transcript(&s) {
+                        match crate::programs::of_session(&s).await {
+                            Ok(started) => tsumugi_agents::adapter(s.agent).transcript(
+                                &started,
+                                &crate::paths::home(),
+                                &s,
+                            ),
+                            Err(_) => None,
+                        }
+                    } else {
+                        None
                     };
-                    let Some(reader) = tsumugi_agents::adapter(s.agent).transcript(
-                        &started,
-                        &crate::paths::home(),
-                        &s,
-                    ) else {
+                    let Some(reader) = reader else {
+                        // A local picker can appear before any conversation exists.
+                        if reads_question {
+                            watched.record([question_change(&s, Vec::new()).await]);
+                        }
                         continue;
                     };
                     Held {
@@ -118,6 +128,11 @@ pub(super) async fn watch(mut watched: Watched) {
                     .iter()
                     .any(|(path, was)| pictures::stamp(Path::new(path)) != *was)
             {
+                // The terminal can change without a write to the transcript.
+                if reads_question {
+                    let messages = held.reader.messages();
+                    watched.record([question_change(&s, messages).await]);
+                }
                 readers.insert(s.id, held);
                 continue;
             }
@@ -164,6 +179,9 @@ pub(super) async fn watch(mut watched: Watched) {
                     },
                 }];
                 if let Some((mut messages, pictures, queued)) = messages {
+                    if reads_question {
+                        changes.push(question_change(&s, messages.clone()).await);
+                    }
                     crate::asked::complete(&s, &mut messages);
                     changes.push(DetailsChange::Transcript {
                         session: s.id.clone(),
@@ -191,6 +209,19 @@ pub(super) async fn watch(mut watched: Watched) {
     }
 }
 
+/// The question the host can answer for `session`, read from its
+/// conversation `messages` and terminal.
+async fn question_change(
+    session: &Session,
+    mut messages: Vec<tsumugi_model::conversation::Message>,
+) -> DetailsChange {
+    crate::asked::complete(session, &mut messages);
+    DetailsChange::Question {
+        session: session.id.clone(),
+        question: crate::questions::shown(session, &messages).await,
+    }
+}
+
 /// Delegation messages can change without an agent writing to its transcript.
 fn notes_stamp() -> [Option<pictures::Stamp>; 2] {
     use crate::delegation::app;
@@ -213,7 +244,9 @@ fn conversation_sessions(seen: &[Seen], sessions: &[Session]) -> Vec<(Session, b
             shown.push((s.clone(), false, true));
         }
     }
-    shown.retain(|(s, _, _)| has_transcript(s));
+    shown.retain(|(s, _, transcript)| {
+        has_transcript(s) || (*transcript && crate::questions::supported(s.agent))
+    });
     shown
 }
 

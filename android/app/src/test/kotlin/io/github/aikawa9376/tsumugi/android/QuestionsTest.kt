@@ -13,11 +13,12 @@ import org.junit.Test
 
 class QuestionsTest {
     private val options = listOf(QuestionOption("Fast", "quick"), QuestionOption("Slow", ""))
-    private val pending = PendingQuestion("Way", "Which way?", options, multiple = false)
+    private val pending = PendingQuestion("Way", "Which way?", options, multiple = false, allowsOwn = true)
     private val extras = PendingQuestion(
         "Extras", "Which extras?",
         listOf(QuestionOption("A", ""), QuestionOption("B", ""), QuestionOption("C", "")),
         multiple = true,
+        allowsOwn = true,
     )
 
     @Test
@@ -90,5 +91,30 @@ class QuestionsTest {
         assertNull(ownAnswer(asked("Fast")))
         assertEquals("Neither", ownAnswer(asked("Neither")))
         assertNull(ownAnswer(asked(null)))
+    }
+}
+
+class ChoiceOnlyQuestionTest {
+    @Test
+    fun sending_one_answer_does_not_hold_the_next_questions_controls() {
+        val status = ChoiceStatus(4uL, sending = true)
+        assertTrue(status.sendingFor(4uL))
+        assertFalse(status.sendingFor(5uL))
+        assertFalse(ChoiceStatus(5uL, sending = false).sendingFor(5uL))
+    }
+
+    @Test
+    fun a_choice_only_question_shows_only_choice_controls_and_discards_stale_free_text() {
+        val question = PendingQuestion(
+            "Rate limit", "Switch?",
+            listOf(QuestionOption("Keep", ""), QuestionOption("Switch", "")),
+            multiple = false,
+            allowsOwn = false,
+        )
+        val draft = QuestionDraft(own = "stale text")
+        assertFalse(showsAnswerField(question))
+        assertFalse(showsContinueButton(question))
+        assertNull(choiceOf(question, draft))
+        assertEquals(QuestionChoice(listOf(1u), null), choiceOf(question, ticked(question, draft, 0)))
     }
 }

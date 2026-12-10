@@ -1919,3 +1919,51 @@ fn a_permission_request_is_sent_only_to_windows_that_speak_it_and_show_the_conve
     assert!(to(B, sent.clone()).is_empty());
     assert!(to(WindowId(3), sent).is_empty());
 }
+
+#[test]
+fn question_details_go_only_to_peers_that_speak_them_and_watch_the_conversation() {
+    use tsumugi_protocol::{PERMISSION_ANSWER, QUESTION_DETAILS, QuestionRead};
+    let mut host = Host::default();
+    for (window, version, session) in [
+        (A, QUESTION_DETAILS.0, "a"),
+        (B, PERMISSION_ANSWER.0, "a"),
+        (WindowId(3), QUESTION_DETAILS.0, "b"),
+    ] {
+        host.handle(window, hello(&[version]));
+        host.handle(
+            window,
+            Request::Watch(Box::new(Sight {
+                conversations: [session.to_string()].into(),
+                ..Default::default()
+            })),
+        );
+    }
+    let change = DetailsChange::Question {
+        session: "a".into(),
+        question: Some(QuestionRead {
+            wait: 3,
+            questions: vec![],
+        }),
+    };
+    let sent = host.record([change.clone()]);
+    assert_eq!(changes(to(A, sent.clone()).pop()), vec![change]);
+    assert!(to(B, sent.clone()).is_empty());
+    assert!(to(WindowId(3), sent).is_empty());
+
+    let mut work = Work::default();
+    work.apply(
+        DetailsChange::Question {
+            session: "a".into(),
+            question: Some(QuestionRead {
+                wait: 3,
+                questions: vec![],
+            }),
+        }
+        .into(),
+    );
+    assert!(
+        Shown::new(work, PERMISSION_ANSWER).work.0.details.sessions["a"]
+            .question
+            .is_none()
+    );
+}
