@@ -156,6 +156,11 @@ internal fun Screen.attached(target: ImageTarget, image: DraftImage): Screen = w
     is ImageTarget.Issue -> copy(issueDrafts = issueDrafts.attach(target.key, image))
 }
 
+internal fun Screen.replaceImage(target: ImageTarget, old: DraftImage, new: DraftImage): Screen = when (target) {
+    is ImageTarget.Prompt -> copy(drafts = drafts.replaceImage(target.session, old, new))
+    is ImageTarget.Issue -> copy(issueDrafts = issueDrafts.replaceImage(target.key, old, new))
+}
+
 internal fun Screen.imageFailed(target: ImageTarget, message: String): Screen = when (target) {
     is ImageTarget.Prompt -> copy(drafts = drafts.imageFailed(target.session, message))
     is ImageTarget.Issue -> copy(issueDrafts = issueDrafts.imageFailed(target.key, message))
@@ -807,6 +812,10 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
 
     internal fun imageFailed(target: ImageTarget, message: String) {
         state.update { it.imageFailed(target, message) }
+    }
+
+    internal fun replaceImage(target: ImageTarget, old: DraftImage, new: DraftImage) {
+        state.update { it.replaceImage(target, old, new) }
     }
 
     fun removeAttachment(session: SessionKey, attachment: DraftAttachment) {

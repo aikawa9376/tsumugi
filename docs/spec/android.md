@@ -312,6 +312,20 @@ message, you can review the conversation and explicitly allow another send.
 If preparing an image or uploading it fails, the app shows the error. An
 upload failure leaves the prompt unsent and its draft available to retry.
 
+### Editing attached images
+
+Tap an image in a message or issue draft to open its annotation editor. Draw
+with the pen, rectangle or arrow, or place numbered pins. With Pin selected,
+tap a pin to edit its note or delete it. Choose red, yellow or blue and a
+thin or thick stroke. Undo, redo and clear work on the marks. Use Move to pan
+and zoom with your fingers, or use two fingers while drawing.
+
+Save replaces an edited image in the draft with a flattened PNG that fits
+the upload limit. Reopening it shows the original with the saved marks ready
+to edit. Cancel discards the changes from that opening. The original and
+editable marks stay in memory with the draft.
+([Editing image annotations in the draft](../adr/20261210-edit-image-annotations-in-the-draft.md))
+
 ## Bots
 
 On a connected work machine, open **Bots** from the session list or the drawer and choose a
@@ -596,6 +610,17 @@ using the same signing key to begin receiving updates.
 - the draft allows up to four images and locks them during a send
 - images fit within 2048 pixels on the longer edge without enlargement
 - the same picture is not attached twice to a draft, and a draft cannot be sent while an image is being prepared
+- a saved annotation replaces only its image in place, including in a full draft
+- a locked draft or stale image reference cannot overwrite an attachment
+- a saved image and its original both count as the same attachment
+- zoom and pan preserve image coordinates, and letterboxed space cannot start a mark
+- stroke widths and pin sizes follow the image's longer side
+- small images keep visible strokes and pins stay inside the image
+- an arrowhead follows the direction of its shaft
+- undo and redo restore the marks, and a new edit replaces the redo history
+- the pins are numbered in placement order, including after removal, undo and redo
+- a second finger cancels the pending mark and keeps the gesture in Move until all fingers lift
+- the prompt and issue routes replace only the target attachment
 - a message's pictures, and the queued messages, come with the session's detail; the queue only while the session works
 - queued messages are listed a line each and sent now only while connected and once at a time
 - a picture's bytes are kept until they outgrow the cache, and a zoomed picture moves only to its edges

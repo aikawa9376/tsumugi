@@ -2,6 +2,7 @@ package io.github.aikawa9376.tsumugi.android
 
 import android.graphics.BitmapFactory
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -28,6 +29,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
@@ -68,6 +70,7 @@ internal fun ComposerImages(
     sending: Boolean,
     compactHeight: Boolean,
     onRemove: (DraftAttachment) -> Unit,
+    onReplace: (DraftImage, DraftImage) -> Unit,
 ) {
     if (attachments.images.isNotEmpty()) {
         Row(
@@ -75,6 +78,7 @@ internal fun ComposerImages(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             for ((index, image) in attachments.images.withIndex()) key(image) {
+                var editing by remember(sending) { mutableStateOf(false) }
                 val preview by produceState<ImageBitmap?>(null, image) {
                     value = withContext(Dispatchers.IO) {
                         val options = BitmapFactory.Options().apply { inSampleSize = 8 }
@@ -83,13 +87,26 @@ internal fun ComposerImages(
                 }
                 Surface(shape = MaterialTheme.shapes.small, color = MaterialTheme.colorScheme.surfaceVariant) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.size(if (compactHeight) 48.dp else 64.dp)) {
+                        Box(
+                            Modifier.size(if (compactHeight) 48.dp else 64.dp).clickable(
+                                enabled = !sending,
+                                onClickLabel = "Annotate image ${index + 1}",
+                                role = Role.Button,
+                                onClick = { editing = true },
+                            ),
+                        ) {
                             preview?.let { Image(it, contentDescription = "Attachment ${index + 1}", modifier = Modifier.matchParentSize()) }
                         }
                         IconButton(onClick = { onRemove(image) }, enabled = !sending) {
                             WorkspaceIcon(R.drawable.ic_x, Modifier.size(18.dp), description = "Remove image ${index + 1}")
                         }
                     }
+                }
+                if (editing && !sending) {
+                    AnnotationEditor(image, onClose = { editing = false }, onSave = { annotated ->
+                        onReplace(image, annotated)
+                        editing = false
+                    })
                 }
             }
         }
