@@ -161,7 +161,6 @@ impl Ui {
             }
             // Sent with nothing open, a prompt starts a scratch session, as
             // a draft there would.
-            let shown_tab = shown.clone();
             let tab = match shown {
                 None => {
                     let scratch = app.config.peek().scratch.clone();
@@ -175,48 +174,10 @@ impl Ui {
                 Some(shown) => shown,
             };
             let agent = app.agent_of(Some(&tab));
-            let environment = tab.environment().clone();
-            let host_images = if images
-                .iter()
-                .any(|path| crate::annotation::local_source(path).is_some())
-            {
-                let pictures: Vec<_> = images
-                    .iter()
-                    .filter(|path| tsumugi_core::attach::is_picture(path))
-                    .cloned()
-                    .collect();
-                match crate::annotation::send_paths(
-                    app,
-                    &environment,
-                    tsumugi_core::attach::Input::Prompt,
-                    &pictures,
-                )
-                .await
-                {
-                    Ok(paths) => Some(paths),
-                    Err(error) => {
-                        if app.remote_status_of(&environment).is_none() {
-                            let prompts = ui.consoles.prompts;
-                            let _ = prompts.send(Op::RestoreImages(shown_tab.clone(), images));
-                            let _ = prompts.send(Op::Add(
-                                shown_tab,
-                                text.lines().map(str::to_owned).collect(),
-                                None,
-                            ));
-                        }
-                        app.status(Some(format!("The prompt is retained: {error}")));
-                        app.dispatch(Msg::PromptRetained);
-                        return;
-                    }
-                }
-            } else {
-                None
-            };
             let taken = Taken {
                 tab: Some(tab),
                 text,
                 images,
-                host_images,
                 agent,
                 ..Default::default()
             };

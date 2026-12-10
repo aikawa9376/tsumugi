@@ -194,8 +194,7 @@ fn IssueSheet(
         .unwrap_or_default();
     let name = app.environment_name(&environment);
     let selected_id = selected.clone();
-    let create_paths = attached.clone();
-    let mutate = EventHandler::new(move |mut ask: Ask| {
+    let mutate = EventHandler::new(move |ask: Ask| {
         if busy() {
             return;
         }
@@ -205,27 +204,9 @@ fn IssueSheet(
         let deleting_selected = matches!(&ask,
             Ask::DeleteLocalIssue { id } | Ask::HideLocalIssue { id, hidden: true }
                 if selected_id.as_ref() == Some(id));
-        let environment = environment.clone();
-        let attachments = create_paths.clone();
+        let answer = app.ask_in(&environment, ask);
         spawn(async move {
-            if let Ask::CreateLocalIssue(issue) = &mut ask {
-                match crate::annotation::send_paths(
-                    app,
-                    &environment,
-                    Input::LocalIssue,
-                    &attachments,
-                )
-                .await
-                {
-                    Ok(paths) => issue.body = with_references(&issue.body, &paths),
-                    Err(text) => {
-                        error.set(Some(text));
-                        busy.set(false);
-                        return;
-                    }
-                }
-            }
-            match app.ask_in(&environment, ask).await {
+            match answer.await {
                 Answer::Done => {
                     if deleting_selected {
                         app.dispatch(Msg::LocalIssuesClose);
@@ -306,7 +287,7 @@ fn IssueSheet(
                         Button { onclick: move |_| close(), "Close" }
                         Button { kind: "primary", disabled: busy() || title().trim().is_empty() || dir().trim().is_empty(),
                             onclick: move |_| mutate.call(Ask::CreateLocalIssue(NewLocalIssue {
-                                id: id(), dir: dir().into(), title: title(), body: body(), project: None,
+                                id: id(), dir: dir().into(), title: title(), body: with_references(&body(), &attached), project: None,
                                 priority: priority(),
                                 after: Vec::new(),
                                 bot: None,
@@ -435,19 +416,9 @@ fn IssueRow(
                         Button { kind: "primary", disabled: edit_busy() || edit_title().trim().is_empty(), onclick: move |_| {
                             edit_busy.set(true);
                             edit_error.set(None);
-                            let (environment, id, attached) = (edit_environment.clone(), edit_id.clone(), edit_attached.clone());
-                            let (title, body) = (edit_title(), edit_body());
+                            let answer = app.ask_in(&edit_environment, Ask::EditLocalIssue { id: edit_id.clone(), title: Some(edit_title()), body: Some(with_references(&edit_body(), &edit_attached)) });
                             spawn(async move {
-                                let paths = match crate::annotation::send_paths(app, &environment, Input::IssueEdit, &attached).await {
-                                    Ok(paths) => paths,
-                                    Err(text) => {
-                                        edit_error.set(Some(text));
-                                        edit_busy.set(false);
-                                        return;
-                                    }
-                                };
-                                let ask = Ask::EditLocalIssue { id, title: Some(title), body: Some(with_references(&body, &paths)) };
-                                match app.ask_in(&environment, ask).await {
+                                match answer.await {
                                     Answer::Done => app.dispatch(Msg::IssueEdit(None)),
                                     Answer::Failed { text } | Answer::Unconfirmed { text } => edit_error.set(Some(text)),
                                     _ => edit_error.set(Some("The work host did not confirm the issue change".into())),

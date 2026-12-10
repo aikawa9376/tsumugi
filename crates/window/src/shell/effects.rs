@@ -5,7 +5,7 @@
 use dioxus::prelude::*;
 use tsumugi_core::effect::Effect;
 use tsumugi_nvim::notation;
-use tsumugi_protocol::Ask;
+use tsumugi_protocol::{Answer, Ask};
 
 use super::Ui;
 use crate::prompts::Op;
@@ -223,46 +223,37 @@ impl Ui {
                     });
                 }
             }
+            // Kept where the prompt shown goes, so the session it is sent
+            // to can read the copy.
             Effect::KeepImage { mime, data } => {
                 let app = self.app;
-                let tab = app.active();
-                let environment = app.active_environment();
+                let kept = app.ask_in(&app.active_environment(), Ask::KeepImage { mime, data });
                 spawn(async move {
-                    match crate::annotation::keep_or_stage(
-                        app,
-                        &environment,
-                        tsumugi_core::attach::Input::Prompt,
-                        mime,
-                        data,
-                    )
-                    .await
-                    {
-                        Ok(path) => {
-                            let _ = prompts.send(Op::AttachTo(tab, path));
+                    match kept.await {
+                        Answer::Kept { path } => {
+                            let _ = prompts.send(Op::Attach(path));
                         }
-                        Err(error) => app.notice(error),
+                        Answer::Failed { text } => app.notice(text),
+                        answer => app.notice(format!("the work host answered {answer:?}")),
                     }
                 });
             }
             Effect::KeepImageFiles(paths) => {
                 let app = self.app;
-                let tab = app.active();
                 let environment = app.active_environment();
-                let local = app.hosts.peek().is_local(&environment);
+                let asked: Vec<_> = paths
+                    .into_iter()
+                    .map(|path| app.ask_in(&environment, Ask::KeepImageFile { path }))
+                    .collect();
+                // Attached in the order dropped, whichever copy is made first.
                 spawn(async move {
-                    for path in paths {
-                        let kept = if local {
-                            crate::annotation::kept_image(
-                                app.ask_in(&environment, Ask::KeepImageFile { path }).await,
-                            )
-                        } else {
-                            crate::annotation::stage_file(path).await
-                        };
-                        match kept {
-                            Ok(path) => {
-                                let _ = prompts.send(Op::AttachTo(tab.clone(), path));
+                    for kept in asked {
+                        match kept.await {
+                            Answer::Kept { path } => {
+                                let _ = prompts.send(Op::Attach(path));
                             }
-                            Err(error) => app.notice(error),
+                            Answer::Failed { text } => app.notice(text),
+                            answer => app.notice(format!("the work host answered {answer:?}")),
                         }
                     }
                 });

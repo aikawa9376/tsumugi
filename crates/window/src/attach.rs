@@ -13,6 +13,7 @@ use tsumugi_core::actions::Action;
 use tsumugi_core::attach::{Chosen, Input, is_address, is_picture, typed_link};
 use tsumugi_core::msg::Msg;
 use tsumugi_core::overlay::context_menu::{Reach, Target};
+use tsumugi_core::viewers::media_type;
 use tsumugi_model::{EnvironmentId, Key};
 use tsumugi_protocol::{Answer, Ask};
 
@@ -73,35 +74,33 @@ fn attach_kept(app: AppCtx, input: Input, answer: Answer) {
     }
 }
 
-/// Keep the attachment on this device until it is needed by a remote host.
+/// The ask that keeps the image of `mime`, its bytes in base64, for `input`.
+pub(crate) fn keep_ask(input: Input, mime: String, data: String) -> Ask {
+    match input {
+        Input::Prompt => Ask::KeepImage { mime, data },
+        Input::NewTask | Input::LocalIssue | Input::IssueEdit => Ask::KeepAttachment { mime, data },
+    }
+}
+
+/// Keep the image of `mime`, its bytes in base64, for `input` on its
+/// machine and attach the copy: for the prompt among its pasted images, for
+/// a form where attachments stay.
 pub(crate) fn keep(app: AppCtx, input: Input, mime: String, data: String) {
-    let environment = environment_of(app, input);
-    spawn(async move {
-        match crate::annotation::keep_or_stage(app, &environment, input, mime, data).await {
-            Ok(path) => attach_kept(app, input, Answer::Kept { path }),
-            Err(error) => app.notice(error),
-        }
-    });
+    let kept = app.ask_in(&environment_of(app, input), keep_ask(input, mime, data));
+    spawn(async move { attach_kept(app, input, kept.await) });
 }
 
 /// Keep a copy of each of the image files at `paths` for the form `input`,
 /// attached in this order.
 pub(crate) fn keep_files(app: AppCtx, input: Input, paths: Vec<PathBuf>) {
     let environment = environment_of(app, input);
-    let local = app.hosts.peek().is_local(&environment);
+    let asked: Vec<_> = paths
+        .into_iter()
+        .map(|path| app.ask_in(&environment, Ask::KeepAttachmentFile { path }))
+        .collect();
     spawn(async move {
-        for path in paths {
-            if local {
-                let answer = app
-                    .ask_in(&environment, Ask::KeepAttachmentFile { path })
-                    .await;
-                attach_kept(app, input, answer);
-            } else {
-                match crate::annotation::stage_file(path).await {
-                    Ok(path) => attach_kept(app, input, Answer::Kept { path }),
-                    Err(error) => app.notice(error),
-                }
-            }
+        for kept in asked {
+            attach_kept(app, input, kept.await);
         }
     });
 }
@@ -131,20 +130,21 @@ pub(crate) fn browse(app: AppCtx, input: Input) {
     });
 }
 
-/// Attach files chosen on this device for an input whose work host is remote.
+/// Upload each of the files at `paths`, chosen on this computer for `input`
+/// whose work host is on another: an image is kept as one pasted is, any
+/// other file as a file of any kind, and the copy each is kept as is
+/// attached, in this order.
 pub(crate) fn upload(app: AppCtx, input: Input, paths: Vec<PathBuf>) {
     let environment = environment_of(app, input);
     spawn(async move {
+        let mut asked = Vec::new();
         for path in paths {
-            if is_picture(&path) {
-                match crate::annotation::stage_file(path).await {
-                    Ok(path) => attach_kept(app, input, Answer::Kept { path }),
-                    Err(error) => app.notice(error),
-                }
-                continue;
-            }
             let name = chip_name(&path);
-            let read = tokio::task::spawn_blocking(move || std::fs::read(path)).await;
+            let read = tokio::task::spawn_blocking({
+                let path = path.clone();
+                move || std::fs::read(path)
+            })
+            .await;
             let bytes = match read {
                 Ok(Ok(bytes)) => bytes,
                 Ok(Err(error)) => {
@@ -157,17 +157,18 @@ pub(crate) fn upload(app: AppCtx, input: Input, paths: Vec<PathBuf>) {
                 }
             };
             let data = base64::engine::general_purpose::STANDARD.encode(bytes);
-            let answer = app
-                .ask_in(
-                    &environment,
-                    Ask::KeepFile {
-                        name,
-                        data,
-                        persist: input != Input::Prompt,
-                    },
-                )
-                .await;
-            attach_kept(app, input, answer);
+            let ask = match is_picture(&path) {
+                true => keep_ask(input, media_type(&path).into(), data),
+                false => Ask::KeepFile {
+                    name,
+                    data,
+                    persist: input != Input::Prompt,
+                },
+            };
+            asked.push(app.ask_in(&environment, ask));
+        }
+        for kept in asked {
+            attach_kept(app, input, kept.await);
         }
     });
 }
@@ -244,9 +245,18 @@ pub(crate) fn use_thumbs(
                 if thumbs.peek().contains_key(&path) {
                     continue;
                 }
-                let environment = environment.clone();
+                let asked = app.ask_in(
+                    &environment,
+                    Ask::Picture {
+                        path: path.clone(),
+                        whole: false,
+                    },
+                );
                 spawn(async move {
-                    let url = crate::annotation::thumb(app, &environment, path.clone()).await;
+                    let url = match asked.await {
+                        Answer::Picture { url } => url.map(Arc::from),
+                        _ => None,
+                    };
                     thumbs.write().insert(path, url);
                 });
             }

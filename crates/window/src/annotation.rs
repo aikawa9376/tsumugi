@@ -1,7 +1,7 @@
 //! An image editor for a prompt or form attachment.
 
 mod render;
-mod staging;
+mod source;
 mod view;
 
 use std::path::PathBuf;
@@ -23,7 +23,6 @@ use crate::bridge::AppCtx;
 use crate::prompts::Op;
 use crate::shell::Ui;
 
-pub(crate) use staging::{keep_or_stage, kept_image, local_source, send_paths, stage_file};
 pub(crate) use view::Annotation;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -190,7 +189,7 @@ pub(crate) fn open(ui: &Ui, input: Input, slot: Slot) {
     spawn(async move {
         let bytes = match saved {
             Some(saved) => Ok(saved.original().clone()),
-            None => staging::attachment_bytes(app, &environment, &path).await,
+            None => source::attachment_bytes(app, &environment, &path).await,
         };
         let loaded = match bytes {
             Ok(bytes) => tokio::task::spawn_blocking(move || Source::decode(bytes))
@@ -279,7 +278,7 @@ fn save(ui: &Ui) {
             })
             .await
             .map_err(|error| error.to_string())??;
-            let replacement = staging::save_png(app, &environment, input, png).await?;
+            let replacement = source::save_png(app, &environment, input, png).await?;
             let ok = match draft {
                 Draft::Prompt(tab) => {
                     let (done, answer) = tokio::sync::oneshot::channel();
@@ -332,34 +331,5 @@ pub(crate) fn forget(app: AppCtx, images: &[PathBuf]) {
     let mut edits = edits.write();
     for path in images {
         edits.remove(path);
-    }
-}
-
-pub(crate) async fn thumb(
-    app: AppCtx,
-    environment: &EnvironmentId,
-    path: PathBuf,
-) -> Option<Arc<str>> {
-    if let Some(local) = local_source(&path) {
-        return tokio::task::spawn_blocking(move || {
-            let bytes = std::fs::read(local).ok()?;
-            let image = image::load_from_memory(&bytes)
-                .ok()?
-                .thumbnail(180, 120)
-                .into_rgba8();
-            let png = render::png(&image).ok()?;
-            Some(tsumugi_term::picture::data_url("image/png", &png))
-        })
-        .await
-        .ok()
-        .flatten();
-    }
-    use tsumugi_protocol::{Answer, Ask};
-    match app
-        .ask_in(environment, Ask::Picture { path, whole: false })
-        .await
-    {
-        Answer::Picture { url } => url.map(Arc::from),
-        _ => None,
     }
 }

@@ -126,11 +126,11 @@ fn Sheet(asked: NewTask) -> Element {
         }
         busy.set(true);
         error.set(None);
-        let mut new = NewLocalIssue {
+        let new = NewLocalIssue {
             id: id(),
             dir: Default::default(),
             title: trimmed,
-            body: request(),
+            body: with_references(&request(), &attached),
             project: Some(asked.project.clone()),
             priority: Default::default(),
             after: Vec::new(),
@@ -138,27 +138,16 @@ fn Sheet(asked: NewTask) -> Element {
         };
         let environment = environment.clone();
         let keep = keep.clone();
-        let (start, launch, worker) = (asked.start, launch.clone(), worker.clone());
-        let attached = attached.clone();
-        spawn(async move {
-            match crate::annotation::send_paths(app, &environment, Input::NewTask, &attached).await
-            {
-                Ok(paths) => new.body = with_references(&new.body, &paths),
-                Err(text) => {
-                    error.set(Some(text));
-                    busy.set(false);
-                    return;
-                }
+        let ask = if asked.start {
+            Ask::StartTask {
+                issue: new,
+                launch: launch.clone(),
+                worker: worker.clone(),
             }
-            let ask = if start {
-                Ask::StartTask {
-                    issue: new,
-                    launch,
-                    worker,
-                }
-            } else {
-                Ask::CreateLocalIssue(new)
-            };
+        } else {
+            Ask::CreateLocalIssue(new)
+        };
+        spawn(async move {
             match app.ask_in(&environment, ask).await {
                 Answer::Done => {
                     // Sent: nothing is left to come back to.

@@ -10,6 +10,7 @@ use std::rc::Rc;
 use tsumugi_core::content::{Area, BrowserId, Tab, WindowId};
 use tsumugi_core::msg::Msg;
 use tsumugi_model::EnvironmentId;
+use tsumugi_protocol::{Answer, Ask};
 
 /// The sessions of `environment` feedback can go to, those of `worktree`
 /// first: the page hangs there, so its feedback is most likely for them. The
@@ -117,15 +118,22 @@ pub(super) fn deliver(
         let result = async {
             let mut paths = Vec::new();
             for image in &images {
-                let path = crate::annotation::keep_or_stage(
-                    app,
-                    &environment,
-                    tsumugi_core::attach::Input::Prompt,
-                    "image/png".into(),
-                    base64::engine::general_purpose::STANDARD.encode(image),
-                )
-                .await?;
-                paths.push(path);
+                match app
+                    .ask_in(
+                        &environment,
+                        Ask::KeepImage {
+                            mime: "image/png".into(),
+                            data: base64::engine::general_purpose::STANDARD.encode(image),
+                        },
+                    )
+                    .await
+                {
+                    Answer::Kept { path } => paths.push(path),
+                    Answer::Failed { text } => return Err(text),
+                    _ => {
+                        return Err("The environment could not keep the image".into());
+                    }
+                }
             }
             if app.hosts.peek().session(&environment, &selected).is_none() {
                 return Err("The selected session is no longer available".into());

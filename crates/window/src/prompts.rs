@@ -56,7 +56,6 @@ pub enum Op {
         oneshot::Sender<bool>,
     ),
     Attach(PathBuf),
-    AttachTo(Option<Tab>, PathBuf),
     RemoveImage(PathBuf),
     ReplaceImage(
         Option<Tab>,
@@ -326,7 +325,6 @@ pub(crate) fn keeper(nvim: Signal<Option<Arc<Embedded>>>, app: AppCtx) -> Prompt
                         let _ = reply.send(took);
                     }
                     Op::Attach(path) => images.add(vec![path]),
-                    Op::AttachTo(tab, path) => images.add_to(tab, vec![path]),
                     Op::RemoveImage(path) => {
                         images.remove(&path);
                         crate::annotation::forget(app, &[path]);
