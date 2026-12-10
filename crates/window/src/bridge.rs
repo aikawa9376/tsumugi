@@ -16,7 +16,7 @@ use tsumugi_core::console::ConsoleView;
 use tsumugi_core::content::{Area, ContentView, Tab, kept_text, read_kept};
 use tsumugi_core::details::{Details, Scroll};
 use tsumugi_core::effect::Effect;
-use tsumugi_core::host::{Host as HostView, Hosts};
+use tsumugi_core::host::{Host as HostView, Hosts, Readings};
 use tsumugi_core::msg::Msg;
 use tsumugi_core::overlay::{self, Holder, Overlays};
 use tsumugi_core::picker::PickerView;
@@ -111,10 +111,15 @@ pub(crate) struct AppCtx {
     links: CopyValue<Links<Rc<Link>>>,
     pub(crate) chrome: Signal<Chrome>,
     pub(crate) config: Signal<Config>,
-    /// The host of the window's own environment.
+    /// The host of the window's own environment, without what it read for
+    /// the details.
     pub(crate) host: Signal<HostView>,
-    /// The host of every environment the window shows.
+    /// The host of every environment the window shows, without what each
+    /// read for the details, which changes every second or two: those are
+    /// `readings`, and what reads both joins them with `Hosts::joined`.
     pub(crate) hosts: Signal<Hosts>,
+    /// What each environment's host read for the details.
+    pub(crate) readings: Signal<Readings>,
     pub(crate) content: Signal<ContentView>,
     pub(crate) tree: Signal<TreeView>,
     pub(crate) sidebar: Signal<tsumugi_core::sidebar::Sidebar>,
@@ -267,8 +272,9 @@ pub(crate) fn use_app() -> AppCtx {
         let app = AppCtx {
             chrome: Signal::new(view.chrome.clone()),
             config: Signal::new(view.config.clone()),
-            host: Signal::new(view.hosts.own().clone()),
-            hosts: Signal::new(view.hosts.clone()),
+            host: Signal::new(view.hosts.own().without_details()),
+            hosts: Signal::new(view.hosts.without_details()),
+            readings: Signal::new(view.hosts.readings()),
             content: Signal::new(view.content.clone()),
             tree: Signal::new(view.tree.clone()),
             sidebar: Signal::new(view.sidebar.clone()),
@@ -670,8 +676,7 @@ impl AppCtx {
         set_changed(self.chrome, &view.chrome);
         set_changed(self.config, &view.config);
         crate::feed::publish(&self.settings_config(&view));
-        set_changed(self.host, view.hosts.own());
-        set_changed(self.hosts, &view.hosts);
+        self.publish_hosts(&view.hosts);
         set_changed(self.content, &view.content);
         set_changed(self.tree, &view.tree);
         set_changed(self.sidebar, &view.sidebar);
@@ -683,6 +688,21 @@ impl AppCtx {
         set_changed(self.floating, &view.floating);
         set_changed(self.console, &view.console);
         set_changed(self.prompt, &view.prompt);
+    }
+
+    /// The hosts' work and what it read for the details, each in its own
+    /// signal and copied only when it changed, so what the details read
+    /// every second or two neither copies nor redraws what reads the rest.
+    fn publish_hosts(&self, hosts: &Hosts) {
+        let (mut host, mut held, mut readings) = (self.host, self.hosts, self.readings);
+        if !hosts.same_but_details(&held.peek()) {
+            let apart = hosts.without_details();
+            host.set(apart.own().clone());
+            held.set(apart);
+        }
+        if !hosts.same_readings(&readings.peek()) {
+            readings.set(hosts.readings());
+        }
     }
 
     /// Bring the Settings window forward on the work settings of

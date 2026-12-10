@@ -29,10 +29,10 @@ pub(crate) fn machine_gauges(
     meters: &UsageSettings,
 ) -> Vec<tsumugi_core::details::SystemGauge> {
     let at = app.tree.read().environment_at(shown);
-    app.hosts
+    app.readings
         .read()
-        .work(&at)
-        .and_then(|w| w.details.system.as_ref())
+        .get(&at)
+        .and_then(|d| d.system.as_ref())
         .map(|s| system_gauges(s, meters))
         .unwrap_or_default()
 }
@@ -81,7 +81,7 @@ pub(crate) fn DetailsPanel(
     });
     // Keep the row selected, and the tab shown, in view after they are drawn.
     use_effect(move || {
-        let _ = (app.details.read(), app.hosts.read());
+        let _ = (app.details.read(), app.hosts.read(), app.readings.read());
         document::eval(
             "requestAnimationFrame(() => {
                document.querySelectorAll('.details-scroll .selected')
@@ -94,7 +94,8 @@ pub(crate) fn DetailsPanel(
     let details = app.details.read().clone();
     let environment = app.shown_environment();
     let hosts = app.hosts.read();
-    let work = hosts.work(&environment);
+    let readings = app.readings.read();
+    let work = hosts.joined(&environment, &readings);
     let tabs = details.shown.surface().tabs;
     let now = details.drill.tab().min(tabs.len().saturating_sub(1));
     let opened_repository = details.drill.spot().is_some();

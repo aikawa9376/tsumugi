@@ -443,12 +443,14 @@ pub(crate) fn EnvironmentAgents(environment: EnvironmentId) -> Element {
     });
     let rows = {
         let hosts = app.hosts.read();
-        let work = hosts.work(&environment);
-        let agents = work.map(|w| w.agents.clone()).unwrap_or_default();
-        let usage = work.map(|w| w.details.usage.clone()).unwrap_or_default();
-        let unavailable = work
-            .map(|w| w.details.unavailable.clone())
+        let readings = app.readings.read();
+        let agents = hosts
+            .work(&environment)
+            .map(|w| w.agents.clone())
             .unwrap_or_default();
+        let details = readings.get(&environment);
+        let usage = details.map(|d| d.usage.clone()).unwrap_or_default();
+        let unavailable = details.map(|d| d.unavailable.clone()).unwrap_or_default();
         let logins = app.logins.read();
         let login = |id: &tsumugi_model::profile::ProfileId| {
             logins
