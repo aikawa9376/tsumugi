@@ -198,9 +198,9 @@ network service, depending on the provider.
 The input field holds the **+** menu at its left and the dictation button
 at its right while it is empty. The send button always sits beside the field at
 the right, grey while there is nothing to send and green once you type. Once
-you type, the **+** moves to the field's top left corner and dictation folds
-into its menu as **Voice input**, so the field keeps its width for the text and
-send stays out of reach of a stray tap.
+you type, the **+** becomes a small button floating over the field's top left
+corner, taking no room from the text, and dictation folds into its menu as
+**Voice input**; send stays out of reach of a stray tap.
 
 Above the field, one row of suggested prompts scrolls sideways while the
 session can take a message ([suggested prompts](settings.md#prompt-suggestions)).
@@ -485,7 +485,7 @@ using the same signing key to begin receiving updates.
 - the same attempt can be checked after the app returns from the browser
 - the Android core signs in to a profile's own login across paired connections
 
-- an empty input field shows the plus menu and dictation button; a typed one moves the plus to its top left with Voice input in its menu, and send stays beside the field
+- an empty input field shows the plus menu and dictation button; a typed one floats a small plus over its top left corner with Voice input in its menu, and send stays beside the field
 - a session's command catalogue follows its agent, login and working directory
 - recently used commands have their own section when the search is empty, and each command appears once
 - a history read is tied to the selected session and live work connection

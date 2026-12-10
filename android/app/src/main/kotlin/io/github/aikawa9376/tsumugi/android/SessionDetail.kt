@@ -13,10 +13,10 @@ import kotlinx.coroutines.launch
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -372,7 +372,8 @@ private fun Composer(
                 // Send always sits beside the field at the right, grey while there is nothing
                 // to send and green once typed. Empty, the plus sits inside the field at the
                 // left and dictation at the right; once typed, dictation folds into the plus
-                // menu and the plus moves to the field's top left corner.
+                // menu and the plus floats over the field's top left corner, taking no room
+                // from the text.
                 val typing = draft.text.isNotEmpty()
                 var justSent by remember { mutableStateOf(false) }
                 LaunchedEffect(note) {
@@ -385,6 +386,7 @@ private fun Composer(
                 val voice = rememberVoiceInput(draft.text, enabled = !draft.sending, onDraft = onDraft)
                 val menu: @Composable () -> Unit = {
                     ComposerMenuButton(
+                        floating = typing,
                         enabled = !draft.sending,
                         canAttach = canAttach,
                         canChoose = canChoose,
@@ -396,7 +398,9 @@ private fun Composer(
                     )
                 }
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    // Room above for the plus floating over the typed field's corner, which the
+                    // composer's surface would otherwise clip.
+                    modifier = Modifier.fillMaxWidth().padding(top = if (typing) 8.dp else 0.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
@@ -409,8 +413,7 @@ private fun Composer(
                                 if (it.text != draft.text) onDraft(it.text)
                             },
                             placeholder = { Text(if (reply) "Reply · Waiting" else "Message…") },
-                            // Typed, the slot keeps the text clear of the plus drawn at the top left.
-                            leadingIcon = if (typing) ({ Spacer(Modifier.size(MenuButtonSize)) }) else menu,
+                            leadingIcon = if (typing) null else menu,
                             trailingIcon = if (typing || voice == null) null else ({ VoiceInputButton(voice) }),
                             enabled = !draft.sending,
                             maxLines = if (compactHeight) 2 else 4,
@@ -427,7 +430,8 @@ private fun Composer(
                             modifier = Modifier.fillMaxWidth().focusRequester(inputFocus),
                         )
                         if (typing) {
-                            Box(Modifier.align(Alignment.TopStart).padding(start = 4.dp, top = 4.dp)) { menu() }
+                            // Floating over the corner, half above the field's top edge.
+                            Box(Modifier.align(Alignment.TopStart).offset(x = (-6).dp, y = (-12).dp)) { menu() }
                         }
                     }
                     SendButton(onSend, canSend, draft.sending, justSent, ready = typing)
@@ -455,6 +459,7 @@ private fun draftInput(text: String) = TextFieldValue(text, selection = TextRang
 
 @Composable
 private fun ComposerMenuButton(
+    floating: Boolean,
     enabled: Boolean,
     canAttach: Boolean,
     canChoose: Boolean,
@@ -466,8 +471,25 @@ private fun ComposerMenuButton(
 ) {
     var expanded by remember { mutableStateOf(false) }
     Box {
-        IconButton(onClick = { expanded = true }, enabled = enabled) {
-            WorkspaceIcon(R.drawable.ic_plus, Modifier.size(22.dp), description = "Open composer menu")
+        if (floating) {
+            // A small disc floating over the typed field's corner.
+            val colors = MaterialTheme.colorScheme
+            FilledIconButton(
+                onClick = { expanded = true },
+                enabled = enabled,
+                modifier = Modifier.size(28.dp),
+                shape = CircleShape,
+                colors = IconButtonDefaults.filledIconButtonColors(
+                    containerColor = colors.surfaceContainerHighest,
+                    contentColor = colors.onSurface,
+                ),
+            ) {
+                WorkspaceIcon(R.drawable.ic_plus, Modifier.size(16.dp), description = "Open composer menu")
+            }
+        } else {
+            IconButton(onClick = { expanded = true }, enabled = enabled) {
+                WorkspaceIcon(R.drawable.ic_plus, Modifier.size(22.dp), description = "Open composer menu")
+            }
         }
         DropdownMenu(expanded = enabled && expanded, onDismissRequest = { expanded = false }) {
             if (voice != null) {
@@ -504,9 +526,6 @@ private fun ComposerMenuButton(
         }
     }
 }
-
-/** The size of the plus button, kept free in the typed field for it. */
-private val MenuButtonSize = 48.dp
 
 /** The send button's colour once there is something to send. */
 private val SendGreen = Color(0xFF2BC48A)
