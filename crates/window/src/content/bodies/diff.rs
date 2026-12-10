@@ -3,12 +3,16 @@
 use crate::bridge::AppCtx;
 use crate::components::InlineField;
 use crate::details::changes::DiffRows;
-use crate::review::ReviewRows;
+use crate::review::{GuideRows, ReviewRows, guide_group};
 use crate::shell::overlays::menu_opener;
 use dioxus::prelude::*;
+use std::collections::HashSet;
 use std::path::PathBuf;
+use std::rc::Rc;
 use tsumugi_core::content::{Area, Opening, Tab, WindowId};
-use tsumugi_core::diff_view::{self, Choice, Pictures, hunk_from, hunk_starts};
+use tsumugi_core::diff_view::{
+    self, Choice, DiffMode, GuideHeading, GuideLayout, GuideOffer, Pictures, hunk_from, hunk_starts,
+};
 use tsumugi_core::msg::Msg;
 use tsumugi_core::overlay::context_menu::Target;
 use tsumugi_core::viewers::{Diff, FileKind, ViewerAction, is_text};
@@ -110,13 +114,43 @@ pub(crate) fn DiffWindow(
         .and_then(|d| d.repository(&worktree, &Spot::Stream(rev.clone())))
         .map(|r| r.listing.clone());
     let view = app.content.read().diff_views.of(&environment, &worktree);
+    let guided = view.mode == DiffMode::Guide;
+    // The stream's original hunk ordinals are stable across drawing choices.
+    // A live edit in Guide mode needs a new freshness judgment from the host.
+    let stamp = match &stream {
+        Some(Ok(Listing::Diff(lines))) if guided => Some(tsumugi_model::review::digest(lines)),
+        _ => None,
+    };
+    use_effect(use_reactive(
+        (&environment, &worktree, &rev, &guided, &stamp),
+        move |(environment, worktree, rev, _, _)| {
+            app.dispatch(Msg::ReadReviewGuide {
+                environment,
+                worktree,
+                rev,
+            });
+        },
+    ));
+    let guide_view = if guided {
+        app.ai
+            .read()
+            .review_guide_view(&environment, &worktree, &rev)
+            .cloned()
+    } else {
+        None
+    };
+    let loading = guide_view.as_ref().is_none_or(|g| g.loading);
+    let guide_view = guide_view.unwrap_or_default();
+    let generating = guide_view.generating;
+    let guide_error = guide_view.error;
+    let guide = guide_view.guide;
     let unfolded = app
         .content
         .read()
         .diff_views
         .unfolded(&environment, &worktree);
     // Difftastic's view of the file opened, while it is asked for and read.
-    let structural = match (&spot, view.structural) {
+    let structural = match (&spot, view.uses_structural()) {
         (Spot::Diff(rev, change) | Spot::Lines(rev, change), true) => app
             .readings
             .read()
@@ -132,7 +166,7 @@ pub(crate) fn DiffWindow(
     // A file shown whole takes the place of its hunks in the stream.
     let stream = stream.map(|read| {
         read.map(|listing| match listing {
-            Listing::Diff(lines) => Listing::Diff(spliced(
+            Listing::Diff(lines) if !guided => Listing::Diff(spliced(
                 app,
                 &environment,
                 &worktree,
@@ -163,10 +197,68 @@ pub(crate) fn DiffWindow(
         Some(Ok(Listing::Diff(lines))) => lines.clone(),
         _ => Vec::new(),
     };
-    let seen = diff_view::viewed(&full, &rev, &marks.read());
+    // Use the same viewed digest as Files, even when one of its files was
+    // unfolded. Guide hunk ordinals still come from the untouched stream.
+    let marks_full = if guided && !unfolded.is_empty() {
+        spliced(
+            app,
+            &environment,
+            &worktree,
+            &rev,
+            &files,
+            &unfolded,
+            full.clone(),
+        )
+    } else {
+        full.clone()
+    };
+    let seen = diff_view::viewed(&marks_full, &rev, &marks.read());
+    let toggled = use_signal(HashSet::<(Rev, usize)>::new);
+    let mut guide_jump = use_signal(|| None::<usize>);
+    let guide_active = use_signal(|| None::<usize>);
+    let layout = guide.as_ref().map(|g| {
+        let toggled = toggled.read();
+        GuideLayout::new(&full, &g.guide.draft, &seen, |id| {
+            toggled.contains(&(rev.clone(), id))
+        })
+    });
+    let fold_section = {
+        let rev = rev.clone();
+        move |id| {
+            let section = (rev.clone(), id);
+            let mut toggled = toggled;
+            let mut toggled = toggled.write();
+            if !toggled.remove(&section) {
+                toggled.insert(section);
+            }
+        }
+    };
+    let open_section = {
+        let fold_section = fold_section.clone();
+        move |(id, folded)| {
+            if folded {
+                fold_section(id);
+            }
+            guide_jump.set(Some(id));
+        }
+    };
+    let toggle_section = use_callback(move |id| {
+        fold_section(id);
+        guide_jump.set(Some(id));
+    });
+    let generate = {
+        let (environment, worktree, rev) = (environment.clone(), worktree.clone(), rev.clone());
+        move |()| {
+            app.dispatch(Msg::GenerateReviewGuide {
+                environment: environment.clone(),
+                worktree: worktree.clone(),
+                rev: rev.clone(),
+            })
+        }
+    };
     let stream = stream.map(|read| {
         read.map(|listing| match listing {
-            Listing::Diff(lines) => Listing::Diff(diff_view::fold_viewed(&lines, &seen)),
+            Listing::Diff(lines) if !guided => Listing::Diff(diff_view::fold_viewed(&lines, &seen)),
             other => other,
         })
     });
@@ -175,7 +267,7 @@ pub(crate) fn DiffWindow(
             environment.clone(),
             worktree.clone(),
             rev.clone(),
-            full.clone(),
+            marks_full,
             seen.clone(),
         );
         move |path: String| {
@@ -316,8 +408,12 @@ pub(crate) fn DiffWindow(
         }
     };
     // Where the stream draws no cursor, the file in sight is opened.
-    let cursorless = structural.is_some()
-        || !matches!(&stream, Some(Ok(Listing::Diff(lines))) if !lines.is_empty());
+    let cursorless = if guided {
+        layout.is_none()
+    } else {
+        structural.is_some()
+            || !matches!(&stream, Some(Ok(Listing::Diff(lines))) if !lines.is_empty())
+    };
     let tab = Tab::Diff {
         environment: environment.clone(),
         worktree: worktree.clone(),
@@ -336,6 +432,7 @@ pub(crate) fn DiffWindow(
         .filter(|f| is_picture(f))
         .cloned()
         .collect::<Vec<_>>();
+    let guide_offer = GuideOffer::for_guide(guide.as_deref());
     rsx! {
         div { class,
             onmousedown: move |_| app.dispatch(Msg::Focus(Area::Console)),
@@ -382,8 +479,16 @@ pub(crate) fn DiffWindow(
                     }
                     if let Some(text) = notice() { span { class: "git-error", "{text}" } }
                 }
-                button { class: if view.files { "on" } else { "" }, title: "Show or hide the files (f)",
-                    onclick: { let choose = choose.clone(); move |_| choose(Choice::Files) }, "Files" }
+                div { class: "diff-modes", role: "group", aria_label: "Diff mode",
+                    button { class: if !guided { "on" } else { "" }, aria_pressed: !guided,
+                        title: "Read the diff in file order (g r)",
+                        onclick: { let choose = choose.clone(); move |_| if guided { choose(Choice::Mode) } }, "Files" }
+                    button { class: if guided { "on" } else { "" }, aria_pressed: guided,
+                        title: "Read the diff in guide order (g r)",
+                        onclick: { let choose = choose.clone(); move |_| if !guided { choose(Choice::Mode) } }, "Guide" }
+                }
+                button { class: if view.files { "on" } else { "" }, title: "Show or hide the list (f)",
+                    onclick: { let choose = choose.clone(); move |_| choose(Choice::Files) }, "List" }
                 button { title: "Draw the lines in two columns where there is room, in one, or in two (|)",
                     onclick: { let choose = choose.clone(); move |_| choose(Choice::Columns) },
                     match view.columns {
@@ -392,7 +497,7 @@ pub(crate) fn DiffWindow(
                         diff_view::Columns::Two => "Two columns",
                     }
                 }
-                if opened.is_some() {
+                if opened.is_some() && !guided {
                     button { class: if view.structural { "on" } else { "" }, title: "Show this file as difftastic reads it (D)",
                         onclick: { let choose = choose.clone(); move |_| choose(Choice::Structural) }, "Difftastic" }
                 }
@@ -409,8 +514,32 @@ pub(crate) fn DiffWindow(
                     }
                 }
             }
+            if guided && guide.is_some() {
+                if let GuideOffer::Regenerate(paths) = guide_offer {
+                    div { class: "guide-status",
+                        role: "status",
+                        div {
+                            strong { "Diff changed since the guide was made" }
+                            ul {
+                                for path in paths { li { key: "{path}", "{path}" } }
+                            }
+                        }
+                        GuideGenerate { generating, regenerate: true, ongenerate: generate.clone() }
+                    }
+                } else if generating {
+                    div { class: "guide-status", role: "status", "Generating guide…" }
+                }
+            }
             div { class: "diff-body",
-                if view.files {
+                if view.files && guided {
+                    if let Some(layout) = &layout {
+                        GuideList {
+                            sections: layout.sections.clone(),
+                            active: *guide_active.read(),
+                            onopen: open_section,
+                        }
+                    }
+                } else if view.files {
                     FileList {
                         current: current.read().clone(),
                         files: files.clone(),
@@ -429,7 +558,46 @@ pub(crate) fn DiffWindow(
                             width.set(size.width);
                         }
                     },
-                    if let Some(lines) = structural {
+                    if guided {
+                        if let Some(error) = guide_error { div { class: "git-error", role: "status", "{error}" } }
+                        if let (Some(guide), Some(layout)) = (guide, layout) {
+                            ReviewRows {
+                                key: "guide-{window}",
+                                window,
+                                environment: environment.clone(),
+                                worktree: worktree.clone(),
+                                path: String::new(),
+                                rev: rev.clone(),
+                                lines: layout.lines,
+                                guide: GuideRows {
+                                    summary: guide.guide.draft.summary,
+                                    sections: layout.sections,
+                                    original: Rc::new(full),
+                                    indices: layout.indices,
+                                    jump: guide_jump,
+                                    active: guide_active,
+                                    onfold: toggle_section,
+                                },
+                                command: ReadSignal::from(command),
+                                current,
+                                pictures,
+                                how: view.pictures,
+                                two: view.columns.two_at(width()),
+                                viewed: seen.iter().cloned().collect::<Vec<_>>(),
+                                onviewed: mark_viewed.clone(),
+                                onneovim: neovim.clone(),
+                            }
+                            if let Some(Err(error)) = stream { div { class: "git-error", "{error}" } }
+                            else if stream.is_none() { p { "Reading diff…" } }
+                        } else {
+                            Scrolling { window, id: id.clone(), command: ReadSignal::from(command) }
+                            if let Some(Err(error)) = &stream { div { class: "git-error", "{error}" } }
+                            div { class: "guide-card",
+                                if loading && !generating { span { role: "status", "Reading guide…" } }
+                            else { GuideGenerate { generating, regenerate: false, ongenerate: generate } }
+                            }
+                        }
+                    } else if let Some(lines) = structural {
                         Scrolling { window, id: id.clone(), command: ReadSignal::from(command), lines: lines.clone() }
                         DiffRows { lines }
                     } else {
@@ -439,6 +607,7 @@ pub(crate) fn DiffWindow(
                         Some(Ok(Listing::Diff(lines))) if lines.is_empty() => rsx! { Scrolling { window, id: id.clone(), command: ReadSignal::from(command) } p { "No changes" } },
                         Some(Ok(Listing::Diff(lines))) => rsx! {
                             ReviewRows {
+                                key: "files-{window}",
                                 window,
                                 environment: environment.clone(),
                                 worktree: worktree.clone(),
@@ -462,6 +631,53 @@ pub(crate) fn DiffWindow(
                     }
                 }
             }
+        }
+    }
+}
+
+/// The guide's table of contents, with the same viewed marks as the files.
+#[component]
+fn GuideList(
+    sections: Vec<GuideHeading>,
+    active: Option<usize>,
+    onopen: EventHandler<(usize, bool)>,
+) -> Element {
+    rsx! {
+        nav { class: "diff-files", aria_label: "Guide sections",
+            for (i, section) in sections.iter().enumerate() {
+                div {
+                    key: "section-{section.id}",
+                    if !guide_group(section.kind).is_empty()
+                        && (i == 0 || guide_group(sections[i - 1].kind) != guide_group(section.kind))
+                    {
+                        div { class: "guide-group", "{guide_group(section.kind)}" }
+                    }
+                    button {
+                        class: if active == Some(section.id) { "diff-file-row guide-section-row selected" } else { "diff-file-row guide-section-row" },
+                        aria_current: if active == Some(section.id) { "true" } else { "false" },
+                        aria_expanded: !section.folded,
+                        onclick: { let section = (section.id, section.folded); move |_| onopen.call(section) },
+                        span { class: "guide-section-name", "{section.title}" }
+                        span { class: "guide-section-meta",
+                            "Files {section.files} · Hunks {section.hunks} · {section.viewed}/{section.files} viewed"
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[component]
+fn GuideGenerate(generating: bool, regenerate: bool, ongenerate: EventHandler<()>) -> Element {
+    rsx! {
+        button {
+            class: "guide-generate",
+            disabled: generating,
+            onclick: move |_| ongenerate.call(()),
+            if generating { "Generating guide…" }
+            else if regenerate { "Regenerate" }
+            else { "Generate guide" }
         }
     }
 }

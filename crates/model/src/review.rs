@@ -2,6 +2,8 @@
 //! what they are pinned to still reads as it did, and the prompt that
 //! carries them to an agent.
 
+use std::collections::{BTreeMap, BTreeSet};
+
 use serde::{Deserialize, Serialize};
 
 use crate::repository::{DiffKind, DiffLine, Rev};
@@ -354,6 +356,83 @@ pub struct Viewed {
     pub digest: String,
 }
 
+/// What an agent or client can submit for the work host to check and keep.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GuideDraft {
+    pub summary: String,
+    pub sections: Vec<GuideSection>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GuideSection {
+    pub title: String,
+    pub kind: GuideKind,
+    pub explanation: String,
+    pub items: Vec<GuideItem>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GuideKind {
+    Core,
+    Supporting,
+    Glue,
+    Test,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GuideItem {
+    pub path: String,
+    /// One-based indices into the file's line diff. None names the whole file.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hunks: Option<Vec<usize>>,
+}
+
+/// A guide and the change it was checked against when kept.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Guide {
+    pub rev: Rev,
+    #[serde(flatten)]
+    pub draft: GuideDraft,
+    /// The digest of every file in the change.
+    pub digests: BTreeMap<String, String>,
+}
+
+impl Guide {
+    pub fn judge(&self, now: &BTreeMap<String, String>) -> GuideFreshness {
+        let paths: BTreeSet<_> = self
+            .digests
+            .keys()
+            .chain(now.keys())
+            .filter(|path| self.digests.get(*path) != now.get(*path))
+            .cloned()
+            .collect();
+        if paths.is_empty() {
+            GuideFreshness::Fresh
+        } else {
+            GuideFreshness::Stale {
+                paths: paths.into_iter().collect(),
+            }
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "state", rename_all = "snake_case")]
+pub enum GuideFreshness {
+    Fresh,
+    Stale { paths: Vec<String> },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct JudgedGuide {
+    pub guide: Guide,
+    pub freshness: GuideFreshness,
+}
+
 /// What a file's lines in a diff come to, short enough to keep and the same
 /// whichever process reads them.
 pub fn digest(lines: &[DiffLine]) -> String {
@@ -420,6 +499,56 @@ pub fn written_by<'a>(written: &'a [Written], path: &str, line: u32) -> Option<&
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_guide_round_trips_its_change_and_ordered_sections() {
+        let json = serde_json::json!({
+            "rev": {"Base": "abc"},
+            "summary": "First line.\nSecond line.",
+            "sections": [
+                {"title": "Main flow", "kind": "core", "explanation": "Start here.",
+                 "items": [{"path": "src/メモ.rs", "hunks": [2, 1]}]},
+                {"title": "Tests", "kind": "test", "explanation": "Check the result.",
+                 "items": [{"path": "tests.rs"}]}
+            ],
+            "digests": {"src/メモ.rs": "aaa", "tests.rs": "bbb"}
+        });
+        let guide: Guide = serde_json::from_value(json.clone()).unwrap();
+        assert_eq!(guide.rev, Rev::Base("abc".into()));
+        assert_eq!(guide.draft.sections[0].items[0].hunks, Some(vec![2, 1]));
+        assert_eq!(guide.draft.sections[1].kind, GuideKind::Test);
+        assert_eq!(serde_json::to_value(guide).unwrap(), json);
+    }
+
+    #[test]
+    fn a_guide_names_added_changed_and_removed_files_even_outside_its_sections() {
+        let guide = Guide {
+            rev: Rev::WorkingCopy,
+            draft: GuideDraft {
+                summary: String::new(),
+                sections: vec![],
+            },
+            digests: [
+                ("changed".into(), "1".into()),
+                ("removed".into(), "1".into()),
+                ("same".into(), "1".into()),
+            ]
+            .into(),
+        };
+        assert_eq!(guide.judge(&guide.digests), GuideFreshness::Fresh);
+        let now = [
+            ("added".into(), "1".into()),
+            ("changed".into(), "2".into()),
+            ("same".into(), "1".into()),
+        ]
+        .into();
+        assert_eq!(
+            guide.judge(&now),
+            GuideFreshness::Stale {
+                paths: vec!["added".into(), "changed".into(), "removed".into()],
+            }
+        );
+    }
 
     #[test]
     fn a_files_digest_changes_with_any_of_its_lines_and_only_with_them() {

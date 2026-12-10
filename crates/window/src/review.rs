@@ -2,6 +2,10 @@
 //! cursor on them, the comments under the lines they are on, the one being
 //! written, and the prompt that carries them to an agent.
 
+mod guide;
+
+pub(crate) use guide::{GuideRows, group as guide_group};
+
 use std::cell::Cell;
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -61,6 +65,7 @@ struct Review_ {
     path: String,
     rev: Rev,
     lines: Vec<DiffLine>,
+    guide: Option<GuideRows>,
     pane: Signal<Pane>,
     comments: Signal<Vec<Judged>>,
     /// The review threads of the branch's pull request on GitHub.
@@ -125,7 +130,11 @@ impl Review_ {
         let reading = self.reading(&comments);
         let at = self.pane.peek().cursor(&reading);
         if at < self.lines.len() {
-            let line = tsumugi_core::diff_view::new_line_at(&self.lines, at);
+            let (source, offset) = self
+                .guide
+                .as_ref()
+                .map_or((&self.lines, at), |g| (g.original.as_ref(), g.indices[at]));
+            let line = tsumugi_core::diff_view::new_line_at(source, offset);
             onneovim.call((Some(reading.path_at(at).to_string()), line));
         } else {
             onneovim.call((Some(self.path.clone()).filter(|p| !p.is_empty()), None));
@@ -134,6 +143,11 @@ impl Review_ {
 
     /// Show the file the cursor is in whole, or as its hunks again.
     fn unfold(&self) {
+        if self.guide.is_some() {
+            let mut pane = self.pane;
+            pane.write().notice = Some("Switch to Files to unfold the whole file".into());
+            return;
+        }
         let comments = self.all();
         let reading = self.reading(&comments);
         let at = self.pane.peek().cursor(&reading);
@@ -173,7 +187,12 @@ impl Review_ {
         }
         armed.set(false);
         let reverse = how != Staging::Stage;
-        let patch = match tsumugi_core::diff_view::patch(&self.lines, first, last, reverse) {
+        let patch = if self.guide.is_some() {
+            tsumugi_core::diff_view::patch_guided
+        } else {
+            tsumugi_core::diff_view::patch
+        };
+        let patch = match patch(&self.lines, first, last, reverse) {
             Ok(patch) => patch,
             Err(why) => {
                 pane.write().notice = Some(why.words().into());
@@ -206,12 +225,7 @@ impl Review_ {
     /// The comments kept and the threads of GitHub's, as the diff draws them.
     fn all(&self) -> Vec<Judged> {
         let mut all = self.comments.peek().clone();
-        all.extend(tsumugi_core::review::github_threads(
-            &self.lines,
-            &self.path,
-            &self.rev,
-            &self.threads.peek(),
-        ));
+        all.extend(self.github_threads(&self.threads.peek()));
         all
     }
 
@@ -237,6 +251,14 @@ impl Review_ {
                 threads.set(now);
             }
         });
+    }
+
+    fn github_threads(&self, threads: &[LineThread]) -> Vec<Judged> {
+        let original = self
+            .guide
+            .as_ref()
+            .map_or(&self.lines, |g| g.original.as_ref());
+        tsumugi_core::review::github_threads(original, &self.path, &self.rev, threads)
     }
 
     fn reading<'a>(&'a self, comments: &'a [Judged]) -> Reading<'a> {
@@ -595,6 +617,7 @@ pub(crate) fn ReviewRows(
     path: String,
     rev: Rev,
     lines: Vec<DiffLine>,
+    #[props(default)] guide: Option<GuideRows>,
     command: ReadSignal<Option<Command>>,
     #[props(default)] start: Option<String>,
     /// How many times a file was opened from the list, so opening `start`
@@ -632,6 +655,7 @@ pub(crate) fn ReviewRows(
         path: path.clone(),
         rev: rev.clone(),
         lines: lines.clone(),
+        guide: guide.clone(),
         pane,
         comments,
         threads,
@@ -660,10 +684,25 @@ pub(crate) fn ReviewRows(
             .read_threads()
         }
     }));
+    let guided = guide.is_some();
+    use_effect(use_reactive((&lines, &guided), move |(_, guided)| {
+        if guided {
+            // A fold, viewed mark or fresh guide can put other lines at the
+            // old offsets. Cancel both the selection and a pending discard.
+            if pane.peek().marking() {
+                let mut pane = pane;
+                pane.write().clear_selection();
+            }
+            if *armed.peek() {
+                let mut armed = armed;
+                armed.set(false);
+            }
+        }
+    }));
     let last = use_hook(|| Rc::new(Cell::new(command.peek().map_or(0, |c| c.seq))));
-    use_effect(use_reactive((&lines, &path, &rev, &worktree), {
+    use_effect(use_reactive((&lines, &path, &rev, &worktree, &guide), {
         let this = this.clone();
-        move |(lines, path, rev, worktree)| {
+        move |(lines, path, rev, worktree, guide)| {
             let Some(c) = command() else { return };
             if last.replace(c.seq) == c.seq {
                 return;
@@ -673,6 +712,7 @@ pub(crate) fn ReviewRows(
                 path,
                 rev,
                 worktree,
+                guide,
                 ..this.clone()
             };
             this.run(c.action, window);
@@ -701,32 +741,64 @@ pub(crate) fn ReviewRows(
             }
         }
     }));
-    use_effect(use_reactive((&lines, &path), move |(lines, path)| {
-        let Some(mut current) = current else { return };
-        let comments = comments.read();
-        let reading = Reading::new(&lines, &path, &Rev::WorkingCopy, &comments);
-        let at = pane.read().cursor(&reading);
-        let here = (at < lines.len()).then(|| reading.path_at(at).to_string());
-        if here.is_some() && *current.peek() != here {
-            current.set(here);
+    let guide_sections = guide
+        .as_ref()
+        .map(|g| (g.jump, g.active, g.sections.clone()));
+    use_effect(use_reactive((&guide_sections,), move |(guide_sections,)| {
+        let Some((mut jump, mut active, sections)) = guide_sections else {
+            return;
+        };
+        let target = *jump.read();
+        let Some(section) = sections.iter().find(|s| Some(s.id) == target) else {
+            return;
+        };
+        jump.set(None);
+        active.set(Some(section.id));
+        let mut pane = pane;
+        pane.write().clear_selection();
+        if !section.range.is_empty() {
+            pane.write().place(section.range.start);
         }
+        let section = section.id;
+        document::eval(&format!(
+            "requestAnimationFrame(()=>requestAnimationFrame(()=>document.getElementById('guide-{window}-{section}')?.scrollIntoView({{block:'start'}})))"
+        ));
     }));
+    use_effect(use_reactive(
+        (&lines, &path, &guide_sections),
+        move |(lines, path, guide_sections)| {
+            let Some(mut current) = current else { return };
+            let comments = comments.read();
+            let reading = Reading::new(&lines, &path, &Rev::WorkingCopy, &comments);
+            let at = pane.read().cursor(&reading);
+            let here = (at < lines.len()).then(|| reading.path_at(at).to_string());
+            if here.is_some() && *current.peek() != here {
+                current.set(here);
+            }
+            if let Some((_, mut active, sections)) = guide_sections
+                && let Some(section) = sections.iter().find(|s| s.range.contains(&at))
+                && *active.peek() != Some(section.id)
+            {
+                active.set(Some(section.id));
+            }
+        },
+    ));
+    let scrolled = use_hook(|| Rc::new(Cell::new(false)));
     use_effect({
         let id = id.clone();
         move || {
             let _ = pane.read().clone();
+            // Guide mode opens on the summary card, above the first cursor line.
+            if !scrolled.replace(true) && guided {
+                return;
+            }
             document::eval(&format!(
                 "requestAnimationFrame(()=>document.querySelector('#{id} .rv-cursor')?.scrollIntoView({{block:'nearest'}}))"
             ));
         }
     });
     let mut all = comments.read().clone();
-    all.extend(tsumugi_core::review::github_threads(
-        &lines,
-        &path,
-        &rev,
-        &threads.read(),
-    ));
+    all.extend(this.github_threads(&threads.read()));
     let reading = this.reading(&all);
     let state = pane.read().clone();
     let cursor = state.cursor(&reading);
@@ -749,7 +821,11 @@ pub(crate) fn ReviewRows(
         (0..lines.len()).map(Row::Whole).collect()
     };
     let marks = word_marks(&lines);
-    let folded = folds(&lines);
+    let folded = if guide.is_some() {
+        Vec::new()
+    } else {
+        folds(&lines)
+    };
     let written_now = written.read().clone();
     let by: Vec<Option<String>> = reading
         .written_by(&written_now)
@@ -760,7 +836,21 @@ pub(crate) fn ReviewRows(
     rsx! {
         div { id: "{id}", class: "review",
             div { class: if two { "rv-lines two" } else { "rv-lines" },
+                if let Some(g) = &guide {
+                    section { class: "guide-card guide-summary",
+                        h2 { "Summary" }
+                        p { "{g.summary}" }
+                    }
+                }
                 for (k , row) in drawn.iter().enumerate() {
+                    if let Some(g) = &guide
+                        && let Row::Whole(i) = *row
+                        && lines[i].kind == DiffKind::File
+                    {
+                        for heading in g.sections.iter().filter(|s| s.range.start == i) {
+                            guide::SectionCard { key: "section-{heading.id}", heading: heading.clone(), window, onfold: g.onfold }
+                        }
+                    }
                     if let Row::Whole(i) = *row
                         && let Some(&(_, hidden)) = folded.iter().find(|(h, _)| *h == i)
                     {
@@ -838,7 +928,9 @@ pub(crate) fn ReviewRows(
                         },
                     }
                     for i in row_lines(*row) {
-                        if lines[i].kind == DiffKind::File {
+                        if lines[i].kind == DiffKind::File
+                            && (guide.is_none() || !viewed.contains(&lines[i].text))
+                        {
                             if let Some(change) = pictures.iter().find(|c| c.path == lines[i].text) {
                                 crate::content::bodies::PictureDiff {
                                     environment: environment.clone(),
@@ -850,8 +942,13 @@ pub(crate) fn ReviewRows(
                             }
                         }
                         for judged in reading.ending_at(i).into_iter().filter(|j| !(hide_notes() && j.comment.is_note())) {
-                            Thread { key: "{judged.comment.id}", judged: judged.clone(), at: reading.comment_at(cursor).is_some_and(|c| c.comment.id == judged.comment.id), outdated: false }
+                            Thread { key: "{i}-{judged.comment.id}", judged: judged.clone(), at: reading.comment_at(cursor).is_some_and(|c| c.comment.id == judged.comment.id), outdated: false }
                         }
+                    }
+                }
+                if let Some(g) = &guide {
+                    for heading in g.sections.iter().filter(|s| s.range.start == lines.len()) {
+                        guide::SectionCard { key: "section-{heading.id}", heading: heading.clone(), window, onfold: g.onfold }
                     }
                 }
                 if !outdated.is_empty() {

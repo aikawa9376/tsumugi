@@ -79,8 +79,11 @@ pub const TIMELINE_ROLLUP: Version = Version(36);
 /// client does not send the ask to a host that does not speak it.
 pub const PERMISSION_ANSWER: Version = Version(37);
 
+/// The first work protocol with the asks for a change's review guide.
+pub const REVIEW_GUIDE: Version = Version(38);
+
 /// The first work protocol whose session details carry active choice questions.
-pub const QUESTION_DETAILS: Version = Version(38);
+pub const QUESTION_DETAILS: Version = Version(39);
 
 /// The versions this build speaks, oldest first.
 pub const SPOKEN: &[Version] = &[
@@ -102,6 +105,7 @@ pub const SPOKEN: &[Version] = &[
     KEEP_FILE,
     TIMELINE_ROLLUP,
     PERMISSION_ANSWER,
+    REVIEW_GUIDE,
     QUESTION_DETAILS,
 ];
 
@@ -340,14 +344,11 @@ fn clients_without_the_permission_answer_can_still_speak_to_the_work_host() {
 #[cfg(test)]
 #[test]
 fn clients_without_question_details_can_still_speak_to_the_work_host() {
+    assert_eq!(agree(SPOKEN, &[REVIEW_GUIDE]), Some(REVIEW_GUIDE));
     assert_eq!(
-        agree(SPOKEN, &[PERMISSION_ANSWER]),
-        Some(PERMISSION_ANSWER)
-    );
-    assert_eq!(
-        agree(SPOKEN, &[PERMISSION_ANSWER, QUESTION_DETAILS]),
+        agree(SPOKEN, &[REVIEW_GUIDE, QUESTION_DETAILS]),
         Some(QUESTION_DETAILS)
     );
-    assert!(QUESTION_DETAILS > PERMISSION_ANSWER);
+    assert!(QUESTION_DETAILS > REVIEW_GUIDE);
     assert_eq!(SPOKEN.last(), Some(&QUESTION_DETAILS));
 }

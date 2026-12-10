@@ -646,6 +646,8 @@ using the same signing key to begin receiving updates.
 - a question Claude Code told the work host of and left out of the conversation is offered all the same, and only while it waits
 - a question that arrives as an append to the conversation is offered at once
 - the phone uses the question the work host read for the same wait
+- a work machine without question details leaves another agent's dialog at the window and takes no answer for it
+- a question left from an earlier wait or a session no longer waiting for input is not offered
 - sending one answer does not hold the next question's controls
 - a choice-only question shows only the choice controls and discards stale free text
 - a question the phone cannot press is left to a window

@@ -2,6 +2,10 @@
 //! the files to move between, how long lines and pictures are drawn, and
 //! what a worktree's tabs keep of those choices.
 
+mod guide;
+
+pub use guide::{GuideHeading, GuideLayout, GuideOffer};
+
 use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 
@@ -207,6 +211,22 @@ impl Columns {
     }
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum DiffMode {
+    #[default]
+    Files,
+    Guide,
+}
+
+impl DiffMode {
+    fn toggled(self) -> Self {
+        match self {
+            Self::Files => Self::Guide,
+            Self::Guide => Self::Files,
+        }
+    }
+}
+
 /// What a worktree's diff tabs keep between one and the next.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct DiffView {
@@ -214,10 +234,17 @@ pub struct DiffView {
     pub wrap: bool,
     /// The list of the files changed is beside the diff.
     pub files: bool,
+    pub mode: DiffMode,
     pub pictures: Pictures,
     pub columns: Columns,
     /// The file opened is shown as difftastic reads it, not as lines.
     pub structural: bool,
+}
+
+impl DiffView {
+    pub fn uses_structural(self) -> bool {
+        self.structural && self.mode == DiffMode::Files
+    }
 }
 
 impl Default for DiffView {
@@ -225,6 +252,7 @@ impl Default for DiffView {
         DiffView {
             wrap: false,
             files: true,
+            mode: DiffMode::default(),
             pictures: Pictures::default(),
             columns: Columns::default(),
             structural: false,
@@ -470,8 +498,31 @@ pub fn patch(
     last: usize,
     reverse: bool,
 ) -> Result<String, Unpatchable> {
+    patch_with_metadata(lines, first, last, reverse, false)
+}
+
+/// The patch for a selection in guide order, where a later hunk can follow
+/// a file heading that also carries metadata for the whole file.
+pub fn patch_guided(
+    lines: &[DiffLine],
+    first: usize,
+    last: usize,
+    reverse: bool,
+) -> Result<String, Unpatchable> {
+    patch_with_metadata(lines, first, last, reverse, true)
+}
+
+fn patch_with_metadata(
+    lines: &[DiffLine],
+    first: usize,
+    last: usize,
+    reverse: bool,
+    guided: bool,
+) -> Result<String, Unpatchable> {
     let (first, last) = (first.min(last), first.max(last));
-    let heading = lines[..=first.min(lines.len().saturating_sub(1))]
+    let heading = lines
+        .get(..=first)
+        .ok_or(Unpatchable::NotOneHunk)?
         .iter()
         .rposition(|l| l.kind == DiffKind::Hunk)
         .ok_or(Unpatchable::NotOneHunk)?;
@@ -490,7 +541,14 @@ pub fn patch(
     // binary; a hunk from or to nothing adds or deletes the file.
     let (old_start, new_start) =
         review_starts(&lines[heading].text).ok_or(Unpatchable::NotOneHunk)?;
-    if heading != file + 1 || old_start == 0 || new_start == 0 {
+    let first_hunk = if guided {
+        (file + 1..heading)
+            .find(|&i| lines[i].kind == DiffKind::Hunk)
+            .unwrap_or(heading)
+    } else {
+        heading
+    };
+    if first_hunk != file + 1 || old_start == 0 || new_start == 0 {
         return Err(Unpatchable::WholeFile);
     }
     let whole = first == heading;
@@ -666,6 +724,7 @@ pub enum Choice {
     Pictures,
     Columns,
     Structural,
+    Mode,
 }
 
 /// The choices of each worktree, for as long as the window runs, and the
@@ -714,6 +773,7 @@ impl DiffViews {
         match choice {
             Choice::Wrap => view.wrap = !view.wrap,
             Choice::Files => view.files = !view.files,
+            Choice::Mode => view.mode = view.mode.toggled(),
             Choice::Pictures => view.pictures = view.pictures.next(),
             Choice::Columns => view.columns = view.columns.next(),
             Choice::Structural => view.structural = !view.structural,
