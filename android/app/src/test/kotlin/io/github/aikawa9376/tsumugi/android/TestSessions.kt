@@ -19,6 +19,7 @@ internal fun testSession(
     cwd: String = "",
     profile: String = "",
     model: String? = null,
+    bot: String? = null,
     agent: String = "Claude Code",
     agentKey: String = "claude",
     workspace: String = "test",
@@ -40,4 +41,5 @@ internal fun testSession(
     cwd = cwd,
     profile = profile,
     model = model,
+    bot = bot,
 )

@@ -54,12 +54,16 @@ private val ID_LIKE = Regex("[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-
 /** What the user calls the session: its code, or the start of its id for one started before codes were. */
 internal fun sessionCode(session: SessionEntry): String = session.code ?: session.session.take(SHORT_ID)
 
-/** What a session's second line says: the model it runs, its code, and the workspace when that is a name. */
-internal data class SessionLine(val model: String?, val code: String, val workspace: String?)
+/**
+ * What a session's second line says: the model it runs, the bot it runs as, its code, and the workspace when that is a name.
+ * The bot is left out where the session is named as the bot already, as a Home Chat is, which its title says.
+ */
+internal data class SessionLine(val model: String?, val bot: String?, val code: String, val workspace: String?)
 
 /** [liveModel] is what the conversation reports, which beats the model the session was listed with. */
 internal fun sessionLine(session: SessionEntry, liveModel: String?): SessionLine = SessionLine(
     model = liveModel?.takeIf(String::isNotBlank) ?: session.model?.takeIf(String::isNotBlank),
+    bot = session.bot?.takeIf { it.isNotBlank() && !it.equals(session.name.trim(), ignoreCase = true) },
     code = sessionCode(session),
     workspace = session.workspace.takeIf { it.isNotBlank() && !ID_LIKE.matches(it) },
 )
@@ -84,6 +88,7 @@ internal fun sessionFacts(session: SessionEntry, liveModel: String?): List<Pair<
     "Agent" to session.agent,
     "Profile" to session.profile,
     "Model" to sessionLine(session, liveModel).model.orEmpty(),
+    "Bot" to session.bot.orEmpty(),
 ).filter { it.second.isNotBlank() }
 
 /** An agent's mark: its icon where it has one, else its initial on a rounded square. */
@@ -119,7 +124,7 @@ internal fun AgentGlyph(session: SessionEntry, size: Dp = 16.dp) {
     }
 }
 
-/** A session's second line: its agent's mark, the model it runs, its code and where it works. */
+/** A session's second line: its agent's mark, the model it runs, the bot it runs as, its code and where it works. */
 @Composable
 internal fun SessionContext(
     session: SessionEntry,
@@ -141,6 +146,7 @@ internal fun SessionContext(
                     withStyle(SpanStyle(fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)) { append(it) }
                     append("  ·  ")
                 }
+                line.bot?.let { append("as $it  ·  ") }
                 withStyle(SpanStyle(fontFamily = FontFamily.Monospace)) { append(line.code) }
                 line.workspace?.let { append("  ·  $it") }
             },
