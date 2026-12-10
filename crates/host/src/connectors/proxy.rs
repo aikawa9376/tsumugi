@@ -414,11 +414,15 @@ mod tests {
             &|| Ok("t".into()),
             &[r#"{"jsonrpc":"2.0","id":7,"method":"tools/call"}"#],
         );
+        let messages: Vec<Value> = out
+            .iter()
+            .map(|line| serde_json::from_str(line).unwrap())
+            .collect();
         assert_eq!(
-            out,
+            messages,
             [
-                r#"{"jsonrpc":"2.0","method":"notifications/progress"}"#,
-                r#"{"id":7,"jsonrpc":"2.0","result":{}}"#,
+                serde_json::json!({"jsonrpc": "2.0", "method": "notifications/progress"}),
+                serde_json::json!({"jsonrpc": "2.0", "id": 7, "result": {}}),
             ]
         );
     }
