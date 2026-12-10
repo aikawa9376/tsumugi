@@ -191,7 +191,7 @@ the last is answered.
 
 The phone offers Claude Code's questions even when the hook has reported a
 question ahead of the conversation. It also offers Codex's supported
-single-question tool prompt and the rate-limit model choice. The rate-limit
+tool choice questions and the rate-limit model choice. The rate-limit
 choice offers only its buttons. Unrecognized, incomplete or text-only
 dialogues are answered at a window. An older work machine can still offer the
 Claude Code questions it reports through the conversation.

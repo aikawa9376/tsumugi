@@ -274,7 +274,7 @@ disk, the rest it reads again, and the sessions run on in the terminal host.
 - a question's details are sent only to clients that watch the session and speak the question detail
 - a Codex rate-limit choice yields the title, question and all three options from the live dialog
 - a list in the transcript, an unrelated picker and a partial rate-limit dialog yield no question
-- a Codex tool question matches the visible question and choices to its pending rollout call
+- each page of a Codex tool question matches the visible question and choices to its pending rollout call
 - Codex's rate-limit choice accepts by number, and its tool question moves from the selected row and submits
 - an answer to several questions names its wait and reads back as it was sent
 - clients without the answer to several questions can still speak to the work host
