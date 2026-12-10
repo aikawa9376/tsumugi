@@ -13,8 +13,8 @@ use felis_client_core::{
 use felis_grid::image_layout::ImageDraw;
 use felis_protocol::MessageKind;
 use felis_protocol::messages::{
-    ConnToClientMsg, GridMsg, ImageMsg, ImageTarget, InputMods, InputMsg, MouseAction, MouseButton,
-    MouseEvent, PushMsg, RequestedDims, SessionInfo, SessionToDaemonMsg, ThemeChannel,
+    ConnToClientMsg, GridDims, GridMsg, ImageMsg, ImageTarget, InputMods, InputMsg, MouseAction,
+    MouseButton, MouseEvent, PushMsg, RequestedDims, SessionInfo, SessionToDaemonMsg, ThemeChannel,
 };
 use felis_transport::local::{ReadHalf, WriteHalf};
 use felis_transport::{ClientDriver, Delivery, Incoming, Payload};
@@ -126,7 +126,30 @@ struct State {
     exited: bool,
     /// A cell's pixels as the daemon was last told them.
     cell: (f32, f32),
+    /// The size the daemon was last asked for. A pane is made on a new
+    /// connection, so it starts with none and its first size always goes.
+    asked: Option<RequestedDims>,
     closed: bool,
+}
+
+/// Whether `dims` differs from what was last asked, remembering it if so.
+fn changed(asked: &mut Option<RequestedDims>, dims: RequestedDims) -> bool {
+    if *asked == Some(dims) {
+        return false;
+    }
+    *asked = Some(dims);
+    true
+}
+
+/// Forget what was asked when the daemon announces another size, which
+/// another client's resize can cause, so the next ask is sent and takes the
+/// size back. The daemon's answer to our own ask is the size asked.
+fn overruled(asked: &mut Option<RequestedDims>, announced: GridDims) {
+    if let Some(a) = asked
+        && (a.rows, a.cols) != (u32::from(announced.rows), u32::from(announced.cols))
+    {
+        *asked = None;
+    }
 }
 
 /// A window onto one session.
@@ -358,6 +381,7 @@ impl Pane {
                 let (w, h) = size.cell_px();
                 (w as f32, h as f32)
             },
+            asked: None,
             closed: false,
         }));
         let (out, queue) = mpsc::unbounded_channel::<QueuedWrite>();
@@ -691,14 +715,22 @@ impl Pane {
         self.state.lock().unwrap().shadow.viewport()
     }
 
+    /// Tell the program its window is `size`. The same size again is not
+    /// sent: the daemon answers every resize with a new frame, which a
+    /// display redraws whole, so a caller that asks on each refresh of its
+    /// state would make the screen flash.
     pub fn resize(&self, size: Size) {
+        let dims = size.dims();
         {
             let mut s = self.state.lock().unwrap();
+            if !changed(&mut s.asked, dims) {
+                return;
+            }
             s.shadow.local_resize(size.rows.max(1), size.cols.max(1));
             let (w, h) = size.cell_px();
             s.cell = (w as f32, h as f32);
         }
-        self.send(InputMsg::Resize { dims: size.dims() });
+        self.send(InputMsg::Resize { dims });
     }
 
     /// Draw by `palette`, and tell the program of it.
@@ -826,6 +858,9 @@ impl State {
     fn grid(&mut self, msg: &GridMsg) -> bool {
         if self.shadow.apply(msg).is_err() {
             return false;
+        }
+        if let GridMsg::Size { dims } = msg {
+            overruled(&mut self.asked, *dims);
         }
         let rgb = |(r, g, b)| Rgb::new(r, g, b);
         match renderer_effect(msg) {
@@ -983,6 +1018,39 @@ mod tests {
         assert_eq!(one.len(), 1);
         assert_eq!(one[0].dst, [0.0, 0.0, 2.0, 2.0]);
         assert_eq!(one[0].src, [0.0, 0.0, 20.0, 20.0]);
+    }
+
+    #[test]
+    fn the_same_size_is_asked_once_and_another_again() {
+        let mut asked = None;
+        assert!(changed(&mut asked, Size::new(80, 24).dims()));
+        assert!(!changed(&mut asked, Size::new(80, 24).dims()));
+        assert!(changed(&mut asked, Size::new(81, 24).dims()));
+        assert!(changed(&mut asked, Size::new(80, 24).dims()));
+        // A cell of another size is another size, though the cells are not.
+        let wide = Size {
+            cell_width: 9.0,
+            ..Size::new(80, 24)
+        };
+        assert!(changed(&mut asked, wide.dims()));
+    }
+
+    #[test]
+    fn a_size_announced_other_than_asked_is_asked_again_even_if_the_same() {
+        let announce = |cols, rows| GridDims {
+            rows,
+            cols,
+            pixel_w: 0,
+            pixel_h: 0,
+        };
+        let mut asked = None;
+        assert!(changed(&mut asked, Size::new(80, 24).dims()));
+        // The daemon's answer to our own ask leaves it asked.
+        overruled(&mut asked, announce(80, 24));
+        assert!(!changed(&mut asked, Size::new(80, 24).dims()));
+        // Another client's size does not.
+        overruled(&mut asked, announce(40, 12));
+        assert!(changed(&mut asked, Size::new(80, 24).dims()));
     }
 
     #[test]

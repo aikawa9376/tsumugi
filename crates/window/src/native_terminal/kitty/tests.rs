@@ -378,3 +378,114 @@ fn xft_dpi_is_read_from_the_resource_database_as_kitty_reads_it() {
     assert_eq!(xft_dpi("Xft.dpi:\tlarge\n"), None);
     assert_eq!(xft_dpi("Xft.dpi:\t0\n"), None);
 }
+
+#[test]
+fn kitty_starts_without_the_users_configuration_and_with_what_the_display_needs() {
+    let font = font_options("Mono", 14.0, 1, 96.0);
+    let args = options("title", Path::new("/tmp/k/control.sock"), &font);
+    assert_eq!(&args[..2], ["--config", "NONE"]);
+    assert_eq!(args.iter().filter(|a| *a == "--config").count(), 1);
+    let option = |value: &str| {
+        args.windows(2)
+            .any(|pair| pair[0] == "-o" && pair[1] == value)
+    };
+    for value in [
+        "allow_remote_control=socket-only",
+        "linux_display_server=x11",
+        "background_opacity=1",
+        "shell_integration=disabled",
+        "input_delay=0",
+        "repaint_delay=2",
+        "font_family=Mono",
+        "font_size=10.5",
+    ] {
+        assert!(option(value), "{value}");
+    }
+    assert!(args.windows(2).any(|p| p == ["--title", "title"]));
+    assert!(
+        args.windows(2)
+            .any(|p| p == ["--listen-on", "unix:/tmp/k/control.sock"])
+    );
+    assert!(
+        args.iter().all(|a| a != "__kitty_display"),
+        "the program to run is the caller's"
+    );
+}
+
+fn screen_on(background: Rgb) -> tsumugi_term::Screen {
+    tsumugi_term::Screen {
+        cols: 4,
+        rows: 1,
+        lines: vec![],
+        cursor: None,
+        background,
+    }
+}
+
+#[test]
+fn the_background_is_sent_once_and_again_only_when_it_changes_or_the_display_is_new() {
+    let (dark, light) = (
+        Rgb { r: 1, g: 2, b: 3 },
+        Rgb {
+            r: 200,
+            g: 201,
+            b: 202,
+        },
+    );
+    let mut frames = Frames::default();
+    let mut received = Vec::new();
+    let take = |frames: &mut Frames, screen: &tsumugi_term::Screen, received: &mut Vec<u8>| {
+        received.clear();
+        frames.present(screen, true, Some(received));
+        String::from_utf8(received.clone()).unwrap()
+    };
+    let first = take(&mut frames, &screen_on(dark), &mut received);
+    assert!(first.contains(&format!("\x1b]11;{}\x1b\\", dark.hex())));
+    assert!(first.starts_with("\x1b[?2026h") && first.ends_with("\x1b[?2026l"));
+    let second = take(&mut frames, &screen_on(dark), &mut received);
+    assert!(!second.contains("\x1b]11;"), "{second:?}");
+    assert!(
+        second.contains("\x1b[48;2;1;2;3m"),
+        "the frame itself is still whole"
+    );
+    let changed = take(&mut frames, &screen_on(light), &mut received);
+    assert!(changed.contains(&format!("\x1b]11;{}\x1b\\", light.hex())));
+    assert!(!take(&mut frames, &screen_on(light), &mut received).contains("\x1b]11;"));
+    frames.forget();
+    assert!(take(&mut frames, &screen_on(light), &mut received).contains("\x1b]11;"));
+}
+
+#[test]
+fn a_background_change_in_a_frame_that_a_newer_one_replaced_is_sent_again() {
+    let (dark, light) = (
+        Rgb { r: 1, g: 2, b: 3 },
+        Rgb {
+            r: 200,
+            g: 201,
+            b: 202,
+        },
+    );
+    let mut frames = Frames::default();
+    let mut received = Vec::new();
+    frames.present(&screen_on(dark), true, Some(&mut received));
+    // The pipe is full: the light frame waits, and the next one replaces it.
+    let mut full = Limited {
+        received: &mut Vec::new(),
+        allowance: 0,
+    };
+    frames.present(&screen_on(light), true, Some(&mut full));
+    frames.present(&screen_on(light), true, Some(&mut full));
+    frames.output.flush(&mut received).unwrap();
+    let written = String::from_utf8(received).unwrap();
+    assert!(
+        written.contains(&format!("\x1b]11;{}\x1b\\", light.hex())),
+        "the replaced frame's background change reaches kitty: {written:?}"
+    );
+    // Before the display has connected, a frame is only kept.
+    let mut frames = Frames::default();
+    frames.present(&screen_on(dark), true, None::<&mut Vec<u8>>);
+    frames.present(&screen_on(dark), true, None::<&mut Vec<u8>>);
+    let mut received = Vec::new();
+    frames.output.flush(&mut received).unwrap();
+    assert!(String::from_utf8(received).unwrap().contains("\x1b]11;"));
+}
