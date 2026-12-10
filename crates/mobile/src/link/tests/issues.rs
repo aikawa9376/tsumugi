@@ -53,9 +53,14 @@ async fn an_issue_is_saved_with_its_images_named_on_lines_of_their_own_once_ever
         ),
     ];
     let outcome = through_gateway_with(expected, |remote, identity| async move {
-        create_issue(&remote, &identity, new_issue("Please fix"), &images, || {
-            true
-        })
+        create_issue(
+            &remote,
+            &identity,
+            new_issue("Please fix"),
+            &images,
+            &[],
+            || true,
+        )
         .await
     })
     .await;
@@ -74,9 +79,14 @@ async fn a_refused_upload_saves_no_issue() {
         Answer::Failed { text: why.clone() },
     )];
     let outcome = through_gateway_with(expected, |remote, identity| async move {
-        create_issue(&remote, &identity, new_issue("Please fix"), &images, || {
-            true
-        })
+        create_issue(
+            &remote,
+            &identity,
+            new_issue("Please fix"),
+            &images,
+            &[],
+            || true,
+        )
         .await
     })
     .await;
@@ -105,6 +115,7 @@ async fn an_open_issue_is_edited_through_the_edit_ask_with_its_images_named_belo
             "Better title".into(),
             "Better words".into(),
             &images,
+            &[],
             || true,
         )
         .await
@@ -130,6 +141,7 @@ async fn an_edit_without_images_sends_its_words_as_they_are() {
             "an-id",
             "Title".into(),
             "Words\n".into(),
+            &[],
             &[],
             || true,
         )
@@ -157,6 +169,7 @@ async fn an_edit_the_work_machine_refuses_says_why() {
             "an-id",
             "Title".into(),
             String::new(),
+            &[],
             &[],
             || true,
         )

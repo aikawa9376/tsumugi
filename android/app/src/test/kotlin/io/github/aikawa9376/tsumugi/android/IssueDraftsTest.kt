@@ -163,4 +163,48 @@ class IssueDraftsTest {
         assertTrue(late[key]?.attachments?.images?.isEmpty() == true)
         assertFalse(late[key]?.attachments?.preparing == true)
     }
+
+    @Test
+    fun an_issue_keeps_files_beside_its_images_and_takes_each_out_by_its_own_kind() {
+        val file = DraftFile("spec.pdf", byteArrayOf(1))
+        val drafts = written().attach(key, picture).attachFile(key, file)
+        assertEquals(listOf(file), drafts[key]?.attachments?.files)
+        assertEquals(listOf(picture), drafts[key]?.attachments?.images)
+        assertEquals(listOf(picture), drafts.remove(key, file)[key]?.attachments?.images)
+        assertTrue(drafts.remove(key, file)[key]?.attachments?.files?.isEmpty() == true)
+        assertEquals(listOf(file), drafts.remove(key, picture)[key]?.attachments?.files)
+
+        val twice = drafts.attachFile(key, DraftFile("spec.pdf", byteArrayOf(1)))
+        assertEquals(listOf(file), twice[key]?.attachments?.files)
+        assertEquals("spec.pdf is already attached", twice[key]?.attachments?.problem)
+    }
+
+    @Test
+    fun the_files_of_an_issue_are_locked_while_it_is_sent_or_may_already_be_saved_and_stay_if_it_is_not_saved() {
+        val file = DraftFile("log.txt", byteArrayOf(1))
+        val ready = written().attachFile(key, file)
+        val sending = ready.sending(key)
+        assertFalse(sending.canChoose(key))
+        assertEquals(sending, sending.remove(key, file))
+        assertEquals(sending, sending.attachFile(key, DraftFile("b", byteArrayOf(2))))
+        val unsure = sending.settled(key, IssueOutcome.Unknown("lost"))
+        assertEquals(listOf(file), unsure.remove(key, file)[key]?.attachments?.files)
+        assertEquals(
+            listOf(file),
+            sending.settled(key, IssueOutcome.NotSaved("Update the work machine to attach files"))[key]?.attachments?.files,
+        )
+        assertNull(sending.settled(key, IssueOutcome.Saved)[key])
+        assertTrue(ready.canChoose(key))
+    }
+
+    @Test
+    fun an_issue_waits_for_the_file_being_read_before_it_is_saved() {
+        val preparing = written().preparingImage(key)
+        assertFalse(preparing.canSave(key, GroupKind.DIRECTORY, 25))
+        assertFalse(preparing.canChoose(key))
+        val read = preparing.attachFile(key, DraftFile("a", byteArrayOf(1)))
+        assertTrue(read.canSave(key, GroupKind.DIRECTORY, 25))
+        assertEquals("Too big", preparing.imageFailed(key, "Too big")[key]?.attachments?.problem)
+        assertTrue(preparing.imageFailed(key, "Too big")[key]?.attachments?.files?.isEmpty() == true)
+    }
 }

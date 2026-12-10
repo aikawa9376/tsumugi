@@ -129,11 +129,11 @@ internal fun App(
                     pickImage = { slot, source ->
                         screen.machine?.let { pickImage(ImageTarget.Issue(slot.key(it)), source) }
                     },
-                    removeImage = model::removeIssueImage,
+                    removeImage = model::removeIssueAttachment,
                 ),
                 onDraft = model::edit,
                 onPickImage = { session, source -> pickImage(ImageTarget.Prompt(session), source) },
-                onRemoveImage = model::removeImage,
+                onRemoveImage = model::removeAttachment,
                 onSend = model::send,
                 onAllowAnotherSend = model::allowAnotherSend,
                 onChoose = model::choose,

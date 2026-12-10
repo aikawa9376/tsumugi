@@ -161,4 +161,74 @@ class DraftsTest {
         assertFalse(failed[session].preparingImage)
         assertTrue(failed.canSend(message))
     }
+
+    @Test
+    fun a_file_alone_can_be_sent_and_taken_out_of_the_draft_again() {
+        val file = DraftFile("notes.md", byteArrayOf(1))
+        val drafts = Drafts().attachFile(session, file)
+
+        assertEquals(listOf(file), drafts[session].files)
+        assertTrue(drafts.canSend(message))
+        assertTrue(drafts.canSend(wait))
+        assertFalse(drafts.remove(session, file).canSend(message))
+        assertTrue(drafts.remove(session, file)[session].files.isEmpty())
+    }
+
+    @Test
+    fun a_file_and_an_image_are_taken_out_by_their_own_kind() {
+        val file = DraftFile("a.txt", byteArrayOf(1))
+        val image = DraftImage("image/png", byteArrayOf(2))
+        val both = Drafts().attach(session, image).attachFile(session, file)
+
+        assertEquals(listOf(image), both.remove(session, file)[session].images)
+        assertEquals(listOf(file), both.remove(session, image)[session].files)
+    }
+
+    @Test
+    fun the_same_file_is_not_attached_twice_and_a_fifth_is_left_out() {
+        val file = DraftFile("a.txt", byteArrayOf(1))
+        val once = Drafts().attachFile(session, file).attachFile(session, DraftFile("a.txt", byteArrayOf(1)))
+        assertEquals(listOf(file), once[session].files)
+        assertEquals("a.txt is already attached", once[session].attachments.problem)
+        // The same name with other words is another file.
+        assertEquals(2, once.attachFile(session, DraftFile("a.txt", byteArrayOf(2)))[session].files.size)
+
+        val files = (1..5).map { DraftFile("f$it", byteArrayOf(it.toByte())) }
+        val full = files.fold(Drafts()) { drafts, next -> drafts.attachFile(session, next) }
+        assertEquals(files.take(4), full[session].files)
+        assertEquals("Up to 4 files can be attached", full[session].attachments.problem)
+    }
+
+    @Test
+    fun the_chooser_is_open_while_either_kind_has_room_and_not_during_a_send() {
+        val images = (1..4).map { DraftImage("image/jpeg", byteArrayOf(it.toByte())) }
+        val imagesFull = images.fold(Drafts()) { drafts, image -> drafts.attach(session, image) }
+        assertFalse(imagesFull.canAttach(session))
+        assertTrue(imagesFull.canChoose(session))
+
+        val files = (1..4).map { DraftFile("f$it", byteArrayOf(it.toByte())) }
+        val everythingFull = files.fold(imagesFull) { drafts, file -> drafts.attachFile(session, file) }
+        assertFalse(everythingFull.canChoose(session))
+
+        assertFalse(Drafts().attachFile(session, files[0]).sending(message).canChoose(session))
+        assertFalse(Drafts().preparingImage(session).canChoose(session))
+    }
+
+    @Test
+    fun files_are_locked_while_sending_and_stay_for_another_try_until_delivery_is_confirmed() {
+        val file = DraftFile("a.txt", byteArrayOf(1))
+        val elsewhere = SessionKey("other machine", "a")
+        val sending = Drafts().attachFile(elsewhere, file).attachFile(session, file).edit(session, "look").sending(wait)
+
+        assertEquals(sending[session], sending.remove(session, file)[session])
+        assertEquals(listOf(file), sending.attachFile(session, DraftFile("b.txt", byteArrayOf(9)))[session].files)
+        for (failure in listOf(Delivery.NotSent("Update the work machine to attach files"), Delivery.Refused("moved on"), Delivery.Unknown("lost"))) {
+            val retained = sending.settled(wait, failure)
+            assertEquals(listOf(file), retained[session].files)
+            assertEquals("look", retained[session].text)
+        }
+        val sent = sending.settled(wait, Delivery.Sent)
+        assertTrue(sent[session].files.isEmpty())
+        assertEquals(listOf(file), sent[elsewhere].files)
+    }
 }

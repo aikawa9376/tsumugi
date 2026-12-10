@@ -9,7 +9,7 @@ use tsumugi_model::project::{Project, task_title};
 use tsumugi_model::{LocalIssue, LocalIssueState, NewLocalIssue, Priority, SessionId, State};
 use tsumugi_protocol::WorkSnapshot;
 
-use crate::PromptImage;
+use crate::{PromptFile, PromptImage};
 
 /// What a group of issues belongs to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
@@ -151,6 +151,9 @@ pub struct NewIssue {
     /// Kept on the work machine before the issue is saved, and named below
     /// its request.
     pub images: Vec<PromptImage>,
+    /// Kept to outlast the issue's request, and named below it after the
+    /// images.
+    pub files: Vec<PromptFile>,
 }
 
 /// New words for an issue that is still open.
@@ -163,6 +166,9 @@ pub struct IssueChange {
     /// Kept on the work machine before the words are changed, and named
     /// below them.
     pub images: Vec<PromptImage>,
+    /// Kept to outlast the issue's request, and named below the words after
+    /// the images.
+    pub files: Vec<PromptFile>,
 }
 
 /// An id for an issue about to be saved.
@@ -1196,6 +1202,7 @@ mod tests {
             title: title.into(),
             body: "Why".into(),
             images: Vec::new(),
+            files: Vec::new(),
         }
     }
 
@@ -1205,6 +1212,7 @@ mod tests {
             title: title.into(),
             body: "Why".into(),
             images: Vec::new(),
+            files: Vec::new(),
         }
     }
 

@@ -17,19 +17,22 @@ use tsumugi_model::{Agent, Session};
 use tsumugi_net::{Channel, Remote};
 use tsumugi_protocol::client::Frames;
 use tsumugi_protocol::{
-    Answer, Ask, Change, CommandsSight, DetailsChange, Event, Hello, MutationStamp, MutationState,
-    PHONE_LOGIN, PROFILE_USAGE, PhoneLoginAsk, PromptChange, QUESTION_ANSWER, QUESTIONS_ANSWER,
-    QUEUE_NOW, QuestionAnswer, QuestionReply, RemoteInfo, Request, SESSION_STATES, SPOKEN,
-    SessionState, Sight, Version, WorkSnapshot, agree, decode, encode,
+    Answer, Ask, Change, CommandsSight, DetailsChange, Event, Hello, KEEP_FILE,
+    MAX_KEPT_FILE_BYTES, MutationStamp, MutationState, PHONE_LOGIN, PROFILE_USAGE, PhoneLoginAsk,
+    PromptChange, QUESTION_ANSWER, QUESTIONS_ANSWER, QUEUE_NOW, QuestionAnswer, QuestionReply,
+    RemoteInfo, Request, SESSION_STATES, SPOKEN, SessionState, Sight, Version, WorkSnapshot, agree,
+    decode, encode,
 };
 
 mod issues;
 
 pub use issues::{create_issue, edit_issue, hide_issue, move_issue};
 
-use crate::OutgoingPrompt;
+use tsumugi_model::references::with_references;
+
 use crate::reply::{Outcome, settled};
 use crate::sessions::{self, SessionDetail, SessionEntry};
+use crate::{OutgoingPrompt, PromptFile};
 
 /// How long a work host has to say hello, or to answer what it is asked.
 const STEP: Duration = Duration::from_secs(10);
@@ -39,6 +42,8 @@ const NOTIFICATION_IDLE: Duration = Duration::from_secs(300);
 const OUTCOME: Duration = Duration::from_secs(30);
 // Base64 and the inner request envelope must fit the host's 1 MiB mutation limit.
 pub(crate) const MAX_PROMPT_IMAGE_BYTES: u32 = 750 * 1024;
+/// The most bytes of a file one upload carries: what the work host keeps.
+pub(crate) const MAX_PROMPT_FILE_BYTES: u32 = MAX_KEPT_FILE_BYTES;
 
 /// Why the phone is not connected.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -644,6 +649,9 @@ pub async fn send_prompt(
 ) -> Outcome {
     let applied = async {
         let (mut work, epoch) = open_mutation(remote, identity).await?;
+        // Every file is checked before anything is uploaded, so a refusal
+        // leaves nothing kept on the work machine.
+        check_files(work.version, &prompt.files)?;
         let mut paths = Vec::with_capacity(prompt.images.len());
         for image in &prompt.images {
             check_current(&mut still_current)?;
@@ -651,7 +659,10 @@ pub async fn send_prompt(
                 keep_image(&mut work, stamp(identity, epoch), &image.mime, &image.bytes).await?;
             paths.push(path);
         }
-        let request = submit(&prompt.session, agent, prompt.wait, &prompt.text, paths);
+        check_current(&mut still_current)?;
+        let files = keep_files(&mut work, identity, epoch, &prompt.files, false).await?;
+        let text = with_references(&prompt.text, &files);
+        let request = submit(&prompt.session, agent, prompt.wait, &text, paths);
         check_current(still_current)?;
         apply(&mut work, stamp(identity, epoch), request)
             .await
@@ -789,16 +800,73 @@ async fn keep_image(
         return Err(not_sent("The attachment is too large to upload"));
     }
     let data = base64::engine::general_purpose::STANDARD.encode(bytes);
+    let ask = Ask::KeepImage {
+        mime: mime.into(),
+        data,
+    };
+    keep(work, stamp, ask, "image").await
+}
+
+/// Why none of `files` can be uploaded to a work host speaking `version`:
+/// one before [`KEEP_FILE`] cannot read the ask, and a file beyond the limit
+/// does not fit in one.
+pub(crate) fn check_files(version: Version, files: &[PromptFile]) -> Result<(), Outcome> {
+    if files.is_empty() {
+        return Ok(());
+    }
+    if version < KEEP_FILE {
+        return Err(not_sent("Update the work machine to attach files"));
+    }
+    match files
+        .iter()
+        .find(|file| file.bytes.len() > MAX_PROMPT_FILE_BYTES as usize)
+    {
+        Some(file) => Err(not_sent(format!(
+            "{} is larger than the {} KiB limit for attached files",
+            file.name,
+            MAX_PROMPT_FILE_BYTES / 1024
+        ))),
+        None => Ok(()),
+    }
+}
+
+/// Keep each of `files` on the work machine, in order, for as long as the
+/// prompt lasts or, with `persist`, as long as the work host keeps its data,
+/// and answer where each was kept.
+pub(crate) async fn keep_files(
+    work: &mut Work,
+    identity: &RemoteInfo,
+    epoch: u64,
+    files: &[PromptFile],
+    persist: bool,
+) -> Result<Vec<PathBuf>, Outcome> {
+    check_files(work.version, files)?;
+    let mut paths = Vec::with_capacity(files.len());
+    for file in files {
+        let ask = Ask::KeepFile {
+            name: file.name.clone(),
+            data: base64::engine::general_purpose::STANDARD.encode(&file.bytes),
+            persist,
+        };
+        paths.push(keep(work, stamp(identity, epoch), ask, "file").await?);
+    }
+    Ok(paths)
+}
+
+/// Send an ask that keeps something, and read where it was kept.
+async fn keep(
+    work: &mut Work,
+    stamp: MutationStamp,
+    ask: Ask,
+    what: &str,
+) -> Result<PathBuf, Outcome> {
     let request = Request::Ask {
         asked: 1,
-        ask: Box::new(Ask::KeepImage {
-            mime: mime.into(),
-            data,
-        }),
+        ask: Box::new(ask),
     };
     let status = apply(work, stamp, request)
         .await
-        .map_err(|error| not_sent(format!("Could not upload the image: {error}")))?;
+        .map_err(|error| not_sent(format!("Could not upload the {what}: {error}")))?;
     match status {
         MutationState::Result { answer } => match *answer {
             Answer::Kept { path } => return Ok(path),
@@ -808,9 +876,9 @@ async fn keep_image(
         MutationState::Rejected { text } => return Err(not_sent(text)),
         _ => {}
     }
-    Err(not_sent(
-        "The work machine did not confirm the image upload",
-    ))
+    Err(not_sent(format!(
+        "The work machine did not confirm the {what} upload"
+    )))
 }
 
 pub async fn open_bot(
@@ -1026,8 +1094,9 @@ mod tests {
     }
 
     #[cfg(unix)]
-    mod images;
+    mod files;
     #[cfg(unix)]
+    mod images;
     mod issues;
     use tsumugi_model::State;
     use tsumugi_model::testing::session;
