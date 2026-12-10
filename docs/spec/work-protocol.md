@@ -93,7 +93,7 @@ with older hosts.
 - suggested prompts are read only for the sessions a window asks for
 - a window that speaks an older version is not sent suggested prompts
 - a window that speaks an older version is not sent the rollup of a session's timeline
-- a window that speaks the rollup version is sent it with the session's details
+- a window that speaks the rollup version and shows the session is sent it, and one that shows another session is not
 - a payload written before the rollup existed still reads, and has none
 - clients without the timeline rollup can still speak to the work host
 - a window that reads appends is sent only what a transcript gained

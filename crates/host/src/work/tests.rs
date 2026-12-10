@@ -1816,3 +1816,30 @@ fn turn_snapshots_are_sent_only_to_windows_that_can_read_them() {
     assert!(to(B, sent.clone()).is_empty());
     assert!(to(WindowId(3), sent).is_empty());
 }
+
+#[test]
+fn the_rollup_is_sent_only_to_windows_that_speak_it_and_show_the_session() {
+    let mut host = Host::default();
+    for (window, version, session) in [
+        (A, tsumugi_protocol::TIMELINE_ROLLUP.0, "a"),
+        (B, tsumugi_protocol::KEEP_FILE.0, "a"),
+        (WindowId(3), tsumugi_protocol::TIMELINE_ROLLUP.0, "b"),
+    ] {
+        host.handle(window, hello(&[version]));
+        host.handle(
+            window,
+            Request::Watch(Box::new(Sight {
+                session: Some(session.into()),
+                ..Default::default()
+            })),
+        );
+    }
+    let change = DetailsChange::TimelineRollup {
+        session: "a".into(),
+        rollup: Some(tsumugi_model::timeline::rollup::Rollup::default()),
+    };
+    let sent = host.record([change.clone()]);
+    assert_eq!(changes(to(A, sent.clone()).pop()), vec![change]);
+    assert!(to(B, sent.clone()).is_empty());
+    assert!(to(WindowId(3), sent).is_empty());
+}

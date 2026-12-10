@@ -490,9 +490,9 @@ listed, the rest said by a count. A session with nothing below it has no
 rollup, and its Timeline is as before.
 
 A summary bar on top counts the nodes that are running, done, waiting,
-blocked, failed and awaiting the user, over everything below the session
-within those levels, the ones left out of the list included, and leaves out
-what is zero. Each node below is a card: its kind, its title, how it stands,
+blocked, failed and awaiting the user, over everything listed below the
+session and the finished nodes left out of the list, and leaves out what is
+zero. Each node below is a card: its kind, its title, how it stands,
 the share completed with a bar, how long it has taken until it ended or until
 now, and how many nodes are below it. A task's title is its issue's, a
 session's its name. How a node stands is one of:
@@ -547,9 +547,9 @@ completed; and not started otherwise.
 - a task queued by a bot's Home Chat that ended is below the bot's current Home Chat
 - a task not yet led is a waiting node of its own, with no session
 - a session reached twice, or by a cycle, is listed once
-- the rollup stops four levels down, and the summary counts what is within those levels
+- the rollup stops four levels down
 - only the eight newest finished children of a node are listed, the rest counted in the node
-- the summary counts the nodes left out, and leaves out what is zero
+- the summary counts the finished nodes left out of the list, and leaves out what is zero
 - a node's standing is read from its session's state, its issue's state and its agent's tasks
 - a node's share is that of its agent's tasks, and a done node's is whole
 - a session with nothing below it has no rollup

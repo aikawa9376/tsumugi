@@ -205,7 +205,8 @@ mod tests {
 
     #[test]
     fn a_rollup_written_without_its_optional_parts_reads() {
-        let text = r#"{"summary":{},"nodes":[{"kind":"task","id":"i","title":"t","standing":"waiting"}]}"#;
+        let text =
+            r#"{"summary":{},"nodes":[{"kind":"task","id":"i","title":"t","standing":"waiting"}]}"#;
         let rollup: Rollup = serde_json::from_str(text).unwrap();
         assert_eq!(rollup.nodes[0].standing, Standing::Waiting);
         assert!(rollup.nodes[0].children.is_empty());
@@ -242,6 +243,9 @@ mod tests {
         for standing in [Standing::Done, Standing::Done, Standing::AwaitingUser] {
             summary.count(standing);
         }
-        assert_eq!((summary.done, summary.awaiting_user, summary.total()), (2, 1, 3));
+        assert_eq!(
+            (summary.done, summary.awaiting_user, summary.total()),
+            (2, 1, 3)
+        );
     }
 }

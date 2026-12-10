@@ -26,10 +26,12 @@ mod requesters;
 pub use bots::BotChange;
 pub use projects::Claim;
 pub use requesters::{Asker, KeptRequester};
+pub use stamps::Stamp;
 pub use workers::Hints;
 mod resources;
 mod saved_commands;
 mod schedules;
+mod stamps;
 mod syncs;
 mod turn_snapshots;
 mod workers;
@@ -1477,7 +1479,7 @@ mod tests {
         (dir, store)
     }
 
-    fn new(parent: Option<SessionId>, name: &str) -> NewSession {
+    pub(super) fn new(parent: Option<SessionId>, name: &str) -> NewSession {
         NewSession {
             parent,
             agent: Agent::Claude,

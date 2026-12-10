@@ -196,11 +196,7 @@ impl Shown {
         }
         let reads_suggestions = version >= SUGGESTIONS;
         let reads_turn_snapshots = version >= tsumugi_protocol::TURN_SNAPSHOTS;
-        let reads_rollup = version >= tsumugi_protocol::TIMELINE_ROLLUP;
         for read in work.0.details.sessions.values_mut() {
-            if !reads_rollup {
-                read.rollup = None;
-            }
             if !reads_suggestions {
                 read.suggestions = None;
             }
@@ -215,7 +211,7 @@ impl Shown {
             reads_appends: version >= TRANSCRIPT_APPEND,
             reads_suggestions,
             reads_turn_snapshots,
-            reads_rollup,
+            reads_rollup: version >= tsumugi_protocol::TIMELINE_ROLLUP,
             ..Self::default()
         }
     }
@@ -776,7 +772,10 @@ impl Host {
             })
             .filter(|change| {
                 reads_rollup
-                    || !matches!(change, Change::Details(DetailsChange::TimelineRollup { .. }))
+                    || !matches!(
+                        change,
+                        Change::Details(DetailsChange::TimelineRollup { .. })
+                    )
             })
             .map(|mut change| {
                 if let (false, Change::Tree(TreeChange::Schedules { schedules })) =
