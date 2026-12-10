@@ -424,8 +424,8 @@ mod tests {
         assert!(!bound.is_empty());
         for (_, keys, name) in bound {
             let action: Action = name.parse().unwrap();
-            // The window routes these actions itself, including guide
-            // generation for the active diff.
+            // The window owns focus, transfers to other viewers and the
+            // request for the AI recipe of the diff tab's change.
             if matches!(
                 action,
                 Action::KeysHelp

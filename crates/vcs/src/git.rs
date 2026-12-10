@@ -403,11 +403,9 @@ pub(crate) async fn guide_file(
             program: "git".into(),
             stderr: format!("cannot read {}: {error}", change.path),
         };
-        let metadata = tokio::fs::symlink_metadata(&file)
-            .await
-            .map_err(read_error)?;
+        let metadata = std::fs::symlink_metadata(&file).map_err(read_error)?;
         return if metadata.is_symlink() {
-            let target = tokio::fs::read_link(file).await.map_err(read_error)?;
+            let target = std::fs::read_link(file).map_err(read_error)?;
             let target = target.to_string_lossy();
             Ok((
                 added(&change.path, target.as_bytes(), lines),
