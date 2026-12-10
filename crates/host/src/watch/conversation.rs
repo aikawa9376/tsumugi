@@ -3,57 +3,147 @@
 //! its links, the small copies of its images, and what it told other
 //! sessions through Tsumugi; the human transcript for conversation views.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use tsumugi_agents::ConversationReader;
 use tsumugi_model::links::Links;
-use tsumugi_model::{ConversationStats, Session};
+use tsumugi_model::{ConversationStats, Session, SessionId};
 use tsumugi_protocol::{ConversationRead, DetailsChange, TranscriptRead};
 
 use super::{Watched, shown_sessions};
 use crate::pictures::{self, Thumbs};
+use crate::work::Seen;
 
 type Reader = Box<dyn ConversationReader>;
 
+struct Held {
+    key: Key,
+    reader: Reader,
+    last: Option<Sample>,
+    images: Vec<(String, Option<pictures::Stamp>)>,
+    had_permission: bool,
+}
+
+#[derive(Clone, Default, PartialEq)]
+struct Sample {
+    stamp: Option<u64>,
+    sights: Vec<u64>,
+    again: u64,
+    question: Option<(String, serde_json::Value)>,
+    notes: Option<(SessionId, [Option<pictures::Stamp>; 2])>,
+}
+
+fn needs_read(last: Option<&Sample>, now: &Sample) -> bool {
+    now.stamp.is_none() || last != Some(now)
+}
+
 pub(super) async fn watch(mut watched: Watched) {
-    // A reader for each conversation shown, kept while it is.
-    let mut held: Vec<(Key, Reader)> = Vec::new();
+    let mut readers = HashMap::<String, Held>::new();
     let mut thumbs = Thumbs::new();
     loop {
         let seen = watched.seen();
-        let sessions = watched.host().work().tree().sessions().to_vec();
-        let shown = conversation_sessions(&seen, &sessions);
-        held.retain(|(key, _)| shown.iter().any(|(s, _, _)| Key::of(s) == *key));
+        let again = watched.read_request();
+        let shown = if seen.iter().any(|s| !s.sight.conversations.is_empty()) {
+            conversation_sessions(&seen, watched.host().work().tree().sessions())
+        } else {
+            conversation_sessions(&seen, &[])
+        };
+        readers.retain(|id, held| {
+            shown
+                .iter()
+                .any(|(s, _, _)| id == &s.id && held.key == Key::of(s))
+        });
+        let mut notes = None;
         for (s, overview, transcript) in shown {
-            let transcript_shown = transcript;
             let reads_question = transcript && crate::questions::supported(s.agent);
-            let key = Key::of(&s);
-            let at = held.iter().position(|(was, _)| *was == key);
-            let reader = match at {
-                Some(at) => Some(held.remove(at).1),
-                None if !has_transcript(&s) => None,
-                None => match crate::programs::of_session(&s).await {
-                    Ok(started) => tsumugi_agents::adapter(s.agent).transcript(
-                        &started,
-                        &crate::paths::home(),
-                        &s,
-                    ),
-                    Err(_) => None,
+            let mut held = match readers.remove(&s.id) {
+                Some(held) => held,
+                None => {
+                    let reader = if has_transcript(&s) {
+                        match crate::programs::of_session(&s).await {
+                            Ok(started) => tsumugi_agents::adapter(s.agent).transcript(
+                                &started,
+                                &crate::paths::home(),
+                                &s,
+                            ),
+                            Err(_) => None,
+                        }
+                    } else {
+                        None
+                    };
+                    let Some(reader) = reader else {
+                        // A local picker can appear before any conversation exists.
+                        if reads_question {
+                            watched.record([question_change(&s, Vec::new()).await]);
+                        }
+                        continue;
+                    };
+                    Held {
+                        key: Key::of(&s),
+                        reader,
+                        last: None,
+                        images: Vec::new(),
+                        had_permission: false,
+                    }
+                }
+            };
+
+            if transcript {
+                let request = crate::permissions::shown(&s).await;
+                let had = std::mem::replace(&mut held.had_permission, request.is_some());
+                if request.is_some() || had {
+                    watched.record([DetailsChange::Permission {
+                        session: s.id.clone(),
+                        request,
+                    }]);
+                }
+            }
+
+            let sample = Sample {
+                stamp: held.reader.stamp(),
+                sights: seen
+                    .iter()
+                    .filter(|w| {
+                        w.sight.session.as_ref() == Some(&s.id)
+                            || w.sight.conversations.contains(&s.id)
+                    })
+                    .map(|w| w.conversation_sight)
+                    .collect(),
+                again,
+                question: transcript
+                    .then(|| crate::asked::for_transcript(&s))
+                    .flatten(),
+                notes: if overview {
+                    s.delegation
+                        .map(|record| (record, *notes.get_or_insert_with(notes_stamp)))
+                } else {
+                    None
                 },
             };
-            let Some(reader) = reader else {
+            if !needs_read(held.last.as_ref(), &sample)
+                && !held
+                    .images
+                    .iter()
+                    .any(|(path, was)| pictures::stamp(Path::new(path)) != *was)
+            {
+                // The terminal can change without a write to the transcript.
                 if reads_question {
-                    let mut messages = Vec::new();
-                    crate::asked::complete(&s, &mut messages);
-                    watched.record([question_change(&s, &messages).await]);
+                    let messages = held.reader.messages();
+                    watched.record([question_change(&s, messages).await]);
                 }
+                readers.insert(s.id, held);
                 continue;
-            };
+            }
+
+            // Keep the input stamp from before the read, so an append during
+            // the read still calls for the next one.
+            held.last = Some(sample);
             let mut kept = std::mem::take(&mut thumbs);
             let read = crate::environment::spawn_blocking(move || {
-                let mut reader = reader;
-                let (links, stats) = sample_conversation(&mut *reader, overview);
+                let reader = &mut held.reader;
+                let (links, stats) = sample_conversation(&mut **reader, overview);
                 let messages = transcript.then(|| {
                     let messages = reader.messages();
                     let pictures = crate::transcript_pictures::kept(
@@ -63,16 +153,24 @@ pub(super) async fn watch(mut watched: Watched) {
                     (messages, pictures, reader.queued())
                 });
                 let links = links.map(|mut links| {
+                    held.images = links
+                        .images
+                        .iter()
+                        .map(|f| (f.path.clone(), pictures::stamp(Path::new(&f.path))))
+                        .collect();
                     pictures::refresh_thumbs(&mut links.images, &mut kept);
                     links
                 });
-                (reader, links, stats, kept, messages)
+                if !overview {
+                    held.images.clear();
+                }
+                (held, links, stats, kept, messages)
             })
             .await;
-            if let Ok((reader, links, stats, kept, messages)) = read {
+            if let Ok((held, links, stats, kept, messages)) = read {
                 super::models::note(&s.id, stats.model.as_deref());
                 thumbs = kept;
-                held.push((key, reader));
+                readers.insert(s.id.clone(), held);
                 let mut changes = vec![DetailsChange::Conversation {
                     session: s.id.clone(),
                     conversation: ConversationRead {
@@ -80,17 +178,11 @@ pub(super) async fn watch(mut watched: Watched) {
                         stats,
                     },
                 }];
-                if transcript_shown {
-                    changes.push(DetailsChange::Permission {
-                        session: s.id.clone(),
-                        request: crate::permissions::shown(&s).await,
-                    });
-                }
                 if let Some((mut messages, pictures, queued)) = messages {
-                    crate::asked::complete(&s, &mut messages);
                     if reads_question {
-                        changes.push(question_change(&s, &messages).await);
+                        changes.push(question_change(&s, messages.clone()).await);
                     }
+                    crate::asked::complete(&s, &mut messages);
                     changes.push(DetailsChange::Transcript {
                         session: s.id.clone(),
                         transcript: TranscriptRead {
@@ -108,35 +200,39 @@ pub(super) async fn watch(mut watched: Watched) {
             }
         }
         watched
-            .wait(Duration::from_secs(2), |seen| {
+            .wait_since(Duration::from_secs(2), &seen, |seen| {
                 seen.iter()
-                    .map(|s| {
-                        (
-                            s.session.as_ref().map(Key::of),
-                            s.sight.overview,
-                            s.sight.conversations.clone(),
-                        )
-                    })
+                    .map(|s| (s.conversation_sight, s.session.as_ref().map(Key::of)))
                     .collect::<Vec<_>>()
             })
             .await;
     }
 }
 
+/// The question the host can answer for `session`, read from its
+/// conversation `messages` and terminal.
 async fn question_change(
     session: &Session,
-    messages: &[tsumugi_model::conversation::Message],
+    mut messages: Vec<tsumugi_model::conversation::Message>,
 ) -> DetailsChange {
+    crate::asked::complete(session, &mut messages);
     DetailsChange::Question {
         session: session.id.clone(),
-        question: crate::questions::shown(session, messages).await,
+        question: crate::questions::shown(session, &messages).await,
     }
 }
 
-fn conversation_sessions(
-    seen: &[crate::work::Seen],
-    sessions: &[Session],
-) -> Vec<(Session, bool, bool)> {
+/// Delegation messages can change without an agent writing to its transcript.
+fn notes_stamp() -> [Option<pictures::Stamp>; 2] {
+    use crate::delegation::app;
+    let db = app::database(&app::root());
+    [
+        pictures::stamp(&db),
+        pictures::stamp(&db.with_extension("sqlite3-wal")),
+    ]
+}
+
+fn conversation_sessions(seen: &[Seen], sessions: &[Session]) -> Vec<(Session, bool, bool)> {
     let mut shown: Vec<_> = shown_sessions(seen, |_| true)
         .into_iter()
         .map(|(s, overview)| (s, overview, false))
@@ -195,7 +291,7 @@ async fn overview_changes(
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Key {
     agent: tsumugi_model::Agent,
-    cwd: std::path::PathBuf,
+    cwd: PathBuf,
     session_id: String,
 }
 
@@ -230,6 +326,39 @@ fn sample_conversation(
 mod tests {
     use super::*;
     use tsumugi_model::testing::session;
+
+    #[test]
+    fn a_conversation_is_read_for_a_changed_stamp_or_sight_and_without_a_stamp() {
+        let now = Sample {
+            stamp: Some(12),
+            sights: vec![1],
+            ..Sample::default()
+        };
+        assert!(needs_read(None, &now));
+        assert!(!needs_read(Some(&now), &now));
+        let changed = Sample {
+            stamp: Some(13),
+            ..now.clone()
+        };
+        assert!(needs_read(Some(&now), &changed));
+        let opened = Sample {
+            sights: vec![1, 2],
+            ..now.clone()
+        };
+        assert!(needs_read(Some(&now), &opened));
+        let reopened = Sample {
+            sights: vec![3],
+            ..now.clone()
+        };
+        assert!(needs_read(Some(&now), &reopened));
+        let requested = Sample {
+            again: 1,
+            ..now.clone()
+        };
+        assert!(needs_read(Some(&now), &requested));
+        let unknown = Sample { stamp: None, ..now };
+        assert!(needs_read(Some(&unknown), &unknown));
+    }
 
     #[test]
     fn conversation_stats_refresh_on_changes_and_log_without_overview_links() {
@@ -285,6 +414,7 @@ mod tests {
                 conversations: ["a".into(), "b".into()].into(),
                 ..Default::default()
             },
+            ..Default::default()
         }];
         assert_eq!(
             conversation_sessions(&seen, &[a.clone(), b.clone()]),

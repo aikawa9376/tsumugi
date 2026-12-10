@@ -22,6 +22,14 @@ struct Question {
     told: Instant,
 }
 
+impl Question {
+    fn over(&self, session: &Session, now: Instant) -> bool {
+        session.rest.is_some()
+            || (session.state != State::Waiting(Wait::Input)
+                && now.duration_since(self.told) > GRACE)
+    }
+}
+
 /// The question each session was last told of, by the session's id.
 #[derive(Debug, Default)]
 pub struct Asked {
@@ -72,10 +80,7 @@ impl Asked {
             .iter()
             .filter_map(|m| m.tool.as_ref())
             .any(|t| t.id == question.call);
-        let over = session.rest.is_some()
-            || (session.state != State::Waiting(Wait::Input)
-                && now.duration_since(question.told) > GRACE);
-        if held || over {
+        if held || question.over(session, now) {
             self.by_session.remove(&session.id);
             return;
         }
@@ -114,6 +119,19 @@ pub fn pending(session: &str) -> Option<(String, Value)> {
             .by_session
             .get(session)
             .map(|question| (question.call.clone(), question.input.clone()))
+    })
+}
+
+/// A hook question the transcript may need even when its file did not change.
+pub(crate) fn for_transcript(session: &Session) -> Option<(String, Value)> {
+    with(|asked| {
+        let question = asked.by_session.get(&session.id)?;
+        if question.over(session, Instant::now()) {
+            asked.forget(&session.id);
+            return None;
+        }
+        (session.state == State::Waiting(Wait::Input))
+            .then(|| (question.call.clone(), question.input.clone()))
     })
 }
 
@@ -229,6 +247,24 @@ mod tests {
         let mut messages = Vec::new();
         asked.complete(&waiting(), &mut messages, now, 0);
         assert_eq!(messages[0].tool.as_ref().unwrap().id, "toolu_2");
+    }
+
+    #[test]
+    fn a_hook_question_updates_the_transcript_as_waiting_starts_and_ends() {
+        let id = "waiting-transcript";
+        let session = session(id).state(State::Waiting(Wait::Input)).build();
+        let working = Session {
+            state: State::Working,
+            ..session.clone()
+        };
+        ask(id, "toolu_transcript", input());
+        assert_eq!(for_transcript(&working), None);
+        assert_eq!(
+            for_transcript(&session),
+            Some(("toolu_transcript".into(), input()))
+        );
+        answered(id, "toolu_transcript");
+        assert_eq!(for_transcript(&session), None);
     }
 
     #[test]

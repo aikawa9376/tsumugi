@@ -1,114 +1,227 @@
 //! The live processes of a terminal agent session, and stopping one.
 
-use std::collections::HashSet;
-use std::path::PathBuf;
+use std::collections::{HashMap, HashSet};
+use std::ffi::{OsStr, OsString};
+use std::path::{Path, PathBuf};
 
 use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, UpdateKind};
 use tsumugi_model::Session;
-use tsumugi_model::config::{format_command, parse_command};
+use tsumugi_model::config::format_command;
 
 pub use tsumugi_model::Process;
+
+type ProcessKey = (Pid, u64);
 
 #[derive(Default)]
 pub struct Sampler {
     system: sysinfo::System,
+    owners: HashMap<ProcessKey, Option<String>>,
 }
 
 impl Sampler {
-    fn refresh(&mut self) -> Vec<Process> {
-        self.system.refresh_processes_specifics(
-            ProcessesToUpdate::All,
-            true,
-            ProcessRefreshKind::nothing()
-                .with_cmd(UpdateKind::Always)
-                .with_exe(UpdateKind::Always)
-                .with_environ(UpdateKind::OnlyIfNotSet)
-                .with_cwd(UpdateKind::Always)
-                .with_memory(),
-        );
-        self.system
+    fn refresh_owners(&mut self) {
+        self.owners.retain(|&(pid, started), _| {
+            self.system
+                .process(pid)
+                .is_some_and(|p| p.start_time() == started)
+        });
+        let missing: Vec<_> = self
+            .system
             .processes()
-            .iter()
-            .map(|(pid, p)| {
-                let pid = pid.as_u32();
-                let args: Vec<String> = p
-                    .cmd()
-                    .iter()
-                    .map(|s| s.to_string_lossy().into_owned())
-                    .collect();
-                Process {
-                    key: format!("\0process:{pid}:{}", p.start_time()),
-                    pid,
-                    parent: p.parent().map(|p| p.as_u32()),
-                    name: p.name().to_string_lossy().into_owned(),
-                    command: format_command(&args),
-                    executable: p
-                        .exe()
-                        .map(PathBuf::from)
-                        .or_else(|| args.first().map(PathBuf::from)),
-                    cwd: p.cwd().map(PathBuf::from),
-                    memory: p.memory(),
-                    started_secs: p.start_time(),
-                    zombie: p.status() == sysinfo::ProcessStatus::Zombie,
-                    owner: p
-                        .environ()
-                        .iter()
-                        .filter_map(|s| s.to_str())
-                        .find_map(|s| s.strip_prefix("FELIS_SESSION_ID=").map(str::to_owned)),
-                }
-            })
-            .collect()
+            .values()
+            .map(|p| (p.pid(), p.start_time()))
+            .filter(|key| !self.owners.contains_key(key))
+            .collect();
+        read_owners(&missing, &mut self.owners);
     }
 
-    pub fn sample(&mut self, session: &Session) -> Vec<Process> {
-        associated(&self.refresh(), session)
+    fn owner(&self, key: ProcessKey) -> Option<&str> {
+        self.owners.get(&key).and_then(Option::as_deref)
+    }
+
+    fn scan(&mut self, kind: ProcessRefreshKind) {
+        self.system
+            .refresh_processes_specifics(ProcessesToUpdate::All, true, kind.without_tasks());
+        self.refresh_owners();
+    }
+
+    fn groups(&self, sessions: &[Session]) -> Vec<Vec<ProcessKey>> {
+        let links: Vec<_> = self
+            .system
+            .processes()
+            .values()
+            .map(|p| ProcessLink {
+                pid: p.pid().as_u32(),
+                parent: p.parent().map(Pid::as_u32),
+                started_secs: p.start_time(),
+                owner: self.owner((p.pid(), p.start_time())),
+            })
+            .collect();
+        associated_by_session(&links, sessions)
+    }
+
+    fn row(&self, key @ (pid, started): ProcessKey) -> Option<Process> {
+        let p = self.system.process(pid)?;
+        // A PID can be reused between the two reads.
+        if p.start_time() != started {
+            return None;
+        }
+        process_row(p, self.owner(key))
+    }
+
+    /// The live work processes of each session, in the order given.
+    pub fn sample_all(&mut self, sessions: &[Session]) -> Vec<Vec<Process>> {
+        if sessions.is_empty() {
+            return Vec::new();
+        }
+        self.scan(ProcessRefreshKind::nothing());
+        let groups = self.groups(sessions);
+        let pids: HashSet<_> = groups.iter().flatten().map(|&(pid, _)| pid).collect();
+        if !pids.is_empty() {
+            let pids: Vec<_> = pids.into_iter().collect();
+            self.system.refresh_processes_specifics(
+                ProcessesToUpdate::Some(&pids),
+                false,
+                command_details().with_cwd(UpdateKind::Always).with_memory(),
+            );
+        }
+        groups
             .into_iter()
-            .cloned()
+            .map(|group| group.into_iter().filter_map(|key| self.row(key)).collect())
             .collect()
     }
 }
 
-fn agent_runtime(process: &Process) -> bool {
-    let reserved = |name: &str| {
+fn command_details() -> ProcessRefreshKind {
+    ProcessRefreshKind::nothing()
+        .without_tasks()
+        .with_cmd(UpdateKind::Always)
+        .with_exe(UpdateKind::Always)
+}
+
+#[cfg(target_os = "linux")]
+fn read_owners(missing: &[ProcessKey], owners: &mut HashMap<ProcessKey, Option<String>>) {
+    owners.extend(missing.iter().map(|&key @ (pid, _)| {
+        let owner = std::fs::read(format!("/proc/{pid}/environ"))
+            .ok()
+            .and_then(|env| {
+                env.split(|&byte| byte == 0).find_map(|entry| {
+                    let value = entry.strip_prefix(b"FELIS_SESSION_ID=")?;
+                    std::str::from_utf8(value).ok().map(str::to_owned)
+                })
+            });
+        (key, owner)
+    }));
+}
+
+#[cfg(not(target_os = "linux"))]
+fn read_owners(missing: &[ProcessKey], owners: &mut HashMap<ProcessKey, Option<String>>) {
+    if missing.is_empty() {
+        return;
+    }
+    // Use a temporary system on platforms where procfs is unavailable, so
+    // the long-lived sampler only retains the session ID.
+    let mut system = sysinfo::System::new();
+    let pids: Vec<_> = missing.iter().map(|&(pid, _)| pid).collect();
+    system.refresh_processes_specifics(
+        ProcessesToUpdate::Some(&pids),
+        true,
+        ProcessRefreshKind::nothing()
+            .without_tasks()
+            .with_environ(UpdateKind::Always),
+    );
+    owners.extend(missing.iter().map(|&key @ (pid, started)| {
+        let owner = system
+            .process(pid)
+            .filter(|p| p.start_time() == started)
+            .and_then(|p| {
+                p.environ()
+                    .iter()
+                    .filter_map(|entry| entry.to_str())
+                    .find_map(|entry| entry.strip_prefix("FELIS_SESSION_ID="))
+                    .map(str::to_owned)
+            });
+        (key, owner)
+    }));
+}
+
+fn process_row(p: &sysinfo::Process, owner: Option<&str>) -> Option<Process> {
+    let argv = p.cmd();
+    let executable = p.exe().or_else(|| argv.first().map(Path::new));
+    if agent_runtime(p.name(), executable, argv) {
+        return None;
+    }
+    let pid = p.pid().as_u32();
+    let args: Vec<String> = argv
+        .iter()
+        .map(|s| s.to_string_lossy().into_owned())
+        .collect();
+    Some(Process {
+        key: format!("\0process:{pid}:{}", p.start_time()),
+        pid,
+        parent: p.parent().map(Pid::as_u32),
+        name: p.name().to_string_lossy().into_owned(),
+        command: format_command(&args),
+        executable: executable.map(PathBuf::from),
+        cwd: p.cwd().map(PathBuf::from),
+        memory: p.memory(),
+        started_secs: p.start_time(),
+        zombie: p.status() == sysinfo::ProcessStatus::Zombie,
+        owner: owner.map(str::to_owned),
+    })
+}
+
+fn agent_runtime(name: &OsStr, executable: Option<&Path>, argv: &[OsString]) -> bool {
+    let reserved = |name: &OsStr| {
         matches!(
-            name,
-            "codex" | "claude" | "node_repl" | "codex-code-mode-host"
+            name.to_str(),
+            Some("codex" | "claude" | "node_repl" | "codex-code-mode-host")
         )
     };
-    let file = process
-        .executable
-        .as_ref()
-        .and_then(|path| path.file_name())
-        .and_then(|name| name.to_str());
-    reserved(&process.name)
+    let file = executable.and_then(Path::file_name);
+    reserved(name)
         || file.is_some_and(reserved)
-        || (file == Some("tsumugi") && serves_mcp(process))
+        || (file == Some(OsStr::new("tsumugi")) && argv.get(1).is_some_and(|arg| arg == "mcp"))
 }
 
-/// Whether it runs `tsumugi mcp`, the server through which the agent reaches
-/// tsumugi's tools.
-fn serves_mcp(process: &Process) -> bool {
-    parse_command(&process.command).is_some_and(|args| args.get(1).is_some_and(|a| a == "mcp"))
+struct ProcessLink<'a> {
+    pid: u32,
+    parent: Option<u32>,
+    started_secs: u64,
+    owner: Option<&'a str>,
 }
 
-fn associated<'a>(all: &'a [Process], session: &Session) -> Vec<&'a Process> {
+fn associated_by_session(all: &[ProcessLink<'_>], sessions: &[Session]) -> Vec<Vec<ProcessKey>> {
+    sessions
+        .iter()
+        .map(|session| {
+            candidates(all, session)
+                .into_iter()
+                .map(|p| (Pid::from_u32(p.pid), p.started_secs))
+                .collect()
+        })
+        .collect()
+}
+
+fn candidates<'a>(all: &'a [ProcessLink<'a>], session: &Session) -> Vec<&'a ProcessLink<'a>> {
     let own = (!session.id.is_empty()).then_some(session.id.as_str());
     let root = session
         .pid
         .and_then(|pid| all.iter().find(|p| p.pid == pid))
         .or_else(|| {
             all.iter()
-                .filter(|p| own.is_some() && p.owner.as_deref() == own)
+                .filter(|p| own.is_some() && p.owner == own)
                 .min_by_key(|p| (p.started_secs, p.pid))
         });
     let Some(root) = root else { return Vec::new() };
-    let owner = own.or(root.owner.as_deref());
+    let owner = own.or(root.owner);
     let mut included = HashSet::from([root.pid]);
     loop {
         let mut changed = false;
         for p in all {
-            let owned = p.owner.is_none() || p.owner.as_deref() == owner;
-            if owned && p.parent.is_some_and(|parent| included.contains(&parent)) {
+            if (p.owner.is_none() || p.owner == owner)
+                && p.parent.is_some_and(|parent| included.contains(&parent))
+            {
                 changed |= included.insert(p.pid);
             }
         }
@@ -119,22 +232,16 @@ fn associated<'a>(all: &'a [Process], session: &Session) -> Vec<&'a Process> {
     let mut selected: Vec<_> = all
         .iter()
         .filter(|p| {
-            p.pid != root.pid
-                && !agent_runtime(p)
-                && (included.contains(&p.pid) || (own.is_some() && p.owner.as_deref() == own))
+            p.pid != root.pid && (included.contains(&p.pid) || (own.is_some() && p.owner == own))
         })
         .collect();
     selected.sort_by_key(|p| p.pid);
     selected
 }
 
-fn verified<'a>(
-    all: &'a [Process],
-    session: &Session,
-    target: &Process,
-) -> Result<&'a Process, String> {
-    let found = associated(all, session)
-        .into_iter()
+fn verified<'a>(rows: &'a [Process], target: &Process) -> Result<&'a Process, String> {
+    let found = rows
+        .iter()
         .find(|p| p.pid == target.pid && p.started_secs == target.started_secs)
         .ok_or_else(|| {
             "The process ended, changed, or no longer belongs to this session".to_string()
@@ -151,11 +258,21 @@ fn verified<'a>(
 
 pub fn kill(session: &Session, target: &Process) -> Result<(), String> {
     let mut sampler = Sampler::default();
-    let all = sampler.refresh();
-    let current = verified(&all, session, target)?;
+    // Read ancestry and executable metadata together before checking the signal target.
+    sampler.scan(command_details());
+    let wanted = (Pid::from_u32(target.pid), target.started_secs);
+    let rows: Vec<_> = sampler
+        .groups(std::slice::from_ref(session))
+        .into_iter()
+        .flatten()
+        .filter(|&key| key == wanted)
+        .filter_map(|key| sampler.row(key))
+        .collect();
+    let current = verified(&rows, target)?;
     let process = sampler
         .system
         .process(Pid::from_u32(current.pid))
+        .filter(|p| p.exists())
         .ok_or_else(|| "The process has ended".to_string())?;
     match process.kill_with(sysinfo::Signal::Kill) {
         Some(true) => Ok(()),
@@ -171,7 +288,45 @@ pub fn kill(session: &Session, target: &Process) -> Result<(), String> {
 mod tests {
     use super::*;
     use tsumugi_model::Session;
+    use tsumugi_model::config::parse_command;
     use tsumugi_model::testing::session;
+
+    fn links(all: &[Process]) -> Vec<ProcessLink<'_>> {
+        all.iter()
+            .map(|p| ProcessLink {
+                pid: p.pid,
+                parent: p.parent,
+                started_secs: p.started_secs,
+                owner: p.owner.as_deref(),
+            })
+            .collect()
+    }
+
+    fn is_runtime(process: &Process) -> bool {
+        let args: Vec<OsString> = parse_command(&process.command)
+            .unwrap_or_default()
+            .into_iter()
+            .map(OsString::from)
+            .collect();
+        agent_runtime(
+            OsStr::new(&process.name),
+            process.executable.as_deref(),
+            &args,
+        )
+    }
+
+    fn associated<'a>(all: &'a [Process], session: &Session) -> Vec<&'a Process> {
+        candidates(&links(all), session)
+            .into_iter()
+            .filter_map(|link| all.iter().find(|p| p.pid == link.pid))
+            .filter(|p| !is_runtime(p))
+            .collect()
+    }
+
+    fn verified(all: &[Process], session: &Session, target: &Process) -> Result<(), String> {
+        let rows: Vec<_> = associated(all, session).into_iter().cloned().collect();
+        super::verified(&rows, target).map(|_| ())
+    }
 
     fn process(pid: u32, parent: u32, owner: Option<&str>) -> Process {
         Process {
@@ -199,7 +354,7 @@ mod tests {
         assert!(verified(&[root, runtime.clone()], &session, &runtime).is_err());
         for name in ["codex", "claude", "node_repl", "codex-code-mode-host"] {
             runtime.executable = Some(PathBuf::from("/runtime/bin").join(name));
-            assert!(agent_runtime(&runtime), "{name}");
+            assert!(is_runtime(&runtime), "{name}");
         }
     }
 
@@ -238,16 +393,16 @@ mod tests {
         let mut helper = process(11, 10, None);
         helper.executable = Some("/Applications/Tsumugi.app/Contents/MacOS/tsumugi".into());
         helper.command = "/Applications/Tsumugi.app/Contents/MacOS/tsumugi mcp --channel".into();
-        assert!(agent_runtime(&helper));
+        assert!(is_runtime(&helper));
         helper.command = "'/Users/me/My Apps/tsumugi' mcp".into();
-        assert!(agent_runtime(&helper));
+        assert!(is_runtime(&helper));
         let mut work = helper.clone();
         work.command = "tsumugi terminal start --name probe".into();
-        assert!(!agent_runtime(&work));
+        assert!(!is_runtime(&work));
         let mut other = helper;
         other.executable = Some("/usr/local/bin/my-tool".into());
         other.command = "my-tool mcp".into();
-        assert!(!agent_runtime(&other));
+        assert!(!is_runtime(&other));
     }
 
     #[test]
@@ -278,6 +433,29 @@ mod tests {
             [21]
         );
         assert!(associated(&all, &Session::default()).is_empty());
+    }
+
+    #[test]
+    fn one_snapshot_groups_processes_in_the_order_of_the_shown_sessions() {
+        let all = [
+            process(10, 1, Some("first")),
+            process(22, 20, None),
+            process(12, 10, None),
+            process(20, 1, Some("second")),
+            process(21, 1, Some("second")),
+            process(11, 10, Some("first")),
+            process(30, 1, None),
+        ];
+        let sessions = [
+            session("second").pid(20).build(),
+            session("missing").pid(99).build(),
+            session("first").build(),
+        ];
+        let groups: Vec<Vec<_>> = associated_by_session(&links(&all), &sessions)
+            .into_iter()
+            .map(|group| group.into_iter().map(|(pid, _)| pid.as_u32()).collect())
+            .collect();
+        assert_eq!(groups, [vec![21, 22], vec![], vec![11, 12]]);
     }
 
     #[test]
@@ -328,6 +506,52 @@ mod tests {
         assert!(verified(&all, &session, &all[0]).is_err());
     }
 
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn the_scan_retains_only_owner_tags_and_reads_arguments_for_associated_processes() {
+        let mut launch = std::process::Command::new("/bin/sleep");
+        launch.arg("30");
+        let mut shown = launch.env("FELIS_SESSION_ID", "shown").spawn().unwrap();
+        let mut other = launch.env("FELIS_SESSION_ID", "other").spawn().unwrap();
+        let session = session("shown").pid(std::process::id()).build();
+        let mut sampler = Sampler::default();
+        let rows = sampler.sample_all(std::slice::from_ref(&session));
+        let pids = [shown.id(), other.id()];
+        let details = pids.map(|pid| {
+            sampler.system.process(Pid::from_u32(pid)).map(|p| {
+                (
+                    p.cmd().is_empty(),
+                    p.environ().is_empty(),
+                    sampler
+                        .owners
+                        .get(&(p.pid(), p.start_time()))
+                        .cloned()
+                        .flatten(),
+                )
+            })
+        });
+        for child in [&mut shown, &mut other] {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+        assert!(rows[0].iter().any(|p| p.pid == pids[0]));
+        assert!(rows[0].iter().all(|p| p.pid != pids[1]));
+        assert_eq!(
+            details,
+            [
+                Some((false, true, Some("shown".into()))),
+                Some((true, true, Some("other".into()))),
+            ]
+        );
+        sampler.sample_all(&[session]);
+        assert!(
+            sampler
+                .owners
+                .keys()
+                .all(|(pid, _)| !pids.contains(&pid.as_u32()))
+        );
+    }
+
     #[cfg(unix)]
     #[test]
     fn an_identified_child_can_be_killed_and_an_exited_child_cannot_be_killed_again() {
@@ -340,8 +564,9 @@ mod tests {
             ..Session::default()
         };
         let target = Sampler::default()
-            .sample(&session)
+            .sample_all(std::slice::from_ref(&session))
             .into_iter()
+            .flatten()
             .find(|p| p.pid == child.id());
         let Some(target) = target else {
             let _ = child.kill();

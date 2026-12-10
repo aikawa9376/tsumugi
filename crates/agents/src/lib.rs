@@ -324,6 +324,11 @@ type ContextProbe = std::pin::Pin<Box<dyn std::future::Future<Output = Option<(u
 /// A provider reader produces the details the overview can display.
 pub trait ConversationReader: Send {
     fn read(&mut self) -> crate::links::Links;
+    /// A stamp of the files the reader follows, when it can be checked
+    /// cheaply. None asks the caller to keep reading every time.
+    fn stamp(&self) -> Option<u64> {
+        None
+    }
     fn messages(&self) -> Vec<tsumugi_model::conversation::Message> {
         Vec::new()
     }

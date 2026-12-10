@@ -170,14 +170,16 @@ pub async fn listed(dir: Option<PathBuf>) -> Result<Vec<Listing>, String> {
     .cloned()
     .collect();
     crate::environment::spawn_blocking(move || {
-        let mut sampler = Sampler::default();
+        let processes = Sampler::default().sample_all(&chosen);
+        let ports = for_sessions(&processes);
         chosen
             .into_iter()
-            .map(|session| Listing {
+            .zip(ports)
+            .map(|(session, ports)| Listing {
                 code: session.code.as_ref().map(ToString::to_string),
-                name: session.name.clone(),
-                dir: session.cwd.clone(),
-                ports: sampler.sample_ports(&session),
+                name: session.name,
+                dir: session.cwd,
+                ports,
             })
             .filter(|l| !l.ports.is_empty())
             .collect()
@@ -313,13 +315,19 @@ fn listeners(_pids: &[u32]) -> Vec<Listener> {
     Vec::new()
 }
 
-impl Sampler {
-    /// The ports the processes of `session` listen on.
-    pub fn sample_ports(&mut self, session: &Session) -> Vec<Port> {
-        let processes = self.sample(session);
-        let pids: Vec<u32> = processes.iter().map(|p| p.pid).collect();
-        attribute(&listeners(&pids), &processes)
+/// Find listeners for the sampled process groups, keeping their session order.
+pub(crate) fn for_sessions(groups: &[Vec<Process>]) -> Vec<Vec<Port>> {
+    let mut pids: Vec<_> = groups.iter().flatten().map(|p| p.pid).collect();
+    pids.sort_unstable();
+    pids.dedup();
+    if pids.is_empty() {
+        return vec![Vec::new(); groups.len()];
     }
+    let listening = listeners(&pids);
+    groups
+        .iter()
+        .map(|group| attribute(&listening, group))
+        .collect()
 }
 
 #[cfg(test)]
