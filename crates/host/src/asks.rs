@@ -530,6 +530,13 @@ async fn answer(watched: &Watched, judged: &watch::Sender<Judged>, ask: Ask) -> 
             args,
             template,
         } => crate::generate::generate(worktree, action, profile, args, template).await,
+        Ask::GenerateReviewGuide {
+            worktree,
+            rev,
+            profile,
+            args,
+            template,
+        } => crate::generate::review_guide(worktree, rev, profile, args, template).await,
         Ask::SaveSettings { text } => save_settings(text),
         Ask::SaveSettingsChecked { text, expected } => save_settings_checked(text, expected),
         Ask::SaveKeys { text } => save_keys(&text),
@@ -562,6 +569,30 @@ async fn answer(watched: &Watched, judged: &watch::Sender<Judged>, ask: Ask) -> 
             blocking(move || crate::viewed_files::load(&dir, &worktree))
                 .await
                 .map(|marks| Answer::Viewed { marks })
+        }
+        Ask::ReviewGuide { worktree, rev } => {
+            let dir = crate::paths::instance_state();
+            let at = worktree.clone();
+            match blocking(move || crate::review_guides::load(&dir, &at, &rev)).await {
+                Ok(Some(guide)) => Ok(Answer::ReviewGuide {
+                    guide: Some(Box::new(
+                        crate::review_guides::judge(&worktree, guide).await,
+                    )),
+                }),
+                Ok(None) => Ok(Answer::ReviewGuide { guide: None }),
+                Err(text) => Err(text),
+            }
+        }
+        Ask::KeepReviewGuide {
+            worktree,
+            rev,
+            draft,
+        } => crate::review_guides::keep_draft(worktree, rev, *draft).await,
+        Ask::DeleteReviewGuide { worktree, rev } => {
+            let dir = crate::paths::instance_state();
+            blocking(move || crate::review_guides::delete(&dir, &worktree, &rev))
+                .await
+                .map(|()| Answer::ReviewGuide { guide: None })
         }
         Ask::Written { worktree } => {
             let dir = crate::paths::instance_state();
@@ -682,7 +713,7 @@ async fn answer(watched: &Watched, judged: &watch::Sender<Judged>, ask: Ask) -> 
 
 /// What `work` gives, run on a blocking thread; a thread that failed to give
 /// it fails with its text.
-async fn blocking<T: Send + 'static>(
+pub(crate) async fn blocking<T: Send + 'static>(
     work: impl FnOnce() -> Result<T, String> + Send + 'static,
 ) -> Result<T, String> {
     crate::environment::spawn_blocking(work)

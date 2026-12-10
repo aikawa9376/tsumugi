@@ -1,14 +1,15 @@
 //! What an agent is shown to write a commit message or a pull request: read
 //! from the worktree with Git, and changing nothing in it.
 
+use std::fmt::Write;
 use std::path::Path;
 
 use tsumugi_model::repository::Compared;
-use tsumugi_model::{CommitContext, PullContext};
+use tsumugi_model::{CommitContext, PullContext, ReviewGuideContext};
 
 use crate::branch;
 use crate::git::git;
-use crate::{Error, Revision};
+use crate::{Change, DiffKind, DiffLine, Error, Rev, Revision};
 
 const UNQUOTED: &str = "core.quotepath=false";
 
@@ -151,6 +152,122 @@ pub async fn pull_context(path: &Path) -> Result<PullContext, Error> {
     })
 }
 
+/// A changed file and the line diff the review tab reads for it.
+pub struct ReviewFile {
+    pub change: Change,
+    pub lines: Vec<DiffLine>,
+}
+
+impl ReviewFile {
+    pub fn hunk_count(&self) -> usize {
+        self.lines
+            .iter()
+            .filter(|line| line.kind == DiffKind::Hunk)
+            .count()
+    }
+}
+
+pub async fn review_diff(path: &Path, rev: &Rev, lines: usize) -> Result<Vec<ReviewFile>, Error> {
+    let commit = |id| crate::git::commit_id(path, id);
+    let resolved = match rev {
+        Rev::WorkingCopy => Rev::WorkingCopy,
+        Rev::Commit(id) => Rev::Commit(commit(id).await?),
+        Rev::Base(id) => Rev::Base(commit(id).await?),
+        Rev::Branch(id) => Rev::Range(commit(id).await?, commit("HEAD").await?),
+        Rev::Range(from, to) => Rev::Range(commit(from).await?, commit(to).await?),
+    };
+    let mut files = Vec::new();
+    for change in crate::view::files(path, &resolved).await? {
+        let mut diff = crate::view::lines(path, &resolved, &change, lines).await?;
+        if let Some(heading) = diff.first_mut().filter(|l| l.kind == DiffKind::File) {
+            heading.text.clone_from(&change.path);
+        } else {
+            diff.insert(
+                0,
+                DiffLine {
+                    kind: DiffKind::File,
+                    text: change.path.clone(),
+                },
+            );
+        }
+        files.push(ReviewFile {
+            change,
+            lines: diff,
+        });
+    }
+    Ok(files)
+}
+
+/// Supplement the line diff with the branch, commit messages, and a catalog
+/// of paths and hunk counts, including files with no text hunks.
+pub async fn review_context(
+    path: &Path,
+    rev: &Rev,
+    files: &[ReviewFile],
+) -> Result<ReviewGuideContext, Error> {
+    let (base, range, count) = match rev {
+        Rev::WorkingCopy => (String::new(), String::new(), "-n0"),
+        Rev::Commit(id) => (String::new(), id.clone(), "-n1"),
+        Rev::Branch(id) | Rev::Base(id) => {
+            let comparison = branch::compare(path, None).await;
+            let base = comparison
+                .base
+                .filter(|_| comparison.merge_base.as_ref() == Some(id))
+                .unwrap_or_else(|| id.clone());
+            (base, format!("{id}..HEAD"), "-n40")
+        }
+        Rev::Range(from, to) => (from.clone(), format!("{from}..{to}"), "-n40"),
+    };
+    let commit_summary = if range.is_empty() {
+        String::new()
+    } else {
+        git(
+            path,
+            &[
+                "log",
+                count,
+                "--oneline",
+                "--no-decorate",
+                "--no-show-signature",
+                "--end-of-options",
+                &range,
+                "--",
+            ],
+        )
+        .await?
+    };
+    let mut changed_files = String::new();
+    let mut patch = String::new();
+    for file in files {
+        let path = serde_json::to_string(&file.change.path).expect("a path string is JSON");
+        let _ = writeln!(
+            changed_files,
+            "{path} [{}] ({} hunks)",
+            file.change.status,
+            file.hunk_count()
+        );
+        let _ = writeln!(patch, "diff -- {path}");
+        let mut hunk = 0;
+        for line in &file.lines {
+            if line.kind == DiffKind::File {
+                continue;
+            }
+            if line.kind == DiffKind::Hunk {
+                hunk += 1;
+                let _ = writeln!(patch, "# Hunk {hunk}");
+            }
+            let _ = writeln!(patch, "{}", line.text);
+        }
+    }
+    Ok(ReviewGuideContext {
+        branch: branch_name(path).await,
+        base_branch: base,
+        commit_summary,
+        changed_files,
+        patch,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -175,6 +292,49 @@ mod tests {
             .output()
             .unwrap();
         assert!(out.status.success(), "{args:?}: {out:?}");
+    }
+
+    #[tokio::test]
+    async fn a_review_guide_reads_the_open_change_and_keeps_its_file_names() {
+        use crate::{DiffKind, Rev};
+
+        let dir = repo();
+        let base = crate::git::commit_id(dir.path(), "HEAD").await.unwrap();
+        std::fs::write(dir.path().join("a.rs"), "fn committed() {}\n").unwrap();
+        run(&dir, &["commit", "-qam", "Committed"]);
+        std::fs::write(dir.path().join("a.rs"), "fn working() {}\n").unwrap();
+        std::fs::write(dir.path().join("a b メモ.rs"), "new\n").unwrap();
+        let branch = Rev::Base(base);
+        let files = review_diff(dir.path(), &branch, crate::DIFF_LINES)
+            .await
+            .unwrap();
+        assert_eq!(
+            files
+                .iter()
+                .map(|f| f.change.path.as_str())
+                .collect::<Vec<_>>(),
+            ["a b メモ.rs", "a.rs"]
+        );
+        assert!(
+            files[0]
+                .lines
+                .iter()
+                .any(|l| l.kind == DiffKind::Added && l.text == "+new")
+        );
+        assert!(files[1].lines.iter().any(|l| l.text == "-fn old() {}"));
+        assert!(files[1].lines.iter().any(|l| l.text == "+fn working() {}"));
+        let commit = Rev::Commit("HEAD".into());
+        let files = review_diff(dir.path(), &commit, crate::DIFF_LINES)
+            .await
+            .unwrap();
+        assert_eq!(files.len(), 1);
+        assert!(
+            files[0]
+                .lines
+                .iter()
+                .any(|l| l.text == "+fn committed() {}")
+        );
+        assert!(!files[0].lines.iter().any(|l| l.text.contains("working")));
     }
 
     #[tokio::test]

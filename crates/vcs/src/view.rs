@@ -21,7 +21,7 @@ pub struct View {
 }
 
 /// The files the change `rev` touches.
-async fn files(worktree: &std::path::Path, rev: &Rev) -> Result<Vec<Change>, Error> {
+pub(crate) async fn files(worktree: &std::path::Path, rev: &Rev) -> Result<Vec<Change>, Error> {
     match rev {
         Rev::WorkingCopy => git::changes(worktree).await,
         Rev::Commit(id) => git::commit_files(worktree, id).await,
@@ -33,7 +33,7 @@ async fn files(worktree: &std::path::Path, rev: &Rev) -> Result<Vec<Change>, Err
 
 /// The line diff of what `change` does in `rev`, which review comments are
 /// pinned to; only the line diff has line numbers, never difftastic's text.
-async fn lines(
+pub(crate) async fn lines(
     worktree: &std::path::Path,
     rev: &Rev,
     change: &Change,
