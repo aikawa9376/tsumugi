@@ -146,7 +146,9 @@ impl Store {
                 None,
             );
             self.connection.execute(
-                "UPDATE issue_attempts SET state = ?3, error = ?4, worked = ?5 WHERE issue = ?1 AND number = ?2",
+                "UPDATE issue_attempts SET state = ?3, error = ?4, worked = ?5
+                 WHERE issue = ?1 AND number = ?2
+                     AND (state IS NOT ?3 OR error IS NOT ?4 OR worked IS NOT ?5)",
                 params![issue, attempt.number, state.word(), error, worked],
             )?;
         }
@@ -164,7 +166,9 @@ impl Store {
         let error = (state == LocalIssueState::Failed).then_some("Every attempt failed");
         self.connection.execute(
             "UPDATE local_issues SET state = ?2, error = ?3
-             WHERE id = ?1 AND state IN ('starting', 'running', 'waiting')",
+             WHERE id = ?1 AND state IN ('starting', 'running', 'waiting')
+                 AND (state IS NOT ?2 OR error IS NOT ?3
+                     OR (hidden = 1 AND ?2 IN ('starting', 'running', 'waiting')))",
             params![issue, state.word(), error],
         )?;
         Ok(())

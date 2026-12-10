@@ -123,7 +123,7 @@ pub async fn waiting(daemon: &tsumugi_term::Daemon) -> Result<Vec<Interrupted>, 
     let root = crate::delegation::app::root();
     let (records, terminals, running) = with_store(&root, |store| {
         Ok((
-            store.sessions()?,
+            store.session_records()?,
             store.interrupted_terminals()?,
             store.terminals()?,
         ))
@@ -135,13 +135,14 @@ pub async fn waiting(daemon: &tsumugi_term::Daemon) -> Result<Vec<Interrupted>, 
         fate(listed, ran_in, now.as_deref()) == Fate::Interrupted
     };
     let sessions: Vec<Session> = records
-        .into_iter()
+        .iter()
         .filter(|r| {
             r.interrupted
                 || (!r.ended
                     && r.terminal
                         .is_some_and(|t| taken(t, r.generation.as_deref())))
         })
+        .cloned()
         .collect();
     let terminals: Vec<KeptTerminal> = terminals
         .into_iter()

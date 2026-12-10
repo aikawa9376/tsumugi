@@ -11,7 +11,6 @@ use serde::{Deserialize, Serialize};
 use tsumugi_model::bot::Bot;
 use tsumugi_model::{Past, SessionId, State};
 
-use super::Chat;
 use crate::delegation::app::{root, with_store};
 use crate::delegation::{Code, Error};
 use crate::watch::Watched;
@@ -138,31 +137,25 @@ pub(crate) fn blocked(running: bool, chat: Option<&State>) -> Option<&'static st
     }
 }
 
-/// Whether the bot can be tidied now, given the session `records` of the work
-/// host and the sessions the tree `shown`: its Home Chat is not in a turn and
-/// no tidy of it runs.
-pub(crate) fn free(
-    bot: &Bot,
-    records: &[crate::delegation::Session],
-    shown: &[tsumugi_model::Session],
-) -> bool {
-    why_not(bot, records, shown).is_none()
+/// Whether the bot can be tidied now, given its running Home Chat and the
+/// sessions shown by the tree.
+pub(crate) fn free(bot: &Bot, chat: Option<SessionId>, shown: &[tsumugi_model::Session]) -> bool {
+    why_not(bot, chat, shown).is_none()
 }
 
 fn why_not(
     bot: &Bot,
-    records: &[crate::delegation::Session],
+    chat: Option<SessionId>,
     shown: &[tsumugi_model::Session],
 ) -> Option<&'static str> {
-    let chat = match super::chat_for(bot, records, false) {
-        Chat::Running(id) => shown
+    let chat = chat.and_then(|id| {
+        shown
             .iter()
             .find(|s| s.delegation == Some(id))
-            .map(|s| s.state.clone()),
-        _ => None,
-    };
+            .map(|s| &s.state)
+    });
     let noted = running(bot).filter(|r| tidy_lives(shown, r));
-    blocked(noted.is_some(), chat.as_ref())
+    blocked(noted.is_some(), chat)
 }
 
 /// Keep the memory the tidy is about to replace, and the soul it must leave,
@@ -469,9 +462,13 @@ pub(crate) async fn start(
             format!("cannot make {}: {e}", bot.home.display()),
         )
     })?;
-    let records = with_store(&root(), |store| store.sessions()).await?;
+    let home = bot.home.clone();
+    let chat = with_store(&root(), move |store| {
+        Ok(store.running_session_dirs()?.first_at(&home))
+    })
+    .await?;
     let shown = watched.host().work().tree().sessions().to_vec();
-    if let Some(why) = why_not(&bot, &records, &shown) {
+    if let Some(why) = why_not(&bot, chat, &shown) {
         return Err(Error::new(Code::Refused, why));
     }
     let conversations = conversations_of(&bot, last(&bot).map_or(0, |l| l.ended_ms)).await;
@@ -774,38 +771,24 @@ mod tests {
     fn a_bot_is_free_to_tidy_unless_its_home_chat_works_or_a_tidy_runs() {
         let dir = tempfile::tempdir().unwrap();
         let bot = bot(dir.path());
-        let record = crate::testing::record("Reviewer")
-            .cwd(dir.path().to_str().unwrap())
-            .build();
+        let chat = SessionId::new();
         let shown = |state| {
             tsumugi_model::testing::session("chat")
-                .delegation(record.id)
+                .delegation(chat)
                 .state(state)
                 .build()
         };
-        assert!(free(&bot, &[], &[]), "no Home Chat runs");
-        assert!(free(
-            &bot,
-            std::slice::from_ref(&record),
-            &[shown(State::Idle)]
-        ));
-        assert!(!free(
-            &bot,
-            std::slice::from_ref(&record),
-            &[shown(State::Working)]
-        ));
-        assert!(!free(
-            &bot,
-            std::slice::from_ref(&record),
-            &[shown(State::Awaiting)]
-        ));
+        assert!(free(&bot, None, &[]), "no Home Chat runs");
+        assert!(free(&bot, Some(chat), &[shown(State::Idle)]));
+        assert!(!free(&bot, Some(chat), &[shown(State::Working)]));
+        assert!(!free(&bot, Some(chat), &[shown(State::Awaiting)]));
         // A tidy that runs is a session the tree shows.
         std::fs::write(bot.memory(), "a\n").unwrap();
         let tidy = begin(&bot, SessionId::new(), 5).unwrap();
         let mut ticking = tsumugi_model::testing::session("tidy").build();
         ticking.delegation = Some(tidy.session.parse().unwrap());
-        assert!(!free(&bot, &[], &[ticking]), "another tidy runs");
-        assert!(free(&bot, &[], &[]), "a tidy no longer shown has ended");
+        assert!(!free(&bot, None, &[ticking]), "another tidy runs");
+        assert!(free(&bot, None, &[]), "a tidy no longer shown has ended");
     }
 
     #[test]

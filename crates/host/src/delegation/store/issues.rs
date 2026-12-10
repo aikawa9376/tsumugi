@@ -265,16 +265,28 @@ impl Store {
     }
 
     pub fn local_issues(&self) -> Result<Vec<LocalIssue>> {
-        Ok(self
-            .numbered_local_issues()?
-            .into_iter()
-            .map(|(_, issue)| issue)
-            .collect())
+        Ok(self.local_issue_records()?.to_vec())
     }
 
     /// Every issue with its number: the short, stable one a person types,
     /// which a deletion never hands on to another issue.
     pub fn numbered_local_issues(&self) -> Result<Vec<(u64, LocalIssue)>> {
+        Ok(self
+            .local_issue_records()?
+            .iter()
+            .cloned()
+            .map(|issue| (issue.number, issue))
+            .collect())
+    }
+
+    pub(crate) fn local_issue_records(&self) -> Result<std::sync::Arc<[LocalIssue]>> {
+        let projects = crate::projects::projects_root();
+        self.read_cached(&self.issues_cache, projects.clone(), || {
+            self.read_local_issues(&projects)
+        })
+    }
+
+    fn read_local_issues(&self, projects: &Path) -> Result<std::sync::Arc<[LocalIssue]>> {
         let mut query = self.connection.prepare_cached(
             "SELECT i.id, i.dir, i.title, i.body, i.state, i.session, s.terminal, i.error, i.seq, o.schedule, t.project, i.priority, b.bot, i.hidden
              FROM local_issues i LEFT JOIN sessions s ON s.id = i.session
@@ -318,18 +330,18 @@ impl Store {
                 hidden: row.get(13)?,
                 requester: None,
             };
-            Ok((row.get::<_, i64>(8)?.unsigned_abs(), issue))
+            Ok(issue)
         })?;
         let mut issues = rows.collect::<std::result::Result<Vec<_>, _>>()?;
-        let mut requesters = self.described_requesters()?;
+        let mut requesters = self.described_requesters(projects)?;
         let mut followed = self.followed_by_all()?;
-        for (_, issue) in &mut issues {
+        for issue in &mut issues {
             issue.after = followed.remove(&issue.id).unwrap_or_default();
             issue.attempts = self.attempts_of(&issue.id)?;
             issue.members = self.task_members(&issue.id)?;
             issue.requester = requesters.remove(&issue.id);
         }
-        Ok(issues)
+        Ok(issues.into())
     }
 
     /// The issue `selector` names: its number, or the start of its id when
@@ -436,10 +448,14 @@ impl Store {
             )?;
         }
         transaction.commit()?;
+        if ids.is_empty() {
+            return Ok(Vec::new());
+        }
         Ok(self
-            .local_issues()?
-            .into_iter()
+            .local_issue_records()?
+            .iter()
             .filter(|i| ids.contains(&i.id))
+            .cloned()
             .collect())
     }
 
@@ -700,19 +716,20 @@ impl Store {
         sessions: &[Session],
         replies: Option<&BTreeSet<String>>,
     ) -> Result<()> {
-        for mut issue in self.local_issues()? {
-            if let Some(leader) = restarted_leader(&issue, sessions)
+        for issue in self.local_issue_records()?.iter() {
+            let (mut current, mut record) = (issue.state, issue.record);
+            if let Some(leader) = restarted_leader(issue, sessions)
                 && self.connection.execute(
                     "UPDATE local_issues SET state = 'running', session = ?2, error = NULL, worked = 0
                      WHERE id = ?1 AND EXISTS (SELECT 1 FROM sessions WHERE id = ?2)",
                     params![issue.id, leader.to_string()],
                 )? == 1
             {
-                issue.state = LocalIssueState::Running;
-                issue.record = Some(leader);
+                current = LocalIssueState::Running;
+                record = Some(leader);
             }
             if !matches!(
-                issue.state,
+                current,
                 LocalIssueState::Starting | LocalIssueState::Running | LocalIssueState::Waiting
             ) {
                 continue;
@@ -726,17 +743,17 @@ impl Store {
                 [&issue.id],
                 |row| row.get(0),
             )?;
-            let left = self.left(issue.record)?;
+            let left = self.left(record)?;
             let (state, error, worked) = followed(
-                issue.record,
+                record,
                 sessions,
                 worked,
-                issue.state,
+                current,
                 left,
                 issue.project.is_some(),
                 replies,
             );
-            let state = if let Some(id) = issue.record
+            let state = if let Some(id) = record
                 && sessions
                     .iter()
                     .any(|session| session.delegation == Some(id))
@@ -747,14 +764,16 @@ impl Store {
                 state
             };
             let error = match (error, left) {
-                (Some(error), Left::Lost) => Some(match self.exit_tail(issue.record)? {
+                (Some(error), Left::Lost) => Some(match self.exit_tail(record)? {
                     Some(tail) => format!("{error}. Its screen last showed: {tail}"),
                     None => error.to_owned(),
                 }),
                 (error, _) => error.map(str::to_owned),
             };
             self.connection.execute(
-                "UPDATE local_issues SET state = ?2, error = ?3, worked = ?4 WHERE id = ?1",
+                "UPDATE local_issues SET state = ?2, error = ?3, worked = ?4
+                 WHERE id = ?1 AND (state IS NOT ?2 OR error IS NOT ?3 OR worked IS NOT ?4
+                     OR (hidden = 1 AND ?2 IN ('starting', 'running', 'waiting')))",
                 params![issue.id, state.word(), error, worked],
             )?;
         }
@@ -940,6 +959,32 @@ mod tests {
             after: Vec::new(),
             bot: None,
         }
+    }
+
+    #[test]
+    fn following_an_unchanged_issue_keeps_the_cached_listing() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut store = Store::open(&directory.path().join("state.sqlite3")).unwrap();
+        let issue = issue("/active", "Active");
+        store.add_local_issue(issue.clone()).unwrap();
+        store.start_local_issue(&issue.id).unwrap();
+        assert_eq!(store.claim_local_issues().unwrap().len(), 1);
+        let (record, _) = store
+            .register(super::super::tests::new(None, "active"))
+            .unwrap();
+        store.attach_local_issue(&issue.id, record).unwrap();
+        let shown = [tsumugi_model::testing::session("active")
+            .delegation(record)
+            .state(tsumugi_model::State::Working)
+            .build()];
+        store.follow_local_issues(&shown).unwrap();
+        let before = store.local_issue_records().unwrap();
+        assert_eq!(before[0].state, State::Running);
+        store.follow_local_issues(&shown).unwrap();
+        assert!(std::sync::Arc::ptr_eq(
+            &before,
+            &store.local_issue_records().unwrap()
+        ));
     }
 
     fn failed_project_task() -> tsumugi_model::LocalIssue {

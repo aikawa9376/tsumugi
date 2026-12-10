@@ -5,6 +5,8 @@ use std::hash::{Hash, Hasher};
 
 use super::{Result, Store};
 
+const NEWEST_JOURNAL: &str = "SELECT IFNULL(MAX(seq), 0) FROM timeline";
+
 /// What the journals, the sessions and the tasks stood at.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Stamp {
@@ -15,13 +17,15 @@ pub struct Stamp {
 }
 
 impl Store {
-    /// How the journals, the sessions and the tasks stand now. It reads the
-    /// newest journal row and one short row for each session and task, and
-    /// no journal.
+    /// How the journals, the sessions and the tasks stand now.
     pub fn stamp(&self) -> Result<Stamp> {
+        self.read_cached(&self.stamp_cache, (), || self.read_stamp())
+    }
+
+    fn read_stamp(&self) -> Result<Stamp> {
         let journal = self
             .connection
-            .prepare_cached("SELECT IFNULL(MAX(seq), 0) FROM timeline")?
+            .prepare_cached(NEWEST_JOURNAL)?
             .query_row([], |row| row.get(0))?;
         let mut hasher = std::collections::hash_map::DefaultHasher::new();
         let mut sessions = self.connection.prepare_cached(
@@ -71,7 +75,7 @@ mod tests {
         const SAMPLES: u32 = 2_000;
         let (dir, mut store) = open();
         let path = dir.path().join("state.sqlite3");
-        for n in 0..100 {
+        for n in 0..200 {
             store
                 .register(super::super::tests::new(None, &format!("session {n}")))
                 .unwrap();
@@ -101,6 +105,33 @@ mod tests {
         }
         eprintln!("stamp: {:?}", start.elapsed() / SAMPLES);
 
+        let start = Instant::now();
+        for _ in 0..SAMPLES {
+            black_box(store.sessions().unwrap());
+        }
+        eprintln!("sessions: {:?}", start.elapsed() / SAMPLES);
+
+        let start = Instant::now();
+        for _ in 0..SAMPLES {
+            black_box(store.local_issues().unwrap());
+        }
+        eprintln!("local_issues: {:?}", start.elapsed() / SAMPLES);
+
+        let start = Instant::now();
+        for _ in 0..SAMPLES {
+            black_box(store.session_records().unwrap());
+        }
+        eprintln!("session_records (shared): {:?}", start.elapsed() / SAMPLES);
+
+        let start = Instant::now();
+        for _ in 0..SAMPLES {
+            black_box(store.local_issue_records().unwrap());
+        }
+        eprintln!(
+            "local_issue_records (shared): {:?}",
+            start.elapsed() / SAMPLES
+        );
+
         with_store(dir.path(), |_| Ok(())).await.unwrap();
         let start = Instant::now();
         for _ in 0..SAMPLES {
@@ -119,6 +150,122 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let store = Store::open(&dir.path().join("state.sqlite3")).unwrap();
         (dir, store)
+    }
+
+    #[test]
+    fn cached_reads_follow_commits_on_both_connections() {
+        use rusqlite::StatementStatus;
+        use std::sync::Arc;
+        use tsumugi_model::{NewLocalIssue, SessionId};
+
+        let (dir, mut store) = open();
+        let (id, _) = store
+            .register(super::super::tests::new(None, "root"))
+            .unwrap();
+        let issue = SessionId::new().to_string();
+        store
+            .add_local_issue(NewLocalIssue {
+                id: issue.clone(),
+                dir: "/repo".into(),
+                title: "task".into(),
+                body: "do it".into(),
+                project: None,
+                priority: Default::default(),
+                after: Vec::new(),
+                bot: None,
+            })
+            .unwrap();
+
+        let sessions = store.session_records().unwrap();
+        let issues = store.local_issue_records().unwrap();
+        let stamp = store.stamp().unwrap();
+        assert!(Arc::ptr_eq(&sessions, &store.session_records().unwrap()));
+        assert!(Arc::ptr_eq(&issues, &store.local_issue_records().unwrap()));
+        assert_eq!(stamp, store.stamp().unwrap());
+        assert_eq!(
+            store
+                .connection
+                .prepare_cached(NEWEST_JOURNAL)
+                .unwrap()
+                .get_status(StatementStatus::Run),
+            1
+        );
+
+        store.end(id).unwrap();
+        assert!(store.session_records().unwrap()[0].ended);
+        assert_ne!(stamp.structure, store.stamp().unwrap().structure);
+        store.close_local_issue(&issue).unwrap();
+        assert_eq!(
+            store.local_issue_records().unwrap()[0].state,
+            tsumugi_model::LocalIssueState::Closed
+        );
+
+        let stamp = store.stamp().unwrap();
+        let mut writer = rusqlite::Connection::open(dir.path().join("state.sqlite3")).unwrap();
+        let tx = writer.transaction().unwrap();
+        tx.execute("UPDATE sessions SET name = 'other'", [])
+            .unwrap();
+        tx.execute("UPDATE local_issues SET title = 'renamed'", [])
+            .unwrap();
+        assert_eq!(store.session_records().unwrap()[0].name, "root");
+        assert_eq!(store.local_issue_records().unwrap()[0].title, "task");
+        assert_eq!(stamp, store.stamp().unwrap());
+        tx.commit().unwrap();
+        assert_eq!(store.session_records().unwrap()[0].name, "other");
+        assert_eq!(store.local_issue_records().unwrap()[0].title, "renamed");
+        assert_ne!(stamp.structure, store.stamp().unwrap().structure);
+    }
+
+    #[test]
+    fn a_read_inside_a_transaction_cannot_poison_the_cache() {
+        let (_dir, mut store) = open();
+        store
+            .register(super::super::tests::new(None, "root"))
+            .unwrap();
+        let stamp = store.stamp().unwrap();
+        store.session_records().unwrap();
+        store
+            .connection
+            .execute_batch("BEGIN; UPDATE sessions SET name = 'pending';")
+            .unwrap();
+        assert_eq!(store.session_records().unwrap()[0].name, "pending");
+        assert_ne!(stamp, store.stamp().unwrap());
+        store.connection.execute_batch("ROLLBACK").unwrap();
+        assert_eq!(store.session_records().unwrap()[0].name, "root");
+        assert_eq!(stamp, store.stamp().unwrap());
+    }
+
+    #[test]
+    fn a_running_session_matches_its_starting_directory_by_path_components() {
+        use std::path::Path;
+
+        let (_dir, mut store) = open();
+        let mut new = super::super::tests::new(None, "chat");
+        new.cwd = "/bots//review/./home/".into();
+        let (first, _) = store.register(new.clone()).unwrap();
+        let (second, _) = store.register(new).unwrap();
+        store
+            .connection
+            .execute(
+                "INSERT INTO moves (session, dir) VALUES (?1, '/elsewhere')",
+                [first.to_string()],
+            )
+            .unwrap();
+
+        let running = store.running_session_dirs().unwrap();
+        let home = Path::new("/bots/review/home");
+        assert_eq!(running.first_at(home), Some(first));
+        assert_eq!(running.first_at(Path::new("/elsewhere")), None);
+        assert_eq!(
+            running.first_at(Path::new("/bots/review/../review/home")),
+            None
+        );
+        assert_eq!(running.first_at(Path::new("/bots/review/home/child")), None);
+        store.end(first).unwrap();
+        assert_eq!(
+            store.running_session_dirs().unwrap().first_at(home),
+            Some(second)
+        );
     }
 
     #[test]

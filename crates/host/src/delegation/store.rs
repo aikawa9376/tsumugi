@@ -2,6 +2,7 @@
 //! daemon so both outlive the window and the sessions.
 use std::fs::{DirBuilder, OpenOptions};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::Duration;
 use tsumugi_sys::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt};
 
@@ -16,6 +17,8 @@ use crate::settings::Settings;
 const SCHEMA_VERSION: i64 = 37;
 
 use super::budget::{Budget, Limits};
+use reads::ReadCache;
+pub(crate) use reads::RunningSessionDirs;
 
 mod attempts;
 mod bots;
@@ -26,6 +29,7 @@ mod order;
 mod pool;
 mod projects;
 mod questions;
+mod reads;
 mod requesters;
 pub use bots::BotChange;
 pub use projects::Claim;
@@ -411,6 +415,10 @@ pub struct KeptTerminal {
 pub struct Store {
     connection: Connection,
     file: DatabaseFile,
+    sessions_cache: ReadCache<Arc<[Session]>>,
+    running_dirs_cache: ReadCache<Arc<RunningSessionDirs>>,
+    issues_cache: ReadCache<Arc<[tsumugi_model::LocalIssue]>, PathBuf>,
+    stamp_cache: ReadCache<Stamp>,
 }
 
 impl Store {
@@ -427,7 +435,14 @@ impl Store {
         connection.pragma_update(None, "journal_mode", "wal")?;
         migrate(&mut connection)?;
         fill_codes(&mut connection)?;
-        Ok(Self { connection, file })
+        Ok(Self {
+            connection,
+            file,
+            sessions_cache: Default::default(),
+            running_dirs_cache: Default::default(),
+            issues_cache: Default::default(),
+            stamp_cache: Default::default(),
+        })
     }
 
     /// Fails once a newer tsumugi has upgraded the database this one opened.
@@ -512,12 +527,19 @@ impl Store {
 
     /// Every session, ended ones included, in the order they were registered.
     pub fn sessions(&self) -> Result<Vec<Session>> {
-        let mut statement = self.connection.prepare_cached(&format!(
-            "SELECT {SESSION_COLUMNS} FROM sessions ORDER BY rowid"
-        ))?;
-        let rows = statement.query_map([], read_session)?;
-        rows.map(|row| row.map_err(Error::from).and_then(|row| row))
-            .collect()
+        Ok(self.session_records()?.to_vec())
+    }
+
+    /// The shared list of records, in registration order, while they stand.
+    pub(crate) fn session_records(&self) -> Result<Arc<[Session]>> {
+        self.read_cached(&self.sessions_cache, (), || {
+            let mut statement = self.connection.prepare_cached(&format!(
+                "SELECT {SESSION_COLUMNS} FROM sessions ORDER BY rowid"
+            ))?;
+            let rows = statement.query_map([], read_session)?;
+            rows.map(|row| row.map_err(Error::from).and_then(|row| row))
+                .collect::<Result<_>>()
+        })
     }
 
     /// A code `draw` gives that no session has had.
