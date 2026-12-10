@@ -8,6 +8,7 @@ use tsumugi_model::{Agent, Rest, Session, State, Wait};
 use tsumugi_protocol::{CommandsSight, QuestionReply, SessionState, TranscriptRead, WorkSnapshot};
 
 use crate::conversation::{self, Conversation};
+use crate::rollup::{self, TimelineRollup};
 
 const SAID: usize = 400;
 
@@ -480,6 +481,9 @@ pub struct SessionDetail {
     pub session: String,
     pub conversation: Option<Conversation>,
     pub timeline: Option<Vec<TimelineTask>>,
+    /// How the sessions it opened and the tasks it queued stand; none for a
+    /// session with nothing below it, and from a host that does not tell.
+    pub rollup: Option<TimelineRollup>,
     /// What the user typed that waits in the agent's queue to be taken in,
     /// oldest first.
     pub queued: Vec<String>,
@@ -550,7 +554,7 @@ fn timeline_task(
     }
 }
 
-fn timeline_tasks(timeline: &Timeline) -> Vec<TimelineTask> {
+pub(crate) fn timeline_tasks(timeline: &Timeline) -> Vec<TimelineTask> {
     let mut tasks = Vec::new();
     for tree in timeline.trees().into_iter().rev() {
         if let Some(top) = timeline.task(&tree.id) {
@@ -642,6 +646,12 @@ pub(crate) fn detail(work: &WorkSnapshot, id: &str) -> Option<SessionDetail> {
             .get(id)
             .and_then(|read| read.timeline.as_deref())
             .map(|entries| timeline_tasks(&Timeline::replay(entries))),
+        rollup: work
+            .details
+            .sessions
+            .get(id)
+            .and_then(|read| read.rollup.as_ref())
+            .map(rollup::rollup),
         model: work
             .details
             .sessions
