@@ -28,7 +28,7 @@ icon alone names itself, with those keys, under the pointer, and tabs wider
 than the panel scroll, the one shown kept in sight. With a single tab, no
 tabs are drawn.
 
-As Tsumugi comes, a window's panel has the tabs Overview (the session, its
+As Tsumugi comes, a window's panel has the tabs Overview (readiness, the session, its
 change, the branch's pull request, the three newest trees of its timeline,
 what runs for it, the ports it listens on and About), Code (changes, log and
 turn snapshots), Timeline, Conversation (prompts,
@@ -120,6 +120,28 @@ window or such a row is described.
   Claude Code, Codex, Pi and OpenCode alike, each with how long ago; opening
   one shows it whole, and copying it copies its text. What Tsumugi or the
   agent put into a turn, as a command's output, is not a prompt.
+- **readiness** — whether the branch or task is ready to merge, with a
+  summary of the blockers and warnings found by the checks below it. Red
+  marks a blocker, yellow a warning and green a check that passed. Each
+  check is shown when its source is available.
+  - Uncommitted and untracked files are a warning. An unfinished Git
+    operation or a file in conflict is a blocker. Commits behind the
+    branch's base are a warning. These rows show the tab with **changes**.
+  - The [central gate](gate.md) is shown for repositories with a gate set.
+    It reports the latest run for the current HEAD. Failure is a blocker.
+    Queued, running and never run are warnings. A failure opens the Gate
+    terminal when it still holds the run's output.
+  - The open pull request's GitHub checks are a blocker if any failed and
+    a warning while any remain pending. Failed checks open their logs as
+    **github-checks** does.
+  - Open local review comments and unresolved GitHub review threads are
+    warnings. The local count includes comments that were sent or are
+    outdated and excludes agent notes. The GitHub count is shown when all
+    review threads can be read from the pull request. These rows open the
+    corresponding [diff review](review.md).
+  - A task folder counts the worktrees in it with commits ahead of their
+    bases. They are a warning. The row opens Cleanup for the repository of
+    the first worktree with commits to merge.
 - **changes** — where the branch stands, then the first line of the HEAD
   commit's message in Git, which unfolds to the whole message, and the files
   the worktree changes, each with what is staged of it and what is not
@@ -186,6 +208,18 @@ A shell or a draft has no conversation, and what is read of one shows
 nothing for it. A component that lists rows lists them under a line that
 says what they come to, how many and the first of them, which folds and
 unfolds them; one alone in its tab lists them without it.
+
+### Readiness tests
+
+- readiness is a window component and appears first in the default Overview
+- unread checks leave no rows, and a fully clear checklist says it is ready
+- tracked changes, untracked files and commits behind the base warn
+- unfinished operations and conflicting files block
+- the latest gate verdict belongs to the repository and commit that ran
+- a rerun takes precedence over the preceding verdict while it is active
+- failed checks take precedence over pending checks in the pull request summary
+- unresolved comments and unmerged task worktrees warn
+- GitHub review counts appear only for a complete list of threads
 
 ## Changes
 
