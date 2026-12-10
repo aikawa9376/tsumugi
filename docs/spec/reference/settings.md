@@ -124,6 +124,9 @@ How sessions opened by sessions run.
 | --- | --- | --- | --- |
 | `delegation.ask_opener` | boolean | `true` | Whether supervised workers and task leaders with a requester consult their opener before asking you ([opening-sessions](../opening-sessions.md#settings)). |
 | `delegation.enabled` | boolean | `true` | Whether sessions may open sessions beside them. Off, a start is refused without ending those already running; it is off while the file cannot be read. |
+| `delegation.worker_max_cost_usd` | number |  | Estimated US dollars allowed before continuation, for priced models with reported tokens. Zero disables it. |
+| `delegation.worker_max_tokens` | integer |  | Reported input and output tokens allowed before continuation. Zero disables it. |
+| `delegation.worker_max_turns` | integer |  | Turns allowed before a supervised worker or task leader waits for continuation. Zero disables it. |
 
 ## `[details]`
 
