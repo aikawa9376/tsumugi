@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
-use tsumugi_term::Size;
+use tsumugi_term::{Rgb, Size};
 
 #[link(name = "gdk-3")]
 unsafe extern "C" {
@@ -126,6 +126,10 @@ impl Output {
         self.replace(frame);
         self.flush(writer)
     }
+    /// Whether every frame given has been written out.
+    fn idle(&self) -> bool {
+        self.current.is_empty() && self.latest.is_none()
+    }
     fn flush(&mut self, writer: &mut impl Write) -> io::Result<()> {
         loop {
             while self.sent < self.current.len() {
@@ -144,6 +148,53 @@ impl Output {
                 None => return Ok(()),
             }
         }
+    }
+}
+
+/// The frames kitty is given, and the background they last set.
+#[derive(Default)]
+struct Frames {
+    output: Output,
+    /// The background kitty was last told, while it is certain to have it.
+    background: Option<Rgb>,
+}
+impl Frames {
+    /// `screen` as one atomic frame, written to `writer` as far as it takes
+    /// it, or kept for the next poll with no writer. The frame sets kitty's
+    /// background only when that is not what kitty already has.
+    fn present(
+        &mut self,
+        screen: &tsumugi_term::Screen,
+        focused: bool,
+        writer: Option<&mut impl Write>,
+    ) {
+        let background = if self.background == Some(screen.background) {
+            String::new()
+        } else {
+            format!("\x1b]11;{}\x1b\\", screen.background.hex())
+        };
+        // Atomic painting avoids showing cleared rows between complete frames.
+        let frame = format!(
+            "\x1b[?2026h{background}{}\x1b[?2026l",
+            super::frame(screen, focused)
+        );
+        self.background = Some(screen.background);
+        match writer {
+            // A failure shows again as `poll` writes, which ends the display.
+            Some(writer) => {
+                let _ = self.output.send(frame, writer);
+            }
+            None => self.output.replace(frame),
+        }
+        // A frame waiting is replaced by a newer one, which would not carry
+        // a background change the older one held.
+        if !self.output.idle() {
+            self.background = None;
+        }
+    }
+    /// kitty's background is unknown again: its screen is new.
+    fn forget(&mut self) {
+        self.background = None;
     }
 }
 
@@ -228,17 +279,69 @@ fn uncovered([width, height]: [f64; 2], cover: Option<[f64; 4]>) -> gtk::cairo::
     region
 }
 
+/// kitty's command line up to the program it runs: the user's own
+/// configuration left out, and everything the display needs given as options.
+fn options(title: &str, control: &Path, font: &[String; 4]) -> Vec<String> {
+    let mut args: Vec<String> = [
+        "--config",
+        "NONE",
+        "--class",
+        "tsumugi-kitty",
+        "--title",
+        title,
+        "--start-as=hidden",
+        "--session",
+        "none",
+        "--listen-on",
+    ]
+    .map(String::from)
+    .into();
+    args.push(format!("unix:{}", control.display()));
+    for option in [
+        "allow_remote_control=socket-only",
+        "linux_display_server=x11",
+        "hide_window_decorations=yes",
+        "window_padding_width=0",
+        "window_margin_width=0",
+        "placement_strategy=top-left",
+        "window_border_width=0",
+        "tab_bar_style=hidden",
+        "background_opacity=1",
+        "shell_integration=disabled",
+        "confirm_os_window_close=0",
+    ] {
+        args.extend(["-o".into(), option.into()]);
+    }
+    args.extend(font.iter().cloned());
+    for option in [
+        "cursor_shape_unfocused=unchanged",
+        // kitty batches its program's output for 3 ms and repaints at most
+        // every 10 ms; a frame here comes whole and only when the screen
+        // changed, so the waits only hold a key's echo back.
+        "input_delay=0",
+        "repaint_delay=2",
+    ] {
+        args.extend(["-o".into(), option.into()]);
+    }
+    args
+}
+
+/// How long after attaching kitty's window is kept mapped: kitty started
+/// hidden withdraws it once it has settled.
+const SETTLE: Duration = Duration::from_secs(3);
+
 pub(super) struct Kitty {
     pub(super) widget: gtk::Socket,
     child: Child,
     listener: UnixListener,
     stream: Option<UnixStream>,
-    output: Output,
+    frames: Frames,
     incoming: Vec<u8>,
     size: Option<Size>,
     attached: bool,
     /// kitty's X window, once attached.
     plug: c_ulong,
+    attached_at: Option<Instant>,
     started: Instant,
     title: CString,
     _directory: Directory,
@@ -278,52 +381,11 @@ impl Kitty {
         widget.connect_plug_removed(|_| true);
         layer.fixed.put(&widget, 0, 0);
         let child = Command::new("kitty")
-            .args([
-                "--class",
-                "tsumugi-kitty",
-                "--title",
+            .args(options(
                 title.to_str().unwrap(),
-                "--start-as=hidden",
-                "--session",
-                "none",
-                "--listen-on",
-            ])
-            .arg(format!(
-                "unix:{}",
-                directory.0.join("control.sock").display()
+                &directory.0.join("control.sock"),
+                &font,
             ))
-            .args([
-                "-o",
-                "allow_remote_control=socket-only",
-                "-o",
-                "linux_display_server=x11",
-                "-o",
-                "hide_window_decorations=yes",
-                "-o",
-                "window_padding_width=0",
-                "-o",
-                "window_margin_width=0",
-                "-o",
-                "placement_strategy=top-left",
-                "-o",
-                "window_border_width=0",
-                "-o",
-                "tab_bar_style=hidden",
-                "-o",
-                "background_opacity=1",
-                "-o",
-                "shell_integration=disabled",
-                "-o",
-                "confirm_os_window_close=0",
-            ])
-            // kitty.conf's own font would draw at another size than the
-            // console Tsumugi lays out.
-            .args(&font)
-            .args(["-o", "cursor_shape_unfocused=unchanged"])
-            // kitty batches its program's output for 3 ms and repaints at
-            // most every 10 ms; a frame here comes whole and only when the
-            // screen changed, so the waits only hold a key's echo back.
-            .args(["-o", "input_delay=0", "-o", "repaint_delay=2"])
             .arg(program)
             .arg("__kitty_display")
             .arg(&socket)
@@ -346,11 +408,12 @@ impl Kitty {
             child,
             listener,
             stream: None,
-            output: Output::default(),
+            frames: Frames::default(),
             incoming: Vec::new(),
             size: None,
             attached: false,
             plug: 0,
+            attached_at: None,
             started: Instant::now(),
             title,
             _directory: directory,
@@ -372,18 +435,22 @@ impl Kitty {
         }
     }
     pub(super) fn feed(&mut self, screen: &tsumugi_term::Screen, focused: bool) {
-        // Atomic painting avoids showing cleared rows between complete frames.
-        let frame = super::frame(screen, focused);
-        let frame = format!(
-            "\x1b[?2026h\x1b]11;{}\x1b\\{frame}\x1b[?2026l",
-            screen.background.hex()
-        );
-        match &mut self.stream {
-            // A failure shows again as `poll` writes, which ends the display.
-            Some(stream) => {
-                let _ = self.output.send(frame, stream);
-            }
-            None => self.output.replace(frame),
+        self.frames.present(screen, focused, self.stream.as_mut());
+    }
+    /// Whether the display is still starting or has just attached, and so is
+    /// worth asking again soon.
+    pub(super) fn settling(&self) -> bool {
+        self.size.is_none() || self.mapping()
+    }
+    /// Whether kitty may still withdraw its window.
+    fn mapping(&self) -> bool {
+        self.attached_at.is_none_or(|at| at.elapsed() < SETTLE)
+    }
+    /// Asks the X server to show kitty's window again, for a display made
+    /// visible again or a window that regained the focus.
+    pub(super) fn remap(&self) {
+        if self.attached {
+            self.keep_mapped();
         }
     }
     pub(super) fn poll(&mut self) -> Result<Option<Size>, String> {
@@ -393,7 +460,7 @@ impl Kitty {
         if !self.attached && self.widget.is_realized() {
             self.attach();
         }
-        if self.attached {
+        if self.attached && self.mapping() {
             self.keep_mapped();
         }
         if self.stream.is_none() {
@@ -401,6 +468,7 @@ impl Kitty {
                 Ok((stream, _)) => {
                     stream.set_nonblocking(true).map_err(|e| e.to_string())?;
                     self.stream = Some(stream);
+                    self.frames.forget();
                 }
                 Err(e) if e.kind() == io::ErrorKind::WouldBlock => {}
                 Err(e) => return Err(e.to_string()),
@@ -428,7 +496,10 @@ impl Kitty {
                     return Err("Invalid kitty display geometry".into());
                 }
             }
-            self.output.flush(stream).map_err(|e| e.to_string())?;
+            self.frames
+                .output
+                .flush(stream)
+                .map_err(|e| e.to_string())?;
         }
         if (!self.attached || self.size.is_none())
             && self.started.elapsed() > Duration::from_secs(10)
@@ -491,8 +562,10 @@ impl Kitty {
                     window.input_shape_combine_region(&gtk::cairo::Region::create(), 0, 0);
                 }
                 self.attached = true;
+                self.attached_at = Some(Instant::now());
                 self.plug = window;
-                self.output.replace("\x1b[?1049h\x1b[?7l".into());
+                self.frames.forget();
+                self.frames.output.replace("\x1b[?1049h\x1b[?7l".into());
                 tracing::debug!(pid = self.child.id(), "kitty terminal display attached");
             }
         }
@@ -517,6 +590,7 @@ impl Kitty {
             {
                 XMapWindow(x, self.plug);
                 XSync(x, 0);
+                tracing::debug!(pid = self.child.id(), "kitty window mapped again");
             }
             gdk_x11_display_error_trap_pop_ignored(gdk);
         }
