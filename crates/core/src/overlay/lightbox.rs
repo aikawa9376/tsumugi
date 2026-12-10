@@ -50,7 +50,7 @@ impl Lightbox {
 pub(crate) fn open(state: &mut ViewState, thing: Tab) -> Vec<Effect> {
     let environment = state.details.shown.environment.clone();
     let local = state.hosts.is_local(&environment);
-    let images = details::images(&state.details, state.hosts.work(&environment), local);
+    let images = details::images(&state.details, state.hosts.whole(&environment), local);
     state.overlays.lightbox = Some(match images.iter().position(|t| *t == thing) {
         Some(at) => Lightbox::of(images, at),
         None => Lightbox::of(vec![thing], 0),

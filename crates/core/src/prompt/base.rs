@@ -40,7 +40,7 @@ pub(crate) fn begin(
             "Open a session or a draft to write the base in its prompt".into(),
         )];
     }
-    let work = state.hosts.work(&environment);
+    let work = state.hosts.whole(&environment);
     let current = crate::details::branch(&state.details, work)
         .and_then(|branch| branch.chosen.or(branch.comparison.base))
         .unwrap_or_default();

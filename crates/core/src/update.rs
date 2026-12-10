@@ -409,19 +409,19 @@ pub fn update(state: &mut ViewState, msg: Msg) -> Vec<Effect> {
         },
         Msg::DetailsKey(key) => {
             let environment = content::shown_environment(state);
-            details::press(&mut state.details, state.hosts.work(&environment), key)
+            details::press(&mut state.details, state.hosts.whole(&environment), key)
         }
         Msg::DetailsClick(at) => {
             let environment = content::shown_environment(state);
-            details::click(&mut state.details, state.hosts.work(&environment), at)
+            details::click(&mut state.details, state.hosts.whole(&environment), at)
         }
         Msg::DetailsOpenRow(at) => {
             let environment = content::shown_environment(state);
-            details::open_row(&mut state.details, state.hosts.work(&environment), at)
+            details::open_row(&mut state.details, state.hosts.whole(&environment), at)
         }
         Msg::DetailsSelect(at) => {
             let environment = content::shown_environment(state);
-            details::select(&mut state.details, state.hosts.work(&environment), at)
+            details::select(&mut state.details, state.hosts.whole(&environment), at)
         }
         Msg::DetailsBack => details::back(&mut state.details),
         Msg::DetailsReadAgain => vec![Effect::Host {

@@ -14,7 +14,7 @@ use crate::state::ViewState;
 /// The commit the log has selected, or the one opened from it.
 pub fn selected_commit(
     details: &super::Details,
-    work: Option<&tsumugi_protocol::WorkSnapshot>,
+    work: Option<crate::host::Work<'_>>,
 ) -> Option<Commit> {
     if let Some(commit) = details.drill.commit() {
         return Some(commit.clone());
@@ -65,7 +65,7 @@ fn refusal(verb: &str, commit: &Commit, operation: Option<Operation>) -> Option<
 /// `key`, one of the keys of the log's commits, pressed in the panel.
 pub(crate) fn press(state: &mut ViewState, key: Key) -> Vec<Effect> {
     let environment = crate::content::shown_environment(state);
-    let work = state.hosts.work(&environment);
+    let work = state.hosts.whole(&environment);
     let Some(commit) = selected_commit(&state.details, work) else {
         return vec![Effect::Notice("Select a commit in the log first".into())];
     };
@@ -78,12 +78,12 @@ pub(crate) fn press(state: &mut ViewState, key: Key) -> Vec<Effect> {
             text: commit.id,
         }],
         Key::LogOpenRemote => {
-            let repository = crate::tree::listed(work)
+            let repository = crate::tree::listed(work.map(|w| w.work()))
                 .worktrees()
                 .find(|w| w.worktree.path == worktree)
                 .map(|w| w.worktree.repo.clone());
             let slug = repository
-                .and_then(|repository| crate::tree::github(work, &repository))
+                .and_then(|repository| crate::tree::github(work.map(|w| w.work()), &repository))
                 .map(|r| r.slug.clone());
             match slug {
                 Some(slug) => vec![Effect::OpenAddress {

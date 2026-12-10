@@ -8,12 +8,35 @@ pub fn conversation_read<'a>(
     hosts: &'a crate::host::Hosts,
     tab: &Tab,
 ) -> Option<&'a tsumugi_protocol::TranscriptRead> {
+    let Tab::Session(environment, _) = tab else {
+        return None;
+    };
+    transcript_in(hosts, hosts.whole(environment), tab)
+}
+
+/// [`conversation_read`] where the hosts are held apart from what their work
+/// read for the details, `readings`.
+pub fn conversation_read_joined<'a>(
+    hosts: &'a crate::host::Hosts,
+    readings: &'a crate::host::Readings,
+    tab: &Tab,
+) -> Option<&'a tsumugi_protocol::TranscriptRead> {
+    let Tab::Session(environment, _) = tab else {
+        return None;
+    };
+    transcript_in(hosts, hosts.joined(environment, readings), tab)
+}
+
+fn transcript_in<'a>(
+    hosts: &'a crate::host::Hosts,
+    work: Option<crate::host::Work<'a>>,
+    tab: &Tab,
+) -> Option<&'a tsumugi_protocol::TranscriptRead> {
     let Tab::Session(environment, id) = tab else {
         return None;
     };
     let session = hosts.session(environment, id)?.1;
-    hosts
-        .work(environment)?
+    work?
         .details
         .sessions
         .get(id)?

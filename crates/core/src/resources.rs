@@ -96,7 +96,7 @@ pub(crate) fn keep(state: &mut ViewState) -> Vec<Effect> {
 }
 
 fn chosen(state: &ViewState) -> Option<Entry> {
-    let work = state.hosts.work(&state.details.shown.environment);
+    let work = state.hosts.whole(&state.details.shown.environment);
     details::chosen(&state.details, work)
 }
 

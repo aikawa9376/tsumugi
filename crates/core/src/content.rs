@@ -25,8 +25,8 @@ use crate::chrome::panels::layout::Layout;
 use crate::effect::Effect;
 use crate::tree::{Place, nav};
 
-pub use conversation::conversation_read;
 pub(crate) use conversation::show_conversation;
+pub use conversation::{conversation_read, conversation_read_joined};
 pub(crate) use editing::*;
 pub use focus::*;
 pub use layout::*;

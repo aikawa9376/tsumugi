@@ -4,7 +4,9 @@
 use std::collections::BTreeMap;
 
 use tsumugi_model::{EnvironmentId, Session};
-use tsumugi_protocol::{Event, Request, SPOKEN, Sight, Told, Version, WorkPatch, WorkSnapshot};
+use tsumugi_protocol::{
+    DetailsWork, Event, Request, SPOKEN, Sight, Told, Version, WorkPatch, WorkSnapshot,
+};
 
 use crate::chrome::status_line;
 use crate::content::Tab;
@@ -48,6 +50,90 @@ impl Host {
     pub fn watched(&self) -> &Sight {
         &self.watched
     }
+
+    /// The host with its work as [`WorkSnapshot::without_details`] has it.
+    pub fn without_details(&self) -> Host {
+        let Host {
+            link,
+            work,
+            resyncing,
+            watched,
+            name,
+            remote,
+            failed,
+        } = self;
+        Host {
+            link: link.clone(),
+            work: work.as_ref().map(WorkSnapshot::without_details),
+            resyncing: *resyncing,
+            watched: watched.clone(),
+            name: name.clone(),
+            remote: *remote,
+            failed: failed.clone(),
+        }
+    }
+
+    /// Whether `held`, a copy made by [`Self::without_details`], still tells
+    /// what this host does besides what it read for the details.
+    pub fn same_but_details(&self, held: &Host) -> bool {
+        let Host {
+            link,
+            work,
+            resyncing,
+            watched,
+            name,
+            remote,
+            failed,
+        } = self;
+        *link == held.link
+            && match (work, &held.work) {
+                (Some(work), Some(held)) => work.same_but_details(held),
+                (None, None) => true,
+                _ => false,
+            }
+            && *resyncing == held.resyncing
+            && *watched == held.watched
+            && *name == held.name
+            && *remote == held.remote
+            && *failed == held.failed
+    }
+}
+
+/// What the host read for the details of each environment's work, which the
+/// window holds apart from the rest of the work: it changes every second or
+/// two, the rest when the user does something.
+pub type Readings = BTreeMap<EnvironmentId, DetailsWork>;
+
+/// An environment's work and what was read for its details, as two parts
+/// held apart, read together without copying either.
+#[derive(Debug, Clone, Copy)]
+pub struct Work<'a> {
+    work: &'a WorkSnapshot,
+    pub details: &'a DetailsWork,
+}
+
+impl<'a> Work<'a> {
+    pub fn new(work: &'a WorkSnapshot, details: &'a DetailsWork) -> Self {
+        Self { work, details }
+    }
+
+    /// `work` as it was told, with its details in it.
+    pub fn whole(work: &'a WorkSnapshot) -> Self {
+        Self::new(work, &work.details)
+    }
+
+    /// The work without its details, where they are not read.
+    pub fn work(&self) -> &'a WorkSnapshot {
+        self.work
+    }
+}
+
+impl std::ops::Deref for Work<'_> {
+    type Target = WorkSnapshot;
+
+    fn deref(&self) -> &WorkSnapshot {
+        self.work
+    }
 }
 
 /// The host of each environment the window shows, held apart: the same
@@ -90,6 +176,85 @@ impl Hosts {
     /// for an environment the window has not heard from.
     pub fn work(&self, environment: &EnvironmentId) -> Option<&WorkSnapshot> {
         self.get(environment).and_then(|h| h.work.as_ref())
+    }
+
+    /// The work of the window's own environment, as `whole` has it.
+    pub fn own_work(&self) -> Option<Work<'_>> {
+        self.own().work.as_ref().map(Work::whole)
+    }
+
+    /// The work of `environment` with its details in it as told, for
+    /// whatever holds the work whole.
+    pub fn whole(&self, environment: &EnvironmentId) -> Option<Work<'_>> {
+        self.work(environment).map(Work::whole)
+    }
+
+    /// The work of `environment` read with `readings`, what was read for
+    /// its details, where the window holds them apart.
+    pub fn joined<'a>(
+        &'a self,
+        environment: &EnvironmentId,
+        readings: &'a Readings,
+    ) -> Option<Work<'a>> {
+        static NONE: std::sync::OnceLock<DetailsWork> = std::sync::OnceLock::new();
+        let work = self.work(environment)?;
+        let details = readings
+            .get(environment)
+            .unwrap_or_else(|| NONE.get_or_init(DetailsWork::default));
+        Some(Work::new(work, details))
+    }
+
+    /// These hosts without what they read for the details, to hold apart
+    /// from [`Self::readings`].
+    pub fn without_details(&self) -> Hosts {
+        Hosts {
+            environment: self.environment.clone(),
+            each: self
+                .each
+                .iter()
+                .map(|(environment, host)| (environment.clone(), host.without_details()))
+                .collect(),
+        }
+    }
+
+    /// Whether `held`, a copy made by [`Self::without_details`], still tells
+    /// all of these hosts but what they read for the details, with nothing
+    /// copied to find out.
+    pub fn same_but_details(&self, held: &Hosts) -> bool {
+        self.environment == held.environment
+            && self.each.len() == held.each.len()
+            && self
+                .each
+                .iter()
+                .zip(&held.each)
+                .all(|((a, host), (b, held))| a == b && host.same_but_details(held))
+    }
+
+    /// What each environment's host read for the details.
+    pub fn readings(&self) -> Readings {
+        self.each
+            .iter()
+            .filter_map(|(environment, host)| {
+                let work = host.work.as_ref()?;
+                Some((environment.clone(), work.details.clone()))
+            })
+            .collect()
+    }
+
+    /// Whether `held`, made by [`Self::readings`], is what each environment's
+    /// host read for the details, with nothing copied to find out.
+    pub fn same_readings(&self, held: &Readings) -> bool {
+        let mut each = self.each.iter().filter_map(|(environment, host)| {
+            host.work.as_ref().map(|work| (environment, &work.details))
+        });
+        let mut held = held.iter();
+        loop {
+            match (each.next(), held.next()) {
+                (None, None) => return true,
+                (Some((a, details)), Some((b, held))) if a == b && details == held => {}
+                _ => return false,
+            }
+        }
     }
 
     /// The session by `id` in `environment`, with the worktree it runs in.

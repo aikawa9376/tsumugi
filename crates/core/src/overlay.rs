@@ -566,7 +566,7 @@ pub(crate) fn ask_stop(state: &mut ViewState, selection: bool) -> Vec<Effect> {
 /// conflict is told it cannot be.
 pub(crate) fn ask_discard(state: &mut ViewState) -> Vec<Effect> {
     let environment = crate::content::shown_environment(state);
-    let work = state.hosts.work(&environment);
+    let work = state.hosts.whole(&environment);
     let Some(change) = crate::details::selected_change(&state.details, work) else {
         return Vec::new();
     };
@@ -594,7 +594,7 @@ pub(crate) fn ask_abort(state: &mut ViewState) -> Vec<Effect> {
         return Vec::new();
     };
     let environment = crate::content::shown_environment(state);
-    let work = state.hosts.work(&environment);
+    let work = state.hosts.whole(&environment);
     let Some(operation) =
         crate::details::branch(&state.details, work).and_then(|branch| branch.operation)
     else {
