@@ -131,12 +131,10 @@ original order, and the session's recorded timeline, including task status,
 progress and changes. What appears depends on what the session and its agent
 recorded.
 
-The conversation and the timeline are two pages of the open session. Icon
-buttons beside the workers the session opened switch between them, and so does
-swiping the content sideways; content that scrolls sideways itself, such as a
-code block, takes the drag first. Each page keeps its scroll position while the
-other is shown. The buttons are named Conversation and Timeline, and the one
-shown is announced as selected.
+Icon buttons beside the workers switch between the session's pages, and so
+does swiping the content sideways. Content that scrolls sideways itself,
+such as a code block, takes the drag first. Each page keeps its scroll
+position while you read another.
 
 Swiping right on the conversation, past its left edge, goes back one level: to
 the session that opened it when it is a worker, and to the list of sessions
@@ -210,6 +208,26 @@ window meanwhile, or a newer one stands in its place, the answer is refused and
 the session shows the dialog that stands. A permission dialog of Codex, and one
 the work machine has not been told what it asks about, is answered at a window;
 the session says so.
+
+## Reviewing the session's changes
+
+A session in a Git worktree has a Review page on a work host that supports
+mobile review. Its button shows the number of changed files. The change is
+the worktree against its branch's base, or its uncommitted changes when
+there is no base to compare with.
+
+Review opens on the saved [guide](review.md#guided-review), with its summary,
+freshness and selected hunks. You can generate a guide using the work host's
+recipe and regenerate a stale guide. The file list is always available. It
+shows the size of each change and lets you mark a file Viewed. A wide review
+pane shows the guide sections or files beside the selected diff.
+
+Tap a numbered line to write a comment. Draft text stays with its line while
+you browse the change. Saved comments and agent notes appear alongside their
+lines and are shared with the desktop. Outdated remarks remain readable.
+You can delete your comments and preview all unresolved comments together
+before sending them to this session. Delivery keeps the comments and marks
+the versions that were sent.
 
 ## Agent sign-in
 
@@ -596,7 +614,14 @@ using the same signing key to begin receiving updates.
 - a waiting task with no session is not tappable
 - a standing is told in words as well as color
 - a host that does not speak the rollup is shown the session's timeline alone
-- the detail has a conversation page then a timeline page, and an index beyond them keeps the nearest
+- the detail offers Review after the conversation and timeline only when supported
+- a work host without mobile review receives none of its asks
+- the phone reads the same change, guide, and Viewed marks as the desktop
+- review line numbering, word marks and syntax highlighting preserve Unicode
+- guide sections put core and supporting changes first and start glue and tests folded
+- a guide item shows only its referenced hunks, with whole files available separately
+- comment drafts stay with their change, file, side and line until saved
+- review sending keeps comments and marks only the unchanged versions that were delivered
 - dictation appends the first usable result and preserves the existing draft
 - dictation respects existing whitespace and leaves a draft alone without a result
 - updates are served only to paired clients without consulting the work host

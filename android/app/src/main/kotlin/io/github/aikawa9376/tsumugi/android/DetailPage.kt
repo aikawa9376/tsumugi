@@ -1,12 +1,18 @@
 package io.github.aikawa9376.tsumugi.android
 
-/** The two pages of a session's detail: swiped between, or chosen by the icons at the end of the workers row. */
+/** The pages of a session's detail, swiped between or chosen beside the workers. */
 internal enum class DetailPage(val label: String) {
     Conversation("Conversation"),
-    Timeline("Timeline");
+    Timeline("Timeline"),
+    Review("Review");
 
     companion object {
-        /** The page at a pager index; an index outside the pages keeps the nearest one. */
-        fun at(index: Int): DetailPage = entries[index.coerceIn(0, entries.lastIndex)]
+        fun pages(review: Boolean): List<DetailPage> = if (review) entries else entries.dropLast(1)
+
+        /** An index outside the available pages keeps the nearest one. */
+        fun at(index: Int, review: Boolean = false): DetailPage {
+            val pages = pages(review)
+            return pages[index.coerceIn(0, pages.lastIndex)]
+        }
     }
 }

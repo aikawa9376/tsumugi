@@ -39,6 +39,8 @@ import io.github.aikawa9376.tsumugi.core.PhoneException
 import io.github.aikawa9376.tsumugi.core.Prompt
 import io.github.aikawa9376.tsumugi.core.PromptFile
 import io.github.aikawa9376.tsumugi.core.PromptImage
+import io.github.aikawa9376.tsumugi.core.ReviewAction
+import io.github.aikawa9376.tsumugi.core.ReviewTarget
 import io.github.aikawa9376.tsumugi.core.ReplyOutcome
 import io.github.aikawa9376.tsumugi.core.SessionDetail
 import io.github.aikawa9376.tsumugi.core.SessionAccount
@@ -106,6 +108,9 @@ data class Screen(
     val generation: String? = null,
     val workGeneration: String? = null,
     val drafts: Drafts = Drafts(),
+    val reviewSupported: Boolean = false,
+    val reviewDrafts: ReviewDrafts = ReviewDrafts(),
+    val reviewBusy: Set<SessionKey> = emptySet(),
     /** Where sending each session's queued messages now stands. */
     val queueSends: QueueSends = QueueSends(),
     /** The answers chosen for questions, by the session they were asked in. */
@@ -250,6 +255,7 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
             it.copy(
                 watchId = it.watchId + 1,
                 standing = null,
+                reviewSupported = false,
                 openingBot = false,
                 agentLoginProfiles = null,
                 usageProfiles = UsageProfiles.Asking,
@@ -277,7 +283,14 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
         watching?.showUsage(usageShown)
         watching?.showSessionUsage(sessionUsageShown)
         // A first work may have been told before the watch was in hand.
-        watching?.board()?.let { board -> state.update { if (it.watchId == screen.watchId) it.copy(board = board) else it } }
+        watching?.let { watch ->
+            val board = watch.board()
+            state.update {
+                if (it.watchId == screen.watchId) it.copy(
+                    board = board ?: it.board, reviewSupported = watch.reviewSupported(),
+                ) else it
+            }
+        }
     }
 
     fun select(key: String) {
@@ -428,6 +441,7 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
                         sessions = sessions, botProjects = projects, detail = currentDetail,
                         asOfMs = System.currentTimeMillis(), generation = generation, loginAttempts = attempts,
                         board = watching?.board() ?: screen.board,
+                        reviewSupported = watching?.reviewSupported() ?: screen.reviewSupported,
                         usage = watching?.usage() ?: screen.usage,
                         sessionAccount = watching?.sessionAccount(),
                         systemResources = systemResources,
@@ -643,6 +657,60 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
             if (state.compareAndSet(before, picked)) break
         }
         if (command != null) recentCommands.used(command)
+    }
+
+    private fun Screen.showsReview(source: ReviewSource): Boolean =
+        reviewSupported && standing == Standing.Live && machine == source.session.machine &&
+            generation == source.generation && session == source.session.session &&
+            sessions.any { it.session == session && it.cwd == source.directory }
+
+    private suspend fun <T> reviewRead(source: ReviewSource, read: (WorkWatch) -> T): Result<T> {
+        val watch = watching
+        if (watch == null || !state.value.showsReview(source)) {
+            return Result.failure(IllegalStateException("Review connection changed"))
+        }
+        val result = withContext(Dispatchers.IO) { runCatching { read(watch) } }
+        return if (watching === watch && state.value.showsReview(source)) result
+        else Result.failure(IllegalStateException("Review connection changed"))
+    }
+
+    internal val reviewActions = ReviewActions(
+        count = { source -> reviewRead(source) { phone.reviewCount(it, source.generation, source.session.session) } },
+        overview = { source -> reviewRead(source) { phone.reviewOverview(it, source.generation, source.session.session) } },
+        patch = { source, target, path ->
+            reviewRead(source) { phone.reviewPatch(it, source.generation, source.session.session, target, path) }
+        },
+        edit = { line, words -> state.update { it.copy(reviewDrafts = it.reviewDrafts.edited(line, words)) } },
+        apply = ::applyReview,
+    )
+
+    private fun applyReview(
+        source: ReviewSource,
+        target: ReviewTarget,
+        action: ReviewAction,
+        draft: ReviewDraftLine?,
+        done: (ReplyOutcome) -> Unit,
+    ) {
+        val watch = watching
+        val before = state.value
+        if (watch == null || !before.showsReview(source) || source.session in before.reviewBusy) return
+        state.update { it.copy(reviewBusy = it.reviewBusy + source.session) }
+        viewModelScope.launch {
+            val outcome = withContext(Dispatchers.IO) {
+                try {
+                    phone.changeReview(watch, source.generation, source.session.session, target, action)
+                } catch (_: IllegalStateException) {
+                    ReplyOutcome.NotSent("The review connection closed before sending")
+                }
+            }
+            state.update {
+                val drafts = if (outcome == ReplyOutcome.Sent && draft != null && action is ReviewAction.Add) {
+                    it.reviewDrafts.saved(draft, action.text)
+                } else it.reviewDrafts
+                it.copy(reviewBusy = it.reviewBusy - source.session, reviewDrafts = drafts)
+            }
+            done(outcome)
+        }
     }
 
     internal suspend fun promptHistory(source: PromptPickerSource): PromptHistory {
