@@ -187,8 +187,8 @@ impl AgentAdapter for OpenCode {
         Agent::OpenCode
     }
 
-    fn instruction_args(&self, instructions: &str) -> Vec<String> {
-        match plugin::instructions(&plugin::instance_dir(), instructions) {
+    fn instruction_args(&self, instructions: &str, state: &Path) -> Vec<String> {
+        match plugin::instructions(&state.join("opencode"), instructions) {
             Ok(path) => config_args(json!({ "instructions": [path] })),
             Err(_) => Vec::new(),
         }

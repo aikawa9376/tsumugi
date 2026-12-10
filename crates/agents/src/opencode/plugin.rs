@@ -3,16 +3,9 @@
 
 use std::path::{Path, PathBuf};
 
-use tsumugi_model::Agent;
-
 use crate::integration::{write_skill, write_whole};
 
 const PLUGIN: &str = include_str!("../../opencode/tsumugi.js");
-
-/// tsumugi's own folder for this instance's OpenCode.
-pub(super) fn instance_dir() -> PathBuf {
-    crate::integration::instance_dir(Agent::OpenCode)
-}
 
 /// The plugin, naming `program` as tsumugi's command.
 fn plugin(program: &Path) -> String {

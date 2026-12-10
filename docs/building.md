@@ -19,6 +19,10 @@ For a focused, isolated test run, pass Cargo test arguments, for example
 These use `TSUMUGI_NVIM` when set, otherwise the bundled Neovim if present,
 then `nvim` on `PATH`.
 
+Use `cargo xtask test` when testing inside a running Tsumugi session. It sets
+temporary XDG directories and removes inherited Tsumugi variables that point
+to the running hosts and their delegation state.
+
 Verify each change with checks appropriate to its scope. Run `cargo xtask ci`
 for cross-cutting changes and before a release; it runs formatting, Clippy,
 release checks, workspace tests with the pinned Neovim, and the headless build

@@ -988,7 +988,7 @@ async fn start_session(watched: &Watched, start: SessionStart) -> Result<Answer,
             return Err(format!("cannot {verb} {name}: {e}"));
         }
     };
-    if let Err(e) = recorded.attach(id).await {
+    if let Err(e) = recorded.attach(&terminal_host, id).await {
         let _ = terminal_host.end(id).await;
         if crate::remote::active() {
             return Ok(Answer::Unconfirmed {

@@ -136,6 +136,10 @@ async fn neovim_on_a_file(
 ) -> tsumugi_model::TerminalSession {
     let mut settings = Settings::default();
     settings.neovim.command = vec!["nvim".into(), "--clean".into(), "-n".into()];
+    settings.neovim.env.insert(
+        "XDG_STATE_HOME".into(),
+        dir.join("state").to_string_lossy().into_owned(),
+    );
     let file = dir.join("notes.txt");
     let terminal = terminals::start(
         daemon,

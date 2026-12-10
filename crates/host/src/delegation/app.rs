@@ -42,9 +42,13 @@ pub struct Recorded {
 }
 
 impl Recorded {
-    pub async fn attach(&self, terminal: u128) -> tsumugi_term::Result<()> {
+    pub async fn attach(
+        &self,
+        daemon: &tsumugi_term::Daemon,
+        terminal: u128,
+    ) -> tsumugi_term::Result<()> {
         let id = self.id;
-        let generation = crate::daemon::daemon().generation();
+        let generation = daemon.generation();
         with_store(&self.root, move |store| {
             store.attach(id, terminal, generation)
         })

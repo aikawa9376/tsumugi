@@ -103,11 +103,15 @@ impl WorkHostServer {
     /// their own, so that what they ask is known as asked remotely, once it
     /// could publish itself for them.
     pub async fn serve(&self, hello: Hello, served: Served) {
+        self.serve_in(hello, served, &crate::remote::root()).await;
+    }
+
+    async fn serve_in(&self, hello: Hello, served: Served, remote_dir: &Path) {
         let (stop, mut stopped) = tokio::sync::mpsc::channel::<()>(1);
         let permits = std::sync::Arc::new(tokio::sync::Semaphore::new(32));
         // Polled across connections, so a publication waiting for the record
         // is not begun again with every one.
-        let mut publishing = std::pin::pin!(published());
+        let mut publishing = std::pin::pin!(published(remote_dir));
         let for_paired: std::sync::OnceLock<(
             tsumugi_sys::local::Listener,
             crate::remote::Publication,
@@ -150,10 +154,17 @@ impl WorkHostServer {
 
 /// This host published for paired clients and listening where they reach it,
 /// once both could be done.
-async fn published() -> (tsumugi_sys::local::Listener, crate::remote::Publication) {
+async fn published(
+    remote_dir: &Path,
+) -> (tsumugi_sys::local::Listener, crate::remote::Publication) {
     loop {
-        let published =
-            crate::remote::Publication::claim("work", None, crate::remote::CLAIM_AGAIN).await;
+        let published = crate::remote::Publication::claim_in(
+            remote_dir,
+            "work",
+            None,
+            crate::remote::CLAIM_AGAIN,
+        )
+        .await;
         match bind_private(published.socket()) {
             Ok(listener) => {
                 published.ours();
@@ -584,6 +595,11 @@ mod tests {
         })
     }
 
+    async fn serve(server: &WorkHostServer, hello: Hello, served: Served) {
+        let remote = server.socket.with_extension("remote");
+        server.serve_in(hello, served, &remote).await;
+    }
+
     #[tokio::test]
     async fn a_work_host_says_its_versions_and_build_before_it_is_asked_anything() {
         let dir = short_dir();
@@ -592,7 +608,7 @@ mod tests {
         let said = hello_of("0.3.0", &[1, 2]);
         let serving = {
             let said = said.clone();
-            async move { server.serve(said, served()).await }
+            async move { serve(&server, said, served()).await }
         };
         tokio::select! {
             () = serving => panic!("the host stopped unasked"),
@@ -614,12 +630,12 @@ mod tests {
         let server = WorkHostServer::bind(&socket).await.unwrap();
         let ours = hello_of_ours();
         tokio::select! {
-            () = server.serve(ours.clone(), served()) => panic!("the host stopped unasked"),
+            () = serve(&server, ours.clone(), served()) => panic!("the host stopped unasked"),
             got = standing(&socket) => assert_eq!(got, WorkHost::Keep),
         }
         let other = hello_of("0.0.1", &[1]);
         tokio::select! {
-            () = server.serve(other.clone(), served()) => panic!("the host stopped unasked"),
+            () = serve(&server, other.clone(), served()) => panic!("the host stopped unasked"),
             got = standing(&socket) => assert_eq!(got, WorkHost::Replace),
         }
     }
@@ -638,7 +654,7 @@ mod tests {
         let socket = dir.path().join("h.sock");
         let server = WorkHostServer::bind(&socket).await.unwrap();
         let serving = crate::environment::spawn(async move {
-            server.serve(hello_of_ours(), served()).await;
+            serve(&server, hello_of_ours(), served()).await;
         });
         let mut stream = tsumugi_sys::local::connect(&socket).await.unwrap();
         stream.write_all(b"{\"op\":\"stop\"}\n").await.unwrap();
@@ -655,7 +671,7 @@ mod tests {
         let socket = dir.path().join("h.sock");
         let server = WorkHostServer::bind(&socket).await.unwrap();
         let serving = crate::environment::spawn(async move {
-            server.serve(hello_of_ours(), served()).await;
+            serve(&server, hello_of_ours(), served()).await;
         });
         {
             let mut stream = tsumugi_sys::local::connect(&socket).await.unwrap();
@@ -673,7 +689,7 @@ mod tests {
         let socket = dir.path().join("h.sock");
         let server = WorkHostServer::bind(&socket).await.unwrap();
         let serving = crate::environment::spawn(async move {
-            server.serve(hello_of_ours(), served()).await;
+            serve(&server, hello_of_ours(), served()).await;
         });
         ask_stop(&socket).await.unwrap();
         tokio::time::timeout(Duration::from_secs(5), serving)
@@ -798,7 +814,7 @@ mod tests {
         let dir = short_dir();
         let socket = dir.path().join("h.sock");
         let server = WorkHostServer::bind(&socket).await.unwrap();
-        crate::environment::spawn(async move { server.serve(hello_of_ours(), served).await });
+        crate::environment::spawn(async move { serve(&server, hello_of_ours(), served).await });
         (dir, socket)
     }
 

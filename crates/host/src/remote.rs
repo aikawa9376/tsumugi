@@ -151,7 +151,12 @@ impl Publication {
         Self::claim_in(&root(), role, socket, again).await
     }
 
-    async fn claim_in(dir: &Path, role: &str, socket: Option<&Path>, again: Duration) -> Self {
+    pub(crate) async fn claim_in(
+        dir: &Path,
+        role: &str,
+        socket: Option<&Path>,
+        again: Duration,
+    ) -> Self {
         let mut told = false;
         loop {
             match Self::create_in(dir, role, socket) {

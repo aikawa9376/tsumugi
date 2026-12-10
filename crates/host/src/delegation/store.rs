@@ -423,6 +423,8 @@ pub struct Store {
 
 impl Store {
     pub fn open(path: &Path) -> Result<Self> {
+        #[cfg(test)]
+        refuse_ambient_database(path);
         let file = private_database(path)?;
         let mut connection = Connection::open(path)?;
         if database_file(path)? != file {
@@ -1536,6 +1538,32 @@ fn database_file(path: &Path) -> Result<DatabaseFile> {
     }
 }
 
+#[cfg(test)]
+fn refuse_ambient_database(path: &Path) {
+    use tsumugi_model::paths::{DEFAULT_INSTANCE, home, instance_dir, state_dir};
+
+    let default = instance_dir(&home().join(".local/state"), DEFAULT_INSTANCE);
+    let configured = instance_dir(&state_dir(), DEFAULT_INSTANCE);
+    let session = std::env::var_os(super::launch::ROOT_ENV)
+        .filter(|root| !root.is_empty())
+        .map(PathBuf::from);
+    let resolved = tsumugi_sys::fs::canonicalize(path).ok();
+    let ambient = [default, configured]
+        .into_iter()
+        .chain(session)
+        .any(|root| {
+            path.starts_with(&root)
+                || resolved.as_ref().is_some_and(|path| {
+                    path.starts_with(tsumugi_sys::fs::canonicalize(&root).unwrap_or(root))
+                })
+        });
+    assert!(
+        !ambient,
+        "host tests must open delegation stores in temporary directories: {}",
+        path.display()
+    );
+}
+
 /// Creates the database privately and records the identity of the file it will open.
 fn private_database(path: &Path) -> Result<DatabaseFile> {
     let parent = path
@@ -1590,6 +1618,54 @@ mod tests {
     use super::super::app::with_store;
     use super::*;
     use tsumugi_model::TerminalProgram;
+
+    #[test]
+    fn a_test_cannot_open_the_users_delegation_database() {
+        let dir = tempfile::tempdir().unwrap();
+        let home = dir.path().join("home");
+        let xdg = dir.path().join("xdg");
+        let session = dir.path().join("session");
+        for (state, root) in [
+            (None, home.join(".local/state/tsumugi/delegation")),
+            (Some(&xdg), xdg.join("tsumugi/instances/work/delegation")),
+            (None, session.clone()),
+        ] {
+            let path = super::super::app::database(&root);
+            let mut child = std::process::Command::new(std::env::current_exe().unwrap());
+            child
+                .args([
+                    "--exact",
+                    "delegation::store::tests::ambient_database_fixture",
+                    "--ignored",
+                ])
+                .env("HOME", &home)
+                .env(
+                    tsumugi_model::paths::INSTANCE_ENV,
+                    if state.is_some() { "work" } else { "default" },
+                )
+                .env(super::super::launch::ROOT_ENV, &session)
+                .env("TSUMUGI_TEST_AMBIENT_DATABASE", &path);
+            if let Some(state) = state {
+                child.env("XDG_STATE_HOME", state);
+            } else {
+                child.env_remove("XDG_STATE_HOME");
+            }
+            let output = child.output().unwrap();
+            assert!(output.status.success(), "{path:?}: {output:?}");
+            assert!(
+                !path.exists(),
+                "the guard must run before creating {path:?}"
+            );
+        }
+    }
+
+    #[test]
+    #[ignore = "run in a subprocess with a fake home"]
+    #[should_panic(expected = "host tests must open delegation stores in temporary directories")]
+    fn ambient_database_fixture() {
+        let path = std::env::var_os("TSUMUGI_TEST_AMBIENT_DATABASE").unwrap();
+        let _ = Store::open(Path::new(&path));
+    }
 
     #[tokio::test]
     async fn with_store_reuses_a_successful_connection() {

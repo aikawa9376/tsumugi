@@ -256,7 +256,7 @@ async fn launch(
         host.daemon,
         spawn,
         &palette,
-        move |terminal| async move { attach.attach(terminal).await },
+        move |terminal| async move { attach.attach(host.daemon, terminal).await },
     )
     .await;
     let error = match started {
