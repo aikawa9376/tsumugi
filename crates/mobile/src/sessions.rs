@@ -6,8 +6,8 @@ use tsumugi_model::conversation::Role;
 use tsumugi_model::timeline::{Status, Task, Timeline};
 use tsumugi_model::{Agent, Rest, Session, State, Wait};
 use tsumugi_protocol::{
-    CommandsSight, PermissionAnswer, PermissionRequest, QuestionReply, SessionState,
-    TranscriptRead, WorkSnapshot,
+    ChoiceQuestion, CommandsSight, PermissionAnswer, PermissionRequest, QuestionReply,
+    SessionState, TranscriptRead, WorkSnapshot,
 };
 
 use crate::conversation::{self, Conversation};
@@ -79,6 +79,8 @@ pub struct PendingQuestion {
     pub options: Vec<QuestionOption>,
     /// The question takes several options rather than one.
     pub multiple: bool,
+    /// The dialog accepts words of the user's own.
+    pub allows_own: bool,
 }
 
 /// The permission dialog a session of Claude Code waits on, which the phone
@@ -148,6 +150,9 @@ pub(crate) fn replies(
                 .map(str::trim)
                 .filter(|text| !text.is_empty())
                 .map(String::from);
+            if own.is_some() && !question.allows_own {
+                return Err(format!("choose a listed option for \"{}\"", question.text));
+            }
             let chosen = choice.picked.len() + usize::from(own.is_some());
             if chosen == 0 {
                 return Err(format!("choose an answer to \"{}\"", question.text));
@@ -322,7 +327,15 @@ impl SessionEntry {
     }
 }
 
+#[cfg(test)]
 pub fn sessions(work: &WorkSnapshot) -> Vec<SessionEntry> {
+    sessions_with_questions(work, false)
+}
+
+pub(crate) fn sessions_with_questions(
+    work: &WorkSnapshot,
+    reads_questions: bool,
+) -> Vec<SessionEntry> {
     let Some(listed) = &work.tree.listed else {
         return Vec::new();
     };
@@ -343,8 +356,19 @@ pub fn sessions(work: &WorkSnapshot) -> Vec<SessionEntry> {
                 );
             let wait = held.filter(|_| !reported);
             let read = held.and_then(|_| transcript(work, session));
-            // Only Claude Code's dialog is answered from a phone, and only
-            // while the host has the request of the dialog it shows.
+            let questions = wait
+                .filter(|_| session.state == State::Waiting(Wait::Input))
+                .and_then(|wait| {
+                    if reads_questions {
+                        let question = work.details.sessions.get(&session.id)?.question.as_ref()?;
+                        (question.wait == wait && !question.questions.is_empty())
+                            .then(|| question.questions.iter().map(from_host_question).collect())
+                    } else if session.agent == Agent::Claude {
+                        read.and_then(pending_questions)
+                    } else {
+                        None
+                    }
+                });
             let permission = held
                 .filter(|_| session.agent == Agent::Claude)
                 .and_then(|_| work.details.sessions.get(&session.id)?.permission.as_ref());
@@ -366,7 +390,7 @@ pub fn sessions(work: &WorkSnapshot) -> Vec<SessionEntry> {
                     &session.state,
                     session.rest,
                     wait,
-                    read.filter(|_| session.agent == Agent::Claude),
+                    questions,
                     permission,
                     reported,
                 ),
@@ -454,7 +478,7 @@ fn prompt(
     state: &State,
     rest: Option<Rest>,
     wait: Option<u64>,
-    read: Option<&TranscriptRead>,
+    questions: Option<Vec<PendingQuestion>>,
     permission: Option<&PermissionRequest>,
     reported: bool,
 ) -> Prompt {
@@ -475,7 +499,7 @@ fn prompt(
         };
     }
     match (state, wait) {
-        (State::Waiting(Wait::Input), Some(number)) => match read.and_then(pending_questions) {
+        (State::Waiting(Wait::Input), Some(number)) => match questions {
             Some(questions) => Prompt::Question {
                 wait: number,
                 questions,
@@ -492,6 +516,23 @@ fn prompt(
         // A Done listing can outlive its wait, already taken by a prompt.
         (State::Done, None) | (_, Some(_)) => Prompt::Unavailable,
         _ => Prompt::Message,
+    }
+}
+
+fn from_host_question(question: &ChoiceQuestion) -> PendingQuestion {
+    PendingQuestion {
+        header: question.header.clone(),
+        text: question.text.clone(),
+        options: question
+            .options
+            .iter()
+            .map(|item| QuestionOption {
+                label: item.label.clone(),
+                about: item.about.clone(),
+            })
+            .collect(),
+        multiple: question.multiple,
+        allows_own: question.allows_own,
     }
 }
 
@@ -514,6 +555,7 @@ fn pending_questions(read: &TranscriptRead) -> Option<Vec<PendingQuestion>> {
                     text: question.text,
                     options: question.options.into_iter().map(option).collect(),
                     multiple: question.multiple,
+                    allows_own: true,
                 })
         })
         .collect()
@@ -1683,6 +1725,7 @@ mod tests {
                 })
                 .collect(),
             multiple,
+            allows_own: true,
         }
     }
 
@@ -1726,4 +1769,61 @@ mod tests {
         assert!(replies(&asked, &[chose(&[1, 2], None), chose(&[1], None)]).is_err());
         assert!(replies(&[], &[]).is_err());
     }
+}
+
+#[cfg(test)]
+#[test]
+fn the_phone_uses_the_question_the_work_host_read_for_the_same_wait() {
+    use tsumugi_model::testing::session;
+    use tsumugi_protocol::testing::{listed, snapshot};
+    use tsumugi_protocol::{ChoiceOption, ChoiceQuestion, QuestionRead};
+
+    let mut work = snapshot()
+        .listed(
+            listed().sessions([session("a")
+                .agent(Agent::Codex)
+                .state(State::Waiting(Wait::Input))]),
+        )
+        .with(|w| {
+            w.tree.waits.insert("a".into(), 3);
+        })
+        .build();
+    let ask = |wait| tsumugi_protocol::SessionRead {
+        question: Some(QuestionRead {
+            wait,
+            questions: vec![ChoiceQuestion {
+                header: "Rate limit".into(),
+                text: "Switch?".into(),
+                options: vec![ChoiceOption {
+                    label: "Keep".into(),
+                    about: String::new(),
+                }],
+                multiple: false,
+                allows_own: false,
+            }],
+        }),
+        ..Default::default()
+    };
+    work.details.sessions.insert("a".into(), ask(2));
+    assert!(matches!(
+        sessions_with_questions(&work, true)[0].prompt,
+        Prompt::AtWindow { .. }
+    ));
+    work.details.sessions.insert("a".into(), ask(3));
+    let Prompt::Question { wait, questions } = &sessions_with_questions(&work, true)[0].prompt
+    else {
+        panic!("expected the host's question");
+    };
+    assert_eq!(*wait, 3);
+    assert!(!questions[0].allows_own);
+    assert!(
+        replies(
+            questions,
+            &[QuestionChoice {
+                picked: vec![],
+                own: Some("other".into())
+            }]
+        )
+        .is_err()
+    );
 }
