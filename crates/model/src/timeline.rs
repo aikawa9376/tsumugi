@@ -4,6 +4,8 @@
 
 use serde::{Deserialize, Serialize};
 
+pub mod mirror;
+
 /// How a task stands.
 #[derive(
     Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize, schemars::JsonSchema,
@@ -122,7 +124,7 @@ impl Entry {
 }
 
 impl Op {
-    fn id(&self) -> &str {
+    pub fn id(&self) -> &str {
         match self {
             Op::Add { id, .. } | Op::Update { id, .. } | Op::Remove { id } => id,
         }

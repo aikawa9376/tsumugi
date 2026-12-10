@@ -35,7 +35,8 @@ impl Kind {
             "glob" | "ls" | "list" | "list_dir" | "list_files" | "find" => Kind::List,
             "webfetch" | "websearch" | "web_search" | "web_fetch" | "fetch" => Kind::Web,
             "task" | "agent" | "spawn_agent" => Kind::Agent,
-            "todowrite" | "update_plan" | "todo_write" => Kind::Plan,
+            "todowrite" | "update_plan" | "todo_write" | "update_steps" | "taskcreate"
+            | "taskupdate" => Kind::Plan,
             NOTICE => Kind::Notice,
             _ => Kind::Other,
         }
@@ -434,6 +435,7 @@ pub fn plan(tool: &Tool) -> Option<Vec<(Step, String)>> {
     let steps = input
         .get("todos")
         .or_else(|| input.get("plan"))
+        .or_else(|| input.get("steps"))
         .and_then(Value::as_array)?;
     Some(
         steps
@@ -526,5 +528,48 @@ pub fn took(ms: u64) -> String {
         0..60 => format!("{s}s"),
         60..3600 => format!("{}m {}s", s / 60, s % 60),
         _ => format!("{}h {}m", s / 3600, s % 3600 / 60),
+    }
+}
+
+#[cfg(test)]
+mod plan_tests {
+    use super::*;
+
+    fn call(name: &str, input: &str) -> Tool {
+        Tool {
+            id: "1".into(),
+            name: name.into(),
+            summary: String::new(),
+            input: input.into(),
+            output: None,
+            failed: false,
+        }
+    }
+
+    #[test]
+    fn every_agent_s_plan_tool_is_a_plan_and_antigravity_s_steps_are_read() {
+        for name in [
+            "TodoWrite",
+            "todowrite",
+            "update_plan",
+            "update_steps",
+            "TaskCreate",
+            "TaskUpdate",
+        ] {
+            assert_eq!(Kind::of(name), Kind::Plan, "{name}");
+        }
+        assert_eq!(Kind::of("Task"), Kind::Agent);
+        let steps = plan(&call(
+            "update_steps",
+            r#"{"steps":[{"status":"done","title":"a"},{"status":"in_progress","title":"b"}]}"#,
+        ))
+        .unwrap();
+        assert_eq!(
+            steps,
+            [
+                (Step::Done, "a".to_string()),
+                (Step::Doing, "b".to_string())
+            ]
+        );
     }
 }
