@@ -469,7 +469,7 @@ fn listed_ids(hosts: &Hosts, environment: &EnvironmentId) -> Listed {
 }
 
 /// Open each session or terminal of `environment` not among `before` that was
-/// not started in the background. A session may take the keys from its
+/// not started in the background and is not shown already. A session may take the keys from its
 /// opener; a terminal only changes the tab, and waits behind it while the
 /// input has focus.
 fn show_asked(state: &mut ViewState, environment: &EnvironmentId, before: &Listed) -> Vec<Effect> {
@@ -503,6 +503,12 @@ fn show_asked(state: &mut ViewState, environment: &EnvironmentId, before: &Liste
                     (tab, t.opener, Some(t.cwd.clone()))
                 }),
         )
+        .collect();
+    // One shown already, as a bot's Home Chat is again after its host comes
+    // back, keeps its tab rather than gain another.
+    let appeared: Vec<_> = appeared
+        .into_iter()
+        .filter(|(tab, _, _)| !state.content.shows_in_any_layout(tab))
         .collect();
     let mut effects = Vec::new();
     let mut tab_shown = false;

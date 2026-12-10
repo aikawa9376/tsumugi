@@ -280,6 +280,20 @@ mod shown {
         assert!(opened(&run, &Tab::Session(here(), "new".into())));
     }
 
+    #[test]
+    fn a_session_shown_already_that_appears_again_keeps_its_one_tab() {
+        // As a bot's Home Chat does when its host comes back.
+        let run = Scenario::new()
+            .event_from(here(), listing(vec![session("other")]).seq(1))
+            .send(testing::show(Tab::Session(here(), "home".into())))
+            .event_from(
+                here(),
+                testing::patch(2).listed(listed_of(vec![session("other"), session("home").show()])),
+            );
+        let tab = Tab::Session(here(), "home".into());
+        assert_eq!(run.state().content.windows.tabs_showing(&tab).len(), 1);
+    }
+
     /// A terminal of id `id` the session of delegation `opener` started,
     /// asking that it be shown.
     fn shown_terminal(id: u128, opener: SessionId) -> tsumugi_model::TerminalSession {
