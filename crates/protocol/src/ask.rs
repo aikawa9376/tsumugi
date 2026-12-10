@@ -428,7 +428,8 @@ pub enum Ask {
     Review {
         worktree: PathBuf,
     },
-    /// Read readiness facts of this worktree or task folder.
+    /// Read readiness facts of this worktree or task folder from a host that
+    /// speaks [`crate::READINESS`].
     Readiness {
         worktree: PathBuf,
     },
