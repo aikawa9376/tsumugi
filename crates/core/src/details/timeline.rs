@@ -60,6 +60,17 @@ pub fn status_tone(status: Status) -> &'static str {
     }
 }
 
+/// The tone a node's standing is drawn in, as a session's state is.
+pub fn standing_tone(standing: Standing) -> &'static str {
+    match standing {
+        Standing::Running => "run",
+        Standing::AwaitingUser => "wait",
+        Standing::Blocked | Standing::Failed => "fail",
+        Standing::Waiting => "idle",
+        Standing::Done => "done",
+    }
+}
+
 /// A tree's card, heading its tasks.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TreeCard {
@@ -209,7 +220,7 @@ const SUMMARY_KEY: &str = "\0rollup";
 pub struct SummaryBar {
     /// The nodes standing each way, those that are none left out.
     pub counts: Vec<(Standing, u32)>,
-    /// The share of the work completed, from 0 to 100, when any of it says.
+    /// The share of the work completed, from 0 to 100.
     pub progress: Option<u8>,
 }
 
@@ -217,7 +228,7 @@ impl SummaryBar {
     fn of(rollup: &Rollup) -> SummaryBar {
         SummaryBar {
             counts: counts(&rollup.summary),
-            progress: overall(&rollup.nodes),
+            progress: rollup.overall(),
         }
     }
 
@@ -237,17 +248,6 @@ fn counts(summary: &Summary) -> Vec<(Standing, u32)> {
         .map(|standing| (standing, summary.of(standing)))
         .filter(|(_, n)| *n > 0)
         .collect()
-}
-
-/// The top nodes' shares averaged, over those that have one.
-fn overall(nodes: &[Node]) -> Option<u8> {
-    let shares: Vec<u32> = nodes
-        .iter()
-        .filter_map(|n| n.progress)
-        .map(u32::from)
-        .collect();
-    let n = u32::try_from(shares.len()).ok().filter(|n| *n > 0)?;
-    Some(((shares.iter().sum::<u32>() + n / 2) / n).min(100) as u8)
 }
 
 /// A session or a task below the session shown.
@@ -642,11 +642,10 @@ mod tests {
     }
 
     #[test]
-    fn the_summary_leaves_out_what_is_zero_and_averages_the_shares_of_the_top_nodes() {
+    fn the_summary_leaves_out_what_is_zero_and_tells_the_overall_share() {
         let mut a = node("a", Standing::Running, Vec::new());
         a.progress = Some(50);
-        let mut b = node("b", Standing::Done, Vec::new());
-        b.progress = Some(100);
+        let b = node("b", Standing::Done, Vec::new());
         let c = node("c", Standing::Waiting, Vec::new());
         let r = rollup(vec![a, b, c]);
         let Entry::Below(Below::Summary(bar)) = &below_entries(&r, &HashSet::new())[0] else {
@@ -660,17 +659,18 @@ mod tests {
                 (Standing::Done, 1)
             ]
         );
-        assert_eq!(bar.progress, Some(75));
+        assert_eq!(bar.progress, Some(50));
         assert_eq!(bar.line(), "1 running · 1 waiting · 1 done");
     }
 
     #[test]
-    fn the_summary_has_no_share_when_no_node_tells_one() {
+    fn the_summary_tells_the_overall_share_of_the_rollup() {
         let r = rollup(vec![node("a", Standing::Waiting, Vec::new())]);
         let Entry::Below(Below::Summary(bar)) = &below_entries(&r, &HashSet::new())[0] else {
             panic!("no summary");
         };
-        assert_eq!(bar.progress, None);
+        assert_eq!(bar.progress, r.overall());
+        assert_eq!(bar.progress, Some(0));
     }
 
     #[test]
@@ -740,6 +740,16 @@ mod tests {
         assert_eq!(card.took(1_000 + 25 * 60_000).as_deref(), Some("5 s"));
         card.started_ms = None;
         assert_eq!(card.took(0), None);
+    }
+
+    #[test]
+    fn what_calls_for_a_look_is_not_drawn_in_the_tone_of_what_rests() {
+        let tone = |s| standing_tone(s);
+        assert_eq!(tone(Standing::Running), "run");
+        assert_eq!(tone(Standing::AwaitingUser), "wait");
+        assert_eq!(tone(Standing::Blocked), "fail");
+        assert_eq!(tone(Standing::Done), "done");
+        assert_eq!(tone(Standing::Waiting), "idle");
     }
 
     #[test]

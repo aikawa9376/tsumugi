@@ -3,10 +3,12 @@
 
 use dioxus::prelude::*;
 use tsumugi_core::details::{
-    Bar, Entry, TaskDetail, TaskLine, TreeCard, status_label, status_tone,
+    Bar, Below, CutLine, Entry, NodeCard, StepLine, SummaryBar, TaskDetail, TaskLine, TreeCard,
+    standing_tone, status_label, status_tone,
 };
 use tsumugi_core::msg::Msg;
 use tsumugi_model::time::ago;
+use tsumugi_model::timeline::rollup::{Kind, Standing};
 use tsumugi_model::timeline::{Status, percent};
 
 use crate::bridge::AppCtx;
@@ -76,12 +78,186 @@ pub(super) fn TimelineRows(
                     Entry::Task(line) => rsx! {
                         TaskRow { key: "{line.id}", line, at, selected: selected == Some(at) }
                     },
+                    Entry::Below(below) => rsx! {
+                        BelowRow { key: "{below.key()}", below, at, selected: selected == Some(at), now_ms }
+                    },
                     Entry::More { hidden, .. } => rsx! {
                         MoreRow { key: "more-{at}", hidden, at, selected: selected == Some(at) }
                     },
                     _ => rsx! {},
                 }
             }
+        }
+    }
+}
+
+/// A row of the work below the session: its summary bar, a node's card, a
+/// task a node's agent recorded, or the count of the finished ones left out.
+#[component]
+fn BelowRow(below: Below, at: usize, selected: bool, now_ms: u64) -> Element {
+    match below {
+        Below::Summary(bar) => rsx! {
+            SummaryRow { bar, at, selected }
+        },
+        Below::Node(card) => rsx! {
+            NodeRow { card, at, selected, now_ms }
+        },
+        Below::Step(step) => rsx! {
+            StepRow { step, at, selected }
+        },
+        Below::Cut(cut) => rsx! {
+            CutRow { cut, at, selected }
+        },
+    }
+}
+
+/// The left padding of a row `depth` levels below the session shown.
+fn indent(depth: usize) -> usize {
+    8 + 16 * depth
+}
+
+/// A standing's word, in the tone of its state.
+#[component]
+fn StandingChip(standing: Standing) -> Element {
+    rsx! {
+        span { class: "state-badge {standing_tone(standing)}", "{standing.word()}" }
+    }
+}
+
+/// A share completed, from 0 to 100, as a bar and its figure.
+#[component]
+fn ShareBar(progress: u8, #[props(default)] kind: String) -> Element {
+    let bar = Bar {
+        completed: u16::from(progress.min(100)) * 100,
+        pending: (100 - u16::from(progress.min(100))) * 100,
+        ..Bar::default()
+    };
+    rsx! {
+        div { class: "timeline-tree-bar",
+            StackBar { bar, kind }
+            span { class: "timeline-share", "{progress}%" }
+        }
+    }
+}
+
+#[component]
+fn SummaryRow(bar: SummaryBar, at: usize, selected: bool) -> Element {
+    let app = use_context::<AppCtx>();
+    rsx! {
+        ListRow {
+            kind: "timeline-summary",
+            selected,
+            onclick: move |_| app.dispatch(Msg::DetailsClick(at)),
+            div { class: "timeline-summary-counts",
+                for (standing , n) in bar.counts.iter().copied() {
+                    span { key: "{standing:?}", class: "timeline-count {standing_tone(standing)}", title: "{standing.word()}",
+                        "{n} {standing.word()}"
+                    }
+                }
+            }
+            if let Some(progress) = bar.progress {
+                ShareBar { progress }
+            }
+        }
+    }
+}
+
+#[component]
+fn NodeRow(card: NodeCard, at: usize, selected: bool, now_ms: u64) -> Element {
+    let app = use_context::<AppCtx>();
+    let jump = app;
+    let kind = if card.marked() {
+        format!("timeline-node marked {}", standing_tone(card.standing))
+    } else {
+        "timeline-node".to_owned()
+    };
+    let what = match card.kind {
+        Kind::Session => "session",
+        Kind::Task => "task",
+    };
+    let mut tag = vec![what.to_owned()];
+    tag.extend(card.code.clone());
+    tag.extend(card.took(now_ms));
+    if card.below > 0 {
+        tag.push(format!("{} below", card.below));
+    }
+    let tag = tag.join(" · ");
+    let session = card.session.is_some();
+    rsx! {
+        ListRow {
+            kind,
+            selected,
+            style: "padding-left:{indent(card.depth)}px",
+            title: if !card.expandable {
+                ""
+            } else if card.folded {
+                "Show what is below it"
+            } else {
+                "Hide what is below it"
+            },
+            onclick: move |_| app.dispatch(Msg::DetailsClick(at)),
+            div { class: "timeline-tree-head",
+                if card.expandable {
+                    crate::icons::IconView {
+                        icon: if card.folded { crate::icons::Icon::ChevronRight } else { crate::icons::Icon::ChevronDown },
+                        size: 12,
+                    }
+                } else {
+                    span { class: "timeline-node-spacer" }
+                }
+                if session {
+                    span {
+                        class: "list-row-name timeline-tree-title timeline-node-open",
+                        title: "Show this session",
+                        onclick: move |e| {
+                            e.stop_propagation();
+                            jump.dispatch(Msg::DetailsJump(at));
+                        },
+                        "{card.title}"
+                        crate::icons::IconView { icon: crate::icons::Icon::ArrowUpRight, size: 11 }
+                    }
+                } else {
+                    span { class: "list-row-name timeline-tree-title", "{card.title}" }
+                }
+                StandingChip { standing: card.standing }
+            }
+            if let Some(progress) = card.progress {
+                ShareBar { progress }
+            }
+            span { class: "details-link-tag timeline-tree-tag", "{tag}" }
+        }
+    }
+}
+
+#[component]
+fn StepRow(step: StepLine, at: usize, selected: bool) -> Element {
+    let app = use_context::<AppCtx>();
+    let line = step.line;
+    rsx! {
+        ListRow {
+            kind: "details-link timeline-task",
+            selected,
+            title: "{line.title}",
+            style: "padding-left:{indent(line.depth) + 10}px",
+            onclick: move |_| app.dispatch(Msg::DetailsClick(at)),
+            span { class: "timeline-mark {status_tone(line.status)}", title: "{status_label(line.status)}", "{mark(line.status)}" }
+            span { class: "list-row-name", "{line.title}" }
+            StackBar { bar: line.bar, kind: "small" }
+            span { class: "timeline-share", "{line.bar.percent()}" }
+        }
+    }
+}
+
+#[component]
+fn CutRow(cut: CutLine, at: usize, selected: bool) -> Element {
+    let app = use_context::<AppCtx>();
+    rsx! {
+        ListRow {
+            kind: "details-link timeline-cut",
+            selected,
+            style: "padding-left:{indent(cut.depth) + 18}px",
+            onclick: move |_| app.dispatch(Msg::DetailsClick(at)),
+            span { class: "list-row-name", "{cut.text()}" }
         }
     }
 }
