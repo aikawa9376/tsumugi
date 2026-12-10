@@ -23,6 +23,7 @@ pub mod write;
 
 pub use discover::*;
 pub use picture::version as picture_version;
+pub use review::worktree_line_counts;
 pub use tsumugi_model::repository::*;
 pub use view::*;
 

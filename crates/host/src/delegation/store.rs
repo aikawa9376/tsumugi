@@ -23,6 +23,7 @@ mod budget;
 mod checkpoints;
 mod issues;
 mod order;
+mod pool;
 mod projects;
 mod questions;
 mod requesters;
@@ -409,36 +410,24 @@ pub struct KeptTerminal {
 
 pub struct Store {
     connection: Connection,
+    file: DatabaseFile,
 }
 
 impl Store {
     pub fn open(path: &Path) -> Result<Self> {
-        let created = private_database(path)?;
+        let file = private_database(path)?;
         let mut connection = Connection::open(path)?;
+        if database_file(path)? != file {
+            return Err(Error::storage(
+                "the database was replaced while it was opened",
+            ));
+        }
         connection.busy_timeout(Duration::from_secs(5))?;
         connection.pragma_update(None, "foreign_keys", true)?;
         connection.pragma_update(None, "journal_mode", "wal")?;
-        if schema(&connection)? == 0 {
-            let tables: i64 = connection.query_row(
-                "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'",
-                [],
-                |row| row.get(0),
-            )?;
-            if !created && tables != 0 {
-                return Err(Error::new(
-                    Code::Storage,
-                    "the database holds no recognised delegation schema",
-                ));
-            }
-            let transaction =
-                connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
-            transaction.execute_batch(SCHEMA)?;
-            transaction.pragma_update(None, "user_version", 1)?;
-            transaction.commit()?;
-        }
         migrate(&mut connection)?;
         fill_codes(&mut connection)?;
-        Ok(Self { connection })
+        Ok(Self { connection, file })
     }
 
     /// Fails once a newer tsumugi has upgraded the database this one opened.
@@ -523,7 +512,7 @@ impl Store {
 
     /// Every session, ended ones included, in the order they were registered.
     pub fn sessions(&self) -> Result<Vec<Session>> {
-        let mut statement = self.connection.prepare(&format!(
+        let mut statement = self.connection.prepare_cached(&format!(
             "SELECT {SESSION_COLUMNS} FROM sessions ORDER BY rowid"
         ))?;
         let rows = statement.query_map([], read_session)?;
@@ -721,7 +710,7 @@ impl Store {
     /// The sessions interrupted and neither brought back nor let go, in the
     /// order they were registered.
     pub fn interrupted(&self) -> Result<Vec<Session>> {
-        let mut statement = self.connection.prepare(&format!(
+        let mut statement = self.connection.prepare_cached(&format!(
             "SELECT {SESSION_COLUMNS} FROM sessions WHERE interrupted = 1 ORDER BY rowid"
         ))?;
         let rows = statement.query_map([], read_session)?;
@@ -790,7 +779,7 @@ impl Store {
     /// The sessions listed with no program running, neither brought back nor
     /// let go, in the order they were registered.
     pub fn rested(&self) -> Result<Vec<Session>> {
-        let mut statement = self.connection.prepare(&format!(
+        let mut statement = self.connection.prepare_cached(&format!(
             "SELECT {SESSION_COLUMNS} FROM sessions WHERE id IN (SELECT session FROM rests) ORDER BY rowid"
         ))?;
         let rows = statement.query_map([], read_session)?;
@@ -903,7 +892,7 @@ impl Store {
     }
 
     fn kept_terminals(&self, filter: &str) -> Result<Vec<KeptTerminal>> {
-        let mut statement = self.connection.prepare(&format!(
+        let mut statement = self.connection.prepare_cached(&format!(
             "SELECT id, generation, name, cwd, program, file, command, started_ms, resource_id FROM terminals WHERE {filter} ORDER BY rowid"
         ))?;
         let rows = statement.query_map([], read_terminal)?;
@@ -1001,7 +990,7 @@ impl Store {
 
     /// What `id` sent and received, the newest first.
     pub fn messages_of(&self, id: SessionId) -> Result<Vec<Message>> {
-        let mut statement = self.connection.prepare(&format!(
+        let mut statement = self.connection.prepare_cached(&format!(
             "SELECT {MESSAGE_COLUMNS} FROM messages WHERE sender = ?1 OR recipient = ?1 ORDER BY seq DESC"
         ))?;
         let rows = statement.query_map([id.to_string()], read_message)?;
@@ -1054,29 +1043,29 @@ impl Store {
 const SESSION_COLUMNS: &str = "id, parent, agent, name, cwd, terminal, conversation, readiness, started_ms, ended, profile, home, model, permissions, generation, interrupted, brought_back_by, name_given, code, (SELECT rest FROM rests WHERE session = sessions.id) AS rest, (SELECT at_ms FROM exits WHERE session = sessions.id) AS exit_ms, (SELECT tail FROM exits WHERE session = sessions.id) AS exit_tail, (SELECT dir FROM moves WHERE session = sessions.id) AS moved";
 
 fn read_session(row: &rusqlite::Row<'_>) -> rusqlite::Result<Result<Session>> {
-    let id: String = row.get("id")?;
-    let parent: Option<String> = row.get("parent")?;
-    let agent: String = row.get("agent")?;
-    let cwd: String = row.get("cwd")?;
-    let terminal: Option<String> = row.get("terminal")?;
-    let readiness: String = row.get("readiness")?;
-    let started_ms: i64 = row.get("started_ms")?;
-    let name = row.get("name")?;
-    let conversation = row.get("conversation")?;
-    let ended = row.get("ended")?;
-    let profile: String = row.get("profile")?;
-    let home: Option<String> = row.get("home")?;
-    let model = row.get("model")?;
-    let permissions: Option<String> = row.get("permissions")?;
-    let generation = row.get("generation")?;
-    let interrupted = row.get("interrupted")?;
-    let brought_back_by: Option<String> = row.get("brought_back_by")?;
-    let name_given = row.get("name_given")?;
-    let code: Option<String> = row.get("code")?;
-    let rest: Option<String> = row.get("rest")?;
-    let exit_ms: Option<i64> = row.get("exit_ms")?;
-    let exit_tail: Option<String> = row.get("exit_tail")?;
-    let moved: Option<String> = row.get("moved")?;
+    let id: String = row.get(0)?;
+    let parent: Option<String> = row.get(1)?;
+    let agent: String = row.get(2)?;
+    let name = row.get(3)?;
+    let cwd: String = row.get(4)?;
+    let terminal: Option<String> = row.get(5)?;
+    let conversation = row.get(6)?;
+    let readiness: String = row.get(7)?;
+    let started_ms: i64 = row.get(8)?;
+    let ended = row.get(9)?;
+    let profile: String = row.get(10)?;
+    let home: Option<String> = row.get(11)?;
+    let model = row.get(12)?;
+    let permissions: Option<String> = row.get(13)?;
+    let generation = row.get(14)?;
+    let interrupted = row.get(15)?;
+    let brought_back_by: Option<String> = row.get(16)?;
+    let name_given = row.get(17)?;
+    let code: Option<String> = row.get(18)?;
+    let rest: Option<String> = row.get(19)?;
+    let exit_ms: Option<i64> = row.get(20)?;
+    let exit_tail: Option<String> = row.get(21)?;
+    let moved: Option<String> = row.get(22)?;
     Ok((|| {
         Ok(Session {
             id: id.parse().map_err(Error::storage)?,
@@ -1156,11 +1145,10 @@ fn read_terminal(row: &rusqlite::Row<'_>) -> rusqlite::Result<Result<KeptTermina
 
 fn session(connection: &Connection, id: SessionId) -> Result<Option<Session>> {
     connection
-        .query_row(
-            &format!("SELECT {SESSION_COLUMNS} FROM sessions WHERE id = ?1"),
-            [id.to_string()],
-            read_session,
-        )
+        .prepare_cached(&format!(
+            "SELECT {SESSION_COLUMNS} FROM sessions WHERE id = ?1"
+        ))?
+        .query_row([id.to_string()], read_session)
         .optional()?
         .transpose()
 }
@@ -1292,30 +1280,47 @@ fn insert_kind(
 /// Carries the database from the schema it holds to this tsumugi's, one step
 /// at a time, each step whole or not at all.
 fn migrate(connection: &mut Connection) -> Result<()> {
+    if schema(connection)? == SCHEMA_VERSION {
+        return Ok(());
+    }
     loop {
         let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let schema: i64 = transaction.pragma_query_value(None, "user_version", |row| row.get(0))?;
-        if schema == 28 {
+        // Another connection may have migrated the database while this one waited for the lock.
+        let version = schema(&transaction)?;
+        if version == 0 {
+            let tables: i64 = transaction.query_row(
+                "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'",
+                [],
+                |row| row.get(0),
+            )?;
+            if tables != 0 {
+                return Err(Error::new(
+                    Code::Storage,
+                    "the database holds no recognised delegation schema",
+                ));
+            }
+            transaction.execute_batch(SCHEMA)?;
+        } else if version == 28 {
             migrate_orphan_worktrees(&transaction)?;
-        } else if schema == 29 {
+        } else if version == 29 {
             migrate_priorities(&transaction)?;
-        } else if schema == 30 {
+        } else if version == 30 {
             transaction.execute_batch(BOTS)?;
-        } else if schema == 31 {
+        } else if version == 31 {
             migrate_bot_roles(&transaction)?;
-        } else if schema == 33 {
+        } else if version == 33 {
             migrate_hidden(&transaction)?;
-        } else if schema == 34 {
+        } else if version == 34 {
             transaction.execute_batch(REQUESTERS)?;
-        } else if schema == 35 {
+        } else if version == 35 {
             transaction.execute_batch(turn_snapshots::SCHEMA)?;
-        } else if schema == 36 {
+        } else if version == 36 {
             transaction.execute_batch(budget::SCHEMA)?;
-        } else if schema == 32 {
+        } else if version == 32 {
             // Databases made at 31 before bots kept connectors skipped the
             // step that creates their table; make it for them.
             transaction.execute_batch(BOTS)?;
-        } else if let Some(step) = usize::try_from(schema - 1)
+        } else if let Some(step) = usize::try_from(version - 1)
             .ok()
             .and_then(|at| MIGRATIONS.get(at))
         {
@@ -1323,8 +1328,12 @@ fn migrate(connection: &mut Connection) -> Result<()> {
         } else {
             return Ok(());
         }
-        transaction.pragma_update(None, "user_version", schema + 1)?;
+        let next = version + 1;
+        transaction.pragma_update(None, "user_version", next)?;
         transaction.commit()?;
+        if next == SCHEMA_VERSION {
+            return Ok(());
+        }
     }
 }
 
@@ -1432,6 +1441,16 @@ fn draw_code(
 /// Gives every session recorded before codes were its own, the one brought
 /// back taking the code of the one it was brought back for.
 fn fill_codes(connection: &mut Connection) -> Result<()> {
+    // A process can exit after migrating the schema and before filling the codes.
+    // Check the index even at the current version before taking the writer lock.
+    let missing: bool = connection.query_row(
+        "SELECT EXISTS (SELECT 1 FROM sessions WHERE code IS NULL)",
+        [],
+        |row| row.get(0),
+    )?;
+    if !missing {
+        return Ok(());
+    }
     let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
     let missing: Vec<String> = {
         let mut statement =
@@ -1461,8 +1480,31 @@ fn fill_codes(connection: &mut Connection) -> Result<()> {
     Ok(())
 }
 
-/// Creates the database privately, returning whether it was created now.
-fn private_database(path: &Path) -> Result<bool> {
+#[cfg(unix)]
+type DatabaseFile = (u64, u64);
+#[cfg(windows)]
+type DatabaseFile = u64;
+
+fn database_file(path: &Path) -> Result<DatabaseFile> {
+    let metadata = std::fs::symlink_metadata(path).map_err(Error::storage)?;
+    if !metadata.is_file() || metadata.uid() != tsumugi_sys::euid() {
+        return Err(Error::storage(
+            "the database must be a regular file of this user",
+        ));
+    }
+    #[cfg(unix)]
+    {
+        Ok((metadata.dev(), metadata.ino()))
+    }
+    #[cfg(windows)]
+    {
+        tsumugi_sys::fs::file_id(&std::fs::File::open(path).map_err(Error::storage)?)
+            .map_err(Error::storage)
+    }
+}
+
+/// Creates the database privately and records the identity of the file it will open.
+fn private_database(path: &Path) -> Result<DatabaseFile> {
     let parent = path
         .parent()
         .ok_or_else(|| Error::storage("the database path has no directory"))?;
@@ -1477,23 +1519,18 @@ fn private_database(path: &Path) -> Result<bool> {
         .mode(0o600)
         .open(path)
     {
-        Ok(_) => Ok(true),
-        Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
-            let metadata = std::fs::symlink_metadata(path).map_err(Error::storage)?;
-            if !metadata.is_file() || metadata.uid() != tsumugi_sys::euid() {
-                return Err(Error::storage(
-                    "the database must be a regular file of this user",
-                ));
-            }
-            Ok(false)
-        }
-        Err(error) => Err(Error::storage(error)),
+        Ok(_) => {}
+        Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
+        Err(error) => return Err(Error::storage(error)),
     }
+    database_file(path)
 }
 
 /// The schema version the database is at, refusing one a newer tsumugi wrote.
 fn schema(connection: &Connection) -> Result<i64> {
-    let schema: i64 = connection.pragma_query_value(None, "user_version", |row| row.get(0))?;
+    let schema: i64 = connection
+        .prepare_cached("PRAGMA user_version")?
+        .query_row([], |row| row.get(0))?;
     if schema > SCHEMA_VERSION {
         return Err(newer(schema));
     }
@@ -1517,8 +1554,142 @@ impl From<rusqlite::Error> for Error {
 
 #[cfg(test)]
 mod tests {
+    use super::super::app::with_store;
     use super::*;
     use tsumugi_model::TerminalProgram;
+
+    #[tokio::test]
+    async fn with_store_reuses_a_successful_connection() {
+        let dir = tempfile::tempdir().unwrap();
+        with_store(dir.path(), |store| {
+            store
+                .connection
+                .execute_batch("CREATE TEMP TABLE marker (id)")?;
+            Ok(())
+        })
+        .await
+        .unwrap();
+
+        with_store(dir.path(), |store| {
+            store
+                .connection
+                .execute("INSERT INTO marker VALUES (1)", [])?;
+            Ok(())
+        })
+        .await
+        .unwrap();
+    }
+
+    #[tokio::test]
+    async fn with_store_discards_failed_or_unfinished_connections() {
+        let dir = tempfile::tempdir().unwrap();
+        let result: Result<()> = with_store(dir.path(), |store| {
+            store
+                .connection
+                .execute_batch("CREATE TEMP TABLE marker (id)")?;
+            Err(Error::storage("the operation failed"))
+        })
+        .await;
+        assert!(result.is_err());
+
+        with_store(dir.path(), |store| {
+            store.connection.execute_batch(
+                "CREATE TEMP TABLE marker (id); BEGIN IMMEDIATE; CREATE TABLE unfinished (id)",
+            )?;
+            Ok(())
+        })
+        .await
+        .unwrap();
+
+        with_store(dir.path(), |store| {
+            assert!(store.connection.is_autocommit());
+            store
+                .connection
+                .execute_batch("CREATE TEMP TABLE marker (id); CREATE TABLE unfinished (id)")?;
+            Ok(())
+        })
+        .await
+        .unwrap();
+    }
+
+    #[tokio::test]
+    async fn with_store_checks_the_schema_again_between_calls() {
+        let dir = tempfile::tempdir().unwrap();
+        with_store(dir.path(), |_| Ok(())).await.unwrap();
+
+        let path = super::super::app::database(dir.path());
+        let other = Connection::open(&path).unwrap();
+        other
+            .execute_batch("DROP TABLE turn_snapshot_scopes; PRAGMA user_version = 35;")
+            .unwrap();
+        assert_eq!(
+            with_store(dir.path(), |store| schema(&store.connection))
+                .await
+                .unwrap(),
+            SCHEMA_VERSION
+        );
+
+        other
+            .pragma_update(None, "user_version", SCHEMA_VERSION + 1)
+            .unwrap();
+        let error = with_store(dir.path(), |_| Ok(())).await.unwrap_err();
+        assert_eq!(error.code, Code::Unsupported);
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn with_store_reads_the_replacement_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let replacement = tempfile::tempdir_in(dir.path()).unwrap();
+        with_store(dir.path(), |store| store.register(new(None, "old")))
+            .await
+            .unwrap();
+        let replacement_path = super::super::app::database(replacement.path());
+        let mut fresh = Store::open(&replacement_path).unwrap();
+        fresh.register(new(None, "replacement")).unwrap();
+        drop(fresh);
+        let path = super::super::app::database(dir.path());
+        std::fs::rename(&replacement_path, &path).unwrap();
+
+        let sessions = with_store(dir.path(), |store| store.sessions())
+            .await
+            .unwrap();
+        assert_eq!(sessions.len(), 1);
+        assert_eq!(sessions[0].name, "replacement");
+        // A removed database is initialized again at the same path.
+        std::fs::remove_file(path).unwrap();
+        assert!(
+            with_store(dir.path(), |store| store.sessions())
+                .await
+                .unwrap()
+                .is_empty()
+        );
+    }
+
+    #[test]
+    fn current_schema_opens_while_another_connection_has_the_writer_lock() {
+        let (dir, mut store) = store();
+        let tx = store
+            .connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .unwrap();
+        assert!(Store::open(&dir.path().join("delegation/state.sqlite3")).is_ok());
+        tx.rollback().unwrap();
+    }
+
+    #[test]
+    fn opening_repairs_missing_codes_even_after_the_schema_migration_finished() {
+        let (dir, mut store) = store();
+        let (id, _) = store.register(new(None, "legacy")).unwrap();
+        store
+            .connection
+            .execute("UPDATE sessions SET code = NULL", [])
+            .unwrap();
+        drop(store);
+
+        let store = Store::open(&dir.path().join("delegation/state.sqlite3")).unwrap();
+        assert_eq!(store.known(id).unwrap().name, "legacy");
+    }
 
     pub(super) fn store() -> (tempfile::TempDir, Store) {
         let dir = tempfile::tempdir().unwrap();

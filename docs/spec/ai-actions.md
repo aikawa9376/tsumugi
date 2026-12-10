@@ -6,6 +6,8 @@ hook refused, and a resolution of the files in conflict. None of them takes
 effect by itself. What an agent writes is put where you read and edit it, and
 only you commit, push or send it.
 
+A [diff tab](details.md#guide) can ask for a guide to the change it shows.
+
 ## What each does
 
 - **Commit message** (`details.generate_commit`) runs an agent once on what is
@@ -22,10 +24,13 @@ only you commit, push or send it.
 - **Resolve with AI** (`details.resolve`) opens a draft in the worktree that
   asks an agent to resolve the files in conflict of the merge, rebase,
   cherry-pick or revert in progress. Sending it starts the session.
+- **Generate guide** (`review.guide`) runs an agent once when asked. The work
+  host checks the reply against the diff and saves the result as a
+  [review guide](review.md#guided-review). Invalid replies give an error.
 
 The keys are in the [reference](reference/keys.md). Nothing is run or written
 when the prompt is left unsent. An agent that cannot be run, answers nothing
-or takes more than five minutes writes nothing, and the Changes list says why.
+or takes more than five minutes writes nothing, and the requesting view says why.
 Only one text is written at a time.
 
 The built-in prompts tell the agent not to commit, push, bypass hooks with
@@ -55,12 +60,12 @@ variable holds is never expanded again.
 | Variable | Of | Holds |
 | --- | --- | --- |
 | `basePrompt` | every action | the built-in prompt, with the context Tsumugi gathered |
-| `branch` | commit message, pull request | the branch checked out |
+| `branch` | commit message, pull request, review guide | the branch checked out |
 | `stagedFiles`, `stagedPatch` | commit message | the staged files and their diff |
-| `baseBranch` | pull request | the branch it is compared with |
+| `baseBranch` | pull request, review guide | the branch or revision it is compared with, if any |
 | `currentTitle`, `currentBody` | pull request | the last commit's message, split |
-| `commitSummary` | pull request | the commits the branch has over its base |
-| `changedFiles`, `patch` | pull request | the files it changes and their diff |
+| `commitSummary` | pull request, review guide | the commits in the change, if any |
+| `changedFiles`, `patch` | pull request, review guide | the files it changes and their diff |
 | `linkedIssue` | commit message, pull request | the number of the issue the branch is named after, as `issue-27-…` or `gh/27`, else empty |
 
 A template that leaves out `{basePrompt}` replaces the built-in prompt,
@@ -69,3 +74,10 @@ A long diff is cut in the middle, with what is left out said.
 
 Agents are run once through their own non-interactive mode, as the profile
 starts them, in the worktree, on the worktree's machine.
+
+## Tests
+
+- Guide generation reads the same change as the diff tab, including untracked files.
+- A guide reply can be bare JSON or a fenced JSON block.
+- Guide generation rejects unknown paths and invalid hunk numbers.
+- A guide generated while the change is edited is judged against the current diff.

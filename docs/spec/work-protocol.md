@@ -71,6 +71,11 @@ as a change of its own beside the session's own timeline, and is none for a
 session with nothing below it. A client that does not speak it is told the
 session's own timeline alone.
 
+A client that speaks work protocol 42 or newer can ask for the consumption of
+a task it shows. It also receives the optional cache-write count and token
+pricing in the conversation stats of a session it shows. Older clients receive
+the earlier conversation stats and no task consumption.
+
 Each window connected is told only of what it shows. A change one window
 makes, such as a session started, ended or renamed, reaches every window that
 shows it.
@@ -83,9 +88,23 @@ and sends a fresh list when any of those entries changes. A ping on this
 connection gets a pong. Clients continue to use the ordinary work greeting
 with older hosts.
 
+With work protocol 40, a session state can also carry the active choice
+question and the agent that can answer it. The host sends these only to
+subscribers that agree on version 40 or later. The question names the same
+numbered wait as the conversation details and is answered through the
+existing question ask. It can arrive or change on its own and is dropped
+when the session stops waiting for input.
+
 ### Tests
 
 - a session subscriber sees only changes to the states that can notify
+- a question and its agent round trip in a session state
+- a session state from before questions reads without a question or agent, and leaves both out when written
+- a subscriber that speaks question states gets the active question of a waiting session
+- an older subscriber receives neither the active question nor its agent
+- a question-only change is sent to subscribers that can read it
+- a background question read belongs to the wait it started in
+- a question is dropped from the stream when its session stops waiting
 - a session subscriber's ping returns only a pong
 - a notification watch uses the lean greeting only with a host that speaks it
 - a window that speaks an older version is not sent a memory tidy among the schedules
@@ -157,6 +176,27 @@ conversation's last message, until the conversation holds the call, the call
 returns or the session stops waiting on the question. A client needs nothing
 more to draw it, and one of an older version draws it as it does any call of
 the conversation.
+
+Work protocol 39 also carries the active question in the session's details
+for clients watching its conversation. The detail carries the number of the
+wait it belongs to. Each question names its header, text, options and whether
+it accepts several options or words of the user's own. The host removes
+the detail when it can no longer identify an answerable question.
+
+The existing answer asks still name the wait. The host checks the answer
+against the current question before pressing its agent's keys, and a changed
+question gets a new wait even if the session is still waiting for input.
+A client negotiating an older version receives neither the question detail
+nor changes to it and can continue using the Claude Code conversation.
+
+## Mobile review
+
+Work protocol 41 lets the phone read the selected session's changed files
+and line diffs. It can start guide generation using the work host's recipe
+and send a preview of the unresolved review comments to that session. The
+phone uses the existing guide, comment and Viewed asks for the shared
+review state. A phone negotiating an earlier version leaves out its Review
+page and continues using the rest of the work protocol.
 
 ## Answering a permission dialog
 
@@ -258,6 +298,18 @@ disk, the rest it reads again, and the sessions run on in the terminal host.
 - clients without question answers can still speak to the work host
 - only a choice for the current question of a session asking one answers it
 - a question answered once takes no second answer
+- a changed question gets its own wait even while the session keeps waiting for input
+- a question is dropped once its session stops waiting for input, and taking it then fails
+- a question's details are kept per session, replaced or cleared, and read back as sent
+- a client that does not speak question details agrees on an older version and receives none
+- peers with question details can connect when only one speaks mobile review
+- mobile review reads and mutations round-trip
+- Codex's tool question takes words of its own in the extra row after the listed options
+- a question's details are sent only to clients that watch the session and speak the question detail
+- a Codex rate-limit choice yields the title, question and all three options from the live dialog
+- a list in the transcript, an unrelated picker and a partial rate-limit dialog yield no question
+- each page of a Codex tool question matches the visible question and choices to its pending rollout call
+- Codex's rate-limit choice accepts by number, and its tool question moves from the selected row and submits
 - an answer to several questions names its wait and reads back as it was sent
 - clients without the answer to several questions can still speak to the work host
 - an option is pressed by its number alone, and one's own words are pasted under the number drawn for them and entered

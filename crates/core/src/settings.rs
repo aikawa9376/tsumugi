@@ -365,8 +365,8 @@ pub struct Settings {
     pub panel: crate::details::DetailsLayout,
     /// Whether the setup script a repository lists runs in its new worktrees.
     pub worktree_setup: WorktreeSetupSettings,
-    /// The agents asked for commit messages, pull requests, hook failures and
-    /// conflicts from the Changes list, and how.
+    /// The agents asked for commit messages, pull requests, review guides,
+    /// hook failures and conflicts, and how.
     pub ai_actions: AiActionsSettings,
     /// What sessions may use of the work machine: how many run at once, how
     /// their builds share, how large worktrees may grow.

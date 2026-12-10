@@ -42,6 +42,8 @@ import io.github.aikawa9376.tsumugi.core.ReplyOutcome
 /** What became of an answer the user chose, as the panel shows it. */
 data class ChoiceStatus(val wait: ULong, val sending: Boolean = false, val note: String? = null)
 
+internal fun ChoiceStatus?.sendingFor(wait: ULong): Boolean = this != null && this.wait == wait && sending
+
 /** What is chosen or written so far for one question: the indexes of its options ticked, and words of one's own. */
 data class QuestionDraft(val picked: Set<Int> = emptySet(), val own: String = "")
 
@@ -57,12 +59,16 @@ internal fun ticked(question: PendingQuestion, draft: QuestionDraft, index: Int)
 
 /** The draft with [text] written: for a question that takes one option it replaces the option chosen. */
 internal fun worded(question: PendingQuestion, draft: QuestionDraft, text: String): QuestionDraft =
-    if (question.multiple) draft.copy(own = text) else QuestionDraft(emptySet(), text)
+    when {
+        !showsAnswerField(question) -> draft
+        question.multiple -> draft.copy(own = text)
+        else -> QuestionDraft(emptySet(), text)
+    }
 
 /** What the draft chooses, the options by the numbers the dialog draws for them; none while it chooses nothing. */
 internal fun choiceOf(question: PendingQuestion, draft: QuestionDraft): QuestionChoice? {
     val picked = draft.picked.filter { it in question.options.indices }.sorted().map { (it + 1).toUInt() }
-    val own = draft.own.trim().takeIf(String::isNotEmpty)
+    val own = draft.own.trim().takeIf { showsAnswerField(question) && it.isNotEmpty() }
     return if (picked.isEmpty() && own == null) null else QuestionChoice(picked, own)
 }
 
@@ -75,6 +81,24 @@ internal fun choicesOf(questions: List<PendingQuestion>, drafts: List<QuestionDr
 /** Whether choosing an option is all the call is answered by: one question that takes one option. */
 internal fun sentByChoosing(questions: List<PendingQuestion>): Boolean =
     questions.size == 1 && !questions[0].multiple
+
+internal fun showsAnswerField(question: PendingQuestion): Boolean = question.allowsOwn
+
+internal data class QuestionNotificationActions(val options: List<String>, val reply: Boolean)
+
+private const val MAX_NOTIFICATION_ACTIONS = 3
+
+internal fun questionNotificationActions(questions: List<PendingQuestion>): QuestionNotificationActions {
+    val question = questions.singleOrNull() ?: return QuestionNotificationActions(emptyList(), reply = false)
+    val options = question.options
+        .takeIf { !question.multiple && it.size <= MAX_NOTIFICATION_ACTIONS }
+        .orEmpty()
+        .map { it.label }
+    return QuestionNotificationActions(options, reply = question.allowsOwn && options.size < MAX_NOTIFICATION_ACTIONS)
+}
+
+internal fun showsContinueButton(question: PendingQuestion): Boolean =
+    question.multiple || showsAnswerField(question)
 
 private val draftsSaver = listSaver<List<QuestionDraft>, String>(
     save = { drafts -> drafts.flatMap { listOf(it.picked.sorted().joinToString(","), it.own) } },
@@ -107,8 +131,8 @@ internal fun ownAnswer(question: ConversationQuestion): String? =
 
 /**
  * The questions a session waits on, one after another: a question that takes one option shows its options as
- * buttons, one that takes several shows checkboxes, and each has a field for an answer of one's own. The answers
- * are sent together once the last question is answered.
+ * buttons, one that takes several shows checkboxes, and the field for words of one's own is shown where offered.
+ * The answers are sent together once the last question is answered.
  */
 @Composable
 internal fun QuestionPanel(
@@ -164,27 +188,33 @@ internal fun QuestionPanel(
                     }
                 }
             }
-            OutlinedTextField(
-                value = draft.own,
-                onValueChange = { draftAt(at, worded(question, draft, it)) },
-                label = { Text(if (question.multiple) "Also write your own" else "Or write your own answer") },
-                enabled = enabled,
-                maxLines = 3,
-                shape = MaterialTheme.shapes.medium,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            Row(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                if (at > 0) {
-                    OutlinedButton(onClick = { step = at - 1 }, enabled = enabled) { Text("Back") }
+            if (showsAnswerField(question)) {
+                OutlinedTextField(
+                    value = draft.own,
+                    onValueChange = { draftAt(at, worded(question, draft, it)) },
+                    label = { Text(if (question.multiple) "Also write your own" else "Or write your own answer") },
+                    enabled = enabled,
+                    maxLines = 3,
+                    shape = MaterialTheme.shapes.medium,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+            if (at > 0 || showsContinueButton(question)) {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (at > 0) {
+                        OutlinedButton(onClick = { step = at - 1 }, enabled = enabled) { Text("Back") }
+                    }
+                    if (showsContinueButton(question)) {
+                        Button(
+                            onClick = { goOn(drafts) },
+                            enabled = enabled && choiceOf(question, draft) != null,
+                        ) { Text(if (status?.sending == true) "Sending…" else if (last) "Send" else "Next") }
+                    }
                 }
-                Button(
-                    onClick = { goOn(drafts) },
-                    enabled = enabled && choiceOf(question, draft) != null,
-                ) { Text(if (status?.sending == true) "Sending…" else if (last) "Send" else "Next") }
             }
             status?.note?.let {
                 Surface(

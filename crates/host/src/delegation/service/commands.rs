@@ -954,7 +954,11 @@ fn supervised_prompt(prompt: &str, supervisor: &Session, consult_opener: bool) -
 
 /// The question with options the caller's agent is about to ask the user,
 /// or has had answered, kept for the conversation the work host reads.
-pub(super) fn asking(caller: &Session, asked: protocol::Asking) -> Result<Value> {
+pub(super) fn asking(
+    context: &Context,
+    caller: &Session,
+    asked: protocol::Asking,
+) -> Result<Value> {
     let Some(terminal) = caller.terminal else {
         return Ok(Value::Null);
     };
@@ -964,6 +968,7 @@ pub(super) fn asking(caller: &Session, asked: protocol::Asking) -> Result<Value>
     } else {
         crate::asked::ask(&session, &asked.call, asked.input);
     }
+    context.watched.refresh_session_question(&session);
     Ok(Value::Null)
 }
 

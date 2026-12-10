@@ -28,11 +28,9 @@ pub(crate) async fn with_store<T: Send + 'static>(
     operation: impl FnOnce(&mut Store) -> Result<T> + Send + 'static,
 ) -> Result<T> {
     let path = database(root);
-    crate::environment::spawn_blocking(move || {
-        Store::open(&path).and_then(|mut store| operation(&mut store))
-    })
-    .await
-    .map_err(super::Error::storage)?
+    crate::environment::spawn_blocking(move || Store::with_pooled(path, operation))
+        .await
+        .map_err(super::Error::storage)?
 }
 
 /// A session recorded before its program starts, to be told of its terminal.

@@ -1,17 +1,19 @@
-//! The four AI actions of the Changes list, which ask an agent as the
+//! The AI actions of the Changes list and diff tabs, which ask an agent as the
 //! recipe of the repository says. Two write text into the prompt for the user
 //! to read, edit and send: a commit message and a pull request. Two put a new
 //! session's prompt in a draft in the worktree: fixing what a hook refused
 //! and resolving the files in conflict. Nothing here commits, pushes or
-//! sends: the user does, once they have read what was written.
+//! sends: the user does, once they have read what was written. A guide's
+//! checked result is shown in the diff tab.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
-use tsumugi_model::repository::Change;
+use tsumugi_model::repository::{Change, Rev, Spot};
+use tsumugi_model::review::JudgedGuide;
 use tsumugi_model::{AiAction, CommitFailure, EnvironmentId};
 
-use crate::content::{DraftOptions, shows_prompt};
+use crate::content::{DraftOptions, Tab, shows_prompt};
 use crate::effect::Effect;
 use crate::settings::Resolved;
 use crate::state::ViewState;
@@ -25,6 +27,17 @@ pub struct AiView {
     failures: HashMap<(EnvironmentId, PathBuf), CommitFailure>,
     /// The text being written, so that one press is not asked twice.
     writing: Option<(EnvironmentId, PathBuf, AiAction)>,
+    guides: HashMap<(EnvironmentId, PathBuf, Rev), ReviewGuideView>,
+    next_guide_request: u64,
+}
+
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct ReviewGuideView {
+    pub guide: Option<Box<JudgedGuide>>,
+    pub error: Option<String>,
+    pub loading: bool,
+    pub generating: bool,
+    request: u64,
 }
 
 impl AiView {
@@ -35,6 +48,117 @@ impl AiView {
 
     pub fn is_writing(&self) -> bool {
         self.writing.is_some()
+    }
+
+    pub fn review_guide_view(
+        &self,
+        environment: &EnvironmentId,
+        worktree: &Path,
+        rev: &Rev,
+    ) -> Option<&ReviewGuideView> {
+        self.guides
+            .get(&(environment.clone(), worktree.to_path_buf(), rev.clone()))
+    }
+
+    pub fn review_guide(
+        &self,
+        environment: &EnvironmentId,
+        worktree: &Path,
+        rev: &Rev,
+    ) -> Option<&JudgedGuide> {
+        self.review_guide_view(environment, worktree, rev)?
+            .guide
+            .as_deref()
+    }
+}
+
+pub(crate) fn generate_active_guide(state: &mut ViewState) -> Vec<Effect> {
+    let Some(Tab::Diff {
+        environment,
+        worktree,
+        spot,
+    }) = state.content.active()
+    else {
+        return Vec::new();
+    };
+    let rev = match spot.as_ref() {
+        Spot::Files(rev)
+        | Spot::Stream(rev)
+        | Spot::Diff(rev, _)
+        | Spot::Lines(rev, _)
+        | Spot::Whole(rev, _) => rev.clone(),
+        Spot::Log | Spot::Branch => Rev::WorkingCopy,
+    };
+    ask_guide(state, environment.clone(), worktree.clone(), rev, true)
+}
+
+pub(crate) fn ask_guide(
+    state: &mut ViewState,
+    environment: EnvironmentId,
+    worktree: PathBuf,
+    rev: Rev,
+    generate: bool,
+) -> Vec<Effect> {
+    let generation = if generate {
+        if state.ai.is_writing() {
+            return vec![Effect::Notice(
+                "An agent is still writing; wait for it".into(),
+            )];
+        }
+        match recipe(state, &environment, &worktree, AiAction::ReviewGuide) {
+            Ok(resolved) => Some(resolved),
+            Err(why) => return vec![Effect::Notice(why)],
+        }
+    } else {
+        None
+    };
+    let view = state
+        .ai
+        .guides
+        .entry((environment.clone(), worktree.clone(), rev.clone()))
+        .or_default();
+    if view.generating {
+        return Vec::new();
+    }
+    state.ai.next_guide_request += 1;
+    view.request = state.ai.next_guide_request;
+    view.generating = generate;
+    view.loading = !generate;
+    view.error = None;
+    if generate {
+        state.ai.writing = Some((environment.clone(), worktree.clone(), AiAction::ReviewGuide));
+    }
+    vec![Effect::ReviewGuide {
+        environment,
+        worktree,
+        rev,
+        request: view.request,
+        generation,
+    }]
+}
+
+pub(crate) fn guide_read(
+    state: &mut ViewState,
+    environment: EnvironmentId,
+    worktree: PathBuf,
+    rev: Rev,
+    request: u64,
+    result: Result<Option<Box<JudgedGuide>>, String>,
+) {
+    let Some(view) = state.ai.guides.get_mut(&(environment, worktree, rev)) else {
+        return;
+    };
+    if view.request != request || !(view.loading || view.generating) {
+        return;
+    }
+    if view.generating {
+        state.ai.writing = None;
+    }
+    view.loading = false;
+    view.generating = false;
+    match result {
+        Ok(guide) => view.guide = guide,
+        Err(why) => view.error = Some(why),
     }
 }
 
@@ -272,4 +396,82 @@ fn session_draft(
         });
     }
     crate::content::draft_written(state, environment, worktree, prompt)
+}
+
+#[cfg(test)]
+mod guide_tests {
+    use super::*;
+    use crate::msg::Msg;
+    use crate::scenario::Scenario;
+    use tsumugi_model::repository::Rev;
+    use tsumugi_model::review::{Guide, GuideDraft, GuideFreshness, JudgedGuide};
+
+    #[test]
+    fn guide_generation_uses_the_recipe_and_keeps_its_result_for_the_requested_change() {
+        let environment = EnvironmentId::new("remote");
+        let worktree = PathBuf::from("/remote/project");
+        let rev = Rev::Base("abc".into());
+        let run = Scenario::new()
+            .send(Msg::OpenDiff {
+                environment: environment.clone(),
+                worktree: worktree.clone(),
+                spot: Spot::Stream(rev.clone()),
+                neovim: false,
+                line: None,
+            })
+            .send(Msg::Perform {
+                action: crate::actions::Action::ReviewGuide,
+                key: None,
+                probe: Default::default(),
+            });
+        let request = run
+            .last_effects()
+            .iter()
+            .find_map(|effect| match effect {
+                Effect::ReviewGuide {
+                    environment: at,
+                    worktree: dir,
+                    rev: change,
+                    request,
+                    generation: Some(recipe),
+                } if at == &environment
+                    && dir == &worktree
+                    && change == &rev
+                    && recipe.template == "{basePrompt}" =>
+                {
+                    Some(*request)
+                }
+                _ => None,
+            })
+            .unwrap();
+        let guide = JudgedGuide {
+            guide: Guide {
+                rev: rev.clone(),
+                draft: GuideDraft {
+                    summary: "A\nB".into(),
+                    sections: vec![],
+                },
+                digests: Default::default(),
+            },
+            freshness: GuideFreshness::Fresh,
+        };
+        let run = run.send(Msg::ReviewGuideRead {
+            environment: environment.clone(),
+            worktree: worktree.clone(),
+            rev: rev.clone(),
+            request,
+            result: Ok(Some(Box::new(guide.clone()))),
+        });
+        assert_eq!(
+            run.state().ai.review_guide(&environment, &worktree, &rev),
+            Some(&guide)
+        );
+        assert_eq!(
+            run.state()
+                .ai
+                .review_guide(&environment, &worktree, &Rev::WorkingCopy),
+            None
+        );
+        assert!(!run.state().ai.is_writing());
+    }
 }

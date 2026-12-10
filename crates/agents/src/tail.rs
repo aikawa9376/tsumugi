@@ -1,10 +1,25 @@
 //! A file of JSON lines read as it grows, as the agents write their
 //! transcripts: each read takes in only what was written since the last.
 
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::io::{Read, Seek, SeekFrom};
 use std::path::Path;
 
 use serde_json::Value;
+
+/// The metadata of a transcript, including its identity when available.
+pub(crate) fn file_stamp(path: &Path) -> Option<u64> {
+    let metadata = std::fs::metadata(path).ok().filter(|m| m.is_file())?;
+    let mut stamp = DefaultHasher::new();
+    metadata.len().hash(&mut stamp);
+    metadata.modified().ok()?.hash(&mut stamp);
+    #[cfg(unix)]
+    {
+        use tsumugi_sys::fs::MetadataExt;
+        metadata.ino().hash(&mut stamp);
+    }
+    Some(stamp.finish())
+}
 
 /// How far a file has been read.
 #[derive(Debug, Clone, Default)]

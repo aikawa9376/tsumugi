@@ -119,6 +119,32 @@ pub fn change(directory: &Path, worktree: &Path, change: Change) -> Result<Vec<C
     Ok(now)
 }
 
+/// Mark the comments still present as they were when the prompt was sent.
+pub(crate) fn mark_delivered(
+    directory: &Path,
+    worktree: &Path,
+    sent: &[Comment],
+) -> Result<(), String> {
+    let _keeping = KEEPING
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let mut kept = read(directory)?;
+    let Some(comments) = kept.worktrees.get_mut(&key(worktree)) else {
+        return Ok(());
+    };
+    let sent: HashMap<_, _> = sent.iter().map(|comment| (comment.id, comment)).collect();
+    for comment in comments {
+        if comment.is_carried()
+            && sent
+                .get(&comment.id)
+                .is_some_and(|&snapshot| snapshot == comment)
+        {
+            comment.sent = true;
+        }
+    }
+    keep(directory, &kept)
+}
+
 /// `comments`, each judged against its file's diff as it is now.
 pub async fn judge(worktree: &Path, comments: Vec<Comment>) -> Vec<Judged> {
     let mut files: HashMap<Rev, Vec<FileChange>> = HashMap::new();
@@ -174,6 +200,33 @@ mod tests {
             text: text.into(),
             author: None,
         })
+    }
+
+    #[test]
+    fn delivery_marks_only_the_versions_that_were_sent() {
+        let dir = tempfile::tempdir().unwrap();
+        let worktree = Path::new("/work");
+        change(dir.path(), worktree, add("one", "a", 1, 1)).unwrap();
+        let sent = change(dir.path(), worktree, add("two", "b", 1, 1)).unwrap();
+        change(
+            dir.path(),
+            worktree,
+            Change::Edit {
+                id: 2,
+                text: "edited".into(),
+            },
+        )
+        .unwrap();
+        change(dir.path(), worktree, add("later", "c", 1, 1)).unwrap();
+
+        mark_delivered(dir.path(), worktree, &sent).unwrap();
+
+        let kept = load(dir.path(), worktree).unwrap();
+        assert_eq!(
+            kept.iter().map(|c| c.sent).collect::<Vec<_>>(),
+            [true, false, false]
+        );
+        assert_eq!(kept[1].text, "edited");
     }
 
     #[test]

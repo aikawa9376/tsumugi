@@ -347,6 +347,14 @@ pub enum Effect {
         args: Vec<String>,
         template: String,
     },
+    /// Read the guide or generate it once with the resolved recipe.
+    ReviewGuide {
+        environment: EnvironmentId,
+        worktree: PathBuf,
+        rev: tsumugi_model::repository::Rev,
+        request: u64,
+        generation: Option<crate::settings::Resolved>,
+    },
     /// Open a terminal running the CLI's own login where this profile runs
     /// it, and show it.
     OpenLogin {

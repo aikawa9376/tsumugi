@@ -2,10 +2,13 @@
 //! began, so that an answer can name the wait it answers and one sent after
 //! another answered it is refused.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, btree_map::Entry};
 use std::sync::Mutex;
 
 use tsumugi_model::{Session, State, Wait};
+use tsumugi_protocol::QuestionRead;
+
+use crate::questions::Active;
 
 /// The waits as the last listing found them.
 #[derive(Debug)]
@@ -13,6 +16,14 @@ pub struct Waits {
     next: u64,
     /// By the session's id: the state it waits in and its wait's number.
     current: BTreeMap<String, (State, u64)>,
+    questions: BTreeMap<String, QuestionWait>,
+}
+
+#[derive(Debug)]
+struct QuestionWait {
+    active: Active,
+    shown: bool,
+    taken: bool,
 }
 
 impl Default for Waits {
@@ -20,6 +31,7 @@ impl Default for Waits {
         Self {
             next: 1,
             current: BTreeMap::new(),
+            questions: BTreeMap::new(),
         }
     }
 }
@@ -49,6 +61,11 @@ impl Waits {
             };
             after.insert(session.id.clone(), (session.state.clone(), number));
         }
+        self.questions.retain(|id, _| {
+            after
+                .get(id)
+                .is_some_and(|(state, _)| *state == State::Waiting(Wait::Input))
+        });
         self.current = after;
         self.numbers()
     }
@@ -68,12 +85,65 @@ impl Waits {
             .is_some_and(|(state, n)| *n == number && *state == State::Done)
     }
 
-    /// Whether a choice pressed for the wait `number` of `session` answers
-    /// it: the session still stands in that wait, asking a question.
-    pub fn asks(&self, session: &str, number: u64) -> bool {
+    /// The current question wait and the question it can answer.
+    pub(crate) fn observe_question(
+        &mut self,
+        session: &str,
+        active: Option<Active>,
+    ) -> Option<QuestionRead> {
+        let (state, number) = self.current.get_mut(session)?;
+        if *state != State::Waiting(Wait::Input) {
+            return None;
+        }
+        let Some(active) = active else {
+            if let Some(question) = self.questions.get_mut(session) {
+                question.shown = false;
+            }
+            return None;
+        };
+        let fresh = || QuestionWait {
+            active: active.clone(),
+            shown: true,
+            taken: false,
+        };
+        let question = match self.questions.entry(session.to_owned()) {
+            Entry::Vacant(entry) => entry.insert(fresh()),
+            Entry::Occupied(entry) => {
+                let question = entry.into_mut();
+                if question.active != active {
+                    *question = fresh();
+                } else if question.taken {
+                    // A poll can see the same dialog for a while after keys
+                    // were sent. Keep its wait listed so a phone keeps watching
+                    // for the next question, with this one still taken.
+                    return None;
+                } else if question.shown {
+                    return Some(QuestionRead {
+                        wait: *number,
+                        questions: question.active.questions.clone(),
+                    });
+                }
+                question.shown = true;
+                *number = self.next;
+                self.next += 1;
+                question
+            }
+        };
+        Some(QuestionRead {
+            wait: *number,
+            questions: question.active.questions.clone(),
+        })
+    }
+
+    /// Whether the question is still available for an answer.
+    fn asks(&self, session: &str, number: u64) -> bool {
         self.current
             .get(session)
             .is_some_and(|(state, n)| *n == number && *state == State::Waiting(Wait::Input))
+            && self
+                .questions
+                .get(session)
+                .is_some_and(|q| q.shown && !q.taken)
     }
 
     /// The number of the wait `session` stands in.
@@ -101,12 +171,17 @@ impl Waits {
 
     /// Take the question wait `number` of `session` to be answered: whether
     /// it was there to take.
-    pub fn take_question(&mut self, session: &str, number: u64) -> bool {
-        let asks = self.asks(session, number);
-        if asks {
-            self.current.remove(session);
+    pub(crate) fn take_question(&mut self, session: &str, number: u64, active: &Active) -> bool {
+        if !self.asks(session, number) {
+            return false;
         }
-        asks
+        self.questions.get_mut(session).is_some_and(|question| {
+            if question.active != *active {
+                return false;
+            }
+            question.taken = true;
+            true
+        })
     }
 
     /// Take the wait `number` of `session` to be answered, so no other
@@ -122,6 +197,7 @@ impl Waits {
     /// The wait of `session` was answered, by a prompt that named none.
     pub fn answered(&mut self, session: &str) {
         self.current.remove(session);
+        self.questions.remove(session);
     }
 }
 
@@ -148,12 +224,31 @@ pub fn take(session: &str, number: u64) -> bool {
 
 /// Take the question wait `number` of `session` to be answered now: whether
 /// it stood to be.
-pub fn take_question(session: &str, number: u64) -> bool {
+pub(crate) fn take_question(session: &str, number: u64, active: &Active) -> bool {
     WAITS
         .lock()
         .unwrap()
         .as_mut()
-        .is_some_and(|waits| waits.take_question(session, number))
+        .is_some_and(|waits| waits.take_question(session, number, active))
+}
+
+pub(crate) fn observe_question(session: &str, active: Option<Active>) -> Option<QuestionRead> {
+    WAITS
+        .lock()
+        .unwrap()
+        .as_mut()?
+        .observe_question(session, active)
+}
+
+/// Observe an async read only in the wait that was current when it started.
+pub(crate) fn observe_question_at(
+    session: &str,
+    wait: u64,
+    active: Option<Active>,
+) -> Option<Option<QuestionRead>> {
+    let mut held = WAITS.lock().unwrap();
+    let waits = held.as_mut()?;
+    (waits.number(session) == Some(wait)).then(|| waits.observe_question(session, active))
 }
 
 /// The number of the wait `session` stands in, if any.
@@ -338,6 +433,7 @@ mod tests {
             ("done", State::Done),
         ]));
 
+        waits.observe_question("asking", Some(a_question("choice")));
         assert!(waits.asks("asking", numbers["asking"]));
         assert!(!waits.asks("asking", numbers["asking"] + 100));
         assert!(!waits.asks("permission", numbers["permission"]));
@@ -349,7 +445,55 @@ mod tests {
         let mut waits = Waits::default();
         let number = waits.look(&listed(&[("a", State::Waiting(Wait::Input))]))["a"];
 
-        assert!(waits.take_question("a", number));
-        assert!(!waits.take_question("a", number));
+        let active = a_question("choice");
+        waits.observe_question("a", Some(active.clone()));
+        assert!(waits.take_question("a", number, &active));
+        assert!(!waits.take_question("a", number, &active));
+    }
+
+    fn a_question(id: &str) -> Active {
+        Active {
+            source: crate::questions::Source::ClaudeCall(id.into()),
+            questions: vec![],
+        }
+    }
+
+    #[test]
+    fn a_changed_question_gets_its_own_wait_even_while_input_keeps_waiting() {
+        let session = session("a").state(State::Waiting(Wait::Input)).build();
+        let mut waits = Waits::default();
+        waits.look(std::slice::from_ref(&session));
+        let first = waits
+            .observe_question("a", Some(a_question("first")))
+            .unwrap()
+            .wait;
+        let next = waits
+            .observe_question("a", Some(a_question("next")))
+            .unwrap()
+            .wait;
+        assert_ne!(first, next);
+        assert!(!waits.take_question("a", first, &a_question("first")));
+        assert!(!waits.take_question("a", next, &a_question("first")));
+        assert!(waits.take_question("a", next, &a_question("next")));
+        assert_eq!(waits.look(std::slice::from_ref(&session))["a"], next);
+        assert!(waits.observe_question("a", None).is_none());
+        assert!(
+            waits
+                .observe_question("a", Some(a_question("next")))
+                .is_none()
+        );
+        assert!(!waits.take_question("a", next, &a_question("next")));
+    }
+
+    #[test]
+    fn a_question_is_dropped_once_the_session_stops_waiting_for_input() {
+        let waiting = session("a").state(State::Waiting(Wait::Input)).build();
+        let mut waits = Waits::default();
+        let number = waits.look(std::slice::from_ref(&waiting))["a"];
+        assert!(waits.observe_question("a", Some(a_question("q"))).is_some());
+        let working = session("a").state(State::Working).build();
+        waits.look(std::slice::from_ref(&working));
+        assert!(waits.observe_question("a", Some(a_question("q"))).is_none());
+        assert!(!waits.take_question("a", number, &a_question("q")));
     }
 }
