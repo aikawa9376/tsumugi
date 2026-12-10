@@ -266,6 +266,11 @@ fn led_by(name: &str, bot: &str, requester: Option<&tsumugi_model::Requester>) -
     }
 }
 
+/// The words of the mark of a session that runs as the bot named `name`.
+fn runs_as(name: &str) -> String {
+    format!("Runs as {name}")
+}
+
 /// What a local issue's row marks: a priority that is not normal and the
 /// issues it still waits for, and that it is local when `beside_github` says
 /// issues of GitHub are listed with it.
@@ -699,6 +704,10 @@ pub(crate) fn TreeRow(item: Item, context: RowContext, on: RowEvents) -> Element
                     .flat_map(|p| &p.bots)
                     .any(|bot| bot.is_home(&w.worktree.path) && bot.name == s.name)
             });
+            marks.bot = s
+                .as_ref()
+                .and_then(|s| tsumugi_model::bot::running_as(projects, tasks, s))
+                .map(|bot| runs_as(&bot.name));
             (
                 "",
                 if repeats {
@@ -1344,6 +1353,11 @@ mod tests {
             disclosure(&wrap(Item::Session(env, "s".into())), false),
             None
         );
+    }
+
+    #[test]
+    fn a_session_row_marks_the_bot_it_runs_as() {
+        assert_eq!(runs_as("Dev"), "Runs as Dev");
     }
 
     #[test]
