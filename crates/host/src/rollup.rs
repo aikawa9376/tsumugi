@@ -121,7 +121,10 @@ impl<'a> Builder<'a, '_> {
             let Some(requester) = &issue.requester else {
                 continue;
             };
+            // A task done or closed is settled and leaves the rollup; one that
+            // failed or was cancelled stays, as it may want the user.
             if issue.hidden
+                || matches!(issue.state, LocalIssueState::Done | LocalIssueState::Closed)
                 || !(mine.contains(&requester.session)
                     || requester.holder.is_some_and(|h| mine.contains(&h)))
                 || !self.seen.insert(issue.id.clone())

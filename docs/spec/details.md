@@ -483,7 +483,10 @@ rollup of the work below it, so that the user need not open each one to see how
 it stands. It lists the sessions it opened and the tasks it queued, each with
 the sessions and tasks below it in turn: a task queued by a bot's Home Chat is
 below that bot's current Home Chat whichever session queued it, and shows its
-leader's session once it has one, and as a waiting task until then. A session
+leader's session once it has one, and as a waiting task until then. A task
+marked done or closed leaves the rollup; one that failed or was cancelled stays.
+While its issue runs, a task stands running though its leader's turn has ended,
+as a leader waiting on its workers does. A session
 below the shown one is listed once however it is reached, the rollup goes down
 four levels, and of the finished children of one node only the eight newest are
 listed, the rest said by a count. A session with nothing below it has no

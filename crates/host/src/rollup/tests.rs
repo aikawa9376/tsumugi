@@ -319,6 +319,22 @@ fn a_node_s_standing_is_read_from_its_session_its_issue_and_its_agent_s_tasks() 
 }
 
 #[test]
+fn a_task_done_or_closed_leaves_the_rollup() {
+    let mut w = World::new();
+    let root = w.running(record("root").build(), State::Idle);
+    w.running(record("worker").parent(root).build(), State::Working);
+    for (id, state) in [
+        ("done", LocalIssueState::Done),
+        ("closed", LocalIssueState::Closed),
+        ("failed", LocalIssueState::Failed),
+    ] {
+        w.issues.push(queued(issue(id, state), root, Some(root)));
+    }
+    let rollup = w.rollup(root).unwrap();
+    assert_eq!(titles(&rollup.nodes), ["worker", "task failed"]);
+}
+
+#[test]
 fn a_running_task_whose_leader_s_turn_ended_still_runs() {
     let mut w = World::new();
     let root = w.running(record("root").build(), State::Idle);
