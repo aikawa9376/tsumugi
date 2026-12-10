@@ -176,7 +176,17 @@ internal fun SessionPane(
                 }
             }
             val asked = session.prompt as? Prompt.Question
-            if (!timeline && asked != null) {
+            val permitting = session.prompt as? Prompt.Permission
+            if (!timeline && permitting != null) {
+                HorizontalDivider()
+                val answerPermission = LocalAnswerPermission.current
+                PermissionPanel(
+                    request = permitting.request,
+                    status = screen.choices[selection]?.takeIf { it.wait == permitting.wait },
+                    connected = screen.standing == Standing.Live,
+                    onAnswer = { answerPermission(selection, permitting.wait, permitting.request.request, it) },
+                )
+            } else if (!timeline && asked != null) {
                 HorizontalDivider()
                 QuestionPanel(
                     questions = asked.questions,

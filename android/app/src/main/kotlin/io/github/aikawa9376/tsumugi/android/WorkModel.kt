@@ -30,6 +30,8 @@ import io.github.aikawa9376.tsumugi.core.IssueTarget
 import io.github.aikawa9376.tsumugi.core.MachineEntry
 import io.github.aikawa9376.tsumugi.core.NewIssue
 import io.github.aikawa9376.tsumugi.core.OutgoingChoice
+import io.github.aikawa9376.tsumugi.core.OutgoingPermission
+import io.github.aikawa9376.tsumugi.core.PermissionChoice
 import io.github.aikawa9376.tsumugi.core.OutgoingPrompt
 import io.github.aikawa9376.tsumugi.core.PairListener
 import io.github.aikawa9376.tsumugi.core.PairStep
@@ -189,7 +191,7 @@ fun SessionEntry.target(key: SessionKey, generation: String?): PromptTarget? {
     return when (val kind = prompt) {
         Prompt.Message -> PromptTarget(key, generation)
         is Prompt.Reply -> PromptTarget(key, generation, kind.wait)
-        is Prompt.Question, is Prompt.AtWindow, Prompt.Unavailable -> null
+        is Prompt.Question, is Prompt.Permission, is Prompt.AtWindow, Prompt.Unavailable -> null
     }
 }
 
@@ -833,6 +835,31 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
             val note = withContext(Dispatchers.IO) {
                 try {
                     choiceNote(phone.sendChoice(watch, outgoing))
+                } catch (_: IllegalStateException) {
+                    "Not sent. The connection closed before sending"
+                }
+            }
+            state.update { it.copy(choices = it.choices + (session to ChoiceStatus(wait, sending = note == null, note = note))) }
+        }
+    }
+
+    /** Answer the permission dialog `session` waits on, once, by [choice]; [request] is the one the work machine numbered. */
+    fun answerPermission(session: SessionKey, wait: ULong, request: ULong, choice: PermissionChoice) {
+        val watch = watching ?: return
+        val screen = state.value
+        val entry = screen.sessions.firstOrNull { it.session == session.session } ?: return
+        val generation = screen.generation ?: return
+        val asked = entry.prompt as? Prompt.Permission
+        if (screen.standing != Standing.Live || screen.machine != session.machine ||
+            screen.session != session.session || asked == null || asked.wait != wait ||
+            asked.request.request != request || screen.choices[session]?.sending == true
+        ) return
+        state.update { it.copy(choices = it.choices + (session to ChoiceStatus(wait, sending = true))) }
+        val outgoing = OutgoingPermission(generation, entry.session, entry.agentKey, wait, request, choice)
+        viewModelScope.launch {
+            val note = withContext(Dispatchers.IO) {
+                try {
+                    choiceNote(phone.sendPermission(watch, outgoing))
                 } catch (_: IllegalStateException) {
                     "Not sent. The connection closed before sending"
                 }

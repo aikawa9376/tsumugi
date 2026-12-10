@@ -106,6 +106,7 @@ internal fun App(
         else -> CompositionLocalProvider(
             LocalPictures provides remember(model) { PictureLoader { path, whole -> model.picture(path, whole) } },
             LocalSendQueuedNow provides model::sendQueuedNow,
+            LocalAnswerPermission provides model::answerPermission,
             LocalSessionUsage provides SessionUsageSource(
                 screen.sessionAccount, screen.usageProfiles, screen.usage,
                 model::showSessionUsage, model::refreshUsageProfiles,

@@ -61,8 +61,8 @@ Only Claude Code's dialog is answered. Codex's stays at a window.
 - The keys pressed are the dialog's, so the answer breaks with Claude Code's
   dialog as the typed answers do, and is refused rather than guessed when the
   screen does not show what the request names.
-- A session started before its plugin told the work host what the hook knows
-  is answered at a window.
+- A dialog the hook did not tell the work host of, such as one a session that
+  started before this change opened, is answered at a window.
 - A work host that does not speak the answer is never sent one, and a phone
   that does not speak the request is sent none and leaves the dialog to a
   window.
