@@ -1,4 +1,4 @@
-# Ask first before a pull request is merged, closed or made a draft
+# Ask first before changing a pull request's state or asking for review
 
 Status: Accepted
 
@@ -10,17 +10,18 @@ and GitHub's own refusals, a missing approval, a failed required check, a
 conflict, a login that may not merge, come only after the attempt. Orca puts
 the merge behind a menu and a confirmation, offers only the methods the
 repository allows, and keeps auto-merge to pull requests that are held back.
+Asking a person or a team for review also has an effect outside Tsumugi:
+GitHub can notify them as soon as the request is made.
 
 ## Decision
 
-Merging a pull request, turning auto-merge on or off, closing or reopening it,
-and marking it ready or a draft are each its own key in the pull request's
-tab, and none writes until the user answers yes to a question that names the
-pull request and what will be done. What the tab read of the pull request and
-its repository decides first: where GitHub would refuse, or the repository
-does not allow the method, the reason is told and nothing is asked. Every
-write is made by `gh` on the work host, and a merge is fenced to the commit
-the tab showed.
+Merging a pull request, turning auto-merge on or off, closing or reopening
+it, marking it ready or a draft, and asking reviewers are all actions of the
+pull request's tab. Each asks the user before writing, naming the pull
+request and what will be done, including who is to be asked to review. What
+the tab knows of the pull request and repository rules is applied before
+asking. The work host makes the confirmed write through `gh` and fences a
+merge to the commit the tab showed.
 
 ## Alternatives considered
 
@@ -28,6 +29,8 @@ the tab showed.
   prompt does not name what happens, and a merge has no text to write.
 - Merge at once from the key. A key pressed by mistake would merge, which
   cannot be undone from Tsumugi.
+- Ask the reviewers when the user marks a draft ready. The user may want to
+  choose who reviews the changes after reading the ready pull request.
 - Offer every action and let GitHub refuse. The reason would arrive after the
   user had confirmed, and in GitHub's words rather than for what was pressed.
 
@@ -39,3 +42,4 @@ the tab showed.
   read again.
 - A head that moved since the tab was read makes GitHub refuse the merge, so
   what was reviewed is what lands.
+- The user can mark the draft ready and choose when to notify reviewers.
