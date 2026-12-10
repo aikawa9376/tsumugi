@@ -35,6 +35,7 @@ impl Ask {
                 | Self::ReadBotTidy { .. }
                 | Self::Drafts
                 | Self::Review { .. }
+                | Self::Readiness { .. }
                 | Self::LineThreads { .. }
                 | Self::Viewed { .. }
                 | Self::ReviewGuide { .. }
