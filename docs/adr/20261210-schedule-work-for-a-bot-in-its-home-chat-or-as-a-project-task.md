@@ -28,7 +28,8 @@ memory policy and keeps durable findings in its journal for the nightly tidy.
 
 - The bot supplies the work's home or project, and the bot's launch applies
   to its Home Chat and task leader.
-- A Home Chat run can open the chat and wait for it to be ready. A project task
-  can choose its worker profile.
+- A Home Chat run can open the chat and wait for it to be ready. An agent that
+  needs a prompt to start a conversation can receive a scheduled run at its
+  input. A project task can choose its worker profile.
 - Deleting the bot removes the schedules addressed to it. Work already queued
   remains in its project.
