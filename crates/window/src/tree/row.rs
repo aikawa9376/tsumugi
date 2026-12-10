@@ -336,6 +336,13 @@ pub(crate) fn row_badge(tree: &Tree, settings: &Settings, item: &Item) -> Option
     }
 }
 
+fn enabled_bot_schedules(schedules: &[tsumugi_model::Schedule], bot: &str) -> usize {
+    schedules
+        .iter()
+        .filter(|s| s.enabled && s.target.bot_mode(bot).is_some())
+        .count()
+}
+
 /// Whether `shown` shows the file at `path`: in its viewer, or in the Neovim
 /// started on it.
 pub(crate) fn shows_file(shown: Option<&Tab>, terminals: &[TerminalSession], path: &Path) -> bool {
@@ -1022,6 +1029,10 @@ pub(crate) fn TreeRow(item: Item, context: RowContext, on: RowEvents) -> Element
     // one, or else its worktree's.
     let renames_here = focus.renames_here;
     let badge = row_badge(t, &app.config.read().settings, sown);
+    let scheduled = match (&own, work) {
+        (Item::Bot(_, _, id), Some(work)) => enabled_bot_schedules(&work.tree.schedules, id),
+        _ => 0,
+    };
     let here = it.clone();
     let close = it.clone();
     // A task is stopped while it works and taken off the list once it does not.
@@ -1087,6 +1098,12 @@ pub(crate) fn TreeRow(item: Item, context: RowContext, on: RowEvents) -> Element
                 }
                 if let Some(note) = standing.note {
                     crate::connection::StandingPill { note }
+                }
+            }
+            if scheduled > 0 {
+                span { class: "muted-mark", title: "Enabled bot schedules",
+                    IconView { icon: Icon::Clock, size: 12 }
+                    "{scheduled}"
                 }
             }
             if pinned {
@@ -1353,6 +1370,40 @@ mod tests {
             disclosure(&wrap(Item::Session(env, "s".into())), false),
             None
         );
+    }
+
+    #[test]
+    fn a_bot_row_counts_only_its_enabled_bot_schedules() {
+        use tsumugi_model::{BotScheduleMode, Cadence, Schedule, ScheduleTarget};
+        let schedule = |target, enabled| Schedule {
+            id: "schedule".into(),
+            number: 1,
+            name: "Check".into(),
+            prompt: "check".into(),
+            dir: Default::default(),
+            profile: None,
+            timezone: "UTC".into(),
+            cadence: Cadence::Every { minutes: 30 },
+            target,
+            enabled,
+            grace_minutes: 12,
+            next_ms: None,
+            last: None,
+            held_ms: None,
+        };
+        let bot = |id: &str, mode| ScheduleTarget::Bot {
+            bot: id.into(),
+            mode,
+        };
+        let schedules = [
+            schedule(bot("b", BotScheduleMode::Chat), true),
+            schedule(bot("b", BotScheduleMode::Task), true),
+            schedule(bot("b", BotScheduleMode::Chat), false),
+            schedule(bot("another", BotScheduleMode::Task), true),
+            schedule(ScheduleTarget::Tidy { bot: "b".into() }, true),
+        ];
+        assert_eq!(enabled_bot_schedules(&schedules, "b"), 2);
+        assert_eq!(enabled_bot_schedules(&schedules, "missing"), 0);
     }
 
     #[test]

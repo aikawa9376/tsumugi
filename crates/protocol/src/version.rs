@@ -91,8 +91,12 @@ pub const QUESTION_STATES: Version = Version(40);
 /// The first work protocol with the Android session review asks.
 pub const REVIEW_MOBILE: Version = Version(41);
 
+/// The first work protocol with schedules that address a bot. Older clients
+/// receive the schedules they can read.
+pub const BOT_SCHEDULE: Version = Version(42);
+
 /// The first version with cache-write counts and the consumption of tasks.
-pub const SESSION_USAGE: Version = Version(42);
+pub const SESSION_USAGE: Version = Version(43);
 
 /// The versions this build speaks, oldest first.
 pub const SPOKEN: &[Version] = &[
@@ -118,6 +122,7 @@ pub const SPOKEN: &[Version] = &[
     QUESTION_DETAILS,
     QUESTION_STATES,
     REVIEW_MOBILE,
+    BOT_SCHEDULE,
     SESSION_USAGE,
 ];
 
@@ -401,12 +406,18 @@ fn peers_without_consumption_can_still_speak_to_the_work_host() {
         QUESTION_DETAILS,
         QUESTION_STATES,
         REVIEW_MOBILE,
+        BOT_SCHEDULE,
     ];
-    assert_eq!(agree(SPOKEN, old), Some(REVIEW_MOBILE));
-    assert_eq!(agree(old, SPOKEN), Some(REVIEW_MOBILE));
+    assert_eq!(agree(SPOKEN, old), Some(Version(42)));
+    assert_eq!(agree(old, SPOKEN), Some(Version(42)));
     assert_eq!(
-        agree(SPOKEN, &[REVIEW_MOBILE, SESSION_USAGE]),
+        agree(SPOKEN, &[BOT_SCHEDULE, SESSION_USAGE]),
         Some(SESSION_USAGE)
     );
-    assert_eq!(SESSION_USAGE, Version(42));
+    assert_eq!(SESSION_USAGE, Version(43));
+    assert!(
+        SPOKEN
+            .windows(2)
+            .any(|pair| pair == [BOT_SCHEDULE, SESSION_USAGE])
+    );
 }

@@ -71,7 +71,7 @@ as a change of its own beside the session's own timeline, and is none for a
 session with nothing below it. A client that does not speak it is told the
 session's own timeline alone.
 
-A client that speaks work protocol 42 or newer can ask for the consumption of
+A client that speaks work protocol 43 or newer can ask for the consumption of
 a task it shows. It also receives the optional cache-write count and token
 pricing in the conversation stats of a session it shows. Older clients receive
 the earlier conversation stats and no task consumption.

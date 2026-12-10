@@ -1223,6 +1223,7 @@ fn waiting_message(connection: &Connection, recipient: SessionId) -> Result<Opti
         .query_row(
             &format!(
                 "SELECT {MESSAGE_COLUMNS} FROM messages WHERE recipient = ?1 AND delivered = 0
+                 AND kind != 'bot_prompt'
                  ORDER BY (id IS ?2) DESC, seq LIMIT 1"
             ),
             params![recipient.to_string(), first],
@@ -1233,11 +1234,21 @@ fn waiting_message(connection: &Connection, recipient: SessionId) -> Result<Opti
 }
 
 /// A tick of a schedule, sent by no session.
-fn insert_tick(connection: &Connection, recipient: SessionId, body: &str) -> Result<MessageId> {
+fn insert_tick(
+    connection: &Connection,
+    recipient: SessionId,
+    body: &str,
+    terminal_prompt: bool,
+) -> Result<MessageId> {
     let id = MessageId::new();
+    let kind = if terminal_prompt {
+        "bot_prompt"
+    } else {
+        "tick"
+    };
     connection.execute(
-        "INSERT INTO messages (id, sender, recipient, kind, body, sent_ms) VALUES (?1, NULL, ?2, 'tick', ?3, ?4)",
-        params![id.to_string(), recipient.to_string(), body, super::now_ms() as i64],
+        "INSERT INTO messages (id, sender, recipient, kind, body, sent_ms) VALUES (?1, NULL, ?2, ?3, ?4, ?5)",
+        params![id.to_string(), recipient.to_string(), kind, body, super::now_ms() as i64],
     )?;
     Ok(id)
 }
