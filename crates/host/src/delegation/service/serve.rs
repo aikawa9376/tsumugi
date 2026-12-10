@@ -204,9 +204,25 @@ async fn dispatch(context: &Context, request: Request) -> Result<Value> {
             super::moves::here(context, &caller, dir).await
         }
         Command::TimelineTasks(asked) => record_timeline(context, &caller, asked).await,
-        Command::AwaitReply => Ok(Value::String(
-            "Noted: this turn waits for the user's reply. End your turn now.".into(),
-        )),
+        Command::AwaitReply => {
+            // A supervisor whose workers still work waits on them, not on the
+            // user: refused, the call does not mark the turn as waiting.
+            let id = caller.id;
+            if context
+                .call(move |store| store.has_working_workers(id))
+                .await?
+            {
+                return Err(Error::new(
+                    Code::Refused,
+                    "your supervised workers are still at work, so this turn waits on them, \
+                     not on the user: call `wait` for their reports instead. Call await_reply \
+                     only when you asked the user something in words",
+                ));
+            }
+            Ok(Value::String(
+                "Noted: this turn waits for the user's reply. End your turn now.".into(),
+            ))
+        }
         Command::Timeline => {
             let code = caller.code.clone();
             let entries = context.call(move |store| store.timeline_of(&code)).await?;

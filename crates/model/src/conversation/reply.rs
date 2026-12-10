@@ -14,7 +14,7 @@ pub const AWAIT_TOOL: &str = "await_reply";
 pub const ASK_OPENER_TOOL: &str = "ask_opener";
 
 /// Whether the turn `messages` end with waits for the user's reply: the
-/// agent said so with [`AWAIT_TOOL`] in this turn, or the last paragraph of
+/// agent said so with [`AWAIT_TOOL`] in this turn, a call that went through, or the last paragraph of
 /// its last words asks something. A turn whose last of the two calls is
 /// [`ASK_OPENER_TOOL`], one that went through, waits for the session it asked
 /// and not for the user, whatever its words end with. The turn is what
@@ -33,7 +33,7 @@ pub fn awaits_reply(messages: &[Message]) -> bool {
             continue;
         }
         if let Some(tool) = &message.tool {
-            if calls(&tool.name, AWAIT_TOOL) {
+            if calls(&tool.name, AWAIT_TOOL) && !tool.failed {
                 return true;
             }
             if calls(&tool.name, ASK_OPENER_TOOL) && !tool.failed {
@@ -176,6 +176,18 @@ mod tests {
             ];
             assert!(awaits_reply(&messages), "{name}");
         }
+    }
+
+    #[test]
+    fn a_refused_call_of_the_await_tool_does_not_wait() {
+        let mut refused = called("mcp__tsumugi__await_reply");
+        refused.tool.as_mut().unwrap().failed = true;
+        let messages = vec![
+            said(Role::User, "go"),
+            refused,
+            said(Role::Assistant, "Waiting for the worker's report."),
+        ];
+        assert!(!awaits_reply(&messages));
     }
 
     #[test]

@@ -333,7 +333,7 @@ fn tools() -> Vec<Value> {
         }),
         json!({
             "name": "await_reply",
-            "description": "Say that the turn you are ending waits for the user's reply: you asked them something in words and cannot go on until they answer. Call it before you end such a turn, in the same turn, whatever your last words are. Without it Tsumugi judges from your last paragraph, and takes a turn that does not end in a question mark as a report that waits for nothing. It is not for a question you ask with the question tool or a permission you ask for, which wait on the user already, and not for a report.",
+            "description": "Say that the turn you are ending waits for the user's reply: you asked them something in words and cannot go on until they answer. Call it before you end such a turn, in the same turn, whatever your last words are. Without it Tsumugi judges from your last paragraph, and takes a turn that does not end in a question mark as a report that waits for nothing. It is not for a question you ask with the question tool or a permission you ask for, which wait on the user already, not for a report, and not for waiting on your workers or another session: call `wait` for those. It is refused while workers you supervise are still at work.",
             "inputSchema": {"type": "object", "properties": {}, "additionalProperties": false},
         }),
         json!({

@@ -311,6 +311,19 @@ impl Store {
         Ok(())
     }
 
+    /// Whether `supervisor` has a worker it opened still at work: one that has
+    /// neither reported nor ended. Its turn then waits on that worker, not on
+    /// the user.
+    pub fn has_working_workers(&self, supervisor: SessionId) -> Result<bool> {
+        Ok(self.connection.query_row(
+            "SELECT EXISTS (
+                 SELECT 1 FROM sessions child JOIN workers w ON w.session = child.id
+                 WHERE child.parent = ?1 AND child.ended = 0 AND w.event NOT IN (?2, ?3))",
+            params![supervisor.to_string(), REPORTED, ENDED],
+            |row| row.get(0),
+        )?)
+    }
+
     /// Whether `worker` is one a session supervises that has neither
     /// reported, asked its opener nor ended, and has no worker of its own that
     /// is still at work: its turn ending then says nothing to its supervisor.
@@ -513,6 +526,16 @@ mod tests {
 
         assert_eq!(again.unwrap_err().code, Code::Refused);
         assert_eq!(told(&mut store, supervisor).len(), 1);
+    }
+
+    #[test]
+    fn a_supervisor_has_working_workers_until_they_report() {
+        let (_dir, mut store) = store();
+        let (supervisor, worker) = supervised(&mut store);
+        assert!(store.has_working_workers(supervisor).unwrap());
+        assert!(!store.has_working_workers(worker).unwrap());
+        store.report_done(worker, "succeeded", "done", &[]).unwrap();
+        assert!(!store.has_working_workers(supervisor).unwrap());
     }
 
     #[test]
