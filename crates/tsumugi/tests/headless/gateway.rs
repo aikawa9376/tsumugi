@@ -569,6 +569,7 @@ fn the_android_core_browses_reads_and_sends_images_to_a_session_through_the_pair
                 wait,
                 text: text.into(),
                 images,
+                files: Vec::new(),
             };
             link::send_prompt(&remote, &info, &prompt, Agent::Claude, || true).await
         };
@@ -986,7 +987,10 @@ fn the_android_core_lists_saves_and_groups_issues_and_tasks_through_the_paired_g
         let save = async |board: &tsumugi_mobile::issues::Board, issue: &NewIssue| {
             let request = issue.request(board)?;
             Ok::<_, String>(
-                link::create_issue(&remote, &info, request, &issue.images, || true).await,
+                link::create_issue(&remote, &info, request, &issue.images, &issue.files, || {
+                    true
+                })
+                .await,
             )
         };
         let task = NewIssue {
@@ -997,6 +1001,7 @@ fn the_android_core_lists_saves_and_groups_issues_and_tasks_through_the_paired_g
             title: "Fix login".into(),
             body: "It fails on Android.".into(),
             images: Vec::new(),
+            files: Vec::new(),
         };
         let issue = NewIssue {
             id: new_issue_id(),
@@ -1006,6 +1011,7 @@ fn the_android_core_lists_saves_and_groups_issues_and_tasks_through_the_paired_g
             title: "Tidy notes".into(),
             body: String::new(),
             images: Vec::new(),
+            files: Vec::new(),
         };
         assert_eq!(save(&first, &task).await, Ok(Outcome::Sent));
         assert_eq!(save(&first, &issue).await, Ok(Outcome::Sent));
