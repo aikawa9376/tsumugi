@@ -181,17 +181,16 @@ pub async fn review_diff(path: &Path, rev: &Rev, lines: usize) -> Result<Vec<Rev
     for change in crate::view::files(path, &resolved).await? {
         let (mut diff, identity) = crate::git::guide_file(path, &resolved, &change, lines).await?;
         crate::view::name_file(&mut diff, &change.path);
+        // Preserve hunk changes too. The extra header identifies the part of
+        // the patch this line diff could not show.
+        diff.push(DiffLine {
+            kind: DiffKind::Context,
+            text: identity,
+        });
+        let digest = tsumugi_model::review::digest(&diff);
+        diff.pop();
         files.push(ReviewFile {
-            digest: tsumugi_model::review::digest(&[
-                DiffLine {
-                    kind: DiffKind::File,
-                    text: change.path.clone(),
-                },
-                DiffLine {
-                    kind: DiffKind::Context,
-                    text: identity,
-                },
-            ]),
+            digest,
             change,
             lines: diff,
         });
@@ -379,6 +378,20 @@ mod tests {
             assert_eq!(before.lines, after.lines);
             assert_ne!(before.digest, after.digest, "{}", before.change.path);
         }
+    }
+
+    #[tokio::test]
+    async fn a_review_guide_detects_changed_hunks_even_when_the_blobs_stay_the_same() {
+        let dir = repo();
+        std::fs::write(dir.path().join("a.rs"), "one\ntwo\nthree\n").unwrap();
+        run(&dir, &["commit", "-qam", "Three lines"]);
+        std::fs::write(dir.path().join("a.rs"), "one\nchanged\nthree\n").unwrap();
+        let read = || review_diff(dir.path(), &Rev::WorkingCopy, crate::DIFF_LINES);
+        let before = read().await.unwrap();
+        run(&dir, &["config", "diff.context", "0"]);
+        let after = read().await.unwrap();
+        assert_ne!(before[0].lines, after[0].lines);
+        assert_ne!(before[0].digest, after[0].digest);
     }
 
     #[cfg(unix)]
