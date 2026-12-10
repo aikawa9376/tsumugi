@@ -13,8 +13,8 @@ use felis_client_core::{
 use felis_grid::image_layout::ImageDraw;
 use felis_protocol::MessageKind;
 use felis_protocol::messages::{
-    ConnToClientMsg, GridMsg, ImageMsg, ImageTarget, InputMods, InputMsg, MouseAction, MouseButton,
-    MouseEvent, PushMsg, RequestedDims, SessionInfo, SessionToDaemonMsg, ThemeChannel,
+    ConnToClientMsg, GridDims, GridMsg, ImageMsg, ImageTarget, InputMods, InputMsg, MouseAction,
+    MouseButton, MouseEvent, PushMsg, RequestedDims, SessionInfo, SessionToDaemonMsg, ThemeChannel,
 };
 use felis_transport::local::{ReadHalf, WriteHalf};
 use felis_transport::{ClientDriver, Delivery, Incoming, Payload};
@@ -139,6 +139,17 @@ fn changed(asked: &mut Option<RequestedDims>, dims: RequestedDims) -> bool {
     }
     *asked = Some(dims);
     true
+}
+
+/// Forget what was asked when the daemon announces another size, which
+/// another client's resize can cause, so the next ask is sent and takes the
+/// size back. The daemon's answer to our own ask is the size asked.
+fn overruled(asked: &mut Option<RequestedDims>, announced: GridDims) {
+    if let Some(a) = asked
+        && (a.rows, a.cols) != (u32::from(announced.rows), u32::from(announced.cols))
+    {
+        *asked = None;
+    }
 }
 
 /// A window onto one session.
@@ -848,6 +859,9 @@ impl State {
         if self.shadow.apply(msg).is_err() {
             return false;
         }
+        if let GridMsg::Size { dims } = msg {
+            overruled(&mut self.asked, *dims);
+        }
         let rgb = |(r, g, b)| Rgb::new(r, g, b);
         match renderer_effect(msg) {
             Some(RendererEffect::ThemeOverride { channel, rgb: c }) => match channel {
@@ -1019,6 +1033,24 @@ mod tests {
             ..Size::new(80, 24)
         };
         assert!(changed(&mut asked, wide.dims()));
+    }
+
+    #[test]
+    fn a_size_announced_other_than_asked_is_asked_again_even_if_the_same() {
+        let announce = |cols, rows| GridDims {
+            rows,
+            cols,
+            pixel_w: 0,
+            pixel_h: 0,
+        };
+        let mut asked = None;
+        assert!(changed(&mut asked, Size::new(80, 24).dims()));
+        // The daemon's answer to our own ask leaves it asked.
+        overruled(&mut asked, announce(80, 24));
+        assert!(!changed(&mut asked, Size::new(80, 24).dims()));
+        // Another client's size does not.
+        overruled(&mut asked, announce(40, 12));
+        assert!(changed(&mut asked, Size::new(80, 24).dims()));
     }
 
     #[test]
