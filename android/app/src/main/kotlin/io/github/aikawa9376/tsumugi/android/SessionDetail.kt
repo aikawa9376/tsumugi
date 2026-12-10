@@ -254,7 +254,7 @@ private fun TimelineContent(
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         if (rollup != null) {
-            item(key = "rollup-summary") { RollupSummaryBar(rollup.summary) }
+            item(key = "rollup-summary") { RollupSummaryBar(rollup.summary, rollup.overall) }
             items(rollupItems(rollup, chosen), key = { it.key }) { item ->
                 when (item) {
                     is RollupItem.Card -> RollupCardView(

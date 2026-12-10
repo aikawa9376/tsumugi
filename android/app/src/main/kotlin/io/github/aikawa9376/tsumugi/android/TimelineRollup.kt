@@ -134,20 +134,36 @@ internal fun belowText(count: UInt): String? = if (count == 0u) null else "$coun
 /** How many finished ones were left out, as the row that says so reads. */
 internal fun moreFinishedText(count: UInt): String = "$count more finished"
 
+internal fun overallText(percent: UInt): String = "$percent%"
+
+internal fun overallFraction(percent: UInt): Float = (percent.toFloat() / 100f).coerceIn(0f, 1f)
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun RollupSummaryBar(summary: RollupSummary, modifier: Modifier = Modifier) {
+internal fun RollupSummaryBar(summary: RollupSummary, overall: UInt?, modifier: Modifier = Modifier) {
     val counts = summaryCounts(summary)
-    if (counts.isEmpty()) return
+    if (counts.isEmpty() && overall == null) return
     val colors = LocalStatusColors.current
-    FlowRow(
+    Column(
         modifier.fillMaxWidth().semantics(mergeDescendants = true) {},
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        for ((standing, count) in counts) {
-            val palette = colors.of(standingTone(standing))
-            StatusBadge("$count ${summaryWord(standing)}", palette.container, palette.content)
+        if (overall != null) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text("Completed", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(overallText(overall), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+            }
+            LinearProgressIndicator(progress = { overallFraction(overall) }, modifier = Modifier.fillMaxWidth())
+        }
+        FlowRow(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            for ((standing, count) in counts) {
+                val palette = colors.of(standingTone(standing))
+                StatusBadge("$count ${summaryWord(standing)}", palette.container, palette.content)
+            }
         }
     }
 }

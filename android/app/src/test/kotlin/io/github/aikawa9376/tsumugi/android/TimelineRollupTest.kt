@@ -48,8 +48,8 @@ class TimelineRollupTest {
         waiting: UInt = 0u, done: UInt = 0u, failed: UInt = 0u,
     ) = RollupSummary(running, awaiting, blocked, waiting, done, failed)
 
-    private fun rollup(vararg cards: RollupCard, cut: UInt = 0u) =
-        TimelineRollup(summary(), cards.toList(), cut)
+    private fun rollup(vararg cards: RollupCard, cut: UInt = 0u, overall: UInt? = null) =
+        TimelineRollup(summary(), cards.toList(), overall, cut)
 
     private fun keys(items: List<RollupItem>) = items.map {
         when (it) {
@@ -161,5 +161,14 @@ class TimelineRollupTest {
         assertEquals("1 d 3 h", elapsedText(0uL, null, (27 * 60 * 60_000L)))
         assertNull(belowText(0u))
         assertEquals("3 below", belowText(3u))
+    }
+
+    @Test
+    fun the_overall_share_is_told_in_percent_and_clamped_for_the_bar() {
+        assertEquals("75%", overallText(75u))
+        assertEquals(0.75f, overallFraction(75u), 0.0001f)
+        assertEquals(1f, overallFraction(130u), 0.0001f)
+        assertNull(rollup(card("a"), overall = null).overall)
+        assertEquals(40u, rollup(card("a"), overall = 40u).overall)
     }
 }
