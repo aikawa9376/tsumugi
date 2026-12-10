@@ -194,7 +194,8 @@ fn IssueSheet(
         .unwrap_or_default();
     let name = app.environment_name(&environment);
     let selected_id = selected.clone();
-    let mutate = EventHandler::new(move |ask: Ask| {
+    let create_paths = attached.clone();
+    let mutate = EventHandler::new(move |mut ask: Ask| {
         if busy() {
             return;
         }
@@ -204,9 +205,27 @@ fn IssueSheet(
         let deleting_selected = matches!(&ask,
             Ask::DeleteLocalIssue { id } | Ask::HideLocalIssue { id, hidden: true }
                 if selected_id.as_ref() == Some(id));
-        let answer = app.ask_in(&environment, ask);
+        let environment = environment.clone();
+        let attachments = create_paths.clone();
         spawn(async move {
-            match answer.await {
+            if let Ask::CreateLocalIssue(issue) = &mut ask {
+                match crate::annotation::send_paths(
+                    app,
+                    &environment,
+                    Input::LocalIssue,
+                    &attachments,
+                )
+                .await
+                {
+                    Ok(paths) => issue.body = with_references(&issue.body, &paths),
+                    Err(text) => {
+                        error.set(Some(text));
+                        busy.set(false);
+                        return;
+                    }
+                }
+            }
+            match app.ask_in(&environment, ask).await {
                 Answer::Done => {
                     if deleting_selected {
                         app.dispatch(Msg::LocalIssuesClose);
@@ -281,13 +300,13 @@ fn IssueSheet(
                     label { r#for: "local-issue-priority", "Priority" }
                     PrioritySelect { id: "local-issue-priority", current: priority(), disabled: busy(),
                         onkeydown: field_key, onpick: move |picked| priority.set(picked) }
-                    crate::attach::FormAttachments { input: Input::LocalIssue, environment: place.environment.clone(), paths: attached.clone() }
+                    crate::attach::FormAttachments { input: Input::LocalIssue, environment: place.environment.clone(), paths: attached.clone(), disabled: busy() }
                     if let Some(text) = error() { p { class: "adding-error", role: "alert", "{text}" } }
                     div { class: "local-issue-actions",
                         Button { onclick: move |_| close(), "Close" }
                         Button { kind: "primary", disabled: busy() || title().trim().is_empty() || dir().trim().is_empty(),
                             onclick: move |_| mutate.call(Ask::CreateLocalIssue(NewLocalIssue {
-                                id: id(), dir: dir().into(), title: title(), body: with_references(&body(), &attached), project: None,
+                                id: id(), dir: dir().into(), title: title(), body: body(), project: None,
                                 priority: priority(),
                                 after: Vec::new(),
                                 bot: None,
@@ -395,16 +414,26 @@ fn IssueRow(
                     label { "Description" }
                     textarea { class: "local-issue-description", value: "{edit_body}", rows: 5, disabled: edit_busy(),
                         onkeydown: edit_key, oninput: move |e| edit_body.set(e.value()) }
-                    crate::attach::FormAttachments { input: Input::IssueEdit, environment: attach_environment, paths: edit_attached.clone() }
+                    crate::attach::FormAttachments { input: Input::IssueEdit, environment: attach_environment, paths: edit_attached.clone(), disabled: edit_busy() }
                     if let Some(text) = edit_error() { p { class: "adding-error", role: "alert", "{text}" } }
                     div { class: "local-issue-actions",
                         Button { disabled: edit_busy(), onclick: move |_| { app.dispatch(Msg::IssueEdit(None)); edit_error.set(None); }, "Cancel" }
                         Button { kind: "primary", disabled: edit_busy() || edit_title().trim().is_empty(), onclick: move |_| {
                             edit_busy.set(true);
                             edit_error.set(None);
-                            let answer = app.ask_in(&edit_environment, Ask::EditLocalIssue { id: edit_id.clone(), title: Some(edit_title()), body: Some(with_references(&edit_body(), &edit_attached)) });
+                            let (environment, id, attached) = (edit_environment.clone(), edit_id.clone(), edit_attached.clone());
+                            let (title, body) = (edit_title(), edit_body());
                             spawn(async move {
-                                match answer.await {
+                                let paths = match crate::annotation::send_paths(app, &environment, Input::IssueEdit, &attached).await {
+                                    Ok(paths) => paths,
+                                    Err(text) => {
+                                        edit_error.set(Some(text));
+                                        edit_busy.set(false);
+                                        return;
+                                    }
+                                };
+                                let ask = Ask::EditLocalIssue { id, title: Some(title), body: Some(with_references(&body, &paths)) };
+                                match app.ask_in(&environment, ask).await {
                                     Answer::Done => app.dispatch(Msg::IssueEdit(None)),
                                     Answer::Failed { text } | Answer::Unconfirmed { text } => edit_error.set(Some(text)),
                                     _ => edit_error.set(Some("The work host did not confirm the issue change".into())),

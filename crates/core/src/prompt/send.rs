@@ -39,6 +39,9 @@ pub struct Taken {
     pub tab: Option<Tab>,
     pub text: String,
     pub images: Vec<PathBuf>,
+    /// Client-side images resolved on the receiving work host before compose.
+    /// The original draft paths stay in `images` for restore and consumption.
+    pub host_images: Option<Vec<PathBuf>>,
     /// The agent it goes to.
     pub agent: Agent,
     /// The agent runs it as a shell command, as the host says.
@@ -52,6 +55,9 @@ pub struct Taken {
 impl Taken {
     /// The images attached, which the agent is given as images.
     pub fn pictures(&self) -> Vec<PathBuf> {
+        if let Some(paths) = &self.host_images {
+            return paths.clone();
+        }
         self.images
             .iter()
             .filter(|p| crate::attach::is_picture(p))

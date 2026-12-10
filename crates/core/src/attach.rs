@@ -102,7 +102,7 @@ pub fn attached(state: &ViewState, input: Input) -> &[PathBuf] {
     }
 }
 
-fn attached_mut(state: &mut ViewState, input: Input) -> Option<&mut Vec<PathBuf>> {
+pub(crate) fn attached_mut(state: &mut ViewState, input: Input) -> Option<&mut Vec<PathBuf>> {
     let overlays = &mut state.overlays;
     match input {
         Input::Prompt => None,

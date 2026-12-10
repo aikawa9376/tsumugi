@@ -296,6 +296,10 @@ changes them ([keys](../keys.md)).
 | `lightbox.pan_up` |  | in the lightbox, move the view of the image up | `lightbox`: `K` |
 | `lightbox.pan_down` |  | in the lightbox, move the view of the image down | `lightbox`: `J` |
 | `lightbox.close` |  | close the lightbox | `lightbox`: `Escape`, `q` |
+| `annotation.undo` |  | undo an edit to the draft image | `annotation`: `Ctrl+z` |
+| `annotation.redo` |  | redo an edit to the draft image | `annotation`: `Ctrl+Z`, `Ctrl+y` |
+| `annotation.save` |  | replace the attached image with the edited PNG | `annotation`: `Enter`, `Ctrl+Enter` |
+| `annotation.cancel` |  | close the editor and discard the current edit | `annotation`: `Escape` |
 | `floating.toggle` |  | open the floating terminal, a shell over the window that every worktree shares; with it open, give it the keys; with it having them, close it, leaving its shells running ([details](../content.md#the-floating-terminal)) | `global`: `Ctrl+Alt+a` |
 | `floating.new` |  | in the floating terminal, open another shell in a tab of its own | `floating`: `Ctrl+Alt+t` |
 | `floating.close_tab` |  | in the floating terminal, end the shell of the tab shown; the panel closes with the last | `floating`: `Ctrl+Alt+w` |
@@ -762,6 +766,14 @@ changes them ([keys](../keys.md)).
 "J" = "lightbox.pan_down"
 "Escape" = "lightbox.close"
 "q" = "lightbox.close"
+
+[annotation]
+"Ctrl+z" = "annotation.undo"
+"Ctrl+Z" = "annotation.redo"
+"Ctrl+y" = "annotation.redo"
+"Enter" = "annotation.save"
+"Ctrl+Enter" = "annotation.save"
+"Escape" = "annotation.cancel"
 
 [floating]
 "Ctrl+Alt+t" = "floating.new"

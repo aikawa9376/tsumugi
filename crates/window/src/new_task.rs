@@ -126,11 +126,11 @@ fn Sheet(asked: NewTask) -> Element {
         }
         busy.set(true);
         error.set(None);
-        let new = NewLocalIssue {
+        let mut new = NewLocalIssue {
             id: id(),
             dir: Default::default(),
             title: trimmed,
-            body: with_references(&request(), &attached),
+            body: request(),
             project: Some(asked.project.clone()),
             priority: Default::default(),
             after: Vec::new(),
@@ -138,16 +138,27 @@ fn Sheet(asked: NewTask) -> Element {
         };
         let environment = environment.clone();
         let keep = keep.clone();
-        let ask = if asked.start {
-            Ask::StartTask {
-                issue: new,
-                launch: launch.clone(),
-                worker: worker.clone(),
-            }
-        } else {
-            Ask::CreateLocalIssue(new)
-        };
+        let (start, launch, worker) = (asked.start, launch.clone(), worker.clone());
+        let attached = attached.clone();
         spawn(async move {
+            match crate::annotation::send_paths(app, &environment, Input::NewTask, &attached).await
+            {
+                Ok(paths) => new.body = with_references(&new.body, &paths),
+                Err(text) => {
+                    error.set(Some(text));
+                    busy.set(false);
+                    return;
+                }
+            }
+            let ask = if start {
+                Ask::StartTask {
+                    issue: new,
+                    launch,
+                    worker,
+                }
+            } else {
+                Ask::CreateLocalIssue(new)
+            };
             match app.ask_in(&environment, ask).await {
                 Answer::Done => {
                     // Sent: nothing is left to come back to.
@@ -181,7 +192,7 @@ fn Sheet(asked: NewTask) -> Element {
                     label { r#for: "new-task-request", "Request" }
                     textarea { id: "new-task-request", class: "local-issue-description", value: "{request}", disabled: busy(),
                         rows: 8, onkeydown: field_key, oninput: move |e| { request.set(e.value()); keep_request(title(), e.value()); } }
-                    crate::attach::FormAttachments { input: Input::NewTask, environment: asked.environment.clone(), paths: asked.attached.clone() }
+                    crate::attach::FormAttachments { input: Input::NewTask, environment: asked.environment.clone(), paths: asked.attached.clone(), disabled: busy() }
                     if asked.start {
                         div { class: "new-task-roles",
                             {bot_field("new-task-bot", &bots, as_bot(), EventHandler::new(move |bot| as_bot.set(bot)), busy())}

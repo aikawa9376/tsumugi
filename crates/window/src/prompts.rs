@@ -56,7 +56,14 @@ pub enum Op {
         oneshot::Sender<bool>,
     ),
     Attach(PathBuf),
+    AttachTo(Option<Tab>, PathBuf),
     RemoveImage(PathBuf),
+    ReplaceImage(
+        Option<Tab>,
+        tsumugi_core::annotation::Slot,
+        PathBuf,
+        oneshot::Sender<bool>,
+    ),
     RestoreImages(Option<Tab>, Vec<PathBuf>),
     /// A prompt was sent: recalling starts again from the newest.
     Sent,
@@ -232,6 +239,7 @@ pub(crate) fn keeper(nvim: Signal<Option<Arc<Embedded>>>, app: AppCtx) -> Prompt
         let mut in_flight = false;
         let mut opened = false;
         let mut history = History::default();
+        let mut taken_images = Vec::new();
         let mut deferred = VecDeque::new();
         while let Some(incoming) = ops.recv().await {
             deferred.push_back(incoming);
@@ -318,9 +326,22 @@ pub(crate) fn keeper(nvim: Signal<Option<Arc<Embedded>>>, app: AppCtx) -> Prompt
                         let _ = reply.send(took);
                     }
                     Op::Attach(path) => images.add(vec![path]),
-                    Op::RemoveImage(path) => images.remove(&path),
-                    Op::RestoreImages(tab, paths) => images.restore(tab, paths),
-                    Op::Sent => history.reset(),
+                    Op::AttachTo(tab, path) => images.add_to(tab, vec![path]),
+                    Op::RemoveImage(path) => {
+                        images.remove(&path);
+                        crate::annotation::forget(app, &[path]);
+                    }
+                    Op::ReplaceImage(tab, slot, path, done) => {
+                        let _ = done.send(images.replace(tab, &slot, path));
+                    }
+                    Op::RestoreImages(tab, paths) => {
+                        taken_images.clear();
+                        images.restore(tab, paths);
+                    }
+                    Op::Sent => {
+                        history.reset();
+                        crate::annotation::forget(app, &std::mem::take(&mut taken_images));
+                    }
                     Op::Recall(tab, back, sent) => {
                         let Some(nv) = nv.as_ref().filter(|_| tab == *drafts.shown()) else {
                             continue;
@@ -352,7 +373,9 @@ pub(crate) fn keeper(nvim: Signal<Option<Arc<Embedded>>>, app: AppCtx) -> Prompt
                         let attachments = if remote {
                             images.current().to_vec()
                         } else {
-                            images.take()
+                            let attachments = images.take();
+                            taken_images.clone_from(&attachments);
+                            attachments
                         };
                         let _ = reply.send((drafts.shown().clone(), text, attachments));
                     }
@@ -367,8 +390,8 @@ pub(crate) fn keeper(nvim: Signal<Option<Arc<Embedded>>>, app: AppCtx) -> Prompt
                             drafts.consume_hidden(&tab, &context.text);
                             true
                         };
-                        if handled {
-                            images.consume(&tab, &context.images);
+                        if handled && images.consume(&tab, &context.images) {
+                            crate::annotation::forget(app, &context.images);
                         }
                         // A newer draft is deliberately preserved.
                         let _ = reply.send(handled);

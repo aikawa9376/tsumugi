@@ -13,7 +13,6 @@ use tsumugi_core::actions::Action;
 use tsumugi_core::attach::{Chosen, Input, is_address, is_picture, typed_link};
 use tsumugi_core::msg::Msg;
 use tsumugi_core::overlay::context_menu::{Reach, Target};
-use tsumugi_core::viewers::media_type;
 use tsumugi_model::{EnvironmentId, Key};
 use tsumugi_protocol::{Answer, Ask};
 
@@ -74,33 +73,35 @@ fn attach_kept(app: AppCtx, input: Input, answer: Answer) {
     }
 }
 
-/// The ask that keeps the image of `mime`, its bytes in base64, for `input`.
-fn keep_ask(input: Input, mime: String, data: String) -> Ask {
-    match input {
-        Input::Prompt => Ask::KeepImage { mime, data },
-        Input::NewTask | Input::LocalIssue | Input::IssueEdit => Ask::KeepAttachment { mime, data },
-    }
-}
-
-/// Keep the image of `mime`, its bytes in base64, for `input` on its
-/// machine and attach the copy: for the prompt among its pasted images, for
-/// a form where attachments stay.
+/// Keep the attachment on this device until it is needed by a remote host.
 pub(crate) fn keep(app: AppCtx, input: Input, mime: String, data: String) {
-    let kept = app.ask_in(&environment_of(app, input), keep_ask(input, mime, data));
-    spawn(async move { attach_kept(app, input, kept.await) });
+    let environment = environment_of(app, input);
+    spawn(async move {
+        match crate::annotation::keep_or_stage(app, &environment, input, mime, data).await {
+            Ok(path) => attach_kept(app, input, Answer::Kept { path }),
+            Err(error) => app.notice(error),
+        }
+    });
 }
 
 /// Keep a copy of each of the image files at `paths` for the form `input`,
 /// attached in this order.
 pub(crate) fn keep_files(app: AppCtx, input: Input, paths: Vec<PathBuf>) {
     let environment = environment_of(app, input);
-    let asked: Vec<_> = paths
-        .into_iter()
-        .map(|path| app.ask_in(&environment, Ask::KeepAttachmentFile { path }))
-        .collect();
+    let local = app.hosts.peek().is_local(&environment);
     spawn(async move {
-        for kept in asked {
-            attach_kept(app, input, kept.await);
+        for path in paths {
+            if local {
+                let answer = app
+                    .ask_in(&environment, Ask::KeepAttachmentFile { path })
+                    .await;
+                attach_kept(app, input, answer);
+            } else {
+                match crate::annotation::stage_file(path).await {
+                    Ok(path) => attach_kept(app, input, Answer::Kept { path }),
+                    Err(error) => app.notice(error),
+                }
+            }
         }
     });
 }
@@ -130,21 +131,20 @@ pub(crate) fn browse(app: AppCtx, input: Input) {
     });
 }
 
-/// Upload each of the files at `paths`, chosen on this computer for `input`
-/// whose work host is on another: an image is kept as one pasted is, any
-/// other file as a file of any kind, and the copy each is kept as is
-/// attached, in this order.
+/// Attach files chosen on this device for an input whose work host is remote.
 pub(crate) fn upload(app: AppCtx, input: Input, paths: Vec<PathBuf>) {
     let environment = environment_of(app, input);
     spawn(async move {
-        let mut asked = Vec::new();
         for path in paths {
+            if is_picture(&path) {
+                match crate::annotation::stage_file(path).await {
+                    Ok(path) => attach_kept(app, input, Answer::Kept { path }),
+                    Err(error) => app.notice(error),
+                }
+                continue;
+            }
             let name = chip_name(&path);
-            let read = tokio::task::spawn_blocking({
-                let path = path.clone();
-                move || std::fs::read(path)
-            })
-            .await;
+            let read = tokio::task::spawn_blocking(move || std::fs::read(path)).await;
             let bytes = match read {
                 Ok(Ok(bytes)) => bytes,
                 Ok(Err(error)) => {
@@ -157,18 +157,17 @@ pub(crate) fn upload(app: AppCtx, input: Input, paths: Vec<PathBuf>) {
                 }
             };
             let data = base64::engine::general_purpose::STANDARD.encode(bytes);
-            let ask = match is_picture(&path) {
-                true => keep_ask(input, media_type(&path).into(), data),
-                false => Ask::KeepFile {
-                    name,
-                    data,
-                    persist: input != Input::Prompt,
-                },
-            };
-            asked.push(app.ask_in(&environment, ask));
-        }
-        for kept in asked {
-            attach_kept(app, input, kept.await);
+            let answer = app
+                .ask_in(
+                    &environment,
+                    Ask::KeepFile {
+                        name,
+                        data,
+                        persist: input != Input::Prompt,
+                    },
+                )
+                .await;
+            attach_kept(app, input, answer);
         }
     });
 }
@@ -195,7 +194,7 @@ pub(crate) fn chip_icon(path: &Path) -> Icon {
 
 /// The `+` of `input`, which opens its menu.
 #[component]
-pub(crate) fn AttachButton(input: Input) -> Element {
+pub(crate) fn AttachButton(input: Input, #[props(default)] disabled: bool) -> Element {
     let app = use_context::<AppCtx>();
     let keys = app.chrome.read().keymap.keys_in(
         &[
@@ -213,6 +212,7 @@ pub(crate) fn AttachButton(input: Input) -> Element {
             r#type: "button",
             id: input.button(),
             class: "icon-button attach-button",
+            disabled,
             title: "{title}",
             aria_label: "Attach",
             aria_haspopup: "menu",
@@ -244,18 +244,9 @@ pub(crate) fn use_thumbs(
                 if thumbs.peek().contains_key(&path) {
                     continue;
                 }
-                let asked = app.ask_in(
-                    &environment,
-                    Ask::Picture {
-                        path: path.clone(),
-                        whole: false,
-                    },
-                );
+                let environment = environment.clone();
                 spawn(async move {
-                    let url = match asked.await {
-                        Answer::Picture { url } => url.map(Arc::from),
-                        _ => None,
-                    };
+                    let url = crate::annotation::thumb(app, &environment, path.clone()).await;
                     thumbs.write().insert(path, url);
                 });
             }
@@ -270,21 +261,28 @@ pub(crate) fn FormAttachments(
     input: Input,
     environment: EnvironmentId,
     paths: Vec<PathBuf>,
+    disabled: bool,
 ) -> Element {
     let app = use_context::<AppCtx>();
     let thumbs = use_thumbs(environment, paths.clone());
+    let ui = use_context::<crate::shell::Ui>();
     rsx! {
         div { class: "form-attachments", role: "group", aria_label: "Attachments",
-            AttachButton { input }
+            AttachButton { input, disabled }
             if paths.is_empty() {
                 span { class: "form-attachments-hint", "Screenshots, files and links are named in the text when saved" }
             }
-            for path in paths {
+            for (index, path) in paths.into_iter().enumerate() {
                 Attachment {
-                    key: "{path.display()}",
+                    key: "{index}:{path.display()}",
                     path: path.clone(),
+                    onedit: {
+                        let ui = ui.clone();
+                        move |path| crate::annotation::open(&ui, input, tsumugi_core::annotation::Slot { path, index })
+                    },
                     thumb: thumbs.read().get(&path).cloned(),
                     selected: false,
+                    disabled,
                     onremove: move |path| app.dispatch(Msg::Detach { from: input, path }),
                 }
             }
@@ -299,7 +297,9 @@ pub(crate) fn Attachment(
     /// The image's small copy; `Some(None)` when it could not be drawn.
     thumb: Option<Option<Arc<str>>>,
     selected: bool,
+    #[props(default)] disabled: bool,
     #[props(default)] onselect: Option<EventHandler<PathBuf>>,
+    onedit: EventHandler<PathBuf>,
     onremove: EventHandler<PathBuf>,
 ) -> Element {
     let picture = is_picture(&path);
@@ -332,10 +332,17 @@ pub(crate) fn Attachment(
                 }
             } },
             if picture {
-                match thumb {
-                    Some(Some(preview)) => rsx! { img { src: "{preview}", alt: "Attached image: {name}" } },
-                    Some(None) => rsx! { span { class: "attachment-missing", "Image unavailable" } },
-                    None => rsx! {},
+                button { class: "attachment-preview", r#type: "button", disabled,
+                    aria_label: "Annotate {name}", title: "Annotate {name}",
+                    onclick: { let path = path.clone(); move |e: Event<MouseData>| {
+                        e.stop_propagation();
+                        onedit.call(path.clone());
+                    } },
+                    match thumb {
+                        Some(Some(preview)) => rsx! { img { src: "{preview}", alt: "" } },
+                        Some(None) => rsx! { span { class: "attachment-missing", "Image unavailable" } },
+                        None => rsx! {},
+                    }
                 }
             } else {
                 IconView { icon: chip_icon(&path), size: 14 }
@@ -348,7 +355,10 @@ pub(crate) fn Attachment(
                 aria_label: "Remove attachment {name}",
                 title: "Remove",
                 onmousedown: move |e: Event<MouseData>| e.stop_propagation(),
-                onclick: { let path = path.clone(); move |e: Event<MouseData>| { e.stop_propagation(); onremove.call(path.clone()); } },
+                onclick: { let path = path.clone(); move |e: Event<MouseData>| {
+                    e.stop_propagation();
+                    if !disabled { onremove.call(path.clone()); }
+                } },
             }
         }
     }

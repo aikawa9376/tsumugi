@@ -100,6 +100,7 @@ fn App() -> Element {
             ConfirmDialog {}
             super::floating::FloatingTerminal {}
             super::lightbox::Lightbox {}
+            crate::annotation::Annotation {}
             super::capture::Capture {}
             super::switcher::TabSwitcher {}
         }

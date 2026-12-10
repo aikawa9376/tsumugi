@@ -449,6 +449,14 @@
 "Escape" = "lightbox.close"
 "q" = "lightbox.close"
 
+[annotation]
+"Ctrl+z" = "annotation.undo"
+"Ctrl+Z" = "annotation.redo"
+"Ctrl+y" = "annotation.redo"
+"Enter" = "annotation.save"
+"Ctrl+Enter" = "annotation.save"
+"Escape" = "annotation.cancel"
+
 [floating]
 "Ctrl+Alt+t" = "floating.new"
 "Ctrl+Alt+w" = "floating.close_tab"

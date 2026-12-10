@@ -206,6 +206,15 @@ pub(crate) fn perform(
         | Action::LightboxPanUp
         | Action::LightboxPanDown
         | Action::LightboxClose => step(state, Msg::LightboxAction(action)),
+        Action::AnnotationUndo
+        | Action::AnnotationRedo
+        | Action::AnnotationSave
+        | Action::AnnotationCancel => state
+            .overlays
+            .annotation
+            .then_some(Effect::Annotation(action))
+            .into_iter()
+            .collect(),
         Action::WindowLeft
         | Action::WindowDown
         | Action::WindowUp
