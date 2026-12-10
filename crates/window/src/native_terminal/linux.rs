@@ -7,7 +7,7 @@ use gtk::prelude::*;
 use std::cell::OnceCell;
 use std::ffi::{CString, c_char, c_void};
 use std::rc::Rc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tsumugi_core::content::{Area, Tab};
 use tsumugi_core::msg::Msg;
 use tsumugi_core::settings::TerminalRenderer;
@@ -262,6 +262,19 @@ impl Display {
             Self::Kitty(kitty) => kitty.poll(),
         }
     }
+    /// Whether the display is starting, so its size is worth asking for soon.
+    fn settling(&self) -> bool {
+        match self {
+            Self::Vte(_) => false,
+            Self::Kitty(kitty) => kitty.settling(),
+        }
+    }
+    /// Shows kitty's window again if the X server has taken it off the screen.
+    fn remap(&self) {
+        if let Self::Kitty(kitty) = self {
+            kitty.remap();
+        }
+    }
     fn cover(&self, size: [f64; 2], cover: Option<[f64; 4]>) {
         if let Self::Kitty(kitty) = self {
             kitty.cover(size, cover);
@@ -274,45 +287,158 @@ impl Display {
 pub(crate) fn use_native_layer(ui: &Ui) {
     let size = use_signal(|| None);
     use_context_provider(|| super::NativeSize(size));
+    let changed = use_hook(|| Rc::new(tokio::sync::Notify::new()));
+    // What decides whether, where and how the display shows: when any of it
+    // moves, the display follows at once instead of at some later tick.
+    use_effect({
+        let (app, hub, local) = (ui.app, ui.hub.clone(), ui.local);
+        let changed = changed.clone();
+        move || {
+            let _ = app.content.read();
+            let _ = app.overlays.read();
+            let _ = app.picker.read();
+            let _ = app.chrome.read();
+            let _ = app.console.read();
+            let _ = app.config.read();
+            let _ = hub.palette.read();
+            let _ = local.frame.read();
+            let _ = local.attached.read();
+            changed.notify_one();
+        }
+    });
     let ui = ui.clone();
     use_future(move || {
-        let ui = ui.clone();
+        let (ui, changed) = (ui.clone(), changed.clone());
         async move {
-            follow(ui, size).await;
+            follow(ui, size, changed).await;
         }
     });
 }
+
 /// What woke the display to follow the page.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Woke {
-    /// The tick, which reads the page's layout again.
+    /// The wait for anything else ran out.
     Tick,
     /// A pane on screen drawn anew.
     Drawn,
+    /// The window's own state changed: the tab, a dialog, the settings.
+    State,
+    /// The page's script spoke, or ended.
+    Message(Option<Message>),
 }
 
-/// The page's layout as the display last read it: the tab it was read for,
-/// the console's rectangle and what a banner covers of it.
+use super::{GRACE, Grace, Message, Reading};
+
+/// The console's rectangle and its banner's, as the page last said them.
+type Said = (Option<[f64; 4]>, Option<[f64; 4]>);
+
+/// The console's place as the display last took it.
 #[derive(Default)]
 struct Shown {
-    tab: Option<Tab>,
     rect: Option<[f64; 4]>,
     cover: Option<Option<[f64; 4]>>,
 }
 
-impl Shown {
-    /// The layout to draw `tab` in without asking the page: a redraw of the
-    /// tab whose layout is known. Asking would wait on the page, busy with
-    /// the very keys whose echo is drawn; the tick still asks.
-    fn layout(&self, woke: Woke, tab: Option<&Tab>) -> Option<([f64; 4], Option<[f64; 4]>)> {
-        if woke != Woke::Drawn || self.tab.as_ref() != tab {
-            return None;
+/// The page's own script, reporting where the focused console is whenever
+/// it moves, so nothing has to ask. It reports the first layout at once and
+/// the same layout never twice.
+struct Watch {
+    pane: u128,
+    eval: document::Eval,
+}
+
+impl Watch {
+    fn start(pane: u128) -> Self {
+        let script = r#"
+            window.__tsumugiNativeLayout?.stop();
+            const selector = '#focused-console > .console-screen[data-native-pane="PANE"]';
+            let stopped = false, queued = false, last = '', observed = null;
+            const measure = () => {
+              queued = false;
+              if (stopped) return;
+              const c = document.querySelector(selector);
+              let message;
+              if (!c || !c.isConnected) {
+                message = { event: 'layout', rect: null, cover: null };
+              } else {
+                if (c !== observed) {
+                  resize.disconnect();
+                  for (const e of [c, c.parentElement, document.documentElement]) resize.observe(e);
+                  observed = c;
+                }
+                const r = c.getBoundingClientRect(), s = getComputedStyle(c);
+                const l = parseFloat(s.paddingLeft), t = parseFloat(s.paddingTop);
+                const rr = parseFloat(s.paddingRight), b = parseFloat(s.paddingBottom);
+                // The prompt card floats over the screen's foot; the terminal
+                // stops above it, as the built-in display's rows do.
+                const card = parseFloat(getComputedStyle(c.parentElement).getPropertyValue('--composer')) || 0;
+                const rect = [r.x + l, r.y + t, r.width - l - rr, r.height - t - b - card];
+                const banner = c.parentElement.querySelector(':scope > .direct-banner');
+                const cover = banner ? banner.getBoundingClientRect() : null;
+                message = {
+                  event: 'layout',
+                  rect,
+                  cover: cover ? [cover.x - rect[0], cover.y - rect[1], cover.width, cover.height] : null,
+                };
+              }
+              const key = JSON.stringify(message);
+              if (key !== last) { last = key; dioxus.send(message); }
+            };
+            const queue = () => { if (!queued && !stopped) { queued = true; requestAnimationFrame(measure); } };
+            const resize = new ResizeObserver(queue);
+            const mutation = new MutationObserver(queue);
+            mutation.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['style', 'class'] });
+            const focus = () => dioxus.send({ event: 'focus' });
+            window.addEventListener('focus', focus);
+            window.addEventListener('resize', queue);
+            document.addEventListener('transitionend', queue);
+            // What no observer sees, such as a move that resizes nothing.
+            const timer = setInterval(queue, 1000);
+            window.__tsumugiNativeLayout = { stop() {
+              stopped = true; resize.disconnect(); mutation.disconnect(); clearInterval(timer);
+              window.removeEventListener('focus', focus); window.removeEventListener('resize', queue);
+              document.removeEventListener('transitionend', queue);
+            } };
+            measure();
+            while (!stopped) { if ((await dioxus.recv()) === 'stop') window.__tsumugiNativeLayout.stop(); }
+        "#
+        .replace("PANE", &pane.to_string());
+        Self {
+            pane,
+            eval: document::eval(&script),
         }
-        Some((self.rect?, self.cover?))
+    }
+    async fn next(&mut self) -> Option<Message> {
+        self.eval.recv::<Message>().await.ok()
     }
 }
 
-async fn follow(ui: Ui, mut shown_size: Signal<Option<(Tab, Size)>>) {
+impl Drop for Watch {
+    fn drop(&mut self) {
+        let _ = self.eval.send("stop");
+    }
+}
+
+async fn message(watch: &mut Option<Watch>) -> Option<Message> {
+    match watch {
+        Some(watch) => watch.next().await,
+        None => std::future::pending().await,
+    }
+}
+
+/// How often the display looks again with nothing to tell it to.
+const IDLE: Duration = Duration::from_secs(1);
+/// How often it looks while a display starts or has just changed, which
+/// kitty answers with its new size a moment later.
+const BUSY: Duration = Duration::from_millis(33);
+/// How long a change keeps it looking that often.
+const SETTLING: Duration = Duration::from_secs(1);
+
+async fn follow(
+    ui: Ui,
+    mut shown_size: Signal<Option<(Tab, Size)>>,
+    changed: Rc<tokio::sync::Notify>,
+) {
     let desktop = dioxus::desktop::window();
     let mut layer = None;
     let mut native: Option<Display> = None;
@@ -323,14 +449,41 @@ async fn follow(ui: Ui, mut shown_size: Signal<Option<(Tab, Size)>>) {
     let mut last_tab = None;
     let mut last_renderer = None;
     let mut failed = false;
-    // The tick follows the page's layout; a frame drawn is shown at once
-    // rather than at the next tick, which would hold a key's echo back.
-    let mut tick = tokio::time::interval(Duration::from_millis(33));
+    let mut watch: Option<Watch> = None;
+    let mut watch_retry = Instant::now();
+    // What the page last said of the console: nothing yet, or its layout.
+    let mut said: Option<Said> = None;
+    let mut grace = Grace::default();
+    let mut refocused = false;
+    let mut busy_until = Instant::now();
     loop {
-        let woke = tokio::select! {
-            _ = tick.tick() => Woke::Tick,
-            () = ui.hub.drawn.notified() => Woke::Drawn,
+        let waiting = if grace.waiting() {
+            // The grace is over at some moment nothing else announces.
+            GRACE / 6
+        } else if Instant::now() < busy_until || native.as_ref().is_some_and(Display::settling) {
+            BUSY
+        } else {
+            IDLE
         };
+        // The page tells where its console is; a frame drawn is shown at once
+        // rather than at some later look, which would hold a key's echo back.
+        let woke = tokio::select! {
+            () = tokio::time::sleep(waiting) => Woke::Tick,
+            () = ui.hub.drawn.notified() => Woke::Drawn,
+            () = changed.notified() => Woke::State,
+            said = message(&mut watch) => Woke::Message(said),
+        };
+        match woke {
+            Woke::Message(Some(Message::Layout { rect, cover })) => said = Some((rect, cover)),
+            Woke::Message(Some(Message::Focus)) => refocused = true,
+            Woke::Message(None) => {
+                tracing::debug!("the page's layout script ended");
+                watch = None;
+                said = None;
+                watch_retry = Instant::now() + IDLE;
+            }
+            Woke::Tick | Woke::Drawn | Woke::State => {}
+        }
         let app = ui.app;
         let renderer = app.config.peek().settings.console.renderer;
         if last_renderer != Some(renderer) {
@@ -341,6 +494,8 @@ async fn follow(ui: Ui, mut shown_size: Signal<Option<(Tab, Size)>>) {
             last_palette = None;
             last_renderer = Some(renderer);
             failed = false;
+            watch = None;
+            said = None;
         }
         let tab = app.active();
         let pane = tab
@@ -371,79 +526,45 @@ async fn follow(ui: Ui, mut shown_size: Signal<Option<(Tab, Size)>>) {
                 shown_size.set(None);
             }
             last_frame = None;
-            // Shown again, it reads the layout afresh.
-            shown.tab = None;
+            // The page's script has nothing to report while nothing is shown.
+            watch = None;
+            said = None;
+            grace.found();
             continue;
         }
         let Some(pane) = pane else { continue };
+        if watch.as_ref().is_some_and(|w| w.pane != pane.id()) {
+            watch = None;
+            said = None;
+        }
+        if watch.is_none() && Instant::now() >= watch_retry {
+            watch = Some(Watch::start(pane.id()));
+        }
+        // Until the page has said where its console is, the display stays as
+        // it was.
+        let Some((rect, cover)) = said else { continue };
         let zoom = crate::scaling::current();
-        let known = shown
-            .layout(woke, tab.as_ref())
-            .filter(|_| native.is_some());
-        let (rect, cover) = match known {
-            Some(known) => known,
-            None => {
-                let script = format!(
-                    "const c = document.querySelector('#focused-console > .console-screen[data-native-pane=\"{}\"]');",
-                    pane.id()
-                );
-                let mut query = document::eval(&format!(
-            "{script}\n{}",
-            "
-             if (!c || !c.isConnected) { dioxus.send(null); } else {
-               const r = c.getBoundingClientRect(); const s = getComputedStyle(c);
-               const l = parseFloat(s.paddingLeft), t = parseFloat(s.paddingTop);
-               const rr = parseFloat(s.paddingRight), b = parseFloat(s.paddingBottom);
-               // The prompt card floats over the screen's foot; the terminal
-               // stops above it, as the built-in display's rows do.
-               const card = parseFloat(getComputedStyle(c.parentElement).getPropertyValue('--composer')) || 0;
-               const rect = [r.x+l,r.y+t,r.width-l-rr,r.height-t-b-card];
-               const banner = c.parentElement.querySelector(':scope > .direct-banner');
-               const cover = banner ? banner.getBoundingClientRect() : null;
-               dioxus.send([rect, cover ? [cover.x-rect[0],cover.y-rect[1],cover.width,cover.height] : null]);
-             }"
-        ));
-                let (rect, cover) = match query.recv::<Option<([f64; 4], Option<[f64; 4]>)>>().await
-                {
-                    Ok(Some((rect, cover)))
-                        if rect.iter().all(|v| v.is_finite()) && rect[2] > 1.0 && rect[3] > 1.0 =>
-                    {
-                        (
-                            rect.map(|v| v * zoom),
-                            cover
-                                .filter(|c| {
-                                    c.iter().all(|v| v.is_finite()) && c[2] > 0.0 && c[3] > 0.0
-                                })
-                                .map(|c| c.map(|v| v * zoom)),
-                        )
+        let Some(Reading { rect, cover }) = Reading::of(rect, cover, zoom) else {
+            // The page redraws its layout in steps, so a console missing for
+            // a moment is not one that is gone.
+            if grace.lost(Instant::now()) {
+                if let Some(display) = &native {
+                    if display.widget().is_visible() {
+                        tracing::debug!(
+                            pane = %pane.id(),
+                            "native terminal display hidden: the page holds no console"
+                        );
                     }
-                    _ => {
-                        if let Some(display) = &native {
-                            display.widget().hide();
-                        }
-                        if shown_size.peek().is_some() {
-                            shown_size.set(None);
-                        }
-                        last_frame = None;
-                        // With no console on the page, a frame drawn must ask
-                        // again rather than show the display at the old place.
-                        shown.tab = None;
-                        continue;
-                    }
-                };
-                // WebKit may reply after the user switches tabs or opens a dialog.
-                if app.active() != tab || !app.held().is_empty() {
-                    if let Some(display) = &native {
-                        display.widget().hide();
-                    }
-                    if shown_size.peek().is_some() {
-                        shown_size.set(None);
-                    }
-                    continue;
+                    display.widget().hide();
                 }
-                (rect, cover)
+                if shown_size.peek().is_some() {
+                    shown_size.set(None);
+                }
+                last_frame = None;
             }
+            continue;
         };
+        grace.found();
         let font = {
             let config = app.config.peek();
             let s = &config.settings;
@@ -475,7 +596,10 @@ async fn follow(ui: Ui, mut shown_size: Signal<Option<(Tab, Size)>>) {
                 TerminalRenderer::Builtin => unreachable!(),
             };
             match started {
-                Ok(display) => native = Some(display),
+                Ok(display) => {
+                    native = Some(display);
+                    busy_until = Instant::now() + SETTLING;
+                }
                 Err(error) => {
                     tracing::warn!(%error);
                     // The window's log goes nowhere a user sees once it is
@@ -503,12 +627,20 @@ async fn follow(ui: Ui, mut shown_size: Signal<Option<(Tab, Size)>>) {
             display.rect(rect);
             shown.rect = Some(rect);
             last_frame = None;
+            // The display answers a new size a moment later.
+            busy_until = Instant::now() + SETTLING;
         }
-        shown.tab.clone_from(&tab);
-        if !display.widget().is_visible() {
+        let hidden = !display.widget().is_visible();
+        if hidden {
             tracing::debug!(pane = %pane.id(), "native terminal display shown");
+            busy_until = Instant::now() + SETTLING;
         }
         display.widget().show();
+        // The X server may have unmapped kitty's window while it was out of
+        // sight or the window was not the active one.
+        if hidden || std::mem::take(&mut refocused) {
+            display.remap();
+        }
         let size = match display.poll() {
             Ok(Some(size)) => size,
             Ok(None) => continue,
@@ -553,28 +685,6 @@ async fn follow(ui: Ui, mut shown_size: Signal<Option<(Tab, Size)>>) {
 mod tests {
     use super::*;
     use tsumugi_term::{Daemon, Pane, Spawn};
-
-    #[test]
-    fn a_redraw_of_the_tab_shown_reuses_its_layout_and_a_tick_or_another_tab_asks_again() {
-        let env = tsumugi_model::EnvironmentId::new("here");
-        let (a, b) = (Tab::Terminal(env.clone(), 1), Tab::Terminal(env, 2));
-        let rect = [1.0, 2.0, 300.0, 200.0];
-        let cover = Some([0.0, 0.0, 300.0, 20.0]);
-        let shown = Shown {
-            tab: Some(a.clone()),
-            rect: Some(rect),
-            cover: Some(cover),
-        };
-        assert_eq!(shown.layout(Woke::Drawn, Some(&a)), Some((rect, cover)));
-        assert_eq!(shown.layout(Woke::Tick, Some(&a)), None);
-        assert_eq!(shown.layout(Woke::Drawn, Some(&b)), None);
-        let unknown = Shown {
-            tab: Some(a.clone()),
-            rect: None,
-            cover: None,
-        };
-        assert_eq!(unknown.layout(Woke::Drawn, Some(&a)), None);
-    }
 
     fn settle() {
         let until = std::time::Instant::now() + Duration::from_millis(160);

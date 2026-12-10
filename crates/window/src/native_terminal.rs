@@ -84,6 +84,74 @@ fn presents(
         )
 }
 
+/// What the page's script says of the focused console.
+#[cfg(any(target_os = "linux", test))]
+#[derive(serde::Deserialize, Debug, PartialEq)]
+#[serde(tag = "event", rename_all = "lowercase")]
+enum Message {
+    /// The console's rectangle in CSS pixels, and what a banner covers of
+    /// it, relative to it; `None` for a console the page does not hold.
+    Layout {
+        rect: Option<[f64; 4]>,
+        cover: Option<[f64; 4]>,
+    },
+    /// The page's window regained the keyboard focus.
+    Focus,
+}
+
+/// The console's rectangle and what a banner covers of it, in the window's
+/// pixels.
+#[cfg(any(target_os = "linux", test))]
+#[derive(Clone, Copy, PartialEq, Debug)]
+struct Reading {
+    rect: [f64; 4],
+    cover: Option<[f64; 4]>,
+}
+
+#[cfg(any(target_os = "linux", test))]
+impl Reading {
+    /// `None` when the page holds no console to draw in, or one too small to
+    /// hold a cell, such as the page's own layout caught half way.
+    fn of(rect: Option<[f64; 4]>, cover: Option<[f64; 4]>, zoom: f64) -> Option<Self> {
+        let rect = rect.filter(|r| r.iter().all(|v| v.is_finite()) && r[2] > 1.0 && r[3] > 1.0)?;
+        let cover = cover
+            .filter(|c| c.iter().all(|v| v.is_finite()) && c[2] > 0.0 && c[3] > 0.0)
+            .map(|c| c.map(|v| v * zoom));
+        Some(Self {
+            rect: rect.map(|v| v * zoom),
+            cover,
+        })
+    }
+}
+
+/// How long the page may hold no usable console before the display leaves
+/// it: the page redraws its layout in steps, and a display hidden for one of
+/// them shows as a flash.
+#[cfg(any(target_os = "linux", test))]
+const GRACE: std::time::Duration = std::time::Duration::from_millis(300);
+
+/// Tells a console that is gone for good from one the page is redrawing.
+#[cfg(any(target_os = "linux", test))]
+#[derive(Default)]
+struct Grace {
+    since: Option<std::time::Instant>,
+}
+
+#[cfg(any(target_os = "linux", test))]
+impl Grace {
+    fn found(&mut self) {
+        self.since = None;
+    }
+    /// Whether the console has been missing for the whole grace, as of `now`.
+    fn lost(&mut self, now: std::time::Instant) -> bool {
+        now.duration_since(*self.since.get_or_insert(now)) >= GRACE
+    }
+    /// Whether a miss is being given its grace.
+    fn waiting(&self) -> bool {
+        self.since.is_some()
+    }
+}
+
 #[cfg(any(target_os = "linux", test))]
 fn frame(screen: &tsumugi_term::Screen, focused: bool) -> String {
     use std::fmt::Write as _;
@@ -196,6 +264,82 @@ mod tests {
         let session = Tab::Session(tsumugi_model::EnvironmentId::unbound(), "agent".into());
         assert!(presents(Kitty, Some(&session), false));
         assert!(!presents(Kitty, Some(&session), true));
+    }
+
+    #[test]
+    fn a_console_missing_for_a_moment_is_given_its_grace_and_only_one_missing_throughout_is_lost() {
+        use std::time::{Duration, Instant};
+        let t = Instant::now();
+        let mut grace = Grace::default();
+        assert!(!grace.waiting());
+        assert!(!grace.lost(t));
+        assert!(grace.waiting());
+        assert!(!grace.lost(t + Duration::from_millis(100)));
+        assert!(!grace.lost(t + GRACE - Duration::from_millis(1)));
+        assert!(grace.lost(t + GRACE));
+        grace.found();
+        assert!(!grace.waiting());
+        assert!(
+            !grace.lost(t + Duration::from_secs(5)),
+            "a miss after a find starts its own grace"
+        );
+        assert!(!grace.lost(t + Duration::from_secs(5) + Duration::from_millis(299)));
+        assert!(grace.lost(t + Duration::from_secs(5) + GRACE));
+    }
+
+    #[test]
+    fn a_reading_is_the_page_s_console_in_the_window_s_pixels_or_nothing_usable() {
+        let rect = Some([10.0, 20.0, 300.0, 200.0]);
+        let cover = Some([0.0, 0.0, 300.0, 20.0]);
+        assert_eq!(
+            Reading::of(rect, cover, 2.0),
+            Some(Reading {
+                rect: [20.0, 40.0, 600.0, 400.0],
+                cover: Some([0.0, 0.0, 600.0, 40.0]),
+            })
+        );
+        assert_eq!(Reading::of(rect, None, 1.0).unwrap().cover, None);
+        assert_eq!(
+            Reading::of(rect, Some([0.0, 0.0, 0.0, 20.0]), 1.0)
+                .unwrap()
+                .cover,
+            None,
+            "an empty banner covers nothing"
+        );
+        for rect in [
+            None,
+            Some([0.0, 0.0, 1.0, 200.0]),
+            Some([0.0, 0.0, 300.0, 0.0]),
+            Some([0.0, f64::NAN, 300.0, 200.0]),
+            Some([0.0, 0.0, f64::INFINITY, 200.0]),
+        ] {
+            assert_eq!(Reading::of(rect, None, 1.0), None, "{rect:?}");
+        }
+    }
+
+    #[test]
+    fn the_page_s_messages_are_a_layout_or_a_focus() {
+        let layout: Message =
+            serde_json::from_str(r#"{"event":"layout","rect":[1,2,3,4],"cover":null}"#).unwrap();
+        assert_eq!(
+            layout,
+            Message::Layout {
+                rect: Some([1.0, 2.0, 3.0, 4.0]),
+                cover: None
+            }
+        );
+        let gone: Message =
+            serde_json::from_str(r#"{"event":"layout","rect":null,"cover":null}"#).unwrap();
+        assert_eq!(
+            gone,
+            Message::Layout {
+                rect: None,
+                cover: None
+            }
+        );
+        let focus: Message = serde_json::from_str(r#"{"event":"focus"}"#).unwrap();
+        assert_eq!(focus, Message::Focus);
+        assert!(serde_json::from_str::<Message>(r#"{"event":"other"}"#).is_err());
     }
 
     fn sample() -> Screen {
