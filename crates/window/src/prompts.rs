@@ -59,7 +59,7 @@ pub enum Op {
     RemoveImage(PathBuf),
     ReplaceImage(
         Option<Tab>,
-        tsumugi_core::annotation::Slot,
+        Box<tsumugi_core::annotation::Slot>,
         PathBuf,
         oneshot::Sender<bool>,
     ),

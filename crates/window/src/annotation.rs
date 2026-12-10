@@ -286,7 +286,7 @@ fn save(ui: &Ui) {
                         .prompts
                         .send(Op::ReplaceImage(
                             tab,
-                            slot.clone(),
+                            Box::new(slot.clone()),
                             replacement.clone(),
                             done,
                         ))
