@@ -7,6 +7,7 @@ import com.sun.jna.Native
 import io.github.aikawa9376.tsumugi.core.Multicast
 import io.github.aikawa9376.tsumugi.core.Phone
 import io.github.aikawa9376.tsumugi.core.Tailcat
+import io.github.aikawa9376.tsumugi.core.WorkWatch
 
 interface TailcatLibrary : Library {
     fun TailcatStart(address: String): Int
@@ -14,6 +15,9 @@ interface TailcatLibrary : Library {
 }
 
 class TsumugiApplication : Application() {
+    /** The service owns these watches. Notification actions look them up on the main thread. */
+    internal val notificationWatches = mutableMapOf<String, WorkWatch>()
+
     internal val phone by lazy {
         val nativeTailcat = Native.load("tailcat", TailcatLibrary::class.java)
         val tailcat = object : Tailcat {
