@@ -148,7 +148,8 @@ A session that opened sessions or queued tasks shows on its timeline page, above
 its own trees, how the work below it stands, as the window's Timeline does
 ([below the session](details.md#below-the-session)). A summary on top counts
 the nodes running, done, waiting, blocked, failed and awaiting the user, and
-leaves out what is zero. Under it each node is a card that folds and unfolds
+leaves out what is zero; it also shows the share of the work completed, with a
+bar. Under it each node is a card that folds and unfolds
 with a tap on its arrow: its title, its standing named in words as well as
 colored, a bar with the share completed, how long it has taken and how many
 nodes are below it. Running, blocked and awaiting cards start unfolded and
@@ -569,6 +570,7 @@ using the same signing key to begin receiving updates.
 - the overview rows leave out what is zero and name what waits on the user
 - only a conversation with a reply target moves its waiting status into the input field
 - the rollup on the timeline page shows a summary, then a card for each session and task below
+- the summary shows the share of the work completed with a bar
 - a card that is running, blocked or awaiting starts unfolded, and a done or failed one folded
 - a tap on a card's arrow folds or unfolds it, and a tap on its title opens its session
 - a waiting task with no session is not tappable
