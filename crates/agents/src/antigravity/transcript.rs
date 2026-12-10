@@ -146,18 +146,13 @@ impl Follow for Transcript {
                 if let Some(model) = record["model"].as_str().filter(|m| !m.is_empty()) {
                     self.stats.model = Some(model.to_string());
                 }
-                let input_new = record["input_tokens"].as_u64();
-                let cached = record["cache_read_tokens"].as_u64();
-                let output = record["output_tokens"].as_u64();
-                if input_new.is_some() || cached.is_some() || output.is_some() {
-                    let tokens = self.stats.tokens.get_or_insert_with(Tokens::default);
-                    let cached_n = cached.unwrap_or(0);
-                    tokens.input = tokens
-                        .input
-                        .saturating_add(input_new.unwrap_or(0))
-                        .saturating_add(cached_n);
-                    tokens.cached = tokens.cached.saturating_add(cached_n);
-                    tokens.output = tokens.output.saturating_add(output.unwrap_or(0));
+                if let Some(tokens) = Tokens::from_fresh_input(
+                    record["input_tokens"].as_u64(),
+                    record["output_tokens"].as_u64(),
+                    record["cache_read_tokens"].as_u64(),
+                    None,
+                ) {
+                    self.stats.accumulate_tokens(tokens);
                 }
 
                 let mut parts = Vec::new();
@@ -218,6 +213,11 @@ impl ConversationReader for Transcript {
 
     fn stats(&self) -> ConversationStats {
         self.stats.clone()
+    }
+
+    fn refresh_stats(&mut self) -> tsumugi_model::ConversationStats {
+        self.refresh();
+        self.stats()
     }
 
     fn read(&mut self) -> Links {
@@ -308,7 +308,8 @@ mod tests {
             Some(Tokens {
                 input: 1250,
                 output: 100,
-                cached: 250,
+                cached: Some(250),
+                cache_write: None,
             })
         );
 

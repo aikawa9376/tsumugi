@@ -249,6 +249,10 @@ impl ConversationReader for ClaudeConversation {
     fn stats(&self) -> tsumugi_model::ConversationStats {
         self.0.stats()
     }
+    fn refresh_stats(&mut self) -> tsumugi_model::ConversationStats {
+        self.0.read_own(&|p: &Path| p.is_file());
+        self.stats()
+    }
     fn pictures(&mut self) -> crate::links::Pictures {
         self.0.pictures()
     }

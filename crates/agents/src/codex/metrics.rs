@@ -27,12 +27,16 @@ impl Collector {
                 Some("token_count") => {
                     let info = &payload["info"];
                     let usage = &info["total_token_usage"];
-                    if usage.is_object() {
-                        self.stats.tokens = Some(Tokens {
-                            input: usage["input_tokens"].as_u64().unwrap_or(0),
-                            output: usage["output_tokens"].as_u64().unwrap_or(0),
-                            cached: usage["cached_input_tokens"].as_u64().unwrap_or(0),
-                        });
+                    if let Some(tokens) = Tokens::reported(
+                        usage["input_tokens"].as_u64(),
+                        usage["output_tokens"].as_u64(),
+                        usage["cached_input_tokens"].as_u64(),
+                        None,
+                    ) {
+                        if self.stats.tokens != Some(tokens) {
+                            self.stats.note_token_model();
+                        }
+                        self.stats.tokens = Some(tokens);
                     }
                     if let (Some(used), Some(total)) = (
                         info["last_token_usage"]["total_tokens"].as_u64(),
@@ -147,7 +151,10 @@ mod tests {
         collector.feed(&record);
         let stats = collector.stats();
         let tokens = stats.tokens.unwrap();
-        assert_eq!((tokens.input, tokens.output, tokens.cached), (100, 20, 40));
+        assert_eq!(
+            (tokens.input, tokens.output, tokens.cached),
+            (100, 20, Some(40))
+        );
         assert_eq!(stats.model.as_deref(), Some("codex-test"));
         assert_eq!(stats.context, Some((60, 200)));
         collector.feed(&json!({"type":"event_msg","payload":{"type":"token_count","info":null}}));

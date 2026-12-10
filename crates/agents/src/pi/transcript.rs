@@ -76,12 +76,11 @@ impl Transcript {
             self.stats.model = Some(model.into());
         }
         let usage = &message["usage"];
-        if usage.is_object() {
-            let n = |key: &str| usage[key].as_u64().unwrap_or(0);
-            let tokens = self.stats.tokens.get_or_insert_with(Tokens::default);
-            tokens.input += n("input") + n("cacheRead") + n("cacheWrite");
-            tokens.output += n("output");
-            tokens.cached += n("cacheRead");
+        let n = |key: &str| usage[key].as_u64();
+        if let Some(tokens) =
+            Tokens::from_fresh_input(n("input"), n("output"), n("cacheRead"), n("cacheWrite"))
+        {
+            self.stats.accumulate_tokens(tokens);
         }
     }
 }
@@ -170,6 +169,11 @@ impl ConversationReader for Transcript {
     }
     fn stats(&self) -> ConversationStats {
         self.stats.clone()
+    }
+
+    fn refresh_stats(&mut self) -> tsumugi_model::ConversationStats {
+        self.refresh();
+        self.stats()
     }
 
     fn read(&mut self) -> Links {

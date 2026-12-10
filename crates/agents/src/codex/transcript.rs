@@ -451,6 +451,11 @@ impl ConversationReader for Transcript {
     fn stats(&self) -> tsumugi_model::ConversationStats {
         self.metrics.stats()
     }
+    fn refresh_stats(&mut self) -> tsumugi_model::ConversationStats {
+        self.refresh();
+        self.stats()
+    }
+
     fn read(&mut self) -> Links {
         self.refresh();
         self.found.links()

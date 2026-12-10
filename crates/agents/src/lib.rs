@@ -335,6 +335,11 @@ pub trait ConversationReader: Send {
     fn stats(&self) -> tsumugi_model::ConversationStats {
         tsumugi_model::ConversationStats::default()
     }
+    /// Refresh only the transcript facts needed by a consumption total.
+    fn refresh_stats(&mut self) -> tsumugi_model::ConversationStats {
+        self.read();
+        self.stats()
+    }
     /// The pictures the user's messages carried, for an agent that records
     /// them in the transcript.
     fn pictures(&mut self) -> crate::links::Pictures {
