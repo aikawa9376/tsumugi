@@ -91,6 +91,10 @@ pub const QUESTION_STATES: Version = Version(40);
 /// The first work protocol with the Android session review asks.
 pub const REVIEW_MOBILE: Version = Version(41);
 
+/// The first work protocol with schedules that address a bot. Older clients
+/// receive the schedules they can read.
+pub const BOT_SCHEDULE: Version = Version(42);
+
 /// The versions this build speaks, oldest first.
 pub const SPOKEN: &[Version] = &[
     Version(20),
@@ -115,6 +119,7 @@ pub const SPOKEN: &[Version] = &[
     QUESTION_DETAILS,
     QUESTION_STATES,
     REVIEW_MOBILE,
+    BOT_SCHEDULE,
 ];
 
 /// The version two peers work in: the newest both speak, or none.

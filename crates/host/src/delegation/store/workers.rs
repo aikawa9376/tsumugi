@@ -391,7 +391,7 @@ impl Store {
         let waiting = transaction
             .query_row(
                 &format!(
-                    "SELECT {MESSAGE_COLUMNS} FROM messages WHERE recipient = ?1 AND delivered = 0 ORDER BY seq LIMIT 1"
+                    "SELECT {MESSAGE_COLUMNS} FROM messages WHERE recipient = ?1 AND delivered = 0 AND kind != 'bot_prompt' ORDER BY seq LIMIT 1"
                 ),
                 [recipient.to_string()],
                 read_message,

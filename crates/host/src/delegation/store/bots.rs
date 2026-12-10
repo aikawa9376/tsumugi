@@ -222,14 +222,17 @@ impl Store {
     /// led keep its id.
     pub fn delete_bot(&mut self, id: &str) -> Result<Bot> {
         let kept = self.bot(id)?;
-        for schedule in self.tidy_schedules(id)? {
-            self.delete_schedule(&schedule.id)?;
-        }
+        let transaction = self
+            .connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        transaction.execute(
+            "DELETE FROM schedules WHERE json_extract(target, '$.bot') = ?1",
+            [id],
+        )?;
         // Foreign keys may be off on this connection; do not rely on a cascade.
-        self.connection
-            .execute("DELETE FROM bot_connectors WHERE bot = ?1", [id])?;
-        self.connection
-            .execute("DELETE FROM bots WHERE id = ?1", [id])?;
+        transaction.execute("DELETE FROM bot_connectors WHERE bot = ?1", [id])?;
+        transaction.execute("DELETE FROM bots WHERE id = ?1", [id])?;
+        transaction.commit()?;
         Ok(kept)
     }
 }

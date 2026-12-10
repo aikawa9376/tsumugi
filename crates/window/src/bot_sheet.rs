@@ -60,6 +60,12 @@ fn Sheet(asked: tsumugi_core::overlay::BotSheet) -> Element {
     });
     let mut busy = use_signal(|| false);
     let mut error = use_signal(|| None::<String>);
+    let schedules: Vec<_> = work
+        .into_iter()
+        .flat_map(|w| &w.tree.schedules)
+        .filter_map(|schedule| schedule.target.bot_mode(&id()).map(|mode| (schedule, mode)))
+        .collect();
+    let now = tsumugi_model::time::now_ms();
     let made = kept.is_some();
     let bot_name = kept.as_ref().map(|b| b.name.clone()).unwrap_or_default();
     let mut refresh = use_signal(|| 0u32);
@@ -340,6 +346,20 @@ fn Sheet(asked: tsumugi_core::overlay::BotSheet) -> Element {
                             p { class: "adding-note", "{tidied(last.0)}" }
                             if !last.1.is_empty() {
                                 pre { class: "bot-tidy-diff", "{last.1}" }
+                            }
+                        }
+                    }
+                }
+                if !schedules.is_empty() {
+                    div { class: "schedules",
+                        h3 { class: "schedules-title", "Schedules" }
+                        for (schedule, mode) in schedules {
+                            div { class: "local-issue schedule", key: "{schedule.id}",
+                                div { class: "schedule-head",
+                                    span { class: "local-issue-title", "{schedule.name} ({mode.word()})" }
+                                    span { class: "local-issue-state {crate::schedules::state(schedule)}", "{crate::schedules::state(schedule)}" }
+                                }
+                                {crate::schedules::timing(schedule, now)}
                             }
                         }
                     }

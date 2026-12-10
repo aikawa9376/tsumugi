@@ -946,7 +946,7 @@ impl Store {
         self.connection
             .query_row(
                 &format!(
-                    "SELECT {MESSAGE_COLUMNS} FROM messages WHERE recipient = ?1 AND delivered = 0 ORDER BY seq LIMIT 1"
+                    "SELECT {MESSAGE_COLUMNS} FROM messages WHERE recipient = ?1 AND delivered = 0 AND kind != 'bot_prompt' ORDER BY seq LIMIT 1"
                 ),
                 [recipient.to_string()],
                 read_message,
@@ -1188,11 +1188,21 @@ fn read_message(row: &rusqlite::Row<'_>) -> rusqlite::Result<Result<Message>> {
 }
 
 /// A tick of a schedule, sent by no session.
-fn insert_tick(connection: &Connection, recipient: SessionId, body: &str) -> Result<MessageId> {
+fn insert_tick(
+    connection: &Connection,
+    recipient: SessionId,
+    body: &str,
+    terminal_prompt: bool,
+) -> Result<MessageId> {
     let id = MessageId::new();
+    let kind = if terminal_prompt {
+        "bot_prompt"
+    } else {
+        "tick"
+    };
     connection.execute(
-        "INSERT INTO messages (id, sender, recipient, kind, body, sent_ms) VALUES (?1, NULL, ?2, 'tick', ?3, ?4)",
-        params![id.to_string(), recipient.to_string(), body, super::now_ms() as i64],
+        "INSERT INTO messages (id, sender, recipient, kind, body, sent_ms) VALUES (?1, NULL, ?2, ?3, ?4, ?5)",
+        params![id.to_string(), recipient.to_string(), kind, body, super::now_ms() as i64],
     )?;
     Ok(id)
 }

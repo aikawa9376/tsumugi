@@ -181,6 +181,24 @@ impl Cadence {
     }
 }
 
+/// Where a bot does the work of a schedule.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BotScheduleMode {
+    #[default]
+    Chat,
+    Task,
+}
+
+impl BotScheduleMode {
+    pub fn word(self) -> &'static str {
+        match self {
+            Self::Chat => "chat",
+            Self::Task => "task",
+        }
+    }
+}
+
 /// What a schedule does each time it is due.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
@@ -192,6 +210,33 @@ pub enum ScheduleTarget {
     /// Start a tidy of the memory of the bot of this id, once its Home Chat is
     /// not in a turn.
     Tidy { bot: String },
+    /// Wake the bot's Home Chat or queue a task that it leads in its project.
+    Bot {
+        bot: String,
+        #[serde(default)]
+        mode: BotScheduleMode,
+    },
+}
+
+impl ScheduleTarget {
+    pub fn queues_issue(&self) -> bool {
+        matches!(
+            self,
+            Self::Queue
+                | Self::Bot {
+                    mode: BotScheduleMode::Task,
+                    ..
+                }
+        )
+    }
+
+    /// The mode of a regular schedule for `bot`, if this is one.
+    pub fn bot_mode(&self, bot: &str) -> Option<BotScheduleMode> {
+        match self {
+            Self::Bot { bot: of, mode } if of == bot => Some(*mode),
+            _ => None,
+        }
+    }
 }
 
 /// A schedule to keep. It is kept disabled.
@@ -318,10 +363,20 @@ pub struct Schedule {
 /// What is wrong with a schedule to keep, if anything. The time zone is the
 /// work host's to check, which holds the zone database.
 pub fn refuse_schedule(new: &NewSchedule) -> Option<&'static str> {
+    if matches!(
+        new.target,
+        ScheduleTarget::Bot {
+            mode: BotScheduleMode::Chat,
+            ..
+        }
+    ) && new.profile.is_some()
+    {
+        return Some("A bot's Home Chat uses the bot's profile");
+    }
     refuse_fields(
         Some(&new.name),
         Some(&new.prompt),
-        Some(&new.dir),
+        (!matches!(new.target, ScheduleTarget::Bot { .. })).then_some(&new.dir),
         Some(&new.cadence),
         Some(new.grace_minutes),
     )
@@ -370,6 +425,18 @@ fn refuse_fields(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_bot_target_defaults_to_chat_when_no_mode_is_stored() {
+        let target: ScheduleTarget = serde_json::from_str(r#"{"kind":"bot","bot":"b"}"#).unwrap();
+        assert_eq!(
+            target,
+            ScheduleTarget::Bot {
+                bot: "b".into(),
+                mode: BotScheduleMode::Chat
+            }
+        );
+    }
 
     #[test]
     fn every_weekday_and_outcome_is_read_back_from_its_word() {

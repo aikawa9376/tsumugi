@@ -258,6 +258,7 @@ enum Shown {
     All(Vec<Bot>),
     Roles,
     One(Bot),
+    Detail(Bot, Vec<tsumugi_model::Schedule>),
     Gone(Bot),
     Chat(Bot, crate::bots::Chat),
     /// A new Home Chat is reserved for the end of the one running's turn.
@@ -297,7 +298,19 @@ async fn carry_out(
             Shown::All(found.bots)
         }
         What::Roles => Shown::Roles,
-        What::Show(bot) => Shown::One(bots::named(project, bot).await?),
+        What::Show(bot) => {
+            let bot = bots::named(project, bot).await?;
+            let id = bot.id.clone();
+            let now = tsumugi_model::time::now_ms();
+            let schedules = with_store(&root(), move |store| {
+                Ok(crate::schedules::listed(store, now)?
+                    .into_iter()
+                    .filter(|s| s.target.bot_mode(&id).is_some())
+                    .collect())
+            })
+            .await?;
+            Shown::Detail(bot, schedules)
+        }
         What::Create {
             name,
             description,
@@ -405,6 +418,10 @@ fn render(shown: &Shown, json: bool) -> String {
             Shown::All(all) => json!({"bots": all.iter().map(view).collect::<Vec<_>>()}),
             Shown::Roles => json!({"roles": roles_view()}),
             Shown::One(bot) => json!({"bot": view(bot)}),
+            Shown::Detail(bot, schedules) => json!({
+                "bot": view(bot),
+                "schedules": schedules.iter().map(crate::schedules::view).collect::<Vec<_>>(),
+            }),
             Shown::Gone(bot) => json!({"deleted": view(bot)}),
             Shown::Chat(bot, chat) => json!({"bot": view(bot), "chat": chat.word()}),
             Shown::Reserved(bot) => json!({"bot": view(bot), "chat": "reserved"}),
@@ -437,6 +454,17 @@ fn render(shown: &Shown, json: bool) -> String {
             .collect::<Vec<_>>()
             .join("\n"),
         Shown::One(bot) => detail(bot),
+        Shown::Detail(bot, schedules) => {
+            let mut text = detail(bot);
+            if !schedules.is_empty() {
+                text.push_str("\n\nSchedules");
+                for schedule in schedules {
+                    text.push('\n');
+                    text.push_str(&crate::schedule_cli::line(schedule, Some(&bot.name)));
+                }
+            }
+            text
+        }
         Shown::Gone(bot) => format!("Deleted {} and its home", bot.name),
         Shown::Chat(bot, Chat::Running(_)) => format!("{}'s Home Chat runs already", bot.name),
         Shown::Chat(bot, Chat::Resume(_)) => format!("Resumed {}'s Home Chat", bot.name),
@@ -785,6 +813,53 @@ mod tests {
             None
         );
         assert_eq!(asked(&["chat", "rev", "--project", "ec", "--off"]), None);
+    }
+
+    #[test]
+    fn bot_show_lists_its_schedules_beside_its_details() {
+        use tsumugi_model::{BotScheduleMode, Cadence, Schedule, ScheduleTarget};
+        let bot = Bot {
+            id: "b1".into(),
+            project: "p1".into(),
+            name: "Reviewer".into(),
+            description: String::new(),
+            profile: None,
+            model: None,
+            role: None,
+            connectors: Vec::new(),
+            home: "/h".into(),
+        };
+        let schedule = Schedule {
+            id: "schedule".into(),
+            number: 7,
+            name: "Look around".into(),
+            prompt: "look".into(),
+            dir: Default::default(),
+            profile: None,
+            timezone: "UTC".into(),
+            cadence: Cadence::Every { minutes: 30 },
+            target: ScheduleTarget::Bot {
+                bot: bot.id.clone(),
+                mode: BotScheduleMode::Chat,
+            },
+            enabled: true,
+            grace_minutes: 12,
+            next_ms: None,
+            last: None,
+            held_ms: None,
+        };
+        let shown = Shown::Detail(bot, vec![schedule]);
+        let text = render(&shown, false);
+        assert!(
+            text.contains("Reviewer") && text.contains("#7  enabled"),
+            "{text}"
+        );
+        assert!(
+            text.contains("Look around  -> bot Reviewer (chat)"),
+            "{text}"
+        );
+        let json: serde_json::Value = serde_json::from_str(&render(&shown, true)).unwrap();
+        assert_eq!(json["result"]["schedules"][0]["number"], 7);
     }
 
     #[test]
