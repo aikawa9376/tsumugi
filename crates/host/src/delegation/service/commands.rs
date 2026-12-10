@@ -170,7 +170,16 @@ async fn queued_issue(
     issue: tsumugi_model::LocalIssue,
 ) -> Result<Value> {
     let all = context.call(|store| store.numbered_local_issues()).await?;
-    Ok(serde_json::json!({"issue": crate::local_issues::view(number, &issue, &all)}))
+    let mut result = serde_json::json!({"issue": crate::local_issues::view(number, &issue, &all)});
+    if issue.project.is_some()
+        && let Ok(settings) = context.settings()
+        && let Some(note) = crate::delegation::budget::Limits::default()
+            .resolve(&settings.delegation)
+            .launch_note()
+    {
+        result["usage_note"] = serde_json::Value::String(note);
+    }
+    Ok(result)
 }
 
 /// The task of a project whose folder holds `dir`: the one its leader and
@@ -945,7 +954,11 @@ fn supervised_prompt(prompt: &str, supervisor: &Session, consult_opener: bool) -
 
 /// The question with options the caller's agent is about to ask the user,
 /// or has had answered, kept for the conversation the work host reads.
-pub(super) fn asking(caller: &Session, asked: protocol::Asking) -> Result<Value> {
+pub(super) fn asking(
+    context: &Context,
+    caller: &Session,
+    asked: protocol::Asking,
+) -> Result<Value> {
     let Some(terminal) = caller.terminal else {
         return Ok(Value::Null);
     };
@@ -955,6 +968,7 @@ pub(super) fn asking(caller: &Session, asked: protocol::Asking) -> Result<Value>
     } else {
         crate::asked::ask(&session, &asked.call, asked.input);
     }
+    context.watched.refresh_session_question(&session);
     Ok(Value::Null)
 }
 
@@ -1222,6 +1236,20 @@ pub(super) async fn start(
             "the user has switched off sessions opening sessions; carry on yourself, or ask the user to open the session",
         ));
     }
+    if let Some(limits) = start.limits {
+        if !start.supervised || start.resume.is_some() {
+            return Err(Error::new(
+                Code::Invalid,
+                "usage limits require a new supervised session",
+            ));
+        }
+        if !limits.valid() {
+            return Err(Error::new(
+                Code::Invalid,
+                "the cost limit must be finite and nonnegative",
+            ));
+        }
+    }
     let bot = match start.bot.take() {
         Some(_) if start.resume.is_some() || !start.attempts.is_empty() => {
             return Err(Error::new(
@@ -1302,6 +1330,7 @@ pub(super) async fn start(
             code: woken.code,
             name: woken.name,
             dir: woken.cwd,
+            usage_note: None,
         });
     }
     let worked = match &start.issue {
@@ -1418,6 +1447,7 @@ pub(super) async fn start(
         code: started.recorded.code,
         name: started.name,
         dir: started.dir,
+        usage_note: usage_limits(&start, &settings).launch_note(),
     })
 }
 
@@ -1473,7 +1503,9 @@ async fn start_attempts(
             .supervised
             .then(|| supervised_prompt("", caller, settings.delegation.ask_opener)),
         show: !start.background,
+        limits: usage_limits(&start, settings),
     };
+    let usage_note = opener.limits.launch_note();
     let host = crate::starting::Host {
         daemon: &context.daemon,
         root: &context.root,
@@ -1484,7 +1516,11 @@ async fn start_attempts(
             .await
             .map_err(|error| Error::new(Code::Refused, error))?;
     let all = context.call(|store| store.numbered_local_issues()).await?;
-    answer(serde_json::json!({"issue": crate::local_issues::view(number, &issue, &all)}))
+    let mut result = serde_json::json!({"issue": crate::local_issues::view(number, &issue, &all)});
+    if let Some(note) = usage_note {
+        result["usage_note"] = serde_json::Value::String(note);
+    }
+    answer(result)
 }
 
 /// Start the session `start` asks for, once what it asks was found fit.
@@ -1521,6 +1557,7 @@ async fn launch(
                 None => prompt.to_owned(),
             };
             crate::execution::StartRequest {
+                limits: usage_limits(start, settings),
                 agent,
                 profile: Some(profile),
                 model: start.model.clone(),
@@ -1575,6 +1612,20 @@ async fn launch(
             };
             Error::new(code, failure.message)
         })
+}
+
+fn usage_limits(
+    start: &protocol::Start,
+    settings: &crate::settings::Settings,
+) -> crate::delegation::budget::Limits {
+    if start.supervised && start.resume.is_none() {
+        start
+            .limits
+            .unwrap_or_default()
+            .resolve(&settings.delegation)
+    } else {
+        crate::delegation::budget::Limits::default()
+    }
 }
 
 /// The limits the user's settings set.

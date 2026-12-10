@@ -530,6 +530,24 @@ async fn answer(watched: &Watched, judged: &watch::Sender<Judged>, ask: Ask) -> 
             args,
             template,
         } => crate::generate::generate(worktree, action, profile, args, template).await,
+        Ask::ReadMobileReview { session, read } => {
+            crate::review_mobile::read(watched, &session, read).await
+        }
+        Ask::StartMobileReviewGuide { session, scope } => {
+            crate::review_mobile::start_guide(watched, &session, scope).await
+        }
+        Ask::SendMobileReview {
+            session,
+            scope,
+            preview,
+        } => crate::review_mobile::send(watched, &session, scope, &preview).await,
+        Ask::GenerateReviewGuide {
+            worktree,
+            rev,
+            profile,
+            args,
+            template,
+        } => crate::generate::review_guide(worktree, rev, profile, args, template).await,
         Ask::SaveSettings { text } => save_settings(text),
         Ask::SaveSettingsChecked { text, expected } => save_settings_checked(text, expected),
         Ask::SaveKeys { text } => save_keys(&text),
@@ -562,6 +580,28 @@ async fn answer(watched: &Watched, judged: &watch::Sender<Judged>, ask: Ask) -> 
             blocking(move || crate::viewed_files::load(&dir, &worktree))
                 .await
                 .map(|marks| Answer::Viewed { marks })
+        }
+        Ask::ReviewGuide { worktree, rev } => {
+            match crate::review_guides::current(worktree.clone(), rev).await {
+                Ok(Some(guide)) => Ok(Answer::ReviewGuide {
+                    guide: Some(Box::new(
+                        crate::review_guides::judge(&worktree, guide).await,
+                    )),
+                }),
+                Ok(None) => Ok(Answer::ReviewGuide { guide: None }),
+                Err(text) => Err(text),
+            }
+        }
+        Ask::KeepReviewGuide {
+            worktree,
+            rev,
+            draft,
+        } => crate::review_guides::keep_draft(worktree, rev, *draft).await,
+        Ask::DeleteReviewGuide { worktree, rev } => {
+            let dir = crate::paths::instance_state();
+            blocking(move || crate::review_guides::delete(&dir, &worktree, &rev))
+                .await
+                .map(|()| Answer::ReviewGuide { guide: None })
         }
         Ask::Written { worktree } => {
             let dir = crate::paths::instance_state();
@@ -682,7 +722,7 @@ async fn answer(watched: &Watched, judged: &watch::Sender<Judged>, ask: Ask) -> 
 
 /// What `work` gives, run on a blocking thread; a thread that failed to give
 /// it fails with its text.
-async fn blocking<T: Send + 'static>(
+pub(crate) async fn blocking<T: Send + 'static>(
     work: impl FnOnce() -> Result<T, String> + Send + 'static,
 ) -> Result<T, String> {
     crate::environment::spawn_blocking(work)
@@ -719,13 +759,8 @@ pub(crate) async fn submit_prompt(
     if actual.agent != agent {
         return Err("the prompt's agent does not match the session".into());
     }
-    if external && !crate::bots::accepts_external_prompt(&actual.state) {
-        return Err("the Home Chat is no longer ready for an external message".into());
-    }
     let screen = daemon.visible(id).await.map_err(|e| e.to_string())?;
-    if !prompt_accepts(agent, &actual.state, &screen) {
-        return Err("answer the session at a window before sending a prompt".into());
-    }
+    check_prompt(agent, &actual.state, &screen, external)?;
     let composed = crate::compose::compose(0, agent, text, images);
     if composed.image_missing {
         return Err("a prompt attachment is missing on the work machine".into());
@@ -792,18 +827,32 @@ async fn send_queued_now(session: &str, agent: tsumugi_model::Agent) -> Result<A
     }
 }
 
-fn prompt_accepts(
+fn check_prompt(
     agent: tsumugi_model::Agent,
     reported: &tsumugi_model::State,
     screen: &[String],
-) -> bool {
+    external: bool,
+) -> Result<(), &'static str> {
     use tsumugi_model::State;
     let adapter = tsumugi_agents::adapter(agent);
     let seen = adapter.screen_state(screen);
-    !matches!(reported, State::Waiting(_))
-        && !adapter.dialog_open(screen)
-        && !seen.as_ref().is_some_and(State::takes_every_key)
-        && (*reported != State::Starting || seen.is_some())
+    // Before the agent reports a state, the screen can already show its input.
+    let state = if *reported == State::Starting {
+        seen.as_ref().unwrap_or(reported)
+    } else {
+        reported
+    };
+    if external && !crate::bots::accepts_external_prompt(state) {
+        return Err("the Home Chat is no longer ready for an external message");
+    }
+    if matches!(reported, State::Waiting(_))
+        || adapter.dialog_open(screen)
+        || seen.as_ref().is_some_and(State::takes_every_key)
+        || (*reported == State::Starting && seen.is_none())
+    {
+        return Err("answer the session at a window before sending a prompt");
+    }
+    Ok(())
 }
 
 fn failed_spawn(error: tsumugi_term::Error, context: &str) -> Result<Answer, String> {
@@ -1232,17 +1281,27 @@ mod tests {
             .lines()
             .map(str::to_owned)
             .collect();
-        assert!(!prompt_accepts(
-            Agent::OpenCode,
-            &State::Working,
-            &permission
-        ));
-        assert!(!prompt_accepts(
-            Agent::Generic,
-            &State::Waiting(Wait::Permission),
-            &[]
-        ));
-        assert!(prompt_accepts(Agent::Generic, &State::Idle, &[]));
+        assert!(check_prompt(Agent::OpenCode, &State::Working, &permission, false).is_err());
+        assert!(
+            check_prompt(
+                Agent::Generic,
+                &State::Waiting(Wait::Permission),
+                &[],
+                false
+            )
+            .is_err()
+        );
+        assert!(check_prompt(Agent::Generic, &State::Idle, &[], false).is_ok());
+    }
+
+    #[test]
+    fn a_scheduled_first_prompt_uses_the_composer_when_no_status_was_reported() {
+        use tsumugi_model::{Agent, State};
+
+        let composer = ["› Ask Codex".to_owned(), "? for shortcuts".to_owned()];
+        assert!(check_prompt(Agent::Codex, &State::Starting, &composer, true).is_ok());
+        assert!(check_prompt(Agent::Codex, &State::Starting, &[], true).is_err());
+        assert!(check_prompt(Agent::Codex, &State::Working, &composer, true).is_err());
     }
 
     use super::*;

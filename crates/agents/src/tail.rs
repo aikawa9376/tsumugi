@@ -1,10 +1,25 @@
 //! A file of JSON lines read as it grows, as the agents write their
 //! transcripts: each read takes in only what was written since the last.
 
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::io::{Read, Seek, SeekFrom};
 use std::path::Path;
 
 use serde_json::Value;
+
+/// The metadata of a transcript, including its identity when available.
+pub(crate) fn file_stamp(path: &Path) -> Option<u64> {
+    let metadata = std::fs::metadata(path).ok().filter(|m| m.is_file())?;
+    let mut stamp = DefaultHasher::new();
+    metadata.len().hash(&mut stamp);
+    metadata.modified().ok()?.hash(&mut stamp);
+    #[cfg(unix)]
+    {
+        use tsumugi_sys::fs::MetadataExt;
+        metadata.ino().hash(&mut stamp);
+    }
+    Some(stamp.finish())
+}
 
 /// How far a file has been read.
 #[derive(Debug, Clone, Default)]
@@ -12,6 +27,7 @@ pub(crate) struct Tail {
     read_to: u64,
     /// The file read, by its inode, to tell one put in its place.
     inode: Option<u64>,
+    modified: Option<std::time::SystemTime>,
     /// The start of a line not written to its end yet.
     rest: Vec<u8>,
 }
@@ -48,11 +64,23 @@ impl Tail {
         let (Ok(meta), Ok(id)) = (file.metadata(), tsumugi_sys::fs::file_id(&file)) else {
             return Tailed::Unreadable;
         };
-        let restarted = meta.len() < self.read_to || self.inode.is_some_and(|ino| ino != id);
+        let modified = meta.modified().ok();
+        let same_size = meta.len() == self.read_to;
+        let replaced = self.inode.is_some_and(|ino| ino != id);
+        if !replaced && self.inode.is_some() && same_size && self.modified == modified {
+            return Tailed::Lines {
+                restarted: false,
+                ended: false,
+                values: Vec::new(),
+            };
+        }
+        let rewritten = self.inode.is_some() && same_size && self.modified != modified;
+        let restarted = meta.len() < self.read_to || replaced || rewritten;
         if restarted {
             *self = Tail::default();
         }
         self.inode = Some(id);
+        self.modified = modified;
         let unended = Tailed::Lines {
             restarted,
             ended: false,
@@ -189,6 +217,27 @@ mod tests {
         assert_eq!(tail.read(&path), lines(false, false, &[]));
         append(&path, ":2}\n");
         assert_eq!(tail.read(&path), lines(false, true, &[json!({"b": 2})]));
+    }
+
+    #[test]
+    fn an_in_place_rewrite_of_the_same_size_is_read_again_after_its_mtime_changes() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("t.jsonl");
+        let write = |line, secs| {
+            std::fs::write(&path, line).unwrap();
+            std::fs::File::options()
+                .write(true)
+                .open(&path)
+                .unwrap()
+                .set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_secs(secs))
+                .unwrap();
+        };
+        let mut tail = Tail::default();
+        write("{\"a\":1}\n", 1);
+        assert_eq!(tail.read(&path), lines(false, true, &[json!({"a": 1})]));
+        assert_eq!(tail.read(&path), lines(false, false, &[]));
+        write("{\"a\":2}\n", 2);
+        assert_eq!(tail.read(&path), lines(true, true, &[json!({"a": 2})]));
     }
 
     #[test]

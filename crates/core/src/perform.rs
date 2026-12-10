@@ -95,6 +95,8 @@ pub(crate) fn perform(
         }];
     }
     match action {
+        Action::ReviewGuide if area == Area::Console => crate::ai::generate_active_guide(state),
+        Action::ReviewGuide => Vec::new(),
         Action::SidebarNext => {
             let panel = match state.sidebar.panel {
                 crate::sidebar::Panel::Tree => crate::sidebar::Panel::Agents,
@@ -153,6 +155,7 @@ pub(crate) fn perform(
         | Action::DiffNextNote
         | Action::DiffPrevNote
         | Action::DiffFiles
+        | Action::DiffGuide
         | Action::DiffPictures
         | Action::DiffNeovim
         | Action::GithubNext

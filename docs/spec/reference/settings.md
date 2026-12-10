@@ -38,7 +38,7 @@ when the file does not name it, and what it does
 
 ## `[ai_actions]`
 
-The agents asked for commit messages, pull requests, hook failures and conflicts from the Changes list, and how.
+The agents asked for commit messages, pull requests, review guides, hook failures and conflicts, and how.
 
 | Setting | Type | Default | Description |
 | --- | --- | --- | --- |
@@ -79,7 +79,7 @@ The recipes that differ in a repository, each `[[ai_actions.repositories]]` tabl
 
 | Setting | Type | Default | Description |
 | --- | --- | --- | --- |
-| `ai_actions.repositories.action` |  | `null` | The action it is the recipe of: `commit_message`, `pull_request`, `fix_commit_failure` or `resolve_conflicts`. |
+| `ai_actions.repositories.action` |  | `null` | The action whose recipe this overrides. |
 | `ai_actions.repositories.args` | string | `""` | Arguments added to the agent's command; left out, those for every repository. |
 | `ai_actions.repositories.path` | string | `""` | The repository's primary checkout, the directory holding its `.git`. |
 | `ai_actions.repositories.profile` | string |  | The profile whose agent is asked; left out, the one for every repository. |
@@ -94,6 +94,16 @@ Starts a session that resolves the files in conflict; it does not push.
 | `ai_actions.resolve_conflicts.args` | string | `""` | Arguments added to the agent's command when it is run once for text, split as a shell would, such as `--model sonnet`. They are not given to the sessions the other actions start. |
 | `ai_actions.resolve_conflicts.profile` | string |  | The profile whose agent is asked; the profile new sessions start from when left out. |
 | `ai_actions.resolve_conflicts.template` | string | `""` | The prompt, in which `{basePrompt}` stands for the built-in prompt of the action. A template that leaves it out replaces the built-in prompt, including what it tells the agent not to do. The other variables an action takes are in the [reference](../ai-actions.md#recipes). |
+
+### `[ai_actions.review_guide]`
+
+Writes a guide to the change in the diff tab, run once on request.
+
+| Setting | Type | Default | Description |
+| --- | --- | --- | --- |
+| `ai_actions.review_guide.args` | string | `""` | Arguments added to the agent's command when it is run once for text, split as a shell would, such as `--model sonnet`. They are not given to the sessions the other actions start. |
+| `ai_actions.review_guide.profile` | string |  | The profile whose agent is asked; the profile new sessions start from when left out. |
+| `ai_actions.review_guide.template` | string | `""` | The prompt, in which `{basePrompt}` stands for the built-in prompt of the action. A template that leaves it out replaces the built-in prompt, including what it tells the agent not to do. The other variables an action takes are in the [reference](../ai-actions.md#recipes). |
 
 ## `[browser]`
 
@@ -124,6 +134,9 @@ How sessions opened by sessions run.
 | --- | --- | --- | --- |
 | `delegation.ask_opener` | boolean | `true` | Whether supervised workers and task leaders with a requester consult their opener before asking you ([opening-sessions](../opening-sessions.md#settings)). |
 | `delegation.enabled` | boolean | `true` | Whether sessions may open sessions beside them. Off, a start is refused without ending those already running; it is off while the file cannot be read. |
+| `delegation.worker_max_cost_usd` | number |  | Estimated US dollars allowed before continuation, for priced models with reported tokens. Zero disables it. |
+| `delegation.worker_max_tokens` | integer |  | Reported input and output tokens allowed before continuation. Zero disables it. |
+| `delegation.worker_max_turns` | integer |  | Turns allowed before a supervised worker or task leader waits for continuation. Zero disables it. |
 
 ## `[details]`
 

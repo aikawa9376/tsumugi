@@ -11,6 +11,59 @@ use tsumugi_model::{
 
 use super::{Asker, Code, Error, Result, Store};
 
+/// Insert the issue and its launch in the transaction that queues it.
+pub(super) fn insert_issue(
+    connection: &rusqlite::Connection,
+    new: &NewLocalIssue,
+    after: &[String],
+    launches: Option<(TryAs, TryAs)>,
+    asker: Option<&Asker>,
+) -> Result<()> {
+    let state = if launches.is_some() { "queued" } else { "open" };
+    connection.execute(
+        "INSERT INTO local_issues (id, dir, title, body, state, priority) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        params![
+            new.id,
+            new.dir.to_string_lossy(),
+            new.title.trim(),
+            new.body,
+            state,
+            new.priority.rank()
+        ],
+    )?;
+    for followed in after {
+        connection.execute(
+            "INSERT INTO issue_after (issue, after) VALUES (?1, ?2)",
+            params![new.id, followed],
+        )?;
+    }
+    if let Some(project) = &new.project {
+        connection.execute(
+            "INSERT INTO task_projects (issue, project) VALUES (?1, ?2)",
+            params![new.id, project],
+        )?;
+    }
+    if let (Some(project), Some(bot)) = (&new.project, &new.bot) {
+        super::bots::set_task_bot(connection, &new.id, project, Set::To(bot))?;
+    }
+    if let Some((leader, worker)) = launches {
+        connection.execute(
+            "INSERT INTO task_launches (issue, profile, model) VALUES (?1, ?2, ?3)",
+            params![new.id, leader.profile, leader.model],
+        )?;
+        connection.execute(
+            "INSERT INTO task_worker_launches (issue, profile, model) VALUES (?1, ?2, ?3)",
+            params![new.id, worker.profile, worker.model],
+        )?;
+        // The task is queued by this commit, and the queue reads its
+        // requester when it starts the leader, so both are made together.
+        if let Some(asker) = asker {
+            Store::keep_requester(connection, &new.id, asker)?;
+        }
+    }
+    Ok(())
+}
+
 impl Store {
     pub fn edit_local_issue(
         &mut self,
@@ -161,48 +214,7 @@ impl Store {
             }
             return Ok(());
         }
-        let state = if launches.is_some() { "queued" } else { "open" };
-        transaction.execute(
-            "INSERT INTO local_issues (id, dir, title, body, state, priority) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-            params![
-                new.id,
-                dir,
-                new.title.trim(),
-                new.body,
-                state,
-                new.priority.rank()
-            ],
-        )?;
-        for followed in &after {
-            transaction.execute(
-                "INSERT INTO issue_after (issue, after) VALUES (?1, ?2)",
-                params![new.id, followed],
-            )?;
-        }
-        if let Some(project) = &new.project {
-            transaction.execute(
-                "INSERT INTO task_projects (issue, project) VALUES (?1, ?2)",
-                params![new.id, project],
-            )?;
-        }
-        if let (Some(project), Some(bot)) = (&new.project, &new.bot) {
-            super::bots::set_task_bot(&transaction, &new.id, project, Set::To(bot))?;
-        }
-        if let Some((leader, worker)) = launches {
-            transaction.execute(
-                "INSERT INTO task_launches (issue, profile, model) VALUES (?1, ?2, ?3)",
-                params![new.id, leader.profile, leader.model],
-            )?;
-            transaction.execute(
-                "INSERT INTO task_worker_launches (issue, profile, model) VALUES (?1, ?2, ?3)",
-                params![new.id, worker.profile, worker.model],
-            )?;
-            // The task is queued by this commit, and the queue reads its
-            // requester when it starts the leader, so both are made together.
-            if let Some(asker) = asker {
-                Self::keep_requester(&transaction, &new.id, asker)?;
-            }
-        }
+        insert_issue(&transaction, &new, &after, launches, asker)?;
         transaction.commit()?;
         Ok(())
     }
@@ -263,7 +275,7 @@ impl Store {
     /// Every issue with its number: the short, stable one a person types,
     /// which a deletion never hands on to another issue.
     pub fn numbered_local_issues(&self) -> Result<Vec<(u64, LocalIssue)>> {
-        let mut query = self.connection.prepare(
+        let mut query = self.connection.prepare_cached(
             "SELECT i.id, i.dir, i.title, i.body, i.state, i.session, s.terminal, i.error, i.seq, o.schedule, t.project, i.priority, b.bot, i.hidden
              FROM local_issues i LEFT JOIN sessions s ON s.id = i.session
              LEFT JOIN task_projects t ON t.issue = i.id
@@ -724,6 +736,16 @@ impl Store {
                 issue.project.is_some(),
                 replies,
             );
+            let state = if let Some(id) = issue.record
+                && sessions
+                    .iter()
+                    .any(|session| session.delegation == Some(id))
+                && self.budget_stop(id)?.is_some()
+            {
+                LocalIssueState::Waiting
+            } else {
+                state
+            };
             let error = match (error, left) {
                 (Some(error), Left::Lost) => Some(match self.exit_tail(issue.record)? {
                     Some(tail) => format!("{error}. Its screen last showed: {tail}"),

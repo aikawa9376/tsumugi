@@ -389,6 +389,13 @@ fn IssueRow(
             crate::attach::open_menu(app, Input::IssueEdit);
         }
     };
+    let from_schedule = issue.schedule.as_ref().map(|id| {
+        app.hosts
+            .read()
+            .work(&environment)
+            .and_then(|work| work.tree.schedules.iter().find(|s| s.id == *id))
+            .map_or_else(|| id.clone(), |s| format!("#{} {}", s.number, s.name))
+    });
     let original_title = issue.title.clone();
     let original_body = issue.body.clone();
     let state = issue.standing();
@@ -397,6 +404,13 @@ fn IssueRow(
         .into_iter()
         .map(|(member, why)| format!("{} · {} ({why})", member.alias, member.path.display()))
         .collect();
+    let usage = app
+        .hosts
+        .read()
+        .work(&environment)
+        .and_then(|work| work.details.task_usage.get(&issue.id))
+        .map(tsumugi_core::details::task_usage_facts)
+        .unwrap_or_default();
     let priority_id = issue.id.clone();
     let cancel_id = issue.id.clone();
     let close_id = issue.id.clone();
@@ -460,7 +474,15 @@ fn IssueRow(
             }
             div { class: "local-issue-directory",
                 "{issue.dir.display()}"
-                if issue.schedule.is_some() { " · from a schedule" }
+                if let Some(schedule) = from_schedule { " · from schedule {schedule}" }
+            }
+            if !usage.is_empty() {
+                dl { class: "local-issue-consumption",
+                    for (label, value) in usage {
+                        dt { "{label}" }
+                        dd { "{value}" }
+                    }
+                }
             }
             if !waiting.is_empty() {
                 div { class: "local-issue-directory", "Waits for: {waiting.join(\", \")}" }

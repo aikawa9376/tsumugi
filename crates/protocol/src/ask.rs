@@ -454,6 +454,46 @@ pub enum Ask {
         mark: tsumugi_model::review::Viewed,
         viewed: bool,
     },
+    /// Read the guide for this change, judged against its current diff.
+    ReviewGuide {
+        worktree: PathBuf,
+        rev: tsumugi_model::repository::Rev,
+    },
+    /// Check and keep a guide for this change, replacing any prior guide.
+    KeepReviewGuide {
+        worktree: PathBuf,
+        rev: tsumugi_model::repository::Rev,
+        draft: Box<tsumugi_model::review::GuideDraft>,
+    },
+    /// Delete the guide of this change; answered as `ReviewGuide` is.
+    DeleteReviewGuide {
+        worktree: PathBuf,
+        rev: tsumugi_model::repository::Rev,
+    },
+    /// Run the recipe's agent once, then check and keep its guide.
+    GenerateReviewGuide {
+        worktree: PathBuf,
+        rev: tsumugi_model::repository::Rev,
+        profile: Option<tsumugi_model::profile::ProfileId>,
+        args: Vec<String>,
+        template: String,
+    },
+    /// Read the selected session's branch review at the requested level.
+    ReadMobileReview {
+        session: String,
+        read: crate::MobileReviewRead,
+    },
+    /// Start the work host's configured review recipe for this change.
+    StartMobileReviewGuide {
+        session: String,
+        scope: crate::ReviewScope,
+    },
+    /// Send a preview if it still represents every unresolved comment.
+    SendMobileReview {
+        session: String,
+        scope: crate::ReviewScope,
+        preview: String,
+    },
     /// Keep what a window changed of what is written in the prompts.
     KeepDrafts(Box<DraftChanges>),
     ConsumeDraft {
@@ -982,6 +1022,19 @@ pub enum Answer {
     /// The files of a worktree's changes marked viewed.
     Viewed {
         marks: Vec<tsumugi_model::review::Viewed>,
+    },
+    /// The guide of the requested change, if one is kept.
+    ReviewGuide {
+        guide: Option<Box<tsumugi_model::review::JudgedGuide>>,
+    },
+    MobileReviewCount {
+        count: Option<u32>,
+    },
+    MobileReviewOverview {
+        overview: Box<crate::MobileReviewOverview>,
+    },
+    MobileReviewPatch {
+        patch: Box<crate::MobileReviewPatch>,
     },
     /// The lines of a worktree's files its sessions' agents wrote.
     Written {

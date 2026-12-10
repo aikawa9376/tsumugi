@@ -16,6 +16,9 @@
 .local-issue-request { white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
 .local-issue-reference { color: var(--run); text-decoration: underline; }
 .local-issue-directory { color: var(--text-3); font: var(--ui-font-caption) var(--mono); margin: 6px 0; overflow-wrap: anywhere; }
+.local-issue-consumption { display: grid; grid-template-columns: max-content 1fr; gap: 4px 12px; margin: 8px 0; font-size: var(--ui-font-small); }
+.local-issue-consumption dt { color: var(--text-2); }
+.local-issue-consumption dd { margin: 0; overflow-wrap: anywhere; user-select: text; }
 .local-issue-form { display: flex; flex-direction: column; gap: 8px; }
 .local-issue-form label { color: var(--text-2); font-size: var(--ui-font-small); }
 /* A form's fields stand tall enough to type in, and apart from the label of the next. */

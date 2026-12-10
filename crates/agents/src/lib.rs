@@ -324,6 +324,11 @@ type ContextProbe = std::pin::Pin<Box<dyn std::future::Future<Output = Option<(u
 /// A provider reader produces the details the overview can display.
 pub trait ConversationReader: Send {
     fn read(&mut self) -> crate::links::Links;
+    /// A stamp of the files the reader follows, when it can be checked
+    /// cheaply. None asks the caller to keep reading every time.
+    fn stamp(&self) -> Option<u64> {
+        None
+    }
     fn messages(&self) -> Vec<tsumugi_model::conversation::Message> {
         Vec::new()
     }
@@ -334,6 +339,11 @@ pub trait ConversationReader: Send {
     }
     fn stats(&self) -> tsumugi_model::ConversationStats {
         tsumugi_model::ConversationStats::default()
+    }
+    /// Refresh only the transcript facts needed by a consumption total.
+    fn refresh_stats(&mut self) -> tsumugi_model::ConversationStats {
+        self.read();
+        self.stats()
     }
     /// The pictures the user's messages carried, for an agent that records
     /// them in the transcript.

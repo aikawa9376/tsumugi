@@ -51,7 +51,7 @@ fn project_holding(
 
 /// The bot `selector` names: in the project `project` names, else in the one
 /// `dir` works in; outside every project, by its whole id alone.
-pub(super) fn bot_for(
+pub(crate) fn bot_for(
     store: &Store,
     projects: &Path,
     project: Option<&str>,

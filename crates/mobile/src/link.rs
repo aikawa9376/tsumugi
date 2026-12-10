@@ -25,6 +25,7 @@ use tsumugi_protocol::{
 };
 
 mod issues;
+pub(crate) mod review;
 
 pub use issues::{create_issue, edit_issue, hide_issue, move_issue};
 
@@ -211,13 +212,20 @@ impl Work {
     /// What the host answers `ask`, asked as the only ask on this
     /// connection.
     async fn ask(&mut self, ask: Ask) -> Result<Answer, LinkError> {
+        self.ask_with_timeout(ask, STEP).await
+    }
+
+    async fn ask_with_timeout(&mut self, ask: Ask, timeout: Duration) -> Result<Answer, LinkError> {
         self.send(&Request::Ask {
             asked: 1,
             ask: Box::new(ask),
         })
         .await?;
         loop {
-            if let Event::Answer { asked: 1, answer } = self.next_timed().await? {
+            if let Event::Answer { asked: 1, answer } = tokio::time::timeout(timeout, self.next())
+                .await
+                .map_err(|_| LinkError::Lost("the work host did not answer".into()))??
+            {
                 return Ok(answer);
             }
         }
@@ -333,6 +341,7 @@ fn history_reply(event: Event, asked: u64, project: &Path) -> Option<Vec<String>
 /// What the work host shows, as the phone keeps it.
 #[derive(Debug, Default)]
 pub struct Shown {
+    pub(crate) review_supported: bool,
     work: WorkSnapshot,
     session_states: Option<Vec<SessionState>>,
     session: Option<String>,
@@ -341,7 +350,10 @@ pub struct Shown {
     usage: bool,
     /// Whether the open session's details sheet shows its account's usage.
     session_usage: bool,
+    task_usage: Option<String>,
+    reads_task_usage: bool,
     notifications_only: bool,
+    reads_questions: bool,
     syncing: bool,
     detail_changed: bool,
 }
@@ -375,6 +387,25 @@ impl Shown {
                             | DetailsChange::Suggestions { session, .. }
                             | DetailsChange::SessionLeft { session },
                         ) => self.session.as_ref() == Some(session),
+                        Change::Details(DetailsChange::Conversation {
+                            session,
+                            conversation,
+                        }) => {
+                            self.session.as_ref() == Some(session)
+                                && self
+                                    .work
+                                    .details
+                                    .sessions
+                                    .get(session)
+                                    .and_then(|read| read.conversation.as_ref())
+                                    .is_none_or(|read| {
+                                        read.id != conversation.id
+                                            || read.stats.tokens != conversation.stats.tokens
+                                            || read.stats.model != conversation.stats.model
+                                            || read.stats.token_pricing
+                                                != conversation.stats.token_pricing
+                                    })
+                        }
                         Change::Prompt(PromptChange::Commands { .. }) => self.session.is_some(),
                         _ => false,
                     };
@@ -432,6 +463,17 @@ impl Shown {
         self.update_sight()
     }
 
+    fn show_task_usage(&mut self, task: Option<String>) -> Next {
+        if !self.reads_task_usage || self.task_usage == task {
+            return Next::Nothing;
+        }
+        self.task_usage = task;
+        if self.syncing {
+            return Next::Nothing;
+        }
+        self.update_sight()
+    }
+
     /// The account the open session runs in, when its agent has usage limits
     /// to tell.
     pub(crate) fn session_account(&self) -> Option<Account> {
@@ -456,6 +498,9 @@ impl Shown {
             self.usage,
         );
         wanted.commands = self.selected_session().map(sessions::command_sight);
+        if self.reads_task_usage {
+            wanted.task_usage.clone_from(&self.task_usage);
+        }
         // Only this account is read, not every login the Overview lists.
         wanted.usage = self.session_usage.then(|| self.session_account()).flatten();
         if self.asked.as_ref() == Some(&wanted) {
@@ -480,15 +525,15 @@ impl Shown {
         &self.work
     }
 
+    pub(crate) fn entries(&self) -> Vec<SessionEntry> {
+        sessions::sessions_with_questions(&self.work, self.reads_questions)
+    }
+
     pub fn notification_sessions(&self) -> Option<Vec<SessionEntry>> {
         if let Some(states) = &self.session_states {
             Some(sessions::notification_sessions(states))
         } else {
-            self.work
-                .tree
-                .listed
-                .as_ref()
-                .map(|_| sessions::sessions(&self.work))
+            self.work.tree.listed.as_ref().map(|_| self.entries())
         }
     }
 
@@ -540,24 +585,38 @@ pub async fn watch(
     watch_with_mode(
         remote,
         identity,
-        selection,
-        usage,
-        session_usage,
+        Views {
+            selection,
+            usage,
+            session_usage,
+            task_usage: None,
+        },
         false,
         tell,
     )
     .await
 }
 
+pub(crate) struct Views {
+    pub selection: Receiver<Option<String>>,
+    pub usage: Receiver<bool>,
+    pub session_usage: Receiver<bool>,
+    pub task_usage: Option<Receiver<Option<String>>>,
+}
+
 pub(crate) async fn watch_with_mode(
     remote: &Remote,
     identity: &RemoteInfo,
-    mut selection: Receiver<Option<String>>,
-    mut usage: Receiver<bool>,
-    mut session_usage: Receiver<bool>,
+    views: Views,
     notifications_only: bool,
     mut tell: impl FnMut(Option<&mut Shown>),
 ) -> LinkError {
+    let Views {
+        mut selection,
+        mut usage,
+        mut session_usage,
+        mut task_usage,
+    } = views;
     let (mut work, hello) = match Work::open_watch(remote, notifications_only).await {
         Ok(opened) => opened,
         Err(error) => return error,
@@ -569,10 +628,16 @@ pub(crate) async fn watch_with_mode(
         return watch_session_states(&mut work, tell).await;
     }
     let mut shown = Shown {
+        review_supported: review::supported(work.version),
         session: selection.borrow_and_update().clone(),
         usage: *usage.borrow_and_update(),
         session_usage: *session_usage.borrow_and_update(),
+        task_usage: task_usage
+            .as_mut()
+            .and_then(|wanted| wanted.borrow_and_update().clone()),
+        reads_task_usage: work.version >= tsumugi_protocol::SESSION_USAGE,
         notifications_only,
+        reads_questions: work.version >= tsumugi_protocol::QUESTION_DETAILS,
         syncing: true,
         ..Shown::default()
     };
@@ -596,6 +661,17 @@ pub(crate) async fn watch_with_mode(
                     return LinkError::Lost("the phone stopped watching".into());
                 }
                 shown.show_session_usage(*session_usage.borrow_and_update())
+            }
+            shown_task = async {
+                match task_usage.as_mut() {
+                    Some(wanted) => wanted.changed().await,
+                    None => std::future::pending().await,
+                }
+            } => {
+                if shown_task.is_err() {
+                    return LinkError::Lost("the phone stopped watching".into());
+                }
+                shown.show_task_usage(task_usage.as_mut().and_then(|wanted| wanted.borrow_and_update().clone()))
             }
             event = async {
                 if syncing { work.next_timed().await } else { work.next().await }
@@ -735,6 +811,9 @@ fn answer(
     wait: u64,
     replies: Vec<QuestionReply>,
 ) -> Result<Request, String> {
+    if agent != Agent::Claude && version < tsumugi_protocol::QUESTION_DETAILS {
+        return Err("the work machine is too old to answer this dialog from a phone".into());
+    }
     let ask = if version >= QUESTIONS_ANSWER {
         Ask::AnswerQuestions {
             session: session.into(),
@@ -1203,6 +1282,8 @@ mod tests {
     #[cfg(unix)]
     mod images;
     mod issues;
+    #[cfg(unix)]
+    mod review_gateway;
     use tsumugi_model::State;
     use tsumugi_model::testing::session;
     use tsumugi_protocol::testing::{listed, patch, snapshot};
@@ -1312,6 +1393,30 @@ mod tests {
                 false
             )))
         );
+    }
+
+    #[test]
+    fn task_consumption_is_watched_only_while_its_details_are_shown_and_the_host_speaks_it() {
+        let mut shown = Shown::default();
+        let task = "task-a".to_string();
+        assert_eq!(shown.show_task_usage(Some(task.clone())), Next::Nothing);
+
+        shown.reads_task_usage = true;
+        let Next::Ask(request) = shown.show_task_usage(Some(task.clone())) else {
+            panic!("opening the details did not start a watch");
+        };
+        let Request::Watch(sight) = *request else {
+            panic!("{request:?}")
+        };
+        assert_eq!(sight.task_usage.as_deref(), Some(task.as_str()));
+
+        let Next::Ask(request) = shown.show_task_usage(None) else {
+            panic!("closing the details did not update the watch");
+        };
+        let Request::Watch(sight) = *request else {
+            panic!("{request:?}")
+        };
+        assert!(sight.task_usage.is_none());
     }
 
     #[test]
@@ -2051,6 +2156,33 @@ mod tests {
             .is_err()
         );
     }
+    #[test]
+    fn another_agents_answer_needs_a_work_machine_that_reads_questions() {
+        let replies = vec![reply(false, 3, &[1], None)];
+        for agent in [Agent::Codex, Agent::Pi] {
+            assert!(
+                answer(
+                    tsumugi_protocol::PERMISSION_ANSWER,
+                    "a",
+                    agent,
+                    7,
+                    replies.clone()
+                )
+                .is_err()
+            );
+            assert!(
+                answer(
+                    tsumugi_protocol::QUESTION_DETAILS,
+                    "a",
+                    agent,
+                    7,
+                    replies.clone()
+                )
+                .is_ok()
+            );
+        }
+    }
+
     #[test]
     fn a_permission_answer_names_the_session_wait_and_request_it_answers() {
         let Request::Ask { ask, .. } = permission_answer(

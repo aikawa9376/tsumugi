@@ -21,6 +21,43 @@ pub fn decode<T: DeserializeOwned>(line: impl AsRef<str>) -> Result<T, DecodeErr
 }
 
 #[cfg(test)]
+#[test]
+fn task_consumption_and_optional_cache_counts_round_trip() {
+    use crate::{DetailsChange, DetailsWork};
+    use tsumugi_model::{TaskUsage, Tokens};
+
+    let usage = TaskUsage {
+        tokens: Some(Tokens {
+            input: 9,
+            output: 2,
+            cached: None,
+            cache_write: Some(0),
+        }),
+        estimated_cost: Some(0.5),
+        without_tokens: 1,
+        unpriced: 2,
+    };
+    let change = DetailsChange::TaskUsage {
+        task: "task-a".into(),
+        usage: Some(usage.clone()),
+    };
+    let change = crate::decode::<DetailsChange>(crate::encode(&change)).unwrap();
+    let mut work = DetailsWork::default();
+    assert!(work.apply(change.clone()));
+    assert!(!work.apply(change));
+    assert_eq!(work.task_usage.get("task-a"), Some(&usage));
+    assert!(work.apply(DetailsChange::TaskUsage {
+        task: "task-a".into(),
+        usage: None
+    }));
+    assert!(work.task_usage.is_empty());
+
+    let tokens: Tokens = crate::decode(r#"{"input":9,"output":2,"cached":4}"#).unwrap();
+    assert_eq!(tokens.cached, Some(4));
+    assert_eq!(tokens.cache_write, None);
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::{KEEP_FILE, MAX_KEPT_FILE_BYTES, SPOKEN, TURN_SNAPSHOTS};
@@ -54,6 +91,104 @@ mod tests {
         assert!(line.ends_with('\n'));
         assert_eq!(line.matches('\n').count(), 1, "one line: {line:?}");
         assert_eq!(decode::<T>(&line).unwrap(), message);
+    }
+
+    #[test]
+    fn guides_are_read_kept_deleted_and_generated_over_the_work_protocol() {
+        use crate::{Answer, Ask, REVIEW_GUIDE};
+        use tsumugi_model::repository::Rev;
+        use tsumugi_model::review::{Guide, GuideDraft, GuideFreshness, JudgedGuide};
+
+        let worktree: std::path::PathBuf = "/w/メモ".into();
+        let rev = Rev::Base("abc".into());
+        let draft = GuideDraft {
+            summary: "One.\nTwo.".into(),
+            sections: vec![],
+        };
+        let read = Ask::ReviewGuide {
+            worktree: worktree.clone(),
+            rev: rev.clone(),
+        };
+        assert!(!read.mutates());
+        for ask in [
+            read,
+            Ask::KeepReviewGuide {
+                worktree: worktree.clone(),
+                rev: rev.clone(),
+                draft: Box::new(draft.clone()),
+            },
+            Ask::DeleteReviewGuide {
+                worktree: worktree.clone(),
+                rev: rev.clone(),
+            },
+            Ask::GenerateReviewGuide {
+                worktree,
+                rev: rev.clone(),
+                profile: None,
+                args: vec![],
+                template: "{basePrompt}".into(),
+            },
+        ] {
+            round_trips(Request::Ask {
+                asked: 1,
+                ask: Box::new(ask),
+            });
+        }
+        round_trips(Event::Answer {
+            asked: 1,
+            answer: Answer::ReviewGuide {
+                guide: Some(Box::new(JudgedGuide {
+                    guide: Guide {
+                        rev,
+                        draft,
+                        digests: [("a".into(), "1".into())].into(),
+                    },
+                    freshness: GuideFreshness::Stale {
+                        paths: vec!["a".into()],
+                    },
+                })),
+            },
+        });
+        assert_eq!(
+            crate::agree(SPOKEN, &[Version(37), Version(38)]),
+            Some(REVIEW_GUIDE)
+        );
+    }
+
+    #[test]
+    fn mobile_review_reads_and_mutations_round_trip() {
+        use crate::{Ask, MobileReviewRead, ReviewScope};
+        use tsumugi_model::repository::Rev;
+
+        let scope = ReviewScope {
+            worktree: "/w/メモ".into(),
+            rev: Rev::Base("abc".into()),
+        };
+        let read = Ask::ReadMobileReview {
+            session: "one".into(),
+            read: MobileReviewRead::File {
+                scope: scope.clone(),
+                path: "src/メモ.rs".into(),
+            },
+        };
+        let generate = Ask::StartMobileReviewGuide {
+            session: "one".into(),
+            scope: scope.clone(),
+        };
+        let send = Ask::SendMobileReview {
+            session: "one".into(),
+            scope,
+            preview: "Review these changes".into(),
+        };
+        assert!(!read.mutates());
+        assert!(generate.mutates());
+        assert!(send.mutates());
+        for ask in [read, generate, send] {
+            round_trips(Request::Ask {
+                asked: 1,
+                ask: Box::new(ask),
+            });
+        }
     }
 
     #[test]
@@ -317,6 +452,34 @@ mod tests {
                 held_ms: Some(2),
             }],
         });
+    }
+
+    #[test]
+    fn bot_schedule_targets_round_trip_at_version_42() {
+        use crate::{Ask, BOT_SCHEDULE, REVIEW_MOBILE};
+        use tsumugi_model::{BotScheduleMode, Cadence, NewSchedule, ScheduleTarget};
+
+        assert_eq!(crate::agree(SPOKEN, &[REVIEW_MOBILE]), Some(Version(41)));
+        assert_eq!(
+            crate::agree(SPOKEN, &[REVIEW_MOBILE, BOT_SCHEDULE]),
+            Some(Version(42))
+        );
+        for mode in [BotScheduleMode::Chat, BotScheduleMode::Task] {
+            round_trips(Ask::SaveSchedule(NewSchedule {
+                id: tsumugi_model::SessionId::new().to_string(),
+                name: "Check open issues".into(),
+                prompt: "Summarize the issues".into(),
+                target: ScheduleTarget::Bot {
+                    bot: "reviewer".into(),
+                    mode,
+                },
+                dir: Default::default(),
+                profile: None,
+                timezone: "UTC".into(),
+                cadence: Cadence::Hourly { minute: 0 },
+                grace_minutes: 720,
+            }));
+        }
     }
 
     #[test]
@@ -634,6 +797,7 @@ mod tests {
             overview: true,
             turn_snapshots: true,
             suggestions: BTreeSet::from(["s".into()]),
+            task_usage: Some("task-a".into()),
             repositories: vec![RepositorySight {
                 worktree: "/w".into(),
                 spot: Spot::Files(Rev::Commit("abc".into())),

@@ -15,6 +15,7 @@ use crate::link::{self, LinkError};
 use crate::machines::{self, Machine, Machines};
 use crate::pairing::{self, Step};
 use crate::reply::{Outcome, Replies, ReplyKey};
+use crate::review::{ReviewAction, ReviewPatch, ReviewSnapshot, ReviewTarget};
 use crate::sessions::{
     self, BotProject, PendingQuestion, QuestionChoice, SessionDetail, SessionEntry,
 };
@@ -143,6 +144,7 @@ impl From<AndroidUpdate> for UpdateOffer {
 }
 
 struct LiveWork {
+    review_supported: bool,
     route: Arc<SelectedRoute>,
     sessions: Vec<SessionEntry>,
     projects: Vec<BotProject>,
@@ -152,9 +154,38 @@ struct LiveWork {
     session_account: Option<SessionAccount>,
 }
 
+struct NotificationWork {
+    route: Arc<SelectedRoute>,
+    sessions: Vec<SessionEntry>,
+}
+
+fn choice_route(
+    route: &Arc<SelectedRoute>,
+    sessions: &[SessionEntry],
+    choice: &OutgoingChoice,
+) -> Option<(Arc<SelectedRoute>, Vec<PendingQuestion>)> {
+    if route.generation != choice.generation {
+        return None;
+    }
+    let questions = sessions
+        .iter()
+        .find_map(|entry| entry.asking(&choice.session, &choice.agent, choice.wait))?;
+    Some((route.clone(), questions.to_vec()))
+}
+
+impl NotificationWork {
+    fn route_for_choice(
+        &self,
+        choice: &OutgoingChoice,
+    ) -> Option<(Arc<SelectedRoute>, Vec<PendingQuestion>)> {
+        choice_route(&self.route, &self.sessions, choice)
+    }
+}
+
 #[derive(Default)]
 struct WatchState {
     live: Option<LiveWork>,
+    notifications: Option<NotificationWork>,
     stopped: bool,
     history_revision: u64,
 }
@@ -395,6 +426,7 @@ pub struct WorkWatch {
     selection: watch::Sender<Option<String>>,
     usage_shown: watch::Sender<bool>,
     session_usage_shown: watch::Sender<bool>,
+    task_usage_shown: watch::Sender<Option<String>>,
     update_routes: watch::Receiver<Option<Arc<UpdateRoute>>>,
     state: Arc<Mutex<WatchState>>,
 }
@@ -414,6 +446,15 @@ impl WorkWatch {
         }
     }
 
+    pub fn review_supported(&self) -> bool {
+        self.state
+            .lock()
+            .unwrap()
+            .live
+            .as_ref()
+            .is_some_and(|live| live.review_supported)
+    }
+
     /// Say whether the Overview shows agent and system usage.
     pub fn show_usage(&self, shown: bool) {
         self.usage_shown.send_replace(shown);
@@ -423,6 +464,11 @@ impl WorkWatch {
     /// account the session runs in.
     pub fn show_session_usage(&self, shown: bool) {
         self.session_usage_shown.send_replace(shown);
+    }
+
+    /// Say which task's details show its recorded consumption.
+    pub fn show_task_usage(&self, task: Option<String>) {
+        self.task_usage_shown.send_replace(task);
     }
 
     /// The account the open session runs in; none while not connected, with
@@ -463,6 +509,7 @@ impl WorkWatch {
         let mut state = self.state.lock().unwrap();
         state.stopped = true;
         state.live = None;
+        state.notifications = None;
         self.task.abort();
     }
 }
@@ -474,6 +521,16 @@ impl Drop for WorkWatch {
 }
 
 impl WorkWatch {
+    fn review_route(&self, generation: &str, session: &str) -> Option<Arc<SelectedRoute>> {
+        let state = self.state.lock().unwrap();
+        let live = state.live.as_ref()?;
+        (live.review_supported
+            && live.route.generation == generation
+            && self.selection.borrow().as_deref() == Some(session)
+            && live.sessions.iter().any(|entry| entry.session == session))
+        .then(|| live.route.clone())
+    }
+
     fn history_route(
         &self,
         generation: &str,
@@ -543,24 +600,18 @@ impl WorkWatch {
     /// questions the session asks.
     fn route_for_choice(
         &self,
-        generation: &str,
-        session: &str,
-        agent: &str,
-        wait: u64,
+        choice: &OutgoingChoice,
+        notification: bool,
     ) -> Option<(Arc<SelectedRoute>, Vec<PendingQuestion>)> {
-        if self.selection.borrow().as_deref() != Some(session) {
-            return None;
-        }
         let state = self.state.lock().unwrap();
-        let live = state.live.as_ref()?;
-        if live.route.generation != generation {
+        if notification {
+            return state.notifications.as_ref()?.route_for_choice(choice);
+        }
+        if self.selection.borrow().as_deref() != Some(&choice.session) {
             return None;
         }
-        let questions = live
-            .sessions
-            .iter()
-            .find_map(|entry| entry.asking(session, agent, wait))?;
-        Some((live.route.clone(), questions.to_vec()))
+        let live = state.live.as_ref()?;
+        choice_route(&live.route, &live.sessions, choice)
     }
 
     /// The route the permission request `request` of `session` is answered
@@ -829,6 +880,7 @@ impl Phone {
         let (selection, selected) = watch::channel(session);
         let (usage_shown, usage_wanted) = watch::channel(false);
         let (session_usage_shown, session_usage_wanted) = watch::channel(false);
+        let (task_usage_shown, task_usage_wanted) = watch::channel(None);
         let state = Arc::new(Mutex::new(WatchState::default()));
         let current = state.clone();
         let (candidate, update_routes) = watch::channel::<Option<Arc<UpdateRoute>>>(None);
@@ -872,19 +924,50 @@ impl Phone {
                             link::watch_with_mode(
                                 &remote,
                                 &target.identity,
-                                selected.clone(),
-                                usage_wanted.clone(),
-                                session_usage_wanted.clone(),
+                                link::Views {
+                                    selection: selected.clone(),
+                                    usage: usage_wanted.clone(),
+                                    session_usage: session_usage_wanted.clone(),
+                                    task_usage: (!notifications_only)
+                                        .then(|| task_usage_wanted.clone()),
+                                },
                                 notifications_only,
                                 |shown| {
                                     let Some(shown) = shown else {
-                                        current.lock().unwrap().live = None;
+                                        let mut state = current.lock().unwrap();
+                                        state.live = None;
+                                        state.notifications = None;
+                                        drop(state);
                                         live = false;
                                         listener.standing(Standing::Connecting);
                                         return;
                                     };
                                     if notifications_only {
-                                        if let Some(sessions) = shown.notification_sessions() {
+                                        let sessions = shown.notification_sessions();
+                                        {
+                                            let mut state = current.lock().unwrap();
+                                            if state.stopped {
+                                                return;
+                                            }
+                                            state.notifications =
+                                                sessions.as_ref().map(|sessions| {
+                                                    NotificationWork {
+                                                        route: target.clone(),
+                                                        sessions:
+                                                            sessions
+                                                                .iter()
+                                                                .filter(|entry| {
+                                                                    matches!(
+                                                                entry.prompt,
+                                                                sessions::Prompt::Question { .. }
+                                                            )
+                                                                })
+                                                                .cloned()
+                                                                .collect(),
+                                                    }
+                                                });
+                                        }
+                                        if let Some(sessions) = sessions {
                                             listener.work(
                                                 target.generation.clone(),
                                                 target.identity.work.generation.clone(),
@@ -897,7 +980,7 @@ impl Phone {
                                         }
                                         return;
                                     }
-                                    let sessions = sessions::sessions(shown.work());
+                                    let sessions = shown.entries();
                                     let projects = sessions::bot_projects(shown.work());
                                     let board = issues::board(shown.work());
                                     let usage = usage::accounts(shown.work());
@@ -920,6 +1003,7 @@ impl Phone {
                                             state.history_revision += 1;
                                         }
                                         state.live = Some(LiveWork {
+                                            review_supported: shown.review_supported,
                                             route: target.clone(),
                                             sessions: sessions.clone(),
                                             projects: projects.clone(),
@@ -948,7 +1032,11 @@ impl Phone {
                         Err(error) => error,
                     }
                 };
-                current.lock().unwrap().live = None;
+                {
+                    let mut state = current.lock().unwrap();
+                    state.live = None;
+                    state.notifications = None;
+                }
                 if live {
                     listener.standing(Standing::Connecting);
                     backoff = Duration::from_secs(1);
@@ -1028,6 +1116,7 @@ impl Phone {
             selection,
             usage_shown,
             session_usage_shown,
+            task_usage_shown,
             update_routes,
             state,
         }))
@@ -1036,6 +1125,94 @@ impl Phone {
 
 #[uniffi::export]
 impl Phone {
+    /// The changed file count, or none when the session is outside Git.
+    pub fn review_count(
+        &self,
+        watch: Arc<WorkWatch>,
+        generation: String,
+        session: String,
+    ) -> Result<Option<u32>, PhoneError> {
+        let route = watch
+            .review_route(&generation, &session)
+            .ok_or_else(|| failed("The selected session's review is unavailable"))?;
+        self.runtime
+            .block_on(link::review::count(
+                &route.remote,
+                &route.identity,
+                &session,
+            ))
+            .map_err(failed)
+    }
+
+    pub fn review_overview(
+        &self,
+        watch: Arc<WorkWatch>,
+        generation: String,
+        session: String,
+    ) -> Result<ReviewSnapshot, PhoneError> {
+        let route = watch
+            .review_route(&generation, &session)
+            .ok_or_else(|| failed("The selected session's review is unavailable"))?;
+        self.runtime
+            .block_on(link::review::overview(
+                &route.remote,
+                &route.identity,
+                &session,
+            ))
+            .map_err(failed)
+    }
+
+    pub fn review_patch(
+        &self,
+        watch: Arc<WorkWatch>,
+        generation: String,
+        session: String,
+        target: ReviewTarget,
+        path: String,
+    ) -> Result<ReviewPatch, PhoneError> {
+        let route = watch
+            .review_route(&generation, &session)
+            .ok_or_else(|| failed("The selected session's review is unavailable"))?;
+        self.runtime
+            .block_on(link::review::patch(
+                &route.remote,
+                &route.identity,
+                &session,
+                target.into(),
+                path,
+            ))
+            .map_err(failed)
+    }
+
+    pub fn change_review(
+        &self,
+        watch: Arc<WorkWatch>,
+        generation: String,
+        session: String,
+        target: ReviewTarget,
+        action: ReviewAction,
+    ) -> ReplyOutcome {
+        let Some(route) = watch.review_route(&generation, &session) else {
+            return ReplyOutcome::NotSent {
+                why: "The selected session's review is unavailable".into(),
+            };
+        };
+        self.runtime
+            .block_on(link::review::mutate(
+                &route.remote,
+                &route.identity,
+                session.clone(),
+                target.into(),
+                action,
+                || {
+                    watch
+                        .review_route(&generation, &session)
+                        .is_some_and(|live| Arc::ptr_eq(&live, &route))
+                },
+            ))
+            .into()
+    }
+
     /// Messages the current session's agent kept in its working directory.
     /// Called off the main thread when opening the history picker.
     pub fn prompt_history(
@@ -1222,51 +1399,23 @@ impl Phone {
     /// Answer the question the selected session waits on, once, via the view
     /// the user acted on. Called off the main thread.
     pub fn send_choice(&self, watch: Arc<WorkWatch>, choice: OutgoingChoice) -> ReplyOutcome {
-        let OutgoingChoice {
-            generation,
-            session,
-            agent,
-            wait,
-            choices,
-        } = choice;
-        let not_sent = |why: &str| ReplyOutcome::NotSent { why: why.into() };
-        let Some((route, questions)) = watch.route_for_choice(&generation, &session, &agent, wait)
-        else {
-            return not_sent("the question or connection changed before answering");
-        };
-        let Some(kind) = Agent::parse(&agent) else {
-            return not_sent("the session's agent cannot take the answer");
-        };
-        let answers = match sessions::replies(&questions, &choices) {
-            Ok(answers) => answers,
-            Err(why) => return not_sent(&why),
-        };
-        let reply = ReplyKey {
-            machine: watch.key,
-            generation: generation.clone(),
-            session: session.clone(),
-            wait,
-        };
-        if let Err(held) = self.replies.lock().unwrap().begin(&reply) {
-            return ReplyOutcome::Held {
-                why: held.to_string(),
+        self.send_choice_on(&watch, &choice, false)
+    }
+
+    /// Answer the question the machine's background watch still shows.
+    /// Called off the main thread.
+    pub fn send_notification_choice(
+        &self,
+        watch: Arc<WorkWatch>,
+        machine: String,
+        choice: OutgoingChoice,
+    ) -> ReplyOutcome {
+        if key(&machine).ok() != Some(watch.key) {
+            return ReplyOutcome::NotSent {
+                why: "the watch is for a different machine".into(),
             };
         }
-        let outcome = self.runtime.block_on(link::send_answer(
-            &route.remote,
-            &route.identity,
-            &session,
-            kind,
-            wait,
-            answers,
-            || {
-                watch
-                    .route_for_choice(&generation, &session, &agent, wait)
-                    .is_some_and(|(live, _)| Arc::ptr_eq(&live, &route))
-            },
-        ));
-        self.replies.lock().unwrap().end(reply, &outcome);
-        outcome.into()
+        self.send_choice_on(&watch, &choice, true)
     }
 
     /// Answer the permission dialog the selected session waits on, once, via
@@ -1547,6 +1696,51 @@ impl Phone {
 }
 
 impl Phone {
+    fn send_choice_on(
+        &self,
+        watch: &WorkWatch,
+        choice: &OutgoingChoice,
+        notification: bool,
+    ) -> ReplyOutcome {
+        let not_sent = |why: &str| ReplyOutcome::NotSent { why: why.into() };
+        let Some((route, questions)) = watch.route_for_choice(choice, notification) else {
+            return not_sent("the question or connection changed before answering");
+        };
+        let Some(kind) = Agent::parse(&choice.agent) else {
+            return not_sent("the session's agent cannot take the answer");
+        };
+        let answers = match sessions::replies(&questions, &choice.choices) {
+            Ok(answers) => answers,
+            Err(why) => return not_sent(&why),
+        };
+        let reply = ReplyKey {
+            machine: watch.key,
+            generation: choice.generation.clone(),
+            session: choice.session.clone(),
+            wait: choice.wait,
+        };
+        if let Err(held) = self.replies.lock().unwrap().begin(&reply) {
+            return ReplyOutcome::Held {
+                why: held.to_string(),
+            };
+        }
+        let outcome = self.runtime.block_on(link::send_answer(
+            &route.remote,
+            &route.identity,
+            &choice.session,
+            kind,
+            choice.wait,
+            answers,
+            || {
+                watch
+                    .route_for_choice(choice, notification)
+                    .is_some_and(|(live, _)| Arc::ptr_eq(&live, &route))
+            },
+        ));
+        self.replies.lock().unwrap().end(reply, &outcome);
+        outcome.into()
+    }
+
     fn login_ask(
         &self,
         watch: &WorkWatch,
@@ -1665,6 +1859,58 @@ impl From<LinkError> for PhoneError {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_notification_answer_for_a_stale_wait_has_no_route() {
+        use tsumugi_protocol::{RemoteEndpoint, SessionState};
+
+        let endpoint = RemoteEndpoint {
+            instance: "test".into(),
+            generation: "work".into(),
+            pid: 1,
+            socket: "/test".into(),
+            build: "test".into(),
+            protocols: vec![40],
+        };
+        let mut state: SessionState = serde_json::from_value(serde_json::json!({
+            "id": "asking", "name": "Asking", "state": {"Waiting": "Input"},
+            "rest": null, "wait": 9, "question_agent": "claude",
+            "question": {"wait": 9, "questions": [{
+                "header": "", "text": "Which way?", "options": [{"label": "Fast", "about": ""}],
+                "multiple": false, "allows_own": false
+            }]}
+        }))
+        .unwrap();
+        let mut work = NotificationWork {
+            route: Arc::new(SelectedRoute {
+                remote: Remote::new(Identity::generate().unwrap(), Fingerprint::of(b"test"), ""),
+                identity: RemoteInfo {
+                    instance: "test".into(),
+                    work: endpoint.clone(),
+                    terminal: endpoint,
+                },
+                generation: "generation".into(),
+                bridge: None,
+            }),
+            sessions: sessions::notification_sessions(&[state.clone()]),
+        };
+        let mut choice = OutgoingChoice {
+            generation: "generation".into(),
+            session: "asking".into(),
+            agent: "claude".into(),
+            wait: 8,
+            choices: vec![QuestionChoice {
+                picked: vec![1],
+                own: None,
+            }],
+        };
+        assert!(work.route_for_choice(&choice).is_none());
+        choice.wait = 9;
+        assert!(work.route_for_choice(&choice).is_some());
+        state.question = None;
+        work.sessions = sessions::notification_sessions(&[state]);
+        assert!(work.route_for_choice(&choice).is_none());
+    }
 
     #[test]
     fn ordinary_hostnames_starting_with_tc_remain_local_addresses() {

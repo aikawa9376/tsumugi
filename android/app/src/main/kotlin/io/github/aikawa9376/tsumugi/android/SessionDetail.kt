@@ -107,9 +107,29 @@ internal fun SessionPane(
 ) {
     val detail = screen.detail?.takeIf { it.session == selection.session }
     val tree = remember(screen.sessions) { SessionTree(screen.sessions) }
-    val pager = rememberPagerState { DetailPage.entries.size }
+    val reviewActions = LocalReviewActions.current
+    val reviewSource = if (screen.reviewSupported && session != null) {
+        screen.generation?.let { ReviewSource(selection, it, session.cwd) }
+    } else null
+    val connected = screen.standing == Standing.Live
+    var changedFiles by remember(reviewSource) { mutableStateOf<UInt?>(null) }
+    LaunchedEffect(reviewSource, reviewActions, connected) {
+        if (reviewSource != null && reviewActions != null && connected) {
+            while (true) {
+                reviewActions.count(reviewSource).onSuccess { changedFiles = it }
+                delay(8_000)
+            }
+        }
+    }
+    val canReview = changedFiles != null
+    val pageCount = DetailPage.pages(canReview).size
+    val pager = rememberPagerState { pageCount }
+    LaunchedEffect(pageCount) {
+        if (pager.currentPage >= pageCount) pager.scrollToPage(pageCount - 1)
+    }
     val scope = rememberCoroutineScope()
-    val timeline = DetailPage.at(pager.currentPage) == DetailPage.Timeline
+    val page = DetailPage.at(pager.currentPage, canReview)
+    val conversation = page == DetailPage.Conversation
     BoxWithConstraints(modifier) {
         if (session == null) {
             WorkspaceEmpty(
@@ -121,7 +141,7 @@ internal fun SessionPane(
         }
         val compactHeight = maxHeight < 340.dp
         val target = session.target(selection, screen.generation)
-        val waitingInInput = waitingInComposer(target, timeline)
+        val waitingInInput = waitingInComposer(target, !conversation)
         Column(Modifier.fillMaxSize()) {
             Surface(color = MaterialTheme.colorScheme.surface) {
                 Column(
@@ -131,7 +151,7 @@ internal fun SessionPane(
                     if (showTitle) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Box(Modifier.weight(1f)) { SessionTitle(session, detail?.model) }
-                            SessionDetailsButton(session, detail?.model)
+                            SessionDetailsButton(session, detail?.model, detail?.consumption)
                         }
                     }
                     if (session.prompt is Prompt.AtWindow) {
@@ -144,8 +164,9 @@ internal fun SessionPane(
                         path = tree.path(session),
                         current = session,
                         workers = tree.workers(session),
-                        page = DetailPage.at(pager.currentPage),
-                        onPage = { page -> scope.launch { pager.animateScrollToPage(page.ordinal) } },
+                        page = page,
+                        reviewFiles = changedFiles,
+                        onPage = { chosen -> scope.launch { pager.animateScrollToPage(chosen.ordinal) } },
                         onOpen = onOpenSession,
                     )
                 }
@@ -161,23 +182,34 @@ internal fun SessionPane(
             }
             Box(Modifier.weight(1f).fillMaxWidth().nestedScroll(swipeBack)) {
                 val loading = detail == null && screen.standing == Standing.Live
-                // Both pages stay composed so a page keeps its scroll position; the pager
+                // Pages stay composed so each keeps its scroll position; the pager
                 // takes only the drags that the content inside, such as a code block, leaves.
                 HorizontalPager(
                     state = pager,
                     modifier = Modifier.fillMaxSize(),
-                    beyondViewportPageCount = DetailPage.entries.size,
+                    beyondViewportPageCount = pageCount - 1,
                     key = { it },
                 ) { index ->
-                    when (DetailPage.at(index)) {
+                    when (DetailPage.at(index, canReview)) {
                         DetailPage.Conversation -> ConversationContent(detail?.conversation, session.agent, loading)
                         DetailPage.Timeline -> TimelineContent(detail?.timeline, detail?.rollup, loading, onOpenSession)
+                        DetailPage.Review -> if (reviewActions != null && reviewSource != null) {
+                            ReviewPane(
+                                source = reviewSource,
+                                actions = reviewActions,
+                                active = page == DetailPage.Review,
+                                connected = connected,
+                                busy = selection in screen.reviewBusy,
+                                drafts = screen.reviewDrafts,
+                                onFileCount = { changedFiles = it },
+                            )
+                        }
                     }
                 }
             }
             val asked = session.prompt as? Prompt.Question
             val permitting = session.prompt as? Prompt.Permission
-            if (!timeline && permitting != null) {
+            if (conversation && permitting != null) {
                 HorizontalDivider()
                 val answerPermission = LocalAnswerPermission.current
                 PermissionPanel(
@@ -186,15 +218,17 @@ internal fun SessionPane(
                     connected = screen.standing == Standing.Live,
                     onAnswer = { answerPermission(selection, permitting.wait, permitting.request.request, it) },
                 )
-            } else if (!timeline && asked != null) {
+            } else if (conversation && asked != null) {
                 HorizontalDivider()
-                QuestionPanel(
-                    questions = asked.questions,
-                    status = screen.choices[selection]?.takeIf { it.wait == asked.wait },
-                    connected = screen.standing == Standing.Live,
-                    onChoose = { onChoose(selection, asked.wait, it) },
-                )
-            } else if (!timeline) {
+                key(asked.wait) {
+                    QuestionPanel(
+                        questions = asked.questions,
+                        status = screen.choices[selection]?.takeIf { it.wait == asked.wait },
+                        connected = screen.standing == Standing.Live,
+                        onChoose = { onChoose(selection, asked.wait, it) },
+                    )
+                }
+            } else if (conversation) {
                 val queued = detail?.queued.orEmpty()
                 if (queued.isNotEmpty()) {
                     HorizontalDivider()

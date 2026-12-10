@@ -87,6 +87,28 @@ pub struct QuestionReply {
     pub own: Option<String>,
 }
 
+/// The active questions of a session, for the numbered wait they answer.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct QuestionRead {
+    pub wait: u64,
+    pub questions: Vec<ChoiceQuestion>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ChoiceQuestion {
+    pub header: String,
+    pub text: String,
+    pub options: Vec<ChoiceOption>,
+    pub multiple: bool,
+    pub allows_own: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ChoiceOption {
+    pub label: String,
+    pub about: String,
+}
+
 /// How a prompt is typed into a session of the agent it goes to, composed
 /// for the request numbered `asked`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]

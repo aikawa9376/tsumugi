@@ -83,8 +83,8 @@ window or such a row is described.
   machine's loopback, so `localhost` there is never taken for `localhost`
   here. Forwards end with the connection to the work machine, and none opens
   a port on the work machine's network. It lists nothing where nothing listens.
-- **about** — the facts that change little: the tokens the whole
-  conversation has used, its prompt and tool call counts, the profile and the
+- **about** — the facts that change little: the whole conversation’s
+  recorded consumption, its prompt and tool call counts, the profile and the
   login it started from, the workspace and the worktree, and the
   conversation's ID. Copying a fact copies its value. What was not reported
   is left out.
@@ -425,9 +425,22 @@ limits, and its rows say it is not polled. A login that is logged out, and
 one whose ask got no answer, are shown as such rather than with the numbers
 last read.
 
-A conversation whose agent records its tokens, with a model Tsumugi knows the
-prices of, shows an estimated cost beside them, marked as inferred from those
-prices; a model it does not know is not priced.
+A conversation shows its recorded input and output tokens, with cache reads
+and writes where the agent reports them. The input total includes both kinds
+of cache tokens. An agent that reports no tokens has no consumption figures.
+Where the recorded model can be priced, the conversation shows an estimated
+cost marked as inferred from the local price table.
+
+The details of a started project task show the [task’s total
+consumption](projects.md#tasks) where it could be read.
+
+### Tests
+
+- a conversation lists recorded cache reads and writes within total input
+- a priced conversation shows its estimated cost as inferred
+- a conversation with an unpriced model shows its tokens and omits cost
+- a conversation without token records shows no consumption
+- a peer before the consumption feature receives the earlier conversation fields
 
 ## Following what is read
 
@@ -669,6 +682,31 @@ columns, whether lines wrap and how pictures are compared — is chosen in any
 of its tabs and holds for all of them, and for tabs opened later, while the
 window runs. Another worktree keeps its own. Comments and notes on lines stay
 pinned to the line diff; none of this moves them ([review](review.md)).
+
+### Guide
+
+The switch above the diff chooses Files or Guide for the worktree. Files
+reads the change in file order as usual. Guide reads it in the order of a saved
+[review guide](review.md#guided-review). Its list shows sections and their
+file and hunk counts and Viewed progress. The diff starts with the guide's
+summary. Each section opens with its explanation and contains only the hunks
+it names, drawn with the same line diff. Glue and test sections start folded.
+Changes the guide leaves out appear at the end.
+
+Comments, agent notes, Viewed, line staging and opening a line in Neovim work
+on the same files and lines in either mode. Where there is no guide, Guide
+offers Generate guide. A stale guide offers regeneration and keeps the
+summary and explanations available while marking the files that changed.
+
+#### Tests
+
+- Files and Guide show the same change in their own order.
+- Each guide section shows its own hunks with their original line numbers.
+- Glue and test sections start folded and can be opened.
+- Section progress follows the viewed marks of its files.
+- A comment or note is drawn on the same line in either mode.
+- The same line can be staged or opened in Neovim from either mode.
+- A missing guide offers generation and a stale guide offers regeneration.
 
 ## Keys
 

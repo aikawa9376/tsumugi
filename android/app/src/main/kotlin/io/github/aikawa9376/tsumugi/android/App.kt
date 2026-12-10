@@ -106,6 +106,7 @@ internal fun App(
         else -> CompositionLocalProvider(
             LocalPictures provides remember(model) { PictureLoader { path, whole -> model.picture(path, whole) } },
             LocalSendQueuedNow provides model::sendQueuedNow,
+            LocalReviewActions provides model.reviewActions,
             LocalAnswerPermission provides model::answerPermission,
             LocalSessionUsage provides SessionUsageSource(
                 screen.sessionAccount, screen.usageProfiles, screen.usage,
@@ -135,6 +136,7 @@ internal fun App(
                         screen.machine?.let { pickImage(ImageTarget.Issue(slot.key(it)), source) }
                     },
                     removeImage = model::removeIssueAttachment,
+                    showTaskUsage = model::showTaskUsage,
                 ),
                 onDraft = model::edit,
                 onPickImage = { session, source -> pickImage(ImageTarget.Prompt(session), source) },

@@ -394,6 +394,11 @@ impl Pane {
         self.cursor = at;
     }
 
+    /// Drop a selection whose displayed rows have moved.
+    pub fn clear_selection(&mut self) {
+        self.mark = None;
+    }
+
     /// Start marking lines from the cursor, or stop.
     pub fn select(&mut self, reading: &Reading) {
         self.notice = None;

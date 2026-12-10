@@ -6,8 +6,8 @@ use std::path::{Path, PathBuf};
 
 use serde_json::json;
 use tsumugi_model::{
-    Cadence, DEFAULT_GRACE_MINUTES, NewSchedule, Schedule, ScheduleEdit, ScheduleRun,
-    ScheduleTarget, Weekday,
+    BotScheduleMode, Cadence, DEFAULT_GRACE_MINUTES, NewSchedule, Schedule, ScheduleEdit,
+    ScheduleRun, ScheduleTarget, Weekday,
 };
 
 use crate::command::Output;
@@ -18,7 +18,7 @@ use crate::watch::Watched;
 /// supervisor, and its workers' reports reach it as they come.
 const TICK_PROMPT: &str = "Check how the sessions you opened stand. Read what changed since the last time, act only on what needs you, and otherwise end your turn.";
 
-const USAGE: &str = "usage: tsumugi schedule <list | show <schedule> | create --name <name> --prompt <text|-> --trigger <hourly|daily|weekdays|weekly|every> [--time HH:MM] [--days mon,thu] [--every-minutes <n>] [--session <code>] [--timezone <zone>] [--dir <path>] [--profile <name>] [--missed-run-grace-minutes <n>] [--disabled] | edit <schedule> [--name …] [--prompt …] [--trigger …] [--time …] [--days …] [--timezone …] [--dir …] [--profile <name>|--default-profile] [--missed-run-grace-minutes <n>] [--enabled|--disabled] | run <schedule> | runs <schedule> | remove <schedule>> [--json] [--instance <name>]";
+const USAGE: &str = "usage: tsumugi schedule <list [--bot <bot> [--project <project>]] | show <schedule> | create --name <name> --prompt <text|-> --trigger <hourly|daily|weekdays|weekly|every> [--time HH:MM] [--days mon,thu] [--every-minutes <n>] [--session <code> | --bot <bot> [--project <project>] [--as-task]] [--timezone <zone>] [--dir <path>] [--profile <name>] [--missed-run-grace-minutes <n>] [--disabled] | edit <schedule> [--name …] [--prompt …] [--trigger …] [--time …] [--days …] [--timezone …] [--dir …] [--profile <name>|--default-profile] [--missed-run-grace-minutes <n>] [--enabled|--disabled] | run <schedule> | runs <schedule> | remove <schedule>> [--json] [--instance <name>]";
 
 /// What `tsumugi schedule` was asked.
 #[derive(Debug, PartialEq, Eq)]
@@ -29,7 +29,7 @@ struct Asked {
 
 #[derive(Debug, PartialEq, Eq)]
 enum What {
-    List,
+    List(Option<(String, Option<String>)>),
     Show(String),
     Create(Fields),
     Edit(String, Fields),
@@ -57,6 +57,9 @@ struct Fields {
     every: Option<u32>,
     /// The session a new schedule wakes instead of queueing requests.
     session: Option<String>,
+    bot: Option<String>,
+    project: Option<String>,
+    as_task: bool,
 }
 
 /// `09:30` as an hour and a minute.
@@ -118,6 +121,15 @@ fn parse(args: &[String]) -> Option<Asked> {
             "--session" if verb == "create" && fields.session.is_none() => {
                 fields.session = Some(value()?.to_ascii_lowercase());
             }
+            "--bot" if matches!(verb.as_str(), "create" | "list") && fields.bot.is_none() => {
+                fields.bot = Some(value()?);
+            }
+            "--project"
+                if matches!(verb.as_str(), "create" | "list") && fields.project.is_none() =>
+            {
+                fields.project = Some(value()?);
+            }
+            "--as-task" if verb == "create" && !fields.as_task => fields.as_task = true,
             "--missed-run-grace-minutes" if writes && fields.grace.is_none() => {
                 fields.grace = Some(value()?.parse().ok()?);
             }
@@ -132,8 +144,18 @@ fn parse(args: &[String]) -> Option<Asked> {
             _ => return None,
         }
     }
+    if fields.bot.is_none() && (fields.project.is_some() || fields.as_task) {
+        return None;
+    }
+    if fields.bot.is_some()
+        && (fields.session.is_some()
+            || fields.dir.is_some()
+            || (!fields.as_task && fields.profile.is_some()))
+    {
+        return None;
+    }
     let what = match verb.as_str() {
-        "list" => What::List,
+        "list" => What::List(fields.bot.map(|bot| (bot, fields.project))),
         "create" => {
             // Orca's `--disabled` is what a schedule is made as; enabling is
             // for `edit`.
@@ -257,14 +279,17 @@ pub(crate) async fn run(
             effects_possible: false,
         };
     };
-    let effects_possible = !matches!(asked.what, What::List | What::Show(_) | What::Runs(_));
+    let effects_possible = !matches!(asked.what, What::List(_) | What::Show(_) | What::Runs(_));
     let json = asked.json;
     match carry_out(watched, asked.what, cwd, input).await {
-        Ok(shown) => Output {
-            wrote: Ok(shown.render(json)),
-            code: 0,
-            effects_possible,
-        },
+        Ok(shown) => {
+            let host = watched.host();
+            Output {
+                wrote: Ok(shown.render(json, &host.work().tree().projects)),
+                code: 0,
+                effects_possible,
+            }
+        }
         Err(error) if json => Output {
             wrote: Ok(
                 json!({"ok": false, "error": {"code": error.code, "message": error.message}})
@@ -305,9 +330,23 @@ async fn carry_out(
         _ => prompt,
     };
     match what {
-        What::List => Ok(Shown::Schedules(
-            with_store(&root(), move |store| crate::schedules::listed(store, now)).await?,
-        )),
+        What::List(filter) => {
+            let filter = match filter {
+                Some((bot, project)) => Some(resolve_bot(cwd, bot, project).await?),
+                None => None,
+            };
+            let all =
+                with_store(&root(), move |store| crate::schedules::listed(store, now)).await?;
+            Ok(Shown::Schedules(
+                all.into_iter()
+                    .filter(|schedule| {
+                        filter
+                            .as_ref()
+                            .is_none_or(|bot| schedule.target.bot_mode(bot).is_some())
+                    })
+                    .collect(),
+            ))
+        }
         What::Show(selector) => Ok(Shown::One(named(&selector).await?)),
         What::Runs(selector) => {
             let schedule = named(&selector).await?;
@@ -319,8 +358,16 @@ async fn carry_out(
             let cadence = cadence(&fields, None)?.ok_or_else(|| {
                 refused("Say when it runs: --trigger hourly, daily, weekdays, weekly or every")
             })?;
-            let target = match &fields.session {
-                Some(code) => {
+            let target = match (fields.bot, &fields.session) {
+                (Some(bot), _) => ScheduleTarget::Bot {
+                    bot: resolve_bot(cwd, bot, fields.project).await?,
+                    mode: if fields.as_task {
+                        BotScheduleMode::Task
+                    } else {
+                        BotScheduleMode::Chat
+                    },
+                },
+                (None, Some(code)) => {
                     let kept = code.clone();
                     let known = with_store(&root(), move |store| {
                         Ok(kept
@@ -338,7 +385,7 @@ async fn carry_out(
                     }
                     ScheduleTarget::Session { code: code.clone() }
                 }
-                None => ScheduleTarget::Queue,
+                (None, None) => ScheduleTarget::Queue,
             };
             let new = NewSchedule {
                 id: tsumugi_model::SessionId::new().to_string(),
@@ -348,7 +395,11 @@ async fn carry_out(
                 prompt: prompt_of(fields.prompt)
                     .or_else(|| fields.session.as_ref().map(|_| TICK_PROMPT.to_owned()))
                     .ok_or_else(|| refused("A schedule needs a --prompt"))?,
-                dir: resolved(cwd, &fields.dir.unwrap_or_default()),
+                dir: if matches!(target, ScheduleTarget::Bot { .. }) {
+                    PathBuf::new()
+                } else {
+                    resolved(cwd, &fields.dir.unwrap_or_default())
+                },
                 profile: fields.profile.flatten(),
                 timezone: fields
                     .timezone
@@ -403,6 +454,30 @@ async fn carry_out(
     }
 }
 
+async fn resolve_bot(cwd: &Path, bot: String, project: Option<String>) -> Result<String, Error> {
+    use crate::delegation::app::{root, with_store};
+    let cwd = resolved(cwd, Path::new(""));
+    let primary = if project.is_none() {
+        tsumugi_vcs::worktree::primary(&cwd)
+            .await
+            .ok()
+            .map(|p| resolved(&p, Path::new("")))
+    } else {
+        None
+    };
+    with_store(&root(), move |store| {
+        crate::delegation::service::bot_for(
+            store,
+            &crate::projects::projects_root(),
+            project.as_deref(),
+            (&cwd, primary.as_deref()),
+            &bot,
+        )
+        .map(|bot| bot.id)
+    })
+    .await
+}
+
 /// The schedule `selector` names, with when it is next due.
 async fn named(selector: &str) -> Result<Schedule, Error> {
     use crate::delegation::app::{root, with_store};
@@ -429,7 +504,17 @@ fn resolved(cwd: &Path, dir: &Path) -> PathBuf {
 }
 
 impl Shown {
-    fn render(&self, json: bool) -> String {
+    fn render(&self, json: bool, projects: &[tsumugi_model::project::Project]) -> String {
+        let bot_name = |schedule: &Schedule| {
+            let ScheduleTarget::Bot { bot, .. } = &schedule.target else {
+                return None;
+            };
+            projects
+                .iter()
+                .flat_map(|project| &project.bots)
+                .find(|b| b.id == *bot)
+                .map(|b| b.name.as_str())
+        };
         let view = crate::schedules::view;
         if json {
             let result = match self {
@@ -446,8 +531,12 @@ impl Shown {
         }
         match self {
             Self::Schedules(all) if all.is_empty() => "No schedules".into(),
-            Self::Schedules(all) => all.iter().map(line).collect::<Vec<_>>().join("\n"),
-            Self::One(schedule) => detail(schedule),
+            Self::Schedules(all) => all
+                .iter()
+                .map(|s| line(s, bot_name(s)))
+                .collect::<Vec<_>>()
+                .join("\n"),
+            Self::One(schedule) => detail(schedule, bot_name(schedule)),
             Self::Runs(_, runs) if runs.is_empty() => "No time has come due yet".into(),
             Self::Runs(schedule, runs) => runs
                 .iter()
@@ -459,6 +548,12 @@ impl Shown {
                 schedule.number,
                 run.issue.as_deref().unwrap_or("")
             ),
+            Self::Held(schedule) if matches!(schedule.target, ScheduleTarget::Bot { .. }) => {
+                format!(
+                    "#{} holds a tick for its Home Chat when it can take a turn",
+                    schedule.number
+                )
+            }
             Self::Held(schedule) => format!(
                 "#{} holds a tick; the session gets it once it waits for input",
                 schedule.number
@@ -480,7 +575,7 @@ fn outcome_word(run: &ScheduleRun) -> &'static str {
     run.outcome.word()
 }
 
-fn line(schedule: &Schedule) -> String {
+pub(crate) fn line(schedule: &Schedule, bot_name: Option<&str>) -> String {
     let next = schedule.next_ms.map_or_else(
         || "-".to_owned(),
         |ms| crate::schedule_time::clock(&schedule.timezone, ms),
@@ -489,6 +584,9 @@ fn line(schedule: &Schedule) -> String {
     let wakes = match &schedule.target {
         ScheduleTarget::Session { code } => format!("  -> {code}"),
         ScheduleTarget::Tidy { .. } => "  -> memory tidy".to_owned(),
+        ScheduleTarget::Bot { bot, mode } => {
+            format!("  -> bot {} ({})", bot_name.unwrap_or(bot), mode.word())
+        }
         ScheduleTarget::Queue => String::new(),
     };
     let held = if schedule.held_ms.is_some() {
@@ -521,17 +619,19 @@ fn run_line(schedule: &Schedule, run: &ScheduleRun) -> String {
     text
 }
 
-fn detail(schedule: &Schedule) -> String {
+fn detail(schedule: &Schedule, bot_name: Option<&str>) -> String {
     let mut text = format!(
-        "#{} {}\nstate: {}\nwhen: {} ({})\ndir: {}\nid: {}",
+        "#{} {}\nstate: {}\nwhen: {} ({})",
         schedule.number,
         schedule.name,
         state_word(schedule),
         schedule.cadence.describe(),
         schedule.timezone,
-        schedule.dir.display(),
-        schedule.id
     );
+    if !matches!(schedule.target, ScheduleTarget::Bot { .. }) {
+        text.push_str(&format!("\ndir: {}", schedule.dir.display()));
+    }
+    text.push_str(&format!("\nid: {}", schedule.id));
     match &schedule.target {
         ScheduleTarget::Queue => text.push_str(&format!(
             "\nprofile: {}",
@@ -540,6 +640,19 @@ fn detail(schedule: &Schedule) -> String {
         ScheduleTarget::Session { code } => text.push_str(&format!("\nwakes: session {code}")),
         ScheduleTarget::Tidy { bot } => {
             text.push_str(&format!("\ntidies: the memory of bot {bot}"))
+        }
+        ScheduleTarget::Bot { bot, mode } => {
+            text.push_str(&format!(
+                "\ntarget: bot {} ({})",
+                bot_name.unwrap_or(bot),
+                mode.word()
+            ));
+            if *mode == BotScheduleMode::Task {
+                text.push_str(&format!(
+                    "\nworker profile: {}",
+                    schedule.profile.as_deref().unwrap_or("default")
+                ));
+            }
         }
     }
     text.push_str(&format!(
@@ -602,6 +715,26 @@ mod tests {
     }
 
     #[test]
+    fn a_bot_schedule_takes_a_bot_and_project_and_refuses_conflicting_flags() {
+        let arguments = ["create", "--bot", "Review", "--project", "Ops", "--as-task"];
+        let Some(What::Create(fields)) = asked(&arguments) else {
+            panic!("create");
+        };
+        assert_eq!(fields.bot.as_deref(), Some("Review"));
+        assert_eq!(fields.project.as_deref(), Some("Ops"));
+        assert!(fields.as_task);
+        assert!(matches!(
+            asked(&["list", "--bot", "Review", "--project", "Ops"]),
+            Some(What::List(Some(_)))
+        ));
+        for extra in [["--dir", "/work"], ["--session", "test"]] {
+            assert!(asked(&[arguments.as_slice(), &extra].concat()).is_none());
+        }
+        assert!(asked(&["create", "--as-task"]).is_none());
+        assert!(asked(&["create", "--bot", "Review", "--profile", "work"]).is_none());
+    }
+
+    #[test]
     fn a_schedule_is_created_as_orca_creates_an_automation() {
         let Some(What::Create(fields)) = asked(&[
             "create",
@@ -653,7 +786,7 @@ mod tests {
             assert!(asked(&[verb]).is_none(), "{verb}");
             assert!(asked(&[verb, "3", "4"]).is_none(), "{verb}");
         }
-        assert_eq!(asked(&["list"]), Some(What::List));
+        assert_eq!(asked(&["list"]), Some(What::List(None)));
         assert!(asked(&["list", "3"]).is_none());
         assert!(asked(&["pause", "3"]).is_none());
         assert!(asked(&["list", "--verbose"]).is_none());
@@ -759,18 +892,18 @@ mod tests {
             code: "ab12".into(),
         };
         schedule.held_ms = Some(0);
-        let shown = Shown::One(schedule.clone()).render(false);
+        let shown = Shown::One(schedule.clone()).render(false, &[]);
         assert!(shown.contains("wakes: session ab12"), "{shown}");
         assert!(shown.contains("held: 1970-01-01 09:00"), "{shown}");
         assert!(shown.contains("when: every 30 min"), "{shown}");
         assert!(!shown.contains("profile:"), "{shown}");
-        let listed = Shown::Schedules(vec![schedule.clone()]).render(false);
+        let listed = Shown::Schedules(vec![schedule.clone()]).render(false, &[]);
         assert!(
             listed.contains("-> ab12") && listed.contains("held"),
             "{listed}"
         );
         assert_eq!(
-            Shown::Held(schedule).render(false),
+            Shown::Held(schedule).render(false, &[]),
             "#3 holds a tick; the session gets it once it waits for input"
         );
     }
@@ -779,11 +912,11 @@ mod tests {
     fn schedules_are_listed_one_to_a_line_and_shown_with_their_prompt() {
         let schedule = kept();
         assert_eq!(
-            Shown::Schedules(vec![schedule.clone()]).render(false),
+            Shown::Schedules(vec![schedule.clone()]).render(false, &[]),
             "#3  enabled  weekdays 09:00 Asia/Tokyo  next 1970-01-01 09:00  last skipped_busy  Weekday triage"
         );
-        assert_eq!(Shown::Schedules(vec![]).render(false), "No schedules");
-        let shown = Shown::One(schedule.clone()).render(false);
+        assert_eq!(Shown::Schedules(vec![]).render(false, &[]), "No schedules");
+        let shown = Shown::One(schedule.clone()).render(false, &[]);
         assert!(
             shown.starts_with(
                 "#3 Weekday triage\nstate: enabled\nwhen: weekdays 09:00 (Asia/Tokyo)"
@@ -792,14 +925,14 @@ mod tests {
         assert!(shown.contains("profile: default") && shown.contains("missed-run grace: 720 min"));
         assert!(shown.contains("last: 1970-01-01 09:00  skipped_busy  The previous request"));
         assert!(shown.ends_with("\n\nTriage new issues"));
-        let runs = Shown::Runs(schedule, vec![]).render(false);
+        let runs = Shown::Runs(schedule, vec![]).render(false, &[]);
         assert_eq!(runs, "No time has come due yet");
     }
 
     #[test]
     fn json_wraps_a_result_the_way_a_script_reads_it() {
         let listed: Value =
-            serde_json::from_str(&Shown::Schedules(vec![kept()]).render(true)).unwrap();
+            serde_json::from_str(&Shown::Schedules(vec![kept()]).render(true, &[])).unwrap();
         assert_eq!(listed["ok"], true);
         let schedule = &listed["result"]["schedules"][0];
         assert_eq!(schedule["number"], 3);
@@ -807,7 +940,8 @@ mod tests {
         assert_eq!(schedule["timezone"], "Asia/Tokyo");
         assert_eq!(schedule["cadence"]["kind"], "weekdays");
         assert_eq!(schedule["last"]["outcome"], "skipped_busy");
-        let removed: Value = serde_json::from_str(&Shown::Removed(kept()).render(true)).unwrap();
+        let removed: Value =
+            serde_json::from_str(&Shown::Removed(kept()).render(true, &[])).unwrap();
         assert_eq!(removed["result"]["removed"], true);
     }
 }

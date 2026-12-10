@@ -14,6 +14,8 @@ once that is up, the start is refused, telling the opener how many run, and it
 leaves nothing behind. Sessions you open yourself are never held, though they
 count among those that run.
 
+Supervised workers and task leaders can also have per-session [usage limits](opening-sessions.md#usage-limits).
+
 ## Builds
 
 Sessions another opens are started with the build limits set in their

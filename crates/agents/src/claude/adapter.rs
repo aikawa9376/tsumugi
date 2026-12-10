@@ -242,12 +242,37 @@ impl AgentAdapter for Claude {
 
 struct ClaudeConversation(super::transcript::Transcript);
 
+#[cfg(test)]
+#[test]
+fn a_claude_conversation_stamp_changes_when_its_transcript_grows() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("conversation.jsonl");
+    let reader = ClaudeConversation(super::transcript::Transcript::new(
+        &path,
+        dir.path(),
+        dir.path(),
+    ));
+    assert_eq!(reader.stamp(), None);
+    crate::testing::append(&path, "{}\n");
+    let first = reader.stamp().unwrap();
+    assert_eq!(reader.stamp(), Some(first));
+    crate::testing::append(&path, "{}\n");
+    assert_ne!(reader.stamp().unwrap(), first);
+}
+
 impl ConversationReader for ClaudeConversation {
+    fn stamp(&self) -> Option<u64> {
+        self.0.stamp()
+    }
     fn messages(&self) -> Vec<tsumugi_model::conversation::Message> {
         self.0.messages()
     }
     fn stats(&self) -> tsumugi_model::ConversationStats {
         self.0.stats()
+    }
+    fn refresh_stats(&mut self) -> tsumugi_model::ConversationStats {
+        self.0.read_own(&|p: &Path| p.is_file());
+        self.stats()
     }
     fn pictures(&mut self) -> crate::links::Pictures {
         self.0.pictures()

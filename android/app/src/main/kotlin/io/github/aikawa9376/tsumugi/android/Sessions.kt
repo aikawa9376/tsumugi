@@ -278,14 +278,14 @@ private fun WorkContent(
         val panes = if (sessionsShown) sessionPanes(maxWidth.value, hasSession = selection != null) else SessionPanes.List
         val split = panes == SessionPanes.SideBySide
         val detailsOnly = panes == SessionPanes.Detail
-        val liveModel = screen.detail?.takeIf { it.session == selection?.session }?.model
+        val liveDetail = screen.detail?.takeIf { it.session == selection?.session }
         Scaffold(
             containerColor = MaterialTheme.colorScheme.background,
             topBar = {
                 if (detailsOnly) {
                     TopAppBar(
-                        title = { SessionTitle(selected, liveModel) },
-                        actions = { selected?.let { SessionDetailsButton(it, liveModel) } },
+                        title = { SessionTitle(selected, liveDetail?.model) },
+                        actions = { selected?.let { SessionDetailsButton(it, liveDetail?.model, liveDetail?.consumption) } },
                         navigationIcon = {
                             IconButton(onClick = { open(null) }) {
                                 WorkspaceIcon(R.drawable.ic_arrow_back, description = "Back to sessions")

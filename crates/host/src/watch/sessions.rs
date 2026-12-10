@@ -44,9 +44,16 @@ pub(super) async fn watch(mut watched: Watched) {
                     }
                 };
                 crate::hibernation::tick(&watched, &mut quiet, &sessions).await;
-                if let Err(error) = crate::delegation::app::follow_workers(&sessions).await {
-                    tracing::warn!(%error, "cannot tell supervisors how their workers stand");
-                }
+                let budgets = match crate::delegation::app::follow_workers(&sessions).await {
+                    Ok(budgets) => {
+                        watched.set_budgets(budgets.clone());
+                        budgets
+                    }
+                    Err(error) => {
+                        tracing::warn!(%error, "cannot tell supervisors how their workers stand");
+                        watched.budgets()
+                    }
+                };
                 crate::bots::tidy::settle(&watched, &sessions).await;
                 crate::bots::chat::follow(&watched, &sessions).await;
                 if let Err(error) = crate::schedules::wake(&watched, &sessions).await {
@@ -86,6 +93,7 @@ pub(super) async fn watch(mut watched: Watched) {
                 kept.dedup();
                 let found = inspect(&sessions, &terminals, &kept, &mut cache).await;
                 let scratch = crate::paths::scratch_dir();
+                super::budget::show(&mut sessions, budgets);
                 let tree = |listed: &[Worktree]| {
                     build(&sessions, &terminals, &found, listed, &kept, Some(&scratch))
                 };
