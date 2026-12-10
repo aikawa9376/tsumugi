@@ -1988,7 +1988,7 @@ mod tests {
         }
         {
             let mut store = Store::open(&db).unwrap();
-            assert_eq!(schema(&store.connection).unwrap(), 36);
+            assert_eq!(schema(&store.connection).unwrap(), SCHEMA_VERSION);
             assert!(
                 store
                     .keep_turn_scope(session, &git_dir, dir.path())
