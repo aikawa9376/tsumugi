@@ -91,12 +91,16 @@ pub const QUESTION_STATES: Version = Version(40);
 /// The first work protocol with the Android session review asks.
 pub const REVIEW_MOBILE: Version = Version(41);
 
+/// The first work protocol with schedules that address a bot. Older clients
+/// receive the schedules they can read.
+pub const BOT_SCHEDULE: Version = Version(42);
+
 /// The first work protocol with the read-only gate and review readiness ask.
-pub const READINESS: Version = Version(42);
+pub const READINESS: Version = Version(43);
 
 /// The first work protocol with the ask that sets a worktree's pin. An older
 /// host's standings still tell a client which worktrees are locked.
-pub const WORKTREE_PIN: Version = Version(43);
+pub const WORKTREE_PIN: Version = Version(44);
 
 /// The versions this build speaks, oldest first.
 pub const SPOKEN: &[Version] = &[
@@ -122,6 +126,7 @@ pub const SPOKEN: &[Version] = &[
     QUESTION_DETAILS,
     QUESTION_STATES,
     REVIEW_MOBILE,
+    BOT_SCHEDULE,
     READINESS,
     WORKTREE_PIN,
 ];
@@ -401,20 +406,14 @@ fn hosts_and_phones_without_mobile_review_can_still_connect() {
 #[cfg(test)]
 #[test]
 fn readiness_and_worktree_pins_extend_the_existing_work_protocol() {
-    assert_eq!(READINESS, Version(42));
-    assert_eq!(WORKTREE_PIN, Version(43));
+    assert_eq!(BOT_SCHEDULE, Version(42));
+    assert_eq!(READINESS, Version(43));
+    assert_eq!(WORKTREE_PIN, Version(44));
+    assert!(SPOKEN.ends_with(&[REVIEW_MOBILE, BOT_SCHEDULE, READINESS, WORKTREE_PIN]));
     assert_eq!(
-        &SPOKEN[SPOKEN.len() - 6..],
-        &[
-            Version(38),
-            Version(39),
-            Version(40),
-            Version(41),
-            READINESS,
-            WORKTREE_PIN
-        ]
+        agree(SPOKEN, &[REVIEW_MOBILE, BOT_SCHEDULE]),
+        Some(BOT_SCHEDULE)
     );
-    assert_eq!(agree(SPOKEN, &[REVIEW_MOBILE]), Some(REVIEW_MOBILE));
-    assert_eq!(agree(SPOKEN, &[REVIEW_MOBILE, READINESS]), Some(READINESS));
+    assert_eq!(agree(SPOKEN, &[BOT_SCHEDULE, READINESS]), Some(READINESS));
     assert_eq!(agree(SPOKEN, SPOKEN), Some(WORKTREE_PIN));
 }

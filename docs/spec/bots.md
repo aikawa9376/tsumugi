@@ -68,6 +68,18 @@ detail those lines point to in `memory/<topic>.md` beside it and notes of
 work that has ended in `memory/journal/`. A new bot's home has the folders; a
 home made before keeps working without them.
 
+## Scheduled runs
+
+A [schedule](schedules.md#waking-a-bot) can wake a bot's Home Chat or queue
+a task led by the bot. The bot's sheet lists these schedules with their
+enabled state, next time and last outcome. Its row marks the number enabled.
+`tsumugi bot show <bot> --project <project>` also lists the schedules.
+
+Scheduled work follows the bot's normal memory rules. A scheduled Home Chat
+prompt asks the bot to keep durable lessons and put findings worth keeping
+in `memory/journal/schedule-<number>.md` in its home. A scheduled task uses
+the ordinary `memory/journal/task-<id>.md` note. The nightly tidy reads both.
+
 ## Tidying the memory
 
 A bot's memory is tidied from time to time: a session of the bot, apart from
@@ -502,6 +514,12 @@ claiming a review or lost confirmation, check its Home Chat and the
 `pending` output before deciding whether to prompt the bot again.
 
 ## Tests
+
+- a bot chat tick is delivered once and names the schedule and its journal
+- a bot task schedule queues only one unfinished bot led project task
+- deleting a bot removes its chat task and tidy schedules
+- a bot row counts only its enabled bot schedules
+- bot show lists its schedules beside its details
 
 - a bot is kept in its project with its launch
 - a project refuses a second bot of the same name in any case

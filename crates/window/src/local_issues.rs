@@ -370,6 +370,13 @@ fn IssueRow(
             crate::attach::open_menu(app, Input::IssueEdit);
         }
     };
+    let from_schedule = issue.schedule.as_ref().map(|id| {
+        app.hosts
+            .read()
+            .work(&environment)
+            .and_then(|work| work.tree.schedules.iter().find(|s| s.id == *id))
+            .map_or_else(|| id.clone(), |s| format!("#{} {}", s.number, s.name))
+    });
     let original_title = issue.title.clone();
     let original_body = issue.body.clone();
     let state = issue.standing();
@@ -431,7 +438,7 @@ fn IssueRow(
             }
             div { class: "local-issue-directory",
                 "{issue.dir.display()}"
-                if issue.schedule.is_some() { " · from a schedule" }
+                if let Some(schedule) = from_schedule { " · from schedule {schedule}" }
             }
             if !waiting.is_empty() {
                 div { class: "local-issue-directory", "Waits for: {waiting.join(\", \")}" }

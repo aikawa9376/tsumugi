@@ -1,8 +1,7 @@
-//! The schedules the work host runs by itself: each time one is due it queues
-//! an ordinary local issue, whether or not any window is open, and the
-//! windows are told how the schedules stand.
+//! The schedules the work host runs by itself, even while no window is open.
 use tsumugi_model::{
-    NewSchedule, RunOutcome, Schedule, ScheduleEdit, ScheduleRun, ScheduleTarget, State,
+    BotScheduleMode, NewSchedule, RunOutcome, Schedule, ScheduleEdit, ScheduleRun, ScheduleTarget,
+    SessionId, State,
 };
 use tsumugi_protocol::{Answer, TreeChange};
 
@@ -49,7 +48,7 @@ pub(crate) fn fire_due(
 ) -> crate::delegation::Result<Vec<(Schedule, ScheduleRun)>> {
     let mut settled = Vec::new();
     for (schedule, cursor) in store.due_schedules()? {
-        if !matches!(schedule.target, ScheduleTarget::Queue) {
+        if !schedule.target.queues_issue() {
             continue;
         }
         let Some(due) =
@@ -64,70 +63,95 @@ pub(crate) fn fire_due(
     Ok(settled)
 }
 
-/// Look at every schedule that wakes a session at `now_ms`: a time that came
-/// due is held as one tick, and a held tick is handed to its session once
-/// the tree shows the session waiting for input.
-pub(crate) fn wake_due(
+#[derive(Default)]
+struct Wake {
+    runs: Vec<(Schedule, ScheduleRun)>,
+    open: Vec<(String, String, u64)>,
+    prompts: Vec<(SessionId, String, tsumugi_model::Agent)>,
+}
+
+/// Settle held ticks that can reach their target and find the ones that need
+/// a Home Chat opened before they can be delivered.
+fn wake_due(
     store: &mut Store,
     now_ms: u64,
     shown: &[tsumugi_model::Session],
-) -> crate::delegation::Result<Vec<(Schedule, ScheduleRun)>> {
-    let waits = |id: tsumugi_model::SessionId| {
-        shown
-            .iter()
-            .find(|shown| shown.delegation == Some(id))
-            .is_some_and(|shown| matches!(shown.state, State::Idle | State::Done))
+) -> crate::delegation::Result<Wake> {
+    let visible = |id: SessionId| shown.iter().find(|shown| shown.delegation == Some(id));
+    let waits = |id| visible(id).is_some_and(|s| matches!(s.state, State::Idle | State::Done));
+    let ticks = store.tick_schedules()?;
+    let records = if ticks.iter().any(|(schedule, _)| {
+        matches!(
+            schedule.target,
+            ScheduleTarget::Tidy { .. } | ScheduleTarget::Bot { .. }
+        )
+    }) {
+        store.sessions()?
+    } else {
+        Vec::new()
     };
-    let free = tidies_free(store, shown)?;
-    let bot_free = |bot: &str| free.get(bot).copied();
-    let mut settled = Vec::new();
-    for (schedule, cursor) in store.tick_schedules()? {
+    let projects = crate::projects::projects_root();
+    let bot_of = |store: &Store, id: &str| {
+        let mut found = match store.bot(id) {
+            Ok(bot) => bot,
+            Err(error) if error.code == crate::delegation::Code::NotFound => return Ok(None),
+            Err(error) => return Err(error),
+        };
+        found.home = tsumugi_model::bot::home(&projects, &found.project, &found.id);
+        Ok(Some(found))
+    };
+    let mut settled = Wake::default();
+    for (schedule, cursor) in ticks {
         let due =
             crate::schedule_time::latest_in(&schedule.timezone, &schedule.cadence, cursor, now_ms);
         let run = match &schedule.target {
             ScheduleTarget::Session { .. } => {
                 store.settle_tick(&schedule.id, due, now_ms, &waits)?
             }
-            ScheduleTarget::Tidy { .. } => {
-                store.settle_tidy(&schedule.id, due, now_ms, &bot_free)?
+            ScheduleTarget::Tidy { bot } => {
+                let free = bot_of(store, bot.as_str())?
+                    .map(|bot| crate::bots::tidy::free(&bot, &records, shown));
+                store.settle_tidy(&schedule.id, due, now_ms, &|_| free)?
             }
-            ScheduleTarget::Queue => None,
+            ScheduleTarget::Bot {
+                bot,
+                mode: BotScheduleMode::Chat,
+            } => {
+                let found = bot_of(store, bot.as_str())?;
+                let running = found
+                    .as_ref()
+                    .and_then(|bot| crate::bots::running_chat(bot, &records));
+                let ready = running.filter(|&id| {
+                    visible(id).is_some_and(|s| {
+                        crate::bots::chat::settled(&s.state, crate::replies::awaits(&s.id))
+                    })
+                });
+                let (run, held) = store.settle_bot_chat(&schedule.id, due, now_ms, ready)?;
+                if let Some(held) = held
+                    && running.is_none()
+                {
+                    settled.open.push((schedule.id.clone(), bot.clone(), held));
+                }
+                run
+            }
+            _ => None,
         };
         if let Some(run) = run {
-            settled.push((schedule, run));
+            settled.runs.push((schedule, run));
+        }
+    }
+    for session in shown.iter().filter(|session| {
+        crate::bots::accepts_external_prompt(&session.state) && !crate::replies::awaits(&session.id)
+    }) {
+        if let Some(id) = session.delegation
+            && store.pending_bot_prompt(id)?
+        {
+            settled
+                .prompts
+                .push((id, session.id.clone(), session.agent));
         }
     }
     Ok(settled)
-}
-
-/// For each bot a schedule tidies that still exists, whether it can be tidied
-/// now.
-fn tidies_free(
-    store: &Store,
-    shown: &[tsumugi_model::Session],
-) -> crate::delegation::Result<std::collections::HashMap<String, bool>> {
-    let tidied: Vec<String> = store
-        .tick_schedules()?
-        .into_iter()
-        .filter_map(|(schedule, _)| match schedule.target {
-            ScheduleTarget::Tidy { bot } => Some(bot),
-            _ => None,
-        })
-        .collect();
-    if tidied.is_empty() {
-        return Ok(Default::default());
-    }
-    let records = store.sessions()?;
-    let projects = crate::projects::projects_root();
-    let mut free = std::collections::HashMap::new();
-    for id in tidied {
-        if let Ok(mut bot) = store.bot(&id) {
-            bot.home = tsumugi_model::bot::home(&projects, &bot.project, &bot.id);
-            let can = crate::bots::tidy::free(&bot, &records, shown);
-            free.insert(id, can);
-        }
-    }
-    Ok(free)
 }
 
 /// Wake the sessions whose schedules are due. What it settles is shown to the
@@ -141,12 +165,25 @@ pub(crate) async fn wake(
     let settled = with_store(&root(), move |store| wake_due(store, now_ms, &shown))
         .await
         .map_err(|e| e.to_string())?;
-    for (schedule, run) in &settled {
+    for (id, terminal, agent) in settled.prompts {
+        hand_prompt(id, &terminal, agent).await?;
+    }
+    for (id, bot, held) in settled.open {
+        if let Err(error) = crate::bots::open_chat(watched, bot, false, None).await {
+            tracing::warn!(schedule = %id, error = %error.message, "cannot open a scheduled Home Chat");
+            with_store(&root(), move |store| {
+                store.fail_bot_chat_open(&id, held, tsumugi_model::time::now_ms(), error.message)
+            })
+            .await
+            .map_err(|e| e.to_string())?;
+        }
+    }
+    for (schedule, run) in &settled.runs {
         tracing::info!(
             schedule = %schedule.name,
             outcome = run.outcome.word(),
             note = run.note.as_deref().unwrap_or(""),
-            "a schedule woke a session or a tidy"
+            "settled a schedule tick"
         );
         if let ScheduleTarget::Tidy { bot } = &schedule.target
             && run.outcome == RunOutcome::Delivered
@@ -163,13 +200,39 @@ pub(crate) async fn wake(
     Ok(())
 }
 
+async fn hand_prompt(
+    id: SessionId,
+    terminal: &str,
+    agent: tsumugi_model::Agent,
+) -> Result<(), String> {
+    let Some(message) = with_store(&root(), move |store| store.take_bot_prompt(id))
+        .await
+        .map_err(|error| error.to_string())?
+    else {
+        return Ok(());
+    };
+    let text = format!("[schedule]\n{}", message.body);
+    match crate::asks::submit_prompt(terminal, agent, &text, &[], None, true).await {
+        Ok(Answer::Done) => {}
+        Err(error) => {
+            tracing::debug!(%error, session = %id, "scheduled prompt is still waiting for input");
+            with_store(&root(), move |store| store.requeue(message.id))
+                .await
+                .map_err(|error| error.to_string())?;
+        }
+        Ok(answer) => {
+            tracing::warn!(?answer, session = %id, "scheduled prompt delivery was unconfirmed")
+        }
+    }
+    Ok(())
+}
+
 /// Whether `schedule` can queue a request on this machine now.
 pub(crate) fn ready(schedule: &Schedule) -> Result<(), String> {
-    // A schedule that wakes a session needs neither a directory nor a profile.
-    if !matches!(schedule.target, ScheduleTarget::Queue) {
+    if !schedule.target.queues_issue() {
         return Ok(());
     }
-    if !schedule.dir.is_dir() {
+    if matches!(schedule.target, ScheduleTarget::Queue) && !schedule.dir.is_dir() {
         return Err(format!(
             "The directory {} is not available on this machine; choose another with `tsumugi schedule edit {} --dir <path>`",
             schedule.dir.display(),
@@ -217,10 +280,14 @@ pub(crate) async fn save(watched: &Watched, mut new: NewSchedule) -> Result<Answ
         new.timezone = crate::schedule_time::system_zone();
     }
     crate::schedule_time::zone(&new.timezone)?;
-    new.dir = tsumugi_sys::fs::canonicalize(&new.dir)
-        .ok()
-        .filter(|dir| dir.is_dir())
-        .ok_or_else(|| "Choose an existing working directory on the work machine".to_owned())?;
+    if matches!(new.target, ScheduleTarget::Bot { .. }) {
+        new.dir.clear();
+    } else {
+        new.dir = tsumugi_sys::fs::canonicalize(&new.dir)
+            .ok()
+            .filter(|dir| dir.is_dir())
+            .ok_or_else(|| "Choose an existing working directory on the work machine".to_owned())?;
+    }
     changed(watched, move |store, _| store.add_schedule(new)).await
 }
 
@@ -275,16 +342,18 @@ pub(crate) async fn run_by_name(
     let done = with_store(&root(), move |store| {
         let (_, schedule) = store.schedule_named(&selector)?;
         let now = tsumugi_model::time::now_ms();
-        let run = if !matches!(schedule.target, ScheduleTarget::Queue) {
-            store.hold_tick(&schedule.id, now)?;
-            None
+        let run = if schedule.target.queues_issue() {
+            store
+                .run_schedule_now(&schedule.id, now, ready(&schedule))
+                .map(Some)
         } else {
-            Some(store.run_schedule_now(&schedule.id, now, ready(&schedule))?)
+            store.hold_tick(&schedule.id, now).map(|()| None)
         };
-        Ok((schedule, run))
+        Ok(run.map(|run| (schedule, run)))
     })
     .await?;
     publish(watched).await.map_err(Error::storage)?;
+    let done = done?;
     crate::local_issues::publish(watched)
         .await
         .map_err(Error::storage)?;
@@ -622,6 +691,105 @@ mod tests {
         );
     }
 
+    fn scheduled_bot(store: &mut Store) -> String {
+        store.create_project("p1", "Project", "").unwrap();
+        store
+            .create_bot("b1", "p1", "Reviewer", "", None, None)
+            .unwrap();
+        let new = NewSchedule {
+            id: SessionId::new().to_string(),
+            name: "Look around".into(),
+            prompt: "Check the queue".into(),
+            dir: Default::default(),
+            profile: None,
+            timezone: "UTC".into(),
+            cadence: Cadence::Every { minutes: 30 },
+            target: ScheduleTarget::Bot {
+                bot: "b1".into(),
+                mode: BotScheduleMode::Chat,
+            },
+            grace_minutes: DEFAULT_GRACE_MINUTES,
+        };
+        let id = new.id.clone();
+        store.add_schedule(new).unwrap();
+        store.set_schedule_enabled(&id, true, 0).unwrap();
+        id
+    }
+
+    fn register_home_chat(store: &mut Store, agent: tsumugi_model::Agent) -> SessionId {
+        let home = tsumugi_model::bot::home(&crate::projects::projects_root(), "p1", "b1");
+        store
+            .register(crate::delegation::store::NewSession {
+                parent: None,
+                agent,
+                profile: tsumugi_model::profile::ProfileId::builtin(agent),
+                home: None,
+                name: "Reviewer".into(),
+                cwd: home,
+                launch: crate::settings::Settings::default(),
+                model: None,
+                permissions: tsumugi_model::AgentPermissions::Default,
+                started_ms: 1,
+                name_given: true,
+                code: None,
+            })
+            .unwrap()
+            .0
+    }
+
+    #[test]
+    fn a_bot_chat_opens_only_for_a_held_tick_and_waits_for_the_user() {
+        let (_dir, mut store) = store();
+        let id = scheduled_bot(&mut store);
+        assert!(wake_due(&mut store, 0, &[]).unwrap().open.is_empty());
+        let due = 30 * 60_000;
+        assert_eq!(wake_due(&mut store, due, &[]).unwrap().open.len(), 1);
+
+        let chat = register_home_chat(&mut store, tsumugi_model::Agent::Claude);
+        for state in [
+            State::Starting,
+            State::Working,
+            State::Waiting(tsumugi_model::Wait::Input),
+        ] {
+            let waiting = wake_due(&mut store, due + 1, &shown_as(chat, state)).unwrap();
+            assert!(waiting.open.is_empty() && waiting.runs.is_empty());
+            assert_eq!(store.schedule_named(&id).unwrap().1.held_ms, Some(due));
+        }
+        let free = wake_due(&mut store, due + 2, &shown_as(chat, State::Idle)).unwrap();
+        assert_eq!(free.runs[0].1.outcome, RunOutcome::Delivered);
+        assert_eq!(heard(&mut store, chat), 1);
+    }
+
+    #[test]
+    fn a_scheduled_first_prompt_starts_a_chat_whose_inbox_needs_a_conversation() {
+        use tsumugi_model::Agent;
+
+        for agent in [Agent::Codex, Agent::Antigravity] {
+            let (_dir, mut store) = store();
+            scheduled_bot(&mut store);
+            let chat = register_home_chat(&mut store, agent);
+            let mut shown = shown_as(chat, State::Idle);
+            shown[0].agent = agent;
+            let due = 30 * 60_000;
+            let first = wake_due(&mut store, due, &shown).unwrap();
+            assert_eq!(first.prompts, [(chat, shown[0].id.clone(), agent)]);
+            assert!(store.next_undelivered(chat).unwrap().is_none());
+            assert!(
+                store
+                    .take_bot_prompt(chat)
+                    .unwrap()
+                    .unwrap()
+                    .body
+                    .contains("Check the queue")
+            );
+
+            store.learn_conversation(chat, "conversation").unwrap();
+            let next = wake_due(&mut store, 2 * due, &shown).unwrap();
+            assert!(next.prompts.is_empty());
+            assert_eq!(heard(&mut store, chat), 1);
+        }
+    }
+
     #[test]
     fn a_tidy_schedule_starts_a_tidy_for_a_bot_that_exists_and_pauses_for_one_that_is_gone() {
         let (_dir, mut store) = store();
@@ -651,6 +819,7 @@ mod tests {
         let settled = wake_due(&mut store, 30 * 60_000, &[]).unwrap();
         let outcome = |name: &str| {
             settled
+                .runs
                 .iter()
                 .find(|(schedule, _)| schedule.name == name)
                 .map(|(_, run)| run.outcome)
