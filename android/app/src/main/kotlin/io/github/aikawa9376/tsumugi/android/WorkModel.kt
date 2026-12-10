@@ -431,6 +431,7 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
                         usage = watching?.usage() ?: screen.usage,
                         sessionAccount = watching?.sessionAccount(),
                         systemResources = systemResources,
+                        choices = screen.choices.takeIf { screen.workGeneration == workGeneration }.orEmpty(),
                         workGeneration = workGeneration,
                         usageProfiles = screen.usageProfiles.takeIf { screen.workGeneration == workGeneration }
                             ?: UsageProfiles.Asking,
@@ -827,7 +828,7 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
         val asked = entry.prompt as? Prompt.Question
         if (screen.standing != Standing.Live || screen.machine != session.machine ||
             screen.session != session.session || asked == null || asked.wait != wait ||
-            screen.choices[session]?.sending == true
+            screen.choices[session].sendingFor(wait)
         ) return
         state.update { it.copy(choices = it.choices + (session to ChoiceStatus(wait, sending = true))) }
         val outgoing = OutgoingChoice(generation, entry.session, entry.agentKey, wait, choices)
@@ -839,7 +840,10 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
                     "Not sent. The connection closed before sending"
                 }
             }
-            state.update { it.copy(choices = it.choices + (session to ChoiceStatus(wait, sending = note == null, note = note))) }
+            state.update {
+                if (it.generation != generation || it.choices[session]?.wait != wait) it
+                else it.copy(choices = it.choices + (session to ChoiceStatus(wait, sending = note == null, note = note)))
+            }
         }
     }
 
@@ -852,7 +856,7 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
         val asked = entry.prompt as? Prompt.Permission
         if (screen.standing != Standing.Live || screen.machine != session.machine ||
             screen.session != session.session || asked == null || asked.wait != wait ||
-            asked.request.request != request || screen.choices[session]?.sending == true
+            asked.request.request != request || screen.choices[session].sendingFor(wait)
         ) return
         state.update { it.copy(choices = it.choices + (session to ChoiceStatus(wait, sending = true))) }
         val outgoing = OutgoingPermission(generation, entry.session, entry.agentKey, wait, request, choice)
@@ -864,7 +868,10 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
                     "Not sent. The connection closed before sending"
                 }
             }
-            state.update { it.copy(choices = it.choices + (session to ChoiceStatus(wait, sending = note == null, note = note))) }
+            state.update {
+                if (it.generation != generation || it.choices[session]?.wait != wait) it
+                else it.copy(choices = it.choices + (session to ChoiceStatus(wait, sending = note == null, note = note)))
+            }
         }
     }
 
