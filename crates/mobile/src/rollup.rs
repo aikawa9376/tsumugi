@@ -90,6 +90,9 @@ pub struct RollupCard {
 pub struct TimelineRollup {
     pub summary: RollupSummary,
     pub cards: Vec<RollupCard>,
+    /// The share of the work completed, from 0 to 100; none while nothing is
+    /// listed below the session.
+    pub overall: Option<u32>,
     /// How many finished ones were left out of the cards of the top level.
     pub cut: u32,
 }
@@ -102,6 +105,7 @@ pub(crate) fn rollup(rollup: &Rollup) -> TimelineRollup {
     TimelineRollup {
         summary: rollup.summary.into(),
         cards,
+        overall: rollup.overall().map(u32::from),
         cut: rollup.cut,
     }
 }
@@ -210,6 +214,18 @@ mod tests {
         assert_eq!(below, [3, 1, 0, 0, 0]);
         assert_eq!(read.summary.done, 2);
         assert_eq!(read.summary.failed, 1);
+    }
+
+    #[test]
+    fn the_overall_share_is_the_hosts_and_none_without_a_node() {
+        let mut half = node("half", Standing::Running);
+        half.progress = Some(50);
+        let read = rollup(&rolled(vec![half, node("done", Standing::Done)]));
+        assert_eq!(read.overall, Some(75));
+        let mut left_out = rolled(vec![node("w", Standing::Waiting)]);
+        left_out.cut = 1;
+        assert_eq!(rollup(&left_out).overall, Some(50));
+        assert_eq!(rollup(&rolled(Vec::new())).overall, None);
     }
 
     #[test]
