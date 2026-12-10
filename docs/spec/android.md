@@ -68,6 +68,14 @@ The conversation's header holds no id. A button at its right opens the
 session's details in a sheet: the directory it works in, its code, its id, its
 agent, its profile and its model, each of which can be selected and copied.
 
+Below those the sheet shows a **Usage** section for the login the session runs
+in, as the Overview's AI usage lists it: the same bars, colours, reset times
+and words in place of numbers. The limits already held are shown at once and
+are updated as they are read. The work machine reads that login's limits only
+while the sheet is open, and neither the Overview's other logins nor the
+machine's resources are read for it. A session whose agent has no usage limits
+has no Usage section.
+
 A session another session opened, a worker, is shown with the session that
 opened it, and no depth of the tree costs the list any width. The list holds a
 row for each session that has no opener, and the workers are folded into their
@@ -618,6 +626,9 @@ using the same signing key to begin receiving updates.
 - profiles whose agent has no limits are not listed, and logins shared by two profiles show the same limits
 - the phone declares the agents in sight only while the overview is open
 - an older work machine is told apart from one with no profiles
+- the details sheet declares the open session's login alone, and only while it is open: neither the agents nor the machine's resources are in sight for it
+- a session whose agent has no usage limits declares no login and its sheet has no Usage section
+- the sheet's usage is the Overview's row for the profile that has the session's login, and shows held limits at once while the profiles are not yet known
 - the Android core lists the machine's profiles and reads their logins through the paired gateway
 - the machine's resources are requested only while the overview is open
 - system readings keep each percentage and note and distinguish missing from zero
