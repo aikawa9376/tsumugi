@@ -90,6 +90,18 @@ pub enum Effect {
         mime: String,
         data: String,
     },
+    /// Open the operating system's file chooser for `0`, which takes several
+    /// files, and tell the window what was chosen with
+    /// [`crate::msg::Msg::FilesChosen`]; nothing when it is cancelled.
+    BrowseFiles(crate::attach::Input),
+    /// Read each of these files, chosen on this computer for `into` whose work
+    /// host is on another, and upload them there: an image as a pasted
+    /// image is kept, any other file as a file of any kind is, and the path
+    /// each was kept at attached in this order.
+    UploadFiles {
+        into: crate::attach::Input,
+        paths: Vec<PathBuf>,
+    },
     /// Ask the work host of the form `into` to keep a copy of each of these
     /// image files, in this order, as [`Effect::KeepAttachment`] keeps one.
     KeepAttachmentFiles {
