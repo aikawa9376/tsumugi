@@ -476,6 +476,47 @@ newest first: each change with how long ago it was made, the status after it,
 the task's share before and after it, and the description and note it set.
 The timeline follows what the agent records while it is shown.
 
+### Below the session
+
+A session that opened sessions, or queued tasks, shows above its own trees a
+rollup of the work below it, so that the user need not open each one to see how
+it stands. It lists the sessions it opened and the tasks it queued, each with
+the sessions and tasks below it in turn: a task queued by a bot's Home Chat is
+below that bot's current Home Chat whichever session queued it, and shows its
+leader's session once it has one, and as a waiting task until then. A session
+below the shown one is listed once however it is reached, the rollup goes down
+four levels, and of the finished children of one node only the eight newest are
+listed, the rest said by a count. A session with nothing below it has no
+rollup, and its Timeline is as before.
+
+A summary bar on top counts the nodes that are running, done, waiting,
+blocked, failed and awaiting the user, over everything below the session
+within those levels, the ones left out of the list included, and leaves out
+what is zero. Each node below is a card: its kind, its title, how it stands,
+the share completed with a bar, how long it has taken until it ended or until
+now, and how many nodes are below it. A task's title is its issue's, a
+session's its name. How a node stands is one of:
+
+- running: its session works, or it waits for a message
+- awaiting the user: its session waits for an answer, or ended its turn waiting
+  for the user's reply
+- blocked: its agent marked a task of its own blocked
+- waiting: a task not started yet, queued or open, or kept back by those it
+  follows
+- done: it ended well, or its agent recorded all its tasks completed
+- failed: it failed, was cancelled or was closed unfinished
+
+A card that is running, blocked or awaiting the user is marked so that it
+stands out from the rest. Running, blocked and awaiting cards start unfolded,
+and done and failed cards start folded, which shows the title line alone;
+waiting ones start folded. A card opened folds or unfolds it, and unfolded it
+shows its children and what its own agent recorded, as the tasks of its trees
+the way a session's own Timeline shows them. The finished children left out of
+a node are said by a row, "N more finished", that shows no more. A click on a
+card's title, or its key, shows the session the card stands for in its own tab
+as any session is opened, and a task that has no session yet cannot be opened.
+The rollup follows what happens below the session while it is shown.
+
 Siblings split their parent's share of the work by their weights, so
 splitting a task into steps leaves its share as it was. A task without steps
 may report a completed percentage; its remaining share has its status, except
@@ -502,6 +543,20 @@ completed; and not started otherwise.
 - a report that failed blocks the tasks in progress with the summary as their note, and leaves those not started
 - a report that is refused changes nothing, and a timeline with nothing unfinished is left as it is
 - the timeline settled by a report counts the followed tree and the agent's own tasks alike
+- a session's rollup holds the sessions it opened and the tasks it queued, each with what is below it
+- a task queued by a bot's Home Chat that ended is below the bot's current Home Chat
+- a task not yet led is a waiting node of its own, with no session
+- a session reached twice, or by a cycle, is listed once
+- the rollup stops four levels down, and the summary counts what is within those levels
+- only the eight newest finished children of a node are listed, the rest counted in the node
+- the summary counts the nodes left out, and leaves out what is zero
+- a node's standing is read from its session's state, its issue's state and its agent's tasks
+- a node's share is that of its agent's tasks, and a done node's is whole
+- a session with nothing below it has no rollup
+- the rollup is built again only when a journal, a session, a task or a standing below changed
+- a rollup that comes out as it was is not sent again
+- a running, blocked or awaiting node starts unfolded, and a done or failed one folded
+- a card opens the session it stands for, and a waiting task opens nothing
 
 ## In a git repository
 
@@ -618,7 +673,8 @@ subagent, a file changed or a change of the log; on a
 heading, `Enter` or `l` folds or unfolds its group, the keys that go back fold
 the group of what is selected, and `y` copies the selected row. In a row
 opened, the keys that go back go back to its tab. In Timeline, a tree's card
-folds and unfolds as a heading does, and the keys that go back from a task
+and a node of the rollup fold and unfold as a heading does, `Enter` or `o` on a
+node of the rollup opens its session, and the keys that go back from a task
 fold its tree. In a diff or a row
 opened, `j`, `k`, `gg` and `G` scroll, and in every tab `Ctrl+d` and
 `Ctrl+u` scroll by half a page.
