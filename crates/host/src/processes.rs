@@ -19,52 +19,102 @@ impl Sampler {
         self.system.refresh_processes_specifics(
             ProcessesToUpdate::All,
             true,
-            ProcessRefreshKind::nothing()
-                .with_cmd(UpdateKind::Always)
-                .with_exe(UpdateKind::Always)
-                .with_environ(UpdateKind::OnlyIfNotSet)
-                .with_cwd(UpdateKind::Always)
-                .with_memory(),
+            process_details().with_environ(UpdateKind::OnlyIfNotSet),
         );
-        self.system
-            .processes()
+        self.snapshot()
+    }
+
+    fn snapshot(&self) -> Vec<Process> {
+        self.system.processes().values().map(process_row).collect()
+    }
+
+    /// The live work processes of each session, in the order given.
+    pub fn sample_all(&mut self, sessions: &[Session]) -> Vec<Vec<Process>> {
+        if sessions.is_empty() {
+            return Vec::new();
+        }
+        self.system.refresh_processes_specifics(
+            ProcessesToUpdate::All,
+            true,
+            ProcessRefreshKind::nothing()
+                .with_cmd(UpdateKind::OnlyIfNotSet)
+                .with_exe(UpdateKind::OnlyIfNotSet)
+                .with_environ(UpdateKind::OnlyIfNotSet)
+                .without_tasks(),
+        );
+        let all = self.snapshot();
+        let groups = associated_by_session(&all, sessions);
+        let pids: HashSet<_> = groups
             .iter()
-            .map(|(pid, p)| {
-                let pid = pid.as_u32();
-                let args: Vec<String> = p
-                    .cmd()
-                    .iter()
-                    .map(|s| s.to_string_lossy().into_owned())
-                    .collect();
-                Process {
-                    key: format!("\0process:{pid}:{}", p.start_time()),
-                    pid,
-                    parent: p.parent().map(|p| p.as_u32()),
-                    name: p.name().to_string_lossy().into_owned(),
-                    command: format_command(&args),
-                    executable: p
-                        .exe()
-                        .map(PathBuf::from)
-                        .or_else(|| args.first().map(PathBuf::from)),
-                    cwd: p.cwd().map(PathBuf::from),
-                    memory: p.memory(),
-                    started_secs: p.start_time(),
-                    zombie: p.status() == sysinfo::ProcessStatus::Zombie,
-                    owner: p
-                        .environ()
-                        .iter()
-                        .filter_map(|s| s.to_str())
-                        .find_map(|s| s.strip_prefix("FELIS_SESSION_ID=").map(str::to_owned)),
-                }
+            .flatten()
+            .map(|p| Pid::from_u32(p.pid))
+            .collect();
+        if !pids.is_empty() {
+            let pids: Vec<_> = pids.into_iter().collect();
+            self.system.refresh_processes_specifics(
+                ProcessesToUpdate::Some(&pids),
+                false,
+                process_details().without_tasks(),
+            );
+        }
+        groups
+            .into_iter()
+            .map(|group| {
+                group
+                    .into_iter()
+                    .filter_map(|p| {
+                        let current = self.system.process(Pid::from_u32(p.pid))?;
+                        // A PID can be reused between the two reads.
+                        (current.start_time() == p.started_secs).then(|| process_row(current))
+                    })
+                    // An exec can change whether a process is an agent helper.
+                    .filter(|p| !agent_runtime(p))
+                    .collect()
             })
             .collect()
     }
 
     pub fn sample(&mut self, session: &Session) -> Vec<Process> {
-        associated(&self.refresh(), session)
-            .into_iter()
-            .cloned()
-            .collect()
+        self.sample_all(std::slice::from_ref(session))
+            .pop()
+            .unwrap_or_default()
+    }
+}
+
+fn process_details() -> ProcessRefreshKind {
+    ProcessRefreshKind::nothing()
+        .with_cmd(UpdateKind::Always)
+        .with_exe(UpdateKind::Always)
+        .with_cwd(UpdateKind::Always)
+        .with_memory()
+}
+
+fn process_row(p: &sysinfo::Process) -> Process {
+    let pid = p.pid().as_u32();
+    let args: Vec<String> = p
+        .cmd()
+        .iter()
+        .map(|s| s.to_string_lossy().into_owned())
+        .collect();
+    Process {
+        key: format!("\0process:{pid}:{}", p.start_time()),
+        pid,
+        parent: p.parent().map(|p| p.as_u32()),
+        name: p.name().to_string_lossy().into_owned(),
+        command: format_command(&args),
+        executable: p
+            .exe()
+            .map(PathBuf::from)
+            .or_else(|| args.first().map(PathBuf::from)),
+        cwd: p.cwd().map(PathBuf::from),
+        memory: p.memory(),
+        started_secs: p.start_time(),
+        zombie: p.status() == sysinfo::ProcessStatus::Zombie,
+        owner: p
+            .environ()
+            .iter()
+            .filter_map(|s| s.to_str())
+            .find_map(|s| s.strip_prefix("FELIS_SESSION_ID=").map(str::to_owned)),
     }
 }
 
@@ -92,6 +142,20 @@ fn serves_mcp(process: &Process) -> bool {
 }
 
 fn associated<'a>(all: &'a [Process], session: &Session) -> Vec<&'a Process> {
+    candidates(all, session)
+        .into_iter()
+        .filter(|p| !agent_runtime(p))
+        .collect()
+}
+
+fn associated_by_session<'a>(all: &'a [Process], sessions: &[Session]) -> Vec<Vec<&'a Process>> {
+    sessions
+        .iter()
+        .map(|session| candidates(all, session))
+        .collect()
+}
+
+fn candidates<'a>(all: &'a [Process], session: &Session) -> Vec<&'a Process> {
     let own = (!session.id.is_empty()).then_some(session.id.as_str());
     let root = session
         .pid
@@ -120,7 +184,6 @@ fn associated<'a>(all: &'a [Process], session: &Session) -> Vec<&'a Process> {
         .iter()
         .filter(|p| {
             p.pid != root.pid
-                && !agent_runtime(p)
                 && (included.contains(&p.pid) || (own.is_some() && p.owner.as_deref() == own))
         })
         .collect();
@@ -278,6 +341,29 @@ mod tests {
             [21]
         );
         assert!(associated(&all, &Session::default()).is_empty());
+    }
+
+    #[test]
+    fn one_snapshot_groups_processes_in_the_order_of_the_shown_sessions() {
+        let all = [
+            process(10, 1, Some("first")),
+            process(22, 20, None),
+            process(12, 10, None),
+            process(20, 1, Some("second")),
+            process(21, 1, Some("second")),
+            process(11, 10, Some("first")),
+            process(30, 1, None),
+        ];
+        let sessions = [
+            session("second").pid(20).build(),
+            session("missing").pid(99).build(),
+            session("first").build(),
+        ];
+        let groups: Vec<Vec<_>> = associated_by_session(&all, &sessions)
+            .into_iter()
+            .map(|group| group.into_iter().map(|p| p.pid).collect())
+            .collect();
+        assert_eq!(groups, [vec![21, 22], vec![], vec![11, 12]]);
     }
 
     #[test]

@@ -1,6 +1,5 @@
 //! The live processes of each session shown, for its overview.
 
-use std::collections::HashMap;
 use std::time::Duration;
 
 use tsumugi_protocol::DetailsChange;
@@ -9,25 +8,32 @@ use super::{Watched, shown_sessions};
 use crate::processes::Sampler;
 
 pub(super) async fn watch(mut watched: Watched) {
-    // One for each session, as a sampler measures from its last sample.
-    let mut samplers: HashMap<String, Sampler> = HashMap::new();
+    let mut sampler = None;
     loop {
-        let shown = shown_sessions(&watched.seen(), |s| s.details && s.overview);
-        samplers.retain(|id, _| shown.iter().any(|(s, _)| s.id == *id));
-        for (session, _) in shown {
-            let id = session.id.clone();
-            let mut sampler = samplers.remove(&id).unwrap_or_default();
-            if let Ok((next, processes)) = crate::environment::spawn_blocking(move || {
-                let rows = sampler.sample(&session);
-                (sampler, rows)
+        let sessions: Vec<_> = shown_sessions(&watched.seen(), |s| s.details && s.overview)
+            .into_iter()
+            .map(|(session, _)| session)
+            .collect();
+        if sessions.is_empty() {
+            sampler = None;
+        } else {
+            let mut current: Sampler = sampler.take().unwrap_or_default();
+            if let Ok((next, sessions, samples)) = crate::environment::spawn_blocking(move || {
+                let samples = current.sample_all(&sessions);
+                (current, sessions, samples)
             })
             .await
             {
-                samplers.insert(id.clone(), next);
-                watched.record([DetailsChange::Processes {
-                    session: id,
-                    processes,
-                }]);
+                sampler = Some(next);
+                watched.record(
+                    sessions
+                        .into_iter()
+                        .zip(samples)
+                        .map(|(session, processes)| DetailsChange::Processes {
+                            session: session.id,
+                            processes,
+                        }),
+                );
             }
         }
         watched
