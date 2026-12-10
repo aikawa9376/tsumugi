@@ -107,8 +107,8 @@ pub(crate) fn begin_from(
     worktree: PathBuf,
     written: Option<String>,
 ) -> Vec<Effect> {
-    let work = state.hosts.work(&environment);
-    if let Some((_, number)) = crate::details::branch_pull(&state.details, work) {
+    let work = state.hosts.whole(&environment);
+    if let Some((_, number)) = crate::details::branch_pull(&state.details, work.map(|w| w.work())) {
         return vec![Effect::Notice(format!(
             "This branch has pull request #{number} open already"
         ))];

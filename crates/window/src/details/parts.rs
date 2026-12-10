@@ -55,7 +55,8 @@ pub(super) fn RunView(
     if all(|c| c.gauge().is_some()) {
         let details = app.details.read().clone();
         let hosts = app.hosts.read();
-        let work = hosts.work(&app.shown_environment());
+        let readings = app.readings.read();
+        let work = hosts.joined(&app.shown_environment(), &readings);
         let gauges = usage(&details, work, now_ms);
         let lines = run
             .iter()
@@ -157,16 +158,19 @@ pub(super) fn PartView(
         Component::TurnSnapshots => {
             let details = app.details.read();
             let hosts = app.hosts.read();
-            let work = hosts.work(&environment);
-            let Some((session, read)) = shown_session(&details, work).and_then(|session| {
-                let read = work?
-                    .details
-                    .sessions
-                    .get(&session.id)?
-                    .turn_snapshots
-                    .as_ref()?;
-                (worktree.as_ref() == Some(&read.worktree)).then_some((session, read))
-            }) else {
+            let readings = app.readings.read();
+            let work = hosts.joined(&environment, &readings);
+            let Some((session, read)) =
+                shown_session(&details, work.map(|w| w.work())).and_then(|session| {
+                    let read = work?
+                        .details
+                        .sessions
+                        .get(&session.id)?
+                        .turn_snapshots
+                        .as_ref()?;
+                    (worktree.as_ref() == Some(&read.worktree)).then_some((session, read))
+                })
+            else {
                 return rsx! {};
             };
             let key = format!("{}-{}", session.id, read.worktree.display());
@@ -230,7 +234,8 @@ pub(super) fn PartView(
         c if c.gauge().is_some() => {
             let details = app.details.read().clone();
             let hosts = app.hosts.read();
-            let work = hosts.work(&app.shown_environment());
+            let readings = app.readings.read();
+            let work = hosts.joined(&app.shown_environment(), &readings);
             let kind = c.gauge();
             let lines = vec![
                 usage(&details, work, now_ms)
@@ -335,7 +340,8 @@ fn Changed(
     let view = {
         let details = app.details.read();
         let hosts = app.hosts.read();
-        working_copy(&details, hosts.work(&app.shown_environment()))
+        let readings = app.readings.read();
+        working_copy(&details, hosts.joined(&app.shown_environment(), &readings))
             .filter(|v| worktree.as_ref() == Some(&v.worktree))
     };
     let revision = view.as_ref().and_then(|v| v.revision.clone());

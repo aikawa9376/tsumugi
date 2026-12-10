@@ -41,8 +41,9 @@ pub(super) fn SessionHead(live_input_ms: Option<u64>, now_ms: u64) -> Element {
     let details = app.details.read().clone();
     let environment = app.shown_environment();
     let hosts = app.hosts.read();
-    let work = hosts.work(&environment);
-    let Some(s) = shown_session(&details, work).cloned() else {
+    let readings = app.readings.read();
+    let work = hosts.joined(&environment, &readings);
+    let Some(s) = shown_session(&details, work.map(|w| w.work())).cloned() else {
         return rsx! {};
     };
     let stats = stats(&details, work).unwrap_or_default();
@@ -90,8 +91,9 @@ pub(super) fn ChangeLine() -> Element {
     let details = app.details.read().clone();
     let environment = app.shown_environment();
     let hosts = app.hosts.read();
+    let readings = app.readings.read();
     let Some(change) =
-        working_copy(&details, hosts.work(&environment)).and_then(|v| change_line(&v))
+        working_copy(&details, hosts.joined(&environment, &readings)).and_then(|v| change_line(&v))
     else {
         return rsx! {};
     };
@@ -115,7 +117,8 @@ pub(super) fn selected_row(app: &AppCtx) -> Option<usize> {
     let details = app.details.read();
     let environment = app.shown_environment();
     let hosts = app.hosts.read();
-    let listing = entry_listing(&details, hosts.work(&environment))?;
+    let readings = app.readings.read();
+    let listing = entry_listing(&details, hosts.joined(&environment, &readings))?;
     details.drill.selected(&listing)
 }
 
@@ -126,8 +129,9 @@ pub(super) fn OpenedRow(back_keys: String, on_kill: EventHandler<(Session, Proce
     let details = app.details.read().clone();
     let environment = app.shown_environment();
     let hosts = app.hosts.read();
-    let work = hosts.work(&environment);
-    let session = shown_session(&details, work).cloned();
+    let readings = app.readings.read();
+    let work = hosts.joined(&environment, &readings);
+    let session = shown_session(&details, work.map(|w| w.work())).cloned();
     let now_ms = tsumugi_model::time::now_ms();
     rsx! {
         if let Some(detail) = opened_task(&details, work) {

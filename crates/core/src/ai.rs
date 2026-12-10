@@ -77,7 +77,7 @@ fn asking(state: &ViewState, resolved: &Resolved) -> String {
 
 /// The files of the working copy as last read, staged ones and the rest.
 fn working_files(state: &ViewState, environment: &EnvironmentId) -> Vec<Change> {
-    let work = state.hosts.work(environment);
+    let work = state.hosts.whole(environment);
     match crate::details::working_copy(&state.details, work).map(|v| v.listing) {
         Some(crate::details::Listing::Files(files)) => files,
         _ => Vec::new(),
@@ -240,7 +240,7 @@ pub(crate) fn resolve_conflicts(state: &mut ViewState) -> Vec<Effect> {
         return Vec::new();
     };
     let environment = state.details.shown.environment.clone();
-    let work = state.hosts.work(&environment);
+    let work = state.hosts.whole(&environment);
     let files = crate::details::conflicts(&state.details, work);
     if files.is_empty() {
         return vec![Effect::Notice("No file is in conflict".into())];

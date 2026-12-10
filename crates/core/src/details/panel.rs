@@ -21,6 +21,7 @@ use super::{
 };
 use crate::content::{Opening, Showing, Tab};
 use crate::effect::Effect;
+use crate::host::Work;
 use crate::settings::DetailsSettings;
 use crate::tree::nav::Item;
 use tsumugi_model::timeline::{Status, Timeline};
@@ -424,7 +425,7 @@ pub(crate) fn back(details: &mut Details) -> Vec<Effect> {
 }
 
 /// Entry `at` selected, as its menu is opened on it.
-pub(crate) fn select(details: &mut Details, work: Option<&WorkSnapshot>, at: usize) -> Vec<Effect> {
+pub(crate) fn select(details: &mut Details, work: Option<Work<'_>>, at: usize) -> Vec<Effect> {
     if let Some(l) = list(details, work) {
         details.drill.select(&l, at);
     }
@@ -432,11 +433,7 @@ pub(crate) fn select(details: &mut Details, work: Option<&WorkSnapshot>, at: usi
 }
 
 /// A row of a commit's files clicked: it opens as `Enter` on it would.
-pub(crate) fn open_row(
-    details: &mut Details,
-    work: Option<&WorkSnapshot>,
-    at: usize,
-) -> Vec<Effect> {
+pub(crate) fn open_row(details: &mut Details, work: Option<Work<'_>>, at: usize) -> Vec<Effect> {
     if let Some(v) = repository(details, work) {
         details.drill.open_at(&v.listing, at);
     }
@@ -445,7 +442,7 @@ pub(crate) fn open_row(
 
 /// An entry clicked: it is selected and does what `Enter` on it would, save
 /// that a heading folds or unfolds its group where it is.
-pub(crate) fn click(details: &mut Details, work: Option<&WorkSnapshot>, at: usize) -> Vec<Effect> {
+pub(crate) fn click(details: &mut Details, work: Option<Work<'_>>, at: usize) -> Vec<Effect> {
     let Some(l) = entry_listing(details, work) else {
         return Vec::new();
     };
@@ -469,7 +466,7 @@ pub(crate) fn click(details: &mut Details, work: Option<&WorkSnapshot>, at: usiz
 
 /// `key` pressed on the panel: the cursor moves through a list shown and
 /// scrolls anything else.
-pub(crate) fn press(details: &mut Details, work: Option<&WorkSnapshot>, key: Key) -> Vec<Effect> {
+pub(crate) fn press(details: &mut Details, work: Option<Work<'_>>, key: Key) -> Vec<Effect> {
     if matches!(
         key,
         Key::Stage
@@ -563,7 +560,7 @@ fn moved(details: &mut Details, l: &Listing, key: Key) -> Vec<Effect> {
 /// file of the working copy's change opened.
 pub fn selected_change(
     details: &Details,
-    work: Option<&WorkSnapshot>,
+    work: Option<Work<'_>>,
 ) -> Option<tsumugi_model::repository::Change> {
     let shown = list(details, work)?;
     let at = details.drill.selected(&shown)?;
@@ -579,7 +576,7 @@ pub fn selected_change(
 
 /// The diff of the change the cursor is on, as the user's Neovim opens it: a
 /// change of the working copy, or a file the branch committed.
-pub fn selected_spot(details: &Details, work: Option<&WorkSnapshot>) -> Option<Spot> {
+pub fn selected_spot(details: &Details, work: Option<Work<'_>>) -> Option<Spot> {
     let shown = list(details, work)?;
     let at = details.drill.selected(&shown)?;
     match (&shown, details.drill.spot()) {
@@ -598,7 +595,7 @@ pub fn selected_spot(details: &Details, work: Option<&WorkSnapshot>) -> Option<S
 /// Where the branch of the worktree shown stands, as last read.
 pub fn branch(
     details: &Details,
-    work: Option<&WorkSnapshot>,
+    work: Option<Work<'_>>,
 ) -> Option<tsumugi_model::repository::Branch> {
     let worktree = details.shown.worktree.as_ref()?;
     let read = work?.details.repository(worktree, &Spot::Branch)?;
@@ -612,12 +609,12 @@ pub fn branch(
 /// `machine`, none for this computer, its directory drawn with `home`.
 pub fn shown_place(
     details: &Details,
-    work: Option<&WorkSnapshot>,
+    work: Option<Work<'_>>,
     machine: Option<String>,
     home: Option<&Path>,
 ) -> super::Place {
     use super::{Checkout, Place};
-    let tree = crate::tree::listed(work);
+    let tree = crate::tree::listed(work.map(|w| w.work()));
     let worktree = details.shown.worktree.as_ref();
     let workspace = worktree.and_then(|w| tree.workspace_of(w));
     let node = workspace.and_then(|ws| {
@@ -642,7 +639,7 @@ pub fn shown_place(
             .map(tsumugi_model::repository::Head::Branch)
     });
     let standing = worktree.and_then(|w| work?.tree.standings.get(w).cloned());
-    let shown = shown_session(details, work);
+    let shown = shown_session(details, work.map(|w| w.work()));
     let opener = shown.and_then(|s| s.parent).and_then(|parent| {
         tree.sessions()
             .find(|(_, s)| s.delegation == Some(parent))
@@ -661,7 +658,7 @@ pub fn shown_place(
 }
 
 /// The files of the working copy in conflict, as last read.
-pub fn conflicts(details: &Details, work: Option<&WorkSnapshot>) -> Vec<Change> {
+pub fn conflicts(details: &Details, work: Option<Work<'_>>) -> Vec<Change> {
     match working_copy(details, work).map(|v| v.listing) {
         Some(Listing::Files(files)) => files.into_iter().filter(Change::is_conflicted).collect(),
         _ => Vec::new(),
@@ -672,7 +669,7 @@ pub fn conflicts(details: &Details, work: Option<&WorkSnapshot>) -> Vec<Change> 
 /// staged or unstaged, everything staged, a pull or a push. What loses work,
 /// a discard, an amend and a force push, and what writes a message in the
 /// prompt are the update's, which asks first.
-fn staged(details: &Details, work: Option<&WorkSnapshot>, key: Key) -> Vec<Effect> {
+fn staged(details: &Details, work: Option<Work<'_>>, key: Key) -> Vec<Effect> {
     use tsumugi_protocol::GitOp;
     let Some(worktree) = details.shown.worktree.clone() else {
         return Vec::new();
@@ -714,7 +711,7 @@ fn scrolled(key: Key) -> Vec<Effect> {
 
 fn pressed_on_entries(
     details: &mut Details,
-    work: Option<&WorkSnapshot>,
+    work: Option<Work<'_>>,
     l: &Listing,
     chosen: Option<&Entry>,
     key: Key,
@@ -761,7 +758,7 @@ fn pressed_on_entries(
 }
 
 /// The entry the cursor is on, when a list of entries is shown.
-pub fn chosen(details: &Details, work: Option<&WorkSnapshot>) -> Option<Entry> {
+pub fn chosen(details: &Details, work: Option<Work<'_>>) -> Option<Entry> {
     let listing = entry_listing(details, work)?;
     let at = details.drill.selected(&listing)?;
     match listing {
@@ -807,7 +804,7 @@ fn opened(details: &mut Details, l: &Listing, entry: &Entry, how: Opening) -> Ve
 /// for the keys that do as they do on any row.
 fn pressed_on_timeline(
     details: &mut Details,
-    work: Option<&WorkSnapshot>,
+    work: Option<Work<'_>>,
     l: &Listing,
     chosen: Option<&Entry>,
     key: Key,
@@ -1069,7 +1066,7 @@ fn shot_tab(shot: &Shot, environment: &EnvironmentId, session: Option<&str>) -> 
 /// The images of the session shown, in their order, as the lightbox steps
 /// through them. A file of an environment not `local` is left out, as no
 /// viewer reads it.
-pub fn images(details: &Details, work: Option<&WorkSnapshot>, local: bool) -> Vec<Tab> {
+pub fn images(details: &Details, work: Option<Work<'_>>, local: bool) -> Vec<Tab> {
     let read = session_read(details, work);
     let empty = Links::default();
     let links = read.and_then(|r| r.links.as_ref()).unwrap_or(&empty);
@@ -1084,7 +1081,7 @@ pub fn images(details: &Details, work: Option<&WorkSnapshot>, local: bool) -> Ve
 }
 
 /// What was read of the shown session.
-fn session_read<'a>(details: &Details, work: Option<&'a WorkSnapshot>) -> Option<&'a SessionRead> {
+fn session_read<'a>(details: &Details, work: Option<Work<'a>>) -> Option<&'a SessionRead> {
     let id = details.shown.session.as_ref()?;
     work?.details.sessions.get(id)
 }
@@ -1101,7 +1098,7 @@ pub fn shown_session<'a>(details: &Details, work: Option<&'a WorkSnapshot>) -> O
 /// Every row `placed` lists of `group`, unfolded and shown whole.
 fn all_rows(
     details: &Details,
-    work: Option<&WorkSnapshot>,
+    work: Option<Work<'_>>,
     placed: &Placed,
     group: Group,
 ) -> Vec<Entry> {
@@ -1120,12 +1117,7 @@ fn all_rows(
     rows_of(&whole, work, &placed, false)
 }
 
-fn rows_of(
-    details: &Details,
-    work: Option<&WorkSnapshot>,
-    placed: &Placed,
-    alone: bool,
-) -> Vec<Entry> {
+fn rows_of(details: &Details, work: Option<Work<'_>>, placed: &Placed, alone: bool) -> Vec<Entry> {
     let c = placed.component;
     let folded: HashSet<Group> = group_of(c)
         .filter(|g| !alone && is_folded(details, *g))
@@ -1218,11 +1210,11 @@ fn rows_of(
                 .shown
                 .worktree
                 .as_deref()
-                .zip(work)
+                .zip(work.map(|w| w.work()))
                 .and_then(|(worktree, work)| work.tree.tree().workspace_of(worktree))
                 .map(|workspace| &workspace.root);
             let rows = project
-                .zip(work)
+                .zip(work.map(|w| w.work()))
                 .map(|(project, work)| {
                     work.tree
                         .resources
@@ -1237,7 +1229,7 @@ fn rows_of(
         }
         _ => {}
     }
-    let Some(shown) = shown_session(details, work) else {
+    let Some(shown) = shown_session(details, work.map(|w| w.work())) else {
         return Vec::new();
     };
     let read = session_read(details, work);
@@ -1245,7 +1237,7 @@ fn rows_of(
     let links = read.and_then(|r| r.links.as_ref()).unwrap_or(&empty);
     let ties = || {
         let sessions: Vec<&Session> = work
-            .map(|w| w.tree.tree().sessions().map(|(_, s)| s).collect())
+            .map(|w| w.work().tree.tree().sessions().map(|(_, s)| s).collect())
             .unwrap_or_default();
         related(shown, &sessions, &links.peers)
     };
@@ -1351,7 +1343,7 @@ fn rows_of(
 /// The components in sight, each with the rows it lists: the shown tab's,
 /// then the foot's. A component alone in its tab lists its rows without a
 /// heading over them.
-pub fn parts(details: &Details, work: Option<&WorkSnapshot>) -> Vec<Part> {
+pub fn parts(details: &Details, work: Option<Work<'_>>) -> Vec<Part> {
     let mut at = 0;
     let sight = in_sight(details);
     let in_tab = sight.iter().filter(|(_, foot)| !foot).count();
@@ -1431,7 +1423,7 @@ pub fn runs(parts: Vec<Part>) -> Vec<Vec<Vec<Part>>> {
 /// The rows the components in sight list, in their order; none while a
 /// change of the log or a file it changed is opened, or no component lists
 /// any.
-pub fn entry_listing(details: &Details, work: Option<&WorkSnapshot>) -> Option<Listing> {
+pub fn entry_listing(details: &Details, work: Option<Work<'_>>) -> Option<Listing> {
     if details.drill.spot().is_some() {
         return None;
     }
@@ -1444,7 +1436,7 @@ pub fn entry_listing(details: &Details, work: Option<&WorkSnapshot>) -> Option<L
 
 /// The change the worktree shown is on: what was read of the working copy's
 /// files, while it was.
-pub fn working_copy(details: &Details, work: Option<&WorkSnapshot>) -> Option<View> {
+pub fn working_copy(details: &Details, work: Option<Work<'_>>) -> Option<View> {
     let worktree = details.shown.worktree.as_ref()?;
     let spot = Spot::Files(Rev::WorkingCopy);
     let read = work?.details.repository(worktree, &spot)?;
@@ -1452,7 +1444,7 @@ pub fn working_copy(details: &Details, work: Option<&WorkSnapshot>) -> Option<Vi
 }
 
 /// What was read of the log of the worktree shown, while it was.
-pub fn log(details: &Details, work: Option<&WorkSnapshot>) -> Option<View> {
+pub fn log(details: &Details, work: Option<Work<'_>>) -> Option<View> {
     let worktree = details.shown.worktree.as_ref()?;
     let read = work?.details.repository(worktree, &Spot::Log)?;
     Some(View::of(worktree.clone(), read.clone()))
@@ -1470,7 +1462,7 @@ fn shots(drawn: &[Shot], links: &Links, read: Option<&SessionRead>) -> Vec<Shot>
 
 /// What was read of the worktree shown for the row opened: a change's files
 /// or a file's diff.
-pub fn repository(details: &Details, work: Option<&WorkSnapshot>) -> Option<View> {
+pub fn repository(details: &Details, work: Option<Work<'_>>) -> Option<View> {
     let spot = details.drill.spot()?;
     let worktree = details.shown.worktree.as_ref()?;
     let read = work?.details.repository(worktree, &spot)?;
@@ -1479,7 +1471,7 @@ pub fn repository(details: &Details, work: Option<&WorkSnapshot>) -> Option<View
 
 /// The list the panel's cursor moves through: the components' rows, or the
 /// files of a change opened; none while the panel shows no list.
-pub fn list(details: &Details, work: Option<&WorkSnapshot>) -> Option<Listing> {
+pub fn list(details: &Details, work: Option<Work<'_>>) -> Option<Listing> {
     if details.drill.spot().is_none() {
         return entry_listing(details, work);
     }
@@ -1490,15 +1482,15 @@ pub fn list(details: &Details, work: Option<&WorkSnapshot>) -> Option<Listing> {
 
 /// What the conversation of the session shown says of itself, while it is
 /// the conversation it goes on in.
-pub fn stats(details: &Details, work: Option<&WorkSnapshot>) -> Option<ConversationStats> {
-    let shown = shown_session(details, work)?;
+pub fn stats(details: &Details, work: Option<Work<'_>>) -> Option<ConversationStats> {
+    let shown = shown_session(details, work.map(|w| w.work()))?;
     let conversation = session_read(details, work)?.conversation.as_ref()?;
     (conversation.id == shown.session_id).then(|| conversation.stats.clone())
 }
 
 /// The gauges of the agent's usage: how full the shown conversation's
 /// context is, then the account's limits at `now_ms`.
-pub fn usage(details: &Details, work: Option<&WorkSnapshot>, now_ms: u64) -> Vec<Gauge> {
+pub fn usage(details: &Details, work: Option<Work<'_>>, now_ms: u64) -> Vec<Gauge> {
     let mut out = match (&details.shown.usage, work) {
         (Some(account), Some(work)) => work
             .details
@@ -1509,7 +1501,7 @@ pub fn usage(details: &Details, work: Option<&WorkSnapshot>, now_ms: u64) -> Vec
         _ => Vec::new(),
     };
     let context = stats(details, work).and_then(|stats| {
-        let shown = shown_session(details, work)?;
+        let shown = shown_session(details, work.map(|w| w.work()))?;
         let asked = session_read(details, work)?
             .context
             .as_ref()
@@ -1529,7 +1521,7 @@ pub fn usage(details: &Details, work: Option<&WorkSnapshot>, now_ms: u64) -> Vec
 /// The subagent opened.
 pub fn opened_agent(
     details: &Details,
-    work: Option<&WorkSnapshot>,
+    work: Option<Work<'_>>,
 ) -> Option<tsumugi_model::subagents::Agent> {
     let call = details.drill.agent()?;
     session_read(details, work)?
@@ -1542,7 +1534,7 @@ pub fn opened_agent(
 }
 
 /// The message opened.
-pub fn opened_note(details: &Details, work: Option<&WorkSnapshot>) -> Option<Note> {
+pub fn opened_note(details: &Details, work: Option<Work<'_>>) -> Option<Note> {
     let id = details.drill.message()?;
     session_read(details, work)?
         .notes
@@ -1553,7 +1545,7 @@ pub fn opened_note(details: &Details, work: Option<&WorkSnapshot>) -> Option<Not
 }
 
 /// The process opened.
-pub fn opened_process(details: &Details, work: Option<&WorkSnapshot>) -> Option<Process> {
+pub fn opened_process(details: &Details, work: Option<Work<'_>>) -> Option<Process> {
     let key = details.drill.process()?;
     session_read(details, work)?
         .processes
@@ -1566,7 +1558,7 @@ pub fn opened_process(details: &Details, work: Option<&WorkSnapshot>) -> Option<
 /// The prompt opened.
 pub fn opened_prompt(
     details: &Details,
-    work: Option<&WorkSnapshot>,
+    work: Option<Work<'_>>,
 ) -> Option<tsumugi_model::links::Prompt> {
     let turn = details.drill.prompt()?;
     session_read(details, work)?
@@ -1579,7 +1571,7 @@ pub fn opened_prompt(
 }
 
 /// The task opened.
-pub fn opened_task(details: &Details, work: Option<&WorkSnapshot>) -> Option<TaskDetail> {
+pub fn opened_task(details: &Details, work: Option<Work<'_>>) -> Option<TaskDetail> {
     let id = details.drill.task()?;
     task_detail(&timeline_of(session_read(details, work)), id)
 }
@@ -1587,7 +1579,7 @@ pub fn opened_task(details: &Details, work: Option<&WorkSnapshot>) -> Option<Tas
 /// The conversations the agents kept in the worktree shown, as the host
 /// listed them for it, each with the session of the environment that holds
 /// it; none while they are not listed.
-fn history(details: &Details, work: Option<&WorkSnapshot>) -> Vec<PastRow> {
+fn history(details: &Details, work: Option<Work<'_>>) -> Vec<PastRow> {
     let Some((sight, work)) = history_sight(details).zip(work) else {
         return Vec::new();
     };
@@ -1735,7 +1727,7 @@ pub(crate) fn sight(details: &Details) -> Sight {
 }
 
 /// Take in what was read again for the spot shown.
-pub(crate) fn refresh(details: &mut Details, work: Option<&WorkSnapshot>) {
+pub(crate) fn refresh(details: &mut Details, work: Option<Work<'_>>) {
     let now = work.map(|w| (w.seq, details.drill.spot()));
     if now.is_none() || details.refreshed == now {
         return;
@@ -1915,7 +1907,7 @@ pub(crate) mod tests {
     }
 
     fn entries_of(run: &Scenario) -> Option<Listing> {
-        entry_listing(&run.state().details, run.state().hosts.own().work.as_ref())
+        entry_listing(&run.state().details, run.state().hosts.own_work())
     }
 
     #[test]
@@ -2511,13 +2503,7 @@ pub(crate) mod tests {
             .send(shown(Some("a"), None))
             .send_all([Msg::DetailsKey(Key::Down), Msg::DetailsKey(Key::Open)]);
         assert_eq!(opened.state().details.drill.agent(), Some("toolu_1"));
-        assert!(
-            opened_agent(
-                &opened.state().details,
-                opened.state().hosts.own().work.as_ref()
-            )
-            .is_some()
-        );
+        assert!(opened_agent(&opened.state().details, opened.state().hosts.own_work()).is_some());
         let scrolled = opened.send(Msg::DetailsKey(Key::Down));
         assert_eq!(local(&scrolled), [Effect::ScrollDetails(Scroll::Down)]);
         let gone = scrolled.event(patch(2).change(DetailsChange::Links {
@@ -2611,11 +2597,7 @@ pub(crate) mod tests {
             Msg::DetailsKey(Key::Open),
         ]);
         assert_eq!(opened.state().details.drill.task(), Some("b"));
-        let detail = opened_task(
-            &opened.state().details,
-            opened.state().hosts.own().work.as_ref(),
-        )
-        .unwrap();
+        let detail = opened_task(&opened.state().details, opened.state().hosts.own_work()).unwrap();
         assert_eq!(
             (detail.tree.as_str(), detail.task.title.as_str()),
             ("Goal", "B")
@@ -2836,11 +2818,7 @@ pub(crate) mod tests {
                         .with(|w| w.agents = with_usage(Agent::Claude, usage_of.is_some())),
                 )
                 .send(shown(Some("a"), None));
-            let got = usage(
-                &run.state().details,
-                run.state().hosts.own().work.as_ref(),
-                0,
-            );
+            let got = usage(&run.state().details, run.state().hosts.own_work(), 0);
             assert_eq!(
                 (got.len(), got[0].context()),
                 (count, context),
@@ -2941,7 +2919,7 @@ pub(crate) mod tests {
                 models: false,
             },
         );
-        let got = usage(&d, run.state().hosts.own().work.as_ref(), 0);
+        let got = usage(&d, run.state().hosts.own_work(), 0);
         let labels: Vec<_> = got.iter().map(|g| g.label.as_str()).collect();
         assert_eq!(labels, ["Context", "Week"]);
 
@@ -3039,7 +3017,7 @@ pub(crate) mod tests {
                 worktree: "/w".into(),
                 read: files,
             }));
-        let change = working_copy(&run.state().details, run.state().hosts.own().work.as_ref());
+        let change = working_copy(&run.state().details, run.state().hosts.own_work());
         assert_eq!(
             change.and_then(|v| v.revision).map(|r| r.short),
             Some("x".into())
@@ -3083,7 +3061,7 @@ pub(crate) mod tests {
             .event(patch(3).change(branch_read("second")));
         let place = shown_place(
             &run.state().details,
-            run.state().hosts.own().work.as_ref(),
+            run.state().hosts.own_work(),
             None,
             None,
         );
@@ -3112,7 +3090,7 @@ pub(crate) mod tests {
         }));
         let place = shown_place(
             &detached.state().details,
-            detached.state().hosts.own().work.as_ref(),
+            detached.state().hosts.own_work(),
             None,
             None,
         );
@@ -3224,7 +3202,7 @@ pub(crate) mod tests {
     fn the_lightbox_holds_the_images_of_resources_in_their_order() {
         let file = Tab::Viewer(here(), "/w/plot.png".into());
         let run = with_images();
-        let work = run.state().hosts.work(&here());
+        let work = run.state().hosts.whole(&here());
         assert_eq!(
             images(&run.state().details, work, true),
             [drawn_tab(), file]
@@ -4014,7 +3992,7 @@ pub(crate) mod tests {
             .collect();
         assert_eq!(summaries, ["add a test", "fix the login"]);
         let opened = run.send(Msg::DetailsKey(Key::Open));
-        let work = opened.state().hosts.own().work.as_ref();
+        let work = opened.state().hosts.own_work();
         assert_eq!(
             opened_prompt(&opened.state().details, work).map(|p| p.turn),
             Some(2)

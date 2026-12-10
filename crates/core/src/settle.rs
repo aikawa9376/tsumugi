@@ -379,14 +379,14 @@ fn details_usage(state: &mut ViewState, _: &mut Vec<Effect>) {
 /// The overview's About tells of the session shown as the settings name its
 /// profile, and of the workspace and worktree it works in.
 fn details_about(state: &mut ViewState, _: &mut Vec<Effect>) {
-    let work = state.hosts.work(&content::shown_environment(state));
+    let work = state.hosts.whole(&content::shown_environment(state));
     let d = &state.details;
-    let about = details::shown_session(d, work)
+    let about = details::shown_session(d, work.map(|w| w.work()))
         .map(|s| {
             let stats = details::stats(d, work).unwrap_or_default();
             let worktree = d.shown.worktree.as_deref();
             let workspace = worktree
-                .and_then(|w| tree::listed(work).workspace_of(w))
+                .and_then(|w| tree::listed(work.map(|w| w.work())).workspace_of(w))
                 .map(|w| w.root.as_path());
             let mut facts =
                 details::about_facts(s, &stats, &state.config.settings, workspace, worktree);
@@ -414,7 +414,7 @@ fn details_about(state: &mut ViewState, _: &mut Vec<Effect>) {
 /// What the host read again for the spot the details panel shows moves its
 /// selection along, or steps back from a row opened that is gone.
 fn details_refreshed(state: &mut ViewState, _: &mut Vec<Effect>) {
-    let work = state.hosts.work(&content::shown_environment(state));
+    let work = state.hosts.whole(&content::shown_environment(state));
     details::refresh(&mut state.details, work);
 }
 

@@ -78,6 +78,70 @@ impl WorkSnapshot {
     }
 }
 
+impl WorkSnapshot {
+    /// The work without what the host read for the details: those parts of
+    /// it that change when the user does something, not every second.
+    ///
+    /// Every field is named, so a part added to the work is placed on one
+    /// side or the other here.
+    pub fn without_details(&self) -> WorkSnapshot {
+        let WorkSnapshot {
+            seq,
+            agents,
+            profile_models,
+            details: _,
+            tree,
+            past,
+            pick,
+            place,
+            prompt,
+            config,
+            console,
+        } = self;
+        WorkSnapshot {
+            seq: *seq,
+            agents: agents.clone(),
+            profile_models: profile_models.clone(),
+            details: DetailsWork::default(),
+            tree: tree.clone(),
+            past: past.clone(),
+            pick: pick.clone(),
+            place: place.clone(),
+            prompt: prompt.clone(),
+            config: config.clone(),
+            console: console.clone(),
+        }
+    }
+
+    /// Whether `held`, a copy made by [`Self::without_details`], still tells
+    /// what this work does besides its details. The number of the last
+    /// change is not among them: a patch of the details alone moves it.
+    pub fn same_but_details(&self, held: &WorkSnapshot) -> bool {
+        let WorkSnapshot {
+            seq: _,
+            agents,
+            profile_models,
+            details: _,
+            tree,
+            past,
+            pick,
+            place,
+            prompt,
+            config,
+            console,
+        } = self;
+        *agents == held.agents
+            && *profile_models == held.profile_models
+            && *tree == held.tree
+            && *past == held.past
+            && *pick == held.pick
+            && *place == held.place
+            && *prompt == held.prompt
+            && *config == held.config
+            && *console == held.console
+    }
+}
+
 impl From<DetailsChange> for Change {
     fn from(change: DetailsChange) -> Self {
         Change::Details(change)
@@ -138,6 +202,56 @@ pub(crate) fn set<T: PartialEq>(slot: &mut T, value: T) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::SystemUsage;
+
+    fn metered(cpu: f32) -> SystemUsage {
+        SystemUsage {
+            cpu: Some(cpu),
+            gpu: None,
+            memory: None,
+            storage: None,
+            cpu_note: String::new(),
+            gpu_note: String::new(),
+            memory_note: String::new(),
+            storage_note: String::new(),
+        }
+    }
+
+    #[test]
+    fn a_copy_without_the_details_is_the_work_with_them_left_empty() {
+        let mut work = WorkSnapshot {
+            seq: Seq(7),
+            ..WorkSnapshot::default()
+        };
+        work.details.system = Some(metered(0.5));
+        work.tree.failing = Some("gone".into());
+
+        let copy = work.without_details();
+
+        assert_eq!(copy.details, DetailsWork::default());
+        assert_eq!(copy.seq, Seq(7));
+        assert_eq!(copy.tree, work.tree);
+    }
+
+    #[test]
+    fn work_that_differs_only_in_its_details_and_its_number_is_the_same_but_for_them() {
+        let mut work = WorkSnapshot::default();
+        let held = work.without_details();
+
+        work.details.system = Some(metered(0.5));
+        work.seq = work.seq.next();
+
+        assert!(work.same_but_details(&held));
+    }
+
+    #[test]
+    fn work_that_differs_in_any_other_part_is_not_the_same_but_for_its_details() {
+        let held = WorkSnapshot::default().without_details();
+        let mut changed = WorkSnapshot::default();
+        changed.tree.failing = Some("gone".into());
+
+        assert!(!changed.same_but_details(&held));
+    }
 
     #[test]
     fn setting_a_slot_to_what_it_holds_changes_nothing() {

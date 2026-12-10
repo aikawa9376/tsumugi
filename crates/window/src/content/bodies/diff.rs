@@ -24,10 +24,10 @@ fn files_of(
     worktree: &std::path::Path,
     rev: &Rev,
 ) -> Vec<Change> {
-    app.hosts
+    app.readings
         .read()
-        .work(environment)
-        .and_then(|w| w.details.repository(worktree, &Spot::Files(rev.clone())))
+        .get(environment)
+        .and_then(|d| d.repository(worktree, &Spot::Files(rev.clone())))
         .and_then(|r| match &r.listing {
             Ok(Listing::Files(files)) => Some(files.clone()),
             _ => None,
@@ -52,13 +52,10 @@ fn spliced(
             continue;
         };
         let whole = app
-            .hosts
+            .readings
             .read()
-            .work(environment)
-            .and_then(|w| {
-                w.details
-                    .repository(worktree, &Spot::Whole(rev.clone(), change.clone()))
-            })
+            .get(environment)
+            .and_then(|d| d.repository(worktree, &Spot::Whole(rev.clone(), change.clone())))
             .and_then(|r| match &r.listing {
                 Ok(Listing::Diff(whole)) => Some(whole.clone()),
                 _ => None,
@@ -107,10 +104,10 @@ pub(crate) fn DiffWindow(
         _ => None,
     };
     let stream = app
-        .hosts
+        .readings
         .read()
-        .work(&environment)
-        .and_then(|w| w.details.repository(&worktree, &Spot::Stream(rev.clone())))
+        .get(&environment)
+        .and_then(|d| d.repository(&worktree, &Spot::Stream(rev.clone())))
         .map(|r| r.listing.clone());
     let view = app.content.read().diff_views.of(&environment, &worktree);
     let unfolded = app
@@ -121,13 +118,10 @@ pub(crate) fn DiffWindow(
     // Difftastic's view of the file opened, while it is asked for and read.
     let structural = match (&spot, view.structural) {
         (Spot::Diff(rev, change) | Spot::Lines(rev, change), true) => app
-            .hosts
+            .readings
             .read()
-            .work(&environment)
-            .and_then(|w| {
-                w.details
-                    .repository(&worktree, &Spot::Diff(rev.clone(), change.clone()))
-            })
+            .get(&environment)
+            .and_then(|d| d.repository(&worktree, &Spot::Diff(rev.clone(), change.clone())))
             .and_then(|r| match &r.listing {
                 Ok(Listing::Diff(lines)) => Some(lines.clone()),
                 _ => None,
@@ -212,10 +206,10 @@ pub(crate) fn DiffWindow(
         }
     };
     let merge_base = app
-        .hosts
+        .readings
         .read()
-        .work(&environment)
-        .and_then(|w| w.details.repository(&worktree, &Spot::Branch))
+        .get(&environment)
+        .and_then(|d| d.repository(&worktree, &Spot::Branch))
         .and_then(|r| match &r.listing {
             Ok(Listing::Branch(b)) => b.comparison.merge_base.clone(),
             _ => None,

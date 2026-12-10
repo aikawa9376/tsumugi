@@ -575,3 +575,88 @@ fn a_browser_command_from_a_host_is_handed_to_the_window_with_the_environment_it
         );
     }
 }
+
+fn usage(cpu: f32) -> tsumugi_protocol::SystemUsage {
+    tsumugi_protocol::SystemUsage {
+        cpu: Some(cpu),
+        gpu: None,
+        memory: None,
+        storage: None,
+        cpu_note: String::new(),
+        gpu_note: String::new(),
+        memory_note: String::new(),
+        storage_note: String::new(),
+    }
+}
+
+#[test]
+fn what_the_host_read_for_the_details_changes_nothing_else_the_hosts_tell() {
+    let run = Scenario::new().event_from(here(), snapshot(1));
+    let held = run.state().hosts.without_details();
+    let readings = run.state().hosts.readings();
+
+    let run = run.event_from(
+        here(),
+        testing::patch(2).change(tsumugi_protocol::DetailsChange::System { usage: usage(0.5) }),
+    );
+
+    let hosts = &run.state().hosts;
+    assert!(hosts.same_but_details(&held));
+    assert!(!hosts.same_readings(&readings));
+    assert_eq!(
+        hosts.readings()[&here()]
+            .system
+            .as_ref()
+            .and_then(|s| s.cpu),
+        Some(0.5)
+    );
+}
+
+#[test]
+fn what_the_host_tells_besides_the_details_changes_nothing_they_read() {
+    let run = Scenario::new().event_from(here(), snapshot(1));
+    let held = run.state().hosts.without_details();
+    let readings = run.state().hosts.readings();
+
+    let run = run.event_from(
+        here(),
+        testing::patch(2).listed(testing::listed().session(session("a"))),
+    );
+
+    let hosts = &run.state().hosts;
+    assert!(!hosts.same_but_details(&held));
+    assert!(hosts.same_readings(&readings));
+}
+
+#[test]
+fn a_host_heard_from_for_the_first_time_changes_both_the_hosts_and_their_readings() {
+    let run = Scenario::new().event_from(here(), snapshot(1));
+    let held = run.state().hosts.without_details();
+    let readings = run.state().hosts.readings();
+
+    let run = run.event_from(there(), snapshot(1));
+
+    let hosts = &run.state().hosts;
+    assert!(!hosts.same_but_details(&held));
+    assert!(!hosts.same_readings(&readings));
+}
+
+#[test]
+fn the_hosts_without_the_details_read_with_their_readings_as_the_hosts_do() {
+    let run = Scenario::new().event_from(
+        here(),
+        testing::snapshot()
+            .seq(4)
+            .with(|w| w.details.system = Some(usage(0.25))),
+    );
+    let hosts = &run.state().hosts;
+    let apart = hosts.without_details();
+    let readings = hosts.readings();
+
+    assert_eq!(apart.work(&here()).map(|w| &w.details.system), Some(&None));
+    let joined = apart.joined(&here(), &readings).expect("work");
+    assert_eq!(joined.details.system, Some(usage(0.25)));
+    assert_eq!(joined.seq, hosts.work(&here()).unwrap().seq);
+    assert!(hosts.same_but_details(&apart));
+    assert!(hosts.same_readings(&readings));
+}

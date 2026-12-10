@@ -45,7 +45,14 @@ pub(crate) fn ConversationScreen(
         use_hook(|| std::rc::Rc::new(std::cell::Cell::new(command.peek().map_or(0, |c| c.seq))));
     let read = use_memo({
         let tab = tab.clone();
-        move || tsumugi_core::content::conversation_read(&app.hosts.read(), &tab).cloned()
+        move || {
+            tsumugi_core::content::conversation_read_joined(
+                &app.hosts.read(),
+                &app.readings.read(),
+                &tab,
+            )
+            .cloned()
+        }
     });
     let issue_numbers = use_memo({
         let environment = tab.environment().clone();
