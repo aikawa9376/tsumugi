@@ -1,9 +1,8 @@
 //! The things an agent is asked for from the Changes list and diff tabs, and the
-//! prompts and templates they are asked with. Two are answered once, as text
-//! the user reads and sends: a commit message and a pull request's title and
-//! body. Two are sessions the user sends: fixing what a hook refused, and
-//! resolving the files in conflict. Nothing here commits, pushes or runs
-//! anything.
+//! prompts and templates they are asked with. Commit messages and pull
+//! request drafts go into the prompt. Fixing a hook failure or resolving
+//! conflicts starts a session when sent. A guide summarizes the open diff
+//! and names its hunks in reading order.
 
 use serde::{Deserialize, Serialize};
 

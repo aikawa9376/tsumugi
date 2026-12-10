@@ -1,9 +1,10 @@
-//! The four AI actions of the Changes list, which ask an agent as the
+//! The AI actions of the Changes list and diff tabs, which ask an agent as the
 //! recipe of the repository says. Two write text into the prompt for the user
 //! to read, edit and send: a commit message and a pull request. Two put a new
 //! session's prompt in a draft in the worktree: fixing what a hook refused
 //! and resolving the files in conflict. Nothing here commits, pushes or
-//! sends: the user does, once they have read what was written.
+//! sends: the user does, once they have read what was written. A guide's
+//! checked result is shown in the diff tab.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};

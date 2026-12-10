@@ -1,4 +1,4 @@
-//! The recipes of the AI actions of the Changes list: which profile's agent
+//! The recipes of the AI actions of the Changes list and diff tabs: which profile's agent
 //! an action asks, the arguments it is run with and the template of the
 //! prompt, for every repository and, where it differs, for one.
 
@@ -47,8 +47,8 @@ pub struct RepositoryRecipe {
     pub template: String,
 }
 
-/// The agents asked for commit messages, pull requests, hook failures and
-/// conflicts, and how.
+/// The agents asked for commit messages, pull requests, review guides,
+/// hook failures and conflicts, and how.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct AiActionsSettings {
