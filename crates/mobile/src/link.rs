@@ -17,7 +17,7 @@ use tsumugi_model::{Agent, Session};
 use tsumugi_net::{Channel, Remote};
 use tsumugi_protocol::client::Frames;
 use tsumugi_protocol::{
-    Answer, Ask, Change, CommandsSight, DetailsChange, Event, Hello, KEEP_FILE,
+    Account, Answer, Ask, Change, CommandsSight, DetailsChange, Event, Hello, KEEP_FILE,
     MAX_KEPT_FILE_BYTES, MutationStamp, MutationState, PHONE_LOGIN, PROFILE_USAGE, PhoneLoginAsk,
     PromptChange, QUESTION_ANSWER, QUESTIONS_ANSWER, QUEUE_NOW, QuestionAnswer, QuestionReply,
     RemoteInfo, Request, SESSION_STATES, SPOKEN, SessionState, Sight, Version, WorkSnapshot, agree,
@@ -339,6 +339,8 @@ pub struct Shown {
     asked: Option<Sight>,
     /// Whether the Overview shows agent and system usage.
     usage: bool,
+    /// Whether the open session's details sheet shows its account's usage.
+    session_usage: bool,
     notifications_only: bool,
     syncing: bool,
     detail_changed: bool,
@@ -416,6 +418,33 @@ impl Shown {
         self.update_sight()
     }
 
+    /// Declare whether the open session's details sheet is reading the usage
+    /// of the account the session runs in.
+    pub fn show_session_usage(&mut self, shown: bool) -> Next {
+        if self.session_usage == shown {
+            return Next::Nothing;
+        }
+        self.session_usage = shown;
+        if self.syncing {
+            return Next::Nothing;
+        }
+        self.update_sight()
+    }
+
+    /// The account the open session runs in, when its agent has usage limits
+    /// to tell.
+    pub(crate) fn session_account(&self) -> Option<Account> {
+        let session = self.selected_session()?;
+        self.work
+            .agents
+            .of(session.agent)
+            .is_some_and(|facts| facts.usage_limits)
+            .then(|| Account {
+                agent: session.agent,
+                home: session.home.clone(),
+            })
+    }
+
     fn update_sight(&mut self) -> Next {
         if self.notifications_only {
             return Next::Tell;
@@ -426,6 +455,8 @@ impl Shown {
             self.usage,
         );
         wanted.commands = self.selected_session().map(sessions::command_sight);
+        // Only this account is read, not every login the Overview lists.
+        wanted.usage = self.session_usage.then(|| self.session_account()).flatten();
         if self.asked.as_ref() == Some(&wanted) {
             return Next::Tell;
         }
@@ -502,9 +533,19 @@ pub async fn watch(
     identity: &RemoteInfo,
     selection: Receiver<Option<String>>,
     usage: Receiver<bool>,
+    session_usage: Receiver<bool>,
     tell: impl FnMut(Option<&mut Shown>),
 ) -> LinkError {
-    watch_with_mode(remote, identity, selection, usage, false, tell).await
+    watch_with_mode(
+        remote,
+        identity,
+        selection,
+        usage,
+        session_usage,
+        false,
+        tell,
+    )
+    .await
 }
 
 pub(crate) async fn watch_with_mode(
@@ -512,6 +553,7 @@ pub(crate) async fn watch_with_mode(
     identity: &RemoteInfo,
     mut selection: Receiver<Option<String>>,
     mut usage: Receiver<bool>,
+    mut session_usage: Receiver<bool>,
     notifications_only: bool,
     mut tell: impl FnMut(Option<&mut Shown>),
 ) -> LinkError {
@@ -528,6 +570,7 @@ pub(crate) async fn watch_with_mode(
     let mut shown = Shown {
         session: selection.borrow_and_update().clone(),
         usage: *usage.borrow_and_update(),
+        session_usage: *session_usage.borrow_and_update(),
         notifications_only,
         syncing: true,
         ..Shown::default()
@@ -546,6 +589,12 @@ pub(crate) async fn watch_with_mode(
                     return LinkError::Lost("the phone stopped watching".into());
                 }
                 shown.show_usage(*usage.borrow_and_update())
+            }
+            shown_session_usage = session_usage.changed() => {
+                if shown_session_usage.is_err() {
+                    return LinkError::Lost("the phone stopped watching".into());
+                }
+                shown.show_session_usage(*session_usage.borrow_and_update())
             }
             event = async {
                 if syncing { work.next_timed().await } else { work.next().await }
@@ -1268,6 +1317,65 @@ mod tests {
         };
         assert!(sight.agents && sight.session.as_deref() == Some("opened"));
         assert_eq!(watching(shown.show_usage(false)), Some(false));
+    }
+
+    #[test]
+    fn the_account_of_the_open_session_alone_is_in_sight_while_its_sheet_shows_usage() {
+        use tsumugi_model::Agent;
+        use tsumugi_protocol::AgentFacts;
+
+        let facts = |agent, usage_limits| AgentFacts {
+            agent,
+            program: String::new(),
+            usage_url: None,
+            usage_limits,
+        };
+        let mut work = snapshot()
+            .seq(5)
+            .listed(
+                listed().sessions([
+                    session("claude")
+                        .agent(Agent::Claude)
+                        .profile("work", Some("/p/w")),
+                    session("cursor").agent(Agent::Cursor),
+                ]),
+            )
+            .build();
+        work.agents.agents = vec![facts(Agent::Claude, true), facts(Agent::Cursor, false)];
+        let mut shown = Shown::default();
+        shown.take(Event::Snapshot(Box::new(work)));
+        let watching = |next| match next {
+            Next::Ask(request) => match *request {
+                Request::Watch(sight) => *sight,
+                other => panic!("{other:?}"),
+            },
+            other => panic!("{other:?}"),
+        };
+
+        // Nothing is asked for until the sheet shows it.
+        let opened = watching(shown.select(Some("claude".into())));
+        assert_eq!(opened.usage, None);
+
+        let shown_usage = watching(shown.show_session_usage(true));
+        assert_eq!(
+            shown_usage.usage,
+            Some(Account {
+                agent: Agent::Claude,
+                home: Some("/p/w".into()),
+            })
+        );
+        // The Overview's reads and the machine's resources stay off.
+        assert!(!shown_usage.agents);
+        assert_eq!(shown_usage.system, Some(UsageSettings::NONE));
+        assert_eq!(shown.show_session_usage(true), Next::Nothing);
+
+        // An agent without usage limits is asked for nothing.
+        let cursor = watching(shown.select(Some("cursor".into())));
+        assert_eq!(cursor.usage, None);
+
+        shown.select(Some("claude".into()));
+        let closed = watching(shown.show_session_usage(false));
+        assert_eq!(closed.usage, None);
     }
 
     #[test]

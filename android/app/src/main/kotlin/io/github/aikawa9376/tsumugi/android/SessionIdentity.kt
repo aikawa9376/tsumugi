@@ -21,8 +21,12 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -45,6 +49,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.aikawa9376.tsumugi.core.SessionEntry
+import kotlinx.coroutines.delay
 
 /** How much of a long id stands in for a code the session never had. */
 private const val SHORT_ID = 8
@@ -196,7 +201,39 @@ private fun SessionDetailsSheet(session: SessionEntry, liveModel: String?, onClo
                     }
                 }
             }
+            SessionUsageSection(session)
         }
+    }
+}
+
+/** The usage of the login the session runs in, as the Overview lists it; nothing for an agent without limits. */
+@Composable
+private fun SessionUsageSection(session: SessionEntry) {
+    val source = LocalSessionUsage.current ?: return
+    // The work machine reads the login's limits only while the sheet is open.
+    DisposableEffect(Unit) {
+        source.show(true)
+        onDispose { source.show(false) }
+    }
+    val live = source.account != null
+    LaunchedEffect(live) {
+        while (live) {
+            source.refresh()
+            delay(PROFILES_REFRESH_MS)
+        }
+    }
+    var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(CLOCK_MS)
+            nowMs = System.currentTimeMillis()
+        }
+    }
+    val entry = sessionUsageEntry(session, source.account, source.profiles) ?: return
+    val row = sessionUsageRow(entry, source.accounts, nowMs)
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("Usage", Modifier.semantics { heading() }, style = MaterialTheme.typography.titleSmall)
+        ProfileUsageRow(row, nowMs)
     }
 }
 

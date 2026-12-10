@@ -3,6 +3,8 @@ package io.github.aikawa9376.tsumugi.android
 import io.github.aikawa9376.tsumugi.core.AccountUsage
 import io.github.aikawa9376.tsumugi.core.LimitTone
 import io.github.aikawa9376.tsumugi.core.ProfileUsage
+import io.github.aikawa9376.tsumugi.core.SessionAccount
+import io.github.aikawa9376.tsumugi.core.SessionEntry
 import io.github.aikawa9376.tsumugi.core.UsageLimit
 import io.github.aikawa9376.tsumugi.core.UsageProfileEntry
 import io.github.aikawa9376.tsumugi.core.UsageState
@@ -34,6 +36,37 @@ internal fun usageView(profiles: UsageProfiles, accounts: List<AccountUsage>, no
         if (profiles.profiles.isEmpty()) UsageView.Say("No profile of this machine has usage limits.")
         else UsageView.Rows(profileUsage(profiles.profiles, accounts, nowMs.toULong()))
 }
+
+/**
+ * The profile a session's details sheet shows the usage of: the one that has the session's login, or one worded
+ * as a profile that polls and is signed in while the profiles are not yet known, so that held limits show at
+ * once. None where the agent has no usage limits.
+ */
+internal fun sessionUsageEntry(session: SessionEntry, account: SessionAccount?, profiles: UsageProfiles): UsageProfileEntry? {
+    if (account == null) return null
+    val listed = (profiles as? UsageProfiles.Listed)?.profiles
+        ?.firstOrNull { it.agentKey == account.agent && it.home == account.home }
+    return listed ?: UsageProfileEntry(
+        id = session.session, name = session.profile.ifEmpty { session.agent }, agent = session.agent,
+        agentKey = account.agent, home = account.home, default = false, pollUsage = true, loggedOut = false,
+    )
+}
+
+/** The row of [sessionUsageEntry] with what the work machine told of its login. */
+internal fun sessionUsageRow(entry: UsageProfileEntry, accounts: List<AccountUsage>, nowMs: Long): ProfileUsage =
+    profileUsage(listOf(entry), accounts, nowMs.toULong()).single()
+
+/** What the session sheet needs to show its usage, which the sheet asks to be read while it is open. */
+internal class SessionUsageSource(
+    val account: SessionAccount?,
+    val profiles: UsageProfiles,
+    val accounts: List<AccountUsage>,
+    val show: (Boolean) -> Unit,
+    val refresh: suspend () -> Unit,
+)
+
+/** Where the sheets find [SessionUsageSource]; without one they show no usage. */
+internal val LocalSessionUsage = androidx.compose.runtime.staticCompositionLocalOf<SessionUsageSource?> { null }
 
 /** A bar's colour: blue under ordinary use, amber once the limit is high and red near it. */
 internal fun limitTone(tone: LimitTone): StatusTone = when (tone) {

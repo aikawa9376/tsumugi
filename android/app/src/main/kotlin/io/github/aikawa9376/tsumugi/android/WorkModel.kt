@@ -39,6 +39,7 @@ import io.github.aikawa9376.tsumugi.core.PromptFile
 import io.github.aikawa9376.tsumugi.core.PromptImage
 import io.github.aikawa9376.tsumugi.core.ReplyOutcome
 import io.github.aikawa9376.tsumugi.core.SessionDetail
+import io.github.aikawa9376.tsumugi.core.SessionAccount
 import io.github.aikawa9376.tsumugi.core.SessionEntry
 import io.github.aikawa9376.tsumugi.core.Standing
 import io.github.aikawa9376.tsumugi.core.SystemResource
@@ -90,6 +91,8 @@ data class Screen(
     /** The limits the work machine last told of each login, and the profiles they belong to. */
     val usage: List<AccountUsage> = emptyList(),
     val usageProfiles: UsageProfiles = UsageProfiles.Asking,
+    /** The login the open session runs in; none without usage limits to show. */
+    val sessionAccount: SessionAccount? = null,
     val systemResources: List<SystemResource>? = null,
     val loginAttempts: Map<String, LoginAttempt> = emptyMap(),
     val openingBot: Boolean = false,
@@ -270,6 +273,7 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
             null
         }
         watching?.showUsage(usageShown)
+        watching?.showSessionUsage(sessionUsageShown)
         // A first work may have been told before the watch was in hand.
         watching?.board()?.let { board -> state.update { if (it.watchId == screen.watchId) it.copy(board = board) else it } }
     }
@@ -285,7 +289,7 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
             machine = key, session = null, sessions = emptyList(), botProjects = emptyList(), board = null, detail = null,
             standing = null, asOfMs = null, watchId = watchId + 1, generation = null,
             agentLoginProfiles = null, workGeneration = null, usage = emptyList(), usageProfiles = UsageProfiles.Asking,
-            systemResources = null,
+            sessionAccount = null, systemResources = null,
         )
     }
 
@@ -296,6 +300,15 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
     fun showUsage(shown: Boolean) {
         usageShown = shown
         watching?.showUsage(shown)
+    }
+
+    /** Whether the open session's details sheet shows its login's usage, which a new watch declares again. */
+    private var sessionUsageShown = false
+
+    /** Request the open session's login usage while its details sheet is shown. */
+    fun showSessionUsage(shown: Boolean) {
+        sessionUsageShown = shown
+        watching?.showSessionUsage(shown)
     }
 
     suspend fun refreshUsageProfiles() {
@@ -414,6 +427,7 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
                         asOfMs = System.currentTimeMillis(), generation = generation, loginAttempts = attempts,
                         board = watching?.board() ?: screen.board,
                         usage = watching?.usage() ?: screen.usage,
+                        sessionAccount = watching?.sessionAccount(),
                         systemResources = systemResources,
                         workGeneration = workGeneration,
                         usageProfiles = screen.usageProfiles.takeIf { screen.workGeneration == workGeneration }

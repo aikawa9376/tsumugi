@@ -47,6 +47,25 @@ pub struct AccountUsage {
     pub unavailable: bool,
 }
 
+/// The login a session runs in, which its details sheet shows the usage of.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct SessionAccount {
+    /// The agent's key, which a profile of the agent names it by.
+    pub agent: String,
+    /// The folder of a profile's own the login is kept in; none for the
+    /// agent's own environment.
+    pub home: Option<String>,
+}
+
+impl From<Account> for SessionAccount {
+    fn from(account: Account) -> Self {
+        Self {
+            agent: account.agent.key().into(),
+            home: account.home.map(|h| h.to_string_lossy().into_owned()),
+        }
+    }
+}
+
 /// One resource of the work machine and its latest reading, when available.
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct SystemResource {

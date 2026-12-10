@@ -1,7 +1,9 @@
 package io.github.aikawa9376.tsumugi.android
 
 import io.github.aikawa9376.tsumugi.core.LimitTone
+import io.github.aikawa9376.tsumugi.core.SessionAccount
 import io.github.aikawa9376.tsumugi.core.UsageLimit
+import io.github.aikawa9376.tsumugi.core.UsageProfileEntry
 import io.github.aikawa9376.tsumugi.core.UsageState
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
@@ -20,6 +22,37 @@ class UsageModelTest {
         assertTrue(say(UsageProfiles.Asking).startsWith("Reading"))
         assertTrue(say(UsageProfiles.Failed("timed out")).endsWith("timed out"))
         assertEquals(3, setOf(UsageProfiles.TooOld, UsageProfiles.Listed(emptyList()), UsageProfiles.Asking).size)
+    }
+
+    private val claude = SessionAccount("claude", null)
+    private fun entry(pollUsage: Boolean = true, loggedOut: Boolean = false, home: String? = null) =
+        UsageProfileEntry("default", "Default", "Claude Code", "claude", home, true, pollUsage, loggedOut)
+    private fun sheetEntry(account: SessionAccount? = claude, profiles: UsageProfiles = UsageProfiles.Asking) =
+        sessionUsageEntry(testSession("s", profile = "Work"), account, profiles)
+
+    @Test
+    fun a_session_whose_agent_has_no_limits_has_no_usage_section() {
+        assertEquals(null, sheetEntry(account = null))
+        assertEquals(null, sheetEntry(account = null, profiles = UsageProfiles.Listed(listOf(entry()))))
+    }
+
+    @Test
+    fun before_the_profiles_are_known_the_sheet_treats_the_login_as_signed_in_and_polled_so_held_limits_show_at_once() {
+        for (profiles in listOf(UsageProfiles.Asking, UsageProfiles.TooOld, UsageProfiles.Failed("no answer"))) {
+            val entry = sheetEntry(profiles = profiles)!!
+            assertEquals("Work", entry.name)
+            assertEquals("claude", entry.agentKey)
+            assertTrue(entry.pollUsage && !entry.loggedOut)
+        }
+    }
+
+    @Test
+    fun the_sheet_takes_the_standing_of_the_listed_profile_that_has_the_session_s_login() {
+        val listed = UsageProfiles.Listed(listOf(entry(pollUsage = false), entry(loggedOut = true, home = "/p/w")))
+        assertEquals(false, sheetEntry(profiles = listed)!!.pollUsage)
+        assertEquals(true, sheetEntry(SessionAccount("claude", "/p/w"), listed)!!.loggedOut)
+        // No profile has this login, so none speaks for it.
+        assertEquals(true, sheetEntry(SessionAccount("claude", "/p/x"), listed)!!.pollUsage)
     }
 
     @Test
