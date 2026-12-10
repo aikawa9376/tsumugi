@@ -14,7 +14,7 @@ class SessionStatusTest {
             session("waiting", Prompt.AtWindow("waiting for input")) to "Waiting for input",
             session("waiting", Prompt.AtWindow("a login")) to "Waiting for a login",
             session("done", Prompt.Reply(3uL)) to "Waiting for your reply",
-            session("waiting", Prompt.Question(3uL, listOf(PendingQuestion("", "Which?", emptyList(), false)))) to "Choice needed",
+            session("waiting", Prompt.Question(3uL, listOf(PendingQuestion("", "Which?", emptyList(), false, true)))) to "Choice needed",
         )
         for ((entry, label) in cases) {
             assertEquals(SessionStatusInfo(label, StatusTone.Attention), sessionStatus(entry))
@@ -61,7 +61,7 @@ class SessionStatusTest {
 
     @Test
     fun a_choice_and_a_reply_are_worded_apart() {
-        val choice = Prompt.Question(3uL, listOf(PendingQuestion("", "Which?", emptyList(), false)))
+        val choice = Prompt.Question(3uL, listOf(PendingQuestion("", "Which?", emptyList(), false, true)))
         assertEquals("Choice needed", sessionStatus(session("waiting", choice)).label)
         assertEquals("Waiting for your reply", sessionStatus(session("done", Prompt.Reply(3uL))).label)
     }

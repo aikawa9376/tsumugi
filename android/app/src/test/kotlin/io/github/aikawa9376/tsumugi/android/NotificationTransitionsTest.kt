@@ -1,6 +1,7 @@
 package io.github.aikawa9376.tsumugi.android
 
 import io.github.aikawa9376.tsumugi.core.PendingPermission
+import io.github.aikawa9376.tsumugi.core.PendingQuestion
 import io.github.aikawa9376.tsumugi.core.Prompt
 import io.github.aikawa9376.tsumugi.core.SessionEntry
 import org.junit.Assert.assertEquals
@@ -80,6 +81,26 @@ class NotificationTransitionsTest {
         assertEquals(emptyList<SessionAlert>(), listing(input))
         assertEquals(emptyList<SessionAlert>(), listing(question))
         assertEquals(emptyList<SessionAlert>(), listing(input))
+    }
+
+    @Test
+    fun an_alert_already_posted_is_updated_quietly_when_its_question_arrives() {
+        val read = Prompt.Question(2uL, listOf(
+            PendingQuestion(
+                "Plan", "Which way?", emptyList(), multiple = false, allowsOwn = true,
+            ),
+        ))
+        val asking = question.copy(prompt = read)
+        // A question that enriches the initial baseline does not alert.
+        listing(input)
+        assertEquals(emptyList<SessionAlert>(), listing(asking))
+        listing(working)
+        assertEquals(1, listing(input).size)
+        val update = listing(asking).single()
+        assertEquals(read, update.question)
+        assertEquals("claude", update.agent)
+        assertEquals(true, update.update)
+        assertEquals(emptyList<SessionAlert>(), listing(asking))
     }
 
     @Test

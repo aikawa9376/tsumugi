@@ -25,6 +25,7 @@ use tsumugi_protocol::{
 };
 
 mod issues;
+pub(crate) mod review;
 
 pub use issues::{create_issue, edit_issue, hide_issue, move_issue};
 
@@ -211,13 +212,20 @@ impl Work {
     /// What the host answers `ask`, asked as the only ask on this
     /// connection.
     async fn ask(&mut self, ask: Ask) -> Result<Answer, LinkError> {
+        self.ask_with_timeout(ask, STEP).await
+    }
+
+    async fn ask_with_timeout(&mut self, ask: Ask, timeout: Duration) -> Result<Answer, LinkError> {
         self.send(&Request::Ask {
             asked: 1,
             ask: Box::new(ask),
         })
         .await?;
         loop {
-            if let Event::Answer { asked: 1, answer } = self.next_timed().await? {
+            if let Event::Answer { asked: 1, answer } = tokio::time::timeout(timeout, self.next())
+                .await
+                .map_err(|_| LinkError::Lost("the work host did not answer".into()))??
+            {
                 return Ok(answer);
             }
         }
@@ -333,6 +341,7 @@ fn history_reply(event: Event, asked: u64, project: &Path) -> Option<Vec<String>
 /// What the work host shows, as the phone keeps it.
 #[derive(Debug, Default)]
 pub struct Shown {
+    pub(crate) review_supported: bool,
     work: WorkSnapshot,
     session_states: Option<Vec<SessionState>>,
     session: Option<String>,
@@ -342,6 +351,7 @@ pub struct Shown {
     /// Whether the open session's details sheet shows its account's usage.
     session_usage: bool,
     notifications_only: bool,
+    reads_questions: bool,
     syncing: bool,
     detail_changed: bool,
 }
@@ -480,15 +490,15 @@ impl Shown {
         &self.work
     }
 
+    pub(crate) fn entries(&self) -> Vec<SessionEntry> {
+        sessions::sessions_with_questions(&self.work, self.reads_questions)
+    }
+
     pub fn notification_sessions(&self) -> Option<Vec<SessionEntry>> {
         if let Some(states) = &self.session_states {
             Some(sessions::notification_sessions(states))
         } else {
-            self.work
-                .tree
-                .listed
-                .as_ref()
-                .map(|_| sessions::sessions(&self.work))
+            self.work.tree.listed.as_ref().map(|_| self.entries())
         }
     }
 
@@ -569,10 +579,12 @@ pub(crate) async fn watch_with_mode(
         return watch_session_states(&mut work, tell).await;
     }
     let mut shown = Shown {
+        review_supported: review::supported(work.version),
         session: selection.borrow_and_update().clone(),
         usage: *usage.borrow_and_update(),
         session_usage: *session_usage.borrow_and_update(),
         notifications_only,
+        reads_questions: work.version >= tsumugi_protocol::QUESTION_DETAILS,
         syncing: true,
         ..Shown::default()
     };
@@ -735,6 +747,9 @@ fn answer(
     wait: u64,
     replies: Vec<QuestionReply>,
 ) -> Result<Request, String> {
+    if agent != Agent::Claude && version < tsumugi_protocol::QUESTION_DETAILS {
+        return Err("the work machine is too old to answer this dialog from a phone".into());
+    }
     let ask = if version >= QUESTIONS_ANSWER {
         Ask::AnswerQuestions {
             session: session.into(),
@@ -1203,6 +1218,8 @@ mod tests {
     #[cfg(unix)]
     mod images;
     mod issues;
+    #[cfg(unix)]
+    mod review_gateway;
     use tsumugi_model::State;
     use tsumugi_model::testing::session;
     use tsumugi_protocol::testing::{listed, patch, snapshot};
@@ -2051,6 +2068,33 @@ mod tests {
             .is_err()
         );
     }
+    #[test]
+    fn another_agents_answer_needs_a_work_machine_that_reads_questions() {
+        let replies = vec![reply(false, 3, &[1], None)];
+        for agent in [Agent::Codex, Agent::Pi] {
+            assert!(
+                answer(
+                    tsumugi_protocol::PERMISSION_ANSWER,
+                    "a",
+                    agent,
+                    7,
+                    replies.clone()
+                )
+                .is_err()
+            );
+            assert!(
+                answer(
+                    tsumugi_protocol::QUESTION_DETAILS,
+                    "a",
+                    agent,
+                    7,
+                    replies.clone()
+                )
+                .is_ok()
+            );
+        }
+    }
+
     #[test]
     fn a_permission_answer_names_the_session_wait_and_request_it_answers() {
         let Request::Ask { ask, .. } = permission_answer(

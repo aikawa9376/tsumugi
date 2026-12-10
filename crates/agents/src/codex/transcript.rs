@@ -7,7 +7,7 @@ use crate::links::{Collector, Links};
 use serde_json::{Value, json};
 
 use crate::ConversationReader;
-use crate::tail::{Follow, Tail};
+use crate::tail::{Follow, Tail, file_stamp};
 
 pub(super) fn thread_id(id: &str) -> bool {
     id.len() == 36
@@ -441,6 +441,10 @@ impl Follow for Transcript {
 }
 
 impl ConversationReader for Transcript {
+    fn stamp(&self) -> Option<u64> {
+        file_stamp(&self.path)
+    }
+
     fn messages(&self) -> Vec<tsumugi_model::conversation::Message> {
         self.found.messages()
     }
@@ -914,6 +918,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let id = "01234567-89ab-cdef-0123-456789abcdef";
         let mut reader = Transcript::open(dir.path().into(), id.into(), dir.path(), dir.path());
+        assert_eq!(reader.stamp(), None);
         assert!(reader.read().is_empty());
         let folder = dir.path().join("sessions/2026/10/20");
         std::fs::create_dir_all(&folder).unwrap();
@@ -925,9 +930,14 @@ mod tests {
         )
         .unwrap();
         assert_eq!(reader.read().urls[0].target, "https://own.example");
+        let first = reader.stamp().unwrap();
+        assert_eq!(reader.stamp(), Some(first));
+        append(&path, &message("user", "more"));
+        assert_ne!(reader.stamp().unwrap(), first);
         let archive = dir.path().join("archived_sessions");
         std::fs::create_dir(&archive).unwrap();
         std::fs::rename(&path, archive.join(path.file_name().unwrap())).unwrap();
+        assert_eq!(reader.stamp(), None);
         assert_eq!(reader.read().urls.len(), 1);
         assert_eq!(reader.read().urls[0].target, "https://own.example");
     }

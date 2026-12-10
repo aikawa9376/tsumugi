@@ -32,6 +32,9 @@
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="Monitor the user's paired work machines for agent session waits and turn completion while the app is closed" />
         </service>
+        <receiver
+            android:name=".SessionQuestionReceiver"
+            android:exported="false" />
         <provider
             android:name=".PromptCameraProvider"
             android:authorities="${applicationId}.prompt-camera"

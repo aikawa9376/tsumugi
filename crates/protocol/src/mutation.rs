@@ -37,6 +37,8 @@ impl Ask {
                 | Self::Review { .. }
                 | Self::LineThreads { .. }
                 | Self::Viewed { .. }
+                | Self::ReviewGuide { .. }
+                | Self::ReadMobileReview { .. }
                 | Self::Written { .. }
                 | Self::Picture { .. }
                 | Self::DiffPicture { .. }

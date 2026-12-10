@@ -131,12 +131,10 @@ original order, and the session's recorded timeline, including task status,
 progress and changes. What appears depends on what the session and its agent
 recorded.
 
-The conversation and the timeline are two pages of the open session. Icon
-buttons beside the workers the session opened switch between them, and so does
-swiping the content sideways; content that scrolls sideways itself, such as a
-code block, takes the drag first. Each page keeps its scroll position while the
-other is shown. The buttons are named Conversation and Timeline, and the one
-shown is announced as selected.
+Icon buttons beside the workers switch between the session's pages, and so
+does swiping the content sideways. Content that scrolls sideways itself,
+such as a code block, takes the drag first. Each page keeps its scroll
+position while you read another.
 
 Swiping right on the conversation, past its left edge, goes back one level: to
 the session that opened it when it is a worker, and to the list of sessions
@@ -182,20 +180,19 @@ an older one leaves the words.
 
 A question with options that Claude Code asks is drawn in the conversation as
 its question and numbered options, and afterwards with what was answered.
-While the session waits on questions with options, the app shows each
-question with its options and a field for words of your own. A question that
-takes one option shows its options as buttons; one that takes several shows
-them as checkboxes, which you tick before you go on. A call that asks several
-questions is answered one question after another, with each answer kept until
-the last is chosen, and then sent at once; the work host presses it into the
-session's dialog question by question and submits the dialog. The question is
-shown even when Claude Code has not written its call in the conversation, as
-the work host takes it from the call Claude Code told it of as it asked. A
-session started before the work host was updated is shown it only once the
-conversation holds the call. A question
-without options is answered at a window; the session says so. A work machine
-too old for the answer says so when you send it, and the question stays to be
-answered at a window.
+While the session waits on supported questions with options, the app shows
+the choices read by the work machine. A question that takes one option shows
+buttons, and one that takes several shows checkboxes. Where the question
+accepts words of your own, the app also shows a field for them. A call that
+asks several questions is answered one question after another and sent once
+the last is answered.
+
+The phone offers Claude Code's questions even when the hook has reported a
+question ahead of the conversation. It also offers Codex's supported
+tool choice questions and the rate-limit model choice. The rate-limit
+choice offers only its buttons. Unrecognized, incomplete or text-only
+dialogues are answered at a window. An older work machine can still offer the
+Claude Code questions it reports through the conversation.
 
 A permission dialog that Claude Code opens is shown the same way: the tool it
 asks to run and the command, file or address it is to act on, in full, with
@@ -210,6 +207,26 @@ window meanwhile, or a newer one stands in its place, the answer is refused and
 the session shows the dialog that stands. A permission dialog of Codex, and one
 the work machine has not been told what it asks about, is answered at a window;
 the session says so.
+
+## Reviewing the session's changes
+
+A session in a Git worktree has a Review page on a work host that supports
+[mobile review](work-protocol.md#mobile-review). Its button shows the number
+of changed files. The change is the worktree against its branch's base, or
+its uncommitted changes when there is no base to compare with.
+
+Review opens on the saved [guide](review.md#guided-review), with its summary,
+freshness and selected hunks. You can generate a guide using the work host's
+recipe and regenerate a stale guide. The file list is always available. It
+shows the size of each change and lets you mark a file Viewed. A wide review
+pane shows the guide sections or files beside the selected diff.
+
+Tap a numbered line to write a comment. Draft text stays with its line while
+you browse the change. Saved comments and agent notes appear alongside their
+lines and are shared with the desktop. Outdated remarks remain readable.
+You can delete your comments and preview all unresolved comments together
+before sending them to this session. Delivery keeps the comments and marks
+the versions that were sent.
 
 ## Agent sign-in
 
@@ -434,6 +451,21 @@ all work machines. The notification uses the same session states as the
 badges and skips the session you're viewing in the foreground. Tap an alert to
 open that session on its work machine.
 
+A choice question that the work machine shares includes its text in the
+expanded alert. A short single-choice question can offer its options as
+buttons. A question that accepts your own words can offer **Reply**, which
+opens a text field in the shade. Tap the alert to answer in the app when the
+shade cannot offer the answer you want. When three options fill the action
+slots, tap the alert to answer in your own words. The alert is private and answers
+require the device to be unlocked. Android 12 and later can prompt you to
+unlock from the shade.
+
+The phone sends an answer for the question shown in the alert only while that
+question is still current. The alert briefly confirms a sent answer. If the
+phone cannot send or confirm it, the alert says so and still opens the
+session. An alert without a question from the work machine still opens the
+session, including alerts for permission requests.
+
 The service waits for a network when the phone is offline and reconnects over
 the available route with increasing delays after failures. Android can delay
 delivery in Doze. Alerts reflect the session states the app sees through the
@@ -524,6 +556,13 @@ using the same signing key to begin receiving updates.
 - a new numbered wait can notify after a reconnect
 - a selected foreground session stays quiet without deferring an alert
 - notification targets keep the machine and session together
+- a notification session carries the active question and the agent that can answer it
+- an answer from an alert is refused if the stream shows a different wait
+- an alert already posted is updated quietly when the question for its wait arrives
+- a single-choice notification offers a numbered action for each of up to three options
+- several questions, multiple choice and more than three options offer no option buttons
+- a single question that accepts words can offer a reply action
+- three option buttons leave the alert tap to open the app for an answer in your own words
 - the notification watch leaves conversation and usage reads to the foreground client
 - availability is lost only when the current default network is lost
 
@@ -596,7 +635,14 @@ using the same signing key to begin receiving updates.
 - a waiting task with no session is not tappable
 - a standing is told in words as well as color
 - a host that does not speak the rollup is shown the session's timeline alone
-- the detail has a conversation page then a timeline page, and an index beyond them keeps the nearest
+- the detail offers Review after the conversation and timeline only when supported
+- a work host negotiating version 38 or 39 receives no mobile review asks
+- the phone reads the same change, guide, and Viewed marks as the desktop
+- review line numbering, word marks and syntax highlighting preserve Unicode
+- guide sections put core and supporting changes first and start glue and tests folded
+- a guide item shows only its referenced hunks, with whole files available separately
+- comment drafts stay with their change, file, side and line until saved
+- review sending keeps comments and marks only the unchanged versions that were delivered
 - dictation appends the first usable result and preserves the existing draft
 - dictation respects existing whitespace and leaves a draft alone without a result
 - updates are served only to paired clients without consulting the work host
@@ -646,6 +692,11 @@ using the same signing key to begin receiving updates.
 - a question waiting on the user is offered with its options, one question or several
 - a question Claude Code told the work host of and left out of the conversation is offered all the same, and only while it waits
 - a question that arrives as an append to the conversation is offered at once
+- the phone uses the question the work host read for the same wait
+- a work machine without question details leaves another agent's dialog at the window and takes no answer for it
+- a question left from an earlier wait or a session no longer waiting for input is not offered
+- sending one answer does not hold the next question's controls
+- a choice-only question shows only the choice controls and discards stale free text
 - a question the phone cannot press is left to a window
 - a question that takes several options is answered by ticking options, and one that takes one by choosing one
 - a call's questions are answered in turn and sent once the last is chosen

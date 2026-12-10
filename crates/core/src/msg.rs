@@ -540,6 +540,25 @@ pub enum Msg {
         action: tsumugi_model::AiAction,
         result: Result<String, String>,
     },
+    /// Read the saved guide and its freshness for the change in the tab.
+    ReadReviewGuide {
+        environment: EnvironmentId,
+        worktree: PathBuf,
+        rev: tsumugi_model::repository::Rev,
+    },
+    /// Ask the review recipe's agent to write or replace the saved guide.
+    GenerateReviewGuide {
+        environment: EnvironmentId,
+        worktree: PathBuf,
+        rev: tsumugi_model::repository::Rev,
+    },
+    ReviewGuideRead {
+        environment: EnvironmentId,
+        worktree: PathBuf,
+        rev: tsumugi_model::repository::Rev,
+        request: u64,
+        result: Result<Option<Box<tsumugi_model::review::JudgedGuide>>, String>,
+    },
     /// The commit of `message` in `worktree` was refused, saying `output`.
     CommitRefused {
         environment: tsumugi_model::EnvironmentId,
