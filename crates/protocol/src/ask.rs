@@ -576,6 +576,12 @@ pub enum Ask {
     CleanupEntries {
         repository: PathBuf,
     },
+    /// Set or remove Tsumugi's Git lock on a linked worktree. A client can
+    /// ask this of a host that speaks [`crate::WORKTREE_PIN`].
+    SetWorktreePinned {
+        path: PathBuf,
+        pinned: bool,
+    },
     /// Delete the worktree at `path`; one with changes only when `force`,
     /// and its branch as `branch` says.
     DeleteWorktree {

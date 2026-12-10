@@ -24,7 +24,7 @@ pub async fn all(at: &Path) -> Result<Vec<Entry>> {
         .map(|(index, found)| Entry {
             path: found.path,
             branch: found.branch,
-            locked: found.locked,
+            locked: found.lock.is_some(),
             main: index == 0,
         })
         .collect())
