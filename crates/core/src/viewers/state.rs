@@ -423,8 +423,8 @@ mod tests {
         assert!(!bound.is_empty());
         for (_, keys, name) in bound {
             let action: Action = name.parse().unwrap();
-            // Moving focus and switching a document to Neovim belong to the window, and opening a pull request to
-            // the browser.
+            // The window owns focus, transfers to other viewers and the
+            // request for the AI recipe of the diff tab's change.
             if matches!(
                 action,
                 Action::KeysHelp
@@ -433,6 +433,7 @@ mod tests {
                     | Action::TreeFocus
                     | Action::WindowNext
                     | Action::WindowPrev
+                    | Action::ReviewGuide
             ) {
                 continue;
             }

@@ -411,11 +411,19 @@ mod guide_tests {
         let environment = EnvironmentId::new("remote");
         let worktree = PathBuf::from("/remote/project");
         let rev = Rev::Base("abc".into());
-        let run = Scenario::new().send(Msg::GenerateReviewGuide {
-            environment: environment.clone(),
-            worktree: worktree.clone(),
-            rev: rev.clone(),
-        });
+        let run = Scenario::new()
+            .send(Msg::OpenDiff {
+                environment: environment.clone(),
+                worktree: worktree.clone(),
+                spot: Spot::Stream(rev.clone()),
+                neovim: false,
+                line: None,
+            })
+            .send(Msg::Perform {
+                action: crate::actions::Action::ReviewGuide,
+                key: None,
+                probe: Default::default(),
+            });
         let request = run
             .last_effects()
             .iter()
