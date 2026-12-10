@@ -60,6 +60,7 @@ class ComposerPickerTest {
             rollup = null,
             queued = listOf("still queued"),
             model = null,
+            consumption = null,
             suggestions = emptyList(),
             commands = emptyList(),
         )

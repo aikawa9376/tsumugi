@@ -276,11 +276,13 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
         }
         watching?.showUsage(usageShown)
         watching?.showSessionUsage(sessionUsageShown)
+        watching?.showTaskUsage(taskUsageShown)
         // A first work may have been told before the watch was in hand.
         watching?.board()?.let { board -> state.update { if (it.watchId == screen.watchId) it.copy(board = board) else it } }
     }
 
     fun select(key: String) {
+        if (key != state.value.machine) taskUsageShown = null
         state.update { it.showMachine(key) }
         restartWatch()
     }
@@ -311,6 +313,13 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
     fun showSessionUsage(shown: Boolean) {
         sessionUsageShown = shown
         watching?.showSessionUsage(shown)
+    }
+
+    private var taskUsageShown: String? = null
+
+    fun showTaskUsage(task: String?) {
+        taskUsageShown = task
+        watching?.showTaskUsage(task)
     }
 
     suspend fun refreshUsageProfiles() {

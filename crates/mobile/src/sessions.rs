@@ -585,6 +585,7 @@ pub struct SessionDetail {
     /// The model its conversation reports, worded as its name; it can differ
     /// from the one the session was listed with when the user switched.
     pub model: Option<String>,
+    pub consumption: Option<crate::consumption::Consumption>,
     /// The prompts suggested for what the user says next, the agent's own
     /// first; none once the turn they are of has gone on.
     pub suggestions: Vec<String>,
@@ -718,6 +719,13 @@ fn suggestions(work: &WorkSnapshot, session: &Session) -> Vec<String> {
 
 pub(crate) fn detail(work: &WorkSnapshot, id: &str) -> Option<SessionDetail> {
     let session = find(work, id)?;
+    let stats = work
+        .details
+        .sessions
+        .get(id)
+        .and_then(|read| read.conversation.as_ref())
+        .filter(|read| read.id == session.session_id)
+        .map(|read| &read.stats);
     Some(SessionDetail {
         session: id.into(),
         conversation: transcript(work, session).map(|read| {
@@ -747,14 +755,10 @@ pub(crate) fn detail(work: &WorkSnapshot, id: &str) -> Option<SessionDetail> {
             .get(id)
             .and_then(|read| read.rollup.as_ref())
             .map(rollup::rollup),
-        model: work
-            .details
-            .sessions
-            .get(id)
-            .and_then(|read| read.conversation.as_ref())
-            .filter(|read| read.id == session.session_id)
-            .and_then(|read| read.stats.model.as_deref())
+        model: stats
+            .and_then(|stats| stats.model.as_deref())
             .and_then(model_name),
+        consumption: stats.and_then(crate::consumption::Consumption::conversation),
         suggestions: suggestions(work, session),
         commands: work
             .prompt
@@ -884,6 +888,41 @@ mod tests {
         assert_eq!(model_name(""), None);
         assert_eq!(model_name("  "), None);
         assert_eq!(model_name("opus").as_deref(), Some("Opus"));
+    }
+
+    #[test]
+    fn consumption_uses_the_current_transcript_and_preserves_reported_zeroes() {
+        let mut work = snapshot()
+            .listed(listed().sessions([session("a").session_id("now")]))
+            .build();
+        assert!(detail(&work, "a").unwrap().consumption.is_none());
+        let mut changed = |read: tsumugi_protocol::ConversationRead| {
+            work.details
+                .sessions
+                .entry("a".into())
+                .or_default()
+                .conversation = Some(read);
+            detail(&work, "a").unwrap().consumption
+        };
+        let mut report = tsumugi_protocol::ConversationRead {
+            id: "before".into(),
+            stats: tsumugi_model::ConversationStats {
+                model: Some("claude-opus-4-7".into()),
+                tokens: Some(tsumugi_model::Tokens {
+                    input: 1_000_000,
+                    output: 0,
+                    cached: None,
+                    cache_write: Some(0),
+                }),
+                ..Default::default()
+            },
+        };
+        assert!(changed(report.clone()).is_none());
+        report.id = "now".into();
+        let usage = changed(report).unwrap();
+        assert_eq!(usage.tokens.as_ref().unwrap().cache_write, Some(0));
+        assert_eq!(usage.tokens.as_ref().unwrap().cache_read, None);
+        assert_eq!(usage.estimated_cost.as_deref(), Some("$5.00"));
     }
 
     #[test]

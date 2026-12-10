@@ -40,6 +40,7 @@ pub struct IssueEntry {
     /// What the session that queued the task is called; none for a task the
     /// user started, which says nothing of the kind.
     pub requested_by: Option<String>,
+    pub consumption: Option<crate::consumption::Consumption>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
@@ -344,6 +345,11 @@ fn entry(work: &WorkSnapshot, issue: &LocalIssue) -> IssueEntry {
             .collect(),
         error: issue.error.clone(),
         requested_by: issue.requester.as_ref().map(|r| r.name.clone()),
+        consumption: work
+            .details
+            .task_usage
+            .get(&issue.id)
+            .map(crate::consumption::Consumption::task),
     }
 }
 
@@ -623,6 +629,33 @@ mod tests {
             bot: None,
             requester: None,
         }
+    }
+
+    #[test]
+    fn task_details_carry_only_the_consumption_the_work_host_read() {
+        let task = issue(
+            "t",
+            "/tasks/t",
+            Some("api"),
+            LocalIssueState::Running,
+            Priority::Normal,
+        );
+        let mut work = WorkSnapshot::default();
+        assert!(entry(&work, &task).consumption.is_none());
+        work.details.task_usage.insert(
+            "t".into(),
+            tsumugi_model::TaskUsage {
+                tokens: None,
+                estimated_cost: None,
+                without_tokens: 1,
+                unpriced: 0,
+            },
+        );
+        let seen = entry(&work, &task).consumption.unwrap();
+        assert_eq!(seen.without_tokens, 1);
+        assert_eq!(seen.unpriced, 0);
+        assert!(seen.tokens.is_none());
+        assert!(seen.estimated_cost.is_none());
     }
 
     fn workspace(root: &str, name: &str, scratch: bool) -> WorkspaceNode {

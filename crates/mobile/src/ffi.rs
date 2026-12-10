@@ -395,6 +395,7 @@ pub struct WorkWatch {
     selection: watch::Sender<Option<String>>,
     usage_shown: watch::Sender<bool>,
     session_usage_shown: watch::Sender<bool>,
+    task_usage_shown: watch::Sender<Option<String>>,
     update_routes: watch::Receiver<Option<Arc<UpdateRoute>>>,
     state: Arc<Mutex<WatchState>>,
 }
@@ -423,6 +424,11 @@ impl WorkWatch {
     /// account the session runs in.
     pub fn show_session_usage(&self, shown: bool) {
         self.session_usage_shown.send_replace(shown);
+    }
+
+    /// Say which task's details show its recorded consumption.
+    pub fn show_task_usage(&self, task: Option<String>) {
+        self.task_usage_shown.send_replace(task);
     }
 
     /// The account the open session runs in; none while not connected, with
@@ -829,6 +835,7 @@ impl Phone {
         let (selection, selected) = watch::channel(session);
         let (usage_shown, usage_wanted) = watch::channel(false);
         let (session_usage_shown, session_usage_wanted) = watch::channel(false);
+        let (task_usage_shown, task_usage_wanted) = watch::channel(None);
         let state = Arc::new(Mutex::new(WatchState::default()));
         let current = state.clone();
         let (candidate, update_routes) = watch::channel::<Option<Arc<UpdateRoute>>>(None);
@@ -872,9 +879,13 @@ impl Phone {
                             link::watch_with_mode(
                                 &remote,
                                 &target.identity,
-                                selected.clone(),
-                                usage_wanted.clone(),
-                                session_usage_wanted.clone(),
+                                link::Views {
+                                    selection: selected.clone(),
+                                    usage: usage_wanted.clone(),
+                                    session_usage: session_usage_wanted.clone(),
+                                    task_usage: (!notifications_only)
+                                        .then(|| task_usage_wanted.clone()),
+                                },
                                 notifications_only,
                                 |shown| {
                                     let Some(shown) = shown else {
@@ -1028,6 +1039,7 @@ impl Phone {
             selection,
             usage_shown,
             session_usage_shown,
+            task_usage_shown,
             update_routes,
             state,
         }))
