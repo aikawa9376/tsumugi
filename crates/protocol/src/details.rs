@@ -155,6 +155,9 @@ pub struct SessionRead {
     /// on none, and from a host that does not tell.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub permission: Option<crate::PermissionRequest>,
+    /// What the active question asks, while the host can identify it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub question: Option<crate::QuestionRead>,
     /// The prompts suggested for what the user says next.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub suggestions: Option<SuggestionsRead>,
@@ -334,6 +337,12 @@ pub enum DetailsChange {
         session: String,
         request: Option<crate::PermissionRequest>,
     },
+    /// What `session` asks, told only to clients that speak
+    /// [`crate::QUESTION_DETAILS`].
+    Question {
+        session: String,
+        question: Option<crate::QuestionRead>,
+    },
     /// What is suggested for `session`'s next prompt; none once it is not.
     Suggestions {
         session: String,
@@ -429,6 +438,9 @@ impl DetailsWork {
             }
             DetailsChange::TimelineRollup { session, rollup } => {
                 set(&mut self.session(session).rollup, rollup)
+            }
+            DetailsChange::Question { session, question } => {
+                set(&mut self.session(session).question, question)
             }
             DetailsChange::Permission { session, request } => {
                 set(&mut self.session(session).permission, request)
@@ -923,4 +935,14 @@ mod tests {
         assert!(read.rollup.is_none());
         assert!(!serde_json::to_string(&read).unwrap().contains("rollup"));
     }
+}
+
+#[cfg(test)]
+#[test]
+fn a_session_from_before_question_details_has_no_question() {
+    let read: SessionRead = serde_json::from_str(
+        r#"{"conversation":null,"context":null,"links":null,"thumbs":{},"notes":null,"processes":null,"timeline":[]}"#,
+    ).unwrap();
+    assert!(read.question.is_none());
+    assert!(!serde_json::to_string(&read).unwrap().contains("question"));
 }
