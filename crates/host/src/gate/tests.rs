@@ -26,6 +26,60 @@ fn words(list: &[&str]) -> Vec<String> {
     list.iter().map(ToString::to_string).collect()
 }
 
+#[tokio::test]
+async fn the_latest_gate_verdict_is_for_the_repository_and_commit_even_after_a_restart() {
+    let root = tempfile::tempdir().unwrap();
+    let gate = Gate::default();
+    let checked = key("abc");
+    let other_repository = Key {
+        primary: "/elsewhere/api".into(),
+        ..checked.clone()
+    };
+    let terminal = tsumugi_model::TerminalResourceId::new();
+    let failed = Report {
+        passed: false,
+        terminal: Some(terminal.to_string()),
+        ..passing("abc")
+    };
+    assert_eq!(gate.status(root.path(), &checked), Ok(GateStatus::NeverRun));
+    keep_status(root.path(), &checked, &Ok(failed)).unwrap();
+    assert_eq!(
+        Gate::default().status(root.path(), &checked),
+        Ok(GateStatus::Failed {
+            terminal: Some(terminal)
+        })
+    );
+    for other in [key("abcd"), other_repository] {
+        assert_eq!(gate.status(root.path(), &other), Ok(GateStatus::NeverRun));
+    }
+    keep_status(root.path(), &checked, &Ok(passing("abc"))).unwrap();
+    assert_eq!(gate.status(root.path(), &checked), Ok(GateStatus::Passed));
+}
+
+#[tokio::test]
+async fn a_rerun_takes_precedence_over_the_previous_result_while_it_is_running() {
+    let root = tempfile::tempdir().unwrap();
+    let gate = Gate::default();
+    let checked = key("abc");
+    keep_status(root.path(), &checked, &Ok(passing("abc"))).unwrap();
+
+    let release = Arc::new(tokio::sync::Notify::new());
+    let held = release.clone();
+    let active = gate
+        .request(
+            checked.clone(),
+            Duration::from_millis(50),
+            move || async move {
+                held.notified().await;
+                Err("could not start the Gate terminal".into())
+            },
+        )
+        .await;
+    assert_eq!(active.progress, Progress::Running);
+    assert_eq!(gate.status(root.path(), &checked), Ok(GateStatus::Running));
+    release.notify_one();
+}
+
 #[test]
 fn the_failed_tests_are_read_from_what_the_common_runners_print() {
     let log = "running 3 tests\n\

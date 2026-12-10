@@ -27,6 +27,7 @@ mod clone;
 mod logins;
 mod permission;
 mod question;
+mod readiness;
 
 use clone::{clone, cloned};
 use logins::{delete_login, login_standing, open_login, usage_profiles};
@@ -553,6 +554,9 @@ async fn answer(watched: &Watched, judged: &watch::Sender<Judged>, ask: Ask) -> 
                 }),
                 Err(text) => Err(text),
             }
+        }
+        Ask::Readiness { worktree } => {
+            Ok(Answer::Readiness(readiness::read(watched, worktree).await))
         }
         Ask::LineThreads { worktree } => tsumugi_vcs::github::line_threads(&worktree)
             .await
