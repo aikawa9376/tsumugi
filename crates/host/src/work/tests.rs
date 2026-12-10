@@ -1545,6 +1545,33 @@ fn a_window_that_speaks_an_older_version_is_not_sent_a_memory_tidy_among_the_sch
 }
 
 #[test]
+fn a_bot_schedule_is_sent_only_to_a_peer_that_reads_its_target() {
+    use tsumugi_model::{BotScheduleMode, ScheduleTarget};
+    use tsumugi_protocol::{BOT_SCHEDULE, PERMISSION_ANSWER};
+    let bot = keeps(
+        "bot",
+        ScheduleTarget::Bot {
+            bot: "b".into(),
+            mode: BotScheduleMode::Chat,
+        },
+    );
+    let queue = keeps("queue", ScheduleTarget::Queue);
+    let mut host = Host::default();
+    host.record([TreeChange::Schedules {
+        schedules: vec![queue.clone(), bot.clone()],
+    }]);
+    let old = host.handle(A, hello(&[PERMISSION_ANSWER.0]));
+    let new = host.handle(B, hello(&[BOT_SCHEDULE.0]));
+    assert_eq!(schedules(&old[1].1), ["queue"]);
+    assert_eq!(schedules(&new[1].1), ["queue", "bot"]);
+    let sent = host.record([TreeChange::Schedules {
+        schedules: vec![queue],
+    }]);
+    assert!(to(A, sent.clone()).is_empty());
+    assert_eq!(schedules(&to(B, sent)[0]), ["queue"]);
+}
+
+#[test]
 fn a_window_that_speaks_the_current_version_is_sent_every_schedule() {
     let tidy = keeps(
         "tidy",

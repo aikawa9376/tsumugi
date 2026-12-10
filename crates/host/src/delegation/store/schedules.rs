@@ -9,10 +9,11 @@
 
 use rusqlite::{OptionalExtension, Row, TransactionBehavior, params};
 use tsumugi_model::{
-    NewSchedule, RunOutcome, Schedule, ScheduleEdit, ScheduleRun, ScheduleTarget, SessionId,
+    BotScheduleMode, NewLocalIssue, NewSchedule, RunOutcome, Schedule, ScheduleEdit, ScheduleRun,
+    ScheduleTarget, SessionId, TryAs,
 };
 
-use super::{Code, Error, Result, Store, insert_tick};
+use super::{Code, Error, MESSAGE_COLUMNS, Message, Result, Store, insert_tick, read_message};
 
 /// How many times a schedule was due that it remembers.
 const KEPT_RUNS: i64 = 50;
@@ -57,9 +58,14 @@ impl Store {
                 ))
             };
         }
-        self.connection.execute(
+        let bot = match &new.target {
+            ScheduleTarget::Bot { bot, .. } => Some(bot.as_str()),
+            _ => None,
+        };
+        let inserted = self.connection.execute(
             "INSERT INTO schedules (id, name, prompt, dir, profile, timezone, cadence, target, enabled, grace_minutes)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 0, ?9)",
+             SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 0, ?9
+             WHERE ?10 IS NULL OR EXISTS (SELECT 1 FROM bots WHERE id = ?10)",
             params![
                 new.id,
                 new.name.trim(),
@@ -70,8 +76,12 @@ impl Store {
                 json(&new.cadence)?,
                 json(&new.target)?,
                 new.grace_minutes,
+                bot,
             ],
         )?;
+        if inserted == 0 {
+            return Err(Error::new(Code::NotFound, "The bot is gone"));
+        }
         Ok(())
     }
 
@@ -207,17 +217,34 @@ impl Store {
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
         let kept = transaction
             .query_row(
-                "SELECT timezone, cadence FROM schedules WHERE id = ?1",
+                &format!("SELECT {COLUMNS} FROM schedules s WHERE s.id = ?1"),
                 [id],
-                |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)),
+                schedule_row,
             )
             .optional()?;
-        let Some((timezone, cadence)) = kept else {
+        let Some((kept, _)) = kept else {
             return Err(Error::new(Code::NotFound, "The schedule is gone"));
         };
+        if let ScheduleTarget::Bot { mode, .. } = kept.target {
+            if edit.dir.is_some() {
+                return Err(Error::new(
+                    Code::Invalid,
+                    "A bot schedule uses the bot's location",
+                ));
+            }
+            if mode == BotScheduleMode::Chat && matches!(edit.profile, Some(Some(_))) {
+                return Err(Error::new(
+                    Code::Invalid,
+                    "A bot's Home Chat uses the bot's profile",
+                ));
+            }
+        }
         let new_cadence = edit.cadence.as_ref().map(json).transpose()?;
-        let retimed = edit.timezone.as_ref().is_some_and(|zone| *zone != timezone)
-            || new_cadence.as_ref().is_some_and(|c| *c != cadence);
+        let retimed = edit
+            .timezone
+            .as_ref()
+            .is_some_and(|zone| *zone != kept.timezone)
+            || edit.cadence.as_ref().is_some_and(|c| *c != kept.cadence);
         if let Some(name) = &edit.name {
             transaction.execute(
                 "UPDATE schedules SET name = ?2 WHERE id = ?1",
@@ -309,11 +336,14 @@ impl Store {
         let Some((schedule, cursor)) = found else {
             return Ok(None);
         };
-        if !schedule.enabled
-            || cursor >= due_ms
-            || !matches!(schedule.target, ScheduleTarget::Queue)
-        {
+        if !schedule.enabled || cursor >= due_ms || !schedule.target.queues_issue() {
             return Ok(None);
+        }
+        let destination = queue_destination(&transaction, &schedule)?;
+        if matches!(destination, QueueDestination::Gone) {
+            let run = pause_gone(&transaction, id, now_ms, bot_gone(&schedule))?;
+            transaction.commit()?;
+            return Ok(Some(run));
         }
         let late = now_ms.saturating_sub(due_ms);
         let grace = u64::from(schedule.grace_minutes) * 60_000;
@@ -327,10 +357,10 @@ impl Store {
                 )),
             )
         } else {
-            decide(&transaction, &schedule, ready)?
+            decide(&transaction, &schedule, &destination, ready)?
         };
         let issue = (outcome == RunOutcome::Queued)
-            .then(|| queue_issue(&transaction, &schedule))
+            .then(|| queue_issue(&transaction, &schedule, destination))
             .transpose()?;
         let run = ScheduleRun {
             due_ms,
@@ -370,13 +400,17 @@ impl Store {
         let Some((schedule, _)) = found else {
             return Err(Error::new(Code::NotFound, "The schedule is gone"));
         };
-        if !matches!(schedule.target, ScheduleTarget::Queue) {
-            return Err(Error::new(
-                Code::Invalid,
-                "This schedule ticks a session or starts a tidy; it queues no request",
-            ));
+        if !schedule.target.queues_issue() {
+            return Err(Error::new(Code::Invalid, "This schedule holds ticks"));
         }
-        let (outcome, note) = decide(&transaction, &schedule, ready)?;
+        let destination = queue_destination(&transaction, &schedule)?;
+        if matches!(destination, QueueDestination::Gone) {
+            let note = bot_gone(&schedule);
+            pause_gone(&transaction, id, now_ms, note.clone())?;
+            transaction.commit()?;
+            return Err(Error::new(Code::NotFound, note));
+        }
+        let (outcome, note) = decide(&transaction, &schedule, &destination, ready)?;
         if outcome != RunOutcome::Queued {
             return Err(Error::new(
                 if outcome == RunOutcome::SkippedBusy {
@@ -387,7 +421,7 @@ impl Store {
                 note.unwrap_or_default(),
             ));
         }
-        let issue = queue_issue(&transaction, &schedule)?;
+        let issue = queue_issue(&transaction, &schedule, destination)?;
         let run = ScheduleRun {
             due_ms: now_ms,
             at_ms: now_ms,
@@ -408,8 +442,7 @@ impl Store {
             .read_schedules()?
             .into_iter()
             .filter(|(schedule, _)| {
-                !matches!(schedule.target, ScheduleTarget::Queue)
-                    && (schedule.enabled || schedule.held_ms.is_some())
+                !schedule.target.queues_issue() && (schedule.enabled || schedule.held_ms.is_some())
             })
             .collect())
     }
@@ -436,7 +469,18 @@ impl Store {
                 }
             }
             ScheduleTarget::Tidy { .. } => {}
-            ScheduleTarget::Queue => {
+            ScheduleTarget::Bot {
+                bot,
+                mode: BotScheduleMode::Chat,
+            } => {
+                if bot_project(&transaction, bot)?.is_none() {
+                    let note = bot_gone(&schedule);
+                    pause_gone(&transaction, id, now_ms, note.clone())?;
+                    transaction.commit()?;
+                    return Err(Error::new(Code::NotFound, note));
+                }
+            }
+            _ => {
                 return Err(Error::new(
                     Code::Invalid,
                     "This schedule queues requests; it has no session to tick",
@@ -503,10 +547,136 @@ impl Store {
             cursor,
             (due_ms, now_ms),
             ready,
-            |t| insert_tick(t, recipient.id, &tick_body(&schedule)).map(|_| ()),
+            |t| insert_tick(t, recipient.id, &tick_body(&schedule), false).map(|_| ()),
+        )?
+        .0;
+        transaction.commit()?;
+        Ok(settled)
+    }
+
+    /// Settle a chat tick and return the time still held, if any. The caller
+    /// supplies a recipient only when the bot's Home Chat can take a turn.
+    pub fn settle_bot_chat(
+        &mut self,
+        id: &str,
+        due_ms: Option<u64>,
+        now_ms: u64,
+        recipient: Option<SessionId>,
+    ) -> Result<(Option<ScheduleRun>, Option<u64>)> {
+        let transaction = self
+            .connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let found = transaction
+            .query_row(
+                &format!("SELECT {COLUMNS} FROM schedules s WHERE s.id = ?1"),
+                [id],
+                schedule_row,
+            )
+            .optional()?;
+        let Some((schedule, cursor)) = found else {
+            return Ok((None, None));
+        };
+        let ScheduleTarget::Bot {
+            bot,
+            mode: BotScheduleMode::Chat,
+        } = &schedule.target
+        else {
+            return Ok((None, None));
+        };
+        if !schedule.enabled && schedule.held_ms.is_none() {
+            return Ok((None, None));
+        }
+        if bot_project(&transaction, bot)?.is_none() {
+            let run = pause_gone(&transaction, id, now_ms, bot_gone(&schedule))?;
+            transaction.commit()?;
+            return Ok((Some(run), None));
+        }
+        let recipient = match recipient {
+            Some(id) if !tick_waits(&transaction, id)? => {
+                super::session(&transaction, id)?.filter(|record| !record.ended)
+            }
+            _ => None,
+        };
+        let settled = settle_held(
+            &transaction,
+            &schedule,
+            cursor,
+            (due_ms, now_ms),
+            recipient.is_some(),
+            |t| {
+                let recipient = recipient.expect("only a ready Home Chat receives a tick");
+                insert_tick(
+                    t,
+                    recipient.id,
+                    &bot_tick_body(&schedule),
+                    crate::bots::scheduled_prompt_uses_terminal(recipient.agent),
+                )
+                .map(|_| ())
+            },
         )?;
         transaction.commit()?;
         Ok(settled)
+    }
+
+    /// A scheduled prompt that the inbox cannot deliver to this agent.
+    pub fn pending_bot_prompt(&self, id: SessionId) -> Result<bool> {
+        Ok(self.connection.query_row(
+            "SELECT EXISTS (SELECT 1 FROM messages WHERE recipient = ?1 AND delivered = 0 AND kind = 'bot_prompt')",
+            [id.to_string()],
+            |row| row.get(0),
+        )?)
+    }
+
+    /// Claim before typing. If the terminal host cannot confirm what it
+    /// typed, a repeat might start a second turn.
+    pub fn take_bot_prompt(&mut self, id: SessionId) -> Result<Option<Message>> {
+        self.connection
+            .query_row(
+                &format!(
+                    "UPDATE messages SET delivered = 1
+                 WHERE id = (SELECT id FROM messages
+                             WHERE recipient = ?1 AND delivered = 0 AND kind = 'bot_prompt'
+                             ORDER BY seq LIMIT 1)
+                   AND EXISTS (SELECT 1 FROM sessions WHERE id = ?1 AND ended = 0)
+                 RETURNING {MESSAGE_COLUMNS}"
+                ),
+                [id.to_string()],
+                read_message,
+            )
+            .optional()?
+            .transpose()
+    }
+
+    /// Record a failed open only if the tick that called for it is still held.
+    pub fn fail_bot_chat_open(
+        &mut self,
+        id: &str,
+        due_ms: u64,
+        at_ms: u64,
+        note: String,
+    ) -> Result<()> {
+        let transaction = self
+            .connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        if transaction.execute(
+            "DELETE FROM schedule_ticks WHERE schedule = ?1 AND held_ms = ?2",
+            params![id, due_ms as i64],
+        )? == 1
+        {
+            record(
+                &transaction,
+                id,
+                &ScheduleRun {
+                    due_ms,
+                    at_ms,
+                    outcome: RunOutcome::Failed,
+                    issue: None,
+                    note: Some(note),
+                },
+            )?;
+        }
+        transaction.commit()?;
+        Ok(())
     }
 
     /// Record that the time the schedule `id` just handed over could not be
@@ -570,11 +740,7 @@ impl Store {
             return Ok(None);
         }
         let Some(free) = bot_free(bot) else {
-            let note = format!(
-                "The bot is gone, so the schedule is paused; delete it with `tsumugi schedule remove {}`",
-                schedule.number
-            );
-            let run = pause_gone(&transaction, id, now_ms, note)?;
+            let run = pause_gone(&transaction, id, now_ms, bot_gone(&schedule))?;
             transaction.commit()?;
             return Ok(Some(run));
         };
@@ -585,7 +751,8 @@ impl Store {
             (due_ms, now_ms),
             free,
             |_| Ok(()),
-        )?;
+        )?
+        .0;
         transaction.commit()?;
         Ok(settled)
     }
@@ -611,7 +778,7 @@ fn pause_gone(
     Ok(run)
 }
 
-/// The held-tick rule both kinds of schedule that wait for their target
+/// The held-tick rule schedules that wait for their target
 /// follow: a time that comes due is held as the one tick in place of any
 /// held before it, handed over by `deliver` once `ready`, and a time missed
 /// past the grace is skipped. Says how a time was settled when one was.
@@ -622,7 +789,7 @@ fn settle_held(
     (due_ms, now_ms): (Option<u64>, u64),
     ready: bool,
     deliver: impl FnOnce(&rusqlite::Transaction<'_>) -> Result<()>,
-) -> Result<Option<ScheduleRun>> {
+) -> Result<(Option<ScheduleRun>, Option<u64>)> {
     let id = schedule.id.as_str();
     let mut held = schedule.held_ms;
     let mut settled = None;
@@ -675,7 +842,7 @@ fn settle_held(
             None => transaction.execute("DELETE FROM schedule_ticks WHERE schedule = ?1", [id])?,
         };
     }
-    Ok(settled)
+    Ok((settled, held))
 }
 
 fn schedule_row(row: &Row<'_>) -> rusqlite::Result<(Schedule, u64)> {
@@ -734,7 +901,7 @@ fn gone(schedule: &Schedule, code: &str) -> String {
 /// Whether a tick has not yet reached `recipient`.
 fn tick_waits(connection: &rusqlite::Connection, recipient: SessionId) -> Result<bool> {
     Ok(connection.query_row(
-        "SELECT EXISTS (SELECT 1 FROM messages WHERE recipient = ?1 AND kind = 'tick' AND delivered = 0)",
+        "SELECT EXISTS (SELECT 1 FROM messages WHERE recipient = ?1 AND kind IN ('tick', 'bot_prompt') AND delivered = 0)",
         [recipient.to_string()],
         |row| row.get(0),
     )?)
@@ -748,10 +915,60 @@ fn tick_body(schedule: &Schedule) -> String {
     )
 }
 
+fn bot_gone(schedule: &Schedule) -> String {
+    format!(
+        "The bot is gone, so the schedule is paused; delete it with `tsumugi schedule remove {}`",
+        schedule.number
+    )
+}
+
+fn bot_tick_body(schedule: &Schedule) -> String {
+    format!(
+        "schedule_tick\nschedule: #{} {}\n\nThis is a scheduled run. Keep only durable lessons under your normal memory rules. If the run finds something worth keeping, put a note in memory/journal/schedule-{}.md in your bot home.\n\n{}",
+        schedule.number, schedule.name, schedule.number, schedule.prompt
+    )
+}
+
+fn bot_project(connection: &rusqlite::Connection, bot: &str) -> Result<Option<(String, bool)>> {
+    Ok(connection.query_row(
+        "SELECT p.id, p.archived FROM bots b JOIN projects p ON p.id = b.project WHERE b.id = ?1",
+        [bot],
+        |row| Ok((row.get(0)?, row.get(1)?)),
+    ).optional()?)
+}
+
+enum QueueDestination<'a> {
+    Directory,
+    Project {
+        project: String,
+        bot: &'a str,
+        archived: bool,
+    },
+    Gone,
+}
+
+fn queue_destination<'a>(
+    transaction: &rusqlite::Transaction<'_>,
+    schedule: &'a Schedule,
+) -> Result<QueueDestination<'a>> {
+    let ScheduleTarget::Bot { bot, .. } = &schedule.target else {
+        return Ok(QueueDestination::Directory);
+    };
+    Ok(match bot_project(transaction, bot)? {
+        Some((project, archived)) => QueueDestination::Project {
+            project,
+            bot,
+            archived,
+        },
+        None => QueueDestination::Gone,
+    })
+}
+
 /// Whether the request can be queued now, and if not, why.
 fn decide(
     transaction: &rusqlite::Transaction<'_>,
     schedule: &Schedule,
+    destination: &QueueDestination<'_>,
     ready: std::result::Result<(), String>,
 ) -> Result<(RunOutcome, Option<String>)> {
     if let Err(problem) = ready {
@@ -771,25 +988,66 @@ fn decide(
             Some("The previous request of this schedule has not ended".into()),
         ));
     }
+    if matches!(
+        destination,
+        QueueDestination::Project { archived: true, .. }
+    ) {
+        return Ok((
+            RunOutcome::Failed,
+            Some("This project is archived and takes no new task".into()),
+        ));
+    }
     Ok((RunOutcome::Queued, None))
 }
 
-/// Queue the request as an ordinary issue that the schedule is named on, which
-/// then waits its turn in its directory as any other.
-fn queue_issue(transaction: &rusqlite::Transaction<'_>, schedule: &Schedule) -> Result<String> {
+/// Queue the issue and record its origin in the same transaction as the run.
+fn queue_issue(
+    transaction: &rusqlite::Transaction<'_>,
+    schedule: &Schedule,
+    destination: QueueDestination<'_>,
+) -> Result<String> {
     let id = SessionId::new().to_string();
-    transaction.execute(
-        "INSERT INTO local_issues (id, dir, title, body, state) VALUES (?1, ?2, ?3, ?4, 'queued')",
-        params![
-            id,
-            schedule.dir.to_string_lossy(),
-            schedule.name,
-            schedule.prompt
-        ],
-    )?;
+    let directory_profile = match destination {
+        QueueDestination::Directory => {
+            transaction.execute(
+                "INSERT INTO local_issues (id, dir, title, body, state) VALUES (?1, ?2, ?3, ?4, 'queued')",
+                params![id, schedule.dir.to_string_lossy(), schedule.name, schedule.prompt],
+            )?;
+            schedule.profile.as_deref()
+        }
+        QueueDestination::Project { project, bot, .. } => {
+            let task = NewLocalIssue {
+                dir: crate::projects::task_folder(&project, &id),
+                id: id.clone(),
+                title: schedule
+                    .name
+                    .chars()
+                    .take(tsumugi_model::project::TASK_TITLE_CHARS)
+                    .collect(),
+                body: schedule.prompt.clone(),
+                project: Some(project),
+                priority: Default::default(),
+                after: Vec::new(),
+                bot: Some(bot.to_owned()),
+            };
+            let worker = TryAs {
+                profile: schedule.profile.clone(),
+                model: None,
+            };
+            super::issues::insert_issue(
+                transaction,
+                &task,
+                &[],
+                Some((TryAs::default(), worker)),
+                None,
+            )?;
+            None
+        }
+        QueueDestination::Gone => return Err(Error::new(Code::NotFound, bot_gone(schedule))),
+    };
     transaction.execute(
         "INSERT INTO schedule_issues (issue, schedule, profile) VALUES (?1, ?2, ?3)",
-        params![id, schedule.id, schedule.profile],
+        params![id, schedule.id, directory_profile],
     )?;
     Ok(id)
 }
@@ -1232,6 +1490,233 @@ mod tests {
         store.hold_tick(&id, MINUTE).unwrap();
         let (_, held) = store.schedule_named(&id).unwrap();
         assert_eq!(held.held_ms, Some(MINUTE), "run now holds a tidy");
+    }
+
+    fn bot_schedule(store: &mut Store, mode: tsumugi_model::BotScheduleMode) -> String {
+        let mut schedule = new("Look around the project's repositories");
+        schedule.target = ScheduleTarget::Bot {
+            bot: "b1".into(),
+            mode,
+        };
+        schedule.dir = if mode == tsumugi_model::BotScheduleMode::Chat {
+            std::path::PathBuf::new()
+        } else {
+            schedule.dir
+        };
+        schedule.profile = (mode == tsumugi_model::BotScheduleMode::Task).then(|| "work".into());
+        let id = schedule.id.clone();
+        store.add_schedule(schedule).unwrap();
+        store.set_schedule_enabled(&id, true, 0).unwrap();
+        id
+    }
+
+    fn make_bot(store: &mut Store) {
+        store.create_project("p1", "Project", "").unwrap();
+        store
+            .create_bot("b1", "p1", "Reviewer", "", None, None)
+            .unwrap();
+    }
+
+    #[test]
+    fn a_bot_chat_tick_is_delivered_once_and_names_the_schedule_and_its_journal() {
+        let (_directory, mut store) = store();
+        make_bot(&mut store);
+        let (_, chat) = ticking(&mut store, 0);
+        let id = bot_schedule(&mut store, tsumugi_model::BotScheduleMode::Chat);
+        let due = 30 * MINUTE;
+        let (run, held) = store
+            .settle_bot_chat(&id, Some(due), due, Some(chat))
+            .unwrap();
+        assert_eq!(run.unwrap().outcome, RunOutcome::Delivered);
+        assert_eq!(held, None);
+        assert_eq!(
+            store
+                .settle_bot_chat(&id, Some(due), due, Some(chat))
+                .unwrap(),
+            (None, None)
+        );
+        let messages = pending(&mut store, chat);
+        let number = store.schedule_named(&id).unwrap().0;
+        assert_eq!(messages.len(), 1);
+        assert!(messages[0].contains(&format!("#{number} Look around")));
+        assert!(messages[0].contains(&format!("memory/journal/schedule-{number}.md")));
+        assert!(messages[0].contains("Triage new issues"));
+        assert!(store.local_issues().unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_bot_chat_that_needs_terminal_input_keeps_the_scheduled_prompt_outside_the_inbox() {
+        let (_directory, mut store) = store();
+        make_bot(&mut store);
+        let (_, chat) = ticking(&mut store, 0);
+        store
+            .connection
+            .execute(
+                "UPDATE sessions SET agent = 'opencode' WHERE id = ?1",
+                [chat.to_string()],
+            )
+            .unwrap();
+        let id = bot_schedule(&mut store, tsumugi_model::BotScheduleMode::Chat);
+        let due = 30 * MINUTE;
+        store
+            .settle_bot_chat(&id, Some(due), due, Some(chat))
+            .unwrap();
+        assert!(store.next_undelivered(chat).unwrap().is_none());
+        assert!(store.take_next(chat).unwrap().is_none());
+        assert!(store.pending_bot_prompt(chat).unwrap());
+        let prompt = store.take_bot_prompt(chat).unwrap().unwrap();
+        assert!(prompt.body.contains("This is a scheduled run"));
+        assert!(store.take_bot_prompt(chat).unwrap().is_none());
+        store.requeue(prompt.id).unwrap();
+        assert_eq!(store.take_bot_prompt(chat).unwrap().unwrap().id, prompt.id);
+    }
+
+    #[test]
+    fn a_busy_bot_chat_holds_one_tick_across_a_restart() {
+        let (directory, mut store) = store();
+        make_bot(&mut store);
+        let (_, chat) = ticking(&mut store, 0);
+        let id = bot_schedule(&mut store, tsumugi_model::BotScheduleMode::Chat);
+        for due in [30 * MINUTE, 60 * MINUTE, 90 * MINUTE] {
+            assert_eq!(
+                store.settle_bot_chat(&id, Some(due), due, None).unwrap(),
+                (None, Some(due))
+            );
+        }
+        assert!(pending(&mut store, chat).is_empty());
+        drop(store);
+        let mut store = Store::open(&directory.path().join("delegation/state.sqlite3")).unwrap();
+        let (_, kept) = store.schedule_named(&id).unwrap();
+        assert_eq!(kept.held_ms, Some(90 * MINUTE));
+        let due = 100 * MINUTE;
+        let (run, held) = store.settle_bot_chat(&id, None, due, Some(chat)).unwrap();
+        assert_eq!(held, None);
+        assert_eq!(run.unwrap().due_ms, 90 * MINUTE);
+        assert_eq!(pending(&mut store, chat).len(), 1);
+    }
+
+    #[test]
+    fn a_missed_bot_chat_tick_is_skipped_and_a_missing_bot_pauses_the_schedule() {
+        let (_directory, mut store) = store();
+        make_bot(&mut store);
+        let id = bot_schedule(&mut store, tsumugi_model::BotScheduleMode::Chat);
+        let due = 30 * MINUTE;
+        let late = due + (u64::from(DEFAULT_GRACE_MINUTES) + 1) * MINUTE;
+        let (run, held) = store.settle_bot_chat(&id, Some(due), late, None).unwrap();
+        assert_eq!(run.unwrap().outcome, RunOutcome::SkippedMissed);
+        assert_eq!(held, None);
+        store
+            .connection
+            .execute("DELETE FROM bots WHERE id = 'b1'", [])
+            .unwrap();
+        let (run, held) = store
+            .settle_bot_chat(&id, None, late + MINUTE, None)
+            .unwrap();
+        let run = run.unwrap();
+        assert_eq!(held, None);
+        assert_eq!(run.outcome, RunOutcome::Failed);
+        assert!(run.note.unwrap().contains("gone"));
+        assert!(!store.schedule_named(&id).unwrap().1.enabled);
+    }
+
+    #[test]
+    fn a_bot_chat_schedule_run_by_hand_holds_a_tick_without_queueing_an_issue() {
+        let (_directory, mut store) = store();
+        make_bot(&mut store);
+        let id = bot_schedule(&mut store, tsumugi_model::BotScheduleMode::Chat);
+        let (_, chat) = ticking(&mut store, 0);
+        store.set_schedule_enabled(&id, false, 0).unwrap();
+        assert!(store.run_schedule_now(&id, MINUTE, Ok(())).is_err());
+        store.hold_tick(&id, MINUTE).unwrap();
+        assert!(store.hold_tick(&id, MINUTE + 1).is_err());
+        assert_eq!(
+            store
+                .settle_bot_chat(&id, None, MINUTE, Some(chat))
+                .unwrap()
+                .0
+                .unwrap()
+                .outcome,
+            RunOutcome::Delivered
+        );
+        assert_eq!(pending(&mut store, chat).len(), 1);
+        assert!(store.local_issues().unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_bot_task_schedule_queues_only_one_unfinished_bot_led_project_task() {
+        let (_directory, mut store) = store();
+        make_bot(&mut store);
+        let id = bot_schedule(&mut store, tsumugi_model::BotScheduleMode::Task);
+        let run = store
+            .settle_schedule(&id, MINUTE, MINUTE, Ok(()))
+            .unwrap()
+            .unwrap();
+        assert_eq!(run.outcome, RunOutcome::Queued);
+        let task_id = run.issue.unwrap();
+        let (_, issue) = store.local_issue_named(&task_id).unwrap();
+        assert_eq!(issue.project.as_deref(), Some("p1"));
+        assert_eq!(issue.bot.as_deref(), Some("b1"));
+        assert_eq!(issue.schedule.as_deref(), Some(id.as_str()));
+        assert_eq!(issue.dir, crate::projects::task_folder("p1", &task_id));
+        assert_eq!(issue.title, "Look around the project's");
+        assert_eq!(issue.body, "Triage new issues");
+        assert_eq!(
+            store.local_issue_launch(&task_id).unwrap(),
+            Default::default()
+        );
+        let worker: String = store
+            .connection
+            .query_row(
+                "SELECT profile FROM task_worker_launches WHERE issue = ?1",
+                [&task_id],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(worker, "work");
+        let later = 2 * MINUTE;
+        let skipped = store
+            .settle_schedule(&id, later, later, Ok(()))
+            .unwrap()
+            .unwrap();
+        assert_eq!(skipped.outcome, RunOutcome::SkippedBusy);
+        assert_eq!(store.local_issues().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn a_bot_task_schedule_run_by_hand_queues_a_project_task_and_pauses_if_the_bot_is_gone() {
+        let (_directory, mut store) = store();
+        make_bot(&mut store);
+        let id = bot_schedule(&mut store, tsumugi_model::BotScheduleMode::Task);
+        store.set_schedule_enabled(&id, false, 0).unwrap();
+        let run = store.run_schedule_now(&id, MINUTE, Ok(())).unwrap();
+        let issue = store.local_issue_named(&run.issue.unwrap()).unwrap().1;
+        assert_eq!(issue.project.as_deref(), Some("p1"));
+        assert_eq!(issue.bot.as_deref(), Some("b1"));
+        assert!(store.run_schedule_now(&id, MINUTE + 1, Ok(())).is_err());
+        store
+            .connection
+            .execute("DELETE FROM bots WHERE id = 'b1'", [])
+            .unwrap();
+        assert!(store.run_schedule_now(&id, MINUTE + 2, Ok(())).is_err());
+        let (_, schedule) = store.schedule_named(&id).unwrap();
+        assert!(!schedule.enabled);
+        assert!(schedule.last.unwrap().note.unwrap().contains("gone"));
+        assert_eq!(store.local_issues().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn deleting_a_bot_removes_its_chat_task_and_tidy_schedules() {
+        let (_directory, mut store) = store();
+        make_bot(&mut store);
+        let chat = bot_schedule(&mut store, tsumugi_model::BotScheduleMode::Chat);
+        let task = bot_schedule(&mut store, tsumugi_model::BotScheduleMode::Task);
+        let tidy = tidying(&mut store, "b1", 0);
+        let other = enabled(&mut store, "Other", 0);
+        store.delete_bot("b1").unwrap();
+        for id in [chat, task, tidy] {
+            assert!(store.schedule_named(&id).is_err());
+        }
+        assert!(store.schedule_named(&other).is_ok());
     }
 
     #[test]

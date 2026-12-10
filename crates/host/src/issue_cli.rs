@@ -566,6 +566,9 @@ fn detail(number: u64, issue: &LocalIssue, all: &[(u64, LocalIssue)]) -> String 
     if issue.hidden {
         text.push_str("\nhidden: yes");
     }
+    if let Some(schedule) = &issue.schedule {
+        text.push_str(&format!("\nschedule: {schedule}"));
+    }
     if let Some(session) = &issue.session {
         text.push_str(&format!("\nsession: {session}"));
     }

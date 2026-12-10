@@ -50,16 +50,18 @@ pub(crate) fn Schedules(
         })
     };
     let now = time::now_ms();
+    let hosts = app.hosts.read();
+    let projects = tsumugi_core::tree::listed_projects(hosts.work(&environment));
     rsx! {
         div { class: "schedules",
             h3 { class: "schedules-title", "Schedules" }
             p { class: "adding-note",
-                "A schedule queues its prompt as a local issue each time it is due, or, made with `tsumugi schedule create --session`, hands it to a running session that waits for input. It is saved paused; enable it to allow the times from then on. Only one request of a schedule is queued or working at a time."
+                "Schedules are saved paused. Use `tsumugi schedule create --session` for a session or `--bot` for a bot."
             }
             div { class: "local-issues-list",
                 if schedules.is_empty() { p { class: "adding-note", "No schedules yet." } }
                 for schedule in schedules {
-                    ScheduleRow { key: "{schedule.id}", schedule, now, busy: busy(), mutate }
+                    ScheduleRow { key: "{schedule.id}", place: target_label(&schedule, projects), schedule, now, busy: busy(), mutate }
                 }
             }
             div { class: "local-issue-form",
@@ -116,15 +118,67 @@ pub(crate) fn Schedules(
 #[component]
 fn ScheduleRow(
     schedule: Schedule,
+    place: String,
     now: u64,
     busy: bool,
     mutate: EventHandler<(Ask, bool)>,
 ) -> Element {
-    let state = if schedule.enabled {
+    let state = state(&schedule);
+    let (toggle_id, run_id, delete_id) = (
+        schedule.id.clone(),
+        schedule.id.clone(),
+        schedule.id.clone(),
+    );
+    let enable = !schedule.enabled;
+    rsx! {
+        div { class: "local-issue schedule",
+            div { class: "schedule-head",
+                span { class: "local-issue-title", "{schedule.name}" }
+                span { class: "local-issue-state {state}", "{state}" }
+            }
+            div { class: "local-issue-directory",
+                "{schedule.cadence.describe()} · {schedule.timezone} · {place}"
+            }
+            {timing(&schedule, now)}
+            div { class: "local-issue-actions",
+                Button { disabled: busy,
+                    title: if enable { "Allow the times from now on" } else { "Pause; times that pass are not run" },
+                    onclick: move |_| mutate.call((Ask::SetScheduleEnabled { id: toggle_id.clone(), enabled: enable }, false)),
+                    if enable { "Enable" } else { "Pause" }
+                }
+                Button { disabled: busy, onclick: move |_| mutate.call((Ask::RunSchedule { id: run_id.clone() }, false)), "Run now" }
+                Button { kind: "danger", disabled: busy,
+                    onclick: move |_| mutate.call((Ask::DeleteSchedule { id: delete_id.clone() }, false)), "Delete schedule" }
+            }
+        }
+    }
+}
+
+fn target_label(schedule: &Schedule, projects: &[tsumugi_model::project::Project]) -> String {
+    match &schedule.target {
+        ScheduleTarget::Queue => schedule.dir.display().to_string(),
+        ScheduleTarget::Session { code } => format!("wakes session {code}"),
+        ScheduleTarget::Tidy { .. } => "tidies a bot's memory".to_owned(),
+        ScheduleTarget::Bot { bot, mode } => {
+            let name = projects
+                .iter()
+                .flat_map(|project| &project.bots)
+                .find(|found| found.id == *bot)
+                .map_or(bot.as_str(), |found| &found.name);
+            format!("bot {name} ({})", mode.word())
+        }
+    }
+}
+
+pub(crate) fn state(schedule: &Schedule) -> &'static str {
+    if schedule.enabled {
         "enabled"
     } else {
         "paused"
-    };
+    }
+}
+
+pub(crate) fn timing(schedule: &Schedule, now: u64) -> Element {
     let next = schedule
         .next_ms
         .map(|ms| time::until(ms.saturating_sub(now)));
@@ -139,40 +193,10 @@ fn ScheduleRow(
                 .unwrap_or_default()
         )
     });
-    let (toggle_id, run_id, delete_id) = (
-        schedule.id.clone(),
-        schedule.id.clone(),
-        schedule.id.clone(),
-    );
-    let place = match &schedule.target {
-        ScheduleTarget::Queue => schedule.dir.display().to_string(),
-        ScheduleTarget::Session { code } => format!("wakes session {code}"),
-        ScheduleTarget::Tidy { .. } => "tidies a bot's memory".to_owned(),
-    };
     let held = schedule.held_ms.map(|ms| time::ago(now.saturating_sub(ms)));
-    let enable = !schedule.enabled;
     rsx! {
-        div { class: "local-issue schedule",
-            div { class: "schedule-head",
-                span { class: "local-issue-title", "{schedule.name}" }
-                span { class: "local-issue-state {state}", "{state}" }
-            }
-            div { class: "local-issue-directory",
-                "{schedule.cadence.describe()} · {schedule.timezone} · {place}"
-            }
-            if let Some(next) = next { div { class: "schedule-next", "Next {next}" } }
-            if let Some(last) = last { div { class: "schedule-last", "Last {last}" } }
-            if let Some(held) = held { div { class: "schedule-last", "A tick waits for the session since {held}" } }
-            div { class: "local-issue-actions",
-                Button { disabled: busy,
-                    title: if enable { "Allow the times from now on" } else { "Pause; times that pass are not run" },
-                    onclick: move |_| mutate.call((Ask::SetScheduleEnabled { id: toggle_id.clone(), enabled: enable }, false)),
-                    if enable { "Enable" } else { "Pause" }
-                }
-                Button { disabled: busy, onclick: move |_| mutate.call((Ask::RunSchedule { id: run_id.clone() }, false)), "Run now" }
-                Button { kind: "danger", disabled: busy,
-                    onclick: move |_| mutate.call((Ask::DeleteSchedule { id: delete_id.clone() }, false)), "Delete schedule" }
-            }
-        }
+        if let Some(next) = next { div { class: "schedule-next", "Next {next}" } }
+        if let Some(last) = last { div { class: "schedule-last", "Last {last}" } }
+        if let Some(held) = held { div { class: "schedule-last", "Tick held since {held}" } }
     }
 }

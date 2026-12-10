@@ -168,6 +168,7 @@ struct Shown {
     inputs: BTreeMap<u128, u64>,
     /// Whether the window can read a memory tidy among the schedules.
     reads_tidy: bool,
+    reads_bot_schedules: bool,
     /// Whether the window can tell the issues taken off the lists, which are
     /// left out of what it is sent when it cannot.
     reads_hidden: bool,
@@ -190,9 +191,8 @@ impl Shown {
     /// What a window that speaks `version` is first sent.
     fn new(mut work: Work, version: Version) -> Self {
         let reads_tidy = version >= TIDY_SCHEDULE;
-        if !reads_tidy {
-            hide_tidy(&mut work.0.tree.schedules);
-        }
+        let reads_bot_schedules = version >= tsumugi_protocol::BOT_SCHEDULE;
+        readable_schedules(&mut work.0.tree.schedules, reads_tidy, reads_bot_schedules);
         let reads_hidden = version >= ISSUE_HIDE;
         if !reads_hidden {
             unlist_hidden(&mut work.0.tree.local_issues);
@@ -214,6 +214,7 @@ impl Shown {
         Self {
             work,
             reads_tidy,
+            reads_bot_schedules,
             reads_hidden,
             reads_appends: version >= TRANSCRIPT_APPEND,
             reads_suggestions,
@@ -225,11 +226,17 @@ impl Shown {
     }
 }
 
-/// Take from `schedules` the memory tidies. A window older than
-/// [`TIDY_SCHEDULE`] fails to read the snapshot or patch that holds one, and
-/// waits for the work it never gets.
-fn hide_tidy(schedules: &mut Vec<tsumugi_model::Schedule>) {
-    schedules.retain(|s| !matches!(s.target, tsumugi_model::ScheduleTarget::Tidy { .. }));
+/// Keep only the schedule targets the peer can decode.
+fn readable_schedules(
+    schedules: &mut Vec<tsumugi_model::Schedule>,
+    reads_tidy: bool,
+    reads_bot_schedules: bool,
+) {
+    schedules.retain(|s| match s.target {
+        tsumugi_model::ScheduleTarget::Tidy { .. } => reads_tidy,
+        tsumugi_model::ScheduleTarget::Bot { .. } => reads_bot_schedules,
+        _ => true,
+    });
 }
 
 /// Take from `issues` the ones taken off the lists. A window older than
@@ -762,6 +769,7 @@ impl Host {
     fn patch_window(&mut self, window: WindowId, changes: Vec<Change>) -> Option<Sent> {
         let shown = self.windows.get_mut(&window)?;
         let reads_tidy = shown.reads_tidy;
+        let reads_bot_schedules = shown.reads_bot_schedules;
         let reads_hidden = shown.reads_hidden;
         let reads_appends = shown.reads_appends;
         let reads_suggestions = shown.reads_suggestions;
@@ -791,10 +799,8 @@ impl Host {
                     )
             })
             .map(|mut change| {
-                if let (false, Change::Tree(TreeChange::Schedules { schedules })) =
-                    (reads_tidy, &mut change)
-                {
-                    hide_tidy(schedules);
+                if let Change::Tree(TreeChange::Schedules { schedules }) = &mut change {
+                    readable_schedules(schedules, reads_tidy, reads_bot_schedules);
                 }
                 if let (false, Change::Tree(TreeChange::LocalIssues { issues })) =
                     (reads_hidden, &mut change)

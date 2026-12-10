@@ -313,25 +313,43 @@ fn home_records<'a>(bot: &Bot, records: &'a [Session]) -> Vec<&'a Session> {
         .collect()
 }
 
+/// A Home Chat whose agent needs input to start a conversation or has no
+/// push delivery for messages.
+pub(crate) fn scheduled_prompt_uses_terminal(agent: tsumugi_model::Agent) -> bool {
+    matches!(
+        agent,
+        tsumugi_model::Agent::OpenCode
+            | tsumugi_model::Agent::Cursor
+            | tsumugi_model::Agent::Generic
+    )
+}
+
+/// The running Home Chat, if there is one.
+pub(crate) fn running_chat(bot: &Bot, records: &[Session]) -> Option<SessionId> {
+    records
+        .iter()
+        .find(|s| !s.ended && bot.is_home(s.started_dir()))
+        .map(|s| s.id)
+}
+
 /// How `bot`'s Home Chat opens among the sessions `records`: the one that
 /// runs in its home, else its last conversation, else a new one; `fresh`
 /// starts a new one whatever ran before. A record a switch set aside is not
 /// resumed, whatever conversation it holds.
 pub(crate) fn chat_for(bot: &Bot, records: &[Session], fresh: bool) -> Chat {
-    let home = home_records(bot, records);
-    if let Some(running) = home.iter().find(|s| !s.ended) {
-        return Chat::Running(running.id);
+    if let Some(running) = running_chat(bot, records) {
+        return Chat::Running(running);
     }
     if fresh {
         return Chat::Start;
     }
     let aside = chat::set_aside(bot);
-    match home
-        .iter()
+    match home_records(bot, records)
+        .into_iter()
         .filter(|s| s.conversation.is_some() && !aside.contains(&s.id.to_string()))
         .max_by_key(|s| s.started_ms)
     {
-        Some(last) => Chat::Resume(Box::new((*last).clone())),
+        Some(last) => Chat::Resume(Box::new(last.clone())),
         None => Chat::Start,
     }
 }
