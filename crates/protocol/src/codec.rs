@@ -57,6 +57,104 @@ mod tests {
     }
 
     #[test]
+    fn guides_are_read_kept_deleted_and_generated_over_the_work_protocol() {
+        use crate::{Answer, Ask, REVIEW_GUIDE};
+        use tsumugi_model::repository::Rev;
+        use tsumugi_model::review::{Guide, GuideDraft, GuideFreshness, JudgedGuide};
+
+        let worktree: std::path::PathBuf = "/w/メモ".into();
+        let rev = Rev::Base("abc".into());
+        let draft = GuideDraft {
+            summary: "One.\nTwo.".into(),
+            sections: vec![],
+        };
+        let read = Ask::ReviewGuide {
+            worktree: worktree.clone(),
+            rev: rev.clone(),
+        };
+        assert!(!read.mutates());
+        for ask in [
+            read,
+            Ask::KeepReviewGuide {
+                worktree: worktree.clone(),
+                rev: rev.clone(),
+                draft: Box::new(draft.clone()),
+            },
+            Ask::DeleteReviewGuide {
+                worktree: worktree.clone(),
+                rev: rev.clone(),
+            },
+            Ask::GenerateReviewGuide {
+                worktree,
+                rev: rev.clone(),
+                profile: None,
+                args: vec![],
+                template: "{basePrompt}".into(),
+            },
+        ] {
+            round_trips(Request::Ask {
+                asked: 1,
+                ask: Box::new(ask),
+            });
+        }
+        round_trips(Event::Answer {
+            asked: 1,
+            answer: Answer::ReviewGuide {
+                guide: Some(Box::new(JudgedGuide {
+                    guide: Guide {
+                        rev,
+                        draft,
+                        digests: [("a".into(), "1".into())].into(),
+                    },
+                    freshness: GuideFreshness::Stale {
+                        paths: vec!["a".into()],
+                    },
+                })),
+            },
+        });
+        assert_eq!(
+            crate::agree(SPOKEN, &[Version(37), Version(38)]),
+            Some(REVIEW_GUIDE)
+        );
+    }
+
+    #[test]
+    fn mobile_review_reads_and_mutations_round_trip() {
+        use crate::{Ask, MobileReviewRead, ReviewScope};
+        use tsumugi_model::repository::Rev;
+
+        let scope = ReviewScope {
+            worktree: "/w/メモ".into(),
+            rev: Rev::Base("abc".into()),
+        };
+        let read = Ask::ReadMobileReview {
+            session: "one".into(),
+            read: MobileReviewRead::File {
+                scope: scope.clone(),
+                path: "src/メモ.rs".into(),
+            },
+        };
+        let generate = Ask::StartMobileReviewGuide {
+            session: "one".into(),
+            scope: scope.clone(),
+        };
+        let send = Ask::SendMobileReview {
+            session: "one".into(),
+            scope,
+            preview: "Review these changes".into(),
+        };
+        assert!(!read.mutates());
+        assert!(generate.mutates());
+        assert!(send.mutates());
+        for ask in [read, generate, send] {
+            round_trips(Request::Ask {
+                asked: 1,
+                ask: Box::new(ask),
+            });
+        }
+    }
+
+    #[test]
     fn the_waits_are_told_with_or_without_the_replies_among_them() {
         // What a host that does not judge sends, and what an older reader
         // makes of what one that does.

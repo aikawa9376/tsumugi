@@ -7,6 +7,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.layout.height
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
@@ -158,6 +160,7 @@ internal fun WorkersRow(
     current: SessionEntry,
     workers: List<SessionEntry>,
     page: DetailPage,
+    reviewFiles: UInt?,
     onPage: (DetailPage) -> Unit,
     onOpen: (String) -> Unit,
 ) {
@@ -193,14 +196,14 @@ internal fun WorkersRow(
         if (path.isNotEmpty() || workers.isNotEmpty()) {
             VerticalDivider(Modifier.padding(horizontal = 8.dp).height(24.dp))
         }
-        PageToggle(page, onPage)
+        PageToggle(page, reviewFiles, onPage)
     }
 }
 
 @Composable
-private fun PageToggle(page: DetailPage, onPage: (DetailPage) -> Unit) {
+private fun PageToggle(page: DetailPage, reviewFiles: UInt?, onPage: (DetailPage) -> Unit) {
     Row(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-        for (entry in DetailPage.entries) {
+        for (entry in DetailPage.pages(reviewFiles != null)) {
             val selected = entry == page
             val colors = MaterialTheme.colorScheme
             Box(
@@ -211,11 +214,18 @@ private fun PageToggle(page: DetailPage, onPage: (DetailPage) -> Unit) {
                     .semantics { contentDescription = entry.label },
                 contentAlignment = Alignment.Center,
             ) {
-                WorkspaceIcon(
-                    if (entry == DetailPage.Conversation) R.drawable.ic_message else R.drawable.ic_timeline_event,
-                    Modifier.size(20.dp),
-                    tint = if (selected) colors.onPrimaryContainer else colors.onSurfaceVariant,
-                )
+                val count = reviewFiles?.takeIf { entry == DetailPage.Review && it > 0u }
+                BadgedBox(badge = { if (count != null) Badge { Text(count.toString()) } }) {
+                    WorkspaceIcon(
+                        when (entry) {
+                            DetailPage.Conversation -> R.drawable.ic_message
+                            DetailPage.Timeline -> R.drawable.ic_timeline_event
+                            DetailPage.Review -> R.drawable.ic_file_pencil
+                        },
+                        Modifier.size(20.dp),
+                        tint = if (selected) colors.onPrimaryContainer else colors.onSurfaceVariant,
+                    )
+                }
             }
         }
     }

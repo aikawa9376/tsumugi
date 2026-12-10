@@ -1,6 +1,7 @@
 //! Structural diff output is display text, never a unified patch.
 
-use crate::{Change, DIFF_BYTES, DiffKind, DiffLine, Error, git, run_command_head};
+use crate::{Change, DIFF_BYTES, DiffKind, DiffLine, Error, Rev, git, run_command_head};
+use std::collections::BTreeMap;
 use std::path::Path;
 use std::process::Stdio;
 use tokio::process::Command;
@@ -186,3 +187,135 @@ const OPTIONS: &[&str] = &[
     "--byte-limit=1048576",
     "--graph-limit=1000000",
 ];
+
+/// Git's full line counts for a worktree review, independent of how many
+/// lines the reader draws. Rename counts are filed under the destination.
+pub async fn worktree_line_counts(
+    worktree: &Path,
+    base: Option<&str>,
+) -> Result<BTreeMap<String, (u32, u32)>, Error> {
+    let rev = base.map_or(Rev::WorkingCopy, |base| Rev::Base(base.to_owned()));
+    let mut counts = BTreeMap::new();
+    let files = crate::view::files(worktree, &rev).await?;
+    if files.iter().any(|file| file.status != "??") {
+        let stats = crate::git::git(
+            worktree,
+            &[
+                "diff",
+                "--numstat",
+                "-z",
+                "-M",
+                "--no-ext-diff",
+                "--no-textconv",
+                base.unwrap_or("HEAD"),
+                "--",
+            ],
+        )
+        .await?;
+        let mut records = stats.split_terminator('\0');
+        while let Some(record) = records.next() {
+            let Some((added, removed, path)) = numstat(record) else {
+                continue;
+            };
+            let path = if path.is_empty() {
+                records.next(); // The source of a rename.
+                let Some(dest) = records.next() else { break };
+                dest
+            } else {
+                path
+            };
+            counts.insert(path.to_string(), (added, removed));
+        }
+    }
+    for file in files.into_iter().filter(|file| file.status == "??") {
+        let counts_for_file = untracked_counts(worktree, &file.path).await?;
+        counts.insert(file.path, counts_for_file);
+    }
+    Ok(counts)
+}
+
+fn numstat(record: &str) -> Option<(u32, u32, &str)> {
+    let mut fields = record.splitn(3, '\t');
+    let added = fields.next()?.parse().unwrap_or(0);
+    let removed = fields.next()?.parse().unwrap_or(0);
+    Some((added, removed, fields.next()?))
+}
+
+async fn untracked_counts(
+    worktree: &std::path::Path,
+    path: &str,
+) -> Result<(u32, u32), crate::Error> {
+    let out = tokio::process::Command::new("git")
+        .args([
+            "diff",
+            "--no-index",
+            "--numstat",
+            "-z",
+            "--no-ext-diff",
+            "--no-textconv",
+            "--",
+            "/dev/null",
+            path,
+        ])
+        .current_dir(worktree)
+        .kill_on_drop(true)
+        .output()
+        .await
+        .map_err(|source| crate::Error::Spawn {
+            program: "git".into(),
+            source,
+        })?;
+    // A no-index comparison returns 1 when it found a change.
+    if !out.status.success() && out.status.code() != Some(1) {
+        return Err(crate::Error::Failed {
+            program: "git".into(),
+            stderr: String::from_utf8_lossy(&out.stderr).trim().to_owned(),
+        });
+    }
+    let text = String::from_utf8_lossy(&out.stdout);
+    Ok(numstat(&text).map_or((0, 0), |(added, removed, _)| (added, removed)))
+}
+
+#[cfg(test)]
+mod line_counts_tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn review_counts_include_untracked_unicode_renames_and_binary_files() {
+        let repo = tempfile::tempdir().unwrap();
+        let root = repo.path();
+        let run = |args: &[&str]| {
+            let result = std::process::Command::new("git")
+                .args(args)
+                .current_dir(root)
+                .env("GIT_AUTHOR_NAME", "Test")
+                .env("GIT_AUTHOR_EMAIL", "test@example.invalid")
+                .env("GIT_COMMITTER_NAME", "Test")
+                .env("GIT_COMMITTER_EMAIL", "test@example.invalid")
+                .output()
+                .unwrap();
+            assert!(result.status.success(), "{args:?}: {result:?}");
+        };
+        run(&["init", "-q", "-b", "main"]);
+        std::fs::write(root.join("old.rs"), "fn old() {}\n".repeat(12)).unwrap();
+        std::fs::write(root.join("binary"), b"\0old").unwrap();
+        run(&["add", "."]);
+        run(&["commit", "-qm", "initial"]);
+
+        run(&["mv", "old.rs", "メモ.rs"]);
+        std::fs::write(
+            root.join("メモ.rs"),
+            format!("{}fn new() {{}}\n", "fn old() {}\n".repeat(11)),
+        )
+        .unwrap();
+        std::fs::write(root.join("untracked"), "one\ntwo").unwrap();
+        std::fs::write(root.join("binary"), b"\0new").unwrap();
+
+        let base = crate::git::commit_id(root, "HEAD").await.unwrap();
+        let counts = worktree_line_counts(root, Some(&base)).await.unwrap();
+        assert_eq!(counts["メモ.rs"], (1, 1));
+        assert_eq!(counts["untracked"], (2, 0));
+        assert_eq!(counts["binary"], (0, 0));
+        assert!(!counts.contains_key("old.rs"));
+    }
+}

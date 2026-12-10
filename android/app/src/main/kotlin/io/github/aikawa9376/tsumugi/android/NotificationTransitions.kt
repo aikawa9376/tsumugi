@@ -3,7 +3,14 @@ package io.github.aikawa9376.tsumugi.android
 import io.github.aikawa9376.tsumugi.core.Prompt
 import io.github.aikawa9376.tsumugi.core.SessionEntry
 
-internal data class SessionAlert(val target: SessionKey, val name: String, val status: String)
+internal data class SessionAlert(
+    val target: SessionKey,
+    val name: String,
+    val status: String,
+    val agent: String,
+    val question: Prompt.Question?,
+    val update: Boolean,
+)
 
 /** What a notification is about, which the user switches on or off. */
 internal enum class NotificationLevel { Asks, Turn, Failed, Workers }
@@ -31,7 +38,12 @@ internal data class NotificationKinds(
 }
 
 internal class NotificationTransitions(private val machine: String) {
-    private data class Wait(val kind: String, val number: ULong?)
+    private data class Wait(
+        val kind: String,
+        val number: ULong?,
+        val question: Prompt.Question?,
+        val alerted: Boolean,
+    )
 
     private var host: String? = null
     private var previous = emptyMap<String, Wait>()
@@ -53,12 +65,21 @@ internal class NotificationTransitions(private val machine: String) {
         for (entry in sessions) {
             val kind = kindOf(entry) ?: continue
             val before = previous[entry.session]?.takeIf { sameHost && it.kind == kind }
+            val question = (entry.prompt as? Prompt.Question)?.takeIf { it.questions.isNotEmpty() }
             // The host can clear a wait number before its session listing changes.
-            next[entry.session] = Wait(kind, entry.wait ?: before?.number)
-            val newWait = entry.wait != null && before?.number != null && entry.wait != before.number
+            val oldNumber = before?.number
+            val number = entry.wait
+            val newWait = number != null && oldNumber != null && number > oldNumber
             val target = SessionKey(machine, entry.session)
-            if (sameHost && (before == null || newWait) && target != viewing && kinds.allows(levelOf(entry))) {
-                alerts += SessionAlert(target, entry.name, statusOf(entry))
+            val allowed = sameHost && target != viewing && kinds.allows(levelOf(entry))
+            val announce = allowed && (before == null || newWait)
+            val announced = !newWait && before?.alerted == true
+            val update = allowed && announced && question != null && question != before?.question
+            next[entry.session] = Wait(
+                kind, listOfNotNull(number, oldNumber).maxOrNull(), question, announce || announced,
+            )
+            if (announce || update) {
+                alerts += SessionAlert(target, entry.name, statusOf(entry), entry.agentKey, question, update)
             }
         }
         this.host = host

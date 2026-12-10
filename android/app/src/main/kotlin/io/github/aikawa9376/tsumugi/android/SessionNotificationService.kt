@@ -13,10 +13,12 @@ import android.net.ConnectivityManager
 import android.net.Network
 import android.net.Uri
 import android.os.Build
+import android.os.Bundle
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.util.Log
+import java.util.UUID
 import io.github.aikawa9376.tsumugi.core.BotProject
 import io.github.aikawa9376.tsumugi.core.MachineEntry
 import io.github.aikawa9376.tsumugi.core.PhoneException
@@ -97,6 +99,7 @@ private const val MONITOR_CHANNEL = "session_monitor"
 private const val SESSION_CHANNEL = "session_alerts"
 private const val MONITOR_ID = 1
 private const val ALERT_ID = 2
+internal const val QUESTION_ALERT_TOKEN = "io.github.aikawa9376.tsumugi.QUESTION_ALERT_TOKEN"
 
 private fun SessionKey.notificationUri(): Uri =
     Uri.Builder().scheme("tsumugi").authority("session").appendPath(machine).appendPath(session).build()
@@ -106,6 +109,36 @@ internal fun Intent.sessionNotificationTarget(): SessionKey? {
     val uri = data ?: return null
     if (uri.scheme != "tsumugi" || uri.authority != "session" || uri.pathSegments.size != 2) return null
     return SessionKey(uri.pathSegments[0], uri.pathSegments[1])
+}
+
+private fun Context.activityIntent(target: SessionKey? = null): PendingIntent {
+    val intent = Intent(this, MainActivity::class.java)
+        .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+    if (target != null) {
+        intent.action = OPEN_SESSION
+        intent.data = target.notificationUri()
+    }
+    return PendingIntent.getActivity(this, 0, intent, PendingIntent.FLAG_IMMUTABLE)
+}
+
+internal fun Context.sessionAlertBuilder(
+    target: SessionKey,
+    title: CharSequence?,
+    machine: CharSequence?,
+): Notification.Builder = Notification.Builder(this, SESSION_CHANNEL)
+    .setSmallIcon(R.drawable.tsumugi_mark)
+    .setContentTitle(title)
+    .setSubText(machine)
+    .setVisibility(Notification.VISIBILITY_PRIVATE)
+    .setContentIntent(activityIntent(target))
+    .setAutoCancel(true)
+
+internal fun NotificationManager.activeSessionAlert(target: SessionKey): Notification? =
+    activeNotifications.firstOrNull { it.tag == target.notificationUri().toString() && it.id == ALERT_ID }
+        ?.notification
+
+internal fun NotificationManager.postSessionAlert(target: SessionKey, notification: Notification) {
+    notify(target.notificationUri().toString(), ALERT_ID, notification)
 }
 
 class SessionNotificationService : Service() {
@@ -200,6 +233,7 @@ class SessionNotificationService : Service() {
 
         fun stop() {
             token = Any()
+            work.notificationWatches.remove(key)
             watch?.stop()
             watch?.close()
             watch = null
@@ -230,7 +264,7 @@ class SessionNotificationService : Service() {
                             workGeneration, sessions, work.visibleSession,
                             BackgroundNotifications.kinds(this@SessionNotificationService),
                         )) {
-                            postAlert(alert, machine?.name.orEmpty())
+                            postAlert(alert, machine?.name.orEmpty(), generation)
                         }
                     }
                 }
@@ -241,33 +275,25 @@ class SessionNotificationService : Service() {
                 Log.w("SessionNotifications", "Could not watch a paired work machine", error)
                 null
             }
+            watch?.let { work.notificationWatches[key] = it }
         }
     }
 
-    private fun activityIntent(target: SessionKey? = null): PendingIntent {
-        val intent = Intent(this, MainActivity::class.java)
-            .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-        if (target != null) {
-            intent.action = OPEN_SESSION
-            intent.data = target.notificationUri()
+    private fun postAlert(alert: SessionAlert, machine: String, generation: String) {
+        if (alert.update && manager.activeSessionAlert(alert.target) == null) return
+        val builder = sessionAlertBuilder(alert.target, alert.name, machine)
+            .setContentText(alert.status)
+            .setOnlyAlertOnce(alert.update)
+        alert.question?.let { question ->
+            val body = question.questions.joinToString("\n\n") { it.text }
+            val token = UUID.randomUUID().toString()
+            builder.setContentText(body)
+                .setStyle(Notification.BigTextStyle().bigText(body))
+                .setAllowSystemGeneratedContextualActions(false)
+                .setExtras(Bundle().apply { putString(QUESTION_ALERT_TOKEN, token) })
+            builder.addQuestionActions(this, alert, generation, token)
         }
-        return PendingIntent.getActivity(this, 0, intent, PendingIntent.FLAG_IMMUTABLE)
-    }
-
-    private fun postAlert(alert: SessionAlert, machine: String) {
-        manager.notify(
-            alert.target.notificationUri().toString(),
-            ALERT_ID,
-            Notification.Builder(this, SESSION_CHANNEL)
-                .setSmallIcon(R.drawable.tsumugi_mark)
-                .setContentTitle(alert.name)
-                .setContentText(alert.status)
-                .setSubText(machine)
-                .setVisibility(Notification.VISIBILITY_PRIVATE)
-                .setContentIntent(activityIntent(alert.target))
-                .setAutoCancel(true)
-                .build(),
-        )
+        manager.postSessionAlert(alert.target, builder.build())
     }
 
     override fun onDestroy() {

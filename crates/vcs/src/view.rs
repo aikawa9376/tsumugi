@@ -21,7 +21,7 @@ pub struct View {
 }
 
 /// The files the change `rev` touches.
-async fn files(worktree: &std::path::Path, rev: &Rev) -> Result<Vec<Change>, Error> {
+pub(crate) async fn files(worktree: &std::path::Path, rev: &Rev) -> Result<Vec<Change>, Error> {
     match rev {
         Rev::WorkingCopy => git::changes(worktree).await,
         Rev::Commit(id) => git::commit_files(worktree, id).await,
@@ -83,18 +83,25 @@ async fn stream(worktree: &std::path::Path, rev: &Rev, max: usize) -> Result<Vec
     let mut all = Vec::new();
     for change in files(worktree, rev).await? {
         let mut part = lines(worktree, rev, &change, max).await?;
-        if part.first().is_none_or(|l| l.kind != DiffKind::File) {
-            part.insert(
-                0,
-                DiffLine {
-                    kind: DiffKind::File,
-                    text: change.path.clone(),
-                },
-            );
-        }
+        name_file(&mut part, &change.path);
         all.extend(part);
     }
     Ok(all)
+}
+
+/// The file-list path identifies the file even when Git quotes its heading.
+pub(crate) fn name_file(lines: &mut Vec<DiffLine>, path: &str) {
+    if let Some(heading) = lines.first_mut().filter(|line| line.kind == DiffKind::File) {
+        heading.text = path.to_owned();
+    } else {
+        lines.insert(
+            0,
+            DiffLine {
+                kind: DiffKind::File,
+                text: path.to_owned(),
+            },
+        );
+    }
 }
 
 pub(crate) async fn load(repo: &Repo, spot: &Spot, limits: Limits) -> View {

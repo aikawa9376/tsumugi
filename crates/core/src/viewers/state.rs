@@ -137,6 +137,7 @@ impl ViewerAction {
             Action::DiffPrevFile => V::Diff(Diff::File(Way::Prev)),
             Action::DiffWrap => V::Diff(Diff::Choose(Choice::Wrap)),
             Action::DiffFiles => V::Diff(Diff::Choose(Choice::Files)),
+            Action::DiffGuide => V::Diff(Diff::Choose(Choice::Mode)),
             Action::DiffChange => V::Diff(Diff::Change),
             Action::DiffColumns => V::Diff(Diff::Choose(Choice::Columns)),
             Action::DiffStage => V::Diff(Diff::Stage),
@@ -423,8 +424,8 @@ mod tests {
         assert!(!bound.is_empty());
         for (_, keys, name) in bound {
             let action: Action = name.parse().unwrap();
-            // Moving focus and switching a document to Neovim belong to the window, and opening a pull request to
-            // the browser.
+            // The window owns focus, transfers to other viewers and the
+            // request for the AI recipe of the diff tab's change.
             if matches!(
                 action,
                 Action::KeysHelp
@@ -433,6 +434,7 @@ mod tests {
                     | Action::TreeFocus
                     | Action::WindowNext
                     | Action::WindowPrev
+                    | Action::ReviewGuide
             ) {
                 continue;
             }

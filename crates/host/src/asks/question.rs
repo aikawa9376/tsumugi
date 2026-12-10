@@ -1,10 +1,13 @@
-//! Answering a question with options that a session of Claude Code waits on,
-//! by pressing the number its dialog draws for the answer.
+//! Answer a confirmed question through the agent's terminal controls.
 
-use tsumugi_model::{Agent, State, Wait};
+use tsumugi_model::Agent;
 use tsumugi_protocol::{Answer, QuestionAnswer, QuestionReply, Typing};
 
-use crate::{daemon, sessions};
+use crate::{
+    daemon,
+    questions::{self, Live, Source},
+    sessions,
+};
 
 /// How long the dialog is left to open its text field before the user's own
 /// words are pasted into it.
@@ -125,8 +128,30 @@ pub(super) async fn answer_questions(
     wait: u64,
     replies: &[QuestionReply],
 ) -> Result<Answer, String> {
-    let steps = typings(replies)?;
-    press(session, agent, wait, &steps).await
+    let (id, live) = ready(session, agent).await?;
+    let mut steps = match live.active.source {
+        Source::ClaudeCall(_) => {
+            live.validate(replies)?;
+            typings(replies)?
+        }
+        Source::CodexCall(_) | Source::CodexRateLimit => live.codex_typing(replies)?,
+    };
+    take(session, wait, &live)?;
+    if let Err(text) = super::type_prompt(id, &steps).await {
+        return Ok(Answer::Unconfirmed { text });
+    }
+    if matches!(live.active.source, Source::CodexCall(_)) {
+        for (at, reply) in replies.iter().enumerate().skip(1) {
+            steps = match questions::codex_next(id, &live, at, reply).await {
+                Ok(steps) => steps,
+                Err(text) => return Ok(Answer::Unconfirmed { text }),
+            };
+            if let Err(text) = super::type_prompt(id, &steps).await {
+                return Ok(Answer::Unconfirmed { text });
+            }
+        }
+    }
+    Ok(Answer::Done)
 }
 
 pub(super) async fn answer_question(
@@ -135,15 +160,33 @@ pub(super) async fn answer_question(
     wait: u64,
     answer: &QuestionAnswer,
 ) -> Result<Answer, String> {
+    let (id, live) = ready(session, agent).await?;
+    let [question] = live.active.questions.as_slice() else {
+        return Err("the session asks more than one question".into());
+    };
+    if !matches!(live.active.source, Source::ClaudeCall(_)) || question.multiple {
+        return Err("this dialog takes the answer to all its questions".into());
+    }
+    let options = question.options.len();
+    let valid = match answer {
+        QuestionAnswer::Option { number } => (1..=options).contains(&usize::from(*number)),
+        QuestionAnswer::Own { number, .. } => {
+            question.allows_own && usize::from(*number) == options + 1
+        }
+    };
+    if !valid {
+        return Err("the dialog does not draw that option".into());
+    }
     let steps = typing(answer)?;
-    press(session, agent, wait, &steps).await
+    take(session, wait, &live)?;
+    match super::type_prompt(id, &steps).await {
+        Ok(()) => Ok(Answer::Done),
+        Err(text) => Ok(Answer::Unconfirmed { text }),
+    }
 }
 
-/// Press `steps` into the dialog of `session` while it still stands in `wait`.
-async fn press(session: &str, agent: Agent, wait: u64, steps: &[Typing]) -> Result<Answer, String> {
-    if agent != Agent::Claude {
-        return Err("only Claude Code's questions can be answered from a phone".into());
-    }
+/// Read the question again just before a wait can be reserved.
+async fn ready(session: &str, agent: Agent) -> Result<(u128, Live), String> {
     let id = sessions::id_of(session).ok_or("invalid session ID")?;
     let listed = daemon::daemon()
         .sessions()
@@ -155,18 +198,17 @@ async fn press(session: &str, agent: Agent, wait: u64, steps: &[Typing]) -> Resu
     if actual.agent != agent {
         return Err("the answer's agent does not match the session".into());
     }
-    if actual.rest.is_some() || actual.state != State::Waiting(Wait::Input) {
-        return Err("the session no longer asks a question".into());
-    }
-    // Taken before it is pressed, so a second answer to the same wait is
-    // refused however soon it follows.
-    if !crate::waits::take_question(session, wait) {
+    let live = questions::confirm(actual, id)
+        .await
+        .ok_or("the session no longer shows an answerable question; answer at a window")?;
+    Ok((id, live))
+}
+
+fn take(session: &str, wait: u64, live: &Live) -> Result<(), String> {
+    if !crate::waits::take_question(session, wait, &live.active) {
         return Err("the session no longer waits for this answer".into());
     }
-    match super::type_prompt(id, steps).await {
-        Ok(()) => Ok(Answer::Done),
-        Err(text) => Ok(Answer::Unconfirmed { text }),
-    }
+    Ok(())
 }
 
 #[cfg(test)]
