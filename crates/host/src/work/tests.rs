@@ -14,6 +14,48 @@ use super::*;
 const LONE: WindowId = WindowId(1);
 
 #[test]
+fn detail_watchers_distinguish_reopened_and_new_windows_with_the_same_sight() {
+    let mut host = Host::new(Work::default());
+    let sight = Sight {
+        session: Some("session".into()),
+        conversations: ["session".into()].into(),
+        repositories: vec![RepositorySight {
+            worktree: "/repo".into(),
+            spot: Spot::Log,
+        }],
+        ..Default::default()
+    };
+    let revisions = |host: &Host| {
+        host.seen()
+            .borrow()
+            .iter()
+            .map(|s| (s.conversation_sight, s.repository_sight))
+            .collect::<Vec<_>>()
+    };
+    host.watch(WindowId(1), sight.clone());
+    let first = revisions(&host)[0];
+    host.watch(
+        WindowId(1),
+        Sight {
+            details: true,
+            ..sight.clone()
+        },
+    );
+    assert_eq!(revisions(&host), [first]);
+    host.watch(WindowId(1), Sight::default());
+    host.watch(WindowId(1), sight.clone());
+    let reopened = revisions(&host)[0];
+    assert_ne!(first.0, reopened.0);
+    assert_ne!(first.1, reopened.1);
+
+    host.leave(WindowId(1));
+    host.watch(WindowId(2), sight);
+    let another = revisions(&host)[0];
+    assert_ne!(reopened.0, another.0);
+    assert_ne!(reopened.1, another.1);
+}
+
+#[test]
 fn resources_reach_every_window_and_are_in_a_new_windows_snapshot() {
     let mut host = two_windows("a", "b");
     let resource = tsumugi_model::Resource {

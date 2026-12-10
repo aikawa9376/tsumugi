@@ -1,11 +1,12 @@
 //! A Claude Code transcript read as it grows, with its subagents' and its
 //! conversation's numbers.
 
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::{Path, PathBuf};
 
 use super::subagents::Subagents;
 use crate::links::{Collector, Links};
-use crate::tail::{Tail, Tailed};
+use crate::tail::{Tail, Tailed, file_stamp};
 
 /// A transcript read as it grows: each read takes in only what was written
 /// since the last.
@@ -75,6 +76,13 @@ impl Transcript {
 
     pub fn stats(&self) -> tsumugi_model::ConversationStats {
         self.metrics.stats()
+    }
+
+    pub(super) fn stamp(&self) -> Option<u64> {
+        let mut stamp = DefaultHasher::new();
+        file_stamp(&self.path)?.hash(&mut stamp);
+        self.agents.stamp(&mut stamp);
+        Some(stamp.finish())
     }
 
     pub fn messages(&self) -> Vec<tsumugi_model::conversation::Message> {
@@ -203,10 +211,12 @@ mod tests {
         assert_eq!(t.links().agents[0].standing, Standing::Running);
         assert!(t.links().agents[0].steps.is_empty());
         assert!(!t.links().is_empty());
+        let before = t.stamp().unwrap();
         append(
             &own.join("agent-a7cd.jsonl"),
             &format!("{}\n", said("Reading the code.")),
         );
+        assert_ne!(t.stamp().unwrap(), before);
         assert!(t.read(NOWHERE), "its own transcript grew");
         assert_eq!(
             t.links().agents[0].steps,

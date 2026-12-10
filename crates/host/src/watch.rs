@@ -1,8 +1,7 @@
 //! What the work host keeps read while windows show it, and the sessions
-//! it lists whatever they show: one watcher per fact, each reading again on
-//! its own beat or as soon as what it reads for comes into any window's
-//! sight, reading once what several windows show, and recording what it
-//! read as changes of the work.
+//! it lists whatever they show. Each fact is read on its own beat or when it
+//! comes into sight, with one reading shared across windows that show it.
+//! The watchers record what they read as changes of the work.
 
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -32,7 +31,6 @@ mod offers;
 mod owners;
 mod past;
 mod place;
-mod ports;
 mod processes;
 mod repository;
 mod search;
@@ -170,6 +168,11 @@ impl Watched {
         self.host().ask_again();
     }
 
+    /// A cached read is due again when this number changes.
+    fn read_request(&self) -> u64 {
+        *self.again.borrow()
+    }
+
     /// Tell each window what changed of what it shows of what was read.
     pub(crate) fn record<C: Into<Change>>(&self, changes: impl IntoIterator<Item = C>) {
         // Told while the host is held, so patches go out in the order they
@@ -200,9 +203,13 @@ impl Watched {
     /// Until what `part` takes of what the windows show changes.
     async fn sight_changes<T: PartialEq>(
         seen: &mut watch::Receiver<Vec<Seen>>,
+        before: Option<T>,
         part: &impl Fn(&[Seen]) -> T,
     ) {
-        let was = part(&seen.borrow());
+        let was = part(&seen.borrow_and_update());
+        if before.is_some_and(|before| before != was) {
+            return;
+        }
         loop {
             if seen.changed().await.is_err() {
                 // The host is gone; only the beat is left.
@@ -226,7 +233,21 @@ impl Watched {
     async fn wait<T: PartialEq>(&mut self, every: Duration, part: impl Fn(&[Seen]) -> T) {
         tokio::select! {
             _ = tokio::time::sleep(every) => {}
-            _ = Self::sight_changes(&mut self.seen, &part) => {}
+            _ = Self::sight_changes(&mut self.seen, None, &part) => {}
+            _ = Self::raised(&mut self.again) => {}
+        }
+    }
+
+    /// Also notice a sight that changed while this watcher was reading.
+    async fn wait_since<T: PartialEq>(
+        &mut self,
+        every: Duration,
+        seen: &[Seen],
+        part: impl Fn(&[Seen]) -> T,
+    ) {
+        tokio::select! {
+            _ = tokio::time::sleep(every) => {}
+            _ = Self::sight_changes(&mut self.seen, Some(part(seen)), &part) => {}
             _ = Self::raised(&mut self.again) => {}
         }
     }
@@ -241,7 +262,7 @@ impl Watched {
     ) -> bool {
         tokio::select! {
             _ = tokio::time::sleep(every) => false,
-            _ = Self::sight_changes(&mut self.seen, &part) => false,
+            _ = Self::sight_changes(&mut self.seen, None, &part) => false,
             _ = Self::raised(&mut self.relist) => true,
         }
     }
@@ -250,7 +271,7 @@ impl Watched {
     /// window asks for the commands `/` offers again.
     async fn wait_commands<T: PartialEq>(&mut self, part: impl Fn(&[Seen]) -> T) {
         tokio::select! {
-            _ = Self::sight_changes(&mut self.seen, &part) => {}
+            _ = Self::sight_changes(&mut self.seen, None, &part) => {}
             _ = Self::raised(&mut self.commands) => {}
         }
     }
@@ -357,7 +378,6 @@ pub fn start(watched: Watched) {
     crate::environment::spawn(context::watch(watched.clone()));
     crate::environment::spawn(usage::watch(watched.clone()));
     crate::environment::spawn(processes::watch(watched.clone()));
-    crate::environment::spawn(ports::watch(watched.clone()));
     crate::environment::spawn(timeline::watch(watched.clone()));
     crate::environment::spawn(turn_snapshots::watch(watched.clone()));
     crate::environment::spawn(turn_snapshots::retire());

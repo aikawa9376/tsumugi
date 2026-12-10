@@ -156,6 +156,9 @@ pub struct Redrawn {
 pub struct Seen {
     pub sight: Sight,
     pub session: Option<Session>,
+    /// Distinguishes new or reopened views of data a watcher already read.
+    pub conversation_sight: u64,
+    pub repository_sight: u64,
 }
 
 /// What the host holds for one window: the work as that window was sent
@@ -249,6 +252,7 @@ pub struct Host {
     /// What every window shows, in the order the windows came, which the
     /// host keeps read.
     seen: watch::Sender<Vec<Seen>>,
+    sight_revision: u64,
     /// Raised each time a window asks for everything read again.
     again: watch::Sender<u64>,
     /// Raised each time a window asks for the sessions listed again.
@@ -296,6 +300,7 @@ impl Host {
             windows: BTreeMap::new(),
             session_watchers: BTreeSet::new(),
             seen: watch::Sender::new(Vec::new()),
+            sight_revision: 0,
             again: watch::Sender::new(0),
             relist: watch::Sender::new(0),
             commands: watch::Sender::new(0),
@@ -545,8 +550,21 @@ impl Host {
     fn watch(&mut self, window: WindowId, sight: Sight) -> Vec<Sent> {
         let before = self.terminals_shown();
         let session = self.listed(sight.session.as_deref());
+        self.sight_revision += 1;
+        let revision = self.sight_revision;
         let shown = self.shown(window);
-        shown.seen = Seen { sight, session };
+        let was = &shown.seen.sight;
+        if was.session != sight.session
+            || was.overview != sight.overview
+            || was.conversations != sight.conversations
+        {
+            shown.seen.conversation_sight = revision;
+        }
+        if was.repositories != sight.repositories {
+            shown.seen.repository_sight = revision;
+        }
+        shown.seen.sight = sight;
+        shown.seen.session = session;
         let left = left(&shown.work, &[&shown.seen.sight]);
         let sent = self.patch_window(window, left).into_iter().collect();
         self.quit_unshown(&before);
