@@ -346,6 +346,18 @@ pub enum Ask {
         wait: u64,
         replies: Vec<crate::QuestionReply>,
     },
+    /// Answer the permission dialog that `session`, whose agent is `agent`,
+    /// waits on as the tree's waits number it by `wait`, and whose hook told
+    /// the host the request numbered `request`. It is pressed into the
+    /// session's dialog only while the session still stands in that wait and
+    /// the dialog on its screen is the request's.
+    AnswerPermission {
+        session: String,
+        agent: Agent,
+        wait: u64,
+        request: u64,
+        answer: crate::PermissionAnswer,
+    },
     /// Start a session with its program held back until the session is
     /// released.
     StartSession(Box<SessionStart>),

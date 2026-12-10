@@ -1263,6 +1263,17 @@ mod tests {
                         }],
                     }],
                 }),
+                details(DetailsChange::Permission {
+                    session: "s".into(),
+                    request: Some(crate::PermissionRequest {
+                        id: 4,
+                        tool: "Bash".into(),
+                        target: "rm -rf /tmp/x".into(),
+                        text: "日本語".into(),
+                        offers_session: true,
+                        dangerous: true,
+                    }),
+                }),
                 details(DetailsChange::TimelineRollup {
                     session: "s".into(),
                     rollup: Some(tsumugi_model::timeline::rollup::Rollup {
@@ -1644,6 +1655,28 @@ mod tests {
                 session: "a".into(),
                 agent: tsumugi_model::Agent::Claude,
                 wait: 7,
+                answer,
+            };
+            assert!(ask.mutates());
+            round_trips(Request::Ask {
+                asked: 1,
+                ask: Box::new(ask),
+            });
+        }
+    }
+
+    #[test]
+    fn an_answer_to_a_permission_dialog_names_its_session_wait_and_request_and_round_trips() {
+        for answer in [
+            crate::PermissionAnswer::Allow,
+            crate::PermissionAnswer::AllowSession,
+            crate::PermissionAnswer::Deny,
+        ] {
+            let ask = crate::Ask::AnswerPermission {
+                session: "a".into(),
+                agent: tsumugi_model::Agent::Claude,
+                wait: 7,
+                request: 3,
                 answer,
             };
             assert!(ask.mutates());
