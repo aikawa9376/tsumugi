@@ -11,6 +11,8 @@ pub(super) struct Conversation {
     pub images: Vec<(usize, Vec<String>)>,
     /// Pictures not yet handed over.
     pub fresh: Vec<super::Picture>,
+    /// The calls of the agent's own plan tools, whole, oldest first.
+    pub plans: Vec<super::PlanCall>,
     kept: std::collections::HashSet<String>,
 }
 
@@ -173,11 +175,21 @@ impl Conversation {
         if name.is_empty() {
             return;
         }
+        if tsumugi_model::conversation::tools::Kind::of(name)
+            == tsumugi_model::conversation::tools::Kind::Plan
+        {
+            self.plans.push(super::PlanCall {
+                id: id.into(),
+                tool: name.into(),
+                input: input.clone(),
+            });
+        }
         self.messages.push(call_message(id, name, input, at_ms));
     }
 
     /// Leave out the call `id`.
     pub fn forget(&mut self, id: &str) {
+        self.plans.retain(|p| p.id != id || id.is_empty());
         self.messages
             .retain(|m| m.tool.as_ref().is_none_or(|t| t.id != id || id.is_empty()));
     }

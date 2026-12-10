@@ -28,6 +28,10 @@ pub const WRITING_TOOLS: [&str; 3] = ["Edit", "MultiEdit", "Write"];
 /// The tools that can leave Claude Code in another directory than before.
 const MOVING_TOOLS: [&str; 3] = ["Bash", "EnterWorktree", "ExitWorktree"];
 
+/// The tools Claude Code keeps its plan with: the list it writes whole, and
+/// one item made or changed.
+pub const PLAN_TOOLS: [&str; 3] = ["TodoWrite", "TaskCreate", "TaskUpdate"];
+
 /// The tool Claude Code asks the user a question with.
 pub const ASKING_TOOL: &str = "AskUserQuestion";
 
@@ -39,7 +43,8 @@ const NOTIFICATIONS: [&str; 3] = ["idle_prompt", "permission_prompt", "elicitati
 /// cleared and as each prompt arrives; that tell it of each file Claude
 /// is about to write and has written; that tell it where Claude is
 /// after a tool that can move it; that tell it of each question Claude
-/// is about to ask and has had answered; and that tell it how Claude stands
+/// is about to ask and has had answered; that tell it of each change
+/// Claude makes to its plan; and that tell it how Claude stands
 /// as its turn ends, a dialog asks for a permission and, when `stop_failure`,
 /// a turn fails.
 fn hooks(program: &Path, stop_failure: bool) -> String {
@@ -62,6 +67,7 @@ fn hooks(program: &Path, stop_failure: bool) -> String {
             {"matcher": WRITING_TOOLS.join("|"), "hooks": asked},
             {"matcher": MOVING_TOOLS.join("|"), "hooks": asked},
             {"matcher": ASKING_TOOL, "hooks": asked},
+            {"matcher": PLAN_TOOLS.join("|"), "hooks": asked},
         ],
     }});
     if stop_failure {
@@ -167,6 +173,15 @@ mod tests {
                 "{event}"
             );
         }
+    }
+
+    #[test]
+    fn the_plugin_tells_tsumugi_of_each_change_claude_makes_to_its_plan() {
+        let hooks = written(false);
+        let after = &hooks["hooks"]["PostToolUse"][3];
+        assert_eq!(after["matcher"], "TodoWrite|TaskCreate|TaskUpdate");
+        assert_eq!(after["hooks"][0]["command"], "/bin/tsumugi mcp hook");
+        assert!(hooks["hooks"]["PreToolUse"].as_array().unwrap().len() == 2);
     }
 
     fn written(stop_failure: bool) -> serde_json::Value {

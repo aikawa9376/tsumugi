@@ -444,6 +444,10 @@ impl ConversationReader for Transcript {
     fn messages(&self) -> Vec<tsumugi_model::conversation::Message> {
         self.found.messages()
     }
+
+    fn plans(&self) -> Vec<crate::links::PlanCall> {
+        self.found.plans()
+    }
     fn stats(&self) -> tsumugi_model::ConversationStats {
         self.metrics.stats()
     }
@@ -1004,5 +1008,38 @@ mod tests {
         assert_eq!(links.images[0].touch, Touch::Edited);
         assert_eq!(links.images[1].touch, Touch::Read);
         assert_eq!(links.urls[0].target, "https://opened.example");
+    }
+
+    #[test]
+    fn the_plan_the_agent_wrote_is_kept_whole_and_each_call_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let plan = |steps: &[(&str, &str)], id: &str| {
+            let steps: Vec<_> = steps
+                .iter()
+                .map(|(step, status)| json!({"step": step, "status": status}))
+                .collect();
+            record(
+                "response_item",
+                json!({"type":"function_call", "name":"update_plan", "call_id":id,
+                "arguments": json!({"plan": steps}).to_string()}),
+            )
+        };
+        let mut reader = rollout(
+            dir.path(),
+            &[
+                message("user", "go"),
+                plan(&[("a", "in_progress")], "p1"),
+                plan(&[("a", "completed"), ("b", "pending")], "p2"),
+            ],
+        );
+        reader.read();
+        reader.read();
+        let plans = reader.plans();
+        assert_eq!(
+            plans.iter().map(|p| p.id.as_str()).collect::<Vec<_>>(),
+            ["p1", "p2"]
+        );
+        assert_eq!(plans[1].tool, "update_plan");
+        assert_eq!(plans[1].input["plan"][1]["step"], "b");
     }
 }
