@@ -26,6 +26,7 @@ pub(super) async fn watch(mut watched: Watched) {
         let shown = conversation_sessions(&seen, &sessions);
         held.retain(|(key, _)| shown.iter().any(|(s, _, _)| Key::of(s) == *key));
         for (s, overview, transcript) in shown {
+            let transcript_shown = transcript;
             let key = Key::of(&s);
             let at = held.iter().position(|(was, _)| *was == key);
             let reader = match at {
@@ -72,6 +73,12 @@ pub(super) async fn watch(mut watched: Watched) {
                         stats,
                     },
                 }];
+                if transcript_shown {
+                    changes.push(DetailsChange::Permission {
+                        session: s.id.clone(),
+                        request: crate::permissions::shown(&s).await,
+                    });
+                }
                 if let Some((mut messages, pictures, queued)) = messages {
                     crate::asked::complete(&s, &mut messages);
                     changes.push(DetailsChange::Transcript {

@@ -1843,3 +1843,37 @@ fn the_rollup_is_sent_only_to_windows_that_speak_it_and_show_the_session() {
     assert!(to(B, sent.clone()).is_empty());
     assert!(to(WindowId(3), sent).is_empty());
 }
+
+#[test]
+fn a_permission_request_is_sent_only_to_windows_that_speak_it_and_show_the_conversation() {
+    let mut host = Host::default();
+    for (window, version, session) in [
+        (A, tsumugi_protocol::PERMISSION_ANSWER.0, "a"),
+        (B, tsumugi_protocol::TIMELINE_ROLLUP.0, "a"),
+        (WindowId(3), tsumugi_protocol::PERMISSION_ANSWER.0, "b"),
+    ] {
+        host.handle(window, hello(&[version]));
+        host.handle(
+            window,
+            Request::Watch(Box::new(Sight {
+                conversations: [session.to_string()].into(),
+                ..Default::default()
+            })),
+        );
+    }
+    let change = DetailsChange::Permission {
+        session: "a".into(),
+        request: Some(tsumugi_protocol::PermissionRequest {
+            id: 1,
+            tool: "Bash".into(),
+            target: "ls".into(),
+            text: String::new(),
+            offers_session: false,
+            dangerous: false,
+        }),
+    };
+    let sent = host.record([change.clone()]);
+    assert_eq!(changes(to(A, sent.clone()).pop()), vec![change]);
+    assert!(to(B, sent.clone()).is_empty());
+    assert!(to(WindowId(3), sent).is_empty());
+}

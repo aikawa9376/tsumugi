@@ -989,6 +989,17 @@ pub(super) async fn lifecycle(
             context.watched.relist();
         }
     }
+    // Only Claude Code's dialog is answered from a phone, so only its request
+    // is kept.
+    if let (Some(permission), Some(terminal), tsumugi_model::Agent::Claude) =
+        (&asked.permission, caller.terminal, caller.agent)
+    {
+        crate::permissions::tell(
+            &tsumugi_model::daemon::hex(terminal),
+            &permission.tool,
+            &permission.input,
+        );
+    }
     if let Some(told) = crate::hooked::Told::of(&asked.event, asked.notification.as_deref()) {
         tells(context, caller, told);
     }
@@ -1021,6 +1032,7 @@ pub(super) async fn prompted(context: &Context, caller: &Session, cleared: bool)
     // A prompt typed answers or dismisses a question that was waiting.
     if let Some(terminal) = caller.terminal {
         crate::asked::forget(&tsumugi_model::daemon::hex(terminal));
+        crate::permissions::forget(&tsumugi_model::daemon::hex(terminal));
         crate::hooked::forget(&tsumugi_model::daemon::hex(terminal));
     }
     context

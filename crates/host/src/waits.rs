@@ -76,6 +76,29 @@ impl Waits {
             .is_some_and(|(state, n)| *n == number && *state == State::Waiting(Wait::Input))
     }
 
+    /// The number of the wait `session` stands in.
+    pub fn number(&self, session: &str) -> Option<u64> {
+        self.current.get(session).map(|(_, number)| *number)
+    }
+
+    /// Whether a key pressed for the wait `number` of `session` answers it:
+    /// the session still stands in that wait, asking for a permission.
+    pub fn permits(&self, session: &str, number: u64) -> bool {
+        self.current
+            .get(session)
+            .is_some_and(|(state, n)| *n == number && *state == State::Waiting(Wait::Permission))
+    }
+
+    /// Take the permission wait `number` of `session` to be answered: whether
+    /// it was there to take.
+    pub fn take_permission(&mut self, session: &str, number: u64) -> bool {
+        let permits = self.permits(session, number);
+        if permits {
+            self.current.remove(session);
+        }
+        permits
+    }
+
     /// Take the question wait `number` of `session` to be answered: whether
     /// it was there to take.
     pub fn take_question(&mut self, session: &str, number: u64) -> bool {
@@ -131,6 +154,30 @@ pub fn take_question(session: &str, number: u64) -> bool {
         .unwrap()
         .as_mut()
         .is_some_and(|waits| waits.take_question(session, number))
+}
+
+/// The number of the wait `session` stands in, if any.
+pub fn current(session: &str) -> Option<u64> {
+    WAITS.lock().unwrap().as_ref()?.number(session)
+}
+
+/// Whether the permission wait `number` of `session` still stands.
+pub fn permits(session: &str, number: u64) -> bool {
+    WAITS
+        .lock()
+        .unwrap()
+        .as_ref()
+        .is_some_and(|waits| waits.permits(session, number))
+}
+
+/// Take the permission wait `number` of `session` to be answered now: whether
+/// it stood to be.
+pub fn take_permission(session: &str, number: u64) -> bool {
+    WAITS
+        .lock()
+        .unwrap()
+        .as_mut()
+        .is_some_and(|waits| waits.take_permission(session, number))
 }
 
 /// The wait of `session`, if any, was answered.
@@ -264,6 +311,22 @@ mod tests {
         waits.look(&listed(&[("a", State::Working)]));
 
         assert!(!waits.answers("a", number));
+    }
+
+    #[test]
+    fn only_a_key_for_the_current_wait_of_a_session_asking_for_a_permission_answers_it_and_once() {
+        let mut waits = Waits::default();
+        let numbers = waits.look(&listed(&[
+            ("asking", State::Waiting(Wait::Input)),
+            ("permission", State::Waiting(Wait::Permission)),
+        ]));
+
+        assert!(!waits.permits("asking", numbers["asking"]));
+        assert!(!waits.permits("permission", numbers["permission"] + 100));
+        assert_eq!(waits.number("permission"), Some(numbers["permission"]));
+        assert!(waits.take_permission("permission", numbers["permission"]));
+        assert!(!waits.take_permission("permission", numbers["permission"]));
+        assert_eq!(waits.number("permission"), None);
     }
 
     #[test]

@@ -181,6 +181,9 @@ struct Shown {
     /// Whether the window can read the rollup of a session's timeline, which
     /// is left out of what it is sent when it cannot.
     reads_rollup: bool,
+    /// Whether the window can read the request of a session's permission
+    /// dialog, which is left out of what it is sent when it cannot.
+    reads_permission: bool,
 }
 
 impl Shown {
@@ -196,7 +199,11 @@ impl Shown {
         }
         let reads_suggestions = version >= SUGGESTIONS;
         let reads_turn_snapshots = version >= tsumugi_protocol::TURN_SNAPSHOTS;
+        let reads_permission = version >= tsumugi_protocol::PERMISSION_ANSWER;
         for read in work.0.details.sessions.values_mut() {
+            if !reads_permission {
+                read.permission = None;
+            }
             if !reads_suggestions {
                 read.suggestions = None;
             }
@@ -212,6 +219,7 @@ impl Shown {
             reads_suggestions,
             reads_turn_snapshots,
             reads_rollup: version >= tsumugi_protocol::TIMELINE_ROLLUP,
+            reads_permission,
             ..Self::default()
         }
     }
@@ -759,6 +767,7 @@ impl Host {
         let reads_suggestions = shown.reads_suggestions;
         let reads_turn_snapshots = shown.reads_turn_snapshots;
         let reads_rollup = shown.reads_rollup;
+        let reads_permission = shown.reads_permission;
         let work = &mut shown.work;
         let changes: Vec<Change> = changes
             .into_iter()
@@ -769,6 +778,10 @@ impl Host {
             .filter(|change| {
                 reads_turn_snapshots
                     || !matches!(change, Change::Details(DetailsChange::TurnSnapshots { .. }))
+            })
+            .filter(|change| {
+                reads_permission
+                    || !matches!(change, Change::Details(DetailsChange::Permission { .. }))
             })
             .filter(|change| {
                 reads_rollup
@@ -999,7 +1012,8 @@ fn in_sight(change: &Change, sight: &Sight) -> bool {
 fn details_in_sight(change: &DetailsChange, sight: &Sight) -> bool {
     match change {
         DetailsChange::Transcript { session, .. }
-        | DetailsChange::TranscriptAppend { session, .. } => sight.conversations.contains(session),
+        | DetailsChange::TranscriptAppend { session, .. }
+        | DetailsChange::Permission { session, .. } => sight.conversations.contains(session),
         DetailsChange::Conversation { session, .. }
         | DetailsChange::Context { session, .. }
         | DetailsChange::Links { session, .. }

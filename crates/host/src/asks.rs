@@ -25,6 +25,7 @@ use crate::{compose, daemon, held, pasted, programs, sessions, settings};
 
 mod clone;
 mod logins;
+mod permission;
 mod question;
 
 use clone::{clone, cloned};
@@ -331,6 +332,13 @@ async fn answer(watched: &Watched, judged: &watch::Sender<Judged>, ask: Ask) -> 
             wait,
             replies,
         } => question::answer_questions(&session, agent, wait, &replies).await,
+        Ask::AnswerPermission {
+            session,
+            agent,
+            wait,
+            request,
+            answer,
+        } => permission::answer_permission(&session, agent, wait, request, answer).await,
         Ask::StartSession(start) => start_session(watched, *start).await,
         Ask::StartTerminal(start) => start_terminal(watched, *start).await,
         Ask::TerminalHost => terminal_host::judged(judged.subscribe())

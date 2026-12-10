@@ -864,6 +864,13 @@ async fn hook_within(event: &Value, daemon: impl Daemon, limit: Duration) -> Opt
             event: name.to_owned(),
             notification: event["notification_type"].as_str().map(str::to_owned),
             stop_hook_active: event["stop_hook_active"].as_bool().unwrap_or(false),
+            permission: (name == "PermissionRequest")
+                .then(|| event["tool_name"].as_str())
+                .flatten()
+                .map(|tool| super::protocol::PermissionHook {
+                    tool: tool.to_owned(),
+                    input: event["tool_input"].clone(),
+                }),
         };
         let told = within(limit, daemon.ask(Command::Lifecycle(lifecycle), None)).await;
         let held = told
@@ -1539,6 +1546,34 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn the_hook_of_a_permission_dialog_tells_what_it_asks_about_and_returns_at_once() {
+        #[derive(Clone)]
+        struct Listening(Arc<Plain<Vec<Value>>>);
+        impl Daemon for Listening {
+            async fn ask(&self, command: Command, _thread: Option<String>) -> Result<Value> {
+                self.0
+                    .lock()
+                    .unwrap()
+                    .push(serde_json::to_value(&command).unwrap());
+                Ok(Value::Null)
+            }
+        }
+        let heard = Listening(Arc::default());
+        let event = json!({"hook_event_name": "PermissionRequest", "tool_name": "Bash",
+            "tool_input": {"command": "rm -rf build"},
+            "permission_suggestions": [{"type": "addRules"}]});
+        assert_eq!(hook(&event, heard.clone()).await, None);
+        let told = heard.0.lock().unwrap().pop().unwrap();
+        assert_eq!(told["op"], "lifecycle");
+        assert_eq!(told["permission"]["tool"], "Bash");
+        assert_eq!(told["permission"]["input"]["command"], "rm -rf build");
+        // Only a permission dialog tells what it asks about.
+        let stop = json!({"hook_event_name": "Stop", "tool_name": "Bash"});
+        hook(&stop, heard.clone()).await;
+        assert!(heard.0.lock().unwrap().pop().unwrap()["permission"].is_null());
+    }
+
+    #[tokio::test]
     async fn a_snapshot_hook_never_holds_the_agent_at_the_end_of_its_turn() {
         let event = json!({"hook_event_name": "TurnSnapshot"});
         assert_eq!(hook(&event, Holding).await, None);
@@ -1553,6 +1588,7 @@ mod tests {
             event: "Notification".into(),
             notification: Some("permission_prompt".into()),
             stop_hook_active: false,
+            permission: None,
         }))
         .unwrap();
         assert_eq!(asked["op"], "lifecycle");
