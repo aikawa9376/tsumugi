@@ -180,3 +180,29 @@ fn each_page_of_a_codex_tool_question_must_match_the_same_call_and_remaining_cou
         .is_none()
     );
 }
+
+#[test]
+fn claude_confirms_the_structured_question_in_the_open_dialog() {
+    let call = tsumugi_agents::links::call_message(
+        "toolu_question",
+        "AskUserQuestion",
+        &json!({"questions":[{"header":"Way","question":"Which way?","multiSelect":false,
+            "options":[{"label":"Fast","description":"Quickly"},{"label":"Slow","description":"Carefully"}]}]}),
+        None,
+    );
+    let live = find(Agent::Claude, &[call], &[]).unwrap();
+    let separator = "─".repeat(45);
+    let actual = format!(
+        "{separator}\n  Which way?\n\n❯ 1. Fast\n  2. Slow\n  3. Type something\n\n  Enter to select · Esc to cancel"
+    );
+    assert!(claude_visible(&live, &screen(&actual)));
+
+    let old_dialog = format!(
+        "{actual}\n\n{separator}\n  Select a model\n\n❯ 1. Opus\n  2. Sonnet\n\n  Enter to set as default · Esc to cancel"
+    );
+    assert!(!claude_visible(&live, &screen(&old_dialog)));
+    assert!(!claude_visible(
+        &live,
+        &screen(&actual.replace("Slow", "Sometimes"))
+    ));
+}

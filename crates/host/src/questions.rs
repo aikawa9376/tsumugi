@@ -138,20 +138,44 @@ pub(crate) async fn confirm(mut session: Session, id: u128) -> Option<Live> {
 }
 
 fn claude_visible(live: &Live, screen: &[String]) -> bool {
-    if !tsumugi_agents::adapter(Agent::Claude).dialog_open(screen) {
+    let adapter = tsumugi_agents::adapter(Agent::Claude);
+    if !adapter.dialog_open(screen) {
         return false;
     }
     let Some(first) = live.active.questions.first() else {
         return false;
     };
-    let text = first.text.split_whitespace().collect::<Vec<_>>().join(" ");
-    let tail = &screen[screen.len().saturating_sub(30)..];
-    let tail = tail
+    let judged = adapter.judge_state(screen);
+    let Some(footer) = judged.verdict.evidence.iter().map(|row| row.row).max() else {
+        return false;
+    };
+    let preceding = &screen[..footer];
+    let start = preceding
+        .iter()
+        .rposition(|line| line.starts_with("───────────────────"))
+        .map_or(preceding.len().saturating_sub(30), |at| at + 1);
+    let body = preceding[start..]
         .iter()
         .flat_map(|line| line.split_whitespace())
         .collect::<Vec<_>>()
         .join(" ");
-    !text.is_empty() && tail.contains(&text)
+    let normalized = |text: &str| text.split_whitespace().collect::<Vec<_>>().join(" ");
+    let prompt = normalized(&first.text);
+    if prompt.is_empty() {
+        return false;
+    }
+    let Some((_, tail)) = body.split_once(&prompt) else {
+        return false;
+    };
+    first
+        .options
+        .iter()
+        .try_fold(tail, |remaining, option| {
+            let label = normalized(&option.label);
+            (!label.is_empty()).then_some(())?;
+            remaining.split_once(&label).map(|(_, rest)| rest)
+        })
+        .is_some()
 }
 
 async fn messages(session: &Session) -> Vec<Message> {
