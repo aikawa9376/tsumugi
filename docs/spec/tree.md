@@ -63,7 +63,9 @@ whose titles its tip names; and, on a task, the bot that leads it, whose tip
 also names the session that requested the task when one did, and says nothing
 more when that is the bot that leads it, and a branch for worktrees it left
 unmerged or a folder for those it left for another reason, whose tip names them
-and why. A task is one row, under its
+and why. A session's row has the
+same mark, worded "Runs as" and the bot's name, when it is a task's leader or a
+bot's Home Chat, and none for a worker or any other session. A task is one row, under its
 project's Tasks, and is not listed again under the bot that requested it
 ([the agents panel](agents-panel.md#tasks-under-the-session-that-queued-them)). A local
 issue says it is local by a mark only where the repository's GitHub issues are

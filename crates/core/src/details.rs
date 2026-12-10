@@ -127,6 +127,8 @@ pub struct Place {
     pub machine: Option<String>,
     /// The name of the session that opened it.
     pub opener: Option<String>,
+    /// The name of the bot it runs as, none for a session of no bot.
+    pub bot: Option<String>,
 }
 
 /// What kind of directory a session runs in.
@@ -212,6 +214,9 @@ fn place_facts(place: &Place) -> Vec<Fact> {
     }
     if let Some(machine) = &place.machine {
         out.push(Fact::plain("Machine", machine.clone()));
+    }
+    if let Some(bot) = &place.bot {
+        out.push(Fact::plain("Bot", bot.clone()));
     }
     if let Some(opener) = &place.opener {
         out.push(Fact::plain("Opened by", opener.clone()));
@@ -2305,6 +2310,27 @@ mod tests {
                 ("Machine", "build-box".to_string()),
                 ("Opened by", "lead".to_string()),
             ]
+        );
+    }
+
+    #[test]
+    fn the_head_names_the_bot_a_session_runs_as_before_the_session_that_opened_it() {
+        let place = Place {
+            bot: Some("Planner".into()),
+            opener: Some("lead".into()),
+            ..worktree_of_demo("fix-x")
+        };
+        assert_eq!(
+            head(&place)[3..],
+            [
+                ("Bot", "Planner".to_string()),
+                ("Opened by", "lead".to_string()),
+            ]
+        );
+        assert!(
+            head(&worktree_of_demo("fix-x"))
+                .iter()
+                .all(|(l, _)| *l != "Bot")
         );
     }
 

@@ -38,5 +38,6 @@ class SessionSectionsTest {
         cwd = "",
         profile = "",
         model = null,
+        bot = null,
     )
 }

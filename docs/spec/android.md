@@ -60,13 +60,18 @@ code and not the session's long id. A session started before codes were shows
 the start of its id instead. Under the name, the row shows which agent runs the
 session as that agent's icon, and the model it runs as the model's name, such
 as Opus 5.5. A model the work host has not learned yet is left out rather than
-guessed. An agent without an icon of its own is shown as its initial on a
+guessed. After the model, "as" and a bot's name say the bot the session runs
+as: the bot that leads it when it is a task's leader, and the bot whose Home
+Chat it is. A worker and any other session run as no bot and say none. A Home
+Chat named as its bot already says it in its title, so its line leaves the bot
+out. An agent without an icon of its own is shown as its initial on a
 rounded square. The icons are the agents' marks as Orca draws them, with their
 sources and licences in `android/NOTICE.md`.
 
 The conversation's header holds no id. A button at its right opens the
 session's details in a sheet: the directory it works in, its code, its id, its
-agent, its profile and its model, each of which can be selected and copied.
+agent, its profile, its model and the bot it runs as, each of which can be
+selected and copied. The sheet names the bot even for a Home Chat.
 
 A session another session opened, a worker, is shown with the session that
 opened it, and no depth of the tree costs the list any width. The list holds a
@@ -577,7 +582,9 @@ using the same signing key to begin receiving updates.
 - the host lists the model a session was started with, and the one its conversation reported once it was read
 - a session's second line shows its code, and the start of its id for one without a code
 - an agent is shown by its icon where it has one, and by its initial otherwise
-- the details sheet lists the directory, code, id, agent, profile and model of the session, leaving out what is not known
+- the details sheet lists the directory, code, id, agent, profile, model and bot of the session, leaving out what is not known
+- the phone names the bot that leads a task's leader session and the bot whose Home Chat a session is, and none for a worker
+- a session's second line says the bot it runs as after the model, and leaves it out where the session is named as the bot
 - the overview leaves out a worker whose turn ended but not one that asks
 - the overview counts a turn that ended with a report as idle and names only one that waits for a reply
 - every status tone has a colour of its own in the light and the dark theme

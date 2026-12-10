@@ -645,6 +645,10 @@ pub fn shown_place(
             .find(|(_, s)| s.delegation == Some(parent))
             .map(|(_, s)| s.name.clone())
     });
+    let bot = shown.zip(work).and_then(|(s, w)| {
+        tsumugi_model::bot::running_as(&w.tree.projects, &w.tree.local_issues, s)
+            .map(|bot| bot.name.clone())
+    });
     Place {
         checkout,
         head,
@@ -654,6 +658,7 @@ pub fn shown_place(
         directory: shown.map(|s| super::directory_drawn(&s.cwd, home)),
         machine,
         opener,
+        bot,
     }
 }
 

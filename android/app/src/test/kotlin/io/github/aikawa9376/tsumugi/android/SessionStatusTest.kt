@@ -98,5 +98,6 @@ class SessionStatusTest {
         cwd = "",
         profile = "",
         model = null,
+        bot = null,
     )
 }

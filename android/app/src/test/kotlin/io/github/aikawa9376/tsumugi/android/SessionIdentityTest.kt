@@ -16,14 +16,23 @@ class SessionIdentityTest {
     @Test
     fun a_session_s_second_line_gives_its_model_and_code_and_a_workspace_only_when_it_is_a_name() {
         val named = testSession("a", code = "2e55", workspace = "tsumugi", model = "Opus 5.5")
-        assertEquals(SessionLine("Opus 5.5", "2e55", "tsumugi"), sessionLine(named, null))
+        assertEquals(SessionLine("Opus 5.5", null, "2e55", "tsumugi"), sessionLine(named, null))
         val byId = testSession("a", code = "2e55", workspace = "74204f27-8f81-4c68-b1c8-3d7bf59e68b6")
-        assertEquals(SessionLine(null, "2e55", null), sessionLine(byId, null))
-        assertEquals(SessionLine(null, "2e55", null), sessionLine(testSession("a", code = "2e55", workspace = ""), null))
+        assertEquals(SessionLine(null, null, "2e55", null), sessionLine(byId, null))
+        assertEquals(SessionLine(null, null, "2e55", null), sessionLine(testSession("a", code = "2e55", workspace = ""), null))
         assertEquals(
-            SessionLine(null, "2e55", null),
+            SessionLine(null, null, "2e55", null),
             sessionLine(testSession("a", code = "2e55", workspace = "74204f27" + "0".repeat(24)), null),
         )
+    }
+
+    @Test
+    fun a_session_s_second_line_says_the_bot_it_runs_as_unless_its_name_already_is_the_bot_s() {
+        val led = testSession("a", name = "Fix the build", code = "2e55", bot = "Planner", workspace = "")
+        assertEquals(SessionLine(null, "Planner", "2e55", null), sessionLine(led, null))
+        val home = testSession("a", name = "planner", code = "2e55", bot = "Planner", workspace = "")
+        assertEquals(SessionLine(null, null, "2e55", null), sessionLine(home, null))
+        assertEquals("Planner", sessionFacts(home, null).toMap()["Bot"])
     }
 
     @Test
@@ -48,6 +57,7 @@ class SessionIdentityTest {
     fun the_details_sheet_lists_what_is_known_of_the_session_and_leaves_out_the_rest() {
         val full = testSession(
             "8d84a085ac79411e", code = "29cf", cwd = "/work/tsumugi", profile = "Claude Work", model = "Opus 5.5",
+            bot = "Planner",
         )
         assertEquals(
             listOf(
@@ -57,6 +67,7 @@ class SessionIdentityTest {
                 "Agent" to "Claude Code",
                 "Profile" to "Claude Work",
                 "Model" to "Sonnet 5.5",
+                "Bot" to "Planner",
             ),
             sessionFacts(full, "Sonnet 5.5"),
         )

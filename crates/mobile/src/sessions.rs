@@ -177,6 +177,9 @@ pub struct SessionEntry {
     /// The model it runs, worded as its name ("Opus 5.5"); none until the
     /// host has learned it.
     pub model: Option<String>,
+    /// The name of the bot the session runs as: the bot that leads its task,
+    /// or whose Home Chat it is; none for a worker and any other session.
+    pub bot: Option<String>,
 }
 
 /// The model `id` as the model is called: a Claude model by its family and
@@ -300,6 +303,12 @@ pub fn sessions(work: &WorkSnapshot) -> Vec<SessionEntry> {
                 cwd: session.cwd.to_string_lossy().into_owned(),
                 profile: session.profile_name.clone(),
                 model: model_name(&session.model),
+                bot: tsumugi_model::bot::running_as(
+                    &work.tree.projects,
+                    &work.tree.local_issues,
+                    session,
+                )
+                .map(|bot| bot.name.clone()),
             }
         })
         .collect();
@@ -347,6 +356,7 @@ pub fn notification_sessions(states: &[SessionState]) -> Vec<SessionEntry> {
                 cwd: String::new(),
                 profile: String::new(),
                 model: None,
+                bot: None,
             }
         })
         .collect()
@@ -807,6 +817,41 @@ mod tests {
             None,
             "a conversation the session left says nothing of it"
         );
+    }
+
+    #[test]
+    fn a_session_names_the_bot_that_leads_its_task_or_whose_home_chat_it_is() {
+        use tsumugi_model::testing::project;
+        let task: tsumugi_model::LocalIssue = serde_json::from_value(serde_json::json!({
+            "id": "t", "dir": "/tasks/t", "title": "t", "body": "", "state": "running",
+            "record": null, "session": "leader", "error": null, "schedule": null,
+            "project": "api", "bot": "a"
+        }))
+        .unwrap();
+        let work = snapshot()
+            .with(|work| {
+                work.tree.projects = vec![
+                    project("api", "API")
+                        .bot("a", "Planner", "/bots/a")
+                        .bot("b", "Reviewer", "/bots/b")
+                        .build(),
+                ];
+                work.tree.local_issues = vec![task];
+            })
+            .listed(listed().sessions([
+                session("leader").cwd("/tasks/t"),
+                session("worker").cwd("/tasks/t/api"),
+                session("home").name("Reviewer").cwd("/bots/b"),
+            ]))
+            .build();
+        let entries = sessions(&work);
+        let bot = |id: &str| {
+            let entry = entries.iter().find(|entry| entry.session == id).unwrap();
+            entry.bot.as_deref()
+        };
+        assert_eq!(bot("leader"), Some("Planner"));
+        assert_eq!(bot("worker"), None);
+        assert_eq!(bot("home"), Some("Reviewer"));
     }
 
     #[test]

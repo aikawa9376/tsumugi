@@ -126,6 +126,33 @@ impl Bot {
     }
 }
 
+/// The bot the session `session` runs as, among the bots of `projects`: the
+/// bot that leads the task whose leader it is, else the bot whose Home Chat
+/// it is. A worker, and a session of neither, run as no bot.
+pub fn running_as<'a>(
+    projects: &'a [crate::project::Project],
+    issues: &[crate::LocalIssue],
+    session: &crate::Session,
+) -> Option<&'a Bot> {
+    let bots = || {
+        projects
+            .iter()
+            .filter(|p| !p.archived)
+            .flat_map(|p| &p.bots)
+    };
+    let led = issues
+        .iter()
+        .find(|issue| issue.session.as_deref() == Some(session.id.as_str()))
+        .and_then(|issue| {
+            let (project, bot) = (issue.project.as_deref()?, issue.bot.as_deref()?);
+            bots().find(|b| b.project == project && b.id == bot)
+        });
+    led.or_else(|| {
+        let dir = session.started_in.as_deref().unwrap_or(&session.cwd);
+        bots().find(|bot| bot.is_home(dir))
+    })
+}
+
 /// The home of the bot `bot` of the project `project`, under the folder
 /// `projects` the work host keeps the projects in.
 pub fn home(projects: &Path, project: &str, bot: &str) -> PathBuf {
@@ -376,6 +403,53 @@ mod tests {
             connectors: Vec::new(),
             home: "/data/projects/p1/bots/b1".into(),
         }
+    }
+
+    #[test]
+    fn a_session_runs_as_the_bot_that_leads_its_task_or_whose_home_it_is() {
+        use crate::testing::{project, session};
+        let projects = vec![
+            project("p1", "P")
+                .bot("b1", "Reviewer", "/data/projects/p1/bots/b1")
+                .bot("b2", "Planner", "/data/projects/p1/bots/b2")
+                .build(),
+        ];
+        let task = |bot: Option<&str>, leader: &str| crate::LocalIssue {
+            session: Some(leader.into()),
+            project: Some("p1".into()),
+            bot: bot.map(Into::into),
+            ..serde_json::from_value(serde_json::json!({
+                "id": "t", "dir": "/tasks/t", "title": "t", "body": "",
+                "state": "running", "record": null, "session": null,
+                "error": null, "schedule": null
+            }))
+            .unwrap()
+        };
+        let name = |s: &crate::Session, issues: &[crate::LocalIssue]| {
+            running_as(&projects, issues, s).map(|b| b.name.clone())
+        };
+        let leader = session("s1").cwd("/tasks/t").build();
+        let issues = [task(Some("b2"), "s1")];
+        assert_eq!(name(&leader, &issues).as_deref(), Some("Planner"));
+        // A worker of the task, and the leader of a task no bot leads.
+        let worker = session("s2").cwd("/tasks/t/r").build();
+        assert_eq!(name(&worker, &issues), None);
+        assert_eq!(name(&leader, &[task(None, "s1")]), None);
+        // A Home Chat, found by the directory it started in.
+        let home = session("s3")
+            .cwd("/elsewhere")
+            .started_in("/data/projects/p1/bots/b1")
+            .build();
+        assert_eq!(name(&home, &[]).as_deref(), Some("Reviewer"));
+        assert_eq!(name(&session("s4").cwd("/tmp").build(), &[]), None);
+        // A bot of an archived project runs nothing.
+        let archived = vec![
+            project("p1", "P")
+                .bot("b1", "Reviewer", "/data/projects/p1/bots/b1")
+                .archived()
+                .build(),
+        ];
+        assert!(running_as(&archived, &[], &home).is_none());
     }
 
     #[test]
