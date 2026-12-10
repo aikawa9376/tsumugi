@@ -11,7 +11,7 @@ use serde_json::Value;
 use tsumugi_model::{Agent, Past, Preview, Speaker, Turn, title_of};
 
 /// How far into a record its first prompt is looked for.
-const HEAD: u64 = 512 * 1024;
+pub(super) const HEAD: u64 = 512 * 1024;
 
 /// What started a conversation that a person had in Codex's interface,
 /// rather than one Codex ran on its own or for a program.
@@ -30,7 +30,7 @@ pub(super) fn read(root: &Path, dir: Option<&Path>) -> Vec<Past> {
 }
 
 /// The rollout records in `dir`, `depth` folders deep.
-fn collect(dir: &Path, depth: usize, out: &mut Vec<PathBuf>) {
+pub(super) fn collect(dir: &Path, depth: usize, out: &mut Vec<PathBuf>) {
     for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
         let path = entry.path();
         match entry.file_type() {

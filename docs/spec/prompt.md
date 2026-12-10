@@ -70,6 +70,33 @@ A Pi session or draft offers Pi's built-in commands, and those its
 extensions, prompt templates and skills add, as Pi lists them for the
 login its profile runs in.
 
+An OpenCode session or draft offers OpenCode's interface commands at once, and
+those its server lists for where the session runs or a draft would start, as
+OpenCode lists them for the login its profile runs in: its own such as `/init`
+and `/review`, the project's and the user's custom commands, and the prompts
+of its MCP servers. Until OpenCode has answered, or when it cannot, only its
+interface's commands are offered. Those that appear only on some screens or
+releases, such as `/update`, are not.
+
+`Ctrl+p` in an OpenCode session or draft recalls the prompts sent in the
+session's directory, taken from the conversations OpenCode keeps there, not
+from the input history of OpenCode's own interface, which mixes every
+project's. Only the latest conversations are read, and the first recall after
+OpenCode has written may take a few seconds.
+
+A Cursor session or draft offers Cursor CLI's built-in commands at once, and
+after them the custom commands and skills it finds in the directory it runs in
+and in the Cursor folder of its profile's login. They are read from files, not
+asked of Cursor, so a draft offers them as a session does; a command Cursor
+takes from a team's dashboard or a plugin is not offered. The prompts sent in
+the directory's Cursor conversations are the history the prompt recalls, oldest
+first.
+
+An Antigravity session or draft offers Antigravity's built-in commands, and
+the skills it finds for the directory, in the workspace and in the user's own
+folders, as slash commands. Antigravity does not list its commands without
+saving a conversation, so Tsumugi reads those files itself and never asks it.
+
 A Claude Code session or draft offers Claude Code's commands, the account's own
 skills and plugins among them, as Claude Code lists them for where the shown
 session runs or a draft would start. Until

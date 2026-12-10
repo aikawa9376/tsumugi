@@ -75,7 +75,7 @@ conversation, including after switching conversations in Codex.
 For a Codex session already running when Tsumugi was updated, run
 `/title app-name thread-id` in Codex to have the details panel list them.
 
-Codex prompt history in the embedded prompt is not available. Codex menus, approvals and questions take keys
+A Codex session's prompt history is the prompts sent in its directory, as the profile's Codex keeps them. Codex menus, approvals and questions take keys
 directly while they are open. Use Codex's own interface for its commands and
 menus:
 `Ctrl-g i` passes keys through until `Esc`. Renaming in Tsumugi changes the
@@ -118,8 +118,9 @@ for each launch. A permission OpenCode asks for shows the session as waiting
 on you.
 
 OpenCode sessions list their conversation's links and files in the details
-panel, read through OpenCode itself. A message with a leading `!` runs as a shell
-line in OpenCode.
+panel, read through OpenCode itself. Their prompt history is the prompts sent in
+the session's directory, as OpenCode keeps them in its conversations. A message
+with a leading `!` runs as a shell line in OpenCode.
 
 Cursor CLI sessions are started in Cursor's own terminal interface and shown
 as it stands by its screen alone. Tsumugi can override its model, and a
@@ -127,7 +128,9 @@ read-only session runs in its sandbox, in agent mode, so it can still use
 Tsumugi's tools; within its directory it is not kept from editing. Cursor has
 no account usage to show. Its conversation's links and files are listed in
 the details panel, and its conversations are listed and resumed like the
-others ([resuming](#resuming-a-past-conversation)), but cannot be forked.
+others ([resuming](#resuming-a-past-conversation)), but cannot be forked. Its
+prompt history is the prompts sent in the session's directory's Cursor
+conversations.
 
 Cursor takes MCP servers only from the configuration it reads for every run,
 so before a Cursor session starts, once Cursor's program is found, Tsumugi
