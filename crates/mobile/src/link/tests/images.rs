@@ -42,6 +42,31 @@ where
     F: FnOnce(Remote, RemoteInfo) -> Fut,
     Fut: std::future::Future<Output = Outcome>,
 {
+    through_gateway_asks(version, expected_asks, true, act).await
+}
+
+pub(super) async fn through_gateway_reads_at<F, Fut, T>(
+    version: Version,
+    expected_asks: Vec<(Ask, Answer)>,
+    act: F,
+) -> T
+where
+    F: FnOnce(Remote, RemoteInfo) -> Fut,
+    Fut: std::future::Future<Output = T>,
+{
+    through_gateway_asks(version, expected_asks, false, act).await
+}
+
+async fn through_gateway_asks<F, Fut, T>(
+    version: Version,
+    expected_asks: Vec<(Ask, Answer)>,
+    mutation: bool,
+    act: F,
+) -> T
+where
+    F: FnOnce(Remote, RemoteInfo) -> Fut,
+    Fut: std::future::Future<Output = T>,
+{
     let dir = tempfile::tempdir().unwrap();
     let endpoint = |name: &str| RemoteEndpoint {
         instance: "local".into(),
@@ -83,7 +108,7 @@ where
         let (read, mut write) = stream.into_split();
         let mut read = Frames::new(BufReader::new(read));
         let hello = Hello {
-            speaks: SPOKEN.to_vec(),
+            speaks: SPOKEN.iter().copied().filter(|v| *v <= version).collect(),
             build: "test".into(),
             endpoint: Some(host_identity.work.clone()),
             terminal: Some(host_identity.terminal.clone()),
@@ -97,41 +122,48 @@ where
             .await
             .unwrap();
 
-        let Request::Ask { asked, ask } = decode(read.next().await.unwrap().unwrap()).unwrap()
-        else {
-            panic!("expected an ask")
-        };
-        assert!(matches!(*ask, Ask::MutationEpoch));
-        let answer = Answer::MutationEpoch { epoch: 4 };
-        write
-            .write_all(encode(&Event::Answer { asked, answer }).as_bytes())
-            .await
-            .unwrap();
-
+        if mutation {
+            let Request::Ask { asked, ask } = decode(read.next().await.unwrap().unwrap()).unwrap()
+            else {
+                panic!("expected an ask")
+            };
+            assert!(matches!(*ask, Ask::MutationEpoch));
+            let answer = Answer::MutationEpoch { epoch: 4 };
+            write
+                .write_all(encode(&Event::Answer { asked, answer }).as_bytes())
+                .await
+                .unwrap();
+        }
         let mut stamps = BTreeSet::new();
         for (expected, result) in expected_asks {
             let Request::Ask { asked, ask } = decode(read.next().await.unwrap().unwrap()).unwrap()
             else {
                 panic!("expected an ask");
             };
-            let Ask::Apply { stamp, request } = *ask else {
-                panic!("remote changes require a stamped mutation")
-            };
-            assert_eq!(stamp.epoch, 4);
-            assert_eq!(stamp.instance, host_identity.instance);
-            assert_eq!(stamp.work, host_identity.work.generation);
-            assert_eq!(stamp.terminal, host_identity.terminal.generation);
-            assert!(stamps.insert(stamp.id));
-            assert!(request.mutates());
-            assert!(serde_json::to_vec(&request).unwrap().len() <= 1024 * 1024);
-            let Request::Ask { ask, .. } = *request else {
-                panic!("expected a stamped ask")
-            };
-            assert!(expected == *ask, "unexpected stamped ask");
-            let answer = Answer::Mutation {
-                status: MutationState::Result {
-                    answer: Box::new(result),
-                },
+            let answer = if mutation {
+                let Ask::Apply { stamp, request } = *ask else {
+                    panic!("remote changes require a stamped mutation")
+                };
+                assert_eq!(stamp.epoch, 4);
+                assert_eq!(stamp.instance, host_identity.instance);
+                assert_eq!(stamp.work, host_identity.work.generation);
+                assert_eq!(stamp.terminal, host_identity.terminal.generation);
+                assert!(stamps.insert(stamp.id));
+                assert!(request.mutates());
+                assert!(serde_json::to_vec(&request).unwrap().len() <= 1024 * 1024);
+                let Request::Ask { ask, .. } = *request else {
+                    panic!("expected a stamped ask")
+                };
+                assert!(expected == *ask, "unexpected stamped ask");
+                Answer::Mutation {
+                    status: MutationState::Result {
+                        answer: Box::new(result),
+                    },
+                }
+            } else {
+                assert!(expected == *ask, "unexpected read ask");
+                assert!(!ask.mutates());
+                result
             };
             write
                 .write_all(encode(&Event::Answer { asked, answer }).as_bytes())
