@@ -162,7 +162,8 @@ The conversation reads as the window's
 ([reading a conversation](content.md#reading-a-conversation)) does. What the
 user and the agent said, and what the agent thought, is drawn as Markdown:
 headings, emphasis, inline code, lists, quotes, tables, links and fenced code
-blocks, which are set in monospace and coloured by their language. A link opens
+blocks, which are set in monospace and coloured by their language. While its
+formatting is being prepared, the text stays plain. A link opens
 when tapped, and the text of a message can be selected and copied. The thinking
 and the tool calls between two things said fold into one line that tells what
 they did, such as the files read and the commands run, with the lines the edits

@@ -46,6 +46,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -63,10 +64,7 @@ import io.github.aikawa9376.tsumugi.core.PlanStep
 import io.github.aikawa9376.tsumugi.core.RunHeading
 import io.github.aikawa9376.tsumugi.core.RunItem
 import io.github.aikawa9376.tsumugi.core.StepState
-import io.github.aikawa9376.tsumugi.core.Token
-import io.github.aikawa9376.tsumugi.core.TokenKind
 import io.github.aikawa9376.tsumugi.core.WorkState
-import io.github.aikawa9376.tsumugi.core.highlight
 import kotlinx.coroutines.launch
 
 /** What opens a part again after the conversation grows: the message each begins at. */
@@ -444,15 +442,7 @@ private fun TextPart(label: String, text: String, labelColor: Color) {
 private fun DiffBlock(lines: List<DiffLine>) {
     val colors = MaterialTheme.colorScheme
     val work = LocalConversationColors.current
-    val text = remember(lines, work) {
-        lines.map { line ->
-            if (line.kind == DiffKind.GAP) {
-                codeString(listOf(Token(TokenKind.COMMENT, line.text.ifEmpty { "⋯" })), work)
-            } else {
-                codeString(highlight(line.text, line.language), work)
-            }
-        }
-    }
+    val text = rememberDiffCode(lines)
     SelectionContainer {
         Column(
             Modifier.fillMaxWidth().background(colors.onSurface.copy(alpha = 0.04f), RoundedCornerShape(8.dp))
@@ -480,7 +470,7 @@ private fun DiffBlock(lines: List<DiffLine>) {
                         },
                     )
                     Text(
-                        text[index],
+                        text?.get(index) ?: remember(line) { AnnotatedString(line.displayText()) },
                         style = TextStyle(
                             fontFamily = FontFamily.Monospace, fontSize = 12.sp, lineHeight = 17.sp,
                             fontWeight = if (line.kind == DiffKind.GAP) FontWeight.Medium else null,

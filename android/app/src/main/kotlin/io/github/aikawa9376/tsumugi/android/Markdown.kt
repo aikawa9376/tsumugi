@@ -55,9 +55,6 @@ import io.github.aikawa9376.tsumugi.core.ColumnAlign
 import io.github.aikawa9376.tsumugi.core.MarkdownBlock
 import io.github.aikawa9376.tsumugi.core.Span
 import io.github.aikawa9376.tsumugi.core.TableRow
-import io.github.aikawa9376.tsumugi.core.Token
-import io.github.aikawa9376.tsumugi.core.highlight
-import io.github.aikawa9376.tsumugi.core.markdown
 
 private val ListMarkerWidth = 24.dp
 private val ListIndent = 16.dp
@@ -70,22 +67,6 @@ internal val LocalIssueLinks = compositionLocalOf { IssueLinks(emptySet()) {} }
 internal fun isOpenable(url: String): Boolean {
     val scheme = url.substringBefore(':', "").lowercase()
     return url.contains(':') && scheme in setOf("http", "https", "mailto")
-}
-
-/** `tokens` as one string, each coloured by `colors`; their text is the code unchanged. */
-internal fun codeString(tokens: List<Token>, colors: ConversationColors): AnnotatedString =
-    buildAnnotatedString {
-        for (token in tokens) {
-            val color = colors.of(token.kind)
-            if (color == null) append(token.text) else withStyle(SpanStyle(color = color)) { append(token.text) }
-        }
-    }
-
-/** `text` as code of `language`, coloured; one string of its own colour when the language is not known. */
-@Composable
-internal fun rememberCode(text: String, language: String?): AnnotatedString {
-    val colors = LocalConversationColors.current
-    return remember(text, language, colors) { codeString(highlight(text, language), colors) }
 }
 
 /** `spans` as one string, links tappable. */
@@ -135,10 +116,14 @@ internal fun MarkdownText(
     style: TextStyle = MaterialTheme.typography.bodyMedium,
     color: Color = LocalContentColor.current,
 ) {
-    val blocks = remember(text) { markdown(text) }
+    val blocks = rememberMarkdown(text)
     SelectionContainer(modifier) {
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            for (block in blocks) MarkdownBlockView(block, style, color)
+            if (blocks == null) {
+                Text(text, style = style, color = color)
+            } else {
+                for (block in blocks) MarkdownBlockView(block, style, color)
+            }
         }
     }
 }
