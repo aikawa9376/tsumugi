@@ -153,7 +153,7 @@ private fun Panel(title: String, content: @Composable () -> Unit) {
 }
 
 @Composable
-private fun Quiet(text: String) {
+internal fun Quiet(text: String) {
     Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
@@ -219,10 +219,10 @@ private fun ActiveTask(task: IssueEntry) {
 }
 
 /** How often the profiles and how each login stands are asked again while the Overview is shown. */
-private const val PROFILES_REFRESH_MS = 5 * 60_000L
+internal const val PROFILES_REFRESH_MS = 5 * 60_000L
 
 /** How often what resets when is worked out again. */
-private const val CLOCK_MS = 30_000L
+internal const val CLOCK_MS = 30_000L
 
 @Composable
 private fun UsageRows(view: UsageView, nowMs: Long) {
@@ -235,7 +235,7 @@ private fun UsageRows(view: UsageView, nowMs: Long) {
 }
 
 @Composable
-private fun ProfileUsageRow(row: ProfileUsage, nowMs: Long) {
+internal fun ProfileUsageRow(row: ProfileUsage, nowMs: Long) {
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(

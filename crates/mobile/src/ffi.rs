@@ -18,7 +18,7 @@ use crate::reply::{Outcome, Replies, ReplyKey};
 use crate::sessions::{
     self, BotProject, PendingQuestion, QuestionChoice, SessionDetail, SessionEntry,
 };
-use crate::usage::{self, AccountUsage, SystemResource, UsageProfileEntry};
+use crate::usage::{self, AccountUsage, SessionAccount, SystemResource, UsageProfileEntry};
 use crate::{AgentLoginAction, AgentLoginProfile, AgentLoginProgress};
 
 /// The longest a lost connection waits before it is tried again.
@@ -149,6 +149,7 @@ struct LiveWork {
     board: Board,
     usage: Vec<AccountUsage>,
     history: Option<(String, CommandsSight)>,
+    session_account: Option<SessionAccount>,
 }
 
 #[derive(Default)]
@@ -382,6 +383,7 @@ pub struct WorkWatch {
     task: tokio::task::AbortHandle,
     selection: watch::Sender<Option<String>>,
     usage_shown: watch::Sender<bool>,
+    session_usage_shown: watch::Sender<bool>,
     update_routes: watch::Receiver<Option<Arc<UpdateRoute>>>,
     state: Arc<Mutex<WatchState>>,
 }
@@ -404,6 +406,23 @@ impl WorkWatch {
     /// Say whether the Overview shows agent and system usage.
     pub fn show_usage(&self, shown: bool) {
         self.usage_shown.send_replace(shown);
+    }
+
+    /// Say whether the open session's details sheet shows the usage of the
+    /// account the session runs in.
+    pub fn show_session_usage(&self, shown: bool) {
+        self.session_usage_shown.send_replace(shown);
+    }
+
+    /// The account the open session runs in; none while not connected, with
+    /// no session open, or when its agent has no usage limits.
+    pub fn session_account(&self) -> Option<SessionAccount> {
+        self.state
+            .lock()
+            .unwrap()
+            .live
+            .as_ref()
+            .and_then(|live| live.session_account.clone())
     }
 
     /// The limits the work host last told of each login; none while not
@@ -773,6 +792,7 @@ impl Phone {
         let kept = self.machines.clone();
         let (selection, selected) = watch::channel(session);
         let (usage_shown, usage_wanted) = watch::channel(false);
+        let (session_usage_shown, session_usage_wanted) = watch::channel(false);
         let state = Arc::new(Mutex::new(WatchState::default()));
         let current = state.clone();
         let (candidate, update_routes) = watch::channel::<Option<Arc<UpdateRoute>>>(None);
@@ -818,6 +838,7 @@ impl Phone {
                                 &target.identity,
                                 selected.clone(),
                                 usage_wanted.clone(),
+                                session_usage_wanted.clone(),
                                 notifications_only,
                                 |shown| {
                                     let Some(shown) = shown else {
@@ -844,6 +865,8 @@ impl Phone {
                                     let projects = sessions::bot_projects(shown.work());
                                     let board = issues::board(shown.work());
                                     let usage = usage::accounts(shown.work());
+                                    let session_account =
+                                        shown.session_account().map(SessionAccount::from);
                                     let history = shown.selected_session().map(|session| {
                                         (session.id.clone(), sessions::command_sight(session))
                                     });
@@ -867,6 +890,7 @@ impl Phone {
                                             board,
                                             usage,
                                             history,
+                                            session_account,
                                         });
                                     }
                                     listener.work(
@@ -967,6 +991,7 @@ impl Phone {
             task: task.abort_handle(),
             selection,
             usage_shown,
+            session_usage_shown,
             update_routes,
             state,
         }))
