@@ -25,6 +25,7 @@ use tsumugi_protocol::{
 };
 
 mod issues;
+pub(crate) mod review;
 
 pub use issues::{create_issue, edit_issue, hide_issue, move_issue};
 
@@ -211,13 +212,20 @@ impl Work {
     /// What the host answers `ask`, asked as the only ask on this
     /// connection.
     async fn ask(&mut self, ask: Ask) -> Result<Answer, LinkError> {
+        self.ask_with_timeout(ask, STEP).await
+    }
+
+    async fn ask_with_timeout(&mut self, ask: Ask, timeout: Duration) -> Result<Answer, LinkError> {
         self.send(&Request::Ask {
             asked: 1,
             ask: Box::new(ask),
         })
         .await?;
         loop {
-            if let Event::Answer { asked: 1, answer } = self.next_timed().await? {
+            if let Event::Answer { asked: 1, answer } = tokio::time::timeout(timeout, self.next())
+                .await
+                .map_err(|_| LinkError::Lost("the work host did not answer".into()))??
+            {
                 return Ok(answer);
             }
         }
@@ -333,6 +341,7 @@ fn history_reply(event: Event, asked: u64, project: &Path) -> Option<Vec<String>
 /// What the work host shows, as the phone keeps it.
 #[derive(Debug, Default)]
 pub struct Shown {
+    pub(crate) review_supported: bool,
     work: WorkSnapshot,
     session_states: Option<Vec<SessionState>>,
     session: Option<String>,
@@ -570,6 +579,7 @@ pub(crate) async fn watch_with_mode(
         return watch_session_states(&mut work, tell).await;
     }
     let mut shown = Shown {
+        review_supported: review::supported(work.version),
         session: selection.borrow_and_update().clone(),
         usage: *usage.borrow_and_update(),
         session_usage: *session_usage.borrow_and_update(),
@@ -1208,6 +1218,8 @@ mod tests {
     #[cfg(unix)]
     mod images;
     mod issues;
+    #[cfg(unix)]
+    mod review_gateway;
     use tsumugi_model::State;
     use tsumugi_model::testing::session;
     use tsumugi_protocol::testing::{listed, patch, snapshot};

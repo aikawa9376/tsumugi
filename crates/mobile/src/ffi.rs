@@ -15,6 +15,7 @@ use crate::link::{self, LinkError};
 use crate::machines::{self, Machine, Machines};
 use crate::pairing::{self, Step};
 use crate::reply::{Outcome, Replies, ReplyKey};
+use crate::review::{ReviewAction, ReviewPatch, ReviewSnapshot, ReviewTarget};
 use crate::sessions::{
     self, BotProject, PendingQuestion, QuestionChoice, SessionDetail, SessionEntry,
 };
@@ -143,6 +144,7 @@ impl From<AndroidUpdate> for UpdateOffer {
 }
 
 struct LiveWork {
+    review_supported: bool,
     route: Arc<SelectedRoute>,
     sessions: Vec<SessionEntry>,
     projects: Vec<BotProject>,
@@ -443,6 +445,15 @@ impl WorkWatch {
         }
     }
 
+    pub fn review_supported(&self) -> bool {
+        self.state
+            .lock()
+            .unwrap()
+            .live
+            .as_ref()
+            .is_some_and(|live| live.review_supported)
+    }
+
     /// Say whether the Overview shows agent and system usage.
     pub fn show_usage(&self, shown: bool) {
         self.usage_shown.send_replace(shown);
@@ -504,6 +515,16 @@ impl Drop for WorkWatch {
 }
 
 impl WorkWatch {
+    fn review_route(&self, generation: &str, session: &str) -> Option<Arc<SelectedRoute>> {
+        let state = self.state.lock().unwrap();
+        let live = state.live.as_ref()?;
+        (live.review_supported
+            && live.route.generation == generation
+            && self.selection.borrow().as_deref() == Some(session)
+            && live.sessions.iter().any(|entry| entry.session == session))
+        .then(|| live.route.clone())
+    }
+
     fn history_route(
         &self,
         generation: &str,
@@ -971,6 +992,7 @@ impl Phone {
                                             state.history_revision += 1;
                                         }
                                         state.live = Some(LiveWork {
+                                            review_supported: shown.review_supported,
                                             route: target.clone(),
                                             sessions: sessions.clone(),
                                             projects: projects.clone(),
@@ -1091,6 +1113,94 @@ impl Phone {
 
 #[uniffi::export]
 impl Phone {
+    /// The changed file count, or none when the session is outside Git.
+    pub fn review_count(
+        &self,
+        watch: Arc<WorkWatch>,
+        generation: String,
+        session: String,
+    ) -> Result<Option<u32>, PhoneError> {
+        let route = watch
+            .review_route(&generation, &session)
+            .ok_or_else(|| failed("The selected session's review is unavailable"))?;
+        self.runtime
+            .block_on(link::review::count(
+                &route.remote,
+                &route.identity,
+                &session,
+            ))
+            .map_err(failed)
+    }
+
+    pub fn review_overview(
+        &self,
+        watch: Arc<WorkWatch>,
+        generation: String,
+        session: String,
+    ) -> Result<ReviewSnapshot, PhoneError> {
+        let route = watch
+            .review_route(&generation, &session)
+            .ok_or_else(|| failed("The selected session's review is unavailable"))?;
+        self.runtime
+            .block_on(link::review::overview(
+                &route.remote,
+                &route.identity,
+                &session,
+            ))
+            .map_err(failed)
+    }
+
+    pub fn review_patch(
+        &self,
+        watch: Arc<WorkWatch>,
+        generation: String,
+        session: String,
+        target: ReviewTarget,
+        path: String,
+    ) -> Result<ReviewPatch, PhoneError> {
+        let route = watch
+            .review_route(&generation, &session)
+            .ok_or_else(|| failed("The selected session's review is unavailable"))?;
+        self.runtime
+            .block_on(link::review::patch(
+                &route.remote,
+                &route.identity,
+                &session,
+                target.into(),
+                path,
+            ))
+            .map_err(failed)
+    }
+
+    pub fn change_review(
+        &self,
+        watch: Arc<WorkWatch>,
+        generation: String,
+        session: String,
+        target: ReviewTarget,
+        action: ReviewAction,
+    ) -> ReplyOutcome {
+        let Some(route) = watch.review_route(&generation, &session) else {
+            return ReplyOutcome::NotSent {
+                why: "The selected session's review is unavailable".into(),
+            };
+        };
+        self.runtime
+            .block_on(link::review::mutate(
+                &route.remote,
+                &route.identity,
+                session.clone(),
+                target.into(),
+                action,
+                || {
+                    watch
+                        .review_route(&generation, &session)
+                        .is_some_and(|live| Arc::ptr_eq(&live, &route))
+                },
+            ))
+            .into()
+    }
+
     /// Messages the current session's agent kept in its working directory.
     /// Called off the main thread when opening the history picker.
     pub fn prompt_history(

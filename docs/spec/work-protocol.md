@@ -184,6 +184,15 @@ question gets a new wait even if the session is still waiting for input.
 A client negotiating an older version receives neither the question detail
 nor changes to it and can continue using the Claude Code conversation.
 
+## Mobile review
+
+Work protocol 41 lets the phone read the selected session's changed files
+and line diffs. It can start guide generation using the work host's recipe
+and send a preview of the unresolved review comments to that session. The
+phone uses the existing guide, comment and Viewed asks for the shared
+review state. A phone negotiating an earlier version leaves out its Review
+page and continues using the rest of the work protocol.
+
 ## Answering a permission dialog
 
 Work protocol 37 adds the request a session of Claude Code's permission dialog
@@ -288,6 +297,8 @@ disk, the rest it reads again, and the sessions run on in the terminal host.
 - a question is dropped once its session stops waiting for input, and taking it then fails
 - a question's details are kept per session, replaced or cleared, and read back as sent
 - a client that does not speak question details agrees on an older version and receives none
+- peers with question details can connect when only one speaks mobile review
+- mobile review reads and mutations round-trip
 - Codex's tool question takes words of its own in the extra row after the listed options
 - a question's details are sent only to clients that watch the session and speak the question detail
 - a Codex rate-limit choice yields the title, question and all three options from the live dialog

@@ -21,6 +21,7 @@ mod pick;
 mod place;
 mod prompt;
 mod remote;
+mod review_mobile;
 #[cfg(any(test, feature = "testing"))]
 pub mod testing;
 mod tree;
@@ -45,6 +46,7 @@ pub use pick::*;
 pub use place::*;
 pub use prompt::*;
 pub use remote::*;
+pub use review_mobile::*;
 pub use tree::*;
 pub use version::*;
 pub use work::*;

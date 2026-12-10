@@ -119,6 +119,42 @@ mod tests {
     }
 
     #[test]
+    fn mobile_review_reads_and_mutations_round_trip() {
+        use crate::{Ask, MobileReviewRead, ReviewScope};
+        use tsumugi_model::repository::Rev;
+
+        let scope = ReviewScope {
+            worktree: "/w/メモ".into(),
+            rev: Rev::Base("abc".into()),
+        };
+        let read = Ask::ReadMobileReview {
+            session: "one".into(),
+            read: MobileReviewRead::File {
+                scope: scope.clone(),
+                path: "src/メモ.rs".into(),
+            },
+        };
+        let generate = Ask::StartMobileReviewGuide {
+            session: "one".into(),
+            scope: scope.clone(),
+        };
+        let send = Ask::SendMobileReview {
+            session: "one".into(),
+            scope,
+            preview: "Review these changes".into(),
+        };
+        assert!(!read.mutates());
+        assert!(generate.mutates());
+        assert!(send.mutates());
+        for ask in [read, generate, send] {
+            round_trips(Request::Ask {
+                asked: 1,
+                ask: Box::new(ask),
+            });
+        }
+    }
+
+    #[test]
     fn the_waits_are_told_with_or_without_the_replies_among_them() {
         // What a host that does not judge sends, and what an older reader
         // makes of what one that does.
