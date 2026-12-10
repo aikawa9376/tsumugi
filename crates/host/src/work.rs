@@ -184,6 +184,7 @@ struct Shown {
     /// Whether the window can read the request of a session's permission
     /// dialog, which is left out of what it is sent when it cannot.
     reads_permission: bool,
+    reads_question: bool,
 }
 
 impl Shown {
@@ -200,7 +201,11 @@ impl Shown {
         let reads_suggestions = version >= SUGGESTIONS;
         let reads_turn_snapshots = version >= tsumugi_protocol::TURN_SNAPSHOTS;
         let reads_permission = version >= tsumugi_protocol::PERMISSION_ANSWER;
+        let reads_question = version >= tsumugi_protocol::QUESTION_DETAILS;
         for read in work.0.details.sessions.values_mut() {
+            if !reads_question {
+                read.question = None;
+            }
             if !reads_permission {
                 read.permission = None;
             }
@@ -220,6 +225,7 @@ impl Shown {
             reads_turn_snapshots,
             reads_rollup: version >= tsumugi_protocol::TIMELINE_ROLLUP,
             reads_permission,
+            reads_question,
             ..Self::default()
         }
     }
@@ -768,6 +774,7 @@ impl Host {
         let reads_turn_snapshots = shown.reads_turn_snapshots;
         let reads_rollup = shown.reads_rollup;
         let reads_permission = shown.reads_permission;
+        let reads_question = shown.reads_question;
         let work = &mut shown.work;
         let changes: Vec<Change> = changes
             .into_iter()
@@ -782,6 +789,9 @@ impl Host {
             .filter(|change| {
                 reads_permission
                     || !matches!(change, Change::Details(DetailsChange::Permission { .. }))
+            })
+            .filter(|change| {
+                reads_question || !matches!(change, Change::Details(DetailsChange::Question { .. }))
             })
             .filter(|change| {
                 reads_rollup
@@ -1013,7 +1023,8 @@ fn details_in_sight(change: &DetailsChange, sight: &Sight) -> bool {
     match change {
         DetailsChange::Transcript { session, .. }
         | DetailsChange::TranscriptAppend { session, .. }
-        | DetailsChange::Permission { session, .. } => sight.conversations.contains(session),
+        | DetailsChange::Permission { session, .. }
+        | DetailsChange::Question { session, .. } => sight.conversations.contains(session),
         DetailsChange::Conversation { session, .. }
         | DetailsChange::Context { session, .. }
         | DetailsChange::Links { session, .. }

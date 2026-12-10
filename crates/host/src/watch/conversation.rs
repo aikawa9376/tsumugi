@@ -27,10 +27,12 @@ pub(super) async fn watch(mut watched: Watched) {
         held.retain(|(key, _)| shown.iter().any(|(s, _, _)| Key::of(s) == *key));
         for (s, overview, transcript) in shown {
             let transcript_shown = transcript;
+            let reads_question = transcript && crate::questions::supported(s.agent);
             let key = Key::of(&s);
             let at = held.iter().position(|(was, _)| *was == key);
             let reader = match at {
                 Some(at) => Some(held.remove(at).1),
+                None if !has_transcript(&s) => None,
                 None => match crate::programs::of_session(&s).await {
                     Ok(started) => tsumugi_agents::adapter(s.agent).transcript(
                         &started,
@@ -41,6 +43,11 @@ pub(super) async fn watch(mut watched: Watched) {
                 },
             };
             let Some(reader) = reader else {
+                if reads_question {
+                    let mut messages = Vec::new();
+                    crate::asked::complete(&s, &mut messages);
+                    watched.record([question_change(&s, &messages).await]);
+                }
                 continue;
             };
             let mut kept = std::mem::take(&mut thumbs);
@@ -81,6 +88,9 @@ pub(super) async fn watch(mut watched: Watched) {
                 }
                 if let Some((mut messages, pictures, queued)) = messages {
                     crate::asked::complete(&s, &mut messages);
+                    if reads_question {
+                        changes.push(question_change(&s, &messages).await);
+                    }
                     changes.push(DetailsChange::Transcript {
                         session: s.id.clone(),
                         transcript: TranscriptRead {
@@ -113,6 +123,16 @@ pub(super) async fn watch(mut watched: Watched) {
     }
 }
 
+async fn question_change(
+    session: &Session,
+    messages: &[tsumugi_model::conversation::Message],
+) -> DetailsChange {
+    DetailsChange::Question {
+        session: session.id.clone(),
+        question: crate::questions::shown(session, messages).await,
+    }
+}
+
 fn conversation_sessions(
     seen: &[crate::work::Seen],
     sessions: &[Session],
@@ -128,7 +148,9 @@ fn conversation_sessions(
             shown.push((s.clone(), false, true));
         }
     }
-    shown.retain(|(s, _, _)| has_transcript(s));
+    shown.retain(|(s, _, transcript)| {
+        has_transcript(s) || (*transcript && crate::questions::supported(s.agent))
+    });
     shown
 }
 
