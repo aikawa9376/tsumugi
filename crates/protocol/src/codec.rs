@@ -1263,6 +1263,31 @@ mod tests {
                         }],
                     }],
                 }),
+                details(DetailsChange::TimelineRollup {
+                    session: "s".into(),
+                    rollup: Some(tsumugi_model::timeline::rollup::Rollup {
+                        summary: tsumugi_model::timeline::rollup::Summary {
+                            running: 1,
+                            ..Default::default()
+                        },
+                        nodes: vec![tsumugi_model::timeline::rollup::Node {
+                            kind: tsumugi_model::timeline::rollup::Kind::Session,
+                            id: "n".into(),
+                            title: "worker".into(),
+                            standing: tsumugi_model::timeline::rollup::Standing::Running,
+                            progress: Some(40),
+                            session: Some("1a".into()),
+                            record: None,
+                            code: None,
+                            started_ms: Some(1),
+                            ended_ms: None,
+                            entries: Vec::new(),
+                            children: Vec::new(),
+                            cut: 0,
+                        }],
+                        cut: 2,
+                    }),
+                }),
                 details(DetailsChange::Repository {
                     worktree: "/w".into(),
                     read: RepositoryRead {

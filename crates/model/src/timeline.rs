@@ -5,6 +5,7 @@
 use serde::{Deserialize, Serialize};
 
 pub mod mirror;
+pub mod rollup;
 
 /// How a task stands.
 #[derive(
@@ -519,6 +520,22 @@ impl Timeline {
                 .then(|| of_tree().map(|r| r.at_ms).max())
                 .flatten(),
         }
+    }
+
+    /// How the whole timeline stands: its trees' shares averaged, none while
+    /// there is no tree.
+    pub fn overall(&self) -> Option<Shares> {
+        let trees = self.trees();
+        if trees.is_empty() {
+            return None;
+        }
+        let mut all = Shares::default();
+        for tree in &trees {
+            for status in Status::ALL {
+                all.add(status, tree.shares.of(status) / trees.len() as f64);
+            }
+        }
+        Some(all)
     }
 
     /// The tree to show first: the one a task is in progress in, else the
@@ -1039,6 +1056,19 @@ mod tests {
         let trees = t.trees();
         assert_eq!((trees[0].leaves_done, trees[0].leaves), (1, 3));
         assert_eq!((trees[1].leaves_done, trees[1].leaves), (0, 1));
+    }
+
+    #[test]
+    fn the_whole_timeline_averages_its_trees_and_is_none_without_one() {
+        assert_eq!(Timeline::default().overall(), None);
+        let t = timeline(vec![
+            add("one", None, 1.0),
+            add("two", None, 1.0),
+            set("one", Status::Completed),
+        ]);
+        let all = t.overall().unwrap();
+        assert!((all.completed - 0.5).abs() < 1e-9);
+        assert!((all.pending - 0.5).abs() < 1e-9);
     }
 
     #[test]

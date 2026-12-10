@@ -64,6 +64,7 @@ mod replies;
 mod resources;
 pub mod restore;
 pub mod review_comments;
+mod rollup;
 mod saved_commands;
 mod schedule_cli;
 mod schedule_time;

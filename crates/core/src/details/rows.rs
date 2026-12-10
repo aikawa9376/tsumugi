@@ -103,6 +103,7 @@ pub fn link_sections(
             // repository's as its files and its graph, not as links.
             Entry::Tree(_)
             | Entry::Task(_)
+            | Entry::Below(_)
             | Entry::Changed(_)
             | Entry::Compared(_)
             | Entry::Branch(_)

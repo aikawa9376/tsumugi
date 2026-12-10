@@ -63,6 +63,14 @@ the session's details: the one the agent itself suggests, and those a model
 made for the turn that last ended. A client that does not ask, or an older one,
 is told none.
 
+A client that speaks work protocol 36 or newer is also told the rollup of a
+session it shows that has others below it: the sessions it opened and the tasks
+it queued, each with the sessions and tasks below it in turn
+([the timeline](details.md#the-timeline)). It comes with the session's details,
+as a change of its own beside the session's own timeline, and is none for a
+session with nothing below it. A client that does not speak it is told the
+session's own timeline alone.
+
 Each window connected is told only of what it shows. A change one window
 makes, such as a session started, ended or renamed, reaches every window that
 shows it.
@@ -84,6 +92,10 @@ with older hosts.
 - a window that speaks the current version is sent every schedule
 - suggested prompts are read only for the sessions a window asks for
 - a window that speaks an older version is not sent suggested prompts
+- a window that speaks an older version is not sent the rollup of a session's timeline
+- a window that speaks the rollup version and shows the session is sent it, and one that shows another session is not
+- a payload written before the rollup existed still reads, and has none
+- clients without the timeline rollup can still speak to the work host
 - a window that reads appends is sent only what a transcript gained
 - a message changed after it was sent is sent again with what follows it
 - a transcript that shrank, was rewritten or is of another conversation is sent whole

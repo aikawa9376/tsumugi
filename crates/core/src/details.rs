@@ -779,6 +779,8 @@ pub enum Entry {
     Tree(TreeCard),
     /// A task of a tree, which opens its history.
     Task(TaskLine),
+    /// A row of the work below the session shown.
+    Below(Below),
     /// Enter the controls for comparing or rewinding turn snapshots.
     TurnSnapshots,
     /// A file the working copy changes, which opens its diff.
@@ -840,6 +842,7 @@ impl Entry {
             Entry::Image(s) => s.key.as_str(),
             Entry::Tree(card) => card.key.as_str(),
             Entry::Task(line) => line.id.as_str(),
+            Entry::Below(below) => below.key(),
             Entry::TurnSnapshots => "\0snapshot controls",
             Entry::Changed(c) => c.path.as_str(),
             Entry::Compared(c) => c.key.as_str(),
@@ -885,7 +888,7 @@ impl Entry {
             Entry::Link(l) => Group::of(&l.kind),
             Entry::Pinned(_) => Group::Pinned,
             Entry::Image(_) => Group::Images,
-            Entry::Tree(_) | Entry::Task(_) => Group::Timeline,
+            Entry::Tree(_) | Entry::Task(_) | Entry::Below(_) => Group::Timeline,
             Entry::TurnSnapshots => Group::TurnSnapshots,
             Entry::Changed(_) | Entry::Branch(_) | Entry::Operation(_) => Group::Changed,
             Entry::Compared(_) => Group::Branch,
@@ -1423,6 +1426,7 @@ pub fn said(group: Group, rows: &[Entry]) -> String {
         Group::Timeline => rows
             .iter()
             .find_map(|e| match e {
+                Entry::Below(Below::Summary(bar)) => Some(bar.line()),
                 Entry::Tree(t) => Some(t.title.clone()),
                 _ => None,
             })

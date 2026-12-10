@@ -371,6 +371,7 @@ impl Shown {
                             DetailsChange::Transcript { session, .. }
                             | DetailsChange::TranscriptAppend { session, .. }
                             | DetailsChange::Timeline { session, .. }
+                            | DetailsChange::TimelineRollup { session, .. }
                             | DetailsChange::Suggestions { session, .. }
                             | DetailsChange::SessionLeft { session },
                         ) => self.session.as_ref() == Some(session),
@@ -1295,6 +1296,19 @@ mod tests {
     }
 
     #[test]
+    fn the_phone_tells_a_host_it_speaks_the_rollup_and_agrees_on_it() {
+        let Request::Hello { versions, .. } = greeting(false, &[tsumugi_protocol::TIMELINE_ROLLUP])
+        else {
+            panic!("a window's greeting");
+        };
+        assert!(versions.contains(&tsumugi_protocol::TIMELINE_ROLLUP));
+        assert_eq!(
+            agree(SPOKEN, &[tsumugi_protocol::TIMELINE_ROLLUP]),
+            Some(tsumugi_protocol::TIMELINE_ROLLUP)
+        );
+    }
+
+    #[test]
     fn the_agents_are_in_sight_only_while_the_usage_is_shown() {
         let mut shown = Shown::default();
         shown.take(Event::Snapshot(Box::new(work_with(&[]))));
@@ -1703,6 +1717,60 @@ mod tests {
         };
         assert_eq!(sight.commands.unwrap().dir, PathBuf::from("/new-work"));
         assert!(shown.take_detail().unwrap().unwrap().commands.is_empty());
+    }
+
+    #[test]
+    fn a_rollup_of_the_shown_session_refreshes_its_detail_and_another_sessions_does_not() {
+        use tsumugi_model::timeline::rollup::{Kind, Node, Rollup, Standing, Summary};
+
+        let rolled = |session: &str, standing| DetailsChange::TimelineRollup {
+            session: session.into(),
+            rollup: Some(Rollup {
+                summary: Summary::default(),
+                nodes: vec![Node {
+                    kind: Kind::Session,
+                    id: "w".into(),
+                    title: "worker".into(),
+                    standing,
+                    progress: None,
+                    session: Some("w".into()),
+                    record: None,
+                    code: None,
+                    started_ms: None,
+                    ended_ms: None,
+                    entries: Vec::new(),
+                    children: Vec::new(),
+                    cut: 0,
+                }],
+                cut: 0,
+            }),
+        };
+        let work = snapshot()
+            .seq(5)
+            .listed(listed().sessions([session("a"), session("b")]))
+            .build();
+        let mut shown = Shown::default();
+        shown.take(Event::Snapshot(Box::new(work)));
+        shown.select(Some("a".into()));
+        assert!(shown.take_detail().unwrap().unwrap().rollup.is_none());
+
+        shown.take(patch(6).change(rolled("b", Standing::Running)).into());
+        assert!(shown.take_detail().is_none());
+
+        shown.take(patch(7).change(rolled("a", Standing::Running)).into());
+        let card = shown.take_detail().unwrap().unwrap().rollup.unwrap().cards[0].clone();
+        assert_eq!(card.session.as_deref(), Some("w"));
+        assert!(card.open);
+
+        shown.take(
+            patch(8)
+                .change(DetailsChange::TimelineRollup {
+                    session: "a".into(),
+                    rollup: None,
+                })
+                .into(),
+        );
+        assert!(shown.take_detail().unwrap().unwrap().rollup.is_none());
     }
 
     #[test]

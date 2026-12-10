@@ -14,10 +14,11 @@ use tsumugi_protocol::{
 };
 
 use super::{
-    BranchCard, Compared, Component, DetailsLayout, DetailsTab, Drill, Entry, Fact, Gauge, Group,
-    Listing, OperationCard, PastRow, Placed, Related, Shot, Source, Subject, Surface, TaskDetail,
-    TreeCard, View, about, context_gauge, file_link, grouped, newest_first, related, running,
-    shown_gauges, task_detail, timeline_entries, tree_at,
+    Below, BranchCard, Compared, Component, CutLine, DetailsLayout, DetailsTab, Drill, Entry, Fact,
+    Gauge, Group, Listing, NodeCard, OperationCard, PastRow, Placed, Related, Shot, Source,
+    StepLine, Subject, Surface, TaskDetail, TreeCard, View, about, below_entries, context_gauge,
+    file_link, grouped, newest_first, node_by_key, related, running, shown_gauges, task_detail,
+    timeline_entries, tree_at,
 };
 use crate::content::{Opening, Showing, Tab};
 use crate::effect::Effect;
@@ -93,6 +94,9 @@ pub struct Details {
     /// The timeline's trees the user folded or unfolded against how they
     /// show at first, by the session and the tree.
     pub trees: HashSet<(String, String)>,
+    /// The nodes of the timeline's rollup the user folded or unfolded against
+    /// how they show at first, by the session and the node.
+    pub nodes: HashSet<(String, String)>,
     pub shown: Shown,
     /// The tab last shown of each subject.
     tabs: HashMap<Subject, usize>,
@@ -459,8 +463,31 @@ pub(crate) fn click(details: &mut Details, work: Option<Work<'_>>, at: usize) ->
             fold_tree(details, card, !card.folded);
             Vec::new()
         }
+        // A click on a node's card folds or unfolds it; its title opens its
+        // session ([`jump_to`]).
+        Some(Entry::Below(Below::Node(card))) => {
+            fold_below(details, work, card, !card.folded);
+            Vec::new()
+        }
+        Some(Entry::Below(_)) => Vec::new(),
         Some(entry) => opened(details, &l, entry, Opening::Existing),
         None => Vec::new(),
+    }
+}
+
+/// The title of a node of the rollup clicked: it is selected and its session
+/// shown, as any session is.
+pub(crate) fn jump_to(details: &mut Details, work: Option<Work<'_>>, at: usize) -> Vec<Effect> {
+    let Some(l) = entry_listing(details, work) else {
+        return Vec::new();
+    };
+    details.drill.select(&l, at);
+    match &l {
+        Listing::Entries(entries) => match entries.get(at) {
+            Some(Entry::Below(Below::Node(card))) => jump(details, card),
+            _ => Vec::new(),
+        },
+        _ => Vec::new(),
     }
 }
 
@@ -805,8 +832,10 @@ fn opened(details: &mut Details, l: &Listing, entry: &Entry, how: Opening) -> Ve
 }
 
 /// Keys on the timeline's rows: a tree's card folds and unfolds as a
-/// heading does, and the keys that fold fold the tree a task is in; none
-/// for the keys that do as they do on any row.
+/// heading does, and the keys that fold fold the tree a task is in; a node of
+/// the rollup opens its session, or folds and unfolds when it has none, and
+/// the keys that fold fold it, or unfold it when it is folded; none for the
+/// keys that do as they do on any row.
 fn pressed_on_timeline(
     details: &mut Details,
     work: Option<Work<'_>>,
@@ -818,6 +847,9 @@ fn pressed_on_timeline(
         return None;
     };
     let at = details.drill.selected(l)?;
+    if let Entry::Below(below) = chosen? {
+        return pressed_below(details, work, entries, below, key);
+    }
     let (card, shut) = match (chosen?, key) {
         (Entry::Tree(card), Key::Open | Key::OpenIn(Opening::Existing)) => {
             (card.clone(), !card.folded)
@@ -831,6 +863,86 @@ fn pressed_on_timeline(
         details.drill.refreshed(&now);
     }
     Some(Vec::new())
+}
+
+/// Keys on a row of the rollup, none for those that do as they do on any row.
+fn pressed_below(
+    details: &mut Details,
+    work: Option<Work<'_>>,
+    entries: &[Entry],
+    below: &Below,
+    key: Key,
+) -> Option<Vec<Effect>> {
+    match (below, key) {
+        (Below::Node(card), Key::Open | Key::OpenIn(Opening::Existing)) => {
+            if card.session.is_some() {
+                return Some(jump(details, card));
+            }
+            fold_below(details, work, card, !card.folded);
+            Some(Vec::new())
+        }
+        (Below::Node(card), Key::Fold) => {
+            fold_below(details, work, card, !card.folded);
+            Some(Vec::new())
+        }
+        (
+            Below::Step(StepLine { owner, .. })
+            | Below::Cut(CutLine {
+                owner: Some(owner), ..
+            }),
+            Key::Fold,
+        ) => {
+            let card = node_by_key(entries, owner)?.clone();
+            fold_below(details, work, &card, true);
+            Some(Vec::new())
+        }
+        (Below::Node(_), Key::OpenIn(_)) => Some(Vec::new()),
+        _ => None,
+    }
+}
+
+/// The session of `card` shown, as any session is opened.
+fn jump(details: &Details, card: &NodeCard) -> Vec<Effect> {
+    match &card.session {
+        Some(id) => vec![Effect::ShowSession(
+            details.shown.environment.clone(),
+            id.clone(),
+        )],
+        None => Vec::new(),
+    }
+}
+
+/// The node `card` folded, when `shut`, or unfolded, the cursor staying on it.
+fn fold_below(details: &mut Details, work: Option<Work<'_>>, card: &NodeCard, shut: bool) {
+    if !card.expandable {
+        return;
+    }
+    let Some(session) = details.shown.session.clone() else {
+        return;
+    };
+    let key = (session, card.key.clone());
+    // A node starts folded unless it is active, and the set keeps what the
+    // user turned against that.
+    if shut == !card.marked() {
+        details.nodes.remove(&key);
+    } else {
+        details.nodes.insert(key);
+    }
+    details.drill.aim(&card.key);
+    if let Some(now) = entry_listing(details, work) {
+        details.drill.refreshed(&now);
+    }
+}
+
+/// The nodes of the rollup of the session shown the user folded or unfolded.
+fn toggled_nodes(details: &Details) -> HashSet<String> {
+    let session = details.shown.session.as_deref();
+    details
+        .nodes
+        .iter()
+        .filter(|(s, _)| Some(s.as_str()) == session)
+        .map(|(_, node)| node.clone())
+        .collect()
 }
 
 /// The tree of `card` folded, when `shut`, or unfolded.
@@ -912,6 +1024,13 @@ fn used(details: &Details, entry: &Entry, how: Use) -> Vec<Effect> {
         ),
         Entry::Tree(card) => copied(how, &card.title, format!("Copied {}", card.title)),
         Entry::Task(line) => copied(how, &line.title, format!("Copied {}", line.title)),
+        Entry::Below(Below::Node(card)) => {
+            copied(how, &card.title, format!("Copied {}", card.title))
+        }
+        Entry::Below(Below::Step(step)) => {
+            copied(how, &step.line.title, format!("Copied {}", step.line.title))
+        }
+        Entry::Below(_) => Vec::new(),
         Entry::Changed(c) => copied(how, &c.path, format!("Copied {}", c.path)),
         Entry::Compared(c) => copied(how, &c.change.path, format!("Copied {}", c.change.path)),
         Entry::Branch(card) => copied(how, &card.head, format!("Copied {}", card.head)),
@@ -1261,7 +1380,16 @@ fn rows_of(details: &Details, work: Option<Work<'_>>, placed: &Placed, alone: bo
             } else {
                 first(usize::MAX)
             };
-            timeline_entries(&timeline_of(read), &toggled_trees(details), shown)
+            let mut entries = read
+                .and_then(|r| r.rollup.as_ref())
+                .map(|rollup| below_entries(rollup, &toggled_nodes(details)))
+                .unwrap_or_default();
+            entries.extend(timeline_entries(
+                &timeline_of(read),
+                &toggled_trees(details),
+                shown,
+            ));
+            entries
         }
         Component::Running => {
             let processes = read
@@ -2626,6 +2754,187 @@ pub(crate) mod tests {
         assert_eq!(selected_key(&from_task).as_deref(), Some("tree goal"));
         let clicked = from_task.send(Msg::DetailsClick(0));
         assert_eq!(timeline_rows(&clicked), 4);
+    }
+
+    fn leaf(kind: &str, id: &str, standing: &str, session: Option<&str>) -> serde_json::Value {
+        serde_json::json!({
+            "kind": kind, "id": id, "title": id.to_uppercase(), "standing": standing,
+            "session": session,
+        })
+    }
+
+    /// A session with a running node holding a finished one, a task not led
+    /// yet with a finished node left out, and the plan `working()` has.
+    fn rolled() -> SessionRead {
+        let mut run = leaf("session", "run", "running", Some("s-run"));
+        run["children"] = serde_json::json!([leaf("session", "old", "done", Some("s-old"))]);
+        let mut waiting = leaf("task", "wait", "waiting", None);
+        waiting["cut"] = serde_json::json!(2);
+        SessionRead {
+            rollup: Some(
+                serde_json::from_value(serde_json::json!({
+                    "summary": {"running": 1, "waiting": 1, "done": 3},
+                    "nodes": [run, waiting],
+                }))
+                .unwrap(),
+            ),
+            ..working()
+        }
+    }
+
+    fn below_rows(run: &Scenario) -> Vec<String> {
+        let Some(Listing::Entries(entries)) = entries_of(run) else {
+            return Vec::new();
+        };
+        entries
+            .iter()
+            .map(|e| match e {
+                Entry::Below(Below::Summary(_)) => "summary".to_owned(),
+                Entry::Below(Below::Node(card)) => {
+                    format!("{}{}", card.title, if card.folded { " +" } else { "" })
+                }
+                Entry::Below(Below::Cut(cut)) => cut.text(),
+                Entry::Below(Below::Step(step)) => format!("step {}", step.line.id),
+                Entry::Tree(card) => format!("tree {}", card.id),
+                Entry::Task(line) => line.id.clone(),
+                other => format!("{other:?}"),
+            })
+            .collect()
+    }
+
+    fn rollup_shown() -> Scenario {
+        scenario()
+            .event(work(read("a", rolled())))
+            .send_all([shown(Some("a"), None), Msg::DetailsTab(TIMELINE)])
+    }
+
+    #[test]
+    fn the_rollup_is_listed_above_the_session_s_own_trees() {
+        assert_eq!(
+            below_rows(&rollup_shown()),
+            [
+                "summary",
+                "RUN",
+                "OLD",
+                "WAIT +",
+                "tree goal",
+                "a",
+                "b",
+                "c"
+            ]
+        );
+        let plain = scenario()
+            .event(work(read("a", working())))
+            .send_all([shown(Some("a"), None), Msg::DetailsTab(TIMELINE)]);
+        assert_eq!(below_rows(&plain), ["tree goal", "a", "b", "c"]);
+    }
+
+    #[test]
+    fn enter_on_a_node_opens_its_session_and_a_waiting_task_opens_nothing() {
+        let on_run = rollup_shown().send(Msg::DetailsKey(Key::Down));
+        let opened = on_run.send(Msg::DetailsKey(Key::Open));
+        assert_eq!(
+            local(&opened),
+            [Effect::ShowSession(here(), "s-run".into())]
+        );
+        assert_eq!(
+            below_rows(&opened),
+            [
+                "summary",
+                "RUN",
+                "OLD",
+                "WAIT +",
+                "tree goal",
+                "a",
+                "b",
+                "c"
+            ]
+        );
+        let on_wait = opened.send_all([Msg::DetailsKey(Key::Down), Msg::DetailsKey(Key::Down)]);
+        assert_eq!(
+            selected_key(&on_wait)
+                .as_deref()
+                .map(|k| k.contains("wait")),
+            Some(true)
+        );
+        let waiting = on_wait.send(Msg::DetailsKey(Key::Open));
+        assert_eq!(local(&waiting), []);
+    }
+
+    #[test]
+    fn a_node_with_no_session_folds_and_unfolds_from_its_key() {
+        let on_wait = rollup_shown().send_all([
+            Msg::DetailsKey(Key::Down),
+            Msg::DetailsKey(Key::Down),
+            Msg::DetailsKey(Key::Down),
+            Msg::DetailsKey(Key::Open),
+        ]);
+        assert_eq!(
+            below_rows(&on_wait),
+            [
+                "summary",
+                "RUN",
+                "OLD",
+                "WAIT",
+                "2 more finished",
+                "tree goal",
+                "a",
+                "b",
+                "c"
+            ]
+        );
+        let again = on_wait.send(Msg::DetailsKey(Key::Open));
+        assert_eq!(below_rows(&again)[3], "WAIT +");
+    }
+
+    #[test]
+    fn the_keys_that_fold_fold_a_node_and_the_node_a_row_is_under_and_unfold_a_folded_one() {
+        let folded =
+            rollup_shown().send_all([Msg::DetailsKey(Key::Down), Msg::DetailsKey(Key::Fold)]);
+        assert_eq!(
+            below_rows(&folded)[..4],
+            ["summary", "RUN +", "WAIT +", "tree goal"]
+        );
+        let unfolded = folded.send(Msg::DetailsKey(Key::Fold));
+        assert_eq!(below_rows(&unfolded)[..3], ["summary", "RUN", "OLD"]);
+        let from_cut = unfolded.send_all([
+            Msg::DetailsKey(Key::Down),
+            Msg::DetailsKey(Key::Down),
+            Msg::DetailsKey(Key::Open),
+            Msg::DetailsKey(Key::Down),
+            Msg::DetailsKey(Key::Fold),
+        ]);
+        assert_eq!(
+            below_rows(&from_cut)[..4],
+            ["summary", "RUN", "OLD", "WAIT +"]
+        );
+        assert!(selected_key(&from_cut).unwrap().contains("wait"));
+    }
+
+    #[test]
+    fn a_click_on_a_card_folds_it_and_a_click_on_its_title_shows_its_session() {
+        let on_run = rollup_shown();
+        let folded = on_run.send(Msg::DetailsClick(1));
+        assert_eq!(local(&folded), []);
+        assert_eq!(below_rows(&folded)[..3], ["summary", "RUN +", "WAIT +"]);
+        let jumped = folded.send(Msg::DetailsJump(1));
+        assert_eq!(
+            local(&jumped),
+            [Effect::ShowSession(here(), "s-run".into())]
+        );
+        let waiting = jumped.send(Msg::DetailsJump(2));
+        assert_eq!(local(&waiting), []);
+        let summary = waiting.send(Msg::DetailsClick(0));
+        assert_eq!(below_rows(&summary)[..3], ["summary", "RUN +", "WAIT +"]);
+    }
+
+    #[test]
+    fn what_a_user_folded_stays_while_another_session_is_shown() {
+        let folded = rollup_shown().send(Msg::DetailsClick(1));
+        let elsewhere = folded
+            .send(shown(Some("b"), None))
+            .send(shown(Some("a"), None));
+        assert_eq!(below_rows(&elsewhere)[..3], ["summary", "RUN +", "WAIT +"]);
     }
 
     /// Trees `t1` to `t4`, each with a task to do, the newest last.

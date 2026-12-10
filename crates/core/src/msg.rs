@@ -363,6 +363,9 @@ pub enum Msg {
     DetailsClick(usize),
     /// A row of the changes or the log was clicked.
     DetailsOpenRow(usize),
+    /// The title of a node of the timeline's rollup was clicked: its session
+    /// is shown.
+    DetailsJump(usize),
     /// A row of the overview was picked to open a menu on.
     DetailsSelect(usize),
     /// Back out of the row opened.

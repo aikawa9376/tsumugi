@@ -466,6 +466,47 @@ pub async fn timeline_at(
     with_store(root, move |store| store.timeline_of(&code)).await
 }
 
+/// How the journals, the sessions and the tasks stand in the record at
+/// `root`.
+pub async fn stamp_at(root: &Path) -> Result<super::store::Stamp> {
+    with_store(root, |store| store.stamp()).await
+}
+
+/// What is below each of the sessions recorded as `roots`, read from the
+/// record at `root` and from how the sessions that run stand now.
+pub async fn rollups_at(
+    root: &Path,
+    roots: Vec<SessionId>,
+    live: std::collections::HashMap<SessionId, crate::rollup::Live>,
+) -> Result<Vec<Option<tsumugi_model::timeline::rollup::Rollup>>> {
+    with_store(root, move |store| {
+        let sessions = store.sessions()?;
+        let issues = store.local_issues()?;
+        let facts = crate::rollup::Facts {
+            sessions: &sessions,
+            issues: &issues,
+            live: &live,
+        };
+        let mut failed = None;
+        let rollups = roots
+            .into_iter()
+            .map(|record| {
+                crate::rollup::build(record, &facts, &mut |code| {
+                    store.timeline_of(code).unwrap_or_else(|error| {
+                        failed.get_or_insert(error);
+                        Vec::new()
+                    })
+                })
+            })
+            .collect();
+        match failed {
+            Some(error) => Err(error),
+            None => Ok(rollups),
+        }
+    })
+    .await
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
