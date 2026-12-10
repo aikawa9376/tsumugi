@@ -1037,16 +1037,14 @@ pub(super) async fn prompted(context: &Context, caller: &Session, cleared: bool)
 
 /// What the caller's agent is told as a prompt or a turn begins while
 /// nothing is on its timeline: to record the plan of its work there. Nothing
-/// once anything is, whether it recorded it or Tsumugi followed it.
+/// once a task is, whether it recorded it or Tsumugi followed it.
 pub(super) async fn timeline_at_prompt(
     context: &Context,
     caller: &Session,
 ) -> Result<Option<String>> {
     let code = caller.code.clone();
-    let empty = context
-        .call(move |store| store.timeline_of(&code))
-        .await?
-        .is_empty();
+    let entries = context.call(move |store| store.timeline_of(&code)).await?;
+    let empty = super::stopping::bare(&entries);
     Ok(empty.then(|| crate::delegation::launch::TIMELINE_AT_PROMPT.to_owned()))
 }
 

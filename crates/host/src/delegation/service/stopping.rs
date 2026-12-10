@@ -140,11 +140,11 @@ pub(super) async fn hold(
     caller: &Session,
     stop: Stop,
 ) -> Result<Option<String>> {
-    super::mirroring::sync(context, caller).await;
     let id = caller.id;
     if !stop.continued {
         context.holds.begins(id);
     }
+    super::mirroring::sync(context, caller).await;
     if !context.holds.may_hold(id) {
         return Ok(None);
     }
@@ -191,7 +191,7 @@ async fn timeline_to_bring_up(context: &Context, caller: &Session) -> Result<Opt
     let Some(entries) = entries else {
         return Ok(None);
     };
-    if entries.is_empty() {
+    if bare(&entries) {
         return Ok(Some(Why::Empty));
     }
     Ok(context
@@ -199,6 +199,12 @@ async fn timeline_to_bring_up(context: &Context, caller: &Session) -> Result<Opt
         .turn_began_at(id)
         .filter(|&began| left_in_progress(&entries, began))
         .map(|_| Why::Stale))
+}
+
+/// Whether `entries` leave no task: a journal can be long and still leave
+/// none, once a followed plan that went empty was removed.
+pub(super) fn bare(entries: &[Entry]) -> bool {
+    Timeline::replay(entries).tasks().is_empty()
 }
 
 /// Whether a task is in progress after `entries` though none of them was
@@ -648,6 +654,29 @@ mod tests {
         let held = hold_of(&context, &caller, FIRST).await.unwrap();
 
         assert!(held.contains("still in progress"), "{held}");
+    }
+
+    #[tokio::test]
+    async fn a_journal_that_leaves_no_task_is_as_empty_as_one_with_no_entry() {
+        use tsumugi_model::timeline::Op;
+        let (_dir, context, caller) = issue_session();
+        record(&context, &caller, 10, Status::InProgress);
+        context
+            .store
+            .lock()
+            .unwrap()
+            .record_timeline(
+                &caller.code,
+                &Entry {
+                    at_ms: 11,
+                    ops: vec![Op::Remove { id: "t10".into() }],
+                },
+            )
+            .unwrap();
+
+        let held = hold_of(&context, &caller, FIRST).await.unwrap();
+
+        assert!(held.contains("timeline is empty"), "{held}");
     }
 
     #[tokio::test]
