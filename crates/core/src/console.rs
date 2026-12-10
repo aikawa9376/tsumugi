@@ -584,21 +584,21 @@ pub(crate) fn dropped(state: &mut ViewState, paths: Vec<PathBuf>) -> Vec<Effect>
         return effects;
     }
     state.console.escaped_from = None;
-    let (images, files): (Vec<PathBuf>, Vec<PathBuf>) = paths
-        .into_iter()
-        .partition(|path| crate::attach::is_picture(path));
-    if (images.is_empty() && files.is_empty()) || text_goes(state) != Typed::Prompt {
+    if paths.is_empty() || text_goes(state) != Typed::Prompt {
         return Vec::new();
     }
     state.console.pending.clear();
     state.console.repeat = None;
     let mut effects = step(state, Msg::Focus(Area::Prompt));
-    if !images.is_empty() {
-        effects.push(Effect::KeepImageFiles(images));
-    }
-    if !files.is_empty() {
-        effects.push(Effect::PromptAttach(files));
-    }
+    let files = paths
+        .iter()
+        .map(|p| crate::attach::Chosen::dropped(p))
+        .collect();
+    effects.extend(crate::attach::route(
+        state,
+        crate::attach::Input::Prompt,
+        files,
+    ));
     effects
 }
 

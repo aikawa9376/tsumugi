@@ -174,6 +174,7 @@ pub enum Action {
     AttachScreenshot,
     AttachScreenshotLater,
     AttachFile,
+    AttachBrowse,
     AttachLink,
     PromptTakeSuggestion,
     HistoryPrev,
@@ -738,6 +739,9 @@ pub static ACTIONS: &[ActionSpec] = &[
     S::new(A::AttachFile, "attach.file", "open the picker on the files of the worktree shown and the project's resources, and attach the one chosen to the form open or else to the prompt ([prompt](prompt.md#attaching-screenshots-files-and-links))")
         .icon(Icon::FileText)
         .row("File…", Start),
+    S::new(A::AttachBrowse, "attach.browse", "open the operating system's own file chooser, which takes several files, and attach what is chosen to the form open or else to the prompt as files dropped on it are; a file for a work machine that is another computer is uploaded to it ([prompt](prompt.md#attaching-screenshots-files-and-links))")
+        .icon(Icon::FolderOpen)
+        .row("Choose file from computer…", Start),
     S::new(A::AttachLink, "attach.link", "open a field that takes an address or a path, and attach what is typed there to the form open or else to the prompt ([prompt](prompt.md#attaching-screenshots-files-and-links))")
         .icon(Icon::Link)
         .row("Link or path…", Start),
@@ -1194,6 +1198,7 @@ mod tests {
             AttachScreenshot,
             AttachScreenshotLater,
             AttachFile,
+            AttachBrowse,
             AttachLink,
             PromptTakeSuggestion,
             HistoryPrev,

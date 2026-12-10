@@ -1437,6 +1437,8 @@ impl AppCtx {
             Effect::KeepAttachment { into, mime, data } => {
                 crate::attach::keep(*self, into, mime, data)
             }
+            Effect::BrowseFiles(input) => crate::attach::browse(*self, input),
+            Effect::UploadFiles { into, paths } => crate::attach::upload(*self, into, paths),
             Effect::KeepAttachmentFiles { into, paths } => {
                 crate::attach::keep_files(*self, into, paths)
             }

@@ -327,6 +327,7 @@ pub(crate) fn perform(
             crate::attach::screenshot(state, delay)
         }
         Action::AttachFile => crate::attach::file(state),
+        Action::AttachBrowse => crate::attach::browse(state),
         Action::AttachLink => crate::attach::link(state),
         Action::HistoryPrev | Action::HistoryNext => {
             let agent = content::agent_of(state, thing.as_ref());

@@ -73,7 +73,8 @@ fn a_link_typed_is_taken_trimmed_and_nothing_typed_attaches_nothing() {
 }
 
 #[test]
-fn the_attach_menu_offers_screenshots_a_file_and_a_link() {
+fn the_attach_menu_offers_screenshots_a_file_from_the_work_machine_one_from_the_computer_and_a_link()
+ {
     let offered: Vec<Action> = entries(&Target::Attach(Input::Prompt), None, Reach::Here)
         .into_iter()
         .map(|(action, _)| action)
@@ -84,6 +85,7 @@ fn the_attach_menu_offers_screenshots_a_file_and_a_link() {
             Action::AttachScreenshot,
             Action::AttachScreenshotLater,
             Action::AttachFile,
+            Action::AttachBrowse,
             Action::AttachLink,
         ]
     );
@@ -377,4 +379,192 @@ fn ending_an_edit_or_beginning_another_lets_its_attachments_go() {
     );
     let closed = attached(editing_issue(Some("a"))).send(Msg::LocalIssuesClose);
     assert!(closed.state().overlays.local_issues.is_none());
+}
+
+/// `run` with the work host of the window's environment on another computer,
+/// speaking `version`.
+fn on_work_machine(run: Scenario, version: tsumugi_protocol::Version) -> Scenario {
+    run.with_state(|state| {
+        let environment = state.hosts.environment.clone();
+        state.hosts.on_work_machine(&environment);
+        state.hosts.own_mut().link = crate::host::Link::Ready { version };
+    })
+}
+
+fn chosen(path: &str, size: u64) -> Chosen {
+    Chosen::sized(path.into(), size)
+}
+
+fn choose(run: Scenario, into: Input, files: Vec<Chosen>) -> Scenario {
+    run.send(Msg::FilesChosen { into, files })
+}
+
+#[test]
+fn the_file_chooser_opens_for_the_input_asking() {
+    assert_eq!(
+        asks(&perform(prompt(), Action::AttachBrowse)),
+        [Effect::BrowseFiles(Input::Prompt)]
+    );
+    assert_eq!(
+        asks(&perform(new_task(), Action::AttachBrowse)),
+        [Effect::BrowseFiles(Input::NewTask)]
+    );
+    assert_eq!(
+        asks(&perform(editing_issue(Some("a")), Action::AttachBrowse)),
+        [Effect::BrowseFiles(Input::IssueEdit)]
+    );
+}
+
+#[test]
+fn files_chosen_for_the_prompt_are_attached_as_files_dropped_are() {
+    let run = choose(
+        prompt(),
+        Input::Prompt,
+        vec![chosen("/shot.png", 10), chosen("/plan.md", 10)],
+    );
+    assert_eq!(
+        asks(&run),
+        [
+            Effect::KeepImageFiles(vec!["/shot.png".into()]),
+            Effect::PromptAttach(vec!["/plan.md".into()]),
+        ]
+    );
+}
+
+#[test]
+fn files_chosen_for_a_form_keep_its_images_and_attach_the_rest_by_path() {
+    let run = choose(
+        new_task(),
+        Input::NewTask,
+        vec![chosen("/shot.png", 10), chosen("/plan.md", 10)],
+    );
+    assert_eq!(
+        asks(&run),
+        [Effect::KeepAttachmentFiles {
+            into: Input::NewTask,
+            paths: vec!["/shot.png".into()],
+        }]
+    );
+    assert_eq!(attached(&run), [PathBuf::from("/plan.md")]);
+}
+
+#[test]
+fn a_file_chosen_for_a_work_machine_on_this_computer_is_attached_by_its_path() {
+    let run = choose(
+        prompt(),
+        Input::Prompt,
+        vec![chosen("/plan.md", u64::from(MAX_KEPT_FILE_BYTES) + 1)],
+    );
+    assert_eq!(asks(&run), [Effect::PromptAttach(vec!["/plan.md".into()])]);
+}
+
+#[test]
+fn a_file_chosen_for_another_work_machine_is_uploaded_and_an_image_too() {
+    let run = choose(
+        on_work_machine(prompt(), KEEP_FILE),
+        Input::Prompt,
+        vec![chosen("/plan.md", 10), chosen("/shot.png", 10)],
+    );
+    assert_eq!(
+        asks(&run),
+        [Effect::UploadFiles {
+            into: Input::Prompt,
+            paths: vec!["/plan.md".into(), "/shot.png".into()],
+        }]
+    );
+    let run = choose(
+        on_work_machine(new_task(), KEEP_FILE),
+        Input::NewTask,
+        vec![chosen("/plan.md", 10)],
+    );
+    assert_eq!(
+        asks(&run),
+        [Effect::UploadFiles {
+            into: Input::NewTask,
+            paths: vec!["/plan.md".into()],
+        }]
+    );
+    assert_eq!(attached(&run), Vec::<PathBuf>::new());
+}
+
+#[test]
+fn a_file_over_the_limit_is_refused_and_the_others_chosen_still_go() {
+    let limit = u64::from(MAX_KEPT_FILE_BYTES);
+    let run = choose(
+        on_work_machine(prompt(), KEEP_FILE),
+        Input::Prompt,
+        vec![
+            chosen("/big.zip", limit + 1),
+            chosen("/edge.bin", limit),
+            chosen("/big.png", limit + 1),
+        ],
+    );
+    assert_eq!(
+        asks(&run),
+        [
+            Effect::UploadFiles {
+                into: Input::Prompt,
+                paths: vec!["/edge.bin".into()],
+            },
+            Effect::Notice("big.zip is larger than 750 KiB and was not attached".into()),
+            Effect::Notice("big.png is larger than 750 KiB and was not attached".into()),
+        ]
+    );
+}
+
+#[test]
+fn a_work_machine_before_the_version_that_keeps_files_gets_images_only() {
+    let older = tsumugi_protocol::Version(KEEP_FILE.0 - 1);
+    let run = choose(
+        on_work_machine(prompt(), older),
+        Input::Prompt,
+        vec![chosen("/plan.md", 10), chosen("/shot.png", 10)],
+    );
+    assert_eq!(
+        asks(&run),
+        [
+            Effect::UploadFiles {
+                into: Input::Prompt,
+                paths: vec!["/shot.png".into()],
+            },
+            Effect::Notice("Update the work machine to attach files".into()),
+        ]
+    );
+}
+
+#[test]
+fn the_environment_of_a_form_decides_where_its_files_go() {
+    // The prompt's window is on this computer; the form's work machine is not.
+    let remote = tsumugi_model::EnvironmentId::new("remote");
+    let run = Scenario::new()
+        .with_state({
+            let remote = remote.clone();
+            move |state| {
+                state.overlays.new_task = Some(NewTask {
+                    environment: remote,
+                    project: "p1".into(),
+                    start: true,
+                    attached: Vec::new(),
+                })
+            }
+        })
+        .send(Msg::EnvironmentOpened {
+            environment: remote.clone(),
+            name: "remote".into(),
+        })
+        .send(Msg::OnWorkMachine(remote));
+    let run = choose(run, Input::NewTask, vec![chosen("/plan.md", 10)]);
+    // Its host has said nothing yet, so it is taken for one too old.
+    assert_eq!(
+        asks(&run),
+        [Effect::Notice(
+            "Update the work machine to attach files".into()
+        )]
+    );
+}
+
+#[test]
+fn nothing_chosen_attaches_nothing() {
+    assert_eq!(asks(&choose(prompt(), Input::Prompt, Vec::new())), []);
+    assert_eq!(asks(&choose(new_task(), Input::NewTask, Vec::new())), []);
 }

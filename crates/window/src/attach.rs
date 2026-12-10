@@ -7,11 +7,13 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use base64::Engine as _;
 use dioxus::prelude::*;
 use tsumugi_core::actions::Action;
-use tsumugi_core::attach::{Input, is_address, is_picture, typed_link};
+use tsumugi_core::attach::{Chosen, Input, is_address, is_picture, typed_link};
 use tsumugi_core::msg::Msg;
 use tsumugi_core::overlay::context_menu::{Reach, Target};
+use tsumugi_core::viewers::media_type;
 use tsumugi_model::{EnvironmentId, Key};
 use tsumugi_protocol::{Answer, Ask};
 
@@ -72,15 +74,19 @@ fn attach_kept(app: AppCtx, input: Input, answer: Answer) {
     }
 }
 
+/// The ask that keeps the image of `mime`, its bytes in base64, for `input`.
+fn keep_ask(input: Input, mime: String, data: String) -> Ask {
+    match input {
+        Input::Prompt => Ask::KeepImage { mime, data },
+        Input::NewTask | Input::LocalIssue | Input::IssueEdit => Ask::KeepAttachment { mime, data },
+    }
+}
+
 /// Keep the image of `mime`, its bytes in base64, for `input` on its
 /// machine and attach the copy: for the prompt among its pasted images, for
 /// a form where attachments stay.
 pub(crate) fn keep(app: AppCtx, input: Input, mime: String, data: String) {
-    let ask = match input {
-        Input::Prompt => Ask::KeepImage { mime, data },
-        Input::NewTask | Input::LocalIssue | Input::IssueEdit => Ask::KeepAttachment { mime, data },
-    };
-    let kept = app.ask_in(&environment_of(app, input), ask);
+    let kept = app.ask_in(&environment_of(app, input), keep_ask(input, mime, data));
     spawn(async move { attach_kept(app, input, kept.await) });
 }
 
@@ -93,6 +99,74 @@ pub(crate) fn keep_files(app: AppCtx, input: Input, paths: Vec<PathBuf>) {
         .map(|path| app.ask_in(&environment, Ask::KeepAttachmentFile { path }))
         .collect();
     spawn(async move {
+        for kept in asked {
+            attach_kept(app, input, kept.await);
+        }
+    });
+}
+
+/// Open the operating system's file chooser for `input`, which takes several
+/// files, and attach what is chosen as files dropped are. The chooser runs
+/// apart from the window's thread, which goes on meanwhile.
+pub(crate) fn browse(app: AppCtx, input: Input) {
+    spawn(async move {
+        let Some(chosen) = rfd::AsyncFileDialog::new()
+            .set_title("Attach files")
+            .pick_files()
+            .await
+        else {
+            return;
+        };
+        let mut files = Vec::new();
+        for handle in chosen {
+            let path = handle.path().to_path_buf();
+            match std::fs::metadata(&path) {
+                Ok(meta) if meta.is_file() => files.push(Chosen::sized(path, meta.len())),
+                Ok(_) => app.notice(format!("{} is not a file", path.display())),
+                Err(error) => app.notice(format!("Cannot read {}: {error}", path.display())),
+            }
+        }
+        app.dispatch(Msg::FilesChosen { into: input, files });
+    });
+}
+
+/// Upload each of the files at `paths`, chosen on this computer for `input`
+/// whose work host is on another: an image is kept as one pasted is, any
+/// other file as a file of any kind, and the copy each is kept as is
+/// attached, in this order.
+pub(crate) fn upload(app: AppCtx, input: Input, paths: Vec<PathBuf>) {
+    let environment = environment_of(app, input);
+    spawn(async move {
+        let mut asked = Vec::new();
+        for path in paths {
+            let name = chip_name(&path);
+            let read = tokio::task::spawn_blocking({
+                let path = path.clone();
+                move || std::fs::read(path)
+            })
+            .await;
+            let bytes = match read {
+                Ok(Ok(bytes)) => bytes,
+                Ok(Err(error)) => {
+                    app.notice(format!("Cannot read {name}: {error}"));
+                    continue;
+                }
+                Err(error) => {
+                    app.notice(format!("Cannot read {name}: {error}"));
+                    continue;
+                }
+            };
+            let data = base64::engine::general_purpose::STANDARD.encode(bytes);
+            let ask = match is_picture(&path) {
+                true => keep_ask(input, media_type(&path).into(), data),
+                false => Ask::KeepFile {
+                    name,
+                    data,
+                    persist: input != Input::Prompt,
+                },
+            };
+            asked.push(app.ask_in(&environment, ask));
+        }
         for kept in asked {
             attach_kept(app, input, kept.await);
         }
