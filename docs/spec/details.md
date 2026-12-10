@@ -670,6 +670,31 @@ of its tabs and holds for all of them, and for tabs opened later, while the
 window runs. Another worktree keeps its own. Comments and notes on lines stay
 pinned to the line diff; none of this moves them ([review](review.md)).
 
+### Guide
+
+The switch above the diff chooses Files or Guide for the worktree. Files
+reads the change in file order as usual. Guide reads it in the order of a saved
+[review guide](review.md#guided-review). Its list shows sections and their
+file and hunk counts and Viewed progress. The diff starts with the guide's
+summary. Each section opens with its explanation and contains only the hunks
+it names, drawn with the same line diff. Glue and test sections start folded.
+Changes the guide leaves out appear at the end.
+
+Comments, agent notes, Viewed, line staging and opening a line in Neovim work
+on the same files and lines in either mode. Where there is no guide, Guide
+offers Generate guide. A stale guide offers regeneration and keeps the
+summary and explanations available while marking the files that changed.
+
+#### Tests
+
+- Files and Guide show the same change in their own order.
+- Each guide section shows its own hunks with their original line numbers.
+- Glue and test sections start folded and can be opened.
+- Section progress follows the viewed marks of its files.
+- A comment or note is drawn on the same line in either mode.
+- The same line can be staged or opened in Neovim from either mode.
+- A missing guide offers generation and a stale guide offers regeneration.
+
 ## Keys
 
 In a list, `j` and `k` move, `gg` and `G` go to the first and the last row,

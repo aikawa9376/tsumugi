@@ -470,6 +470,8 @@ impl Keep {
         }
     }
     async fn serve(&mut self, connection: Connection, shown: &mut Shown) -> (bool, bool) {
+        let review_guides = tsumugi_protocol::agree(SPOKEN, &connection.hello.speaks)
+            .is_some_and(|version| version >= tsumugi_protocol::REVIEW_GUIDE);
         let Connection {
             mut events,
             mut requests,
@@ -520,6 +522,15 @@ impl Keep {
                     Some(command) => {
                         let Command::Work { request, prompt } = command else { self.shared.control(command); continue; };
                         let (request, prompt) = (*request, prompt.map(|p| *p));
+                        if !review_guides && let Request::Ask { asked, ask } = &request
+                            && matches!(ask.as_ref(), Ask::ReviewGuide { .. } | Ask::GenerateReviewGuide { .. }
+                                | Ask::KeepReviewGuide { .. } | Ask::DeleteReviewGuide { .. })
+                        {
+                            if let Some(waiting) = lock(&self.waiting).remove(asked) {
+                                let _ = waiting.send(Answer::Failed { text: "The work host does not support review guides".into() });
+                            }
+                            continue;
+                        }
                         if request.mutates() { self.shared.change(request, prompt, self.waiting.clone()); continue; }
                         shown.note(&request);
                         if let Request::Ask { asked, .. } = &request {

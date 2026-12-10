@@ -2339,8 +2339,45 @@ fn a_diff_tab_on_a_file_reads_the_stream_of_its_change_and_the_list_of_its_files
 }
 
 #[test]
-fn how_a_diff_is_drawn_is_kept_for_the_worktree_across_its_tabs() {
+fn guide_reads_the_line_stream_even_when_files_mode_shows_difftastic() {
     use crate::diff_view::Choice;
+    use tsumugi_model::repository::{Change, Rev, Spot as RepositorySpot};
+
+    let rev = Rev::WorkingCopy;
+    let change = Change {
+        status: " M".into(),
+        path: "a.rs".into(),
+        from: None,
+    };
+    let tab = Tab::Diff {
+        environment: there(),
+        worktree: "/remote/repo".into(),
+        spot: Box::new(RepositorySpot::Lines(rev.clone(), change.clone())),
+    };
+    let choose = |choice| Msg::DiffView {
+        environment: there(),
+        worktree: "/remote/repo".into(),
+        choice,
+    };
+    let reading = |run: &Scenario, spot| {
+        crate::settle::sight(run.state(), &there())
+            .repositories
+            .contains(&tsumugi_protocol::RepositorySight {
+                worktree: "/remote/repo".into(),
+                spot,
+            })
+    };
+    let files = Scenario::new()
+        .send(show(tab))
+        .send(choose(Choice::Structural));
+    assert!(reading(&files, RepositorySpot::Diff(rev.clone(), change)));
+    let guide = files.send(choose(Choice::Mode));
+    assert!(reading(&guide, RepositorySpot::Stream(rev)));
+}
+
+#[test]
+fn how_a_diff_is_drawn_is_kept_for_the_worktree_across_its_tabs() {
+    use crate::diff_view::{Choice, DiffMode};
     let choose = |choice| Msg::DiffView {
         environment: there(),
         worktree: "/remote/repo".into(),
@@ -2348,10 +2385,12 @@ fn how_a_diff_is_drawn_is_kept_for_the_worktree_across_its_tabs() {
     };
     let run = Scenario::new()
         .send(choose(Choice::Wrap))
-        .send(choose(Choice::Files));
+        .send(choose(Choice::Files))
+        .send(choose(Choice::Mode));
     let views = &run.state().content.diff_views;
     let kept = views.of(&there(), std::path::Path::new("/remote/repo"));
     assert!(kept.wrap && !kept.files);
+    assert_eq!(kept.mode, DiffMode::Guide);
     assert_eq!(
         views.of(&there(), std::path::Path::new("/remote/other")),
         Default::default()

@@ -370,6 +370,26 @@ pub fn update(state: &mut ViewState, msg: Msg) -> Vec<Effect> {
             action,
             result,
         } => crate::ai::generated(state, environment, worktree, action, result),
+        Msg::ReadReviewGuide {
+            environment,
+            worktree,
+            rev,
+        } => crate::ai::ask_guide(state, environment, worktree, rev, false),
+        Msg::GenerateReviewGuide {
+            environment,
+            worktree,
+            rev,
+        } => crate::ai::ask_guide(state, environment, worktree, rev, true),
+        Msg::ReviewGuideRead {
+            environment,
+            worktree,
+            rev,
+            request,
+            result,
+        } => {
+            crate::ai::guide_read(state, environment, worktree, rev, request, result);
+            Vec::new()
+        }
         Msg::CommitRefused {
             environment,
             worktree,

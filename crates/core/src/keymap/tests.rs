@@ -409,6 +409,8 @@ fn a_diff_tab_moves_over_changes_and_files_and_chooses_how_it_is_drawn_by_keys_o
     let map = Keymap::defaults();
     let viewer = [Context::Viewer, Context::Global];
     for (before, key, action) in [
+        ("g", "r", Action::DiffGuide),
+        ("g", "G", Action::ReviewGuide),
         ("]", "c", Action::DiffNextHunk),
         ("[", "c", Action::DiffPrevHunk),
         ("]", "f", Action::DiffNextFile),
