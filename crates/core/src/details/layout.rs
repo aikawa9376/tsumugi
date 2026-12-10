@@ -405,7 +405,7 @@ impl Component {
             Component::Files => Icon::File,
             Component::Pinned => Icon::Folder,
             Component::Changes => Icon::FileDiff,
-            Component::Readiness => Icon::Check,
+            Component::Readiness => Icon::Eye,
             Component::TurnSnapshots => Icon::Clock,
             Component::Log => Icon::GitCommit,
             Component::Prompts => Icon::Send,
@@ -1289,15 +1289,13 @@ mod tests {
 
     #[test]
     fn readiness_is_a_window_component_and_appears_first_in_the_default_overview() {
-        let layout =
-            parse("[[panel.session.tabs]]\ntitle = 'Code'\ncomponents = ['readiness']").unwrap();
+        let layout = parse("[[session.tabs]]\ntitle = 'Code'\ncomponents = ['readiness']").unwrap();
         assert_eq!(
             layout.surface(Subject::Session).tabs[0].components[0].component,
             Component::Readiness
         );
         for subject in ["environment", "github"] {
-            let text =
-                format!("[[panel.{subject}.tabs]]\ntitle = 'Code'\ncomponents = ['readiness']");
+            let text = format!("[[{subject}.tabs]]\ntitle = 'Code'\ncomponents = ['readiness']");
             assert!(parse(&text).is_err());
         }
         assert_eq!(
@@ -1456,18 +1454,32 @@ components = ["timeline"]
                 .map(|p| p.component.name())
                 .collect()
         };
-        s.shift(Slot::Tab(0), 4, -2);
+        s.shift(Slot::Tab(0), 5, -2);
         assert_eq!(
             names(&s),
             [
-                "session", "change", "running", "github", "timeline", "ports", "about"
+                "readiness",
+                "session",
+                "change",
+                "running",
+                "github",
+                "timeline",
+                "ports",
+                "about"
             ]
         );
         s.shift(Slot::Tab(0), 0, 9);
         assert_eq!(
             names(&s),
             [
-                "change", "running", "github", "timeline", "ports", "about", "session"
+                "session",
+                "change",
+                "running",
+                "github",
+                "timeline",
+                "ports",
+                "about",
+                "readiness"
             ]
         );
     }
