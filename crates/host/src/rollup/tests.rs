@@ -319,6 +319,34 @@ fn a_node_s_standing_is_read_from_its_session_its_issue_and_its_agent_s_tasks() 
 }
 
 #[test]
+fn a_running_task_whose_leader_s_turn_ended_still_runs() {
+    let mut w = World::new();
+    let root = w.running(record("root").build(), State::Idle);
+    let leader = w.running(record("leader").parent(root).build(), State::Done);
+    let code = w
+        .sessions
+        .iter()
+        .find(|s| s.id == leader)
+        .unwrap()
+        .code
+        .clone();
+    w.journals.insert(
+        code,
+        vec![
+            recorded("a", add("a", Status::InProgress)),
+            recorded("b", add("b", Status::Pending)),
+        ],
+    );
+    w.issues.push(led(
+        queued(issue("a", LocalIssueState::Running), root, Some(root)),
+        leader,
+    ));
+    let rollup = w.rollup(root).unwrap();
+    assert_eq!(rollup.nodes[0].standing, Standing::Running);
+    assert_ne!(rollup.nodes[0].progress, Some(100));
+}
+
+#[test]
 fn a_node_s_share_is_that_of_its_agent_s_tasks_and_a_done_node_s_is_whole() {
     let mut w = World::new();
     let root = w.running(record("root").build(), State::Idle);

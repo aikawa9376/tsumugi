@@ -249,17 +249,21 @@ impl<'a> Builder<'a, '_> {
         let Some(live) = facts.live.get(&record.id) else {
             return Standing::Waiting;
         };
+        // A task still running is not finished by its leader's turn ending:
+        // a leader waiting on its workers stands done or idle between turns.
+        let leads_running_task = candidate.issue.is_some();
         let timeline = &mut self.timeline;
         let mut timeline = || Timeline::replay(&timeline(&record.code));
         match &live.state {
             State::Waiting(_) => Standing::AwaitingUser,
             State::Failed => Standing::Failed,
-            State::Done => Standing::Done,
-            State::Idle if live.awaiting_reply => Standing::AwaitingUser,
-            State::Idle => {
+            State::Done | State::Idle if live.awaiting_reply => Standing::AwaitingUser,
+            State::Done | State::Idle => {
                 let trees = timeline().trees();
                 if trees.iter().any(|t| t.status == Status::Blocked) {
                     Standing::Blocked
+                } else if leads_running_task {
+                    Standing::Running
                 } else if trees.iter().all(|t| t.status == Status::Completed) {
                     Standing::Done
                 } else {
