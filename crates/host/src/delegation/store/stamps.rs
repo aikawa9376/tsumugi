@@ -19,13 +19,12 @@ impl Store {
     /// newest journal row and one short row for each session and task, and
     /// no journal.
     pub fn stamp(&self) -> Result<Stamp> {
-        let journal: i64 =
-            self.connection
-                .query_row("SELECT IFNULL(MAX(seq), 0) FROM timeline", [], |row| {
-                    row.get(0)
-                })?;
+        let journal = self
+            .connection
+            .prepare_cached("SELECT IFNULL(MAX(seq), 0) FROM timeline")?
+            .query_row([], |row| row.get(0))?;
         let mut hasher = std::collections::hash_map::DefaultHasher::new();
-        let mut sessions = self.connection.prepare(
+        let mut sessions = self.connection.prepare_cached(
             "SELECT id, ended, parent, brought_back_by, name FROM sessions ORDER BY rowid",
         )?;
         let mut rows = sessions.query([])?;
@@ -36,7 +35,7 @@ impl Store {
             row.get::<_, Option<String>>(3)?.hash(&mut hasher);
             row.get::<_, String>(4)?.hash(&mut hasher);
         }
-        let mut issues = self.connection.prepare(
+        let mut issues = self.connection.prepare_cached(
             "SELECT i.id, i.state, i.session, i.hidden, i.title, r.session, r.bot
              FROM local_issues i LEFT JOIN task_requesters r ON r.issue = i.id ORDER BY i.seq",
         )?;
@@ -60,6 +59,61 @@ impl Store {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    #[ignore = "measures delegation store costs in an isolated database"]
+    async fn measure_store_costs() {
+        use crate::delegation::app::with_store;
+        use std::hint::black_box;
+        use std::time::Instant;
+        use tsumugi_model::{NewLocalIssue, Priority, SessionId};
+
+        const SAMPLES: u32 = 2_000;
+        let (dir, mut store) = open();
+        let path = dir.path().join("state.sqlite3");
+        for n in 0..100 {
+            store
+                .register(super::super::tests::new(None, &format!("session {n}")))
+                .unwrap();
+            store
+                .add_local_issue(NewLocalIssue {
+                    id: SessionId::new().to_string(),
+                    dir: "/repo".into(),
+                    title: format!("task {n}"),
+                    body: "do it".into(),
+                    project: None,
+                    priority: Priority::default(),
+                    after: Vec::new(),
+                    bot: None,
+                })
+                .unwrap();
+        }
+        let start = Instant::now();
+        for _ in 0..SAMPLES {
+            drop(black_box(Store::open(&path).unwrap()));
+        }
+        eprintln!("Store::open + drop: {:?}", start.elapsed() / SAMPLES);
+
+        black_box(store.stamp().unwrap());
+        let start = Instant::now();
+        for _ in 0..SAMPLES {
+            black_box(store.stamp().unwrap());
+        }
+        eprintln!("stamp: {:?}", start.elapsed() / SAMPLES);
+
+        with_store(dir.path(), |_| Ok(())).await.unwrap();
+        let start = Instant::now();
+        for _ in 0..SAMPLES {
+            with_store(dir.path(), |_| Ok(())).await.unwrap();
+        }
+        eprintln!("with_store (no-op): {:?}", start.elapsed() / SAMPLES);
+
+        let start = Instant::now();
+        for _ in 0..SAMPLES {
+            black_box(crate::delegation::app::stamp_at(dir.path()).await.unwrap());
+        }
+        eprintln!("with_store (stamp): {:?}", start.elapsed() / SAMPLES);
+    }
 
     fn open() -> (tempfile::TempDir, Store) {
         let dir = tempfile::tempdir().unwrap();

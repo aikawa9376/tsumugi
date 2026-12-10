@@ -180,20 +180,19 @@ an older one leaves the words.
 
 A question with options that Claude Code asks is drawn in the conversation as
 its question and numbered options, and afterwards with what was answered.
-While the session waits on questions with options, the app shows each
-question with its options and a field for words of your own. A question that
-takes one option shows its options as buttons; one that takes several shows
-them as checkboxes, which you tick before you go on. A call that asks several
-questions is answered one question after another, with each answer kept until
-the last is chosen, and then sent at once; the work host presses it into the
-session's dialog question by question and submits the dialog. The question is
-shown even when Claude Code has not written its call in the conversation, as
-the work host takes it from the call Claude Code told it of as it asked. A
-session started before the work host was updated is shown it only once the
-conversation holds the call. A question
-without options is answered at a window; the session says so. A work machine
-too old for the answer says so when you send it, and the question stays to be
-answered at a window.
+While the session waits on supported questions with options, the app shows
+the choices read by the work machine. A question that takes one option shows
+buttons, and one that takes several shows checkboxes. Where the question
+accepts words of your own, the app also shows a field for them. A call that
+asks several questions is answered one question after another and sent once
+the last is answered.
+
+The phone offers Claude Code's questions even when the hook has reported a
+question ahead of the conversation. It also offers Codex's supported
+tool choice questions and the rate-limit model choice. The rate-limit
+choice offers only its buttons. Unrecognized, incomplete or text-only
+dialogues are answered at a window. An older work machine can still offer the
+Claude Code questions it reports through the conversation.
 
 A permission dialog that Claude Code opens is shown the same way: the tool it
 asks to run and the command, file or address it is to act on, in full, with
@@ -212,9 +211,9 @@ the session says so.
 ## Reviewing the session's changes
 
 A session in a Git worktree has a Review page on a work host that supports
-mobile review. Its button shows the number of changed files. The change is
-the worktree against its branch's base, or its uncommitted changes when
-there is no base to compare with.
+[mobile review](work-protocol.md#mobile-review). Its button shows the number
+of changed files. The change is the worktree against its branch's base, or
+its uncommitted changes when there is no base to compare with.
 
 Review opens on the saved [guide](review.md#guided-review), with its summary,
 freshness and selected hunks. You can generate a guide using the work host's
@@ -615,7 +614,7 @@ using the same signing key to begin receiving updates.
 - a standing is told in words as well as color
 - a host that does not speak the rollup is shown the session's timeline alone
 - the detail offers Review after the conversation and timeline only when supported
-- a work host without mobile review receives none of its asks
+- a work host negotiating version 38 or 39 receives no mobile review asks
 - the phone reads the same change, guide, and Viewed marks as the desktop
 - review line numbering, word marks and syntax highlighting preserve Unicode
 - guide sections put core and supporting changes first and start glue and tests folded
@@ -671,6 +670,11 @@ using the same signing key to begin receiving updates.
 - a question waiting on the user is offered with its options, one question or several
 - a question Claude Code told the work host of and left out of the conversation is offered all the same, and only while it waits
 - a question that arrives as an append to the conversation is offered at once
+- the phone uses the question the work host read for the same wait
+- a work machine without question details leaves another agent's dialog at the window and takes no answer for it
+- a question left from an earlier wait or a session no longer waiting for input is not offered
+- sending one answer does not hold the next question's controls
+- a choice-only question shows only the choice controls and discards stale free text
 - a question the phone cannot press is left to a window
 - a question that takes several options is answered by ticking options, and one that takes one by choosing one
 - a call's questions are answered in turn and sent once the last is chosen

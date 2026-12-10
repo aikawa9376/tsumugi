@@ -220,12 +220,14 @@ internal fun SessionPane(
                 )
             } else if (conversation && asked != null) {
                 HorizontalDivider()
-                QuestionPanel(
-                    questions = asked.questions,
-                    status = screen.choices[selection]?.takeIf { it.wait == asked.wait },
-                    connected = screen.standing == Standing.Live,
-                    onChoose = { onChoose(selection, asked.wait, it) },
-                )
+                key(asked.wait) {
+                    QuestionPanel(
+                        questions = asked.questions,
+                        status = screen.choices[selection]?.takeIf { it.wait == asked.wait },
+                        connected = screen.standing == Standing.Live,
+                        onChoose = { onChoose(selection, asked.wait, it) },
+                    )
+                }
             } else if (conversation) {
                 val queued = detail?.queued.orEmpty()
                 if (queued.isNotEmpty()) {

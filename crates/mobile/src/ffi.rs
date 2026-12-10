@@ -918,7 +918,7 @@ impl Phone {
                                         }
                                         return;
                                     }
-                                    let sessions = sessions::sessions(shown.work());
+                                    let sessions = shown.entries();
                                     let projects = sessions::bot_projects(shown.work());
                                     let board = issues::board(shown.work());
                                     let usage = usage::accounts(shown.work());
