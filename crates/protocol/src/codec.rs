@@ -418,6 +418,34 @@ mod tests {
     }
 
     #[test]
+    fn bot_schedule_targets_round_trip_at_version_42() {
+        use crate::{Ask, BOT_SCHEDULE, REVIEW_MOBILE};
+        use tsumugi_model::{BotScheduleMode, Cadence, NewSchedule, ScheduleTarget};
+
+        assert_eq!(crate::agree(SPOKEN, &[REVIEW_MOBILE]), Some(Version(41)));
+        assert_eq!(
+            crate::agree(SPOKEN, &[REVIEW_MOBILE, BOT_SCHEDULE]),
+            Some(Version(42))
+        );
+        for mode in [BotScheduleMode::Chat, BotScheduleMode::Task] {
+            round_trips(Ask::SaveSchedule(NewSchedule {
+                id: tsumugi_model::SessionId::new().to_string(),
+                name: "Check open issues".into(),
+                prompt: "Summarize the issues".into(),
+                target: ScheduleTarget::Bot {
+                    bot: "reviewer".into(),
+                    mode,
+                },
+                dir: Default::default(),
+                profile: None,
+                timezone: "UTC".into(),
+                cadence: Cadence::Hourly { minute: 0 },
+                grace_minutes: 720,
+            }));
+        }
+    }
+
+    #[test]
     fn local_issue_requests_and_progress_round_trip_without_losing_the_request() {
         use crate::Ask;
         use tsumugi_model::{LocalIssue, LocalIssueState, NewLocalIssue};
