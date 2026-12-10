@@ -141,9 +141,7 @@ fn wake_due(
         }
     }
     for session in shown.iter().filter(|session| {
-        crate::bots::scheduled_prompt_uses_terminal(session.agent)
-            && crate::bots::accepts_external_prompt(&session.state)
-            && !crate::replies::awaits(&session.id)
+        crate::bots::accepts_external_prompt(&session.state) && !crate::replies::awaits(&session.id)
     }) {
         if let Some(id) = session.delegation
             && store.pending_bot_prompt(id)?
@@ -693,10 +691,7 @@ mod tests {
         );
     }
 
-    #[test]
-    fn a_bot_chat_opens_only_for_a_held_tick_and_waits_for_the_user() {
-        use tsumugi_model::BotScheduleMode;
-        let (_dir, mut store) = store();
+    fn scheduled_bot(store: &mut Store) -> String {
         store.create_project("p1", "Project", "").unwrap();
         store
             .create_bot("b1", "p1", "Reviewer", "", None, None)
@@ -718,16 +713,16 @@ mod tests {
         let id = new.id.clone();
         store.add_schedule(new).unwrap();
         store.set_schedule_enabled(&id, true, 0).unwrap();
-        assert!(wake_due(&mut store, 0, &[]).unwrap().open.is_empty());
-        let due = 30 * 60_000;
-        assert_eq!(wake_due(&mut store, due, &[]).unwrap().open.len(), 1);
+        id
+    }
 
+    fn register_home_chat(store: &mut Store, agent: tsumugi_model::Agent) -> SessionId {
         let home = tsumugi_model::bot::home(&crate::projects::projects_root(), "p1", "b1");
-        let (chat, _) = store
+        store
             .register(crate::delegation::store::NewSession {
                 parent: None,
-                agent: tsumugi_model::Agent::Claude,
-                profile: tsumugi_model::profile::ProfileId::builtin(tsumugi_model::Agent::Claude),
+                agent,
+                profile: tsumugi_model::profile::ProfileId::builtin(agent),
                 home: None,
                 name: "Reviewer".into(),
                 cwd: home,
@@ -738,7 +733,19 @@ mod tests {
                 name_given: true,
                 code: None,
             })
-            .unwrap();
+            .unwrap()
+            .0
+    }
+
+    #[test]
+    fn a_bot_chat_opens_only_for_a_held_tick_and_waits_for_the_user() {
+        let (_dir, mut store) = store();
+        let id = scheduled_bot(&mut store);
+        assert!(wake_due(&mut store, 0, &[]).unwrap().open.is_empty());
+        let due = 30 * 60_000;
+        assert_eq!(wake_due(&mut store, due, &[]).unwrap().open.len(), 1);
+
+        let chat = register_home_chat(&mut store, tsumugi_model::Agent::Claude);
         for state in [
             State::Starting,
             State::Working,
@@ -751,6 +758,36 @@ mod tests {
         let free = wake_due(&mut store, due + 2, &shown_as(chat, State::Idle)).unwrap();
         assert_eq!(free.runs[0].1.outcome, RunOutcome::Delivered);
         assert_eq!(heard(&mut store, chat), 1);
+    }
+
+    #[test]
+    fn a_scheduled_first_prompt_starts_a_chat_whose_inbox_needs_a_conversation() {
+        use tsumugi_model::Agent;
+
+        for agent in [Agent::Codex, Agent::Antigravity] {
+            let (_dir, mut store) = store();
+            scheduled_bot(&mut store);
+            let chat = register_home_chat(&mut store, agent);
+            let mut shown = shown_as(chat, State::Idle);
+            shown[0].agent = agent;
+            let due = 30 * 60_000;
+            let first = wake_due(&mut store, due, &shown).unwrap();
+            assert_eq!(first.prompts, [(chat, shown[0].id.clone(), agent)]);
+            assert!(store.next_undelivered(chat).unwrap().is_none());
+            assert!(
+                store
+                    .take_bot_prompt(chat)
+                    .unwrap()
+                    .unwrap()
+                    .body
+                    .contains("Check the queue")
+            );
+
+            store.learn_conversation(chat, "conversation").unwrap();
+            let next = wake_due(&mut store, 2 * due, &shown).unwrap();
+            assert!(next.prompts.is_empty());
+            assert_eq!(heard(&mut store, chat), 1);
+        }
     }
 
     #[test]

@@ -609,7 +609,7 @@ impl Store {
                     t,
                     recipient.id,
                     &bot_tick_body(&schedule),
-                    crate::bots::scheduled_prompt_uses_terminal(recipient.agent),
+                    crate::bots::scheduled_prompt_uses_terminal(&recipient),
                 )
                 .map(|_| ())
             },

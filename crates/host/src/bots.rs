@@ -313,15 +313,15 @@ fn home_records<'a>(bot: &Bot, records: &'a [Session]) -> Vec<&'a Session> {
         .collect()
 }
 
-/// A Home Chat whose agent needs input to start a conversation or has no
-/// push delivery for messages.
-pub(crate) fn scheduled_prompt_uses_terminal(agent: tsumugi_model::Agent) -> bool {
-    matches!(
-        agent,
-        tsumugi_model::Agent::OpenCode
-            | tsumugi_model::Agent::Cursor
-            | tsumugi_model::Agent::Generic
-    )
+/// Whether a schedule types its prompt into this Home Chat. Codex and
+/// Antigravity need a conversation before the inbox can wake them.
+pub(crate) fn scheduled_prompt_uses_terminal(chat: &Session) -> bool {
+    use tsumugi_model::Agent;
+    match chat.agent {
+        Agent::OpenCode | Agent::Cursor | Agent::Generic => true,
+        Agent::Codex | Agent::Antigravity => chat.conversation.is_none(),
+        _ => false,
+    }
 }
 
 /// The running Home Chat, if there is one.
