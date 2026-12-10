@@ -85,7 +85,21 @@ pub(super) async fn hook(
         "PreInvocation" => {
             // A model call begins a turn, or goes on with one.
             super::commands::goes_on(caller);
-            waiting(context, caller).await?
+            let messages = waiting(context, caller).await?;
+            // Only the first of a turn is told of the timeline, as a prompt
+            // is: Antigravity's hooks tell no prompt.
+            let timeline = if context.holds.model_calls(caller.id) {
+                context
+                    .holds
+                    .turn_began(caller.id, crate::delegation::now_ms());
+                super::commands::timeline_at_prompt(context, caller).await?
+            } else {
+                None
+            };
+            match (messages, timeline) {
+                (Some(messages), Some(timeline)) => Some(format!("{messages}\n\n{timeline}")),
+                (messages, timeline) => messages.or(timeline),
+            }
         }
         "Stop" => stopped(context, caller, &asked).await,
         _ => None,
@@ -114,18 +128,20 @@ async fn stopped(
                 Ok(None) => {}
                 Err(error) => tracing::warn!(%error, "cannot hold a turn at its stop hook"),
             }
+            context.holds.turn_ended(caller.id);
             if caller.terminal.is_some() {
                 crate::turn_snapshots::stopped(&context.root, caller.id, &caller.cwd).await;
             }
             super::commands::tells(context, caller, Told::TurnEnded);
         }
         Some("ERROR") => {
+            context.holds.turn_ended(caller.id);
             if caller.terminal.is_some() {
                 crate::turn_snapshots::stopped(&context.root, caller.id, &caller.cwd).await;
             }
             super::commands::tells(context, caller, Told::Failed);
         }
-        Some(_) => {}
+        Some(_) => context.holds.turn_ended(caller.id),
     }
     None
 }
@@ -212,7 +228,7 @@ mod tests {
             .await
             .unwrap();
         assert!(
-            note(next).unwrap().ends_with("hello"),
+            note(next).unwrap().starts_with("[message]"),
             "left for the next call"
         );
     }
@@ -238,6 +254,77 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(note(again), None);
+    }
+
+    #[tokio::test]
+    async fn the_first_model_call_of_a_turn_reminds_a_session_whose_timeline_is_empty() {
+        let (_dir, context, caller, _) = watching(Agent::Antigravity, None, Vec::new());
+
+        let first = note(
+            hook(&context, &caller, told("PreInvocation", None))
+                .await
+                .unwrap(),
+        )
+        .unwrap();
+
+        assert!(first.contains("`timeline_tasks`"), "{first}");
+        let later = hook(&context, &caller, told("PreInvocation", None))
+            .await
+            .unwrap();
+        assert_eq!(note(later), None, "the turn is the same");
+    }
+
+    #[tokio::test]
+    async fn the_first_model_call_of_the_next_turn_reminds_again_while_the_timeline_is_empty() {
+        let (_dir, context, caller, _) = watching(Agent::Antigravity, None, Vec::new());
+        hook(&context, &caller, told("PreInvocation", None))
+            .await
+            .unwrap();
+        hook(&context, &caller, told("Stop", Some("NO_TOOL_CALL")))
+            .await
+            .unwrap();
+
+        let next = hook(&context, &caller, told("PreInvocation", None))
+            .await
+            .unwrap();
+
+        assert!(note(next).unwrap().contains("`timeline_tasks`"));
+    }
+
+    #[tokio::test]
+    async fn a_turn_a_stop_hook_kept_going_goes_on_with_the_same_turn() {
+        let (_dir, context, caller) = messaged("go on");
+        hook(&context, &caller, told("PreInvocation", None))
+            .await
+            .unwrap();
+        // Nothing is waiting any more, but a message sent meanwhile holds the stop.
+        {
+            let mut store = context.store.lock().unwrap();
+            let sender = register(&mut store, Agent::Claude, "again", _dir.path());
+            store.send(sender, caller.id, "more").unwrap();
+        }
+        let held = hook(&context, &caller, told("Stop", Some("NO_TOOL_CALL")))
+            .await
+            .unwrap();
+        assert!(note(held).is_some());
+
+        let next = hook(&context, &caller, told("PreInvocation", None))
+            .await
+            .unwrap();
+
+        assert_eq!(note(next), None);
+    }
+
+    #[tokio::test]
+    async fn a_timeline_that_holds_tasks_is_not_reminded_at_a_model_call() {
+        let (_dir, context, caller, _) = watching(Agent::Antigravity, None, Vec::new());
+        recorded(&context, &caller);
+
+        let first = hook(&context, &caller, told("PreInvocation", None))
+            .await
+            .unwrap();
+
+        assert_eq!(note(first), None);
     }
 
     #[tokio::test]
@@ -394,6 +481,31 @@ mod tests {
         assert_eq!(stood(&session), None);
     }
 
+    /// Journal a task of `session`, so that its timeline is not empty.
+    fn recorded(context: &Context, session: &Session) {
+        context
+            .store
+            .lock()
+            .unwrap()
+            .record_timeline(
+                &session.code,
+                &tsumugi_model::timeline::Entry {
+                    at_ms: 1,
+                    ops: vec![tsumugi_model::timeline::Op::Add {
+                        id: "a".into(),
+                        parent: None,
+                        title: "Work".into(),
+                        weight: None,
+                        status: Some(tsumugi_model::timeline::Status::Completed),
+                        progress: None,
+                        description: None,
+                        note: None,
+                    }],
+                },
+            )
+            .unwrap();
+    }
+
     /// A worker of Antigravity a supervisor supervises.
     fn worker(terminal: u128) -> (tempfile::TempDir, Context, Session) {
         let (dir, context, supervisor, _) = watching(Agent::Claude, None, Vec::new());
@@ -418,6 +530,7 @@ mod tests {
     async fn a_worker_that_stops_saying_nothing_is_reminded_once_and_not_told_as_ended() {
         let (_dir, context, worker) = worker(0xa705);
         let session = tsumugi_model::daemon::hex(0xa705);
+        recorded(&context, &worker);
 
         let first = note(
             hook(&context, &worker, told("Stop", Some("NO_TOOL_CALL")))

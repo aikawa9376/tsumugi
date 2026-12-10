@@ -1,11 +1,13 @@
 //! Holding an agent at the hook that runs as its turn ends: the messages
-//! waiting for it are handed over in place of its stopping, and a supervised
+//! waiting for it are handed over in place of its stopping, a supervised
 //! worker that said nothing to its supervisor is reminded once that it owes
-//! a report or a question.
+//! a report or a question, and a session that answers to another is reminded
+//! once each of an empty and of a stale timeline.
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 use tsumugi_model::SessionId;
+use tsumugi_model::timeline::{Entry, Status, Timeline};
 
 use super::Context;
 use super::serve::envelope;
@@ -26,6 +28,16 @@ struct Held {
     in_a_row: u32,
     /// It was reminded that it owes its supervisor a report.
     reminded: bool,
+    /// It was reminded that its timeline is empty.
+    empty_reminded: bool,
+    /// It was reminded that a task on its timeline is left in progress.
+    stale_reminded: bool,
+    /// When the turn it is in began, in milliseconds since the Unix epoch;
+    /// zero while not known.
+    turn_began_ms: u64,
+    /// A model call of the turn it is in was seen, where the agent's hooks
+    /// tell each one.
+    in_turn: bool,
 }
 
 /// How each session's turns were held at their stop hooks.
@@ -45,6 +57,11 @@ impl Holds {
         self.with(id, |held| held.in_a_row = 0);
     }
 
+    #[cfg(test)]
+    fn in_a_row_of(&self, id: SessionId) -> u32 {
+        self.with(id, |held| held.in_a_row)
+    }
+
     fn may_hold(&self, id: SessionId) -> bool {
         self.with(id, |held| held.in_a_row < IN_A_ROW)
     }
@@ -53,10 +70,55 @@ impl Holds {
         self.with(id, |held| held.in_a_row += 1);
     }
 
+    /// A turn of `id` began at `at_ms`, by a prompt or a model call.
+    pub(super) fn turn_began(&self, id: SessionId, at_ms: u64) {
+        self.with(id, |held| {
+            held.in_a_row = 0;
+            held.turn_began_ms = at_ms;
+        });
+    }
+
+    /// A model call of `id` begins: whether it is the first of its turn, a
+    /// turn that its stop hook let end having ended the one before.
+    pub(super) fn model_calls(&self, id: SessionId) -> bool {
+        self.with(id, |held| !std::mem::replace(&mut held.in_turn, true))
+    }
+
+    /// The turn of `id` ended, no hook having held it.
+    pub(super) fn turn_ended(&self, id: SessionId) {
+        self.with(id, |held| held.in_turn = false);
+    }
+
     /// Notes that `id` is reminded; whether it is the first time.
     fn reminds(&self, id: SessionId) -> bool {
         self.with(id, |held| !std::mem::replace(&mut held.reminded, true))
     }
+
+    /// Notes that `id` is reminded of its timeline for `why`; whether it is
+    /// the first time for that reason.
+    fn reminds_of_timeline(&self, id: SessionId, why: Why) -> bool {
+        self.with(id, |held| {
+            let flag = match why {
+                Why::Empty => &mut held.empty_reminded,
+                Why::Stale => &mut held.stale_reminded,
+            };
+            !std::mem::replace(flag, true)
+        })
+    }
+
+    /// When the turn `id` is in began, if it is known.
+    fn turn_began_at(&self, id: SessionId) -> Option<u64> {
+        self.with(id, |held| Some(held.turn_began_ms).filter(|&at| at > 0))
+    }
+}
+
+/// Why a session's timeline is brought up.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Why {
+    /// Nothing was ever recorded on it.
+    Empty,
+    /// A task is left in progress by a turn that recorded nothing.
+    Stale,
 }
 
 /// What a stop hook says of the turn it ends.
@@ -70,7 +132,9 @@ pub(super) struct Stop {
 
 /// What `caller`'s agent is told in place of stopping, if its turn is to go on:
 /// the messages waiting for it, which are taken as delivered, or, once, that
-/// it owes its supervisor a report, as a worker. None lets it stop.
+/// it owes its supervisor a report, as a worker, or, once for each reason,
+/// that its timeline is empty or leaves a task in progress, as a session that
+/// answers to another. None lets it stop.
 pub(super) async fn hold(
     context: &Context,
     caller: &Session,
@@ -87,15 +151,75 @@ pub(super) async fn hold(
         context.holds.holds(id);
         return Ok(Some(messages));
     }
-    if stop.continued || stop.busy || !context.call(move |store| store.owes_report(id)).await? {
+    if stop.continued || stop.busy {
         return Ok(None);
     }
-    if !context.holds.reminds(id) {
+    // A worker owed a report is told that, which says more and settles the
+    // timeline itself, and not also of its timeline in the same stop.
+    if context.call(move |store| store.owes_report(id)).await? && context.holds.reminds(id) {
+        context.holds.holds(id);
+        return Ok(Some(owed(context.settings()?.delegation.ask_opener)));
+    }
+    let Some(why) = timeline_to_bring_up(context, caller).await? else {
+        return Ok(None);
+    };
+    if !context.holds.reminds_of_timeline(id, why) {
         return Ok(None);
     }
     context.holds.holds(id);
-    Ok(Some(owed(context.settings()?.delegation.ask_opener)))
+    Ok(Some(match why {
+        Why::Empty => EMPTY.to_owned(),
+        Why::Stale => STALE.to_owned(),
+    }))
 }
+
+/// What a session that answers to another is asked of its timeline as it
+/// ends its turn: to record one while it is empty, and to bring it up to date
+/// while a task is in progress that the turn did not touch. Never asked of
+/// any other session.
+async fn timeline_to_bring_up(context: &Context, caller: &Session) -> Result<Option<Why>> {
+    let (id, code) = (caller.id, caller.code.clone());
+    let entries = context
+        .call(move |store| {
+            if !store.answers_with_timeline(id)? {
+                return Ok(None);
+            }
+            store.timeline_of(&code).map(Some)
+        })
+        .await?;
+    let Some(entries) = entries else {
+        return Ok(None);
+    };
+    if entries.is_empty() {
+        return Ok(Some(Why::Empty));
+    }
+    Ok(context
+        .holds
+        .turn_began_at(id)
+        .filter(|&began| left_in_progress(&entries, began))
+        .map(|_| Why::Stale))
+}
+
+/// Whether a task is in progress after `entries` though none of them was
+/// made since `began`.
+fn left_in_progress(entries: &[Entry], began: u64) -> bool {
+    if entries.iter().any(|entry| entry.at_ms >= began) {
+        return false;
+    }
+    let timeline = Timeline::replay(entries);
+    timeline.tasks().iter().any(|task| {
+        timeline.status_of(&task.id) == Some(Status::InProgress)
+            && timeline.children(Some(&task.id)).next().is_none()
+    })
+}
+
+const EMPTY: &str = "Before you stop: your timeline is empty. \
+    If your work took several steps, record its plan with `timeline_tasks` and mark each task as it stands. \
+    If it was a single quick step, end your turn again: this is said once.";
+
+const STALE: &str = "Before you stop: a task on your timeline is still in progress, and this turn recorded nothing on it. \
+    Bring it up to date with `timeline_tasks`: completed, blocked, or what is left. \
+    If it truly is still in progress, end your turn again: this is said once.";
 
 /// What a worker is told as it ends its turn with nothing said, naming the
 /// tool to ask its opener only while that is on.
@@ -171,6 +295,61 @@ mod tests {
 
     async fn hold_of(context: &Context, caller: &Session, stop: Stop) -> Option<String> {
         hold(context, caller, stop).await.unwrap()
+    }
+
+    /// Journal a call of `session` made at `at_ms` that adds one task.
+    fn record(context: &Context, session: &Session, at_ms: u64, status: Status) {
+        use tsumugi_model::timeline::Op;
+        let entry = Entry {
+            at_ms,
+            ops: vec![Op::Add {
+                id: format!("t{at_ms}"),
+                parent: None,
+                title: "Work".into(),
+                weight: None,
+                status: Some(status),
+                progress: None,
+                description: None,
+                note: None,
+            }],
+        };
+        context
+            .store
+            .lock()
+            .unwrap()
+            .record_timeline(&session.code, &entry)
+            .unwrap();
+    }
+
+    /// A worker that kept its timeline, so that only its report is owed.
+    fn worker_with_timeline() -> (tempfile::TempDir, Context, Session) {
+        let (dir, context, worker) = worker();
+        record(&context, &worker, 1, Status::Completed);
+        (dir, context, worker)
+    }
+
+    /// A session of Claude that works an issue nobody requested.
+    fn issue_session() -> (tempfile::TempDir, Context, Session) {
+        let (dir, context, caller, _) = watching(Agent::Claude, None, Vec::new());
+        {
+            let mut store = context.store.lock().unwrap();
+            let issue = SessionId::new().to_string();
+            store
+                .add_local_issue(tsumugi_model::NewLocalIssue {
+                    id: issue.clone(),
+                    dir: dir.path().into(),
+                    title: "Fix".into(),
+                    body: "Fix it".into(),
+                    project: None,
+                    priority: Default::default(),
+                    after: Vec::new(),
+                    bot: None,
+                })
+                .unwrap();
+            store.begin_local_issue(&issue).unwrap();
+            store.attach_local_issue(&issue, caller.id).unwrap();
+        }
+        (dir, context, caller)
     }
 
     #[tokio::test]
@@ -272,7 +451,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_worker_that_ends_its_turn_with_nothing_said_is_reminded_once() {
-        let (_dir, context, worker) = worker();
+        let (_dir, context, worker) = worker_with_timeline();
 
         let held = hold_of(&context, &worker, FIRST).await.unwrap();
 
@@ -290,7 +469,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_turn_a_hook_already_held_is_not_reminded() {
-        let (_dir, context, worker) = worker();
+        let (_dir, context, worker) = worker_with_timeline();
 
         assert_eq!(hold_of(&context, &worker, CONTINUED).await, None);
         // It was not used up: a turn that ends for good is still reminded.
@@ -299,7 +478,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_worker_with_work_running_behind_its_turn_is_not_reminded() {
-        let (_dir, context, worker) = worker();
+        let (_dir, context, worker) = worker_with_timeline();
         let busy = Stop {
             busy: true,
             ..FIRST
@@ -311,7 +490,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_worker_that_asked_its_opener_or_reported_is_not_reminded() {
-        let (_dir, context, asked) = worker();
+        let (_dir, context, asked) = worker_with_timeline();
         let (_dir2, context2, reported) = worker();
         context
             .store
@@ -332,7 +511,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_worker_waiting_for_a_worker_of_its_own_is_not_reminded() {
-        let (dir, context, worker) = worker();
+        let (dir, context, worker) = worker_with_timeline();
         {
             let mut store = context.store.lock().unwrap();
             let child = register_under(&mut store, Some(worker.id), Agent::Claude, "c", dir.path());
@@ -357,7 +536,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_worker_is_handed_its_message_before_it_is_reminded() {
-        let (dir, context, worker) = worker();
+        let (dir, context, worker) = worker_with_timeline();
         {
             let mut store = context.store.lock().unwrap();
             let sender = register(&mut store, Agent::Codex, "leader", dir.path());
@@ -368,5 +547,170 @@ mod tests {
 
         assert!(held.contains("go on"), "{held}");
         assert!(!held.contains("report_done"), "{held}");
+    }
+    #[tokio::test]
+    async fn a_worker_with_an_empty_timeline_is_held_once_for_it_and_not_again() {
+        let (_dir, context, worker) = worker();
+        // Its report is owed first, which says more.
+        assert!(
+            hold_of(&context, &worker, FIRST)
+                .await
+                .unwrap()
+                .contains("report_done")
+        );
+
+        let held = hold_of(&context, &worker, FIRST).await.unwrap();
+
+        assert!(held.contains("timeline is empty"), "{held}");
+        assert!(held.contains("`timeline_tasks`"), "{held}");
+        assert_eq!(hold_of(&context, &worker, FIRST).await, None);
+    }
+
+    #[tokio::test]
+    async fn the_stop_that_is_held_for_a_report_is_not_held_for_the_timeline_and_keeps_it_for_later()
+     {
+        let (_dir, context, worker) = worker();
+
+        let owed = hold_of(&context, &worker, FIRST).await.unwrap();
+
+        assert!(owed.contains("report_done"), "{owed}");
+        assert!(!owed.contains("timeline"), "{owed}");
+        let later = hold_of(&context, &worker, FIRST).await.unwrap();
+        assert!(
+            later.contains("timeline is empty"),
+            "the flag was not used: {later}"
+        );
+    }
+
+    #[tokio::test]
+    async fn the_leader_of_a_task_and_a_session_working_an_issue_are_held_for_an_empty_timeline_once()
+     {
+        let (_dir, context, caller) = issue_session();
+
+        let held = hold_of(&context, &caller, FIRST).await.unwrap();
+
+        assert!(held.contains("timeline is empty"), "{held}");
+        assert_eq!(hold_of(&context, &caller, FIRST).await, None);
+    }
+
+    #[tokio::test]
+    async fn a_session_that_answers_to_no_one_is_never_held_for_its_timeline() {
+        let (_dir, context, caller, _) = watching(Agent::Claude, None, Vec::new());
+        context.holds.turn_began(caller.id, 1_000);
+        record(&context, &caller, 10, Status::InProgress);
+
+        assert_eq!(hold_of(&context, &caller, FIRST).await, None);
+        let (_dir, context, caller, _) = watching(Agent::Claude, None, Vec::new());
+        assert_eq!(hold_of(&context, &caller, FIRST).await, None, "empty");
+    }
+
+    #[tokio::test]
+    async fn a_worker_that_reported_is_not_held_for_its_timeline() {
+        let (_dir, context, worker) = worker();
+        context
+            .store
+            .lock()
+            .unwrap()
+            .report_done(worker.id, "succeeded", "done", &[])
+            .unwrap();
+
+        assert_eq!(hold_of(&context, &worker, FIRST).await, None);
+    }
+
+    #[tokio::test]
+    async fn a_task_left_in_progress_by_a_turn_that_recorded_nothing_holds_the_stop_once() {
+        let (_dir, context, caller) = issue_session();
+        record(&context, &caller, 10, Status::InProgress);
+        context.holds.turn_began(caller.id, 1_000);
+
+        let held = hold_of(&context, &caller, FIRST).await.unwrap();
+
+        assert!(held.contains("still in progress"), "{held}");
+        assert_eq!(hold_of(&context, &caller, FIRST).await, None);
+        // A later turn that leaves it so is not asked again.
+        context.holds.turn_began(caller.id, 2_000);
+        assert_eq!(hold_of(&context, &caller, FIRST).await, None);
+    }
+
+    #[tokio::test]
+    async fn an_empty_timeline_and_a_stale_one_are_each_asked_once() {
+        let (_dir, context, caller) = issue_session();
+        assert!(
+            hold_of(&context, &caller, FIRST)
+                .await
+                .unwrap()
+                .contains("empty")
+        );
+        record(&context, &caller, 10, Status::InProgress);
+        context.holds.turn_began(caller.id, 1_000);
+
+        let held = hold_of(&context, &caller, FIRST).await.unwrap();
+
+        assert!(held.contains("still in progress"), "{held}");
+    }
+
+    #[tokio::test]
+    async fn a_task_in_progress_that_the_turn_updated_does_not_hold_the_stop() {
+        let (_dir, context, caller) = issue_session();
+        record(&context, &caller, 10, Status::InProgress);
+        context.holds.turn_began(caller.id, 1_000);
+        record(&context, &caller, 1_500, Status::InProgress);
+
+        assert_eq!(hold_of(&context, &caller, FIRST).await, None);
+    }
+
+    #[tokio::test]
+    async fn a_timeline_with_nothing_in_progress_and_a_turn_of_unknown_start_hold_nothing() {
+        let (_dir, context, caller) = issue_session();
+        record(&context, &caller, 10, Status::Completed);
+        context.holds.turn_began(caller.id, 1_000);
+        assert_eq!(hold_of(&context, &caller, FIRST).await, None);
+
+        let (_dir, context, caller) = issue_session();
+        record(&context, &caller, 10, Status::InProgress);
+        assert_eq!(
+            hold_of(&context, &caller, FIRST).await,
+            None,
+            "no turn began"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_turn_already_kept_going_or_with_work_behind_it_is_not_held_for_the_timeline() {
+        let (_dir, context, caller) = issue_session();
+        let busy = Stop {
+            busy: true,
+            ..FIRST
+        };
+
+        assert_eq!(hold_of(&context, &caller, CONTINUED).await, None);
+        assert_eq!(hold_of(&context, &caller, busy).await, None);
+        // Neither used the reminder up.
+        assert!(hold_of(&context, &caller, FIRST).await.is_some());
+    }
+
+    #[tokio::test]
+    async fn a_hold_for_the_timeline_counts_among_the_holds_in_a_row() {
+        let (_dir, context, caller) = issue_session();
+        context.holds.holds(caller.id);
+        context.holds.holds(caller.id);
+        context.holds.holds(caller.id);
+
+        assert_eq!(hold_of(&context, &caller, CONTINUED).await, None);
+
+        let (_dir, context, caller) = issue_session();
+        assert!(hold_of(&context, &caller, FIRST).await.is_some());
+        assert_eq!(context.holds.in_a_row_of(caller.id), 1);
+    }
+
+    #[tokio::test]
+    async fn the_first_model_call_after_a_turn_ended_begins_a_turn_and_later_ones_do_not() {
+        let holds = Holds::default();
+        let id = SessionId::new();
+
+        assert!(holds.model_calls(id));
+        assert!(!holds.model_calls(id));
+        holds.turn_ended(id);
+        assert!(holds.model_calls(id));
     }
 }
