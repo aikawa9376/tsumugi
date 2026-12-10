@@ -1,7 +1,7 @@
-//! Running an agent once for the text of a commit message or a pull request:
+//! Running an agent once for a commit message, a pull request or a review guide:
 //! the prompt is made from what the worktree holds and the recipe's
 //! template, the agent answers with text, and the window puts it in the
-//! prompt for the user to edit. Nothing is committed, pushed or sent here.
+//! prompt for the user to edit. The work host validates and keeps review guides.
 
 use std::path::{Path, PathBuf};
 
@@ -76,6 +76,7 @@ pub(crate) async fn review_guide(
     args: Vec<String>,
     template: String,
 ) -> Result<Answer, String> {
+    let prior = review_guides::current(worktree.clone(), rev.clone()).await?;
     let files = review_guides::diff(&worktree, &rev).await?;
     if files.is_empty() {
         return Err("There is no change to write a review guide for".into());
@@ -87,7 +88,12 @@ pub(crate) async fn review_guide(
     let text = run(&worktree, profile, &args, &prompt).await?;
     let draft = review_guides::parse(&text)?;
     let guide = review_guides::checked(rev, draft, &files)?;
-    review_guides::keep_judged(worktree, guide).await
+    review_guides::keep_judged(
+        worktree,
+        guide,
+        review_guides::Replacement::Unchanged(prior),
+    )
+    .await
 }
 
 #[cfg(test)]

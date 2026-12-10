@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 use tsumugi_model::repository::Rev;
-use tsumugi_model::review::{Guide, GuideDraft, GuideFreshness, JudgedGuide, digest};
+use tsumugi_model::review::{Guide, GuideDraft, GuideFreshness, JudgedGuide};
 use tsumugi_protocol::Answer;
 use tsumugi_vcs::generate::ReviewFile;
 
@@ -23,30 +23,49 @@ fn read(directory: &Path) -> Result<Kept, String> {
     }
 }
 
-pub(crate) fn load(directory: &Path, worktree: &Path, rev: &Rev) -> Result<Option<Guide>, String> {
+fn load(directory: &Path, worktree: &Path, rev: &Rev) -> Result<Option<Guide>, String> {
     Ok(read(directory)?
         .remove(worktree.to_string_lossy().as_ref())
         .and_then(|guides| guides.into_iter().find(|guide| &guide.rev == rev)))
 }
 
-fn change(directory: &Path, change: impl FnOnce(&mut Kept)) -> Result<(), String> {
+fn change(
+    directory: &Path,
+    change: impl FnOnce(&mut Kept) -> Result<(), String>,
+) -> Result<(), String> {
     let _keeping = KEEPING
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
     let mut kept = read(directory)?;
-    change(&mut kept);
+    change(&mut kept)?;
     std::fs::create_dir_all(directory).map_err(|error| error.to_string())?;
     let bytes = serde_json::to_vec(&kept).map_err(|error| error.to_string())?;
     tsumugi_sys::fs::replace(directory.join(FILE), bytes, 0o600).map_err(|error| error.to_string())
 }
 
-pub(crate) fn keep(directory: &Path, worktree: &Path, guide: Guide) -> Result<(), String> {
+pub(crate) enum Replacement {
+    Any,
+    Unchanged(Option<Guide>),
+}
+
+fn keep(
+    directory: &Path,
+    worktree: &Path,
+    guide: Guide,
+    replacement: Replacement,
+) -> Result<(), String> {
     change(directory, |kept| {
         let guides = kept
             .entry(worktree.to_string_lossy().into_owned())
             .or_default();
+        if let Replacement::Unchanged(prior) = replacement
+            && guides.iter().find(|saved| saved.rev == guide.rev) != prior.as_ref()
+        {
+            return Err("The saved review guide changed while the agent was writing".into());
+        }
         guides.retain(|prior| prior.rev != guide.rev);
         guides.push(guide);
+        Ok(())
     })
 }
 
@@ -59,7 +78,13 @@ pub(crate) fn delete(directory: &Path, worktree: &Path, rev: &Rev) -> Result<(),
                 kept.remove(worktree.as_ref());
             }
         }
+        Ok(())
     })
+}
+
+pub(crate) async fn current(worktree: PathBuf, rev: Rev) -> Result<Option<Guide>, String> {
+    let directory = crate::paths::instance_state();
+    crate::asks::blocking(move || load(&directory, &worktree, &rev)).await
 }
 
 pub(crate) async fn diff(worktree: &Path, rev: &Rev) -> Result<Vec<ReviewFile>, String> {
@@ -72,7 +97,7 @@ pub(crate) async fn diff(worktree: &Path, rev: &Rev) -> Result<Vec<ReviewFile>, 
 fn digests(files: &[ReviewFile]) -> BTreeMap<String, String> {
     files
         .iter()
-        .map(|file| (file.change.path.clone(), digest(&file.lines)))
+        .map(|file| (file.change.path.clone(), file.digest.clone()))
         .collect()
 }
 
@@ -93,14 +118,18 @@ pub(crate) async fn keep_draft(
 ) -> Result<Answer, String> {
     let files = diff(&worktree, &rev).await?;
     let guide = checked(rev, draft, &files)?;
-    keep_judged(worktree, guide).await
+    keep_judged(worktree, guide, Replacement::Any).await
 }
 
-pub(crate) async fn keep_judged(worktree: PathBuf, guide: Guide) -> Result<Answer, String> {
+pub(crate) async fn keep_judged(
+    worktree: PathBuf,
+    guide: Guide,
+    replacement: Replacement,
+) -> Result<Answer, String> {
     let directory = crate::paths::instance_state();
     let at = worktree.clone();
     let stored = guide.clone();
-    crate::asks::blocking(move || keep(&directory, &at, stored)).await?;
+    crate::asks::blocking(move || keep(&directory, &at, stored, replacement)).await?;
     Ok(Answer::ReviewGuide {
         guide: Some(Box::new(judge(&worktree, guide).await)),
     })
@@ -185,10 +214,10 @@ mod tests {
         let two = guide(Rev::Commit("abc".into()), "commit");
         let new = guide(Rev::WorkingCopy, "new");
         assert_eq!(load(state.path(), worktree, &one.rev).unwrap(), None);
-        keep(state.path(), worktree, one.clone()).unwrap();
-        keep(state.path(), worktree, two.clone()).unwrap();
-        keep(state.path(), other, one.clone()).unwrap();
-        keep(state.path(), worktree, new.clone()).unwrap();
+        keep(state.path(), worktree, one.clone(), Replacement::Any).unwrap();
+        keep(state.path(), worktree, two.clone(), Replacement::Any).unwrap();
+        keep(state.path(), other, one.clone(), Replacement::Any).unwrap();
+        keep(state.path(), worktree, new.clone(), Replacement::Any).unwrap();
         assert_eq!(load(state.path(), worktree, &one.rev).unwrap(), Some(new));
         delete(state.path(), worktree, &one.rev).unwrap();
         assert_eq!(load(state.path(), worktree, &one.rev).unwrap(), None);
@@ -203,15 +232,36 @@ mod tests {
         std::fs::write(&path, "broken").unwrap();
         let worktree = Path::new("/work");
         let new = guide(Rev::WorkingCopy, "new");
-        assert!(keep(state.path(), worktree, new.clone()).is_err());
+        assert!(keep(state.path(), worktree, new.clone(), Replacement::Any).is_err());
         assert!(delete(state.path(), worktree, &new.rev).is_err());
         assert_eq!(std::fs::read_to_string(path).unwrap(), "broken");
+    }
+
+    #[test]
+    fn generation_cannot_overwrite_a_guide_replaced_while_it_was_writing() {
+        let state = tempfile::tempdir().unwrap();
+        let worktree = Path::new("/work");
+        let rev = Rev::WorkingCopy;
+        let original = guide(rev.clone(), "original");
+        let newer = guide(rev.clone(), "newer");
+        keep(state.path(), worktree, original.clone(), Replacement::Any).unwrap();
+        keep(state.path(), worktree, newer.clone(), Replacement::Any).unwrap();
+        let old_result = guide(rev.clone(), "older result");
+        let result = keep(
+            state.path(),
+            worktree,
+            old_result,
+            Replacement::Unchanged(Some(original)),
+        );
+        assert!(result.is_err());
+        assert_eq!(load(state.path(), worktree, &rev).unwrap(), Some(newer));
     }
 
     const DRAFT: &str = r#"{"summary":"First.\nSecond.","sections":[{"title":"Core","kind":"core","explanation":"It works here.","items":[{"path":"a.rs","hunks":[1]}]}]}"#;
 
     fn files() -> Vec<ReviewFile> {
         vec![ReviewFile {
+            digest: "digest".into(),
             change: Change {
                 status: "M".into(),
                 path: "a.rs".into(),
@@ -231,7 +281,7 @@ mod tests {
         assert_eq!(plain, parse(&format!("  ```json\n{DRAFT}\n```\n")).unwrap());
         assert_eq!(plain, parse(&format!("```\n{DRAFT}\n```")).unwrap());
         let guide = checked(Rev::WorkingCopy, plain, &files).unwrap();
-        assert_eq!(guide.digests["a.rs"], digest(&files[0].lines));
+        assert_eq!(guide.digests["a.rs"], files[0].digest);
     }
 
     #[test]
@@ -241,7 +291,7 @@ mod tests {
         let rev = Rev::WorkingCopy;
         let files = files();
         let prior = checked(rev.clone(), parse(DRAFT).unwrap(), &files).unwrap();
-        keep(state.path(), worktree, prior.clone()).unwrap();
+        keep(state.path(), worktree, prior.clone(), Replacement::Any).unwrap();
         for (reply, why) in [
             (DRAFT.replace("a.rs", "../elsewhere"), "changed file"),
             (DRAFT.replace("[1]", "[0]"), "hunk number"),

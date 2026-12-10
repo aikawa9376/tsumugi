@@ -156,6 +156,7 @@ pub async fn pull_context(path: &Path) -> Result<PullContext, Error> {
 pub struct ReviewFile {
     pub change: Change,
     pub lines: Vec<DiffLine>,
+    pub digest: String,
 }
 
 impl ReviewFile {
@@ -178,19 +179,19 @@ pub async fn review_diff(path: &Path, rev: &Rev, lines: usize) -> Result<Vec<Rev
     };
     let mut files = Vec::new();
     for change in crate::view::files(path, &resolved).await? {
-        let mut diff = crate::view::lines(path, &resolved, &change, lines).await?;
-        if let Some(heading) = diff.first_mut().filter(|l| l.kind == DiffKind::File) {
-            heading.text.clone_from(&change.path);
-        } else {
-            diff.insert(
-                0,
+        let (mut diff, identity) = crate::git::guide_file(path, &resolved, &change, lines).await?;
+        crate::view::name_file(&mut diff, &change.path);
+        files.push(ReviewFile {
+            digest: tsumugi_model::review::digest(&[
                 DiffLine {
                     kind: DiffKind::File,
                     text: change.path.clone(),
                 },
-            );
-        }
-        files.push(ReviewFile {
+                DiffLine {
+                    kind: DiffKind::Context,
+                    text: identity,
+                },
+            ]),
             change,
             lines: diff,
         });
@@ -323,6 +324,14 @@ mod tests {
         );
         assert!(files[1].lines.iter().any(|l| l.text == "-fn old() {}"));
         assert!(files[1].lines.iter().any(|l| l.text == "+fn working() {}"));
+        let context = review_context(dir.path(), &branch, &files).await.unwrap();
+        assert!(context.commit_summary.contains("Committed"));
+        assert!(
+            context
+                .changed_files
+                .contains("\"a b メモ.rs\" [??] (1 hunks)")
+        );
+        assert!(context.patch.contains("# Hunk 1\n@@"));
         let commit = Rev::Commit("HEAD".into());
         let files = review_diff(dir.path(), &commit, crate::DIFF_LINES)
             .await
@@ -335,6 +344,41 @@ mod tests {
                 .any(|l| l.text == "+fn committed() {}")
         );
         assert!(!files[0].lines.iter().any(|l| l.text.contains("working")));
+    }
+
+    #[tokio::test]
+    async fn a_review_guide_detects_binary_edits_and_edits_beyond_the_display_limit() {
+        let dir = repo();
+        std::fs::write(dir.path().join("tracked.bin"), b"\0before").unwrap();
+        run(&dir, &["add", "tracked.bin"]);
+        run(&dir, &["commit", "-qm", "Track binary"]);
+        let read = || review_diff(dir.path(), &Rev::WorkingCopy, 6);
+        for (name, data) in [
+            ("text.rs", "line\n".repeat(200).into_bytes()),
+            ("new.bin", b"\0first".to_vec()),
+            ("tracked.bin", b"\0first".to_vec()),
+        ] {
+            std::fs::write(dir.path().join(name), data).unwrap();
+        }
+        let first = read().await.unwrap();
+        for (name, data) in [
+            (
+                "text.rs",
+                format!("{}tail\n", "line\n".repeat(199)).into_bytes(),
+            ),
+            ("new.bin", b"\0second".to_vec()),
+            ("tracked.bin", b"\0second".to_vec()),
+        ] {
+            std::fs::write(dir.path().join(name), data).unwrap();
+        }
+        let second = read().await.unwrap();
+        assert_eq!(first.len(), 3);
+        assert_eq!(first.len(), second.len());
+        for (before, after) in first.iter().zip(second.iter()) {
+            assert_eq!(before.change.path, after.change.path);
+            assert_eq!(before.lines, after.lines);
+            assert_ne!(before.digest, after.digest, "{}", before.change.path);
+        }
     }
 
     #[tokio::test]

@@ -5,7 +5,7 @@ use std::path::Path;
 
 use tsumugi_model::Worktree;
 
-use crate::{Change, Commit, DIFF_BYTES, DiffKind, DiffLine, Error, Revision, run, run_head};
+use crate::{Change, Commit, DIFF_BYTES, DiffKind, DiffLine, Error, Rev, Revision, run, run_head};
 
 pub fn parse_revision(out: &str) -> Option<Revision> {
     let mut fields = out.splitn(3, '\0');
@@ -268,7 +268,6 @@ pub async fn file_diff_with(
     lines: usize,
     whole: bool,
 ) -> Result<Vec<DiffLine>, Error> {
-    let dir = git_dir(path)?;
     if rev.is_none() && change.status == "??" {
         let content =
             read_head(&path.join(&change.path), DIFF_BYTES).map_err(|e| Error::Failed {
@@ -277,17 +276,11 @@ pub async fn file_diff_with(
             })?;
         return Ok(added(&change.path, &content, lines));
     }
-    let mut args = vec!["-C", dir, "-c", UNQUOTED];
-    match rev {
-        Some(rev) => args.extend(["show", "--format=", rev]),
-        None => args.extend(["diff", "HEAD"]),
-    }
-    if whole {
-        args.push(WHOLE);
-    }
-    args.extend(["--no-color", "--no-ext-diff", "--no-textconv", "--"]);
-    args.extend(change.paths());
-    let out = run_head("git", &args, None, lines, DIFF_BYTES).await?;
+    let command = match rev {
+        Some(rev) => vec!["show", "--format=", rev],
+        None => vec!["diff", "HEAD"],
+    };
+    let out = line_patch(path, &command, change, lines, whole, false).await?;
     Ok(parse_diff(&out, lines))
 }
 
@@ -367,17 +360,80 @@ pub async fn compared_diff_with(
     lines: usize,
     whole: bool,
 ) -> Result<Vec<DiffLine>, Error> {
+    let mut command = vec!["diff", "-M"];
+    command.extend(revs);
+    let out = line_patch(path, &command, change, lines, whole, false).await?;
+    Ok(parse_diff(&out, lines))
+}
+
+async fn line_patch(
+    path: &Path,
+    command: &[&str],
+    change: &Change,
+    lines: usize,
+    whole: bool,
+    full_index: bool,
+) -> Result<String, Error> {
     let dir = git_dir(path)?;
-    let mut args = vec!["-C", dir, "-c", UNQUOTED, "diff", "-M"];
+    let mut args = vec!["-C", dir, "-c", UNQUOTED, "--literal-pathspecs"];
+    args.extend(command);
     if whole {
         args.push(WHOLE);
     }
+    if full_index {
+        args.push("--full-index");
+    }
     args.extend(["--no-color", "--no-ext-diff", "--no-textconv"]);
-    args.extend(revs);
     args.push("--");
     args.extend(change.paths());
-    let out = run_head("git", &args, None, lines, DIFF_BYTES).await?;
-    Ok(parse_diff(&out, lines))
+    run_head("git", &args, None, lines, DIFF_BYTES).await
+}
+
+/// The displayable lines and the patch headers that identify the full diff,
+/// even for binary files or when the window can only draw its beginning.
+pub(crate) async fn guide_file(
+    path: &Path,
+    rev: &Rev,
+    change: &Change,
+    lines: usize,
+) -> Result<(Vec<DiffLine>, String), Error> {
+    if matches!(rev, Rev::WorkingCopy | Rev::Base(_)) && change.status == "??" {
+        let file = path.join(&change.path);
+        let read_error = |error| Error::Failed {
+            program: "git".into(),
+            stderr: format!("cannot read {}: {error}", change.path),
+        };
+        let metadata = tokio::fs::symlink_metadata(&file)
+            .await
+            .map_err(read_error)?;
+        return if metadata.is_symlink() {
+            let target = tokio::fs::read_link(file).await.map_err(read_error)?;
+            let target = target.to_string_lossy();
+            Ok((
+                added(&change.path, target.as_bytes(), lines),
+                format!("symlink {target}"),
+            ))
+        } else if metadata.is_file() {
+            let identity = git(path, &["hash-object", "--no-filters", "--", &change.path]).await?;
+            Ok((file_diff(path, None, change, lines).await?, identity))
+        } else {
+            Ok((vec![], String::new()))
+        };
+    }
+    let command = match rev {
+        Rev::WorkingCopy => vec!["diff", "HEAD"],
+        Rev::Commit(id) => vec!["show", "--format=", id],
+        Rev::Branch(from) => vec!["diff", "-M", from, "HEAD"],
+        Rev::Base(from) => vec!["diff", "-M", from],
+        Rev::Range(from, to) => vec!["diff", "-M", from, to],
+    };
+    let raw = line_patch(path, &command, change, lines.max(32), false, true).await?;
+    let headers = raw
+        .lines()
+        .take_while(|line| !line.starts_with("@@"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    Ok((parse_diff(&raw, lines), headers))
 }
 
 /// The files that differ between `revs`: two revisions, or one against the

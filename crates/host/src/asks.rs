@@ -571,9 +571,7 @@ async fn answer(watched: &Watched, judged: &watch::Sender<Judged>, ask: Ask) -> 
                 .map(|marks| Answer::Viewed { marks })
         }
         Ask::ReviewGuide { worktree, rev } => {
-            let dir = crate::paths::instance_state();
-            let at = worktree.clone();
-            match blocking(move || crate::review_guides::load(&dir, &at, &rev)).await {
+            match crate::review_guides::current(worktree.clone(), rev).await {
                 Ok(Some(guide)) => Ok(Answer::ReviewGuide {
                     guide: Some(Box::new(
                         crate::review_guides::judge(&worktree, guide).await,
