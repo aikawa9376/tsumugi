@@ -64,6 +64,8 @@ tab it would be merged into. Dragged onto another tab, a tab takes its place. Dr
 
 The same thing may stand in any number of windows and tabs. A program shown in
 several windows runs at one size, the focused window's when it is one of them.
+A program is told its window's size when the size changes, not each time the
+tree refreshes, so its screen does not flash while nothing about it changes.
 
 Each window has a strip on top that tells what it shows: its state, its name,
 its agent, and the worktree it is in; a file's window shows the file's icon
