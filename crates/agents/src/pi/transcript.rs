@@ -255,7 +255,8 @@ mod tests {
             Some(Tokens {
                 input: 14,
                 output: 6,
-                cached: 4
+                cached: Some(4),
+                cache_write: Some(0),
             })
         );
     }
