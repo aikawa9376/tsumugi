@@ -439,41 +439,50 @@ mod tests {
         assert!(waits.take_question("a", number, &active));
         assert!(!waits.take_question("a", number, &active));
     }
-}
 
-#[cfg(test)]
-fn a_question(id: &str) -> Active {
-    Active {
-        source: crate::questions::Source::ClaudeCall(id.into()),
-        questions: vec![],
+    fn a_question(id: &str) -> Active {
+        Active {
+            source: crate::questions::Source::ClaudeCall(id.into()),
+            questions: vec![],
+        }
     }
-}
 
-#[cfg(test)]
-#[test]
-fn a_changed_question_gets_its_own_wait_even_while_input_keeps_waiting() {
-    use tsumugi_model::testing::session;
-    let session = session("a").state(State::Waiting(Wait::Input)).build();
-    let mut waits = Waits::default();
-    waits.look([&session]);
-    let first = waits
-        .observe_question("a", Some(a_question("first")))
-        .unwrap()
-        .wait;
-    let next = waits
-        .observe_question("a", Some(a_question("next")))
-        .unwrap()
-        .wait;
-    assert_ne!(first, next);
-    assert!(!waits.take_question("a", first, &a_question("first")));
-    assert!(!waits.take_question("a", next, &a_question("first")));
-    assert!(waits.take_question("a", next, &a_question("next")));
-    assert_eq!(waits.look([&session])["a"], next);
-    assert!(waits.observe_question("a", None).is_none());
-    assert!(
-        waits
+    #[test]
+    fn a_changed_question_gets_its_own_wait_even_while_input_keeps_waiting() {
+        let session = session("a").state(State::Waiting(Wait::Input)).build();
+        let mut waits = Waits::default();
+        waits.look(std::slice::from_ref(&session));
+        let first = waits
+            .observe_question("a", Some(a_question("first")))
+            .unwrap()
+            .wait;
+        let next = waits
             .observe_question("a", Some(a_question("next")))
-            .is_none()
-    );
-    assert!(!waits.take_question("a", next, &a_question("next")));
+            .unwrap()
+            .wait;
+        assert_ne!(first, next);
+        assert!(!waits.take_question("a", first, &a_question("first")));
+        assert!(!waits.take_question("a", next, &a_question("first")));
+        assert!(waits.take_question("a", next, &a_question("next")));
+        assert_eq!(waits.look(std::slice::from_ref(&session))["a"], next);
+        assert!(waits.observe_question("a", None).is_none());
+        assert!(
+            waits
+                .observe_question("a", Some(a_question("next")))
+                .is_none()
+        );
+        assert!(!waits.take_question("a", next, &a_question("next")));
+    }
+
+    #[test]
+    fn a_question_is_dropped_once_the_session_stops_waiting_for_input() {
+        let waiting = session("a").state(State::Waiting(Wait::Input)).build();
+        let mut waits = Waits::default();
+        let number = waits.look(std::slice::from_ref(&waiting))["a"];
+        assert!(waits.observe_question("a", Some(a_question("q"))).is_some());
+        let working = session("a").state(State::Working).build();
+        waits.look(std::slice::from_ref(&working));
+        assert!(waits.observe_question("a", Some(a_question("q"))).is_none());
+        assert!(!waits.take_question("a", number, &a_question("q")));
+    }
 }

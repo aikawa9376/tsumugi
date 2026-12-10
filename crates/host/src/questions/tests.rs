@@ -141,6 +141,36 @@ fn codex_rate_limit_accepts_by_number_and_tool_questions_move_and_submit() {
 }
 
 #[test]
+fn a_codex_tool_question_takes_words_of_its_own_in_the_extra_row_after_the_listed_options() {
+    let tool = find(Agent::Codex, &[codex_call()], &tool_screen()).unwrap();
+    let own = |text: &str| QuestionReply {
+        multiple: false,
+        options: 2,
+        picked: vec![],
+        own: Some(text.into()),
+    };
+    // The dialog selects the second row; the extra row is the third.
+    assert_eq!(
+        typing(&tool, &[own("something else")]).unwrap(),
+        [
+            key("ArrowDown"),
+            key("Enter"),
+            Typing::Pause { ms: 400 },
+            Typing::Paste {
+                text: "something else".into()
+            },
+            key("Enter"),
+        ]
+    );
+    assert!(typing(&tool, &[own("  ")]).is_err());
+    let both = QuestionReply {
+        picked: vec![1],
+        ..own("x")
+    };
+    assert!(typing(&tool, &[both]).is_err());
+}
+
+#[test]
 fn each_page_of_a_codex_tool_question_must_match_the_same_call_and_remaining_count() {
     let mut call = codex_call();
     let tool = call.tool.as_mut().unwrap();
