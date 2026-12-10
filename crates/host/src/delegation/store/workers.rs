@@ -326,6 +326,38 @@ impl Store {
         )?)
     }
 
+    /// Whether `session` is one that answers to another for its work, and
+    /// so is asked to keep its timeline: a worker a session supervises that
+    /// has not reported or ended, the leader of a task that has not reported,
+    /// or a session working a local issue. Any other session is nobody's to
+    /// ask.
+    pub fn answers_with_timeline(&self, session: SessionId) -> Result<bool> {
+        let id = session.to_string();
+        let supervised: Option<String> = self
+            .connection
+            .query_row(
+                "SELECT event FROM workers WHERE session = ?1",
+                [&id],
+                |row| row.get(0),
+            )
+            .optional()?;
+        if let Some(event) = supervised {
+            return Ok(event != REPORTED && event != ENDED);
+        }
+        Ok(self.connection.query_row(
+            "SELECT EXISTS (
+                 SELECT 1 FROM local_issues i
+                 LEFT JOIN task_requesters r ON r.issue = i.id
+                 WHERE i.session = ?1 AND i.state IN ('starting', 'running', 'waiting')
+                   AND COALESCE(r.reported, 0) = 0)
+             OR EXISTS (
+                 SELECT 1 FROM issue_attempts a
+                 WHERE a.session = ?1 AND a.state IN ('starting', 'running', 'waiting'))",
+            [&id],
+            |row| row.get(0),
+        )?)
+    }
+
     /// Takes the oldest message waiting for `recipient` as delivered, with
     /// its sender: what its agent reads in place of hearing it between its
     /// turns.
@@ -1086,5 +1118,31 @@ mod tests {
 
         store.report_done(child, "succeeded", "done", &[]).unwrap();
         assert!(store.owes_report(worker).unwrap(), "its worker reported");
+    }
+    #[test]
+    fn a_worker_answers_with_its_timeline_until_it_reports_or_ends() {
+        let (_dir, mut one) = store();
+        let (_, worker) = supervised(&mut one);
+        assert!(one.answers_with_timeline(worker).unwrap());
+        asked(&mut one, worker, "Which?").unwrap();
+        assert!(one.answers_with_timeline(worker).unwrap(), "it only asked");
+        one.report_done(worker, "succeeded", "done", &[]).unwrap();
+        assert!(!one.answers_with_timeline(worker).unwrap(), "it reported");
+
+        let (_dir, mut two) = store();
+        let (_, worker) = supervised(&mut two);
+        two.end(worker).unwrap();
+        two.follow_workers(&[], &none()).unwrap();
+        assert!(!two.answers_with_timeline(worker).unwrap(), "it ended");
+    }
+
+    #[test]
+    fn a_session_nobody_supervises_and_no_issue_belongs_to_answers_with_no_timeline() {
+        let (_dir, mut store) = store();
+        let alone = register(&mut store, None, "alone");
+        let opened = register(&mut store, Some(alone), "opened");
+
+        assert!(!store.answers_with_timeline(alone).unwrap());
+        assert!(!store.answers_with_timeline(opened).unwrap());
     }
 }

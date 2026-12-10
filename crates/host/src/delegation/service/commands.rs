@@ -783,10 +783,17 @@ pub(super) async fn report_done(
     caller: &Session,
     asked: protocol::ReportDone,
 ) -> Result<Value> {
-    let id = caller.id;
+    let (id, code) = (caller.id, caller.code.clone());
     let reported = context
         .call(move |store| {
-            store.report_done(id, asked.outcome.word(), &asked.summary, &asked.files)
+            let outcome = asked.outcome.word();
+            let reported = store.report_done(id, outcome, &asked.summary, &asked.files)?;
+            // The report stands even if the timeline cannot be settled: it
+            // cannot be made again.
+            if let Err(error) = super::settling::settle(store, &code, outcome, &asked.summary) {
+                tracing::warn!(%error, "cannot settle the timeline of a session that reported");
+            }
+            Ok(reported)
         })
         .await?;
     answer(protocol::Reported { reported })
@@ -1016,19 +1023,31 @@ pub(super) async fn prompted(context: &Context, caller: &Session, cleared: bool)
         crate::asked::forget(&tsumugi_model::daemon::hex(terminal));
         crate::hooked::forget(&tsumugi_model::daemon::hex(terminal));
     }
-    context.holds.begins(caller.id);
+    context
+        .holds
+        .turn_began(caller.id, crate::delegation::now_ms());
     let naming = naming(context, caller, cleared).await?;
-    let code = caller.code.clone();
-    let empty = context
-        .call(move |store| store.timeline_of(&code))
-        .await?
-        .is_empty();
-    let timeline = empty.then(|| crate::delegation::launch::TIMELINE_AT_PROMPT.to_owned());
+    let timeline = timeline_at_prompt(context, caller).await?;
     let note = match (naming, timeline) {
         (Some(naming), Some(timeline)) => Some(format!("{naming}\n\n{timeline}")),
         (naming, timeline) => naming.or(timeline),
     };
     answer(protocol::Note { note })
+}
+
+/// What the caller's agent is told as a prompt or a turn begins while
+/// nothing is on its timeline: to record the plan of its work there. Nothing
+/// once anything is, whether it recorded it or Tsumugi followed it.
+pub(super) async fn timeline_at_prompt(
+    context: &Context,
+    caller: &Session,
+) -> Result<Option<String>> {
+    let code = caller.code.clone();
+    let empty = context
+        .call(move |store| store.timeline_of(&code))
+        .await?
+        .is_empty();
+    Ok(empty.then(|| crate::delegation::launch::TIMELINE_AT_PROMPT.to_owned()))
 }
 
 /// What the caller's agent is told of its session's name: once its

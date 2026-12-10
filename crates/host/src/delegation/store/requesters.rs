@@ -864,4 +864,36 @@ mod tests {
         migrate(&mut db).unwrap();
         assert_eq!(schema(&db).unwrap(), SCHEMA_VERSION);
     }
+    #[test]
+    fn the_leader_of_a_task_and_a_session_working_an_issue_answer_with_their_timeline() {
+        let (dir, mut store) = store();
+        let chat = plain(&mut store, "Asker");
+        let leader = plain(&mut store, "Leader");
+        let id = queue(&dir, &mut store, Some(&asker(chat, None)));
+        assert!(!store.answers_with_timeline(leader).unwrap(), "not started");
+        store.begin_local_issue(&id).unwrap();
+        store.attach_local_issue(&id, leader).unwrap();
+        assert!(store.answers_with_timeline(leader).unwrap());
+        assert!(!store.answers_with_timeline(chat).unwrap(), "the requester");
+
+        store
+            .report_done(leader, "succeeded", "Merged", &[])
+            .unwrap();
+
+        assert!(!store.answers_with_timeline(leader).unwrap(), "it reported");
+    }
+
+    #[test]
+    fn the_session_of_an_issue_nobody_requested_answers_with_its_timeline_while_it_works() {
+        let (dir, mut store) = store();
+        let session = plain(&mut store, "Worker");
+        let id = queue(&dir, &mut store, None);
+        store.begin_local_issue(&id).unwrap();
+        store.attach_local_issue(&id, session).unwrap();
+        assert!(store.answers_with_timeline(session).unwrap());
+
+        end(&store, &id, "done");
+
+        assert!(!store.answers_with_timeline(session).unwrap());
+    }
 }

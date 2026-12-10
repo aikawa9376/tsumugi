@@ -25,6 +25,7 @@ mod models;
 mod moves;
 mod review;
 mod serve;
+mod settling;
 mod stopping;
 mod watcher;
 
