@@ -478,6 +478,22 @@ pub enum Ask {
         args: Vec<String>,
         template: String,
     },
+    /// Read the selected session's branch review at the requested level.
+    ReadMobileReview {
+        session: String,
+        read: crate::MobileReviewRead,
+    },
+    /// Start the work host's configured review recipe for this change.
+    StartMobileReviewGuide {
+        session: String,
+        scope: crate::ReviewScope,
+    },
+    /// Send a preview if it still represents every unresolved comment.
+    SendMobileReview {
+        session: String,
+        scope: crate::ReviewScope,
+        preview: String,
+    },
     /// Keep what a window changed of what is written in the prompts.
     KeepDrafts(Box<DraftChanges>),
     ConsumeDraft {
@@ -1010,6 +1026,15 @@ pub enum Answer {
     /// The guide of the requested change, if one is kept.
     ReviewGuide {
         guide: Option<Box<tsumugi_model::review::JudgedGuide>>,
+    },
+    MobileReviewCount {
+        count: Option<u32>,
+    },
+    MobileReviewOverview {
+        overview: Box<crate::MobileReviewOverview>,
+    },
+    MobileReviewPatch {
+        patch: Box<crate::MobileReviewPatch>,
     },
     /// The lines of a worktree's files its sessions' agents wrote.
     Written {

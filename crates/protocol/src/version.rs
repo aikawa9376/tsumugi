@@ -82,6 +82,9 @@ pub const PERMISSION_ANSWER: Version = Version(37);
 /// The first work protocol with the asks for a change's review guide.
 pub const REVIEW_GUIDE: Version = Version(38);
 
+/// The first work protocol with the Android session review asks.
+pub const REVIEW_MOBILE: Version = Version(39);
+
 /// The versions this build speaks, oldest first.
 pub const SPOKEN: &[Version] = &[
     Version(20),
@@ -103,6 +106,7 @@ pub const SPOKEN: &[Version] = &[
     TIMELINE_ROLLUP,
     PERMISSION_ANSWER,
     REVIEW_GUIDE,
+    REVIEW_MOBILE,
 ];
 
 /// The version two peers work in: the newest both speak, or none.
@@ -335,4 +339,13 @@ fn clients_without_the_permission_answer_can_still_speak_to_the_work_host() {
         Some(PERMISSION_ANSWER)
     );
     assert!(PERMISSION_ANSWER > TIMELINE_ROLLUP);
+}
+
+#[cfg(test)]
+#[test]
+fn hosts_and_phones_without_mobile_review_can_still_connect() {
+    let old = &[PERMISSION_ANSWER, REVIEW_GUIDE];
+    assert_eq!(agree(SPOKEN, old), Some(REVIEW_GUIDE));
+    assert_eq!(agree(old, SPOKEN), Some(REVIEW_GUIDE));
+    assert_eq!(agree(SPOKEN, SPOKEN), Some(REVIEW_MOBILE));
 }
