@@ -437,16 +437,36 @@ pub fn notification_sessions(states: &[SessionState]) -> Vec<SessionEntry> {
     states
         .iter()
         .map(|entry| {
-            let wait = entry.wait.filter(|_| !reported(entry));
+            let (agent, question) = entry
+                .question_agent
+                .zip(entry.question.as_ref())
+                .filter(|(agent, question)| {
+                    matches!(agent, Agent::Claude | Agent::Codex)
+                        && entry.state == State::Waiting(Wait::Input)
+                        && entry.rest.is_none()
+                        && !question.questions.is_empty()
+                })
+                .unzip();
+            let wait = question
+                .map(|q| q.wait)
+                .or(entry.wait)
+                .filter(|_| !reported(entry));
             SessionEntry {
                 session: entry.id.clone(),
                 name: entry.name.clone(),
                 workspace: String::new(),
-                agent: String::new(),
-                agent_key: String::new(),
+                agent: agent.map_or("", Agent::label).into(),
+                agent_key: agent.map_or("", Agent::key).into(),
                 state: status_word(&entry.state, entry.rest).into(),
                 wait,
-                prompt: prompt(&entry.state, entry.rest, wait, None, None, reported(entry)),
+                prompt: prompt(
+                    &entry.state,
+                    entry.rest,
+                    wait,
+                    question.map(|q| q.questions.iter().map(from_host_question).collect()),
+                    None,
+                    reported(entry),
+                ),
                 last_user: None,
                 last_agent: None,
                 parent: opener(entry).map(|opener| opener.id.clone()),
@@ -1130,6 +1150,8 @@ mod tests {
                 name: "Reviewer".into(),
                 holder: Some(home),
             }),
+            question: None,
+            question_agent: None,
         };
         let entries = notification_sessions(&[state(Some(true)), state(Some(false))]);
         assert_eq!(entries[0].prompt, Prompt::Reply { wait: 1 });
@@ -1153,6 +1175,8 @@ mod tests {
             reply: None,
             parent: parent.map(Into::into),
             requester: None,
+            question: None,
+            question_agent: None,
         };
         let entries = notification_sessions(&[
             state("lead", "Leader", None),
@@ -1398,6 +1422,8 @@ mod tests {
             reply,
             parent: None,
             requester: None,
+            question: None,
+            question_agent: None,
         };
         let entries = notification_sessions(&[
             state("asks", Some(1), Some(true)),
@@ -1413,6 +1439,37 @@ mod tests {
         );
         assert_eq!(find("unjudged").prompt, Prompt::Reply { wait: 3 });
         assert_eq!(find("answered").prompt, Prompt::Unavailable);
+    }
+
+    #[test]
+    fn a_notification_session_carries_the_question_and_its_agent() {
+        let state: SessionState = serde_json::from_value(serde_json::json!({
+            "id": "a",
+            "name": "A",
+            "state": {"Waiting": "Input"},
+            "rest": null,
+            "wait": 5,
+            "question_agent": "codex",
+            "question": {
+                "wait": 6,
+                "questions": [{
+                    "header": "Plan",
+                    "text": "Which way?",
+                    "options": [{"label": "Fast", "about": ""}],
+                    "multiple": false,
+                    "allows_own": true
+                }]
+            }
+        }))
+        .unwrap();
+        let entries = notification_sessions(&[state]);
+        let entry = &entries[0];
+        let questions = entry.asking("a", "codex", 6).unwrap();
+        assert_eq!(entry.wait, Some(6));
+        assert_eq!(questions[0].text, "Which way?");
+        assert_eq!(questions[0].options[0].label, "Fast");
+        assert!(questions[0].allows_own);
+        assert!(entry.asking("a", "codex", 5).is_none());
     }
 
     #[test]
