@@ -23,6 +23,7 @@ pub fn decode<T: DeserializeOwned>(line: impl AsRef<str>) -> Result<T, DecodeErr
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::{KEEP_FILE, MAX_KEPT_FILE_BYTES, SPOKEN, TURN_SNAPSHOTS};
     use std::collections::{BTreeMap, BTreeSet};
     use std::path::Path;
 
@@ -530,6 +531,15 @@ mod tests {
         round_trips(Ask::KeepAttachmentFile {
             path: "/shots/a.png".into(),
         });
+        for persist in [false, true] {
+            let ask = Ask::KeepFile {
+                name: "notes.txt".into(),
+                data: "aGk=".into(),
+                persist,
+            };
+            assert!(ask.mutates());
+            round_trips(ask);
+        }
         round_trips(Ask::KeepScreenshot {
             dir: "/project".into(),
             data: "iVBORw0KGgo=".into(),
@@ -600,6 +610,13 @@ mod tests {
             asked: 1,
             ask: Box::new(ask),
         });
+    }
+
+    #[test]
+    fn the_largest_file_kept_fits_a_change_in_base64() {
+        let base64 = (MAX_KEPT_FILE_BYTES as usize).div_ceil(3) * 4;
+        assert!(base64 < 1024 * 1024);
+        assert!(KEEP_FILE > TURN_SNAPSHOTS && SPOKEN.contains(&KEEP_FILE));
     }
 
     #[test]

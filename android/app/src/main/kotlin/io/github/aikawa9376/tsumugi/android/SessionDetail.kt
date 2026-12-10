@@ -95,7 +95,7 @@ internal fun SessionPane(
     modifier: Modifier,
     onDraft: (SessionKey, String) -> Unit,
     onPickImage: (SessionKey, ImageSource) -> Unit,
-    onRemoveImage: (SessionKey, DraftImage) -> Unit,
+    onRemoveImage: (SessionKey, DraftAttachment) -> Unit,
     onSend: (PromptTarget) -> Unit,
     onAllowAnotherSend: (SessionKey) -> Unit,
     onChoose: (SessionKey, ULong, List<QuestionChoice>) -> Unit,
@@ -196,7 +196,7 @@ internal fun SessionPane(
                 val draft = screen.drafts[selection]
                 val pickerSource = screen.promptPickerSource()?.takeIf { it.session == selection }
                 if (pickerSource != null && (target != null || draft.text.isNotEmpty() || draft.images.isNotEmpty() ||
-                    draft.preparingImage || draft.imageProblem != null || draft.sending || draft.delivery != null)
+                    draft.files.isNotEmpty() || draft.preparingImage || draft.imageProblem != null || draft.sending || draft.delivery != null)
                 ) {
                     Composer(
                         draft = draft,
@@ -207,6 +207,7 @@ internal fun SessionPane(
                         compactHeight = compactHeight,
                         canSend = target != null && screen.standing == Standing.Live && screen.drafts.canSend(target),
                         canAttach = screen.drafts.canAttach(selection),
+                        canChoose = screen.drafts.canChoose(selection),
                         suggestions = offeredSuggestions(detail?.suggestions.orEmpty(), draft),
                         onSuggestion = { onDraft(selection, it) },
                         onDraft = { onDraft(selection, it) },
@@ -299,11 +300,12 @@ private fun Composer(
     compactHeight: Boolean,
     canSend: Boolean,
     canAttach: Boolean,
+    canChoose: Boolean,
     suggestions: List<String>,
     onSuggestion: (String) -> Unit,
     onDraft: (String) -> Unit,
     onPickImage: (ImageSource) -> Unit,
-    onRemoveImage: (DraftImage) -> Unit,
+    onRemoveImage: (DraftAttachment) -> Unit,
     onSend: () -> Unit,
     onAllowAnotherSend: () -> Unit,
 ) {
@@ -396,6 +398,7 @@ private fun Composer(
                             ComposerMenuButton(
                                 enabled = !draft.sending,
                                 canAttach = canAttach,
+                                canChoose = canChoose,
                                 canReadCommands = pickerSource.generation != null,
                                 onCommands = { showCommands = true },
                                 onHistory = { showHistory = true },
@@ -450,6 +453,7 @@ private fun draftInput(text: String) = TextFieldValue(text, selection = TextRang
 private fun ComposerMenuButton(
     enabled: Boolean,
     canAttach: Boolean,
+    canChoose: Boolean,
     canReadCommands: Boolean,
     onCommands: () -> Unit,
     onHistory: () -> Unit,
@@ -481,6 +485,10 @@ private fun ComposerMenuButton(
             DropdownMenuItem(text = { Text("Take photo") }, enabled = canAttach, onClick = {
                 expanded = false
                 onPickImage(ImageSource.Camera)
+            })
+            DropdownMenuItem(text = { Text("Choose file") }, enabled = canChoose, onClick = {
+                expanded = false
+                onPickImage(ImageSource.Files)
             })
         }
     }

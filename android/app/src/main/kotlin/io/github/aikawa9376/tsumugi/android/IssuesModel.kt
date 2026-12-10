@@ -189,18 +189,26 @@ class IssueDrafts(private val byGroup: Map<String, IssueDraft> = emptyMap()) {
 
     fun canAttach(group: String): Boolean = byGroup[group]?.let { it.attachments.canAttach(it.locked) } == true
 
+    fun canChoose(group: String): Boolean = byGroup[group]?.let { it.attachments.canChoose(it.locked) } == true
+
     fun preparingImage(group: String): IssueDrafts = change(group) { it.copy(attachments = it.attachments.prepare()) }
 
     fun attach(group: String, image: DraftImage): IssueDrafts = change(group) {
         it.copy(attachments = it.attachments.attach(image, it.locked))
     }
 
+    fun attachFile(group: String, file: DraftFile): IssueDrafts = change(group) {
+        it.copy(attachments = it.attachments.attachFile(file, it.locked))
+    }
+
     fun imageFailed(group: String, message: String): IssueDrafts = change(group) {
         it.copy(attachments = it.attachments.failed(message))
     }
 
-    fun removeImage(group: String, image: DraftImage): IssueDrafts = change(group) {
-        it.copy(attachments = it.attachments.remove(image, it.locked))
+    fun removeImage(group: String, image: DraftImage): IssueDrafts = remove(group, image)
+
+    fun remove(group: String, attachment: DraftAttachment): IssueDrafts = change(group) {
+        it.copy(attachments = it.attachments.remove(attachment, it.locked))
     }
 
     fun canSave(group: String, kind: GroupKind, most: Int): Boolean = byGroup[group]?.savable(kind, most) == true

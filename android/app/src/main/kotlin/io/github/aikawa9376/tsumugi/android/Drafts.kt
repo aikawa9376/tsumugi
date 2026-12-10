@@ -4,30 +4,56 @@ data class SessionKey(val machine: String, val session: String)
 
 data class PromptTarget(val session: SessionKey, val generation: String, val wait: ULong? = null)
 
-class DraftImage(val mime: String, val bytes: ByteArray)
+/** Something written into a message or an issue that can be taken out again. */
+sealed interface DraftAttachment
 
-/** The pictures written into a message or an issue, the one being prepared, and why one was left out. */
+class DraftImage(val mime: String, val bytes: ByteArray) : DraftAttachment
+
+/** A file of any other kind: it is uploaded when the message is sent or the issue saved. */
+class DraftFile(val name: String, val bytes: ByteArray) : DraftAttachment
+
+/** The pictures and files written into a message or an issue, the one being prepared, and why one was left out. */
 data class Attachments(
     val images: List<DraftImage> = emptyList(),
     val preparing: Boolean = false,
     val problem: String? = null,
+    val files: List<DraftFile> = emptyList(),
 ) {
     fun canAttach(locked: Boolean): Boolean = !locked && !preparing && images.size < MaxPromptImages
+
+    /** Whether the file chooser may open: a picked image or a picked file has room. */
+    fun canChoose(locked: Boolean): Boolean =
+        !locked && !preparing && (images.size < MaxPromptImages || files.size < MaxPromptFiles)
 
     fun prepare() = copy(preparing = true, problem = null)
 
     /** `image` taken in, unless what it is attached to is already on its way, is full or holds it. */
     fun attach(image: DraftImage, locked: Boolean): Attachments = when {
-        locked || images.size >= MaxPromptImages -> copy(preparing = false)
+        locked -> copy(preparing = false)
+        images.size >= MaxPromptImages -> copy(preparing = false, problem = "Up to $MaxPromptImages images can be attached")
         images.any { kept -> kept.mime == image.mime && kept.bytes.contentEquals(image.bytes) } ->
             copy(preparing = false, problem = "This image is already attached")
         else -> copy(images = images + image, preparing = false, problem = null)
     }
 
+    /** `file` taken in, under the same conditions as an image. */
+    fun attachFile(file: DraftFile, locked: Boolean): Attachments = when {
+        locked -> copy(preparing = false)
+        files.size >= MaxPromptFiles -> copy(preparing = false, problem = "Up to $MaxPromptFiles files can be attached")
+        files.any { kept -> kept.name == file.name && kept.bytes.contentEquals(file.bytes) } ->
+            copy(preparing = false, problem = "${file.name} is already attached")
+        else -> copy(files = files + file, preparing = false, problem = null)
+    }
+
     fun failed(message: String) = copy(preparing = false, problem = message)
 
-    fun remove(image: DraftImage, locked: Boolean): Attachments =
-        if (locked) this else copy(images = images - image, problem = null)
+    fun remove(attachment: DraftAttachment, locked: Boolean): Attachments = when {
+        locked -> this
+        else -> when (attachment) {
+            is DraftImage -> copy(images = images - attachment, problem = null)
+            is DraftFile -> copy(files = files - attachment, problem = null)
+        }
+    }
 }
 
 sealed interface Delivery {
@@ -46,15 +72,17 @@ data class Draft(
     val images: List<DraftImage> = emptyList(),
     val preparingImage: Boolean = false,
     val imageProblem: String? = null,
+    val files: List<DraftFile> = emptyList(),
 ) {
     val canAllowAnotherSend: Boolean
         get() = deliveryTarget?.wait == null && delivery is Delivery.Unknown
 
     val attachments: Attachments
-        get() = Attachments(images, preparingImage, imageProblem)
+        get() = Attachments(images, preparingImage, imageProblem, files)
 
     fun with(attachments: Attachments) = copy(
         images = attachments.images,
+        files = attachments.files,
         preparingImage = attachments.preparing,
         imageProblem = attachments.problem,
     )
@@ -84,18 +112,26 @@ class Drafts(private val bySession: Map<SessionKey, Draft> = emptyMap()) {
 
     fun canAttach(session: SessionKey): Boolean = get(session).let { it.attachments.canAttach(it.sending) }
 
+    fun canChoose(session: SessionKey): Boolean = get(session).let { it.attachments.canChoose(it.sending) }
+
     fun preparingImage(session: SessionKey) = change(session) { it.with(it.attachments.prepare()) }
 
     fun attach(session: SessionKey, image: DraftImage) = change(session) {
         it.with(it.attachments.attach(image, locked = it.sending))
     }
 
+    fun attachFile(session: SessionKey, file: DraftFile) = change(session) {
+        it.with(it.attachments.attachFile(file, locked = it.sending))
+    }
+
     fun imageFailed(session: SessionKey, message: String) = change(session) {
         it.with(it.attachments.failed(message))
     }
 
-    fun removeImage(session: SessionKey, image: DraftImage) = change(session) {
-        it.with(it.attachments.remove(image, locked = it.sending))
+    fun removeImage(session: SessionKey, image: DraftImage) = remove(session, image)
+
+    fun remove(session: SessionKey, attachment: DraftAttachment) = change(session) {
+        it.with(it.attachments.remove(attachment, locked = it.sending))
     }
 
     fun sending(target: PromptTarget) = change(target.session) {
@@ -117,7 +153,7 @@ class Drafts(private val bySession: Map<SessionKey, Draft> = emptyMap()) {
     fun canSend(target: PromptTarget): Boolean {
         val draft = get(target.session)
         val delivery = note(target)
-        return !draft.sending && !draft.preparingImage && (draft.text.isNotBlank() || draft.images.isNotEmpty()) &&
+        return !draft.sending && !draft.preparingImage && (draft.text.isNotBlank() || draft.images.isNotEmpty() || draft.files.isNotEmpty()) &&
             delivery !is Delivery.Unknown && delivery !is Delivery.Held &&
             (target.wait == null || delivery != Delivery.Sent)
     }
@@ -127,3 +163,4 @@ class Drafts(private val bySession: Map<SessionKey, Draft> = emptyMap()) {
 }
 
 private const val MaxPromptImages = 4
+private const val MaxPromptFiles = 4

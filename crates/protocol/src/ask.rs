@@ -8,6 +8,10 @@ use tsumugi_model::{Agent, AgentPermissions, TerminalProgram, TerminalSession};
 
 use crate::{DraftChanges, Drafts, HostPath};
 
+/// The most bytes of a file one [`Ask::KeepFile`] carries: in base64 they fit
+/// the size a change is admitted at.
+pub const MAX_KEPT_FILE_BYTES: u32 = 750 * 1024;
+
 /// What is asked of the work host.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
@@ -373,6 +377,18 @@ pub enum Ask {
     /// [`Ask::KeepAttachment`] keeps one.
     KeepAttachmentFile {
         path: PathBuf,
+    },
+    /// Keep a file of any kind, its bytes in base64, under a safe form of
+    /// `name`, where a file from another machine than the work host's has to
+    /// be kept to be named there. `persist` keeps it as
+    /// [`Ask::KeepAttachment`] keeps an image, for as long as the work host
+    /// keeps its data; otherwise it is kept as [`Ask::KeepImage`] keeps one.
+    /// The answer is [`Answer::Kept`]. The bytes may not exceed
+    /// [`MAX_KEPT_FILE_BYTES`].
+    KeepFile {
+        name: String,
+        data: String,
+        persist: bool,
     },
     /// Make `path`, a directory when `dir` or else an empty file, with the
     /// directories it passes through; one already there is left as it is.

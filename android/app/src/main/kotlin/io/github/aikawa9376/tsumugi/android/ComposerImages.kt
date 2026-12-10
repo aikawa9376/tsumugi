@@ -7,7 +7,9 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -26,25 +28,35 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 @Composable
-internal fun AttachImageButton(enabled: Boolean, onPick: (ImageSource) -> Unit, modifier: Modifier = Modifier) {
+internal fun AttachImageButton(
+    enabled: Boolean,
+    canTakeImage: Boolean,
+    onPick: (ImageSource) -> Unit,
+    modifier: Modifier = Modifier,
+) {
     var expanded by remember { mutableStateOf(false) }
     Box(modifier) {
         IconButton(onClick = { expanded = true }, enabled = enabled) {
-            WorkspaceIcon(R.drawable.ic_plus, Modifier.size(22.dp), description = "Attach image")
+            WorkspaceIcon(R.drawable.ic_plus, Modifier.size(22.dp), description = "Attach image or file")
         }
         DropdownMenu(expanded = enabled && expanded, onDismissRequest = { expanded = false }) {
-            DropdownMenuItem(text = { Text("Choose photo") }, onClick = {
+            DropdownMenuItem(text = { Text("Choose photo") }, enabled = canTakeImage, onClick = {
                 expanded = false
                 onPick(ImageSource.Photos)
             })
-            DropdownMenuItem(text = { Text("Take photo") }, onClick = {
+            DropdownMenuItem(text = { Text("Take photo") }, enabled = canTakeImage, onClick = {
                 expanded = false
                 onPick(ImageSource.Camera)
+            })
+            DropdownMenuItem(text = { Text("Choose file") }, onClick = {
+                expanded = false
+                onPick(ImageSource.Files)
             })
         }
     }
@@ -55,7 +67,7 @@ internal fun ComposerImages(
     attachments: Attachments,
     sending: Boolean,
     compactHeight: Boolean,
-    onRemove: (DraftImage) -> Unit,
+    onRemove: (DraftAttachment) -> Unit,
 ) {
     if (attachments.images.isNotEmpty()) {
         Row(
@@ -82,7 +94,31 @@ internal fun ComposerImages(
             }
         }
     }
-    if (attachments.preparing) Text("Preparing image…", style = MaterialTheme.typography.bodySmall)
+    if (attachments.files.isNotEmpty()) {
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            for (file in attachments.files) key(file) {
+                Surface(shape = MaterialTheme.shapes.small, color = MaterialTheme.colorScheme.surfaceVariant) {
+                    Row(Modifier.padding(start = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                        WorkspaceIcon(R.drawable.ic_file, Modifier.size(18.dp), description = null)
+                        Text(
+                            file.name,
+                            Modifier.padding(horizontal = 6.dp).widthIn(max = 180.dp),
+                            style = MaterialTheme.typography.bodyMedium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        IconButton(onClick = { onRemove(file) }, enabled = !sending) {
+                            WorkspaceIcon(R.drawable.ic_x, Modifier.size(18.dp), description = "Remove ${file.name}")
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if (attachments.preparing) Text("Preparing attachment…", style = MaterialTheme.typography.bodySmall)
     attachments.problem?.let {
         Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
     }

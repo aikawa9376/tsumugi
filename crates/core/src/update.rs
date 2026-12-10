@@ -522,6 +522,7 @@ pub fn update(state: &mut ViewState, msg: Msg) -> Vec<Effect> {
         Msg::MenuClose => overlay::close_menu(state),
         Msg::MenuRun { target, action } => overlay::run_menu(state, target, action),
         Msg::Attach { into, paths } => crate::attach::add(state, into, paths),
+        Msg::FilesChosen { into, files } => crate::attach::chosen(state, into, files),
         Msg::Detach { from, path } => crate::attach::remove(state, from, &path),
         Msg::AttachClear(input) => crate::attach::clear(state, input),
         Msg::LinkClose => {

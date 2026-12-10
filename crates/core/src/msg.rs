@@ -589,6 +589,12 @@ pub enum Msg {
         into: crate::attach::Input,
         paths: Vec<PathBuf>,
     },
+    /// Files chosen in the operating system's file chooser opened for
+    /// `into`, each with its size on this computer's disk.
+    FilesChosen {
+        into: crate::attach::Input,
+        files: Vec<crate::attach::Chosen>,
+    },
     /// `path` taken away from what is attached to `from`.
     Detach {
         from: crate::attach::Input,

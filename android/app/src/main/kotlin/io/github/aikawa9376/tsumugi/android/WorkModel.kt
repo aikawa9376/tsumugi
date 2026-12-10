@@ -4,7 +4,10 @@ import android.app.Application
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageInstaller
+import android.content.ContentResolver
 import android.graphics.ImageDecoder
+import android.net.Uri
+import android.provider.OpenableColumns
 import android.os.Build
 import androidx.core.content.IntentCompat
 import androidx.lifecycle.AndroidViewModel
@@ -32,6 +35,7 @@ import io.github.aikawa9376.tsumugi.core.PairListener
 import io.github.aikawa9376.tsumugi.core.PairStep
 import io.github.aikawa9376.tsumugi.core.PhoneException
 import io.github.aikawa9376.tsumugi.core.Prompt
+import io.github.aikawa9376.tsumugi.core.PromptFile
 import io.github.aikawa9376.tsumugi.core.PromptImage
 import io.github.aikawa9376.tsumugi.core.ReplyOutcome
 import io.github.aikawa9376.tsumugi.core.SessionDetail
@@ -42,6 +46,7 @@ import io.github.aikawa9376.tsumugi.core.Task
 import io.github.aikawa9376.tsumugi.core.UpdateOffer
 import io.github.aikawa9376.tsumugi.core.WorkListener
 import io.github.aikawa9376.tsumugi.core.WorkWatch
+import io.github.aikawa9376.tsumugi.core.maxPromptFileBytes
 import io.github.aikawa9376.tsumugi.core.maxPromptImageBytes
 import io.github.aikawa9376.tsumugi.core.maxTaskTitleChars
 import io.github.aikawa9376.tsumugi.core.newIssueId
@@ -110,9 +115,25 @@ data class Screen(
         get() = loginAttempts[machine]
 }
 
+/** What the document picker came to: a picture to prepare as one, or any other file as it is. */
+private sealed interface PickedDocument {
+    data class Picture(val image: DraftImage) : PickedDocument
+    data class Other(val file: DraftFile) : PickedDocument
+}
+
 internal fun Screen.canAttach(target: ImageTarget): Boolean = when (target) {
     is ImageTarget.Prompt -> drafts.canAttach(target.session)
     is ImageTarget.Issue -> issueDrafts.canAttach(target.key)
+}
+
+internal fun Screen.canChoose(target: ImageTarget): Boolean = when (target) {
+    is ImageTarget.Prompt -> drafts.canChoose(target.session)
+    is ImageTarget.Issue -> issueDrafts.canChoose(target.key)
+}
+
+internal fun Screen.attachedFile(target: ImageTarget, file: DraftFile): Screen = when (target) {
+    is ImageTarget.Prompt -> copy(drafts = drafts.attachFile(target.session, file))
+    is ImageTarget.Issue -> copy(issueDrafts = issueDrafts.attachFile(target.key, file))
 }
 
 internal fun Screen.preparingImage(target: ImageTarget): Screen = when (target) {
@@ -643,17 +664,64 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    /**
+     * What the system's document picker chose: an image goes the way a photo does, any other file is read
+     * as it is unless it is more than the work machine takes, which is said at once and attaches nothing.
+     */
+    internal fun importDocument(target: ImageTarget, resolver: ContentResolver, uri: Uri) {
+        if (!state.value.canChoose(target)) return
+        state.update { it.preparingImage(target) }
+        viewModelScope.launch {
+            try {
+                val picked = withContext(Dispatchers.IO) {
+                    var name: String? = null
+                    var size: Long? = null
+                    resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)
+                        ?.use { cursor ->
+                            if (cursor.moveToFirst()) {
+                                cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME).takeIf { it >= 0 }
+                                    ?.let { name = cursor.getString(it) }
+                                cursor.getColumnIndex(OpenableColumns.SIZE).takeIf { it >= 0 && !cursor.isNull(it) }
+                                    ?.let { size = cursor.getLong(it) }
+                            }
+                        }
+                    if (isPromptImageMime(resolver.getType(uri))) {
+                        PickedDocument.Picture(
+                            preparePromptImage(ImageDecoder.createSource(resolver, uri), maxPromptImageBytes().toInt()),
+                        )
+                    } else {
+                        PickedDocument.Other(
+                            readPickedFile(name, size, maxPromptFileBytes().toInt()) { resolver.openInputStream(uri) },
+                        )
+                    }
+                }
+                state.update {
+                    when (picked) {
+                        is PickedDocument.Picture -> it.attached(target, picked.image)
+                        is PickedDocument.Other -> it.attachedFile(target, picked.file)
+                    }
+                }
+            } catch (error: PickedFileTooLarge) {
+                imageFailed(target, error.message ?: "This file is too large to attach")
+            } catch (_: IOException) {
+                imageFailed(target, "Could not read this file")
+            } catch (_: SecurityException) {
+                imageFailed(target, "Android could not read this file")
+            }
+        }
+    }
+
     internal fun imageFailed(target: ImageTarget, message: String) {
         state.update { it.imageFailed(target, message) }
     }
 
-    fun removeImage(session: SessionKey, image: DraftImage) {
-        state.update { it.copy(drafts = it.drafts.removeImage(session, image)) }
+    fun removeAttachment(session: SessionKey, attachment: DraftAttachment) {
+        state.update { it.copy(drafts = it.drafts.remove(session, attachment)) }
     }
 
-    internal fun removeIssueImage(slot: IssueSlot, image: DraftImage) {
+    internal fun removeIssueAttachment(slot: IssueSlot, attachment: DraftAttachment) {
         val machine = state.value.machine ?: return
-        state.update { it.copy(issueDrafts = it.issueDrafts.removeImage(slot.key(machine), image)) }
+        state.update { it.copy(issueDrafts = it.issueDrafts.remove(slot.key(machine), attachment)) }
     }
 
     /** A picture a message carried, as the work machine keeps it: whole, or as the small copy a list draws. */
@@ -710,6 +778,7 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
             wait = target.wait,
             text = draft.text,
             images = draft.images.map { PromptImage(it.mime, it.bytes) },
+            files = draft.files.map { PromptFile(it.name, it.bytes) },
         )
         state.update { it.copy(drafts = it.drafts.sending(target)) }
         viewModelScope.launch {
@@ -832,14 +901,15 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
             !screen.issueDrafts.canSave(key, group.kind, maxTaskTitleChars().toInt())
         ) return
         val images = draft.attachments.images.map { PromptImage(it.mime, it.bytes) }
+        val files = draft.attachments.files.map { PromptFile(it.name, it.bytes) }
         val save: () -> IssueOutcome = if (slot.issue != null) {
-            { phone.editIssue(watch, generation, IssueChange(slot.issue.id, draft.title, draft.body, images)) }
+            { phone.editIssue(watch, generation, IssueChange(slot.issue.id, draft.title, draft.body, images, files)) }
         } else {
             val target = when (group.kind) {
                 GroupKind.PROJECT -> IssueTarget.Project(group.project ?: return)
                 GroupKind.DIRECTORY -> IssueTarget.Directory(group.directory ?: return)
             }
-            { phone.createIssue(watch, generation, NewIssue(draft.id, target, draft.title, draft.body, images)) }
+            { phone.createIssue(watch, generation, NewIssue(draft.id, target, draft.title, draft.body, images, files)) }
         }
         state.update { it.copy(issueDrafts = it.issueDrafts.sending(key)) }
         viewModelScope.launch {

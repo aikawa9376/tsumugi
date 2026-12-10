@@ -28,6 +28,9 @@ base64.workspace = true
 sha2.workspace = true
 toml.workspace = true
 tokio.workspace = true
+# The operating system's own file chooser: the desktop portal's on Linux,
+# NSOpenPanel on macOS. Off the window's thread, so nothing waits on it.
+rfd = { version = "0.18.0", default-features = false, features = ["xdg-portal"] }
 ttf-parser = "0.25.1"
 
 [target.'cfg(target_os = "linux")'.dependencies]

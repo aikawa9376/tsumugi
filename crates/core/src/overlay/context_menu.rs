@@ -345,6 +345,7 @@ pub fn entries(
             Action::AttachScreenshot,
             Action::AttachScreenshotLater,
             Action::AttachFile,
+            Action::AttachBrowse,
             Action::AttachLink,
         ]
         .map(offer)

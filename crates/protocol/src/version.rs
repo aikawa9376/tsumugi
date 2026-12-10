@@ -63,6 +63,11 @@ pub const SUGGESTIONS: Version = Version(33);
 /// The first work protocol with a session's turn snapshots and rewind asks.
 pub const TURN_SNAPSHOTS: Version = Version(34);
 
+/// The first work protocol with the ask that keeps a file of any kind. A
+/// client does not send it to a host that does not speak it, which could not
+/// read it.
+pub const KEEP_FILE: Version = Version(35);
+
 /// The versions this build speaks, oldest first.
 pub const SPOKEN: &[Version] = &[
     Version(20),
@@ -80,6 +85,7 @@ pub const SPOKEN: &[Version] = &[
     TRANSCRIPT_APPEND,
     SUGGESTIONS,
     TURN_SNAPSHOTS,
+    KEEP_FILE,
 ];
 
 /// The version two peers work in: the newest both speak, or none.

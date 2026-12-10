@@ -179,6 +179,28 @@ chose, sent as an idempotent mutation request; the same id with the same
 request saves nothing twice, and with another request is refused. A host that
 sends no number sends 0.
 
+## Keeping a file
+
+A client on another machine than the work host's keeps a file there with an
+ask that carries the file's name and its bytes in base64, and says whether the
+file is to outlast the prompt. The host answers with the path it saved the file
+at, on the work machine. A file kept for a prompt is kept as the prompt's
+pasted images are, and removed after the same week; a file kept to outlast it,
+for an issue or a task, is kept as their images are, for as long as the host
+keeps its data.
+
+The host never takes the name as a path: it keeps only the last part of it,
+made safe, under a name of its own that no other file shares, so that a name
+that is sent twice keeps two files and none overwrites another. The name's
+extension stays, for the agent to tell what the file is.
+
+One ask fits the size the host admits a change at, so a file of more than
+750 KiB is refused by the host with a word to the user, and a client checks
+the size before it sends. Larger files are not kept.
+
+A client does not send the ask to a host older than this, which speaks version
+35 and not before; it tells the user to update the work machine instead.
+
 ## When the work host goes
 
 A window that loses its work host connects again, starting one where none
@@ -218,3 +240,15 @@ disk, the rest it reads again, and the sessions run on in the terminal host.
 - the profiles ask lists the profiles with limits and their logins, and reads back as it was sent
 - clients without the profiles ask can still speak to the work host
 - a profile whose login is signed out is told apart from one that was not probed
+
+### Keeping a file
+
+- a file kept for a prompt and one kept to outlast it read back as they were sent
+- a file's bytes are saved under the name sent, in the directory its use names, and its path is the answer
+- a name's directories, separators, control characters, leading dots and `..` are dropped, and another unsafe character is replaced
+- a long name is shortened and keeps its extension, and an empty name is kept as `file`
+- two files of one name are kept apart and neither overwrites the other
+- a file larger than the limit, and bytes that are not base64, are refused and nothing is written
+- a file of exactly the limit is kept, and its ask fits the size a change is admitted at
+- a file kept for a prompt is removed after a week, and one kept to outlast it is not
+- a host speaking a version before 35 is not sent the ask

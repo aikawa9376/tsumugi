@@ -157,6 +157,18 @@ project's resources; a link, or a path the picker does not offer, is typed
 into a field of its own. The New Task and Local Issues forms have the same
 `+`, and the same keys open it from their fields.
 
+The `+` also offers **Choose file from computer…** (`attach.browse`), which
+opens the operating system's own file chooser, the desktop portal's on Linux,
+and takes several files at once. What is chosen is attached as files dropped
+on the prompt are: images as pasted images, other files as files. Where the
+work machine is another computer than the one the window is on, the files'
+paths mean nothing there, so a file that is not an image is read here and
+uploaded to the work machine, and what is attached is the path it was kept at
+([the work protocol](work-protocol.md#keeping-a-file)). A file larger than the
+upload limit is refused with a notice, and a work machine too old to take an
+upload says "Update the work machine to attach files". Cancelling the chooser
+attaches nothing.
+
 A file that is not an image, and a link, are shown beside the images and
 removed as they are. They are never written into the Neovim buffer: at
 sending, each is named on a line of its own below the text, for the agent to
@@ -167,3 +179,15 @@ Where the console's program has the text instead, as in a shell or while
 Claude Code is answered from the prompt or passed every key, the program is
 handed an empty paste, as a terminal hands on an image paste; Claude Code
 reads the image off the clipboard itself. A file dropped there is not taken.
+
+### Tests
+
+- the plus menu offers choosing a file from the computer beside searching the work machine's files
+- files chosen are attached as files dropped are, images as pasted images and the rest as file attachments
+- a file chosen for a work machine on this computer is attached by its path
+- a file chosen for another work machine is read and uploaded, and its kept path is attached
+- an image chosen for another work machine is uploaded as a pasted image
+- a file over the upload limit is refused before it is sent, and the others chosen are still attached
+- a work machine speaking a version before 35 is not sent a file and the user is told to update it
+- a file kept for a prompt is kept with the prompt's pasted images, and one kept for a task or an issue with theirs
+- cancelling the chooser attaches nothing
