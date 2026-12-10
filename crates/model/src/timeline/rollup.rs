@@ -189,6 +189,23 @@ impl Node {
 }
 
 impl Rollup {
+    /// The share of the work completed, from 0 to 100: the average over the
+    /// nodes of the session shown and the finished ones left out of them. A
+    /// done node counts whole, any other its own share, or nothing when it
+    /// has none; a node left out counts whole. None while there is no node.
+    pub fn overall(&self) -> Option<u8> {
+        let count = self.nodes.len() as u64 + u64::from(self.cut);
+        if count == 0 {
+            return None;
+        }
+        let share = |node: &Node| match node.standing {
+            Standing::Done => 100,
+            _ => u64::from(node.progress.unwrap_or(0).min(100)),
+        };
+        let sum: u64 = self.nodes.iter().map(share).sum::<u64>() + u64::from(self.cut) * 100;
+        Some(((sum + count / 2) / count) as u8)
+    }
+
     /// Every node it lists, each before its children.
     pub fn flatten(&self) -> Vec<&Node> {
         let mut all = Vec::new();
@@ -246,6 +263,56 @@ mod tests {
         assert_eq!(
             (summary.done, summary.awaiting_user, summary.total()),
             (2, 1, 3)
+        );
+    }
+
+    #[test]
+    fn the_overall_share_averages_the_top_nodes_and_the_finished_ones_left_out() {
+        let node = |standing, progress| Node {
+            kind: Kind::Session,
+            id: "n".into(),
+            title: "n".into(),
+            standing,
+            progress,
+            session: None,
+            record: None,
+            code: None,
+            started_ms: None,
+            ended_ms: None,
+            entries: Vec::new(),
+            children: Vec::new(),
+            cut: 0,
+        };
+        let rollup = |nodes, cut| Rollup {
+            nodes,
+            cut,
+            ..Rollup::default()
+        };
+        assert_eq!(rollup(Vec::new(), 0).overall(), None);
+        // A done node is whole whatever it recorded, a failed or unfinished
+        // one has its own share, or none.
+        assert_eq!(
+            rollup(
+                vec![
+                    node(Standing::Done, Some(10)),
+                    node(Standing::Running, Some(50)),
+                    node(Standing::Failed, Some(30)),
+                    node(Standing::Waiting, None),
+                ],
+                0
+            )
+            .overall(),
+            Some(45)
+        );
+        // The finished ones left out count whole, and alone make a share.
+        assert_eq!(
+            rollup(vec![node(Standing::Running, Some(50))], 3).overall(),
+            Some(88)
+        );
+        assert_eq!(rollup(Vec::new(), 2).overall(), Some(100));
+        assert_eq!(
+            rollup(vec![node(Standing::Waiting, None)], 0).overall(),
+            Some(0)
         );
     }
 }

@@ -419,6 +419,10 @@ pub fn update(state: &mut ViewState, msg: Msg) -> Vec<Effect> {
             let environment = content::shown_environment(state);
             details::open_row(&mut state.details, state.hosts.whole(&environment), at)
         }
+        Msg::DetailsJump(at) => {
+            let environment = content::shown_environment(state);
+            details::jump_to(&mut state.details, state.hosts.whole(&environment), at)
+        }
         Msg::DetailsSelect(at) => {
             let environment = content::shown_environment(state);
             details::select(&mut state.details, state.hosts.whole(&environment), at)

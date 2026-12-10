@@ -492,7 +492,9 @@ rollup, and its Timeline is as before.
 A summary bar on top counts the nodes that are running, done, waiting,
 blocked, failed and awaiting the user, over everything listed below the
 session and the finished nodes left out of the list, and leaves out what is
-zero. Each node below is a card: its kind, its title, how it stands,
+zero. It also shows the share of the work completed, with a bar: the average of
+the shares of the nodes of the session shown, in which a done node and a
+finished one left out count whole. Each node below is a card: its kind, its title, how it stands,
 the share completed with a bar, how long it has taken until it ended or until
 now, and how many nodes are below it. A task's title is its issue's, a
 session's its name. How a node stands is one of:
@@ -550,6 +552,7 @@ completed; and not started otherwise.
 - the rollup stops four levels down
 - only the eight newest finished children of a node are listed, the rest counted in the node
 - the summary counts the finished nodes left out of the list, and leaves out what is zero
+- the summary shows the share of the work completed, averaged over the nodes of the session shown and the finished ones left out
 - a node's standing is read from its session's state, its issue's state and its agent's tasks
 - a node's share is that of its agent's tasks, and a done node's is whole
 - a session with nothing below it has no rollup
@@ -673,8 +676,9 @@ subagent, a file changed or a change of the log; on a
 heading, `Enter` or `l` folds or unfolds its group, the keys that go back fold
 the group of what is selected, and `y` copies the selected row. In a row
 opened, the keys that go back go back to its tab. In Timeline, a tree's card
-and a node of the rollup fold and unfold as a heading does, `Enter` or `o` on a
-node of the rollup opens its session, and the keys that go back from a task
-fold its tree. In a diff or a row
+folds and unfolds as a heading does, `Enter` or `o` on a node of the rollup
+opens its session, or folds and unfolds it when it has none, the keys that go
+back from a node fold it, or unfold it when it is folded, and from a task fold
+its tree. In a diff or a row
 opened, `j`, `k`, `gg` and `G` scroll, and in every tab `Ctrl+d` and
 `Ctrl+u` scroll by half a page.

@@ -2,6 +2,7 @@
 
 use std::collections::HashSet;
 
+use tsumugi_model::timeline::rollup::{Kind, Node, Rollup, Standing, Summary};
 use tsumugi_model::timeline::{Revision, Shares, Status, Task, Timeline, Tree};
 
 use super::{Entry, Group, lasted};
@@ -56,6 +57,17 @@ pub fn status_tone(status: Status) -> &'static str {
         Status::InProgress => "run",
         Status::Completed => "done",
         Status::Blocked => "fail",
+    }
+}
+
+/// The tone a node's standing is drawn in, as a session's state is.
+pub fn standing_tone(standing: Standing) -> &'static str {
+    match standing {
+        Standing::Running => "run",
+        Standing::AwaitingUser => "wait",
+        Standing::Blocked | Standing::Failed => "fail",
+        Standing::Waiting => "idle",
+        Standing::Done => "done",
     }
 }
 
@@ -174,6 +186,240 @@ fn line(task: &Task, status: Status, depth: usize, shares: &Shares) -> TaskLine 
     }
 }
 
+/// What the work below the session shown lists above its own trees.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Below {
+    /// The counts of every node below, and how far the work has come.
+    Summary(SummaryBar),
+    /// A session or a task below, as a card.
+    Node(NodeCard),
+    /// A task a node's agent recorded, listed under the node.
+    Step(StepLine),
+    /// The finished nodes left out, said by a count.
+    Cut(CutLine),
+}
+
+impl Below {
+    /// What tells its row apart from the others.
+    pub fn key(&self) -> &str {
+        match self {
+            Below::Summary(_) => SUMMARY_KEY,
+            Below::Node(card) => &card.key,
+            Below::Step(step) => &step.key,
+            Below::Cut(cut) => &cut.key,
+        }
+    }
+}
+
+// No task id, address or session name starts with a NUL, so no row takes
+// these rows' places.
+const SUMMARY_KEY: &str = "\0rollup";
+
+/// The summary bar of the rollup.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SummaryBar {
+    /// The nodes standing each way, those that are none left out.
+    pub counts: Vec<(Standing, u32)>,
+    /// The share of the work completed, from 0 to 100.
+    pub progress: Option<u8>,
+}
+
+impl SummaryBar {
+    fn of(rollup: &Rollup) -> SummaryBar {
+        SummaryBar {
+            counts: counts(&rollup.summary),
+            progress: rollup.overall(),
+        }
+    }
+
+    /// The counts in a line, as the heading of the group tells them.
+    pub fn line(&self) -> String {
+        self.counts
+            .iter()
+            .map(|(standing, n)| format!("{n} {}", standing.word()))
+            .collect::<Vec<_>>()
+            .join(" · ")
+    }
+}
+
+fn counts(summary: &Summary) -> Vec<(Standing, u32)> {
+    Standing::ALL
+        .into_iter()
+        .map(|standing| (standing, summary.of(standing)))
+        .filter(|(_, n)| *n > 0)
+        .collect()
+}
+
+/// A session or a task below the session shown.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NodeCard {
+    pub key: String,
+    pub kind: Kind,
+    pub title: String,
+    pub standing: Standing,
+    /// The share completed, from 0 to 100, when it has one to show.
+    pub progress: Option<u8>,
+    /// The session it stands for, as the host lists it, which opens it.
+    pub session: Option<String>,
+    /// The code its session's record keeps.
+    pub code: Option<String>,
+    pub started_ms: Option<u64>,
+    pub ended_ms: Option<u64>,
+    /// How many nodes are below it, those left out of the list included.
+    pub below: usize,
+    /// How deep it is: 0 for a node of the session shown.
+    pub depth: usize,
+    /// Whether it has anything to unfold: nodes below, or tasks recorded.
+    pub expandable: bool,
+    /// Whether what it holds is left out.
+    pub folded: bool,
+}
+
+impl NodeCard {
+    /// Whether it stands out from the rest: it runs, is blocked or awaits the
+    /// user.
+    pub fn marked(&self) -> bool {
+        self.standing.is_active()
+    }
+
+    /// How long it has taken until it ended, or until `now_ms`.
+    pub fn took(&self, now_ms: u64) -> Option<String> {
+        let started = self.started_ms?;
+        Some(lasted(
+            self.ended_ms.unwrap_or(now_ms).saturating_sub(started),
+        ))
+    }
+}
+
+/// A task a node's agent recorded.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StepLine {
+    pub key: String,
+    /// The node it is listed under.
+    pub owner: String,
+    pub line: TaskLine,
+}
+
+/// The finished nodes left out of a list, said by a row.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CutLine {
+    pub key: String,
+    /// The node whose children were cut; none for the session shown.
+    pub owner: Option<String>,
+    pub depth: usize,
+    pub count: u32,
+}
+
+impl CutLine {
+    pub fn text(&self) -> String {
+        format!("{} more finished", self.count)
+    }
+}
+
+/// Whether a node starts folded: a finished or waiting one does, and one that
+/// runs, is blocked or awaits the user does not.
+fn folded_at_first(standing: Standing) -> bool {
+    !standing.is_active()
+}
+
+/// The rollup as rows: its summary bar, then the nodes each followed by what
+/// it holds unless it is folded; `toggled` holds the nodes, by key, that the
+/// user folded or unfolded against how they start.
+pub fn below_entries(rollup: &Rollup, toggled: &HashSet<String>) -> Vec<Entry> {
+    let mut out = vec![Entry::Below(Below::Summary(SummaryBar::of(rollup)))];
+    list(&rollup.nodes, rollup.cut, "", None, 0, toggled, &mut out);
+    out
+}
+
+fn list(
+    nodes: &[Node],
+    cut: u32,
+    parent: &str,
+    owner: Option<&str>,
+    depth: usize,
+    toggled: &HashSet<String>,
+    out: &mut Vec<Entry>,
+) {
+    for node in nodes {
+        let key = format!("\0node:{parent}/{:?}:{}", node.kind, node.id);
+        let steps = steps_of(node);
+        let expandable = !node.children.is_empty() || node.cut > 0 || !steps.is_empty();
+        let folded = expandable && folded_at_first(node.standing) != toggled.contains(&key);
+        out.push(Entry::Below(Below::Node(NodeCard {
+            key: key.clone(),
+            kind: node.kind,
+            title: node.title.clone(),
+            standing: node.standing,
+            progress: node.progress,
+            session: node.session.clone(),
+            code: node.code.as_ref().map(ToString::to_string),
+            started_ms: node.started_ms,
+            ended_ms: node.ended_ms,
+            below: below(node),
+            depth,
+            expandable,
+            folded,
+        })));
+        if folded {
+            continue;
+        }
+        for (n, mut line) in steps.into_iter().enumerate() {
+            line.depth += depth + 1;
+            out.push(Entry::Below(Below::Step(StepLine {
+                key: format!("{key}\0step{n}:{}", line.id),
+                owner: key.clone(),
+                line,
+            })));
+        }
+        list(
+            &node.children,
+            node.cut,
+            &key,
+            Some(&key),
+            depth + 1,
+            toggled,
+            out,
+        );
+    }
+    if cut > 0 {
+        out.push(Entry::Below(Below::Cut(CutLine {
+            key: format!("\0cut:{parent}"),
+            owner: owner.map(str::to_owned),
+            depth,
+            count: cut,
+        })));
+    }
+}
+
+/// How many nodes are below `node`, those left out of the list included.
+fn below(node: &Node) -> usize {
+    node.children.iter().map(|c| 1 + below(c)).sum::<usize>() + node.cut as usize
+}
+
+/// The tasks of the trees `node`'s agent recorded, the newest tree first,
+/// each task under the one it is a step of.
+fn steps_of(node: &Node) -> Vec<TaskLine> {
+    if node.entries.is_empty() {
+        return Vec::new();
+    }
+    let timeline = Timeline::replay(&node.entries);
+    let mut trees = timeline.trees();
+    trees.reverse();
+    trees
+        .iter()
+        .flat_map(|tree| timeline.rows(&tree.id))
+        .map(|row| line(&row.task, row.status, row.depth, &row.shares))
+        .collect()
+}
+
+/// The node of `entries` by `key`.
+pub fn node_by_key<'a>(entries: &'a [Entry], key: &str) -> Option<&'a NodeCard> {
+    entries.iter().find_map(|e| match e {
+        Entry::Below(Below::Node(card)) if card.key == key => Some(card),
+        _ => None,
+    })
+}
+
 /// The tree `at` lists a task of, or is the card of.
 pub fn tree_at(entries: &[Entry], at: usize) -> Option<&TreeCard> {
     entries.get(..=at)?.iter().rev().find_map(|e| match e {
@@ -262,6 +508,264 @@ mod tests {
                 other => panic!("{other:?}"),
             })
             .collect()
+    }
+
+    fn node(id: &str, standing: Standing, children: Vec<Node>) -> Node {
+        Node {
+            kind: Kind::Session,
+            id: id.into(),
+            title: id.to_uppercase(),
+            standing,
+            progress: None,
+            session: Some(format!("listed-{id}")),
+            record: None,
+            code: None,
+            started_ms: Some(1_000),
+            ended_ms: None,
+            entries: Vec::new(),
+            children,
+            cut: 0,
+        }
+    }
+
+    fn rollup(nodes: Vec<Node>) -> Rollup {
+        let mut summary = Summary::default();
+        for node in nodes.iter().flat_map(|n| {
+            let mut all = Vec::new();
+            n.flatten(&mut all);
+            all
+        }) {
+            summary.count(node.standing);
+        }
+        Rollup {
+            summary,
+            nodes,
+            cut: 0,
+        }
+    }
+
+    fn below_keys(entries: &[Entry]) -> Vec<String> {
+        entries
+            .iter()
+            .map(|e| match e {
+                Entry::Below(Below::Summary(_)) => "summary".to_owned(),
+                Entry::Below(Below::Node(card)) => format!(
+                    "{}{}{}",
+                    "  ".repeat(card.depth),
+                    card.title,
+                    if card.folded { " +" } else { "" }
+                ),
+                Entry::Below(Below::Step(step)) => {
+                    format!("{}step {}", "  ".repeat(step.line.depth), step.line.id)
+                }
+                Entry::Below(Below::Cut(cut)) => {
+                    format!("{}{}", "  ".repeat(cut.depth), cut.text())
+                }
+                other => panic!("{other:?}"),
+            })
+            .collect()
+    }
+
+    fn card_of(entries: &[Entry], title: &str) -> NodeCard {
+        entries
+            .iter()
+            .find_map(|e| match e {
+                Entry::Below(Below::Node(card)) if card.title == title => Some(card.clone()),
+                _ => None,
+            })
+            .unwrap()
+    }
+
+    #[test]
+    fn a_running_blocked_or_awaiting_node_starts_unfolded_and_the_rest_folded() {
+        let kid = |id: &str| vec![node(id, Standing::Done, Vec::new())];
+        let r = rollup(
+            Standing::ALL
+                .iter()
+                .map(|s| node(s.word(), *s, kid(&format!("{}-kid", s.word()))))
+                .collect(),
+        );
+        let entries = below_entries(&r, &HashSet::new());
+        for standing in Standing::ALL {
+            let card = card_of(&entries, &standing.word().to_uppercase());
+            assert_eq!(card.folded, !standing.is_active(), "{standing:?}");
+            assert_eq!(card.marked(), standing.is_active(), "{standing:?}");
+        }
+        assert_eq!(
+            below_keys(&entries),
+            [
+                "summary",
+                "RUNNING",
+                "  RUNNING-KID",
+                "AWAITING YOU",
+                "  AWAITING YOU-KID",
+                "BLOCKED",
+                "  BLOCKED-KID",
+                "WAITING +",
+                "DONE +",
+                "FAILED +",
+            ]
+        );
+    }
+
+    #[test]
+    fn a_node_the_user_folded_or_unfolded_goes_against_how_it_starts() {
+        let r = rollup(vec![
+            node(
+                "run",
+                Standing::Running,
+                vec![node("kid", Standing::Running, Vec::new())],
+            ),
+            node(
+                "done",
+                Standing::Done,
+                vec![node("old", Standing::Done, Vec::new())],
+            ),
+        ]);
+        let shown = below_entries(&r, &HashSet::new());
+        let run = card_of(&shown, "RUN");
+        let done = card_of(&shown, "DONE");
+        let toggled = HashSet::from([run.key.clone(), done.key.clone()]);
+        assert_eq!(
+            below_keys(&below_entries(&r, &toggled)),
+            ["summary", "RUN +", "DONE", "  OLD"]
+        );
+    }
+
+    #[test]
+    fn a_node_without_anything_below_or_recorded_has_nothing_to_unfold() {
+        let r = rollup(vec![node("done", Standing::Done, Vec::new())]);
+        let card = card_of(&below_entries(&r, &HashSet::new()), "DONE");
+        assert!(!card.expandable);
+        assert!(!card.folded);
+        assert_eq!(card.below, 0);
+    }
+
+    #[test]
+    fn the_summary_leaves_out_what_is_zero_and_tells_the_overall_share() {
+        let mut a = node("a", Standing::Running, Vec::new());
+        a.progress = Some(50);
+        let b = node("b", Standing::Done, Vec::new());
+        let c = node("c", Standing::Waiting, Vec::new());
+        let r = rollup(vec![a, b, c]);
+        let Entry::Below(Below::Summary(bar)) = &below_entries(&r, &HashSet::new())[0] else {
+            panic!("no summary");
+        };
+        assert_eq!(
+            bar.counts,
+            [
+                (Standing::Running, 1),
+                (Standing::Waiting, 1),
+                (Standing::Done, 1)
+            ]
+        );
+        assert_eq!(bar.progress, Some(50));
+        assert_eq!(bar.line(), "1 running · 1 waiting · 1 done");
+    }
+
+    #[test]
+    fn the_summary_tells_the_overall_share_of_the_rollup() {
+        let r = rollup(vec![node("a", Standing::Waiting, Vec::new())]);
+        let Entry::Below(Below::Summary(bar)) = &below_entries(&r, &HashSet::new())[0] else {
+            panic!("no summary");
+        };
+        assert_eq!(bar.progress, r.overall());
+        assert_eq!(bar.progress, Some(0));
+    }
+
+    #[test]
+    fn the_finished_children_left_out_are_said_by_a_row_under_their_node() {
+        let mut parent = node(
+            "p",
+            Standing::Running,
+            vec![node("live", Standing::Running, Vec::new())],
+        );
+        parent.cut = 3;
+        let mut r = rollup(vec![parent]);
+        r.cut = 2;
+        r.summary.done = 5;
+        let entries = below_entries(&r, &HashSet::new());
+        assert_eq!(
+            below_keys(&entries),
+            [
+                "summary",
+                "P",
+                "  LIVE",
+                "  3 more finished",
+                "2 more finished"
+            ]
+        );
+        assert_eq!(card_of(&entries, "P").below, 4);
+    }
+
+    #[test]
+    fn what_a_node_s_agent_recorded_is_listed_as_its_tasks_before_the_nodes_below() {
+        let mut parent = node(
+            "p",
+            Standing::Running,
+            vec![node("kid", Standing::Running, Vec::new())],
+        );
+        parent.entries = vec![Call {
+            at_ms: 1_000,
+            ops: vec![
+                add("goal", None, Status::Pending),
+                add("a", Some("goal"), Status::Completed),
+                add("a1", Some("a"), Status::Pending),
+            ],
+        }];
+        let entries = below_entries(&rollup(vec![parent]), &HashSet::new());
+        assert_eq!(
+            below_keys(&entries),
+            ["summary", "P", "  step a", "    step a1", "  KID"]
+        );
+        let kind = |e: &Entry| match e {
+            Entry::Below(Below::Step(step)) => Some(step.owner.clone()),
+            _ => None,
+        };
+        let owner = card_of(&entries, "P").key;
+        assert_eq!(kind(&entries[2]), Some(owner));
+    }
+
+    #[test]
+    fn a_card_tells_how_long_it_took_until_it_ended_or_until_now() {
+        let mut card = card_of(
+            &below_entries(
+                &rollup(vec![node("a", Standing::Running, Vec::new())]),
+                &HashSet::new(),
+            ),
+            "A",
+        );
+        assert_eq!(card.took(1_000 + 25 * 60_000).as_deref(), Some("25 min"));
+        card.ended_ms = Some(1_000 + 5_000);
+        assert_eq!(card.took(1_000 + 25 * 60_000).as_deref(), Some("5 s"));
+        card.started_ms = None;
+        assert_eq!(card.took(0), None);
+    }
+
+    #[test]
+    fn what_calls_for_a_look_is_not_drawn_in_the_tone_of_what_rests() {
+        let tone = |s| standing_tone(s);
+        assert_eq!(tone(Standing::Running), "run");
+        assert_eq!(tone(Standing::AwaitingUser), "wait");
+        assert_eq!(tone(Standing::Blocked), "fail");
+        assert_eq!(tone(Standing::Done), "done");
+        assert_eq!(tone(Standing::Waiting), "idle");
+    }
+
+    #[test]
+    fn a_session_and_a_task_of_one_id_have_rows_of_their_own() {
+        let mut task = node("same", Standing::Waiting, Vec::new());
+        task.kind = Kind::Task;
+        let r = rollup(vec![node("same", Standing::Running, Vec::new()), task]);
+        let entries = below_entries(&r, &HashSet::new());
+        let keys: HashSet<&str> = entries
+            .iter()
+            .map(|e| match e {
+                Entry::Below(b) => b.key(),
+                _ => unreachable!(),
+            })
+            .collect();
+        assert_eq!(keys.len(), 3);
     }
 
     #[test]
