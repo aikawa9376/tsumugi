@@ -21,6 +21,43 @@ pub fn decode<T: DeserializeOwned>(line: impl AsRef<str>) -> Result<T, DecodeErr
 }
 
 #[cfg(test)]
+#[test]
+fn task_consumption_and_optional_cache_counts_round_trip() {
+    use crate::{DetailsChange, DetailsWork};
+    use tsumugi_model::{TaskUsage, Tokens};
+
+    let usage = TaskUsage {
+        tokens: Some(Tokens {
+            input: 9,
+            output: 2,
+            cached: None,
+            cache_write: Some(0),
+        }),
+        estimated_cost: Some(0.5),
+        without_tokens: 1,
+        unpriced: 2,
+    };
+    let change = DetailsChange::TaskUsage {
+        task: "task-a".into(),
+        usage: Some(usage.clone()),
+    };
+    let change = crate::decode::<DetailsChange>(crate::encode(&change)).unwrap();
+    let mut work = DetailsWork::default();
+    assert!(work.apply(change.clone()));
+    assert!(!work.apply(change));
+    assert_eq!(work.task_usage.get("task-a"), Some(&usage));
+    assert!(work.apply(DetailsChange::TaskUsage {
+        task: "task-a".into(),
+        usage: None
+    }));
+    assert!(work.task_usage.is_empty());
+
+    let tokens: Tokens = crate::decode(r#"{"input":9,"output":2,"cached":4}"#).unwrap();
+    assert_eq!(tokens.cached, Some(4));
+    assert_eq!(tokens.cache_write, None);
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::{KEEP_FILE, MAX_KEPT_FILE_BYTES, SPOKEN, TURN_SNAPSHOTS};
@@ -825,6 +862,7 @@ mod tests {
             overview: true,
             turn_snapshots: true,
             suggestions: BTreeSet::from(["s".into()]),
+            task_usage: Some("task-a".into()),
             repositories: vec![RepositorySight {
                 worktree: "/w".into(),
                 spot: Spot::Files(Rev::Commit("abc".into())),

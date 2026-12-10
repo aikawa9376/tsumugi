@@ -29,7 +29,7 @@ cannot act as another.
   directory to work in (the caller's own when omitted), whether to work in a
   new worktree, the revision that worktree starts from, the profile, the
   agent, the model, the permission profile, a name, whether to start it
-  in the background, whether to supervise it, a past session to resume, a
+  in the background, whether to supervise it, optional [usage limits](#usage-limits), a past session to resume, a
   local issue to work on and a [bot](bots.md#from-an-agent) to start as. It returns the new session's id,
   [code](sessions.md#a-sessions-code) and name. A session
   opens in a tab of each window as it appears: with the keys in a window whose
@@ -330,6 +330,38 @@ spends waiting for the user. A requester that has ended is replaced by its
 bot's current Home Chat, and by nobody when it is no bot's. The requester
 ends its turn and is woken, or `wait`s, as for a worker.
 
+## Usage limits
+
+The work host can stop a supervised worker or project task leader when its
+conversation reaches a usage limit. Under `[delegation]`, `worker_max_turns`,
+`worker_max_tokens` and `worker_max_cost_usd` supply the defaults for both.
+All three limits are off by default. A new supervised worker can override
+any of the three with `start_session`'s `limits` object. The fields are
+`turns` (integer), `tokens` (integer) and `cost_usd` (number). An omitted
+field uses the default. Zero disables that limit for the session. Limits
+cannot be negative. The resolved limits stay with the session when the
+work host restarts. A start that resumes a conversation cannot set limits.
+
+A turn is an input the agent took, as seen in the conversation or handed
+over by Tsumugi. Tokens are the reported total input and output. Cost is
+the estimated US dollar cost of reported tokens at known model prices. A
+usage limit can only act on usage the host can read. An agent that does
+not report tokens, or whose model is unpriced, has no applicable cost limit.
+
+The host lets the turn that uses the last allowed turn finish. A token or
+cost limit can interrupt a running turn. When a limit is reached, Tsumugi
+lets the agent stop without asking it to continue from its stop hook, and
+holds automatic delivery of messages. It tells the user and the session
+supervising the work, with the measured usage and the limit. A stopped
+leader's task waits for continuation.
+
+To continue, submit a prompt to the agent or send it a message from its
+supervisor or task requester. This grants the same limits again, measured
+from the latest usage before the new input. Messages already waiting do
+not renew a budget. A supervisor’s continuation message is delivered ahead
+of messages that waited while the session was stopped. The console stays
+open and the work stays available.
+
 ## Working an issue
 
 A session started for a local issue ([local issues](local-issues.md#working-an-issue-from-a-session))
@@ -438,6 +470,7 @@ none follows `--`.
 - `--profile <id>` starts it from that profile, and `--agent claude|codex|pi|opencode|cursor|antigravity`
   from that agent's default profile; with both, the profile has to start the
   agent. Without either it starts from the default profile.
+- `--max-turns`, `--max-tokens` and `--max-cost-usd` set [usage limits](#usage-limits) for a new supervised worker.
 - `--model <model>` selects the model for this launch without changing the
   defaults for other sessions. If neither specifies a model, the agent uses its
   own default. The agent's TUI can still change its model after launch.
@@ -477,6 +510,14 @@ run as the same user and set out to impersonate a session.
 
 ## Tests
 
+- a supervised launch inherits each omitted usage limit and can switch one off with zero
+- a database predating usage budgets leaves existing sessions unrestricted
+- the last allowed turn finishes and neither another reminder nor queued messages continue it
+- reported input and output tokens and estimated cost reach their limits independently
+- absent tokens and unpriced models never cause a cost stop
+- a guard stop tells the supervisor once and an ordinary peer message cannot lift the stop
+- a supervisor's reply or a new user turn grants an equal budget from current usage
+- a project task waits at its leader's limit and the leader's requester can continue it
 - a supervised worker's `ask_opener` question and options reach its supervisor
 - a supervisor's `send` reply reaches the worker waiting for its answer
 - a worker ending its turn right after `ask_opener` stands idle and sends no turn-ended stop notice

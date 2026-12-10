@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use tsumugi_agents::ConversationReader;
 use tsumugi_model::links::Links;
-use tsumugi_model::{ConversationStats, Session, SessionId};
+use tsumugi_model::{ConversationStats, Session, SessionId, State};
 use tsumugi_protocol::{ConversationRead, DetailsChange, TranscriptRead};
 
 use super::{Watched, shown_sessions};
@@ -33,6 +33,7 @@ struct Sample {
     again: u64,
     question: Option<(String, serde_json::Value)>,
     notes: Option<(SessionId, [Option<pictures::Stamp>; 2])>,
+    budget: Option<(SessionId, State)>,
 }
 
 fn needs_read(last: Option<&Sample>, now: &Sample) -> bool {
@@ -45,10 +46,12 @@ pub(super) async fn watch(mut watched: Watched) {
     loop {
         let seen = watched.seen();
         let again = watched.read_request();
-        let shown = if seen.iter().any(|s| !s.sight.conversations.is_empty()) {
-            conversation_sessions(&seen, watched.host().work().tree().sessions())
+        let guarded = watched.budgets();
+        let shown = if !guarded.is_empty() || seen.iter().any(|s| !s.sight.conversations.is_empty())
+        {
+            conversation_sessions(&seen, watched.host().work().tree().sessions(), &guarded)
         } else {
-            conversation_sessions(&seen, &[])
+            conversation_sessions(&seen, &[], &guarded)
         };
         readers.retain(|id, held| {
             shown
@@ -61,19 +64,7 @@ pub(super) async fn watch(mut watched: Watched) {
             let mut held = match readers.remove(&s.id) {
                 Some(held) => held,
                 None => {
-                    let reader = if has_transcript(&s) {
-                        match crate::programs::of_session(&s).await {
-                            Ok(started) => tsumugi_agents::adapter(s.agent).transcript(
-                                &started,
-                                &crate::paths::home(),
-                                &s,
-                            ),
-                            Err(_) => None,
-                        }
-                    } else {
-                        None
-                    };
-                    let Some(reader) = reader else {
+                    let Some(reader) = reader_of(&s).await else {
                         // A local picker can appear before any conversation exists.
                         if reads_question {
                             watched.record([question_change(&s, Vec::new()).await]);
@@ -101,6 +92,7 @@ pub(super) async fn watch(mut watched: Watched) {
                 }
             }
 
+            let budget = s.delegation.filter(|id| guarded.contains_key(id));
             let sample = Sample {
                 stamp: held.reader.stamp(),
                 sights: seen
@@ -121,6 +113,7 @@ pub(super) async fn watch(mut watched: Watched) {
                 } else {
                     None
                 },
+                budget: budget.map(|id| (id, s.state.clone())),
             };
             if !needs_read(held.last.as_ref(), &sample)
                 && !held
@@ -143,7 +136,7 @@ pub(super) async fn watch(mut watched: Watched) {
             let mut kept = std::mem::take(&mut thumbs);
             let read = crate::environment::spawn_blocking(move || {
                 let reader = &mut held.reader;
-                let (links, stats) = sample_conversation(&mut **reader, overview);
+                let (links, stats) = sample_conversation(&mut **reader, overview, transcript);
                 let messages = transcript.then(|| {
                     let messages = reader.messages();
                     let pictures = crate::transcript_pictures::kept(
@@ -167,7 +160,20 @@ pub(super) async fn watch(mut watched: Watched) {
                 (held, links, stats, kept, messages)
             })
             .await;
-            if let Ok((held, links, stats, kept, messages)) = read {
+            if let Ok((mut held, links, stats, kept, messages)) = read {
+                if budget.is_some()
+                    && let Err(error) = super::budget::observe(
+                        &watched,
+                        &crate::delegation::app::root(),
+                        &s,
+                        stats.clone(),
+                        false,
+                    )
+                    .await
+                {
+                    held.last = None;
+                    tracing::warn!(%error, "cannot check a session's usage limit");
+                }
                 super::models::note(&s.id, stats.model.as_deref());
                 thumbs = kept;
                 readers.insert(s.id.clone(), held);
@@ -209,6 +215,23 @@ pub(super) async fn watch(mut watched: Watched) {
     }
 }
 
+async fn reader_of(session: &Session) -> Option<Reader> {
+    if !has_transcript(session) {
+        return None;
+    }
+    let started = crate::programs::of_session(session).await.ok()?;
+    tsumugi_agents::adapter(session.agent).transcript(&started, &crate::paths::home(), session)
+}
+
+/// The latest usage at a stop hook, where the agent may have written new
+/// records since the watcher's last read.
+pub(crate) async fn stats_at_stop(session: &Session) -> Option<ConversationStats> {
+    let mut reader = reader_of(session).await?;
+    crate::environment::spawn_blocking(move || reader.refresh_stats())
+        .await
+        .ok()
+}
+
 /// The question the host can answer for `session`, read from its
 /// conversation `messages` and terminal.
 async fn question_change(
@@ -232,7 +255,11 @@ fn notes_stamp() -> [Option<pictures::Stamp>; 2] {
     ]
 }
 
-fn conversation_sessions(seen: &[Seen], sessions: &[Session]) -> Vec<(Session, bool, bool)> {
+fn conversation_sessions(
+    seen: &[Seen],
+    sessions: &[Session],
+    guarded: &crate::delegation::budget::Statuses,
+) -> Vec<(Session, bool, bool)> {
     let mut shown: Vec<_> = shown_sessions(seen, |_| true)
         .into_iter()
         .map(|(s, overview)| (s, overview, false))
@@ -247,6 +274,16 @@ fn conversation_sessions(seen: &[Seen], sessions: &[Session]) -> Vec<(Session, b
     shown.retain(|(s, _, transcript)| {
         has_transcript(s) || (*transcript && crate::questions::supported(s.agent))
     });
+    for session in sessions {
+        if session
+            .delegation
+            .is_some_and(|id| guarded.contains_key(&id))
+            && has_transcript(session)
+            && !shown.iter().any(|(shown, _, _)| shown.id == session.id)
+        {
+            shown.push((session.clone(), false, false));
+        }
+    }
     shown
 }
 
@@ -316,10 +353,14 @@ fn has_transcript(session: &Session) -> bool {
 fn sample_conversation(
     reader: &mut dyn ConversationReader,
     overview: bool,
+    transcript: bool,
 ) -> (Option<Links>, ConversationStats) {
-    let links = reader.read();
-    let stats = reader.stats();
-    (overview.then_some(links), stats)
+    if overview || transcript {
+        let links = reader.read();
+        (overview.then_some(links), reader.stats())
+    } else {
+        (None, reader.refresh_stats())
+    }
 }
 
 #[cfg(test)]
@@ -380,11 +421,11 @@ mod tests {
 
         let mut reader = Reader(0);
         for expected in [1, 2] {
-            let (links, stats) = sample_conversation(&mut reader, false);
+            let (links, stats) = sample_conversation(&mut reader, false, false);
             assert!(links.is_none(), "only Overview needs conversation links");
             assert_eq!(stats.context, Some((expected, 100)));
         }
-        assert!(sample_conversation(&mut reader, true).0.is_some());
+        assert!(sample_conversation(&mut reader, true, false).0.is_some());
     }
 
     #[test]
@@ -417,7 +458,7 @@ mod tests {
             ..Default::default()
         }];
         assert_eq!(
-            conversation_sessions(&seen, &[a.clone(), b.clone()]),
+            conversation_sessions(&seen, &[a.clone(), b.clone()], &Default::default()),
             vec![(a, false, true), (b, false, true)]
         );
     }

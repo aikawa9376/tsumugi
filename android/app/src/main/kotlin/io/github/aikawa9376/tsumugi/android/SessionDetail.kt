@@ -151,7 +151,7 @@ internal fun SessionPane(
                     if (showTitle) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Box(Modifier.weight(1f)) { SessionTitle(session, detail?.model) }
-                            SessionDetailsButton(session, detail?.model)
+                            SessionDetailsButton(session, detail?.model, detail?.consumption)
                         }
                     }
                     if (session.prompt is Prompt.AtWindow) {

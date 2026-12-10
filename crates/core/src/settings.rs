@@ -402,7 +402,7 @@ impl<'de> Deserialize<'de> for Settings {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct DelegationSettings {
     /// Whether sessions may open sessions beside them. Off, a start is refused
@@ -412,6 +412,29 @@ pub struct DelegationSettings {
     /// Whether supervised workers and task leaders with a requester consult
     /// their opener before asking you ([opening-sessions](opening-sessions.md#settings)).
     pub ask_opener: bool,
+    /// Turns allowed before a supervised worker or task leader waits for continuation. Zero disables it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub worker_max_turns: Option<u64>,
+    /// Reported input and output tokens allowed before continuation. Zero disables it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub worker_max_tokens: Option<u64>,
+    /// Estimated US dollars allowed before continuation, for priced models with reported tokens. Zero disables it.
+    #[serde(
+        default,
+        deserialize_with = "nonnegative_cost",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub worker_max_cost_usd: Option<f64>,
+}
+
+fn nonnegative_cost<'de, D: serde::Deserializer<'de>>(input: D) -> Result<Option<f64>, D::Error> {
+    let value = Option::<f64>::deserialize(input)?;
+    if value.is_some_and(|cost| !cost.is_finite() || cost < 0.0) {
+        return Err(serde::de::Error::custom(
+            "the cost limit must be finite and nonnegative",
+        ));
+    }
+    Ok(value)
 }
 
 impl Default for DelegationSettings {
@@ -419,6 +442,9 @@ impl Default for DelegationSettings {
         Self {
             enabled: true,
             ask_opener: true,
+            worker_max_turns: None,
+            worker_max_tokens: None,
+            worker_max_cost_usd: None,
         }
     }
 }

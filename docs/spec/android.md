@@ -73,6 +73,9 @@ session's details in a sheet: the directory it works in, its code, its id, its
 agent, its profile, its model and the bot it runs as, each of which can be
 selected and copied. The sheet names the bot even for a Home Chat.
 
+The sheet shows the conversation's recorded tokens and estimated cost, with
+the same [breakdown and omissions](details.md#usage) as the window.
+
 Below those the sheet shows a **Usage** section for the login the session runs
 in, as the Overview's AI usage lists it: the same bars, colours, reset times
 and words in place of numbers. The limits already held are shown at once and
@@ -376,6 +379,10 @@ cannot tell was saved is asked again, which changes nothing a second time. The
 work machine refuses an edit of an issue that is no longer open, and the sheet
 says so. For any other issue the title and request are only shown.
 
+The details of a started project task also show its [total
+consumption](projects.md#tasks), including the counts that explain a partial
+total.
+
 The sheet has a **State** menu that offers only what can be done to the issue
 as it stands: an open, failed or cancelled issue can be marked **done** or
 **closed**, a done or closed one can be made **open** again, and a queued one
@@ -536,6 +543,10 @@ An app built before the updater was added needs one in-place installation
 using the same signing key to begin receiving updates.
 
 ## Tests
+
+- a session sheet shows the recorded token breakdown and any estimated cost
+- a started task's details show the recorded totals and mark the incomplete figures
+- the phone can still show session and issue details from a host without task consumption
 
 - a conversation or request can link to a synced issue taken off the lists
 - following issue references lets Back return through the details already opened

@@ -53,6 +53,7 @@ pub(crate) fn recover(error: String) -> Settings {
         delegation: DelegationSettings {
             enabled: false,
             ask_opener: false,
+            ..DelegationSettings::default()
         },
         ..Settings::default()
     }

@@ -71,6 +71,11 @@ as a change of its own beside the session's own timeline, and is none for a
 session with nothing below it. A client that does not speak it is told the
 session's own timeline alone.
 
+A client that speaks work protocol 43 or newer can ask for the consumption of
+a task it shows. It also receives the optional cache-write count and token
+pricing in the conversation stats of a session it shows. Older clients receive
+the earlier conversation stats and no task consumption.
+
 Each window connected is told only of what it shows. A change one window
 makes, such as a session started, ended or renamed, reaches every window that
 shows it.
@@ -200,13 +205,13 @@ earlier version receives the schedules it can read.
 
 ## Merge readiness
 
-Work protocol 43 adds the read-only ask for a worktree's current gate
+Work protocol 44 adds the read-only ask for a worktree's current gate
 status and local review, or for the worktrees in a task that have commits
-to merge. A client sends the ask to a host that speaks version 43 or later.
+to merge. A client sends the ask to a host that speaks version 44 or later.
 
 ## Worktree pins
 
-Work protocol 44 adds the ask to set or clear the pin on a linked worktree.
+Work protocol 45 adds the ask to set or clear the pin on a linked worktree.
 A client negotiating an earlier version still reads the worktree's Git lock
 and leaves the pin control unavailable.
 

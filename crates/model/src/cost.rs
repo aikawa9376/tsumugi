@@ -76,10 +76,11 @@ fn rates_of(model: &str) -> Option<Rates> {
 
 /// What `tokens` cost in US dollars at `model`'s prices; none for a model
 /// the table does not hold. Cache reads, which `tokens` counts in its input,
-/// are priced as reads, and the rest of the input as input.
+/// are priced as reads. The table has no separate write rates and treats cache
+/// writes at the base input rate.
 pub fn estimate(model: &str, tokens: Tokens) -> Option<f64> {
     let rates = rates_of(model)?;
-    let cached = tokens.cached.min(tokens.input);
+    let cached = tokens.cached.unwrap_or_default().min(tokens.input);
     let fresh = tokens.input - cached;
     let per_million = |n: u64, rate: f64| n as f64 / 1_000_000.0 * rate;
     Some(
@@ -106,7 +107,8 @@ mod tests {
         Tokens {
             input,
             output,
-            cached,
+            cached: Some(cached),
+            cache_write: None,
         }
     }
 

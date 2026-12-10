@@ -736,6 +736,16 @@ impl Store {
                 issue.project.is_some(),
                 replies,
             );
+            let state = if let Some(id) = issue.record
+                && sessions
+                    .iter()
+                    .any(|session| session.delegation == Some(id))
+                && self.budget_stop(id)?.is_some()
+            {
+                LocalIssueState::Waiting
+            } else {
+                state
+            };
             let error = match (error, left) {
                 (Some(error), Left::Lost) => Some(match self.exit_tail(issue.record)? {
                     Some(tail) => format!("{error}. Its screen last showed: {tail}"),

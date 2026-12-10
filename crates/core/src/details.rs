@@ -301,23 +301,9 @@ pub fn about_facts(
 fn conversation_totals(stats: &tsumugi_model::ConversationStats) -> Vec<(&'static str, String)> {
     let mut out = Vec::new();
     if let Some(t) = stats.tokens {
-        let mut used = vec![
-            format!("{} in", tokens(t.input)),
-            format!("{} out", tokens(t.output)),
-        ];
-        if t.cached > 0 {
-            used.push(format!("{} cached", tokens(t.cached)));
-        }
-        out.push(("Tokens used", used.join(" · ")));
-        if let Some(dollars) = stats
-            .model
-            .as_deref()
-            .and_then(|model| tsumugi_model::cost::estimate(model, t))
-        {
-            out.push((
-                "Estimated cost",
-                format!("{} · inferred pricing", tsumugi_model::cost::show(dollars)),
-            ));
+        out.push(("Tokens used", token_breakdown(t)));
+        if let Some(dollars) = stats.estimated_cost() {
+            out.push(("Estimated cost", estimated_cost(dollars)));
         }
     }
     let mut activity = Vec::new();
@@ -331,6 +317,62 @@ fn conversation_totals(stats: &tsumugi_model::ConversationStats) -> Vec<(&'stati
         out.push(("Activity", activity.join(" · ")));
     }
     out
+}
+
+fn token_breakdown(t: tsumugi_model::Tokens) -> String {
+    let mut used = vec![
+        format!("{} in", tokens(t.input)),
+        format!("{} out", tokens(t.output)),
+    ];
+    if let Some(cached) = t.cached {
+        used.push(format!("{} cache read", tokens(cached)));
+    }
+    if let Some(cache_write) = t.cache_write {
+        used.push(format!("{} cache write", tokens(cache_write)));
+    }
+    used.join(" · ")
+}
+
+fn estimated_cost(dollars: f64) -> String {
+    format!("{} · inferred pricing", tsumugi_model::cost::show(dollars))
+}
+
+/// What a task's details show of the usage recorded by its sessions.
+pub fn task_usage_facts(usage: &tsumugi_model::TaskUsage) -> Vec<(&'static str, String)> {
+    let mut facts = Vec::new();
+    if let Some(tokens) = usage.tokens {
+        let label = if usage.without_tokens == 0 {
+            "Tokens used"
+        } else {
+            "Tokens used (partial)"
+        };
+        facts.push((label, token_breakdown(tokens)));
+    }
+    if let Some(cost) = usage.estimated_cost {
+        let label = if usage.without_tokens == 0 && usage.unpriced == 0 {
+            "Estimated cost"
+        } else {
+            "Estimated cost (partial)"
+        };
+        facts.push((label, estimated_cost(cost)));
+    }
+    let mut coverage = Vec::new();
+    if usage.without_tokens > 0 {
+        coverage.push(format!(
+            "{} with no token records",
+            plural(usage.without_tokens, "session", "sessions")
+        ));
+    }
+    if usage.unpriced > 0 {
+        coverage.push(format!(
+            "{} without pricing",
+            plural(usage.unpriced, "session", "sessions")
+        ));
+    }
+    if !coverage.is_empty() {
+        facts.push(("Coverage", coverage.join(" · ")));
+    }
+    facts
 }
 
 /// `n` tokens in thousands or millions, to three significant figures at
@@ -1919,10 +1961,12 @@ mod tests {
     fn stats() -> tsumugi_model::ConversationStats {
         tsumugi_model::ConversationStats {
             model: Some("model-name".into()),
+            token_pricing: None,
             tokens: Some(tsumugi_model::Tokens {
                 input: 12_345_678,
                 output: 45_210,
-                cached: 10_100_000,
+                cached: Some(10_100_000),
+                cache_write: Some(250_000),
             }),
             last_user_ms: Some(1000),
             user_turns: 12,
@@ -1959,7 +2003,7 @@ mod tests {
             [
                 (
                     "Tokens used",
-                    "12.3M in · 45.2k out · 10.1M cached".to_string()
+                    "12.3M in · 45.2k out · 10.1M cache read · 250k cache write".to_string()
                 ),
                 ("Activity", "12 prompts · 340 tools".to_string()),
             ]
@@ -1974,7 +2018,8 @@ mod tests {
             tokens: Some(tsumugi_model::Tokens {
                 input: 1_000_000,
                 output: 100_000,
-                cached: 0,
+                cached: None,
+                cache_write: None,
             }),
             ..Default::default()
         };
@@ -1987,6 +2032,34 @@ mod tests {
                 .iter()
                 .any(|(k, _)| *k == "Estimated cost"),
             "a model the table does not hold is not priced"
+        );
+    }
+
+    #[test]
+    fn a_task_marks_the_token_and_price_totals_that_are_partial() {
+        let usage = tsumugi_model::TaskUsage {
+            tokens: Some(tsumugi_model::Tokens {
+                input: 50,
+                output: 5,
+                ..Default::default()
+            }),
+            estimated_cost: Some(2.0),
+            without_tokens: 1,
+            unpriced: 2,
+        };
+        assert_eq!(
+            task_usage_facts(&usage),
+            [
+                ("Tokens used (partial)", "50 in · 5 out".into()),
+                (
+                    "Estimated cost (partial)",
+                    "$2.00 · inferred pricing".into()
+                ),
+                (
+                    "Coverage",
+                    "1 session with no token records · 2 sessions without pricing".into()
+                ),
+            ]
         );
     }
 
@@ -2012,7 +2085,8 @@ mod tests {
             tokens: Some(tsumugi_model::Tokens {
                 input: 900,
                 output: 20,
-                cached: 0,
+                cached: None,
+                cache_write: None,
             }),
             user_turns: 1,
             tool_calls: 1,

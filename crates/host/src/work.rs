@@ -64,6 +64,7 @@ impl Work {
             profile_models: self.0.profile_models.clone(),
             details: DetailsWork {
                 sessions: BTreeMap::new(),
+                task_usage: BTreeMap::new(),
                 repositories: BTreeMap::new(),
                 ..self.0.details.clone()
             },
@@ -193,6 +194,7 @@ struct Shown {
     /// Whether the window can read the request of a session's permission
     /// dialog, which is left out of what it is sent when it cannot.
     reads_permission: bool,
+    reads_session_usage: bool,
     reads_question: bool,
 }
 
@@ -234,6 +236,7 @@ impl Shown {
             reads_turn_snapshots,
             reads_rollup: version >= tsumugi_protocol::TIMELINE_ROLLUP,
             reads_permission,
+            reads_session_usage: version >= tsumugi_protocol::SESSION_USAGE,
             reads_question,
             ..Self::default()
         }
@@ -579,12 +582,15 @@ impl Host {
 
     /// `window` shows `sight` now: what it no longer shows is dropped from
     /// its work, and from the host's once no window shows it.
-    fn watch(&mut self, window: WindowId, sight: Sight) -> Vec<Sent> {
+    fn watch(&mut self, window: WindowId, mut sight: Sight) -> Vec<Sent> {
         let before = self.terminals_shown();
         let session = self.listed(sight.session.as_deref());
         self.sight_revision += 1;
         let revision = self.sight_revision;
         let shown = self.shown(window);
+        if !shown.reads_session_usage {
+            sight.task_usage = None;
+        }
         let was = &shown.seen.sight;
         if was.session != sight.session
             || was.overview != sight.overview
@@ -830,6 +836,7 @@ impl Host {
         let reads_turn_snapshots = shown.reads_turn_snapshots;
         let reads_rollup = shown.reads_rollup;
         let reads_permission = shown.reads_permission;
+        let reads_session_usage = shown.reads_session_usage;
         let reads_question = shown.reads_question;
         let work = &mut shown.work;
         let changes: Vec<Change> = changes
@@ -856,7 +863,21 @@ impl Host {
                         Change::Details(DetailsChange::TimelineRollup { .. })
                     )
             })
+            .filter(|change| {
+                reads_session_usage
+                    || !matches!(change, Change::Details(DetailsChange::TaskUsage { .. }))
+            })
             .map(|mut change| {
+                if !reads_session_usage
+                    && let Change::Details(DetailsChange::Conversation { conversation, .. }) =
+                        &mut change
+                {
+                    conversation.stats.token_pricing = None;
+                    if let Some(tokens) = &mut conversation.stats.tokens {
+                        tokens.cached = Some(tokens.cached.unwrap_or_default());
+                        tokens.cache_write = None;
+                    }
+                }
                 if let Change::Tree(TreeChange::Schedules { schedules }) = &mut change {
                     readable_schedules(schedules, reads_tidy, reads_bot_schedules);
                 }
@@ -944,6 +965,12 @@ fn left(work: &Work, sights: &[&Sight]) -> Vec<Change> {
         .keys()
         .cloned()
         .map(|session| DetailsChange::SessionLeft { session });
+    let tasks = work
+        .details
+        .task_usage
+        .keys()
+        .cloned()
+        .map(|task| DetailsChange::TaskUsage { task, usage: None });
     let repositories = work
         .details
         .repositories
@@ -982,6 +1009,7 @@ fn left(work: &Work, sights: &[&Sight]) -> Vec<Change> {
         .filter(|r| !sights.iter().any(|s| s.place.as_ref() == Some(&r.worktree)))
         .map(|_| Change::Place(PlaceChange::Left));
     sessions
+        .chain(tasks)
         .chain(repositories)
         .map(Change::from)
         .chain(marks.chain(entries).map(Change::from))
@@ -1088,6 +1116,7 @@ fn details_in_sight(change: &DetailsChange, sight: &Sight) -> bool {
         | DetailsChange::Ports { session, .. }
         | DetailsChange::Timeline { session, .. }
         | DetailsChange::TimelineRollup { session, .. } => sight.session.as_ref() == Some(session),
+        DetailsChange::TaskUsage { task, .. } => sight.task_usage.as_ref() == Some(task),
         DetailsChange::Suggestions { session, .. } => sight.suggestions.contains(session),
         DetailsChange::TurnSnapshots { session, .. } => {
             sight.turn_snapshots && sight.session.as_ref() == Some(session)

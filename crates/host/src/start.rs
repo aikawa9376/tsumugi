@@ -8,13 +8,14 @@ use tsumugi_model::time::now_ms;
 use tsumugi_model::{AgentPermissions, CustomPermissions};
 use tsumugi_term::Daemon;
 
+use crate::delegation::budget::Limits;
 use crate::scratch;
 use crate::starting;
 
-const USAGE: &str = "usage: tsumugi session start [--dir <path>] [--worktree [--base <rev>]] [--name <name>] [--background] [--supervised] [--permissions <default|read_only> | --permissions-file <path>] [--agent <claude|codex|pi|opencode|cursor|antigravity>] [--profile <id>] [--model <model>] [-- <prompt>]";
+const USAGE: &str = "usage: tsumugi session start [--dir <path>] [--worktree [--base <rev>]] [--name <name>] [--background] [--supervised [--max-turns <n>] [--max-tokens <n>] [--max-cost-usd <usd>]] [--permissions <default|read_only> | --permissions-file <path>] [--agent <claude|codex|pi|opencode|cursor|antigravity>] [--profile <id>] [--model <model>] [-- <prompt>]";
 
 /// What `tsumugi session start` was asked for.
-#[derive(Debug, Default, PartialEq, Eq)]
+#[derive(Debug, Default, PartialEq)]
 struct Asked {
     dir: Option<PathBuf>,
     worktree: bool,
@@ -29,6 +30,7 @@ struct Asked {
     background: bool,
     /// Reports to the session the command runs in, which supervises it.
     supervised: bool,
+    limits: Limits,
     /// `None` when the prompt is to be read from standard input.
     prompt: Option<String>,
 }
@@ -45,6 +47,9 @@ fn parse(args: &[String]) -> Option<Asked> {
             "--name" => asked.name = Some(rest.next()?.clone()),
             "--background" => asked.background = true,
             "--supervised" => asked.supervised = true,
+            "--max-turns" => asked.limits.turns = Some(rest.next()?.parse().ok()?),
+            "--max-tokens" => asked.limits.tokens = Some(rest.next()?.parse().ok()?),
+            "--max-cost-usd" => asked.limits.cost_usd = Some(rest.next()?.parse().ok()?),
             "--permissions" if !permissions_given => {
                 asked.permissions = match rest.next()?.as_str() {
                     "default" => AgentPermissions::Default,
@@ -73,7 +78,10 @@ fn parse(args: &[String]) -> Option<Asked> {
             _ => return None,
         }
     }
-    (asked.worktree || asked.base.is_none()).then_some(asked)
+    (asked.limits.valid()
+        && (asked.limits.is_empty() || asked.supervised)
+        && (asked.worktree || asked.base.is_none()))
+    .then_some(asked)
 }
 
 /// Starts the session `asked` for as the user's own, beside the sessions
@@ -140,6 +148,7 @@ async fn start_as(
             name: asked.name.clone(),
             background: asked.background,
             supervised: asked.supervised,
+            limits: (!asked.limits.is_empty()).then_some(asked.limits),
             resume: None,
             issue: None,
             attempts: Vec::new(),
@@ -149,6 +158,9 @@ async fn start_as(
         crate::delegation::protocol::ask_for(root, credential, command, None)
             .await
             .map_err(|error| error.to_string())?;
+    if let Some(note) = started.usage_note {
+        eprintln!("{note}");
+    }
     Ok(started.name)
 }
 
@@ -423,9 +435,34 @@ mod tests {
                 model: None,
                 background: false,
                 supervised: false,
+                limits: Limits::default(),
                 prompt: Some("find why --it fails".into()),
             })
         );
+    }
+
+    #[test]
+    fn limits_require_supervision_and_can_switch_off_an_individual_default() {
+        let asked = parse(&args(&[
+            "--supervised",
+            "--max-tokens",
+            "2000",
+            "--max-turns",
+            "0",
+            "--max-cost-usd",
+            "1.25",
+        ]))
+        .unwrap();
+        assert_eq!(
+            asked.limits,
+            Limits {
+                turns: Some(0),
+                tokens: Some(2_000),
+                cost_usd: Some(1.25),
+            }
+        );
+        assert!(parse(&args(&["--max-tokens", "100"])).is_none());
+        assert!(parse(&args(&["--supervised", "--max-cost-usd", "nan"])).is_none());
     }
 
     #[test]

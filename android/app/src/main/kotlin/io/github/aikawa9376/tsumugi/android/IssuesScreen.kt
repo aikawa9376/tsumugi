@@ -40,6 +40,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -76,6 +77,7 @@ internal class IssueActions(
     val move: (IssueEntry, IssueMove, (IssueOutcome) -> Unit) -> Unit,
     val pickImage: (IssueSlot, ImageSource) -> Unit,
     val removeImage: (IssueSlot, DraftAttachment) -> Unit,
+    val showTaskUsage: (String?) -> Unit,
 )
 
 internal class IssueNavigator(
@@ -153,6 +155,12 @@ internal fun WithIssueSheets(
         } else {
             val shown = path.lastOrNull()?.let(details::get)
             if (shown != null) key(shown.issue.id) {
+                if (shown.group.kind == GroupKind.PROJECT) {
+                    DisposableEffect(machine, shown.issue.id) {
+                        actions.showTaskUsage(shown.issue.id)
+                        onDispose { actions.showTaskUsage(null) }
+                    }
+                }
                 IssueDetailSheet(
                     shown.group, shown.issue, live, shown.hidden, hideFailure,
                     onAskBot = { group, issue ->
@@ -380,6 +388,7 @@ private fun IssueDetailSheet(
                 style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             IssueFacts(issue)
+            issue.consumption?.let { ConsumptionFacts(it) }
             issue.error?.let {
                 Surface(color = MaterialTheme.colorScheme.errorContainer, shape = MaterialTheme.shapes.small) {
                     Text(

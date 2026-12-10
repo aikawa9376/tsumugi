@@ -396,6 +396,22 @@ impl Watcher {
             return Ok(());
         }
         let id = record.id;
+        if context.call(move |store| store.has_budget(id)).await?
+            && let Some(terminal) = record.terminal
+        {
+            let screen = context
+                .daemon
+                .visible(terminal)
+                .await
+                .map_err(Error::storage)?;
+            let adapter = tsumugi_agents::adapter(record.agent);
+            // A guarded Codex uses its stop hook to take messages during a
+            // turn. Queuing a native follow-up now would run it before a
+            // reached limit can be checked at the end of the turn.
+            if adapter.dialog_open(&screen) || adapter.screen_state(&screen) != Some(State::Idle) {
+                return Ok(());
+            }
+        }
         let next = context.call(move |store| next_delivery(store, id)).await?;
         let Some((message, sender, started)) = next else {
             return Ok(());

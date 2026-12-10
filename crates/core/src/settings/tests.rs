@@ -400,6 +400,7 @@ fn settings_written_read_back_the_same() {
         delegation: DelegationSettings {
             enabled: false,
             ask_opener: false,
+            ..DelegationSettings::default()
         },
         auto_scale: false,
         zoom: 1.1,
@@ -1260,7 +1261,7 @@ fn a_setting_the_file_should_not_hold_is_named_with_those_it_may() {
     );
     assert_eq!(
         error("[delegation]\nnonsense = 1\n"),
-        "unknown field `nonsense`, expected `enabled` or `ask_opener`\nin `delegation`\n"
+        "unknown field `nonsense`, expected one of `enabled`, `ask_opener`, `worker_max_turns`, `worker_max_tokens`, `worker_max_cost_usd`\nin `delegation`\n"
     );
 }
 
@@ -1462,4 +1463,30 @@ fn prompt_suggestions_are_on_and_ask_no_model_until_one_is_chosen() {
     let generator = chosen.suggestions.generator.unwrap();
     assert_eq!(generator.profile.unwrap().to_string(), "claude");
     assert_eq!(generator.model, "haiku", "the model's name is trimmed");
+}
+
+#[test]
+fn delegation_usage_limits_are_optional_and_can_be_set_independently() {
+    let defaults = Settings::default().delegation;
+    assert_eq!(defaults.worker_max_turns, None);
+    assert_eq!(defaults.worker_max_tokens, None);
+    assert_eq!(defaults.worker_max_cost_usd, None);
+    let settings: Settings =
+        toml::from_str("[delegation]\nworker_max_turns = 12\nworker_max_cost_usd = 0.75\n")
+            .unwrap();
+    assert_eq!(settings.delegation.worker_max_turns, Some(12));
+    assert_eq!(settings.delegation.worker_max_tokens, None);
+    assert_eq!(settings.delegation.worker_max_cost_usd, Some(0.75));
+    let launch = serde_json::to_value(&settings).unwrap();
+    assert!(launch["delegation"].get("worker_max_tokens").is_none());
+    assert_eq!(
+        serde_json::from_value::<Settings>(launch).unwrap(),
+        settings
+    );
+    for value in ["-1.0", "nan", "inf"] {
+        assert!(
+            toml::from_str::<Settings>(&format!("[delegation]\nworker_max_cost_usd = {value}\n"))
+                .is_err()
+        );
+    }
 }

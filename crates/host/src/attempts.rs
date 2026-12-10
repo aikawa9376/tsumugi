@@ -16,6 +16,7 @@ pub(crate) struct Opener {
     pub(crate) supervised: Option<String>,
     /// Whether the opener asks that the attempts be shown to the user.
     pub(crate) show: bool,
+    pub(crate) limits: crate::delegation::budget::Limits,
 }
 
 /// Start the issue `selector` names as one attempt for each of `tries`,
@@ -130,6 +131,7 @@ async fn start_one(
     }
     let request = crate::execution::StartRequest {
         local_issue: Some(issue.id.clone()),
+        limits: opener.as_ref().map_or_else(Default::default, |o| o.limits),
         attempt: Some(attempt.number),
         agent: context.agent(),
         profile: Some(context.profile),
