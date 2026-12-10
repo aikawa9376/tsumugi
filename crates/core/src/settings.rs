@@ -413,11 +413,17 @@ pub struct DelegationSettings {
     /// their opener before asking you ([opening-sessions](opening-sessions.md#settings)).
     pub ask_opener: bool,
     /// Turns allowed before a supervised worker or task leader waits for continuation. Zero disables it.
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub worker_max_turns: Option<u64>,
     /// Reported input and output tokens allowed before continuation. Zero disables it.
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub worker_max_tokens: Option<u64>,
     /// Estimated US dollars allowed before continuation, for priced models with reported tokens. Zero disables it.
-    #[serde(default, deserialize_with = "nonnegative_cost")]
+    #[serde(
+        default,
+        deserialize_with = "nonnegative_cost",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub worker_max_cost_usd: Option<f64>,
 }
 
