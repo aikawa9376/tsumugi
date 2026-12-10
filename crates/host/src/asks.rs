@@ -5,6 +5,7 @@
 
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::time::Duration;
 
 use tokio::sync::watch;
 use tsumugi_model::TerminalProgram;
@@ -805,10 +806,11 @@ pub(crate) async fn submit_prompt(
     }
 }
 
-/// Send the messages waiting in `session`'s queue now, pressing the key
-/// Claude Code draws for it: it leaves what it was doing and takes every
-/// queued message in at once, so there is nothing to send one at a time.
+/// Send every message in `session`'s queue with the shortcut Claude Code shows.
 async fn send_queued_now(session: &str, agent: tsumugi_model::Agent) -> Result<Answer, String> {
+    use compose::QueueSendNow;
+    use tsumugi_term::{Input, Key};
+
     if agent != tsumugi_model::Agent::Claude {
         return Err("only Claude Code has a queue to send from".into());
     }
@@ -822,11 +824,37 @@ async fn send_queued_now(session: &str, agent: tsumugi_model::Agent) -> Result<A
         return Err("the session's agent does not match".into());
     }
     let screen = daemon.visible(id).await.map_err(|e| e.to_string())?;
-    if !crate::compose::queue_waits(&screen) {
-        return Err("no message waits in the queue any more".into());
+    let mut send = compose::queue_send_now(&screen);
+    if send == QueueSendNow::ScrolledUp {
+        daemon
+            .input(id, &[Input::Key(Key::new("End").ctrl())])
+            .await
+            .map_err(|e| format!("could not show Claude Code's queue: {e}"))?;
+        // The input fence confirms the key reached the terminal, so give
+        // Claude Code time to redraw the queue before looking for its shortcut.
+        for _ in 0..6 {
+            let screen = daemon.visible(id).await.map_err(|e| e.to_string())?;
+            send = compose::queue_send_now(&screen);
+            if matches!(send, QueueSendNow::Keys(_) | QueueSendNow::Unavailable(_)) {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
     }
-    let key = tsumugi_model::Key::new("Enter").ctrl();
-    match daemon.input(id, &[tsumugi_term::Input::Key(key)]).await {
+    let keys = match send {
+        QueueSendNow::Keys(keys) => keys,
+        QueueSendNow::Unavailable(reason) => return Err(reason.into()),
+        QueueSendNow::ScrolledUp | QueueSendNow::Hidden => {
+            // The phone lists what Claude Code last wrote to its transcript.
+            // A missing shortcut alone does not say the queue was taken in.
+            let reason = match crate::watch::conversation::still_has_queued(&actual).await {
+                Some(false) => "no message waits in the queue any more",
+                _ => "Claude Code's Send now shortcut is not visible",
+            };
+            return Err(reason.into());
+        }
+    };
+    match daemon.input(id, &keys).await {
         Ok(()) => Ok(Answer::Done),
         Err(error) => Ok(Answer::Unconfirmed {
             text: error.to_string(),

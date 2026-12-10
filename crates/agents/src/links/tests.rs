@@ -174,6 +174,22 @@ fn what_waits_in_claude_code_s_queue_is_what_the_user_typed_and_has_not_been_tak
 }
 
 #[test]
+fn claude_code_removes_each_message_recalled_from_the_queue_into_its_prompt() {
+    let mut c = Collector::new("/w", "/home/me");
+    let first = "Hold this message. Reply only QUEUE_HELD_CHORD.";
+    let second = "This second message stays in the queue. Reply only QUEUE_SECOND.";
+    let op = |operation, content| json!({"type":"queue-operation","operation":operation,"content":content});
+    for text in [first, second] {
+        c.take(&op("enqueue", text), &|_| false);
+    }
+    assert_eq!(c.queued(), [first, second]);
+    c.take(&op("popAll", first), &|_| false);
+    assert_eq!(c.queued(), [second]);
+    c.take(&op("popAll", second), &|_| false);
+    assert!(c.queued().is_empty());
+}
+
+#[test]
 fn text_pasted_into_the_prompt_reads_without_the_tags_claude_code_wraps_it_in() {
     let mut c = Collector::new("/w", "/home/me");
     let pasted = "\n\n<pasted_content id=\"1666\">\nfirst line\n\nsecond line\n</pasted_content id=\"1666\">\n";

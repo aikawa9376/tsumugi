@@ -280,8 +280,8 @@ impl Collector {
     }
 
     /// A record of what enters or leaves Claude Code's queue: an entry that
-    /// is taken in as the next turn leaves it from the front, and one taken
-    /// in during a turn leaves by what it said.
+    /// is taken in as the next turn leaves it from the front. One taken in
+    /// during a turn or recalled into the editor leaves by what it said.
     fn queueing(&mut self, record: &Value) {
         let said = record["content"].as_str();
         match (record["operation"].as_str(), said) {
@@ -293,7 +293,7 @@ impl Collector {
             (Some("dequeue"), _) if !self.queue.is_empty() => {
                 self.queue.remove(0);
             }
-            (Some("remove"), Some(text)) => {
+            (Some("remove" | "popAll"), Some(text)) => {
                 if let Some(at) = self.queue.iter().position(|(queued, _)| queued == text) {
                     self.queue.remove(at);
                 }
