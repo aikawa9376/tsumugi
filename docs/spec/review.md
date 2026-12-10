@@ -155,8 +155,10 @@ is not marked as sent.
 - A viewed mark goes once the file's diff changes, and stays while it does not.
 - A guide round-trips with its reading order, hunk references and change.
 - A guide is stale when a file changes, is added or goes away.
+- Binary edits and edits beyond the displayed diff make a guide stale.
 - A guide is kept, replaced and deleted only for its own worktree and change.
 - Generating from invalid guide content leaves the prior guide alone.
+- A generation reply leaves a guide replaced while it ran in place.
 - A write marks the lines it changed or added and no other.
 - A person's edit turns the line back, and undoing it brings the mark back.
 - A line moved keeps who wrote it.
