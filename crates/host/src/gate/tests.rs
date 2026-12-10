@@ -27,7 +27,7 @@ fn words(list: &[&str]) -> Vec<String> {
 }
 
 #[tokio::test]
-async fn the_latest_gate_verdict_is_for_the_repository_and_commit_even_after_a_restart() {
+async fn readiness_reads_the_gate_verdict_for_the_repository_and_commit_after_a_restart() {
     let root = tempfile::tempdir().unwrap();
     let gate = Gate::default();
     let checked = key("abc");
@@ -57,27 +57,27 @@ async fn the_latest_gate_verdict_is_for_the_repository_and_commit_even_after_a_r
 }
 
 #[tokio::test]
-async fn a_rerun_takes_precedence_over_the_previous_result_while_it_is_running() {
+async fn readiness_reads_an_active_rerun_over_the_previous_gate_verdict() {
     let root = tempfile::tempdir().unwrap();
     let gate = Gate::default();
     let checked = key("abc");
     keep_status(root.path(), &checked, &Ok(passing("abc"))).unwrap();
 
+    let started = Arc::new(tokio::sync::Notify::new());
     let release = Arc::new(tokio::sync::Notify::new());
-    let held = release.clone();
-    let active = gate
-        .request(
-            checked.clone(),
-            Duration::from_millis(50),
-            move || async move {
-                held.notified().await;
-                Err("could not start the Gate terminal".into())
-            },
-        )
-        .await;
-    assert_eq!(active.progress, Progress::Running);
-    assert_eq!(gate.status(root.path(), &checked), Ok(GateStatus::Running));
-    release.notify_one();
+    let (seen, held) = (started.clone(), release.clone());
+    let run = gate.request(checked.clone(), PATIENCE, move || async move {
+        seen.notify_one();
+        held.notified().await;
+        Ok(passing("abc"))
+    });
+    let check = async {
+        started.notified().await;
+        assert_eq!(gate.status(root.path(), &checked), Ok(GateStatus::Running));
+        release.notify_one();
+    };
+    let (answer, _) = tokio::join!(run, check);
+    assert_eq!(answer.progress, Progress::Done(Ok(passing("abc"))));
 }
 
 #[test]

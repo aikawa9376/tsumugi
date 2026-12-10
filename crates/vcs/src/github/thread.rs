@@ -428,6 +428,7 @@ fn graph(out: &str) -> Result<Graph, String> {
     struct Threads {
         #[serde(rename = "totalCount")]
         total: Option<usize>,
+        #[serde(default)]
         nodes: Vec<Threaded>,
     }
     #[derive(Deserialize)]
@@ -1134,7 +1135,7 @@ mod tests {
     }
 
     #[test]
-    fn an_unresolved_count_is_sent_only_when_the_entire_review_thread_list_was_read() {
+    fn readiness_gets_an_unresolved_count_only_when_the_entire_review_thread_list_was_read() {
         let (mut thread, mut texts) = read(PULL_ISSUE, Some(PULL), "", "").unwrap();
         assert_eq!(thread.open_review_threads, None);
         let mut answer: serde_json::Value = serde_json::from_str(GRAPH).unwrap();
