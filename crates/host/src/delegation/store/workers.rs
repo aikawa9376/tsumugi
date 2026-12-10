@@ -6,8 +6,7 @@ use rusqlite::{OptionalExtension, TransactionBehavior, params};
 use tsumugi_model::{Rest, Session as Shown, SessionId, State};
 
 use super::{
-    Code, Error, MESSAGE_COLUMNS, Message, MessageId, Result, Session, Store, insert_kind,
-    read_message, session,
+    Code, Error, Message, MessageId, Result, Session, Store, insert_kind, session, waiting_message,
 };
 
 /// What `workers.event` holds once the worker reported itself: the last word,
@@ -258,6 +257,9 @@ impl Store {
             if record.rest == Some(Rest::Hibernated) {
                 continue;
             }
+            if !record.ended && super::budget::stopped(&transaction, worker)?.is_some() {
+                continue;
+            }
             let standing = if record.ended {
                 Some(Standing::Ended)
             } else {
@@ -385,26 +387,14 @@ impl Store {
         let transaction = self
             .connection
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
-        if session(&transaction, recipient)?.is_none_or(|session| session.ended) {
-            return Ok(None);
-        }
-        let waiting = transaction
-            .query_row(
-                &format!(
-                    "SELECT {MESSAGE_COLUMNS} FROM messages WHERE recipient = ?1 AND delivered = 0 ORDER BY seq LIMIT 1"
-                ),
-                [recipient.to_string()],
-                read_message,
-            )
-            .optional()?
-            .transpose()?;
-        let Some(message) = waiting else {
+        let Some(message) = waiting_message(&transaction, recipient)? else {
             return Ok(None);
         };
         transaction.execute(
             "UPDATE messages SET delivered = 1 WHERE id = ?1",
             [message.id.to_string()],
         )?;
+        super::budget::note_delivery(&transaction, recipient)?;
         let sender = match message.sender {
             Some(sender) => session(&transaction, sender)?,
             None => None,

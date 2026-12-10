@@ -23,7 +23,18 @@ pub(super) async fn watch(mut watched: Watched) {
     loop {
         let seen = watched.seen();
         let sessions = watched.host().work().tree().sessions().to_vec();
-        let shown = conversation_sessions(&seen, &sessions);
+        let mut shown = conversation_sessions(&seen, &sessions);
+        let guarded = watched.budgets();
+        let extra: Vec<_> = sessions
+            .iter()
+            .filter(|s| {
+                s.delegation.is_some_and(|id| guarded.contains_key(&id))
+                    && has_transcript(s)
+                    && !shown.iter().any(|(other, _, _)| other.id == s.id)
+            })
+            .map(|s| (s.clone(), false, false))
+            .collect();
+        shown.extend(extra);
         held.retain(|(key, _)| shown.iter().any(|(s, _, _)| Key::of(s) == *key));
         for (s, overview, transcript) in shown {
             let transcript_shown = transcript;
@@ -31,14 +42,7 @@ pub(super) async fn watch(mut watched: Watched) {
             let at = held.iter().position(|(was, _)| *was == key);
             let reader = match at {
                 Some(at) => Some(held.remove(at).1),
-                None => match crate::programs::of_session(&s).await {
-                    Ok(started) => tsumugi_agents::adapter(s.agent).transcript(
-                        &started,
-                        &crate::paths::home(),
-                        &s,
-                    ),
-                    Err(_) => None,
-                },
+                None => reader_of(&s).await,
             };
             let Some(reader) = reader else {
                 continue;
@@ -63,6 +67,18 @@ pub(super) async fn watch(mut watched: Watched) {
             })
             .await;
             if let Ok((reader, links, stats, kept, messages)) = read {
+                if s.delegation.is_some_and(|id| guarded.contains_key(&id))
+                    && let Err(error) = super::budget::observe(
+                        &watched,
+                        &crate::delegation::app::root(),
+                        &s,
+                        stats.clone(),
+                        false,
+                    )
+                    .await
+                {
+                    tracing::warn!(%error, "cannot check a session's usage limit");
+                }
                 super::models::note(&s.id, stats.model.as_deref());
                 thumbs = kept;
                 held.push((key, reader));
@@ -111,6 +127,23 @@ pub(super) async fn watch(mut watched: Watched) {
             })
             .await;
     }
+}
+
+async fn reader_of(session: &Session) -> Option<Reader> {
+    if !has_transcript(session) {
+        return None;
+    }
+    let started = crate::programs::of_session(session).await.ok()?;
+    tsumugi_agents::adapter(session.agent).transcript(&started, &crate::paths::home(), session)
+}
+
+/// The latest usage at a stop hook, where the agent may have written new
+/// records since the watcher's last read.
+pub(crate) async fn stats_at_stop(session: &Session) -> Option<ConversationStats> {
+    let mut reader = reader_of(session).await?;
+    crate::environment::spawn_blocking(move || sample_conversation(&mut *reader, false).1)
+        .await
+        .ok()
 }
 
 fn conversation_sessions(

@@ -141,6 +141,9 @@ pub(super) async fn hold(
     stop: Stop,
 ) -> Result<Option<String>> {
     let id = caller.id;
+    if usage_stops(context, id).await? {
+        return Ok(None);
+    }
     if !stop.continued {
         context.holds.begins(id);
     }
@@ -172,6 +175,36 @@ pub(super) async fn hold(
         Why::Empty => EMPTY.to_owned(),
         Why::Stale => STALE.to_owned(),
     }))
+}
+
+async fn usage_stops(context: &Context, id: SessionId) -> Result<bool> {
+    if !context.call(move |store| store.has_budget(id)).await? {
+        return Ok(false);
+    }
+    let session = context
+        .watched
+        .host()
+        .work()
+        .tree()
+        .sessions()
+        .iter()
+        .find(|session| session.delegation == Some(id))
+        .cloned();
+    if let Some(session) = session
+        && let Some(stats) = crate::watch::conversation::stats_at_stop(&session).await
+    {
+        return crate::watch::budget::observe(
+            &context.watched,
+            &context.root,
+            &session,
+            stats,
+            true,
+        )
+        .await;
+    }
+    context
+        .call(move |store| Ok(store.budget_stop(id)?.is_some()))
+        .await
 }
 
 /// What a session that answers to another is asked of its timeline as it
@@ -298,6 +331,58 @@ mod tests {
             store.known(worker).unwrap()
         };
         (dir, context, worker)
+    }
+
+    #[tokio::test]
+    async fn a_stopped_budget_lets_the_hook_end_the_turn_without_a_prompt_or_reminder() {
+        let (dir, context, opener, _) = watching(Agent::Claude, None, Vec::new());
+        let caller = {
+            let mut store = context.store.lock().unwrap();
+            let (worker, _) = store
+                .register_with_limits(
+                    crate::delegation::store::NewSession {
+                        parent: Some(opener.id),
+                        agent: Agent::Claude,
+                        profile: opener.profile.clone(),
+                        home: None,
+                        name: "Worker".into(),
+                        cwd: dir.path().to_path_buf(),
+                        launch: crate::settings::Settings::default(),
+                        model: None,
+                        permissions: Default::default(),
+                        started_ms: 1,
+                        name_given: false,
+                        code: None,
+                    },
+                    crate::delegation::budget::Limits {
+                        turns: Some(1),
+                        ..Default::default()
+                    },
+                )
+                .unwrap();
+            store.supervise(worker).unwrap();
+            // This message was waiting before the worker stopped.
+            store.send(opener.id, worker, "Earlier answer").unwrap();
+            store
+                .observe_budget(
+                    worker,
+                    "chat",
+                    &tsumugi_model::ConversationStats {
+                        user_turns: 1,
+                        ..Default::default()
+                    },
+                    true,
+                )
+                .unwrap()
+                .unwrap();
+            store.known(worker).unwrap()
+        };
+
+        assert_eq!(hold_of(&context, &caller, FIRST).await, None);
+        let mut store = context.store.lock().unwrap();
+        assert!(store.take_next(caller.id).unwrap().is_none());
+        store.send(opener.id, caller.id, "Go on").unwrap();
+        assert_eq!(store.take_next(caller.id).unwrap().unwrap().0.body, "Go on");
     }
 
     async fn hold_of(context: &Context, caller: &Session, stop: Stop) -> Option<String> {

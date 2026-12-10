@@ -96,6 +96,7 @@ async fn record(
     let resumes = request.resume.clone().filter(|_| !request.fork);
     let local_issue = request.local_issue.clone();
     let attempt = request.attempt;
+    let limits = request.limits;
     let (id, token, code) = with_store(root, move |store| {
         let new = match (&new.code, &resumes) {
             (None, Some(conversation)) => NewSession {
@@ -104,7 +105,7 @@ async fn record(
             },
             _ => new,
         };
-        let (id, token) = store.register(new)?;
+        let (id, token) = store.register_with_limits(new, limits)?;
         match (local_issue, attempt) {
             (Some(issue), Some(number)) => store.attach_attempt(&issue, number, id)?,
             (Some(issue), None) => store.attach_local_issue(&issue, id)?,
@@ -231,7 +232,9 @@ async fn waiting_details(sessions: &[tsumugi_model::Session]) -> HashMap<Session
 
 /// Tells the sessions that supervise workers how the workers stand, as the
 /// tree shows them.
-pub async fn follow_workers(sessions: &[tsumugi_model::Session]) -> Result<()> {
+pub(crate) async fn follow_workers(
+    sessions: &[tsumugi_model::Session],
+) -> Result<super::budget::Statuses> {
     let lingering = lingering(
         &mut BACKGROUND.lock().unwrap_or_else(|e| e.into_inner()),
         sessions,
@@ -250,7 +253,8 @@ pub async fn follow_workers(sessions: &[tsumugi_model::Session]) -> Result<()> {
     };
     let sessions = sessions.to_vec();
     with_store(&root(), move |store| {
-        store.follow_workers_with(&sessions, &lingering, &hints)
+        store.follow_workers_with(&sessions, &lingering, &hints)?;
+        store.guarded_sessions()
     })
     .await
 }
