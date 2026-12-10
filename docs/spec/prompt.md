@@ -186,7 +186,7 @@ reads the image off the clipboard itself. A file dropped there is not taken.
 - files chosen are attached as files dropped are, images as pasted images and the rest as file attachments
 - a file chosen for a work machine on this computer is attached by its path
 - a file chosen for another work machine is read and uploaded, and its kept path is attached
-- an image chosen for another work machine is uploaded as a pasted image
+- an image chosen for another work machine is uploaded as a pasted image on submission
 - a file over the upload limit is refused before it is sent, and the others chosen are still attached
 - a work machine speaking a version before 35 is not sent a file and the user is told to update it
 - a file kept for a prompt is kept with the prompt's pasted images, and one kept for a task or an issue with theirs
@@ -204,6 +204,8 @@ Save replaces that attachment with an annotated PNG in the same position.
 Open it again in the draft to revise the saved marks, or cancel to return to
 the attachment as it was when opened. The editable marks stay in memory
 while the draft is open. Sending the draft or saving the form uses the PNG.
+Images attached from this computer for a remote work machine are kept here
+until the prompt or form is submitted.
 
 ### Tests
 
