@@ -5,16 +5,16 @@ keeps it and, each time it is due, queues its prompt as a local issue in the
 schedule's working directory, so the request waits its turn and runs as any
 other local issue does ([local issues](local-issues.md)). A schedule can instead
 wake a session that is already running ([waking a session](#waking-a-session)),
-or tidy a bot's memory ([bots](bots.md#tidying-the-memory)), which waits
+ask a bot for recurring work ([waking a bot](#waking-a-bot)), or tidy a bot's memory ([bots](bots.md#tidying-the-memory)), which waits
 for the bot to be free as a tick waits for its session.
 Closing a window does not stop a schedule; the host runs it for as long as it
 runs.
 
 ## Making and allowing
 
-A schedule has a name, a prompt, a working directory, an agent profile (the
-default when none is named), a time zone, a cadence and a grace for missed
-times. The cadence is hourly at a minute, daily, weekdays, or weekly on chosen
+A schedule has a name, a prompt, a target, a time zone, a cadence and a grace
+for missed times. A schedule that queues a directory issue names a working
+directory and can choose an agent profile. The cadence is hourly at a minute, daily, weekdays, or weekly on chosen
 days, at a time of day read on the clock of the time zone, or every so many
 minutes, from 5 minutes to 24 hours, counted from the Unix epoch so that the
 times are the same in every zone. Cron expressions, RRULEs, retries and checks
@@ -79,17 +79,37 @@ what no report told.
 
 A schedule shows whom it wakes and, while it holds one, since when.
 
+## Waking a bot
+
+A schedule for a bot wakes its Home Chat by default. It opens the chat on
+demand and delivers the prompt when the bot can take a new turn. A turn in
+progress or a wait for the user holds the tick. The host keeps one tick
+across restarts, using the same held-tick and missed-time rules as for
+sessions. The bot sees which schedule asked.
+
+A bot schedule in task mode queues an ordinary task of the bot's project,
+led by that bot. The prompt is the task's request and the schedule's name
+supplies its title within the project task title limit. The task says which
+schedule queued it and the schedule skips its next time while that task
+remains unfinished. An optional profile chooses the workers' launch.
+
+Bot schedules get their location from the bot. If the bot is missing, the
+schedule pauses itself and says why. Deleting a bot removes its schedules.
+The Local Issues sheet and schedule listing show the bot and mode.
+
+## From the command line
+
 `tsumugi schedule` works as `tsumugi issue` does, with `--json` and
 `--instance`, and follows Orca's `automations` in its words.
 
 ```
-tsumugi schedule list
+tsumugi schedule list [--bot <bot> [--project <project>]]
 tsumugi schedule show <schedule>
 tsumugi schedule create --name <name> --prompt <text|-> --trigger <hourly|daily|weekdays|weekly|every>
     [--time HH:MM] [--days mon,thu] [--timezone <zone>] [--dir <path>]
     [--profile <name>] [--missed-run-grace-minutes <n>] [--disabled]
-    [--every-minutes <n>] [--session <code>]
-tsumugi schedule edit <schedule> [the same options] [--default-profile] [--enabled|--disabled]
+    [--every-minutes <n>] [--session <code> | --bot <bot> [--project <project>] [--as-task]]
+tsumugi schedule edit <schedule> [schedule fields except the target] [--default-profile] [--enabled|--disabled]
 tsumugi schedule run <schedule>
 tsumugi schedule runs <schedule>
 tsumugi schedule remove <schedule>
@@ -98,4 +118,23 @@ tsumugi schedule remove <schedule>
 A schedule is named by its number or the start of its id. `run` queues the
 request now, enabled or not, and is refused while the last request is
 unfinished. `--session` names the session a new schedule wakes by its code, which has to run, and without `--prompt` the tick carries a short standing request to look at how the sessions it opened stand. `--every-minutes` goes with `--trigger every`. Without `--timezone` the time zone of the work machine is used.
+`--bot` takes the bot's name or id in a project. Without `--project`, it uses
+the project of the working directory or a full bot id outside a project.
+Use `--as-task` for task mode. A bot target is exclusive with `--session`
+and `--dir`. For a bot schedule, `run` holds a Home Chat tick or queues a
+project task according to the mode, even while the schedule is paused.
+
 A failed command exits 1 and a command not understood exits 2.
+
+## Tests
+
+- a bot chat tick is delivered once and names the schedule and its journal
+- a busy bot chat holds one tick across a restart
+- a bot chat opens only for a held tick and waits for the user
+- a missed bot chat tick is skipped and a missing bot pauses the schedule
+- a bot chat schedule run by hand holds a tick without queueing an issue
+- a bot task schedule queues only one unfinished bot led project task
+- a bot task schedule run by hand queues a project task and pauses if the bot is gone
+- a bot target defaults to chat when no mode is stored
+- a bot schedule takes a bot and project and refuses conflicting flags
+- a bot schedule is sent only to a peer that reads its target
