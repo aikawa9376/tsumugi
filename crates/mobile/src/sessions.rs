@@ -327,7 +327,7 @@ impl SessionEntry {
     }
 }
 
-#[cfg(test)]
+/// The session entries for a snapshot without a negotiated protocol version.
 pub fn sessions(work: &WorkSnapshot) -> Vec<SessionEntry> {
     sessions_with_questions(work, false)
 }
