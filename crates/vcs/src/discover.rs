@@ -1,6 +1,6 @@
 //! Which worktree and repository a directory lies in, as git names them.
 
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::time::Duration;
 
 use tsumugi_model::Worktree;
@@ -101,19 +101,85 @@ pub async fn common_dir(dir: &Path) -> Option<PathBuf> {
 /// lies in a linked worktree, whose `.git` is a file naming its own git
 /// directory.
 pub fn linked_common_dir(dir: &Path) -> Option<PathBuf> {
-    let dot_git = dir
-        .ancestors()
+    let dot_git = dot_git(dir)?;
+    let git = git_pointer(&dot_git)?;
+    tsumugi_sys::fs::canonicalize(shared_git_dir(&git)).ok()
+}
+
+fn dot_git(dir: &Path) -> Option<PathBuf> {
+    dir.ancestors()
         .map(|ancestor| ancestor.join(".git"))
-        .find(|candidate| candidate.exists())?;
-    let pointer = std::fs::read_to_string(&dot_git).ok()?;
-    let gitdir = dot_git
-        .parent()?
-        .join(pointer.trim().strip_prefix("gitdir:")?.trim());
-    let common = match std::fs::read_to_string(gitdir.join("commondir")) {
-        Ok(relative) => gitdir.join(relative.trim()),
-        Err(_) => gitdir,
+        .find(|candidate| candidate.exists())
+}
+
+fn git_pointer(dot_git: &Path) -> Option<PathBuf> {
+    let pointer = metadata_text(dot_git)?;
+    let git = pointer.trim().strip_prefix("gitdir:")?.trim();
+    Some(dot_git.parent()?.join(git))
+}
+
+fn shared_git_dir(git: &Path) -> PathBuf {
+    match metadata_text(&git.join("commondir")) {
+        Some(relative) => git.join(relative.trim()),
+        None => git.to_path_buf(),
+    }
+}
+
+fn metadata_text(path: &Path) -> Option<String> {
+    let metadata = std::fs::metadata(path).ok()?;
+    // These are paths or a ref, small enough to read on the watcher's beat.
+    if !metadata.is_file() || metadata.len() > 128 * 1024 {
+        return None;
+    }
+    std::fs::read_to_string(path).ok()
+}
+
+type FileStamp = (u64, Option<std::time::SystemTime>);
+
+fn file_stamp(path: &Path) -> Option<FileStamp> {
+    let metadata = std::fs::metadata(path).ok().filter(|m| m.is_file())?;
+    Some((metadata.len(), metadata.modified().ok()))
+}
+
+/// The worktree's Git metadata and its current ref, observed without Git.
+/// Unstaged edits can leave all of it unchanged.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RepositoryStamp {
+    git_dir: PathBuf,
+    common_dir: PathBuf,
+    index: Option<FileStamp>,
+    head: (String, Option<FileStamp>),
+    packed_refs: Option<FileStamp>,
+    branch: Option<FileStamp>,
+}
+
+pub fn repository_stamp(dir: &Path) -> Option<RepositoryStamp> {
+    let dot_git = dot_git(dir)?;
+    let git_dir = if dot_git.is_dir() {
+        dot_git
+    } else {
+        git_pointer(&dot_git)?
     };
-    tsumugi_sys::fs::canonicalize(common).ok()
+    let common_dir = shared_git_dir(&git_dir);
+    let head_path = git_dir.join("HEAD");
+    let head = metadata_text(&head_path)?;
+    let branch = head.trim().strip_prefix("ref:").and_then(|name| {
+        let name = Path::new(name.trim());
+        if !name.starts_with("refs")
+            || !name.components().all(|c| matches!(c, Component::Normal(_)))
+        {
+            return None;
+        }
+        file_stamp(&common_dir.join(name))
+    });
+    Some(RepositoryStamp {
+        index: file_stamp(&git_dir.join("index")),
+        head: (head, file_stamp(&head_path)),
+        packed_refs: file_stamp(&common_dir.join("packed-refs")),
+        branch,
+        git_dir,
+        common_dir,
+    })
 }
 
 #[cfg(test)]

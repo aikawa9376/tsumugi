@@ -239,7 +239,7 @@ mod tests {
                 conversations: ["viewed".into()].into(),
                 ..Default::default()
             },
-            session: None,
+            ..Default::default()
         };
         let seen = [window(&["a"]), window(&["b", "a"]), window(&[])];
         assert_eq!(

@@ -1,11 +1,13 @@
 //! The subagents a session runs, read from the transcript Claude Code writes
 //! of its conversation and from the one it writes of each subagent.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
+use std::hash::{Hash, Hasher};
 use std::path::{Path, PathBuf};
 
 use serde_json::Value;
 
+use crate::tail::file_stamp;
 use crate::time::epoch_ms;
 
 pub use tsumugi_model::subagents::*;
@@ -261,8 +263,8 @@ pub struct Subagents {
     /// Where Claude Code keeps the session's subagents' transcripts.
     dir: PathBuf,
     found: Collector,
-    /// Each subagent's steps, by its id, with how long its transcript was.
-    steps: HashMap<String, (u64, Vec<Step>)>,
+    /// Each shown subagent's steps and the file stamp they were read at.
+    steps: BTreeMap<String, (Option<u64>, Vec<Step>)>,
 }
 
 impl Subagents {
@@ -271,7 +273,7 @@ impl Subagents {
         Subagents {
             dir: transcript.with_extension("").join("subagents"),
             found: Collector::default(),
-            steps: HashMap::new(),
+            steps: BTreeMap::new(),
         }
     }
 
@@ -279,19 +281,29 @@ impl Subagents {
         self.found.feed(v);
     }
 
-    /// Read again the transcript of each subagent listed that grew; whether
-    /// any did.
+    fn path(&self, id: &str) -> PathBuf {
+        self.dir.join(format!("agent-{id}.jsonl"))
+    }
+
+    pub(super) fn stamp(&self, stamp: &mut impl Hasher) {
+        for id in self.steps.keys() {
+            id.hash(stamp);
+            file_stamp(&self.path(id)).hash(stamp);
+        }
+    }
+
+    /// Read again each listed subagent's transcript that changed.
     pub fn look(&mut self) -> bool {
         let mut changed = false;
-        let mut kept = HashMap::new();
+        let mut kept = BTreeMap::new();
         for id in self.found.agents().into_iter().filter_map(|a| a.id) {
-            let path = self.dir.join(format!("agent-{id}.jsonl"));
-            let len = std::fs::metadata(&path).map_or(0, |m| m.len());
+            let path = self.path(&id);
+            let stamp = file_stamp(&path);
             let entry = match self.steps.remove(&id) {
-                Some(seen) if seen.0 == len => seen,
+                Some(seen) if seen.0 == stamp => seen,
                 _ => {
                     changed = true;
-                    (len, steps_at(&path))
+                    (stamp, steps_at(&path))
                 }
             };
             kept.insert(id, entry);
