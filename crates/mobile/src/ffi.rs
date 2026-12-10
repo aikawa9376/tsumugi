@@ -233,6 +233,20 @@ pub fn max_prompt_image_bytes() -> u32 {
     link::MAX_PROMPT_IMAGE_BYTES
 }
 
+/// A file of any kind attached to a message or an issue, as the phone read
+/// it. Its bytes are uploaded to the work machine, which names the path.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct PromptFile {
+    pub name: String,
+    pub bytes: Vec<u8>,
+}
+
+/// The most bytes of a file the work machine takes in one upload.
+#[uniffi::export]
+pub fn max_prompt_file_bytes() -> u32 {
+    link::MAX_PROMPT_FILE_BYTES
+}
+
 #[derive(Debug, uniffi::Record)]
 pub struct OutgoingPrompt {
     pub generation: String,
@@ -241,6 +255,8 @@ pub struct OutgoingPrompt {
     pub wait: Option<u64>,
     pub text: String,
     pub images: Vec<PromptImage>,
+    /// Uploaded when the message is sent; their paths end the message.
+    pub files: Vec<PromptFile>,
 }
 
 #[derive(Debug, uniffi::Record)]
@@ -1253,6 +1269,7 @@ impl Phone {
             &route.identity,
             request,
             &issue.images,
+            &issue.files,
             || {
                 watch
                     .route_for_issue(&generation, &issue)
@@ -1295,6 +1312,7 @@ impl Phone {
             title,
             change.body.clone(),
             &change.images,
+            &change.files,
             || {
                 watch
                     .route_for_edit(&generation, &change.id)
@@ -1372,6 +1390,7 @@ impl Phone {
             wait,
             text,
             images,
+            files,
         } = &prompt;
         let wait = *wait;
         let not_sent = |why: &str| ReplyOutcome::NotSent { why: why.into() };
@@ -1381,7 +1400,7 @@ impl Phone {
         let Some(kind) = Agent::parse(agent) else {
             return not_sent("the session's agent cannot take the message");
         };
-        if text.trim().is_empty() && images.is_empty() {
+        if text.trim().is_empty() && images.is_empty() && files.is_empty() {
             return not_sent("the message is empty");
         }
         let reply = wait.map(|wait| ReplyKey {

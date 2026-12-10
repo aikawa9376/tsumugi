@@ -173,6 +173,7 @@ async fn through_gateway(
             wait: Some(7),
             text: String::new(),
             images,
+            files: Vec::new(),
         };
         let mut checks = 0;
         send_prompt(&remote, &identity, &prompt, Agent::Codex, || {

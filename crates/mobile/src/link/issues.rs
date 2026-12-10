@@ -7,25 +7,32 @@ use tsumugi_model::references::with_references;
 use tsumugi_net::Remote;
 use tsumugi_protocol::{Ask, ISSUE_DONE, ISSUE_HIDE, RemoteInfo, Request};
 
-use super::{apply, check_current, keep_image, not_sent, open_mutation, stamp, unknown};
-use crate::PromptImage;
+use super::{
+    apply, check_current, check_files, keep_files, keep_image, not_sent, open_mutation, stamp,
+    unknown,
+};
 use crate::issues::IssueMove;
 use crate::reply::{Outcome, settled};
+use crate::{PromptFile, PromptImage};
 
 /// Save `issue` once, however often the same one is sent again: the work host
 /// keeps what an id was first saved with, and refuses the id for any other
 /// request. `images` are kept on the work machine first, each confirmed, and
-/// their paths are named below the issue's words. `Sent` says it was saved.
+/// their paths are named below the issue's words, followed by those of `files`,
+/// kept to outlast the issue's request. `Sent` says it was saved.
 pub async fn create_issue(
     remote: &Remote,
     identity: &RemoteInfo,
     mut issue: NewLocalIssue,
     images: &[PromptImage],
+    files: &[PromptFile],
     still_current: impl FnOnce() -> bool,
 ) -> Outcome {
     let applied = async {
         let (mut work, epoch) = open_mutation(remote, identity).await?;
-        let paths = keep_images(&mut work, identity, epoch, images).await?;
+        check_files(work.version, files)?;
+        let mut paths = keep_images(&mut work, identity, epoch, images).await?;
+        paths.extend(keep_files(&mut work, identity, epoch, files, true).await?);
         issue.body = with_references(&issue.body, &paths);
         let request = Request::Ask {
             asked: 1,
@@ -46,6 +53,7 @@ pub async fn create_issue(
 /// Give the issue `id` the title and words given, with the paths of `images`,
 /// kept first, named below the words. Setting the same words twice leaves
 /// them as one setting does, so asking again is safe.
+#[allow(clippy::too_many_arguments)]
 pub async fn edit_issue(
     remote: &Remote,
     identity: &RemoteInfo,
@@ -53,11 +61,14 @@ pub async fn edit_issue(
     title: String,
     body: String,
     images: &[PromptImage],
+    files: &[PromptFile],
     still_current: impl FnOnce() -> bool,
 ) -> Outcome {
     let applied = async {
         let (mut work, epoch) = open_mutation(remote, identity).await?;
-        let paths = keep_images(&mut work, identity, epoch, images).await?;
+        check_files(work.version, files)?;
+        let mut paths = keep_images(&mut work, identity, epoch, images).await?;
+        paths.extend(keep_files(&mut work, identity, epoch, files, true).await?);
         let request = Request::Ask {
             asked: 1,
             ask: Box::new(Ask::EditLocalIssue {
