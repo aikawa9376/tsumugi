@@ -2,6 +2,7 @@ use super::*;
 
 mod commands;
 mod discover;
+mod history;
 mod identity;
 mod metrics;
 mod models;
@@ -241,6 +242,9 @@ impl AgentAdapter for Codex {
     ) -> Vec<tsumugi_model::Past> {
         crate::kept_in(context, past::read(&root(context, home), dir))
     }
+    fn history(&self, context: &AgentContext, home: &Path, project: &Path) -> Vec<String> {
+        history::read(&root(context, home), project)
+    }
     fn resume_args(&self, context: &AgentContext, conversation: &str) -> Option<Vec<String>> {
         let mut args = vec!["resume".into(), conversation.into()];
         args.extend(options(context));
@@ -373,6 +377,44 @@ mod tests {
                 "{hint}"
             );
         }
+    }
+
+    #[test]
+    fn history_is_read_from_the_profile_s_own_codex_home_else_the_users() {
+        let write = |root: &Path, text: &str| {
+            let dir = root.join("sessions/2026/05/31");
+            std::fs::create_dir_all(&dir).unwrap();
+            std::fs::write(
+                dir.join(format!("rollout-2026-05-31T09-09-22-{ID}.jsonl")),
+                format!(
+                    "{}\n",
+                    serde_json::json!({"type":"session_meta","payload":{"id":ID,"cwd":"/p"}})
+                ),
+            )
+            .unwrap();
+            std::fs::write(
+                root.join("history.jsonl"),
+                format!(
+                    "{}\n",
+                    serde_json::json!({"session_id": ID, "ts": 1, "text": text})
+                ),
+            )
+            .unwrap();
+        };
+        let home = tempfile::tempdir().unwrap();
+        let own = tempfile::tempdir().unwrap();
+        write(&home.path().join(".codex"), "users");
+        write(own.path(), "profile");
+        let mut context = AgentContext::builtin(Agent::Codex);
+        assert_eq!(
+            Codex.history(&context, home.path(), Path::new("/p")),
+            ["users"]
+        );
+        context.home = Some(own.path().to_path_buf());
+        assert_eq!(
+            Codex.history(&context, home.path(), Path::new("/p")),
+            ["profile"]
+        );
     }
 
     #[test]

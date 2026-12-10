@@ -70,6 +70,11 @@ A Pi session or draft offers Pi's built-in commands, and those its
 extensions, prompt templates and skills add, as Pi lists them for the
 login its profile runs in.
 
+An Antigravity session or draft offers Antigravity's built-in commands, and
+the skills it finds for the directory, in the workspace and in the user's own
+folders, as slash commands. Antigravity does not list its commands without
+saving a conversation, so Tsumugi reads those files itself and never asks it.
+
 A Claude Code session or draft offers Claude Code's commands, the account's own
 skills and plugins among them, as Claude Code lists them for where the shown
 session runs or a draft would start. Until

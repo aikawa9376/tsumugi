@@ -75,7 +75,7 @@ conversation, including after switching conversations in Codex.
 For a Codex session already running when Tsumugi was updated, run
 `/title app-name thread-id` in Codex to have the details panel list them.
 
-Codex prompt history in the embedded prompt is not available. Codex menus, approvals and questions take keys
+A Codex session's prompt history is the prompts sent in its directory, as the profile's Codex keeps them. Codex menus, approvals and questions take keys
 directly while they are open. Use Codex's own interface for its commands and
 menus:
 `Ctrl-g i` passes keys through until `Esc`. Renaming in Tsumugi changes the
