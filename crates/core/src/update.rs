@@ -347,6 +347,10 @@ pub fn update(state: &mut ViewState, msg: Msg) -> Vec<Effect> {
         Msg::DetailsTab(tab) => details::show_tab(&mut state.details, tab),
         Msg::DetailsTabStep(delta) => details::step_tab(&mut state.details, delta),
         Msg::DetailsShowComponent(c) => details::show_component(&mut state.details, c),
+        Msg::OpenWorktreeCleanup { environment, path } => crate::worktree::cleanup_open(
+            state,
+            &crate::tree::nav::Item::Worktree(environment, path),
+        ),
         Msg::DetailsKey(details::Key::Discard) => overlay::ask_discard(state),
         Msg::DetailsKey(details::Key::Amend) => overlay::ask_rewrite(state, true),
         Msg::DetailsKey(details::Key::ForcePush) => overlay::ask_rewrite(state, false),
@@ -602,6 +606,12 @@ pub fn update(state: &mut ViewState, msg: Msg) -> Vec<Effect> {
         Msg::Slept { result } => crate::worktree::slept(state, result),
         Msg::CleanupKey(key) => crate::worktree::cleanup_key(state, &key),
         Msg::CleanupToggle(at) => crate::worktree::cleanup_toggle(state, at),
+        Msg::CleanupPin(at) => crate::worktree::cleanup_pin(state, at),
+        Msg::CleanupPinned {
+            environment,
+            path,
+            result,
+        } => crate::worktree::cleanup_pinned(state, &environment, &path, result),
         Msg::CleanupRead {
             environment,
             repository,

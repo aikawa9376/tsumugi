@@ -428,6 +428,11 @@ pub enum Ask {
     Review {
         worktree: PathBuf,
     },
+    /// Read readiness facts of this worktree or task folder from a host that
+    /// speaks [`crate::READINESS`].
+    Readiness {
+        worktree: PathBuf,
+    },
     /// Change the review comments kept for a worktree; answered as `Review`
     /// is, after the change.
     ChangeReview {
@@ -611,6 +616,12 @@ pub enum Ask {
     /// the main checkout left out, with what is weighed before deleting each.
     CleanupEntries {
         repository: PathBuf,
+    },
+    /// Set or remove Tsumugi's Git lock on a linked worktree. A client can
+    /// ask this of a host that speaks [`crate::WORKTREE_PIN`].
+    SetWorktreePinned {
+        path: PathBuf,
+        pinned: bool,
     },
     /// Delete the worktree at `path`; one with changes only when `force`,
     /// and its branch as `branch` says.
@@ -898,6 +909,7 @@ fn is_yes(on: &bool) -> bool {
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Answer {
     PhoneLogin(crate::PhoneLoginProgress),
+    Readiness(ReadinessRead),
     PhoneLoginProfiles {
         profiles: Vec<crate::PhoneLoginProfile>,
     },
@@ -1078,6 +1090,49 @@ pub enum Answer {
     /// It failed, for this reason, said to the user.
     Failed {
         text: String,
+    },
+}
+
+/// Readiness facts that live on the work host and are read on demand.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReadinessRead {
+    /// None when the repository has no gate or its status could not be read.
+    pub gate: Option<GateRead>,
+    /// None when the local review could not be read.
+    pub local_review: Option<LocalReview>,
+    /// The task's worktrees with commits ahead of their bases, when known.
+    pub unmerged_worktrees: Option<Vec<UnmergedWorktree>>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UnmergedWorktree {
+    pub path: PathBuf,
+    pub repository: PathBuf,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GateRead {
+    pub commit: String,
+    pub status: GateStatus,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LocalReview {
+    pub open: usize,
+    /// The change the first open comment belongs to, if there is one.
+    pub first: Option<tsumugi_model::repository::Rev>,
+}
+
+/// How the latest gate run of the worktree's current commit stands.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GateStatus {
+    NeverRun,
+    Queued,
+    Running,
+    Passed,
+    Failed {
+        terminal: Option<tsumugi_model::TerminalResourceId>,
     },
 }
 

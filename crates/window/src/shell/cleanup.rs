@@ -17,10 +17,12 @@ pub(crate) fn CleanupDialog() -> Element {
     let Some(cleanup) = app.overlays.read().cleanup.clone() else {
         return rsx! {};
     };
-    let hints = hints::cleanup(&app.chrome.read().keymap);
+    let pins_supported = cleanup.pins_supported(&app.hosts.read());
+    let hints = hints::cleanup(&app.chrome.read().keymap, pins_supported);
     let now = tsumugi_model::time::now_ms() / 1000;
     let chosen = cleanup.chosen();
     let reclaimed = cleanup_size(cleanup.reclaimed());
+    let large_finished = cleanup.large_finished_bytes();
     let rows = cleanup.rows().to_vec();
     rsx! {
         Dialog {
@@ -29,6 +31,11 @@ pub(crate) fn CleanupDialog() -> Element {
             icon: Icon::Trash,
             title: "Clean up the worktrees of {cleanup.project}",
             label: "Clean up worktrees",
+            if large_finished > 0 {
+                div { class: "composer-label cleanup-size-warning",
+                    "Large finished worktrees use {cleanup_size(large_finished)}"
+                }
+            }
             div { class: "list-rows",
                 if let Some(why) = cleanup.failed() {
                     ListRow { kind: "dim", "The worktrees could not be listed: {why}" }
@@ -49,11 +56,19 @@ pub(crate) fn CleanupDialog() -> Element {
                         });
                         let facts = row.facts(now).join(" · ");
                         let mark = if row.selected { "[x]" } else if row.choosable() { "[ ]" } else { "[-]" };
+                        let pin_label = if row.entry.standing.pinned { "Unpin" } else { "Pin" };
                         rsx! {
                             ListRow {
                                 key: "{row.entry.path.display()}",
+                                kind: if row.large_finished() { "cleanup-size-warning" } else { "" },
                                 selected: i == cleanup.cursor,
                                 onclick: move |_| app.dispatch(Msg::CleanupToggle(i)),
+                                oncontextmenu: move |e: MouseEvent| {
+                                    e.prevent_default();
+                                    if pins_supported {
+                                        app.dispatch(Msg::CleanupPin(i));
+                                    }
+                                },
                                 span { class: "cleanup-box", "{mark}" }
                                 PlaceMark { icon: Icon::GitBranch }
                                 span { class: "list-row-name",
@@ -61,6 +76,19 @@ pub(crate) fn CleanupDialog() -> Element {
                                     span { class: "picker-place", "{row.entry.path.display()}" }
                                 }
                                 span { class: "list-row-meta", "{facts}" }
+                                if pins_supported && row.can_pin() {
+                                    button {
+                                        r#type: "button",
+                                        class: "button cleanup-pin",
+                                        aria_label: "{pin_label} {name}",
+                                        disabled: row.pin_pending,
+                                        onclick: move |e| {
+                                            e.stop_propagation();
+                                            app.dispatch(Msg::CleanupPin(i));
+                                        },
+                                        "{pin_label}"
+                                    }
+                                }
                             }
                         }
                     }

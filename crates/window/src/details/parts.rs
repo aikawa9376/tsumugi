@@ -133,6 +133,7 @@ pub(super) fn PartView(
     };
     match part.placed.component {
         Component::Session => rsx! { SessionHead { live_input_ms, now_ms } },
+        Component::Readiness => rsx! { super::readiness::ReadinessView {} },
         Component::Change => rsx! { ChangeLine {} },
         Component::Timeline => {
             let has_session = {

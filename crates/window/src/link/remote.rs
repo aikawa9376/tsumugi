@@ -475,8 +475,11 @@ impl Keep {
         let Connection {
             mut events,
             mut requests,
+            hello,
             ..
         } = connection;
+        let reads_readiness = tsumugi_protocol::agree(SPOKEN, &hello.speaks)
+            .is_some_and(|version| version >= tsumugi_protocol::READINESS);
         for request in std::iter::once(&Request::Hello {
             versions: SPOKEN.to_vec(),
         })
@@ -533,7 +536,13 @@ impl Keep {
                         }
                         if request.mutates() { self.shared.change(request, prompt, self.waiting.clone()); continue; }
                         shown.note(&request);
-                        if let Request::Ask { asked, .. } = &request {
+                        if let Request::Ask { asked, ask } = &request {
+                            if matches!(ask.as_ref(), tsumugi_protocol::Ask::Readiness { .. }) && !reads_readiness {
+                                if let Some(waiting) = lock(&self.waiting).remove(asked) {
+                                    let _ = waiting.send(Answer::Failed { text: "The work host cannot read readiness".into() });
+                                }
+                                continue;
+                            }
                             if pending.len() >= 32 {
                                 if let Some(waiting) = lock(&self.waiting).remove(asked) { let _ = waiting.send(Answer::Failed { text: "Too many remote reads are pending".into() }); }
                                 continue;

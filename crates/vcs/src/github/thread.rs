@@ -130,6 +130,7 @@ async fn graphql(root: &Path, owner: &str, name: &str, number: u64) -> Result<St
 fn merge(thread: &mut Thread, texts: &mut Vec<Text>, graph: Graph) {
     thread.pull_id = graph.id;
     thread.merge = Some(graph.merge);
+    thread.open_review_threads = graph.open_review_threads;
     for file in &mut thread.files {
         file.viewed = graph.viewed.contains(&file.path);
     }
@@ -337,6 +338,7 @@ fn read(
         checks: Vec::new(),
         pull_id: String::new(),
         merge: None,
+        open_review_threads: None,
     };
     Ok((thread, texts))
 }
@@ -368,6 +370,7 @@ struct Graph {
     /// Each thread as the posts of its comments, with the text each is
     /// drawn from.
     threads: Vec<(Vec<Post>, Vec<Text>)>,
+    open_review_threads: Option<usize>,
     /// What its merging depends on: of the pull request, and of the
     /// repository's settings that `gh repo view` also tells.
     merge: Merge,
@@ -384,7 +387,7 @@ fn method_of(name: &str) -> Option<Method> {
 }
 
 /// The query for a [`Graph`].
-const GRAPH_QUERY: &str = "query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){mergeCommitAllowed squashMergeAllowed rebaseMergeAllowed viewerDefaultMergeMethod viewerPermission pullRequest(number:$number){id reviewDecision mergeable mergeStateStatus autoMergeRequest{mergeMethod} files(first:100){nodes{path viewerViewedState}} reviewThreads(first:100){nodes{id isResolved isOutdated path line comments(first:50){nodes{id body bodyHTML createdAt author{login} reactionGroups{content reactors{totalCount}}}}}}}}}";
+const GRAPH_QUERY: &str = "query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){mergeCommitAllowed squashMergeAllowed rebaseMergeAllowed viewerDefaultMergeMethod viewerPermission pullRequest(number:$number){id reviewDecision mergeable mergeStateStatus autoMergeRequest{mergeMethod} files(first:100){nodes{path viewerViewedState}} reviewThreads(first:100){totalCount nodes{id isResolved isOutdated path line comments(first:50){nodes{id body bodyHTML createdAt author{login} reactionGroups{content reactors{totalCount}}}}}}}}}";
 
 /// A [`Graph`] from what the query answered.
 fn graph(out: &str) -> Result<Graph, String> {
@@ -422,6 +425,13 @@ fn graph(out: &str) -> Result<Graph, String> {
         nodes: Vec<T>,
     }
     #[derive(Deserialize)]
+    struct Threads {
+        #[serde(rename = "totalCount")]
+        total: Option<usize>,
+        #[serde(default)]
+        nodes: Vec<Threaded>,
+    }
+    #[derive(Deserialize)]
     struct PullGraph {
         id: String,
         #[serde(rename = "reviewDecision")]
@@ -433,7 +443,7 @@ fn graph(out: &str) -> Result<Graph, String> {
         auto: Option<Auto>,
         files: Nodes<File>,
         #[serde(rename = "reviewThreads")]
-        threads: Nodes<Threaded>,
+        threads: Threads,
     }
     #[derive(Deserialize)]
     struct File {
@@ -531,6 +541,13 @@ fn graph(out: &str) -> Result<Graph, String> {
         "EYES" => Some("eyes"),
         _ => None,
     };
+    let open_review_threads = (pull.threads.total == Some(pull.threads.nodes.len())).then(|| {
+        pull.threads
+            .nodes
+            .iter()
+            .filter(|thread| !thread.resolved)
+            .count()
+    });
     let threads = pull
         .threads
         .nodes
@@ -586,6 +603,7 @@ fn graph(out: &str) -> Result<Graph, String> {
             .map(|f| f.path)
             .collect(),
         threads,
+        open_review_threads,
         merge,
     })
 }
@@ -1114,6 +1132,23 @@ mod tests {
         assert_eq!(thread.merge, None);
         merge(&mut thread, &mut texts, graph(GRAPH).unwrap());
         assert!(thread.merge.is_some());
+    }
+
+    #[test]
+    fn readiness_gets_an_unresolved_count_only_when_the_entire_review_thread_list_was_read() {
+        let (mut thread, mut texts) = read(PULL_ISSUE, Some(PULL), "", "").unwrap();
+        assert_eq!(thread.open_review_threads, None);
+        let mut answer: serde_json::Value = serde_json::from_str(GRAPH).unwrap();
+        let reviews = &mut answer["data"]["repository"]["pullRequest"]["reviewThreads"];
+        reviews["totalCount"] = 1.into();
+        reviews["nodes"][0]["isResolved"] = false.into();
+        merge(&mut thread, &mut texts, graph(&answer.to_string()).unwrap());
+        // The fixture has two comments in one thread.
+        assert_eq!(thread.open_review_threads, Some(1));
+
+        answer["data"]["repository"]["pullRequest"]["reviewThreads"]["totalCount"] = 2.into();
+        merge(&mut thread, &mut texts, graph(&answer.to_string()).unwrap());
+        assert_eq!(thread.open_review_threads, None);
     }
 
     #[test]

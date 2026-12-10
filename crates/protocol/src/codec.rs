@@ -192,6 +192,71 @@ mod tests {
     }
 
     #[test]
+    fn readiness_reads_round_trip_without_marking_a_mutation() {
+        use crate::{
+            Answer, Ask, GateRead, GateStatus, LocalReview, ReadinessRead, UnmergedWorktree,
+        };
+        let ask = Ask::Readiness {
+            worktree: "/task/api".into(),
+        };
+        assert!(!ask.mutates());
+        round_trips(Request::Ask {
+            asked: 9,
+            ask: Box::new(ask),
+        });
+        round_trips(Event::Answer {
+            asked: 9,
+            answer: Answer::Readiness(ReadinessRead {
+                gate: Some(GateRead {
+                    commit: "abc".into(),
+                    status: GateStatus::Failed {
+                        terminal: Some(tsumugi_model::TerminalResourceId::new()),
+                    },
+                }),
+                local_review: Some(LocalReview {
+                    open: 1,
+                    first: Some(Rev::WorkingCopy),
+                }),
+                unmerged_worktrees: None,
+            }),
+        });
+        round_trips(Event::Answer {
+            asked: 10,
+            answer: Answer::Readiness(ReadinessRead {
+                unmerged_worktrees: Some(vec![UnmergedWorktree {
+                    path: "/task/api".into(),
+                    repository: "/repo/api".into(),
+                }]),
+                ..ReadinessRead::default()
+            }),
+        });
+    }
+
+    #[test]
+    fn worktree_pin_asks_carry_the_desired_state_and_are_mutations() {
+        for pinned in [true, false] {
+            let ask = crate::Ask::SetWorktreePinned {
+                path: "/w-wt/keep".into(),
+                pinned,
+            };
+            assert!(ask.mutates());
+            round_trips(Request::Ask {
+                asked: 24,
+                ask: Box::new(ask),
+            });
+        }
+    }
+
+    #[test]
+    fn an_older_cleanup_row_keeps_its_git_lock_without_a_pin() {
+        let standing = crate::decode::<tsumugi_model::WorktreeStanding>(
+            r#"{"branch":"keep","changed":0,"unpushed":0,"unmerged":0,"locked":true,"main":false}"#,
+        )
+        .unwrap();
+        assert!(standing.locked && !standing.pinned);
+    }
+
+    #[test]
     fn the_waits_are_told_with_or_without_the_replies_among_them() {
         // What a host that does not judge sends, and what an older reader
         // makes of what one that does.

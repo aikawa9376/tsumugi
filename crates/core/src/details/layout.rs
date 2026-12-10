@@ -28,6 +28,8 @@ pub enum Component {
     /// took input, and where it runs: its branch and checkout, how the
     /// branch stands against its base, its machine and who opened it.
     Session,
+    /// The checks that show whether the branch or task is ready to merge.
+    Readiness,
     /// The change the worktree is on, which opens the files it changes.
     Change,
     /// The task trees the session's agent recorded; folded, a summary of the
@@ -169,6 +171,7 @@ impl Component {
     pub const ALL: &[Component] = &[
         Component::Section,
         Component::Session,
+        Component::Readiness,
         Component::Change,
         Component::Timeline,
         Component::Running,
@@ -216,6 +219,7 @@ impl Component {
         match self {
             Component::Section => "section",
             Component::Session => "session",
+            Component::Readiness => "readiness",
             Component::Change => "change",
             Component::Timeline => "timeline",
             Component::Running => "running",
@@ -264,6 +268,7 @@ impl Component {
         match self {
             Component::Section => "Section heading",
             Component::Session => "Session",
+            Component::Readiness => "Readiness",
             Component::Change => "Current change",
             Component::Timeline => "Timeline",
             Component::Running => "Running",
@@ -337,6 +342,9 @@ impl Component {
             Component::Files => "The files the session wrote, edited, read or named.",
             Component::Pinned => "The paths and addresses the user keeps in the project.",
             Component::Changes => "The current change's description and its files.",
+            Component::Readiness => {
+                "Merge readiness from the branch, gate, pull request and reviews."
+            }
             Component::TurnSnapshots => "The file states the session can compare and rewind to.",
             Component::Log => "The changes that lead to the worktree, as a graph.",
             Component::Prompts => "The prompts sent to the session, newest first.",
@@ -397,6 +405,7 @@ impl Component {
             Component::Files => Icon::File,
             Component::Pinned => Icon::Folder,
             Component::Changes => Icon::FileDiff,
+            Component::Readiness => Icon::Eye,
             Component::TurnSnapshots => Icon::Clock,
             Component::Log => Icon::GitCommit,
             Component::Prompts => Icon::Send,
@@ -445,7 +454,8 @@ impl Component {
             | Component::Links
             | Component::Files
             | Component::Pinned => Kind::Resources,
-            Component::Changes
+            Component::Readiness
+            | Component::Changes
             | Component::TurnSnapshots
             | Component::Log
             | Component::History
@@ -919,6 +929,7 @@ impl Surface {
                     "Overview",
                     Icon::LayoutDashboard,
                     &[
+                        p(C::Readiness),
                         p(C::Session),
                         p(C::Change),
                         p(C::Github),
@@ -1277,6 +1288,23 @@ mod tests {
     }
 
     #[test]
+    fn readiness_is_a_window_component_and_appears_first_in_the_default_overview() {
+        let layout = parse("[[session.tabs]]\ntitle = 'Code'\ncomponents = ['readiness']").unwrap();
+        assert_eq!(
+            layout.surface(Subject::Session).tabs[0].components[0].component,
+            Component::Readiness
+        );
+        for subject in ["environment", "github"] {
+            let text = format!("[[{subject}.tabs]]\ntitle = 'Code'\ncomponents = ['readiness']");
+            assert!(parse(&text).is_err());
+        }
+        assert_eq!(
+            Surface::session().tabs[0].components[0].component,
+            Component::Readiness
+        );
+    }
+
+    #[test]
     fn a_layout_left_unset_is_the_one_tsumugi_ships() {
         let layout = parse("").unwrap();
         assert_eq!(layout.surface(Subject::Session), Surface::session());
@@ -1426,18 +1454,32 @@ components = ["timeline"]
                 .map(|p| p.component.name())
                 .collect()
         };
-        s.shift(Slot::Tab(0), 4, -2);
+        s.shift(Slot::Tab(0), 5, -2);
         assert_eq!(
             names(&s),
             [
-                "session", "change", "running", "github", "timeline", "ports", "about"
+                "readiness",
+                "session",
+                "change",
+                "running",
+                "github",
+                "timeline",
+                "ports",
+                "about"
             ]
         );
         s.shift(Slot::Tab(0), 0, 9);
         assert_eq!(
             names(&s),
             [
-                "change", "running", "github", "timeline", "ports", "about", "session"
+                "session",
+                "change",
+                "running",
+                "github",
+                "timeline",
+                "ports",
+                "about",
+                "readiness"
             ]
         );
     }

@@ -6,11 +6,13 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use tsumugi_model::config::UsageSettings;
+use tsumugi_model::github::Checks;
 use tsumugi_model::links::{Kind as LinkKind, Link, Links};
-use tsumugi_model::repository::{Change, Rev, Spot};
-use tsumugi_model::{ConversationStats, EnvironmentId, Note, Process, Session};
+use tsumugi_model::repository::{Branch, Change, Rev, Spot};
+use tsumugi_model::{ConversationStats, EnvironmentId, Note, Process, Session, TerminalResourceId};
 use tsumugi_protocol::{
-    Account, AgentFacts, DetailsWork, RepositorySight, Seq, SessionRead, Sight, WorkSnapshot,
+    Account, AgentFacts, DetailsWork, GateStatus, ReadinessRead, RepositorySight, Seq, SessionRead,
+    Sight, UnmergedWorktree, WorkSnapshot,
 };
 
 use super::{
@@ -27,6 +29,9 @@ use crate::settings::DetailsSettings;
 use crate::tree::nav::Item;
 use tsumugi_model::timeline::{Status, Timeline};
 use tsumugi_model::usage::ShownLimits;
+
+#[cfg(test)]
+mod readiness_tests;
 
 /// What the window shows that the details panel reads by.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -695,6 +700,261 @@ pub fn conflicts(details: &Details, work: Option<Work<'_>>) -> Vec<Change> {
         Some(Listing::Files(files)) => files.into_iter().filter(Change::is_conflicted).collect(),
         _ => Vec::new(),
     }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CheckTone {
+    Blocker,
+    Warning,
+    Okay,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ReadinessAction {
+    Changes,
+    Gate(TerminalResourceId),
+    GithubChecks(Vec<String>),
+    LocalReview,
+    GithubReview,
+    Cleanup(PathBuf),
+}
+
+pub struct ReadinessRow {
+    pub label: &'static str,
+    pub text: String,
+    pub tone: CheckTone,
+    pub action: Option<ReadinessAction>,
+}
+
+#[derive(Default)]
+pub struct Readiness {
+    pub rows: Vec<ReadinessRow>,
+}
+
+#[derive(Default)]
+struct ReadinessFacts<'a> {
+    files: Option<&'a [Change]>,
+    branch: Option<&'a Branch>,
+    gate: Option<&'a GateStatus>,
+    github_checks: Option<&'a Checks>,
+    local_comments: Option<usize>,
+    github_threads: Option<usize>,
+    task: Option<&'a [UnmergedWorktree]>,
+}
+
+impl Readiness {
+    pub fn summary(&self) -> Option<(CheckTone, String)> {
+        use CheckTone::{Blocker, Okay, Warning};
+        if self.rows.is_empty() {
+            return None;
+        }
+        let blockers = self.rows.iter().filter(|row| row.tone == Blocker).count();
+        let warnings = self.rows.iter().filter(|row| row.tone == Warning).count();
+        match (blockers, warnings) {
+            (0, 0) => Some((Okay, "Ready to merge".into())),
+            (0, w) => Some((Warning, quantity(w, "warning"))),
+            (b, 0) => Some((Blocker, quantity(b, "blocker"))),
+            (b, w) => Some((
+                Blocker,
+                format!("{}, {}", quantity(b, "blocker"), quantity(w, "warning")),
+            )),
+        }
+    }
+
+    fn from_facts(facts: ReadinessFacts<'_>) -> Self {
+        use CheckTone::{Blocker, Okay, Warning};
+        use ReadinessAction::{Changes, Cleanup, GithubChecks, GithubReview, LocalReview};
+        let mut rows = Vec::new();
+        let mut push = |label, text, tone, action| {
+            rows.push(ReadinessRow {
+                label,
+                text,
+                tone,
+                action,
+            })
+        };
+        let conflicts = facts
+            .files
+            .map(|files| files.iter().filter(|file| file.is_conflicted()).count());
+        if let Some(files) = facts.files {
+            let untracked = files.iter().filter(|file| file.status == "??").count();
+            let changed = files.len() - untracked - conflicts.unwrap_or_default();
+            let (text, tone) = match (changed + untracked, conflicts) {
+                (0, Some(0)) => ("Clean".into(), Okay),
+                (0, _) => ("No other changes".into(), Okay),
+                _ => (format!("{changed} changed, {untracked} untracked"), Warning),
+            };
+            push("Working copy", text, tone, Some(Changes));
+        }
+        let operation = facts.branch.and_then(|branch| branch.operation);
+        match (operation, conflicts) {
+            (Some(op), Some(n)) if n > 0 => push(
+                "Conflicts",
+                format!(
+                    "{} in progress, {}",
+                    op.name(),
+                    quantity(n, "conflicting file")
+                ),
+                Blocker,
+                Some(Changes),
+            ),
+            (Some(op), _) => push(
+                "Conflicts",
+                format!("{} in progress", op.name()),
+                Blocker,
+                Some(Changes),
+            ),
+            (_, Some(n)) if n > 0 => push(
+                "Conflicts",
+                quantity(n, "conflicting file"),
+                Blocker,
+                Some(Changes),
+            ),
+            (None, Some(0)) if facts.branch.is_some() => {
+                push("Conflicts", "None".into(), Okay, Some(Changes))
+            }
+            _ => {}
+        }
+        if let Some(branch) = facts
+            .branch
+            .filter(|branch| branch.comparison.status == tsumugi_model::repository::Compared::Ready)
+        {
+            let behind = branch.comparison.behind;
+            push(
+                "Base",
+                format!("{} behind", quantity(behind, "commit")),
+                attention(behind),
+                Some(Changes),
+            );
+        }
+        if let Some(gate) = facts.gate {
+            let (text, tone, action) = match gate {
+                GateStatus::NeverRun => ("Never run on HEAD", Warning, None),
+                GateStatus::Queued => ("Queued", Warning, None),
+                GateStatus::Running => ("Running", Warning, None),
+                GateStatus::Passed => ("Passed", Okay, None),
+                GateStatus::Failed { terminal } => {
+                    ("Failed", Blocker, terminal.map(ReadinessAction::Gate))
+                }
+            };
+            push("Gate", text.into(), tone, action);
+        }
+        if let Some((checks, standing)) = facts
+            .github_checks
+            .and_then(|checks| checks.standing().map(|standing| (checks, standing)))
+        {
+            use tsumugi_model::github::Standing;
+            let (text, tone) = match standing {
+                Standing::Failed => (format!("{} failed", checks.failed), Blocker),
+                Standing::Pending => (format!("{} pending", checks.pending), Warning),
+                Standing::Passed => (format!("{} passed", checks.passed), Okay),
+            };
+            push(
+                "GitHub checks",
+                text,
+                tone,
+                Some(GithubChecks(checks.failing.clone())),
+            );
+        }
+        if let Some(n) = facts.local_comments {
+            push(
+                "Local review",
+                format!("{} open", quantity(n, "comment")),
+                attention(n),
+                Some(LocalReview),
+            );
+        }
+        if let Some(n) = facts.github_threads {
+            push(
+                "GitHub review",
+                format!("{} unresolved", quantity(n, "thread")),
+                attention(n),
+                Some(GithubReview),
+            );
+        }
+        match facts.task {
+            Some([]) => push("Task worktrees", "None unmerged".into(), Okay, None),
+            Some(worktrees) => push(
+                "Task worktrees",
+                format!("{} unmerged", quantity(worktrees.len(), "worktree")),
+                Warning,
+                worktrees
+                    .iter()
+                    .min_by_key(|worktree| &worktree.path)
+                    .map(|worktree| Cleanup(worktree.repository.clone())),
+            ),
+            None => {}
+        }
+        Self { rows }
+    }
+}
+
+fn quantity(n: usize, noun: &str) -> String {
+    format!("{n} {noun}{}", if n == 1 { "" } else { "s" })
+}
+
+fn attention(n: usize) -> CheckTone {
+    if n == 0 {
+        CheckTone::Okay
+    } else {
+        CheckTone::Warning
+    }
+}
+
+/// Join the facts read for the visible worktree with the gate and review report.
+pub fn readiness(
+    details: &Details,
+    work: Option<Work<'_>>,
+    read: &ReadinessRead,
+    github_threads: Option<usize>,
+) -> Readiness {
+    use tsumugi_model::repository::Listing as Git;
+    let (Some(work), Some(path)) = (work, details.shown.worktree.as_ref()) else {
+        return Readiness::default();
+    };
+    let snapshot = work.work();
+    let git = |spot| work.details.repository(path, &spot)?.listing.as_ref().ok();
+    let working = work
+        .details
+        .repository(path, &Spot::Files(Rev::WorkingCopy));
+    let files = match working.and_then(|working| working.listing.as_ref().ok()) {
+        Some(Git::Files(files)) => Some(files.as_slice()),
+        _ => None,
+    };
+    let branch = match git(Spot::Branch) {
+        Some(Git::Branch(branch)) => Some(branch.as_ref()),
+        _ => None,
+    };
+    let github_checks = branch_pull(details, Some(snapshot)).and_then(|(root, number)| {
+        let github = crate::tree::github(Some(snapshot), &root)?;
+        let item = github.item(tsumugi_model::github::Listing::Pulls, number)?;
+        Some(&item.pull.as_ref()?.checks)
+    });
+    let head = working.and_then(|working| working.revision.as_ref());
+    let gate = read
+        .gate
+        .as_ref()
+        .filter(|gate| head.is_none_or(|head| head.id == gate.commit))
+        .map(|gate| &gate.status);
+    Readiness::from_facts(ReadinessFacts {
+        files,
+        branch,
+        gate,
+        github_checks,
+        local_comments: read.local_review.as_ref().map(|review| review.open),
+        github_threads,
+        task: read.unmerged_worktrees.as_deref(),
+    })
+}
+
+/// Whether the folder shown belongs to a project task.
+pub fn is_task_folder(work: Option<&WorkSnapshot>, folder: &Path) -> bool {
+    work.is_some_and(|work| {
+        work.tree
+            .local_issues
+            .iter()
+            .any(|issue| issue.project.is_some() && issue.dir == folder)
+    })
 }
 
 /// What a key of the index or of the remote asks: the change selected
@@ -1749,7 +2009,7 @@ pub fn pulls_wanted(details: &Details, work: Option<&WorkSnapshot>) -> Option<Pa
         && details.shown.subject() == Subject::Session
         && in_sight(details)
             .iter()
-            .any(|(p, _)| p.component.is_github());
+            .any(|(p, _)| p.component.is_github() || p.component == Component::Readiness);
     let worktree = details.shown.worktree.as_ref().filter(|_| shown)?;
     let workspace = crate::tree::listed(work).workspace_of(worktree)?;
     workspace.git.then(|| workspace.root.clone())
@@ -1815,11 +2075,12 @@ pub(crate) fn sight(details: &Details) -> Sight {
     .into_iter()
     .any(has);
     let mut spots = Vec::new();
-    if has(Component::Change) || has(Component::Changes) {
+    let readiness = has(Component::Readiness);
+    if has(Component::Change) || has(Component::Changes) || readiness {
         spots.push(Spot::Files(Rev::WorkingCopy));
     }
     // The head says what Git has not finished and the base it compares with.
-    if has(Component::Changes) || has(Component::Session) {
+    if has(Component::Changes) || has(Component::Session) || readiness {
         spots.push(Spot::Branch);
     }
     if has(Component::Log) {

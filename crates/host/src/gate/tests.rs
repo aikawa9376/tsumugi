@@ -26,6 +26,60 @@ fn words(list: &[&str]) -> Vec<String> {
     list.iter().map(ToString::to_string).collect()
 }
 
+#[tokio::test]
+async fn readiness_reads_the_gate_verdict_for_the_repository_and_commit_after_a_restart() {
+    let root = tempfile::tempdir().unwrap();
+    let gate = Gate::default();
+    let checked = key("abc");
+    let other_repository = Key {
+        primary: "/elsewhere/api".into(),
+        ..checked.clone()
+    };
+    let terminal = tsumugi_model::TerminalResourceId::new();
+    let failed = Report {
+        passed: false,
+        terminal: Some(terminal.to_string()),
+        ..passing("abc")
+    };
+    assert_eq!(gate.status(root.path(), &checked), Ok(GateStatus::NeverRun));
+    keep_status(root.path(), &checked, &Ok(failed)).unwrap();
+    assert_eq!(
+        Gate::default().status(root.path(), &checked),
+        Ok(GateStatus::Failed {
+            terminal: Some(terminal)
+        })
+    );
+    for other in [key("abcd"), other_repository] {
+        assert_eq!(gate.status(root.path(), &other), Ok(GateStatus::NeverRun));
+    }
+    keep_status(root.path(), &checked, &Ok(passing("abc"))).unwrap();
+    assert_eq!(gate.status(root.path(), &checked), Ok(GateStatus::Passed));
+}
+
+#[tokio::test]
+async fn readiness_reads_an_active_rerun_over_the_previous_gate_verdict() {
+    let root = tempfile::tempdir().unwrap();
+    let gate = Gate::default();
+    let checked = key("abc");
+    keep_status(root.path(), &checked, &Ok(passing("abc"))).unwrap();
+
+    let started = Arc::new(tokio::sync::Notify::new());
+    let release = Arc::new(tokio::sync::Notify::new());
+    let (seen, held) = (started.clone(), release.clone());
+    let run = gate.request(checked.clone(), PATIENCE, move || async move {
+        seen.notify_one();
+        held.notified().await;
+        Ok(passing("abc"))
+    });
+    let check = async {
+        started.notified().await;
+        assert_eq!(gate.status(root.path(), &checked), Ok(GateStatus::Running));
+        release.notify_one();
+    };
+    let (answer, _) = tokio::join!(run, check);
+    assert_eq!(answer.progress, Progress::Done(Ok(passing("abc"))));
+}
+
 #[test]
 fn the_failed_tests_are_read_from_what_the_common_runners_print() {
     let log = "running 3 tests\n\

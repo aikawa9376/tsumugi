@@ -16,6 +16,7 @@ use serde::Serialize;
 use tokio::sync::watch;
 use tsumugi_core::settings::RepositoryGate;
 use tsumugi_model::TerminalProgram;
+use tsumugi_protocol::{GateRead, GateStatus};
 use tsumugi_term::Daemon;
 
 use crate::execution::TerminalStartRequest;
@@ -132,6 +133,28 @@ impl Gate {
     pub fn pending(&self) -> usize {
         self.entries.lock().expect("the gate's lock").len()
     }
+
+    /// The active run takes precedence over the last verdict saved on disk.
+    fn status(&self, root: &Path, key: &Key) -> Result<GateStatus, String> {
+        let active = self
+            .entries
+            .lock()
+            .expect("the gate's lock")
+            .get(key)
+            .cloned();
+        match active.as_ref().map(|seen| seen.borrow().clone()) {
+            Some(Progress::Queued { .. }) => Ok(GateStatus::Queued),
+            Some(Progress::Running) => Ok(GateStatus::Running),
+            Some(Progress::Done(result)) => Ok(verdict(&result)),
+            None => match std::fs::read(status_path(root, key)) {
+                Ok(bytes) => serde_json::from_slice(&bytes).map_err(|error| error.to_string()),
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                    Ok(GateStatus::NeverRun)
+                }
+                Err(error) => Err(error.to_string()),
+            },
+        }
+    }
 }
 
 /// The gate of this work host.
@@ -189,6 +212,47 @@ fn tail(text: &str, lines: usize) -> String {
 /// Where the gate keeps its worktrees and the output of its runs.
 pub fn folder() -> PathBuf {
     crate::paths::data_dir().join("gate")
+}
+
+fn status_path(root: &Path, key: &Key) -> PathBuf {
+    crate::governor::folder_of(&root.join("verdicts"), &key.primary)
+        .join(format!("{}.json", key.commit))
+}
+
+fn verdict(result: &Result<Report, String>) -> GateStatus {
+    match result {
+        Ok(report) if report.passed => GateStatus::Passed,
+        Ok(report) => GateStatus::Failed {
+            terminal: report.terminal.as_deref().and_then(|id| id.parse().ok()),
+        },
+        Err(_) => GateStatus::Failed { terminal: None },
+    }
+}
+
+fn keep_status(root: &Path, key: &Key, result: &Result<Report, String>) -> Result<(), String> {
+    let path = status_path(root, key);
+    std::fs::create_dir_all(path.parent().expect("gate verdict directory"))
+        .map_err(|error| error.to_string())?;
+    let bytes = serde_json::to_vec(&verdict(result)).map_err(|error| error.to_string())?;
+    tsumugi_sys::fs::replace(path, bytes, 0o600).map_err(|error| error.to_string())
+}
+
+/// Read the current commit's central gate status for a configured repository.
+pub(crate) async fn status(dir: &Path, settings: &Settings) -> Option<GateRead> {
+    if settings.gate.repositories.is_empty() {
+        return None;
+    }
+    let primary = tsumugi_vcs::worktree::primary(dir).await.ok()?;
+    settings.gate.of(&primary)?;
+    let key = Key {
+        primary,
+        commit: tsumugi_vcs::worktree::head(dir).await.ok()?,
+    };
+    let status = self::gate().status(&folder(), &key).ok()?;
+    Some(GateRead {
+        commit: key.commit,
+        status,
+    })
 }
 
 /// What the gate command is run through: one line that keeps the output and
@@ -363,18 +427,24 @@ pub async fn ask(
     let patience =
         Duration::from_secs(wait.map_or(PATIENCE.as_secs(), |seconds| seconds.min(3600)));
     let daemon = daemon.clone();
+    let saved = key.clone();
     let answer = self::gate()
         .request(key.clone(), patience, move || async move {
-            run(
+            let root = folder();
+            let result = run(
                 &daemon,
                 &settings,
                 &gate,
                 &primary,
                 &commit,
-                &folder(),
+                &root,
                 &crate::governor::shared_root(),
             )
-            .await
+            .await;
+            if let Err(error) = keep_status(&root, &saved, &result) {
+                tracing::warn!(%error, commit = %saved.commit, "cannot keep the gate verdict");
+            }
+            result
         })
         .await;
     let mut told = told(&key, &answer);

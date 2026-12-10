@@ -1,0 +1,255 @@
+//! The worktree's merge checks and the places that show each check in full.
+
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use dioxus::prelude::*;
+use tsumugi_core::content::Tab;
+use tsumugi_core::details::{
+    CheckTone, Component, ReadinessAction, branch_pull, is_task_folder, readiness,
+};
+use tsumugi_core::msg::Msg;
+use tsumugi_model::EnvironmentId;
+use tsumugi_model::github::{Listing, Outcome, Thread};
+use tsumugi_model::repository::{Rev, Spot};
+use tsumugi_protocol::{Answer, Ask, ReadinessRead};
+
+use crate::bridge::AppCtx;
+use crate::icons::{Icon, IconView};
+
+#[component]
+pub(super) fn ReadinessView() -> Element {
+    let app = use_context::<AppCtx>();
+    let details = app.details.read();
+    let Some(worktree) = details
+        .shown
+        .worktree
+        .clone()
+        .filter(|_| details.shown.open)
+    else {
+        return rsx! {};
+    };
+    let environment = details.shown.environment.clone();
+    let hosts = app.hosts.read();
+    let work = hosts.work(&environment);
+    let repository = tsumugi_core::tree::listed(work)
+        .workspace_of(&worktree)
+        .is_some_and(|workspace| workspace.git);
+    if repository || is_task_folder(work, &worktree) {
+        rsx! {
+            PathReadiness {
+                key: "{environment:?}-{worktree.display()}",
+                environment, worktree
+            }
+        }
+    } else {
+        rsx! {}
+    }
+}
+
+#[component]
+fn PathReadiness(environment: EnvironmentId, worktree: PathBuf) -> Element {
+    let app = use_context::<AppCtx>();
+    let mut read = use_signal(|| None::<ReadinessRead>);
+    use_future({
+        let environment = environment.clone();
+        let worktree = worktree.clone();
+        move || {
+            let environment = environment.clone();
+            let worktree = worktree.clone();
+            async move {
+                loop {
+                    let ask = Ask::Readiness {
+                        worktree: worktree.clone(),
+                    };
+                    let next = match app.ask_in(&environment, ask).await {
+                        Answer::Readiness(read) => read,
+                        _ => ReadinessRead::default(),
+                    };
+                    if read.peek().as_ref() != Some(&next) {
+                        read.set(Some(next));
+                    }
+                    tokio::time::sleep(Duration::from_secs(3)).await;
+                }
+            }
+        }
+    });
+    let ready = read.read();
+    let Some(read) = ready.as_ref() else {
+        return rsx! {};
+    };
+    let details = app.details.read();
+    let hosts = app.hosts.read();
+    let pull = branch_pull(&details, hosts.work(&environment));
+    if let Some((root, number)) = pull {
+        rsx! {
+            PullReadiness { key: "{root.display()}-{number}", environment, worktree, read: read.clone(), root, number }
+        }
+    } else {
+        draw(app, &environment, &worktree, read, None)
+    }
+}
+
+#[component]
+fn PullReadiness(
+    environment: EnvironmentId,
+    worktree: PathBuf,
+    read: ReadinessRead,
+    root: PathBuf,
+    number: u64,
+) -> Element {
+    let app = use_context::<AppCtx>();
+    let thread =
+        super::github::use_thread(environment.clone(), root.clone(), Listing::Pulls, number);
+    let thread = thread.read();
+    let pull = Pull {
+        root: &root,
+        number,
+        thread: thread.as_ref().and_then(|thread| thread.as_ref().ok()),
+    };
+    draw(app, &environment, &worktree, &read, Some(pull))
+}
+
+struct Pull<'a> {
+    root: &'a Path,
+    number: u64,
+    thread: Option<&'a Thread>,
+}
+
+fn draw(
+    app: AppCtx,
+    environment: &EnvironmentId,
+    worktree: &Path,
+    read: &ReadinessRead,
+    pull: Option<Pull<'_>>,
+) -> Element {
+    let details = app.details.read();
+    let hosts = app.hosts.read();
+    let readings = app.readings.read();
+    let work = hosts.joined(environment, &readings);
+    let threads = pull.as_ref().and_then(|p| p.thread?.open_review_threads);
+    let report = readiness(&details, work, read, threads);
+    let Some((summary_tone, summary)) = report.summary() else {
+        return rsx! {};
+    };
+    let github_checks = pull.as_ref().and_then(|p| {
+        let page = tsumugi_core::tree::github_page(
+            hosts.work(environment),
+            p.root,
+            Listing::Pulls,
+            p.number,
+        )?;
+        Some(format!("{}/checks", page.trim_end_matches('/')))
+    });
+    let open_diff = |rev| Msg::OpenDiff {
+        environment: environment.clone(),
+        worktree: worktree.to_path_buf(),
+        spot: Spot::Files(rev),
+        neovim: false,
+        line: None,
+    };
+    let open_tab = |thing| Msg::Show {
+        thing,
+        place: None,
+        how: None,
+    };
+    let check_page = || {
+        github_checks.as_ref().map(|url| Msg::OpenLink {
+            environment: environment.clone(),
+            url: url.clone(),
+            modifier: false,
+        })
+    };
+    rsx! {
+        div { class: "details-block readiness", "aria-label": "Readiness",
+            div { class: "readiness-summary",
+                {glyph(summary_tone)}
+                strong { "{summary}" }
+            }
+            for row in report.rows {
+                {
+                    let children = rsx! {
+                        {glyph(row.tone)}
+                        span { class: "readiness-label", "{row.label}" }
+                        span { class: "readiness-value", "{row.text}" }
+                    };
+                    let mut failing = Vec::new();
+                    let action = match row.action {
+                        Some(ReadinessAction::Changes) => Some(Msg::DetailsShowComponent(Component::Changes)),
+                        Some(ReadinessAction::Gate(resource)) => {
+                            tsumugi_core::tree::terminals(hosts.work(environment)).iter()
+                                .find(|terminal| terminal.resource_id == resource)
+                                .map(|terminal| open_tab(Tab::Terminal(environment.clone(), terminal.id)))
+                        }
+                        Some(ReadinessAction::GithubChecks(names)) => {
+                            failing = names;
+                            check_page()
+                        }
+                        Some(ReadinessAction::LocalReview) => {
+                            let rev = read.local_review.as_ref().and_then(|review| review.first.clone());
+                            Some(open_diff(rev.unwrap_or(Rev::WorkingCopy)))
+                        }
+                        Some(ReadinessAction::GithubReview) => {
+                            tsumugi_core::details::branch(&details, work)
+                                .and_then(|branch| branch.comparison.merge_base)
+                                .map(|base| open_diff(Rev::Base(base)))
+                                .or_else(|| pull.as_ref().map(|p| Msg::OpenRow {
+                                    item: tsumugi_core::tree::nav::Item::GitHubItem(
+                                        environment.clone(), p.root.to_path_buf(), Listing::Pulls, p.number,
+                                    ),
+                                    how: None,
+                                    take_keys: true,
+                                }))
+                        }
+                        Some(ReadinessAction::Cleanup(path)) =>
+                            Some(Msg::OpenWorktreeCleanup { environment: environment.clone(), path }),
+                        None => None,
+                    };
+                    rsx! {
+                        div { key: "{row.label}",
+                            if let Some(message) = action {
+                                button { class: "readiness-row", r#type: "button",
+                                    onmousedown: move |event| event.stop_propagation(),
+                                    onclick: move |_| app.dispatch(message.clone()),
+                                    {children}
+                                }
+                            } else {
+                                div { class: "readiness-row", {children} }
+                            }
+                            for (index, name) in failing.into_iter().enumerate() {
+                                {
+                                    let show = pull.as_ref().and_then(|p| {
+                                        let check = p.thread?.checks.iter()
+                                            .find(|c| c.name == name && c.outcome == Outcome::Failed)?;
+                                        Tab::check_log(environment.clone(), p.root.to_path_buf(), p.number, check)
+                                            .map(open_tab)
+                                    }).or_else(check_page);
+                                    rsx! {
+                                        if let Some(message) = show {
+                                            button { key: "{index}-{name}",
+                                                class: "readiness-check github-check-failed github-check-link",
+                                                r#type: "button", title: "Read the check's log",
+                                                onmousedown: move |event| event.stop_propagation(),
+                                                onclick: move |_| app.dispatch(message.clone()),
+                                                "{name}"
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn glyph(tone: CheckTone) -> Element {
+    let (tone, icon) = match tone {
+        CheckTone::Blocker => ("fail", Icon::X),
+        CheckTone::Warning => ("wait", Icon::AlertTriangle),
+        CheckTone::Okay => ("done", Icon::Check),
+    };
+    rsx! { span { class: "state-glyph {tone}", "aria-hidden": "true", IconView { icon, size: 14 } } }
+}

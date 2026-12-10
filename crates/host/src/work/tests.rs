@@ -1740,14 +1740,18 @@ fn a_bot_schedule_is_sent_only_to_a_peer_that_reads_its_target() {
         schedules: vec![queue.clone(), bot.clone()],
     }]);
     let old = host.handle(A, hello(&[REVIEW_MOBILE.0]));
-    let new = host.handle(B, hello(&[BOT_SCHEDULE.0]));
+    let at_introduction = host.handle(B, hello(&[BOT_SCHEDULE.0]));
+    let current = WindowId(3);
+    let latest = host.handle(current, hello(&[SPOKEN.last().unwrap().0]));
     assert_eq!(schedules(&old[1].1), ["queue"]);
-    assert_eq!(schedules(&new[1].1), ["queue", "bot"]);
+    assert_eq!(schedules(&at_introduction[1].1), ["queue", "bot"]);
+    assert_eq!(schedules(&latest[1].1), ["queue", "bot"]);
     let sent = host.record([TreeChange::Schedules {
         schedules: vec![queue],
     }]);
     assert!(to(A, sent.clone()).is_empty());
-    assert_eq!(schedules(&to(B, sent)[0]), ["queue"]);
+    assert_eq!(schedules(&to(B, sent.clone())[0]), ["queue"]);
+    assert_eq!(schedules(&to(current, sent)[0]), ["queue"]);
 }
 
 #[test]
@@ -2136,12 +2140,14 @@ fn question_details_go_only_to_peers_that_speak_them_and_watch_the_conversation(
 fn consumption_patches_keep_the_old_conversation_shape_and_show_tasks_only_in_sight() {
     let mut host = Host::default();
     let other = WindowId(3);
+    let latest = WindowId(4);
     use tsumugi_protocol::{BOT_SCHEDULE, SESSION_USAGE};
 
     for (window, version, task) in [
         (A, SESSION_USAGE.0, "task-a"),
         (B, BOT_SCHEDULE.0, "task-a"),
         (other, SESSION_USAGE.0, "task-b"),
+        (latest, SPOKEN.last().unwrap().0, "task-a"),
     ] {
         host.handle(window, hello(&[version]));
         host.handle(
@@ -2176,6 +2182,10 @@ fn consumption_patches_keep_the_old_conversation_shape_and_show_tasks_only_in_si
     let sent = host.record([task.clone(), conversation.clone()]);
     assert_eq!(
         changes(to(A, sent.clone()).pop()),
+        vec![task.clone(), conversation.clone()]
+    );
+    assert_eq!(
+        changes(to(latest, sent.clone()).pop()),
         vec![task, conversation.clone()]
     );
     assert_eq!(changes(to(other, sent.clone()).pop()), vec![conversation]);

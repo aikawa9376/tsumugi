@@ -153,6 +153,9 @@ pub struct Thread {
     /// not be read.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub merge: Option<Merge>,
+    /// Unresolved review threads, when their complete list was read.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub open_review_threads: Option<usize>,
 }
 
 /// Something written on a pull request or an issue: its body, a comment or

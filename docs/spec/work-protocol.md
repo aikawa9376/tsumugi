@@ -198,6 +198,23 @@ phone uses the existing guide, comment and Viewed asks for the shared
 review state. A phone negotiating an earlier version leaves out its Review
 page and continues using the rest of the work protocol.
 
+## Bot schedules
+
+Work protocol 42 carries schedules that address a bot. A peer negotiating an
+earlier version receives the schedules it can read.
+
+## Merge readiness
+
+Work protocol 44 adds the read-only ask for a worktree's current gate
+status and local review, or for the worktrees in a task that have commits
+to merge. A client sends the ask to a host that speaks version 44 or later.
+
+## Worktree pins
+
+Work protocol 45 adds the ask to set or clear the pin on a linked worktree.
+A client negotiating an earlier version still reads the worktree's Git lock
+and leaves the pin control unavailable.
+
 ## Answering a permission dialog
 
 Work protocol 37 adds the request a session of Claude Code's permission dialog
