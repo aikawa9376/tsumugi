@@ -270,6 +270,17 @@ pub struct OutgoingChoice {
     pub choices: Vec<QuestionChoice>,
 }
 
+#[derive(Debug, uniffi::Record)]
+pub struct OutgoingPermission {
+    pub generation: String,
+    pub session: String,
+    pub agent: String,
+    pub wait: u64,
+    /// The request the host numbered, which the answer is for.
+    pub request: u64,
+    pub choice: sessions::PermissionChoice,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
 pub enum ReplyOutcome {
     Sent,
@@ -550,6 +561,31 @@ impl WorkWatch {
             .iter()
             .find_map(|entry| entry.asking(session, agent, wait))?;
         Some((live.route.clone(), questions.to_vec()))
+    }
+
+    /// The route the permission request `request` of `session` is answered
+    /// by, while the session still shows it for `wait`.
+    fn route_for_permission(
+        &self,
+        generation: &str,
+        session: &str,
+        agent: &str,
+        wait: u64,
+        request: u64,
+    ) -> Option<Arc<SelectedRoute>> {
+        if self.selection.borrow().as_deref() != Some(session) {
+            return None;
+        }
+        let state = self.state.lock().unwrap();
+        let live = state.live.as_ref()?;
+        if live.route.generation != generation {
+            return None;
+        }
+        live.sessions
+            .iter()
+            .find_map(|entry| entry.permitting(session, agent, wait))
+            .filter(|shown| shown.request == request)
+            .map(|_| live.route.clone())
     }
 
     fn route_for(
@@ -1227,6 +1263,55 @@ impl Phone {
                 watch
                     .route_for_choice(&generation, &session, &agent, wait)
                     .is_some_and(|(live, _)| Arc::ptr_eq(&live, &route))
+            },
+        ));
+        self.replies.lock().unwrap().end(reply, &outcome);
+        outcome.into()
+    }
+
+    /// Answer the permission dialog the selected session waits on, once, via
+    /// the view the user acted on. Called off the main thread.
+    pub fn send_permission(
+        &self,
+        watch: Arc<WorkWatch>,
+        permission: OutgoingPermission,
+    ) -> ReplyOutcome {
+        let OutgoingPermission {
+            generation,
+            session,
+            agent,
+            wait,
+            request,
+            choice,
+        } = permission;
+        let not_sent = |why: &str| ReplyOutcome::NotSent { why: why.into() };
+        let Some(route) = watch.route_for_permission(&generation, &session, &agent, wait, request)
+        else {
+            return not_sent("the request or connection changed before answering");
+        };
+        let Some(kind) = Agent::parse(&agent) else {
+            return not_sent("the session's agent cannot take the answer");
+        };
+        let reply = ReplyKey {
+            machine: watch.key,
+            generation: generation.clone(),
+            session: session.clone(),
+            wait,
+        };
+        if let Err(held) = self.replies.lock().unwrap().begin(&reply) {
+            return ReplyOutcome::Held {
+                why: held.to_string(),
+            };
+        }
+        let outcome = self.runtime.block_on(link::send_permission(
+            &route.remote,
+            &route.identity,
+            (&session, kind, wait, request),
+            choice.into(),
+            || {
+                watch
+                    .route_for_permission(&generation, &session, &agent, wait, request)
+                    .is_some_and(|live| Arc::ptr_eq(&live, &route))
             },
         ));
         self.replies.lock().unwrap().end(reply, &outcome);

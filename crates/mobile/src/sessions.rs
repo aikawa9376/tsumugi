@@ -5,7 +5,10 @@ use std::collections::BTreeSet;
 use tsumugi_model::conversation::Role;
 use tsumugi_model::timeline::{Status, Task, Timeline};
 use tsumugi_model::{Agent, Rest, Session, State, Wait};
-use tsumugi_protocol::{CommandsSight, QuestionReply, SessionState, TranscriptRead, WorkSnapshot};
+use tsumugi_protocol::{
+    CommandsSight, PermissionAnswer, PermissionRequest, QuestionReply, SessionState,
+    TranscriptRead, WorkSnapshot,
+};
 
 use crate::conversation::{self, Conversation};
 use crate::rollup::{self, TimelineRollup};
@@ -78,6 +81,44 @@ pub struct PendingQuestion {
     pub multiple: bool,
 }
 
+/// The permission dialog a session of Claude Code waits on, which the phone
+/// can answer.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct PendingPermission {
+    /// The number the work host gave the request; an answer names it.
+    pub request: u64,
+    /// The tool the agent asks to run.
+    pub tool: String,
+    /// The command, the path or the address it acts on; empty where it names
+    /// none.
+    pub target: String,
+    /// What else the call is given.
+    pub text: String,
+    /// The dialog offers to allow the same for the rest of the session.
+    pub offers_session: bool,
+    /// The work host judges the call destructive: it is confirmed twice and
+    /// never allowed for the session.
+    pub dangerous: bool,
+}
+
+/// How the user answers a permission dialog.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum PermissionChoice {
+    Allow,
+    AllowSession,
+    Deny,
+}
+
+impl From<PermissionChoice> for PermissionAnswer {
+    fn from(choice: PermissionChoice) -> Self {
+        match choice {
+            PermissionChoice::Allow => Self::Allow,
+            PermissionChoice::AllowSession => Self::AllowSession,
+            PermissionChoice::Deny => Self::Deny,
+        }
+    }
+}
+
 /// What the user chose for one question of the call a session waits on.
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct QuestionChoice {
@@ -139,6 +180,12 @@ pub enum Prompt {
     Question {
         wait: u64,
         questions: Vec<PendingQuestion>,
+    },
+    /// The permission dialog of a session of Claude Code, allowed or denied
+    /// as the request it asks about says.
+    Permission {
+        wait: u64,
+        request: PendingPermission,
     },
     AtWindow {
         asks: String,
@@ -229,8 +276,30 @@ impl SessionEntry {
             && match self.prompt {
                 Prompt::Message => wait.is_none(),
                 Prompt::Reply { wait: number } => wait == Some(number),
-                Prompt::Question { .. } | Prompt::AtWindow { .. } | Prompt::Unavailable => false,
+                Prompt::Question { .. }
+                | Prompt::Permission { .. }
+                | Prompt::AtWindow { .. }
+                | Prompt::Unavailable => false,
             }
+    }
+
+    /// The permission request this session asks in the wait `wait`, which an
+    /// answer for that wait gives to.
+    pub(crate) fn permitting(
+        &self,
+        session: &str,
+        agent: &str,
+        wait: u64,
+    ) -> Option<&PendingPermission> {
+        match &self.prompt {
+            Prompt::Permission {
+                wait: number,
+                request,
+            } if self.session == session && self.agent_key == agent && *number == wait => {
+                Some(request)
+            }
+            _ => None,
+        }
     }
 
     /// The questions this session asks in the wait `wait`, which a choice for
@@ -274,6 +343,11 @@ pub fn sessions(work: &WorkSnapshot) -> Vec<SessionEntry> {
                 );
             let wait = held.filter(|_| !reported);
             let read = held.and_then(|_| transcript(work, session));
+            // Only Claude Code's dialog is answered from a phone, and only
+            // while the host has the request of the dialog it shows.
+            let permission = held
+                .filter(|_| session.agent == Agent::Claude)
+                .and_then(|_| work.details.sessions.get(&session.id)?.permission.as_ref());
             // A task's leader is folded into the session that holds its
             // reports, and not into the one that opened it.
             let opener = match &session.requester {
@@ -293,6 +367,7 @@ pub fn sessions(work: &WorkSnapshot) -> Vec<SessionEntry> {
                     session.rest,
                     wait,
                     read.filter(|_| session.agent == Agent::Claude),
+                    permission,
                     reported,
                 ),
                 last_user: read.and_then(|read| last(read, Role::User)),
@@ -347,7 +422,7 @@ pub fn notification_sessions(states: &[SessionState]) -> Vec<SessionEntry> {
                 agent_key: String::new(),
                 state: status_word(&entry.state, entry.rest).into(),
                 wait,
-                prompt: prompt(&entry.state, entry.rest, wait, None, reported(entry)),
+                prompt: prompt(&entry.state, entry.rest, wait, None, None, reported(entry)),
                 last_user: None,
                 last_agent: None,
                 parent: opener(entry).map(|opener| opener.id.clone()),
@@ -380,6 +455,7 @@ fn prompt(
     rest: Option<Rest>,
     wait: Option<u64>,
     read: Option<&TranscriptRead>,
+    permission: Option<&PermissionRequest>,
     reported: bool,
 ) -> Prompt {
     if rest.is_some() {
@@ -389,6 +465,14 @@ fn prompt(
     // is sent is the next turn's, as any is to a session at rest.
     if reported {
         return Prompt::Message;
+    }
+    if let (State::Waiting(Wait::Permission), Some(number), Some(request)) =
+        (state, wait, permission)
+    {
+        return Prompt::Permission {
+            wait: number,
+            request: pending_permission(request),
+        };
     }
     match (state, wait) {
         (State::Waiting(Wait::Input), Some(number)) => match read.and_then(pending_questions) {
@@ -433,6 +517,17 @@ fn pending_questions(read: &TranscriptRead) -> Option<Vec<PendingQuestion>> {
                 })
         })
         .collect()
+}
+
+fn pending_permission(request: &PermissionRequest) -> PendingPermission {
+    PendingPermission {
+        request: request.id,
+        tool: request.tool.clone(),
+        target: request.target.clone(),
+        text: request.text.clone(),
+        offers_session: request.offers_session && !request.dangerous,
+        dangerous: request.dangerous,
+    }
 }
 
 pub(crate) fn option((label, about): (String, String)) -> QuestionOption {
@@ -1474,6 +1569,107 @@ mod tests {
             asking(WAY, Some(r#""Which way?"="Fast""#)),
         );
         assert!(matches!(answered[0].prompt, Prompt::AtWindow { .. }));
+    }
+
+    fn permission_request(dangerous: bool, offers_session: bool) -> PermissionRequest {
+        PermissionRequest {
+            id: 9,
+            tool: "Bash".into(),
+            target: "rm -rf build".into(),
+            text: "description: clean".into(),
+            offers_session,
+            dangerous,
+        }
+    }
+
+    fn permitting(
+        agent: Agent,
+        state: State,
+        request: Option<PermissionRequest>,
+    ) -> Vec<SessionEntry> {
+        let mut work = snapshot()
+            .listed(listed().sessions([session("a").agent(agent).state(state)]))
+            .with(|work| {
+                work.tree.waits.insert("a".into(), 5);
+            })
+            .build();
+        work.details.sessions.insert(
+            "a".into(),
+            SessionRead {
+                permission: request,
+                ..Default::default()
+            },
+        );
+        sessions(&work)
+    }
+
+    #[test]
+    fn a_session_waiting_on_a_permission_shows_the_request_and_the_answers_it_offers() {
+        let waiting = State::Waiting(Wait::Permission);
+        let entries = permitting(
+            Agent::Claude,
+            waiting,
+            Some(permission_request(false, true)),
+        );
+        let Prompt::Permission { wait, request } = &entries[0].prompt else {
+            panic!("{:?}", entries[0].prompt);
+        };
+        assert_eq!(*wait, 5);
+        assert_eq!(
+            (
+                request.request,
+                request.tool.as_str(),
+                request.target.as_str()
+            ),
+            (9, "Bash", "rm -rf build")
+        );
+        assert_eq!(request.text, "description: clean");
+        assert!(request.offers_session && !request.dangerous);
+        assert!(entries[0].permitting("a", "claude", 5).is_some());
+        assert!(entries[0].permitting("a", "claude", 6).is_none());
+        assert!(entries[0].permitting("b", "claude", 5).is_none());
+        assert!(!entries[0].accepts("a", "claude", Some(5)));
+    }
+
+    #[test]
+    fn a_permission_request_offers_the_session_only_where_the_dialog_does_and_never_for_a_dangerous_one()
+     {
+        let waiting = State::Waiting(Wait::Permission);
+        let asks = |dangerous, offers| {
+            let entries = permitting(
+                Agent::Claude,
+                waiting.clone(),
+                Some(permission_request(dangerous, offers)),
+            );
+            let Prompt::Permission { request, .. } = entries[0].prompt.clone() else {
+                panic!("{:?}", entries[0].prompt);
+            };
+            (request.offers_session, request.dangerous)
+        };
+        assert_eq!(asks(false, false), (false, false));
+        assert_eq!(asks(false, true), (true, false));
+        assert_eq!(asks(true, true), (false, true));
+    }
+
+    #[test]
+    fn a_permission_dialog_the_phone_cannot_answer_is_left_to_a_window() {
+        let waiting = State::Waiting(Wait::Permission);
+        // Codex's dialog, and one the host told nothing of.
+        let codex = permitting(
+            Agent::Codex,
+            waiting.clone(),
+            Some(permission_request(false, true)),
+        );
+        assert!(matches!(codex[0].prompt, Prompt::AtWindow { .. }));
+        let none = permitting(Agent::Claude, waiting, None);
+        assert!(matches!(none[0].prompt, Prompt::AtWindow { .. }));
+        // A request left from a dialog the session has moved on from.
+        let working = permitting(
+            Agent::Claude,
+            State::Working,
+            Some(permission_request(false, true)),
+        );
+        assert!(!matches!(working[0].prompt, Prompt::Permission { .. }));
     }
 
     fn pending(multiple: bool, options: usize) -> PendingQuestion {
