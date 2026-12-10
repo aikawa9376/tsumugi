@@ -1770,6 +1770,7 @@ mod tests {
         assert!(replies(&[], &[]).is_err());
     }
 
+    #[test]
     fn the_phone_uses_the_question_the_work_host_read_for_the_same_wait() {
         use tsumugi_model::testing::session;
         use tsumugi_protocol::testing::{listed, snapshot};
@@ -1825,7 +1826,6 @@ mod tests {
         );
     }
 
-
     #[test]
     fn a_work_machine_without_question_details_leaves_another_agents_dialog_at_the_window() {
         use tsumugi_model::testing::session;
@@ -1841,10 +1841,7 @@ mod tests {
                 w.tree.waits.insert("a".into(), 3);
             })
             .build();
-        assert!(matches!(
-            sessions(&work)[0].prompt,
-            Prompt::AtWindow { .. }
-        ));
+        assert!(matches!(sessions(&work)[0].prompt, Prompt::AtWindow { .. }));
     }
 
     #[test]
