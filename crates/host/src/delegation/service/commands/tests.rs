@@ -1119,6 +1119,203 @@ async fn a_second_report_is_refused_and_tells_the_opener_nothing_more() {
     assert_eq!(count, 1);
 }
 
+/// What the timeline of `session` stands as, by the journal.
+async fn timeline_of(context: &Context, session: &Session) -> tsumugi_model::timeline::Timeline {
+    let code = session.code.clone();
+    let entries = context
+        .call(move |store| store.timeline_of(&code))
+        .await
+        .unwrap();
+    tsumugi_model::timeline::Timeline::replay(&entries)
+}
+
+async fn journal(context: &Context, session: &Session, ops: Value) {
+    record_timeline(context, session, tasks(ops)).await.unwrap();
+}
+
+/// Journal what Tsumugi followed of an agent's own plan: the tool refuses
+/// these ids to the agent.
+async fn followed(context: &Context, session: &Session, ops: Value) {
+    let (code, ops) = (session.code.clone(), tasks(ops).ops);
+    context
+        .call(move |store| {
+            store.record_timeline(
+                &code,
+                &tsumugi_model::timeline::Entry {
+                    at_ms: crate::delegation::now_ms(),
+                    ops,
+                },
+            )
+        })
+        .await
+        .unwrap();
+}
+
+fn unfinished() -> Value {
+    json!([
+        {"op": "add", "id": "goal", "title": "Fix"},
+        {"op": "add", "id": "a", "parent": "goal", "title": "Read", "status": "completed"},
+        {"op": "add", "id": "b", "parent": "goal", "title": "Write", "status": "in_progress"},
+        {"op": "add", "id": "c", "parent": "goal", "title": "Test"},
+    ])
+}
+
+#[tokio::test]
+async fn a_report_that_succeeded_completes_the_timeline_and_notes_the_top_task() {
+    let (_dir, context, supervisor, _) = conversation_watch("lead");
+    let worker = worker_of(&context, &supervisor).await;
+    journal(&context, &worker, unfinished()).await;
+
+    report_done(
+        &context,
+        &worker,
+        done(protocol::Outcome::Succeeded, "Fixed it"),
+    )
+    .await
+    .unwrap();
+
+    let timeline = timeline_of(&context, &worker).await;
+    for id in ["goal", "a", "b", "c"] {
+        assert_eq!(
+            timeline.status_of(id),
+            Some(tsumugi_model::timeline::Status::Completed),
+            "{id}"
+        );
+    }
+    assert_eq!(
+        timeline.task("goal").unwrap().note.as_deref(),
+        Some("Fixed it")
+    );
+}
+
+#[tokio::test]
+async fn a_report_that_failed_blocks_what_was_in_progress_and_leaves_what_was_not_started() {
+    let (_dir, context, supervisor, _) = conversation_watch("lead");
+    let worker = worker_of(&context, &supervisor).await;
+    journal(&context, &worker, unfinished()).await;
+
+    report_done(&context, &worker, done(protocol::Outcome::Failed, "Stuck"))
+        .await
+        .unwrap();
+
+    use tsumugi_model::timeline::Status;
+    let timeline = timeline_of(&context, &worker).await;
+    assert_eq!(timeline.status_of("b"), Some(Status::Blocked));
+    assert_eq!(timeline.task("b").unwrap().note.as_deref(), Some("Stuck"));
+    assert_eq!(timeline.status_of("c"), Some(Status::Pending));
+    assert_eq!(timeline.status_of("a"), Some(Status::Completed));
+    assert_eq!(
+        timeline.task("goal").unwrap().note.as_deref(),
+        Some("Stuck")
+    );
+}
+
+#[tokio::test]
+async fn a_report_that_is_refused_leaves_the_timeline_as_it_was() {
+    let (_dir, context, supervisor, _) = conversation_watch("lead");
+    let worker = worker_of(&context, &supervisor).await;
+    journal(&context, &worker, unfinished()).await;
+    report_done(&context, &worker, done(protocol::Outcome::Failed, "Stuck"))
+        .await
+        .unwrap();
+    let before = timeline_of(&context, &worker).await;
+
+    let refused = report_done(&context, &worker, done(protocol::Outcome::Succeeded, "ok"))
+        .await
+        .unwrap_err();
+    let nobody = report_done(
+        &context,
+        &supervisor,
+        done(protocol::Outcome::Succeeded, "ok"),
+    )
+    .await
+    .unwrap_err();
+
+    assert_eq!(refused.code, Code::Refused);
+    assert_eq!(nobody.code, Code::Refused);
+    assert_eq!(timeline_of(&context, &worker).await, before);
+    assert_eq!(timeline_of(&context, &supervisor).await.tasks(), &[]);
+}
+
+#[tokio::test]
+async fn a_report_with_nothing_unfinished_adds_nothing_to_the_journal() {
+    let (_dir, context, supervisor, _) = conversation_watch("lead");
+    let worker = worker_of(&context, &supervisor).await;
+    journal(
+        &context,
+        &worker,
+        json!([{"op": "add", "id": "goal", "title": "Fix", "status": "completed"}]),
+    )
+    .await;
+
+    report_done(&context, &worker, done(protocol::Outcome::Succeeded, "ok"))
+        .await
+        .unwrap();
+
+    let code = worker.code.clone();
+    let entries = context
+        .call(move |store| store.timeline_of(&code))
+        .await
+        .unwrap();
+    assert_eq!(entries.len(), 1);
+}
+
+#[tokio::test]
+async fn a_prompt_reminds_a_timeline_whose_tasks_were_all_removed_and_not_one_that_holds_a_mirror()
+{
+    let (_dir, context, caller, _) = conversation_watch("review");
+    followed(
+        &context,
+        &caller,
+        json!([{"op": "add", "id": "mirror:plan", "title": "Plan"}]),
+    )
+    .await;
+    let note = note_of(prompted(&context, &caller, false).await.unwrap());
+    assert!(!note.unwrap_or_default().contains("`timeline_tasks`"));
+
+    followed(
+        &context,
+        &caller,
+        json!([{"op": "remove", "id": "mirror:plan"}]),
+    )
+    .await;
+    let note = note_of(prompted(&context, &caller, false).await.unwrap()).unwrap();
+    assert!(note.contains("`timeline_tasks`"), "{note}");
+}
+
+#[tokio::test]
+async fn a_report_settles_a_followed_tree_like_any_other() {
+    let (_dir, context, supervisor, _) = conversation_watch("lead");
+    let worker = worker_of(&context, &supervisor).await;
+    followed(
+        &context,
+        &worker,
+        json!([
+            {"op": "add", "id": "mirror:plan", "title": "Plan"},
+            {"op": "add", "id": "mirror:1", "parent": "mirror:plan", "title": "Step", "status": "in_progress"},
+        ]),
+    )
+    .await;
+
+    report_done(
+        &context,
+        &worker,
+        done(protocol::Outcome::Succeeded, "Done"),
+    )
+    .await
+    .unwrap();
+
+    let timeline = timeline_of(&context, &worker).await;
+    assert_eq!(
+        timeline.status_of("mirror:1"),
+        Some(tsumugi_model::timeline::Status::Completed)
+    );
+    assert_eq!(
+        timeline.task("mirror:plan").unwrap().note.as_deref(),
+        Some("Done")
+    );
+}
+
 fn question(text: &str, options: &[&str]) -> protocol::AskOpener {
     protocol::AskOpener {
         question: text.into(),

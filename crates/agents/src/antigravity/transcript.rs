@@ -212,6 +212,10 @@ impl ConversationReader for Transcript {
         self.found.messages()
     }
 
+    fn plans(&self) -> Vec<crate::links::PlanCall> {
+        self.found.plans()
+    }
+
     fn stats(&self) -> ConversationStats {
         self.stats.clone()
     }
@@ -357,5 +361,29 @@ mod tests {
         );
         reader.read();
         assert_eq!(reader.messages()[0].text, "hi");
+    }
+
+    #[test]
+    fn the_steps_the_agent_wrote_are_kept_whole_with_their_arguments_decoded() {
+        let root = tempfile::tempdir().unwrap();
+        kept(
+            root.path(),
+            "c1",
+            &[line(json!({
+                "type": "PLANNER_RESPONSE",
+                "created_at": "2026-12-08T02:51:29Z",
+                "tool_calls": [{"name": "update_steps", "args": {
+                    "steps": r#"[{"status":"done","title":"a"},{"status":"pending","title":"b"}]"#
+                }}]
+            }))],
+        );
+        let mut reader =
+            Transcript::open(root.path().into(), "c1".into(), root.path(), root.path());
+        reader.read();
+        reader.read();
+        let plans = reader.plans();
+        assert_eq!(plans.len(), 1);
+        assert_eq!(plans[0].tool, "update_steps");
+        assert_eq!(plans[0].input["steps"][1]["title"], "b");
     }
 }

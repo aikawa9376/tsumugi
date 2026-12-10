@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use serde_json::Value;
 use tsumugi_model::Agent;
-use tsumugi_model::timeline::{Entry, Timeline};
+use tsumugi_model::timeline::{Entry, Timeline, mirror};
 use tsumugi_term::tags;
 
 use super::Context;
@@ -522,17 +522,47 @@ pub(super) async fn record_timeline(
     if asked.ops.is_empty() {
         return Err(Error::new(Code::Invalid, "ops names no change to make"));
     }
+    if let Some(id) = asked.ops.iter().find_map(|op| {
+        let parent = match op {
+            tsumugi_model::timeline::Op::Add { parent, .. } => parent.as_deref(),
+            _ => None,
+        };
+        [Some(op.id()), parent]
+            .into_iter()
+            .flatten()
+            .find(|id| mirror::reserved(id))
+    }) {
+        return Err(Error::new(
+            Code::Invalid,
+            format!(
+                "{id} is a task Tsumugi keeps of your own plan tool: ids beginning {} are not yours to use",
+                mirror::PREFIX
+            ),
+        ));
+    }
     let code = caller.code.clone();
     let cwd = caller.cwd.clone();
     context
         .call(move |store| {
             let mut timeline = Timeline::replay(&store.timeline_of(&code)?);
+            // The plan written on purpose is the only one: the tree followed
+            // from the agent's own tool goes in the same step.
+            let retired = timeline.task(mirror::TOP).is_some();
+            let mut ops = asked.ops;
+            if retired {
+                ops.insert(
+                    0,
+                    tsumugi_model::timeline::Op::Remove {
+                        id: mirror::TOP.into(),
+                    },
+                );
+            }
             let entry = Entry {
                 at_ms: crate::delegation::now_ms(),
-                ops: asked.ops,
+                ops,
             };
             let refused = timeline.apply(&entry);
-            if refused.len() == entry.ops.len() {
+            if refused.len() == entry.ops.len() - usize::from(retired) {
                 return Err(Error::new(
                     Code::Invalid,
                     format!(
@@ -753,10 +783,17 @@ pub(super) async fn report_done(
     caller: &Session,
     asked: protocol::ReportDone,
 ) -> Result<Value> {
-    let id = caller.id;
+    let (id, code) = (caller.id, caller.code.clone());
     let reported = context
         .call(move |store| {
-            store.report_done(id, asked.outcome.word(), &asked.summary, &asked.files)
+            let outcome = asked.outcome.word();
+            let reported = store.report_done(id, outcome, &asked.summary, &asked.files)?;
+            // The report stands even if the timeline cannot be settled: it
+            // cannot be made again.
+            if let Err(error) = super::settling::settle(store, &code, outcome, &asked.summary) {
+                tracing::warn!(%error, "cannot settle the timeline of a session that reported");
+            }
+            Ok(reported)
         })
         .await?;
     answer(protocol::Reported { reported })
@@ -980,24 +1017,35 @@ pub(super) fn goes_on(caller: &Session) {
 /// its timeline, to record the plan of its work there. Nothing when neither
 /// applies.
 pub(super) async fn prompted(context: &Context, caller: &Session, cleared: bool) -> Result<Value> {
+    super::mirroring::sync(context, caller).await;
     // A prompt typed answers or dismisses a question that was waiting.
     if let Some(terminal) = caller.terminal {
         crate::asked::forget(&tsumugi_model::daemon::hex(terminal));
         crate::hooked::forget(&tsumugi_model::daemon::hex(terminal));
     }
-    context.holds.begins(caller.id);
+    context
+        .holds
+        .turn_began(caller.id, crate::delegation::now_ms());
     let naming = naming(context, caller, cleared).await?;
-    let code = caller.code.clone();
-    let empty = context
-        .call(move |store| store.timeline_of(&code))
-        .await?
-        .is_empty();
-    let timeline = empty.then(|| crate::delegation::launch::TIMELINE_AT_PROMPT.to_owned());
+    let timeline = timeline_at_prompt(context, caller).await?;
     let note = match (naming, timeline) {
         (Some(naming), Some(timeline)) => Some(format!("{naming}\n\n{timeline}")),
         (naming, timeline) => naming.or(timeline),
     };
     answer(protocol::Note { note })
+}
+
+/// What the caller's agent is told as a prompt or a turn begins while
+/// nothing is on its timeline: to record the plan of its work there. Nothing
+/// once a task is, whether it recorded it or Tsumugi followed it.
+pub(super) async fn timeline_at_prompt(
+    context: &Context,
+    caller: &Session,
+) -> Result<Option<String>> {
+    let code = caller.code.clone();
+    let entries = context.call(move |store| store.timeline_of(&code)).await?;
+    let empty = super::stopping::bare(&entries);
+    Ok(empty.then(|| crate::delegation::launch::TIMELINE_AT_PROMPT.to_owned()))
 }
 
 /// What the caller's agent is told of its session's name: once its

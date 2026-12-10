@@ -327,6 +327,11 @@ pub trait ConversationReader: Send {
     fn messages(&self) -> Vec<tsumugi_model::conversation::Message> {
         Vec::new()
     }
+    /// The calls the agent made of its own plan tool, whole, oldest first,
+    /// for an agent whose plan is read from its transcript.
+    fn plans(&self) -> Vec<crate::links::PlanCall> {
+        Vec::new()
+    }
     fn stats(&self) -> tsumugi_model::ConversationStats {
         tsumugi_model::ConversationStats::default()
     }

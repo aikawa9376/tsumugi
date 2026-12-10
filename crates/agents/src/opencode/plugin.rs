@@ -374,6 +374,51 @@ process.exit(0);
 
     #[test]
     #[cfg_attr(windows, ignore = "fakes tsumugi with a shell script")]
+    fn tsumugi_is_told_of_each_plan_the_todo_tool_wrote_once_it_ran() {
+        let dir = tempfile::tempdir().unwrap();
+        let told = dir.path().join("told");
+        let plans = dir.path().join("plans");
+        let (_bin, tsumugi) = crate::testing::program(
+            "tsumugi",
+            &format!(
+                "case \"$2\" in plan) {{ cat; echo; }} >> {} ;; esac",
+                plans.display()
+            ),
+        );
+        let script = dir.path().join("index.mjs");
+        std::fs::write(&script, plugin(&tsumugi)).unwrap();
+        let harness = dir.path().join("tools.mjs");
+        std::fs::write(&harness, TOOLS).unwrap();
+        let todos = serde_json::json!({"todos": [{"content": "a", "status": "pending", "priority": "high"}]});
+        let tools = serde_json::json!([["todowrite", todos], ["read", {"path": "a"}]]);
+        let out = std::process::Command::new("node")
+            .arg(&harness)
+            .arg(&script)
+            .arg(&told)
+            .arg(tools.to_string())
+            .current_dir(dir.path())
+            .env("TSUMUGI_DELEGATION_TOKEN", "secret")
+            .env("TSUMUGI_DELEGATION_ROOT", dir.path())
+            .output()
+            .expect("node");
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        let said: Vec<serde_json::Value> = std::fs::read_to_string(plans)
+            .unwrap()
+            .lines()
+            .map(|line| serde_json::from_str(line).unwrap())
+            .collect();
+        assert_eq!(
+            said,
+            [serde_json::json!({"tool": "todowrite", "input": todos})]
+        );
+    }
+
+    #[test]
+    #[cfg_attr(windows, ignore = "fakes tsumugi with a shell script")]
     fn commands_the_session_runs_get_back_the_folders_from_outside_its_login() {
         let dir = tempfile::tempdir().unwrap();
         let (_bin, tsumugi) = crate::testing::program(

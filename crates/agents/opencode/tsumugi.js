@@ -49,7 +49,7 @@ export default {
 		// server acts with; any other OpenCode tells tsumugi nothing.
 		const delegated = Boolean(process.env.TSUMUGI_DELEGATION_TOKEN && process.env.TSUMUGI_DELEGATION_ROOT);
 		if (delegated && ctx.tool?.hook) {
-			await follow(ctx);
+			await follow(ctx, state);
 		}
 		const controller = new AbortController();
 		(async () => {
@@ -106,13 +106,16 @@ function writtenBy(tool, input) {
 
 /**
  * Tells tsumugi of each file one of OpenCode's tools is about to write and
- * has written, so the lines it changes are marked the session's. OpenCode
- * names no call to its hooks, so a write is tied to the next one ended of
- * the same tool.
+ * has written, so the lines it changes are marked the session's, and of
+ * each plan its todo tool wrote, which tsumugi follows onto the timeline.
+ * OpenCode names no call to its hooks, so a write is tied to the next one
+ * ended of the same tool.
  */
-async function follow(ctx) {
+async function follow(ctx, state) {
 	const running = [];
+	const planned = [];
 	await ctx.tool.hook("execute.before", async (event) => {
+		if (event.tool === "todowrite") planned.push(event.input);
 		const paths = writtenBy(event.tool, event.input);
 		if (paths.length === 0) return;
 		const write = { tool: event.tool, call: `opencode-${process.pid}-${++writes}`, paths };
@@ -120,6 +123,14 @@ async function follow(ctx) {
 		await tell("writing", { call: write.call, done: false, cwd: process.cwd(), paths });
 	});
 	await ctx.tool.hook("execute.after", async (event) => {
+		if (event.tool === "todowrite") {
+			const input = event.input ?? planned.shift();
+			// A todo list a subagent keeps, or one that failed, is not the plan.
+			const mine = !event.sessionID || !state.session || event.sessionID === state.session;
+			const failed = event.status === "error" || event.status === "failed";
+			if (input && mine && !failed) await tell("plan", { tool: event.tool, input });
+			return;
+		}
 		const at = running.findIndex((write) => write.tool === event.tool);
 		if (at < 0) return;
 		const [write] = running.splice(at, 1);
@@ -128,7 +139,8 @@ async function follow(ctx) {
 }
 
 /**
- * Tells tsumugi of a tool write or the end of the displayed session's turn.
+ * Tells tsumugi of a tool write, a plan written or the end of the displayed
+ * session's turn.
  */
 function tell(verb, told) {
 	return new Promise((resolve) => {

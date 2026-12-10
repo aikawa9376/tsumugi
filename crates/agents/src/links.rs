@@ -51,6 +51,16 @@ pub struct Collector {
     queue: Vec<(String, bool)>,
 }
 
+/// A call of an agent's own plan tool, as its transcript holds it: whole,
+/// where a message of the conversation keeps only part of it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PlanCall {
+    /// The agent's id for the call.
+    pub id: String,
+    pub tool: String,
+    pub input: Value,
+}
+
 /// A picture a user's message carried, as the transcript holds it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Picture {
@@ -245,6 +255,11 @@ impl Collector {
 
     pub fn messages(&self) -> Vec<tsumugi_model::conversation::Message> {
         self.conversation.messages.clone()
+    }
+
+    /// The calls of the agent's own plan tools, oldest first.
+    pub fn plans(&self) -> Vec<PlanCall> {
+        self.conversation.plans.clone()
     }
 
     /// The pictures of the user's messages; each is handed over once.

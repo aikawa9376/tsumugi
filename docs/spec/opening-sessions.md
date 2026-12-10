@@ -91,7 +91,9 @@ cannot act as another.
 - **`report_done`** tells the session that supervises the caller how its work
   ended: `succeeded` or `failed`, a summary, and the files it modified. It is
   refused for a session nobody supervises, once the caller has reported, and
-  while the session that supervises it has ended.
+  while the session that supervises it has ended. A report that is made also
+  settles the caller's [timeline](details.md#the-timeline) to match it; one
+  that is refused leaves it as it was.
 - **`ask_opener`** asks a question of the session that supervises the caller, or
   that queued the task the caller leads, with optional choices (`options`). It
   sends the question as a worker message, waking a session that sleeps
@@ -278,7 +280,18 @@ hook runs, and told to call `report_done` if its work is done and `ask_opener`
 if it needs an answer, or else to end its turn again, which is then let be.
 That is not asked of a worker waiting on a worker of its own, or with work
 running behind its turn, nor of the leader of a task, whose turns end waiting
-for its workers. The message reaches the supervisor
+for its workers.
+
+The leader of a task, a supervised worker that has not reported and a session
+working a local issue are also held at that hook, once for each reason, when
+their [timeline](details.md#the-timeline) is empty and when a task is still in
+progress though the turn that ends recorded nothing on it, and told to record
+their plan or bring it up to date, or else to end their turn again, which is then
+let be. A worker that is held for its report is not also held for its timeline
+in the same stop, and one that has reported is not held for it at all; reporting
+settles the timeline. Another session is never held for its timeline. A stop
+that the user interrupted or that failed, a turn already kept going by a hook
+and one with work running behind it are not held for it either. The message reaches the supervisor
 through its agent's way of hearing from outside, so a supervisor can end its
 turn and be woken by its workers, or `wait` for them within a turn.
 
@@ -349,9 +362,12 @@ asks another that knows something rather than working it out again, and
 plans nothing on an answer coming. Sessions send only what the recipient has
 to act on or answer: no progress notes and no replies that only acknowledge.
 Before work of several steps, a session records its plan on its
-[timeline](details.md#the-timeline) and keeps it current as it goes. A Claude
-Code session whose timeline is empty is reminded of it with each prompt you
-send, until its agent records one.
+[timeline](details.md#the-timeline) and keeps it current as it goes; the plan
+its agent keeps in a tool of its own is followed there too, until the session
+records with Tsumugi's own tool. A Claude Code, Codex or Antigravity session
+whose timeline is empty is reminded of it, once for each prompt you send in
+Claude Code and Codex and once for each turn in Antigravity, until a plan is
+recorded or followed. OpenCode and Pi sessions are not reminded.
 A [scratch session](tree.md#scratch-sessions) is told besides to hand work on
 a project to a session in that project's directory and to leave it there.
 
@@ -494,6 +510,17 @@ run as the same user and set out to impersonate a session.
 - a worker is not held while it asks its opener, while a worker of its own works, or while work runs behind its turn
 - the leader of a task is not held to report
 - a worker that reported, or is no worker, is not held
+- the leader of a task, a supervised worker and a session working a local issue are held once at their stop while their timeline is empty, and not again
+- those sessions are held once at their stop while a task is in progress and the turn recorded nothing, and not again
+- a task in progress that the turn did update does not hold the stop
+- a session that is no task's leader, no worker and no issue's session is not held for its timeline
+- a stop that is held for a report is not also held for the timeline, and a worker that reported is not held for it
+- a stop of a turn that was interrupted, failed or already kept going is not held for the timeline
+- a hold for the timeline counts among the holds in a row
+- a prompt reminds a Codex session whose timeline is empty, and one whose timeline holds a followed plan is not reminded
+- Antigravity's first model call of a turn reminds a session whose timeline is empty, and its later ones in that turn do not
+- OpenCode and Pi sessions are given no reminder
+- Codex is given the prompt hook beside its patch, stop and permission hooks
 - a stop hook that cannot reach the work host, or is not answered in time, holds nothing and exits successfully
 - a turn that a stop hook holds is not told to the work host as ended
 - Antigravity's stop hook tells the work host the turn ended or failed, and a user's cancelling it tells nothing

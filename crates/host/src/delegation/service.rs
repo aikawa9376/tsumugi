@@ -20,10 +20,12 @@ mod browsing;
 mod commands;
 #[cfg(test)]
 mod fixtures;
+mod mirroring;
 mod models;
 mod moves;
 mod review;
 mod serve;
+mod settling;
 mod stopping;
 mod watcher;
 
