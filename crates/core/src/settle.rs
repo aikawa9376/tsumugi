@@ -554,6 +554,12 @@ pub(crate) fn sight(state: &ViewState, environment: &EnvironmentId) -> Sight {
     let profiled = shown;
     Sight {
         agents: profiled && details::lists_profiles(&state.details),
+        task_usage: state
+            .overlays
+            .local_issues
+            .as_ref()
+            .filter(|sheet| &sheet.place.environment == environment)
+            .and_then(|sheet| sheet.selected.clone()),
         conversations: state
             .content
             .windows

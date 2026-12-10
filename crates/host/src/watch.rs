@@ -41,6 +41,7 @@ mod standings;
 pub(crate) mod stuck;
 mod suggestions;
 mod system;
+mod task_usage;
 mod timeline;
 mod turn_snapshots;
 mod usage;
@@ -354,6 +355,7 @@ pub fn start(watched: Watched) {
     crate::environment::spawn(github::watch(watched.clone()));
     crate::environment::spawn(repository::watch(watched.clone()));
     crate::environment::spawn(conversation::watch(watched.clone()));
+    crate::environment::spawn(task_usage::watch(watched.clone()));
     crate::environment::spawn(context::watch(watched.clone()));
     crate::environment::spawn(usage::watch(watched.clone()));
     crate::environment::spawn(processes::watch(watched.clone()));

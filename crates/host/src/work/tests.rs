@@ -1877,3 +1877,69 @@ fn a_permission_request_is_sent_only_to_windows_that_speak_it_and_show_the_conve
     assert!(to(B, sent.clone()).is_empty());
     assert!(to(WindowId(3), sent).is_empty());
 }
+
+#[test]
+fn consumption_patches_keep_the_old_conversation_shape_and_show_tasks_only_in_sight() {
+    let mut host = Host::default();
+    let other = WindowId(3);
+    for (window, version, task) in [(A, 38, "task-a"), (B, 37, "task-a"), (other, 38, "task-b")] {
+        host.handle(window, hello(&[version]));
+        host.handle(
+            window,
+            Request::Watch(Box::new(Sight {
+                session: Some("a".into()),
+                task_usage: Some(task.into()),
+                ..Default::default()
+            })),
+        );
+    }
+
+    let task = DetailsChange::TaskUsage {
+        task: "task-a".into(),
+        usage: Some(tsumugi_model::TaskUsage::default()),
+    };
+    let conversation = DetailsChange::Conversation {
+        session: "a".into(),
+        conversation: tsumugi_protocol::ConversationRead {
+            id: "conversation".into(),
+            stats: tsumugi_model::ConversationStats {
+                tokens: Some(tsumugi_model::Tokens {
+                    input: 30,
+                    output: 20,
+                    cached: None,
+                    cache_write: Some(12),
+                }),
+                ..Default::default()
+            },
+        },
+    };
+    let sent = host.record([task.clone(), conversation.clone()]);
+    assert_eq!(
+        changes(to(A, sent.clone()).pop()),
+        vec![task, conversation.clone()]
+    );
+    assert_eq!(changes(to(other, sent.clone()).pop()), vec![conversation]);
+    let old = to(B, sent);
+    let [Event::Patch(patch)] = old.as_slice() else {
+        panic!("{old:?}")
+    };
+    let wire: serde_json::Value = serde_json::from_str(&tsumugi_protocol::encode(patch)).unwrap();
+    assert_eq!(
+        wire["changes"][0]["details"]["conversation"]["stats"]["tokens"],
+        serde_json::json!({"input": 30, "output": 20, "cached": 0})
+    );
+    assert_eq!(wire["changes"].as_array().unwrap().len(), 1);
+
+    assert_eq!(
+        changes(to(A, host.handle(A, Request::Watch(Box::default()))).pop()),
+        vec![
+            DetailsChange::SessionLeft {
+                session: "a".into()
+            },
+            DetailsChange::TaskUsage {
+                task: "task-a".into(),
+                usage: None
+            },
+        ]
+    );
+}
