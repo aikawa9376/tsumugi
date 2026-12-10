@@ -7,7 +7,21 @@ data class PromptTarget(val session: SessionKey, val generation: String, val wai
 /** Something written into a message or an issue that can be taken out again. */
 sealed interface DraftAttachment
 
-class DraftImage(val mime: String, val bytes: ByteArray) : DraftAttachment
+class DraftImage internal constructor(
+    val mime: String,
+    val bytes: ByteArray,
+    internal val annotations: ImageAnnotations?,
+) : DraftAttachment {
+    constructor(mime: String, bytes: ByteArray) : this(mime, bytes, null)
+
+    private fun hasBytes(mime: String, bytes: ByteArray): Boolean =
+        (this.mime == mime && this.bytes.contentEquals(bytes)) ||
+            (annotations?.let { it.originalMime == mime && it.originalBytes.contentEquals(bytes) } == true)
+
+    internal fun duplicates(other: DraftImage): Boolean =
+        hasBytes(other.mime, other.bytes) ||
+            (other.annotations?.let { hasBytes(it.originalMime, it.originalBytes) } == true)
+}
 
 /** A file of any other kind: it is uploaded when the message is sent or the issue saved. */
 class DraftFile(val name: String, val bytes: ByteArray) : DraftAttachment
@@ -31,9 +45,15 @@ data class Attachments(
     fun attach(image: DraftImage, locked: Boolean): Attachments = when {
         locked -> copy(preparing = false)
         images.size >= MaxPromptImages -> copy(preparing = false, problem = "Up to $MaxPromptImages images can be attached")
-        images.any { kept -> kept.mime == image.mime && kept.bytes.contentEquals(image.bytes) } ->
+        images.any { it.duplicates(image) } ->
             copy(preparing = false, problem = "This image is already attached")
         else -> copy(images = images + image, preparing = false, problem = null)
+    }
+
+    fun replace(old: DraftImage, new: DraftImage, locked: Boolean): Attachments = when {
+        locked || old === new || images.none { it === old } -> this
+        images.any { it !== old && it.duplicates(new) } -> copy(problem = "This image is already attached")
+        else -> copy(images = images.map { if (it === old) new else it }, problem = null)
     }
 
     /** `file` taken in, under the same conditions as an image. */
@@ -122,6 +142,10 @@ class Drafts(private val bySession: Map<SessionKey, Draft> = emptyMap()) {
 
     fun attachFile(session: SessionKey, file: DraftFile) = change(session) {
         it.with(it.attachments.attachFile(file, locked = it.sending))
+    }
+
+    fun replaceImage(session: SessionKey, old: DraftImage, new: DraftImage) = change(session) {
+        it.with(it.attachments.replace(old, new, locked = it.sending))
     }
 
     fun imageFailed(session: SessionKey, message: String) = change(session) {

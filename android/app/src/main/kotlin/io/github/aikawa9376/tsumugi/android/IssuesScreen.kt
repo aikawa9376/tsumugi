@@ -76,6 +76,7 @@ internal class IssueActions(
     val move: (IssueEntry, IssueMove, (IssueOutcome) -> Unit) -> Unit,
     val pickImage: (IssueSlot, ImageSource) -> Unit,
     val removeImage: (IssueSlot, DraftAttachment) -> Unit,
+    val replaceImage: (IssueSlot, DraftImage, DraftImage) -> Unit,
 )
 
 internal class IssueNavigator(
@@ -495,7 +496,11 @@ private fun ComposeSheet(
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                ComposerImages(shown.attachments, shown.locked, compactHeight = false) { actions.removeImage(slot, it) }
+                ComposerImages(
+                    shown.attachments, locked, compactHeight = false,
+                    onRemove = { actions.removeImage(slot, it) },
+                    onReplace = { old, new -> actions.replaceImage(slot, old, new) },
+                )
             } else {
                 Text(
                     "Only an open issue's words can be changed. Reopen it to change them.",

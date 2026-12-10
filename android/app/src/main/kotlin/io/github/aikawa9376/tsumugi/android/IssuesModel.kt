@@ -201,6 +201,10 @@ class IssueDrafts(private val byGroup: Map<String, IssueDraft> = emptyMap()) {
         it.copy(attachments = it.attachments.attachFile(file, it.locked))
     }
 
+    fun replaceImage(group: String, old: DraftImage, new: DraftImage): IssueDrafts = change(group) {
+        it.copy(attachments = it.attachments.replace(old, new, it.locked))
+    }
+
     fun imageFailed(group: String, message: String): IssueDrafts = change(group) {
         it.copy(attachments = it.attachments.failed(message))
     }

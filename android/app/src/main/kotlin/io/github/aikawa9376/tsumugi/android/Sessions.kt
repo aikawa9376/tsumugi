@@ -127,6 +127,7 @@ internal fun WorkScreen(
     onDraft: (SessionKey, String) -> Unit,
     onPickImage: (SessionKey, ImageSource) -> Unit,
     onRemoveImage: (SessionKey, DraftAttachment) -> Unit,
+    onReplaceImage: (SessionKey, DraftImage, DraftImage) -> Unit,
     onSend: (PromptTarget) -> Unit,
     onAllowAnotherSend: (SessionKey) -> Unit,
     onDownloadUpdate: () -> Unit,
@@ -227,7 +228,7 @@ internal fun WorkScreen(
                     usageActions, issueNavigation,
                     onOpenDrawer = { scope.launch { drawer.open() } },
                     onEdit, onBots = { choosingBot = true },
-                    onDraft, onPickImage, onRemoveImage, onSend, onAllowAnotherSend, onChoose,
+                    onDraft, onPickImage, onRemoveImage, onReplaceImage, onSend, onAllowAnotherSend, onChoose,
                     onDownloadUpdate, onInstallUpdate, onAgentLogin, notifications,
                 )
             }
@@ -261,6 +262,7 @@ private fun WorkContent(
     onDraft: (SessionKey, String) -> Unit,
     onPickImage: (SessionKey, ImageSource) -> Unit,
     onRemoveImage: (SessionKey, DraftAttachment) -> Unit,
+    onReplaceImage: (SessionKey, DraftImage, DraftImage) -> Unit,
     onSend: (PromptTarget) -> Unit,
     onAllowAnotherSend: (SessionKey) -> Unit,
     onChoose: (SessionKey, ULong, List<QuestionChoice>) -> Unit,
@@ -342,6 +344,7 @@ private fun WorkContent(
                                             onDraft = onDraft,
                                             onPickImage = onPickImage,
                                             onRemoveImage = onRemoveImage,
+                                            onReplaceImage = onReplaceImage,
                                             onSend = onSend,
                                             onAllowAnotherSend = onAllowAnotherSend,
                                             onChoose = onChoose,
