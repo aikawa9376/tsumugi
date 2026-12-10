@@ -34,8 +34,7 @@ pub struct Recipe {
 pub struct RepositoryRecipe {
     /// The repository's primary checkout, the directory holding its `.git`.
     pub path: String,
-    /// The action it is the recipe of: `commit_message`, `pull_request`,
-    /// `fix_commit_failure` or `resolve_conflicts`.
+    /// The action whose recipe this overrides.
     pub action: Option<AiAction>,
     /// The profile whose agent is asked; left out, the one for every
     /// repository.
@@ -58,6 +57,8 @@ pub struct AiActionsSettings {
     /// Writes a pull request's title and body, run once; the user reads them
     /// before they are sent.
     pub pull_request: Recipe,
+    /// Writes a guide to the change in the diff tab, run once on request.
+    pub review_guide: Recipe,
     /// Starts a session that fixes what refused a commit; it does not bypass
     /// the hook, commit or push.
     pub fix_commit_failure: Recipe,
@@ -82,6 +83,7 @@ impl AiActionsSettings {
         match action {
             AiAction::CommitMessage => &self.commit_message,
             AiAction::PullRequest => &self.pull_request,
+            AiAction::ReviewGuide => &self.review_guide,
             AiAction::FixCommitFailure => &self.fix_commit_failure,
             AiAction::ResolveConflicts => &self.resolve_conflicts,
         }
