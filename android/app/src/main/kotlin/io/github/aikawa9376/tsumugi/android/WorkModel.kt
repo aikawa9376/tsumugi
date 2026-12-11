@@ -39,6 +39,10 @@ import io.github.aikawa9376.tsumugi.core.PhoneException
 import io.github.aikawa9376.tsumugi.core.Prompt
 import io.github.aikawa9376.tsumugi.core.PromptFile
 import io.github.aikawa9376.tsumugi.core.PromptImage
+import io.github.aikawa9376.tsumugi.core.PullFeedback
+import io.github.aikawa9376.tsumugi.core.PullFeedbackDelivery
+import io.github.aikawa9376.tsumugi.core.PullFeedbackSelection
+import io.github.aikawa9376.tsumugi.core.PullRequest
 import io.github.aikawa9376.tsumugi.core.ReviewAction
 import io.github.aikawa9376.tsumugi.core.ReviewTarget
 import io.github.aikawa9376.tsumugi.core.ReplyOutcome
@@ -84,6 +88,7 @@ data class Screen(
     val machine: String? = null,
     val session: String? = null,
     val notificationOpen: String? = null,
+    val pullComments: PullRequest? = null,
     val standing: Standing? = null,
     val sessions: List<SessionEntry> = emptyList(),
     val botProjects: List<BotProject> = emptyList(),
@@ -313,6 +318,7 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
         if (key == machine) return this
         return copy(
             machine = key, session = null, sessions = emptyList(), botProjects = emptyList(), board = null, detail = null,
+            pullComments = null,
             standing = null, asOfMs = null, watchId = watchId + 1, generation = null,
             agentLoginProfiles = null, workGeneration = null, usage = emptyList(), usageProfiles = UsageProfiles.Asking,
             sessionAccount = null, systemResources = null,
@@ -380,13 +386,75 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
         if (before.machines.none { it.key == target.machine }) return
         val navigation = UUID.randomUUID().toString()
         state.update {
-            it.showMachine(target.machine).showSession(target.session).copy(notificationOpen = navigation)
+            it.showMachine(target.machine).showSession(target.session).copy(notificationOpen = navigation, pullComments = null)
         }
         if (before.machine == target.machine) watching?.select(target.session) else restartWatch()
     }
 
+    internal fun openPullFeedback(pull: PullRequest) {
+        state.update { if (it.board?.pullFeedback == null) it else it.copy(pullComments = pull) }
+    }
+
+    internal fun closePullFeedback() = state.update { it.copy(pullComments = null) }
+
+    internal fun openPullNotification(target: PullFeedbackTarget) {
+        val before = state.value
+        if (before.machines.none { it.key == target.machine }) return
+        val navigation = UUID.randomUUID().toString()
+        state.update {
+            it.showMachine(target.machine).copy(notificationOpen = navigation, pullComments = target.pull)
+        }
+        if (before.machine != target.machine) restartWatch()
+    }
+
+    internal suspend fun readPullFeedback(pull: PullRequest): Result<PullFeedback> {
+        val before = state.value
+        val watch = watching
+        val generation = before.generation
+        if (watch == null || generation == null || before.standing != Standing.Live || before.pullComments != pull) {
+            return Result.failure(IllegalStateException("Connect to the work machine to read comments"))
+        }
+        val read = withContext(Dispatchers.IO) {
+            runCatching { phone.readPullFeedback(watch, generation, pull.repository, pull.number) }
+        }
+        val after = state.value
+        return if (watching === watch && after.generation == generation && after.pullComments == pull) read
+        else Result.failure(IllegalStateException("The selected pull request or connection changed"))
+    }
+
+    internal suspend fun sendPullFeedback(
+        pull: PullRequest,
+        entries: List<PullFeedbackSelection>,
+    ): PullFeedbackDelivery {
+        val before = state.value
+        val watch = watching
+        val generation = before.generation
+        if (watch == null || generation == null || before.standing != Standing.Live ||
+            before.pullComments != pull || entries.isEmpty()
+        ) return PullFeedbackDelivery.Failed("The selected pull request or connection changed")
+        return withContext(Dispatchers.IO) {
+            runCatching { phone.sendPullFeedback(watch, generation, pull.repository, pull.number, entries) }
+                .getOrElse { PullFeedbackDelivery.Unconfirmed(it.message ?: "The work machine did not confirm delivery") }
+        }
+    }
+
+    internal fun askPullFeedbackBot(pull: PullRequest, project: String, bot: String, opened: () -> Unit) {
+        val screen = state.value
+        if (screen.pullComments == pull && screen.board?.pullFeedback != null) {
+            openBot(project, bot, pullFeedbackPrompt(pull), pull, opened)
+        }
+    }
+
     /** Open a bot's Home Chat, with `prefill` as its draft when the draft has no words yet. */
-    fun openBot(project: String, bot: String, prefill: String? = null) {
+    fun openBot(project: String, bot: String, prefill: String? = null) = openBot(project, bot, prefill, null) {}
+
+    private fun openBot(
+        project: String,
+        bot: String,
+        prefill: String?,
+        pull: PullRequest?,
+        opened: () -> Unit,
+    ) {
         val watch = watching ?: return
         val before = state.value
         val generation = before.generation ?: return
@@ -402,16 +470,20 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
             state.update { it.copy(openingBot = false) }
             val current = state.value
             if (current.generation != generation || current.session != before.session) return@launch
+            if (pull != null && current.pullComments != pull) return@launch
             result.fold(
                 onSuccess = { session ->
                     state.update {
                         val shown = it.showSession(session)
                         val machine = it.machine
                         if (prefill == null || machine == null) shown else {
-                            shown.copy(drafts = shown.drafts.prefilled(SessionKey(machine, session), prefill))
+                            val key = SessionKey(machine, session)
+                            if (pull == null) shown.copy(drafts = shown.drafts.prefilled(key, prefill))
+                            else shown.copy(pullComments = null, drafts = shown.drafts.append(key, prefill))
                         }
                     }
                     watch.select(session)
+                    opened()
                 },
                 onFailure = { error ->
                     state.update { it.copy(problem = error.message ?: "Could not open the Home Chat") }
@@ -421,6 +493,8 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
     }
 
     private inner class Listener(private val watchId: Long) : WorkListener {
+        override fun newPullFeedback(pulls: List<PullRequest>) = Unit
+
         override fun updateAvailable(offer: UpdateOffer?) {
             state.update { if (it.watchId == watchId) it.copy(updateOffer = offer) else it }
         }

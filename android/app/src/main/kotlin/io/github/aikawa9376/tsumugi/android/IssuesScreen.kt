@@ -413,7 +413,7 @@ private fun IssueDetailSheet(
                 style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             IssueFacts(issue)
-            for (pull in issue.pullRequests) PullRequestRow(pull, showTitle = false)
+            for (pull in issue.pullRequests) PullRequestRow(pull, showTitle = false, beforeReview = onClose)
             issue.consumption?.let { ConsumptionFacts(it) }
             issue.error?.let {
                 Surface(color = MaterialTheme.colorScheme.errorContainer, shape = MaterialTheme.shapes.small) {

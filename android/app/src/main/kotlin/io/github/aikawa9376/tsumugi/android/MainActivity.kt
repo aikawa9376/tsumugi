@@ -133,7 +133,8 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun openNotification(intent: Intent) {
-        intent.sessionNotificationTarget()?.let(model::openNotification)
+        intent.pullFeedbackNotificationTarget()?.let(model::openPullNotification)
+            ?: intent.sessionNotificationTarget()?.let(model::openNotification)
     }
 
     private fun chooseNotificationKinds(kinds: NotificationKinds) {

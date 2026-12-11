@@ -20,6 +20,7 @@ import android.os.Looper
 import android.util.Log
 import java.util.UUID
 import io.github.aikawa9376.tsumugi.core.BotProject
+import io.github.aikawa9376.tsumugi.core.PullRequest
 import io.github.aikawa9376.tsumugi.core.MachineEntry
 import io.github.aikawa9376.tsumugi.core.PhoneException
 import io.github.aikawa9376.tsumugi.core.SessionDetail
@@ -95,8 +96,10 @@ internal object BackgroundNotifications {
 }
 
 private const val OPEN_SESSION = "io.github.aikawa9376.tsumugi.OPEN_SESSION"
+private const val OPEN_PULL_FEEDBACK = "io.github.aikawa9376.tsumugi.OPEN_PULL_FEEDBACK"
 private const val MONITOR_CHANNEL = "session_monitor"
 private const val SESSION_CHANNEL = "session_alerts"
+private const val PULL_FEEDBACK_CHANNEL = "pull_feedback"
 private const val MONITOR_ID = 1
 private const val ALERT_ID = 2
 internal const val QUESTION_ALERT_TOKEN = "io.github.aikawa9376.tsumugi.QUESTION_ALERT_TOKEN"
@@ -109,6 +112,24 @@ internal fun Intent.sessionNotificationTarget(): SessionKey? {
     val uri = data ?: return null
     if (uri.scheme != "tsumugi" || uri.authority != "session" || uri.pathSegments.size != 2) return null
     return SessionKey(uri.pathSegments[0], uri.pathSegments[1])
+}
+
+private fun PullFeedbackTarget.notificationUri(): Uri =
+    Uri.Builder().scheme("tsumugi").authority("pull-feedback")
+        .appendPath(machine).appendPath(pull.repository).appendPath(pull.number.toString()).build()
+
+private val pullRepository = Regex("[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")
+
+internal fun Intent.pullFeedbackNotificationTarget(): PullFeedbackTarget? {
+    if (action != OPEN_PULL_FEEDBACK) return null
+    val uri = data ?: return null
+    if (uri.scheme != "tsumugi" || uri.authority != "pull-feedback" || uri.pathSegments.size != 3) return null
+    val (machine, repository, rawNumber) = uri.pathSegments
+    val number = rawNumber.toULongOrNull()?.takeIf { it != 0uL } ?: return null
+    if (!pullRepository.matches(repository) || repository.split('/').any { it == "." || it == ".." }) return null
+    return PullFeedbackTarget(machine, PullRequest(
+        repository, number, "", "https://github.com/$repository/pull/$number", "",
+    ))
 }
 
 private fun Context.activityIntent(target: SessionKey? = null): PendingIntent {
@@ -173,6 +194,7 @@ class SessionNotificationService : Service() {
                         enableVibration(false)
                     },
                 NotificationChannel(SESSION_CHANNEL, "Session alerts", NotificationManager.IMPORTANCE_DEFAULT),
+                NotificationChannel(PULL_FEEDBACK_CHANNEL, "Pull request comments", NotificationManager.IMPORTANCE_DEFAULT),
             ),
         )
         startForeground(
@@ -246,6 +268,17 @@ class SessionNotificationService : Service() {
                 override fun standing(standing: Standing) = Unit
                 override fun updateAvailable(offer: UpdateOffer?) = Unit
 
+                override fun newPullFeedback(pulls: List<PullRequest>) {
+                    handler.post {
+                        if (current != token) return@post
+                        if (!canPostNotifications()) {
+                            stopSelf()
+                            return@post
+                        }
+                        for (pull in pulls) postPullFeedback(PullFeedbackTarget(key, pull), machine?.name.orEmpty())
+                    }
+                }
+
                 override fun work(
                     generation: String,
                     workGeneration: String,
@@ -294,6 +327,25 @@ class SessionNotificationService : Service() {
             builder.addQuestionActions(this, alert, generation, token)
         }
         manager.postSessionAlert(alert.target, builder.build())
+    }
+
+    private fun postPullFeedback(target: PullFeedbackTarget, machine: String) {
+        val uri = target.notificationUri()
+        val intent = Intent(this, MainActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            .setAction(OPEN_PULL_FEEDBACK)
+            .setData(uri)
+        val pull = target.pull
+        val alert = Notification.Builder(this, PULL_FEEDBACK_CHANNEL)
+            .setSmallIcon(R.drawable.tsumugi_mark)
+            .setContentTitle("New review comments")
+            .setContentText("${pull.repository}#${pull.number} · ${pull.title}")
+            .setSubText(machine)
+            .setVisibility(Notification.VISIBILITY_PRIVATE)
+            .setContentIntent(PendingIntent.getActivity(this, 0, intent, PendingIntent.FLAG_IMMUTABLE))
+            .setAutoCancel(true)
+            .build()
+        manager.notify(uri.toString(), ALERT_ID, alert)
     }
 
     override fun onDestroy() {

@@ -123,6 +123,10 @@ internal fun App(
                 onEdit = { editing = it },
                 onOpen = model::openSession,
                 onOpenBot = model::openBot,
+                feedbackActions = PullFeedbackActions(
+                    model::openPullFeedback, model::closePullFeedback, model::readPullFeedback,
+                    model::sendPullFeedback, model::askPullFeedbackBot,
+                ),
                 usageActions = UsageActions(model::showUsage, model::refreshUsageProfiles),
                 issueActions = IssueActions(
                     open = model::openIssueDraft,
