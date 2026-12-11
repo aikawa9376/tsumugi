@@ -13,6 +13,8 @@ use crate::delegation::{Code, Error, Result as DelegationResult};
 use crate::settings::Settings;
 use crate::watch::Watched;
 
+pub(crate) mod pulls;
+
 pub(crate) async fn create(watched: &Watched, issue: NewLocalIssue) -> Result<Answer, String> {
     let issue = prepare(issue).await?;
     edit(watched, move |store| store.add_local_issue(issue)).await
@@ -527,9 +529,15 @@ pub(crate) async fn publish(watched: &Watched) -> Result<(), String> {
         .map_err(|e| e.to_string())
 }
 
-async fn publish_at(watched: &Watched, root: &Path) -> DelegationResult<()> {
-    let issues = with_store(root, |store| store.local_issues()).await?;
-    watched.record([TreeChange::LocalIssues { issues }]);
+pub(crate) async fn publish_at(watched: &Watched, root: &Path) -> DelegationResult<()> {
+    let (issues, linked) = with_store(root, |store| {
+        Ok((store.local_issues()?, store.linked_pulls()?))
+    })
+    .await?;
+    watched.record([
+        TreeChange::LocalIssues { issues },
+        TreeChange::LinkedPulls { issues: linked },
+    ]);
     Ok(())
 }
 
@@ -544,9 +552,13 @@ pub(crate) async fn advance(
     // What the last look found: a leader's turn that ended stands its task as
     // waiting only once it was judged to wait for the user's reply.
     let replies = crate::replies::awaiting();
+    let settings = crate::settings::current();
+    let handoffs = pulls::check_ending(&root(), &settings.finish, &listed)
+        .await
+        .map_err(|error| error.to_string())?;
     let (before, after, claimed) = with_store(&root(), move |store| {
         let before = store.local_issue_records()?;
-        store.follow_local_issues_judging(&listed, Some(&replies))?;
+        store.follow_local_issues_finishing(&listed, Some(&replies), handoffs.as_ref())?;
         // A failure to tell a requester must not hold the queue back; it is
         // told on the next listing.
         if let Err(error) = store.tell_requesters() {
@@ -639,6 +651,7 @@ async fn start(issue: &tsumugi_model::LocalIssue) -> Result<(), String> {
                 issue,
                 bot.as_ref(),
                 settings.delegation.ask_opener,
+                &settings.finish,
             ),
             tsumugi_model::AgentPermissions::ReadOnly,
         ),

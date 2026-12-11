@@ -86,6 +86,8 @@ pub enum Command {
     Ports(Ports),
     /// Ask the work host to run the repository's gate on the caller's commit.
     RequestGate(RequestGate),
+    /// Hand off a checked commit as a draft pull request.
+    OpenPullRequest(OpenPullRequest),
     /// List, and clear away, the worktrees that are done with.
     CleanupWorktrees(CleanupWorktrees),
     /// Merge a finished worktree's branch into the main checkout, or read how that stands.
@@ -197,6 +199,7 @@ impl Command {
                 | Self::ReportDone(_)
                 | Self::AskOpener(_)
                 | Self::RequestGate(_)
+                | Self::OpenPullRequest(_)
                 | Self::CleanupWorktrees(_)
                 | Self::MergeWorktree(_)
                 | Self::WorktreeCheckpoint(_)
@@ -879,6 +882,20 @@ pub struct RequestGate {
     /// How long to wait for the answer at most; 600 when omitted, and no more than 3600. Asking again joins the run that goes on.
     #[serde(default)]
     pub wait_seconds: Option<u64>,
+}
+
+/// Hand off committed work as a draft pull request.
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct OpenPullRequest {
+    pub title: String,
+    pub body: String,
+    /// A directory of the worktree to publish, your working directory when omitted.
+    pub dir: Option<PathBuf>,
+    /// Defaults to true. Only draft pull requests can be opened by a session.
+    pub draft: Option<bool>,
+    /// The branch it merges into, the GitHub repository's default when omitted.
+    pub base: Option<String>,
 }
 
 /// List the worktrees of a repository that are done with, and optionally remove them.

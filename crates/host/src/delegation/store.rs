@@ -14,7 +14,7 @@ use tsumugi_model::{Agent, AgentPermissions, Exit, Rest, SessionCode, TerminalSe
 use super::{Code, Error, Message, MessageId, Readiness, Result, Session, SessionId};
 use crate::settings::Settings;
 
-const SCHEMA_VERSION: i64 = 37;
+const SCHEMA_VERSION: i64 = 38;
 
 use super::budget::{Budget, Limits};
 use reads::ReadCache;
@@ -28,6 +28,7 @@ mod issues;
 mod order;
 mod pool;
 mod projects;
+mod pulls;
 mod questions;
 mod reads;
 mod requesters;
@@ -1351,6 +1352,8 @@ fn migrate(connection: &mut Connection) -> Result<()> {
             transaction.execute_batch(turn_snapshots::SCHEMA)?;
         } else if version == 36 {
             transaction.execute_batch(budget::SCHEMA)?;
+        } else if version == 37 {
+            transaction.execute_batch(pulls::SCHEMA)?;
         } else if version == 32 {
             // Databases made at 31 before bots kept connectors skipped the
             // step that creates their table; make it for them.

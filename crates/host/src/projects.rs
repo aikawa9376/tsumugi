@@ -384,6 +384,7 @@ pub(crate) fn leader_prompt(
     task: &tsumugi_model::LocalIssue,
     bot: Option<&tsumugi_model::bot::Bot>,
     consult_opener: bool,
+    finish: &crate::settings::FinishSettings,
 ) -> String {
     let mut told = format!(
         "You lead the task \"{}\" of the project {}{}. Your session only reads: it cannot change a file, \
@@ -396,10 +397,26 @@ pub(crate) fn leader_prompt(
     if !project.description.is_empty() {
         told.push_str(&format!("The project: {}\n\n", project.description));
     }
-    told.push_str("Repositories of the project (alias: primary checkout):\n");
+    told.push_str("Repositories of the project (alias: primary checkout, finish):\n");
+    let mut pull_requests = false;
+    let mut merging = false;
     for member in &project.repositories {
         match &member.environment {
-            None => told.push_str(&format!("- {}: {}\n", member.alias, member.path.display())),
+            None => {
+                let primary = tsumugi_sys::fs::canonicalize(&member.path).unwrap_or_else(|_| member.path.clone());
+                let choice = match finish.of(&primary, Some(&project.id)) {
+                    crate::settings::Finish::Merge => {
+                        merging = true;
+                        "merge"
+                    }
+                    crate::settings::Finish::PullRequest => {
+                        pull_requests = true;
+                        "pull_request"
+                    }
+                };
+                told.push_str(&format!("- {}: {} (finish: {choice})\n", member.alias, member.path.display()));
+            }
+
             Some(environment) => told.push_str(&format!(
                 "- {}: {} in the environment {environment}, on another machine: it cannot be added to this task\n",
                 member.alias,
@@ -438,15 +455,28 @@ pub(crate) fn leader_prompt(
          If the user chose a Worker profile or model for this task, the host uses that choice for these starts.\n\
          4. Read what the workers did, have the repositories' gates run where they have one, and tell the user, repository by repository, \
          what changed, on which branch, how it was tested and what is left.\n\
-         5. Before the task ends, ask the user whether to merge each worktree's branch into its repository's main checkout. \
-         For each one the user agrees to, call `merge_worktree` with `dir` set to the worktree's path and `remove` set, after a `check`; \
-         only the worktrees added with `add_task_repository` are merged into a main checkout, once their parallel branches are merged into them. \
-         A branch left unmerged keeps its worktree when the task ends, and the task stands as unmerged until the user deals with it.\n\
-         Never push or delete a branch unless the user says so, and merge one only as step 5 says.\n\
-         The task ends when this session does, not when your turn does: waiting for the user's answer keeps it at work. \
-         Once the work is taken in, show the user where things stand and close this session only after they agree.\n",
+         5. Deliver each changed repository from its worktree added with `add_task_repository`, after bringing in any parallel branches.\n",
         task.dir.display(),
     ));
+    if merging {
+        told.push_str(
+            "   For `merge`, ask the user whether to merge into the main checkout. With their agreement, call `merge_worktree` \
+             with the worktree's `dir` and `remove`, after a `check`. A branch left unmerged keeps its worktree.\n",
+        );
+    }
+    if pull_requests {
+        told.push_str(
+            "   For `pull_request`, commit the change and get a pass from `request_gate` where configured. Call `open_pull_request` \
+             with the worktree's `dir`, a title and a body. The repository's opt-in authorizes this push and draft. A worker \
+             can hand it off from that worktree too. Report the link and gate result. The user decides when to post comments, \
+             mark it ready and request reviewers in the pull request tab. Keep the task open until every required draft is handed off.\n",
+        );
+    }
+    told.push_str(
+        "Ask the user before any other push or branch deletion. Merge only as step 5 says.\n\
+         The task ends when this session does, not when your turn does: waiting for the user's answer keeps it at work. \
+         Once the work is taken in or handed off, show the user where things stand and close this session only after they agree.\n",
+    );
     if let Some(bot) = bot {
         told.push_str(&format!(
             "6. Before the task ends, write what this task taught you that will matter for the next ones \
@@ -457,7 +487,7 @@ pub(crate) fn leader_prompt(
     }
     if let Some(requester) = &task.requester {
         told.push_str(&format!(
-            "\nThis task was queued by {}, a session that waits for how it ends. Once the work is taken in, or you cannot go on, \
+            "\nThis task was queued by {}, a session that waits for how it ends. Once the work is taken in or handed off, or you cannot go on, \
              call `report_done` once with the outcome, a summary and the files modified: it reaches {} between its turns. \
              The work host tells it how the task ended itself, so your report is for what only you know. ",
             requester.name, requester.name,
@@ -660,6 +690,7 @@ mod tests {
             &task,
             None,
             false,
+            &Default::default(),
         );
         assert!(told.contains("Spec: /docs/spec.md"));
         assert!(told.contains("read first"));
@@ -678,6 +709,27 @@ mod tests {
         ] {
             assert!(told.contains(said), "{said} in {told}");
         }
+        let mut mixed = project.clone();
+        mixed.repositories.push(Member {
+            alias: "web".into(),
+            path: "/src/web".into(),
+            environment: None,
+        });
+        let settings = crate::settings::Settings::parse(
+            "[[finish.repositories]]\npath = '/src/api'\nfinish = 'pull_request'",
+        )
+        .unwrap();
+        let handoff = leader_prompt(&mixed, &[], &task, None, false, &settings.finish);
+        for words in [
+            "- api: /src/api (finish: pull_request)",
+            "- web: /src/web (finish: merge)",
+            "`request_gate`",
+            "`open_pull_request`",
+            "`merge_worktree`",
+            "request reviewers",
+        ] {
+            assert!(handoff.contains(words), "{words}: {handoff}");
+        }
         assert!(
             !told.contains("MEMORY.md") && !told.contains("memory/journal"),
             "a task led by no bot keeps no memory"
@@ -691,14 +743,15 @@ mod tests {
             ..project.clone()
         };
         assert!(
-            leader_prompt(&empty, &[], &task, None, false).contains("tsumugi project add-repo")
+            leader_prompt(&empty, &[], &task, None, false, &Default::default())
+                .contains("tsumugi project add-repo")
         );
         let bot = tsumugi_model::testing::project("p1", "EC")
             .bot("b1", "Reviewer", "/data/projects/p1/bots/b1")
             .build()
             .bots
             .remove(0);
-        let led = leader_prompt(&project, &[], &task, Some(&bot), false);
+        let led = leader_prompt(&project, &[], &task, Some(&bot), false, &Default::default());
         let ending = led
             .find("/data/projects/p1/bots/b1/memory/journal/task-t1.md")
             .unwrap();
@@ -751,7 +804,7 @@ mod tests {
             }),
         };
 
-        let told = leader_prompt(&project, &[], &task, None, false);
+        let told = leader_prompt(&project, &[], &task, None, false, &Default::default());
 
         let at = told.find("queued by Reviewer").expect(&told);
         assert!(at < told.find("The request:").unwrap());
@@ -763,7 +816,7 @@ mod tests {
 
         // The leader is told to consult its requester only while the user
         // lets it, and to answer its workers' questions either way.
-        let consulting = leader_prompt(&project, &[], &task, None, true);
+        let consulting = leader_prompt(&project, &[], &task, None, true, &Default::default());
         assert!(
             consulting.contains("`ask_opener` reaches Reviewer"),
             "{consulting}"
@@ -776,7 +829,7 @@ mod tests {
         // A requester that is gone cannot be written to, but its bot is told
         // when the task ends.
         task.requester.as_mut().unwrap().holder = None;
-        let gone = leader_prompt(&project, &[], &task, None, false);
+        let gone = leader_prompt(&project, &[], &task, None, false, &Default::default());
         assert!(gone.contains("queued by Reviewer"), "{gone}");
         assert!(!gone.contains(&holder.to_string()), "{gone}");
     }

@@ -134,6 +134,24 @@ impl Gate {
         self.entries.lock().expect("the gate's lock").len()
     }
 
+    pub(crate) fn require_pass(&self, root: &Path, key: &Key) -> Result<(), String> {
+        match self.status(root, key) {
+            Ok(GateStatus::Passed) => Ok(()),
+            Ok(GateStatus::Queued | GateStatus::Running) => Err(format!(
+                "The gate for {} is still active; wait for the result from request_gate",
+                key.commit
+            )),
+            Ok(_) => Err(format!(
+                "Commit {} needs a passing gate result; call request_gate first",
+                key.commit
+            )),
+            Err(error) => Err(format!(
+                "Cannot read the gate result for {}: {error}. Call request_gate again",
+                key.commit
+            )),
+        }
+    }
+
     /// The active run takes precedence over the last verdict saved on disk.
     fn status(&self, root: &Path, key: &Key) -> Result<GateStatus, String> {
         let active = self

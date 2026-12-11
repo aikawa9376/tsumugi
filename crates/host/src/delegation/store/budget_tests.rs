@@ -26,7 +26,7 @@ fn a_database_predating_budgets_leaves_existing_sessions_unrestricted() {
         .unwrap();
     drop(store);
     let reopened = Store::open(&dir.path().join("delegation/state.sqlite3")).unwrap();
-    assert_eq!(schema(&reopened.connection).unwrap(), 37);
+    assert_eq!(schema(&reopened.connection).unwrap(), SCHEMA_VERSION);
     assert!(!reopened.has_budget(id).unwrap());
 }
 
