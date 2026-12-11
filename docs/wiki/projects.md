@@ -92,6 +92,9 @@ tsumugi project list | show <project>
 
 ### タスクの終わり
 
+The steps below apply to repositories that finish by merging. For teams
+that require GitHub review, see [Finish work with a draft pull request](pull-request-workflow.md).
+
 - リーダーはターンの間も生き続け、セッションが生きている限りタスクは動いています。タスクが「あなた待ち」になるのは、リーダーがダイアログや返事であなたを待っているときだけです。リーダーが報告でターンを終えたときや、ワーカーの報告・`ask_opener` での依頼元の返事を待っている間は、タスクは実行中のままです。
 - タスクは **リーダーのセッションが終わったとき** に終わります。あなたが閉じた、`Stop task` した、リーダーがあなたの同意を得て自分で閉じた、のどれかなら done、ターミナルホストごと失われた、またはプログラムが勝手に終了したなら failed です。
 - リーダーは、終わる前に、各 worktree のブランチを主チェックアウトへマージするかをあなたに聞き、同意されたものをマージします。全部取り込まれたタスクは、何も残さず終わります。
