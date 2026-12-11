@@ -852,6 +852,28 @@ fn a_session_started_for_an_issue_is_named_on_its_tab_by_the_issue_s_title() {
 }
 
 #[test]
+fn the_header_names_a_bot_home_by_its_project_and_bot() {
+    let run = Scenario::new()
+        .event(listing([session("a").cwd("/p/bots/b1")]).with(|work| {
+            work.tree.projects = vec![
+                tsumugi_model::testing::project("p1", "tsumugi")
+                    .bot("b1", "Lead", "/p/bots/b1")
+                    .build(),
+            ];
+        }))
+        .send(show_in(session_tab("a"), "/p/bots/b1"));
+    let got = crumbs(
+        &run.state().content.showing(),
+        run.state().hosts.own().work.as_ref(),
+        &[],
+    )
+    .unwrap();
+    assert_eq!(got.workspace, Some(("tsumugi".into(), false)));
+    assert_eq!(got.named.as_deref(), Some("Lead"));
+    assert!(got.bot);
+}
+
+#[test]
 fn the_header_names_where_the_focused_window_is() {
     let run = Scenario::new()
         .event(listing([session("a").cwd("/r")]))
@@ -866,6 +888,8 @@ fn the_header_names_where_the_focused_window_is() {
         Some(Crumbs {
             workspace: Some(("r".into(), false)),
             worktree: "/r".into(),
+            named: None,
+            bot: false,
             target: "a-name".into(),
         })
     );

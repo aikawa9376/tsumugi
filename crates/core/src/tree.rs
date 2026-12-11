@@ -237,6 +237,11 @@ impl TreeView {
 pub struct Crumbs {
     pub workspace: Option<(String, bool)>,
     pub worktree: PathBuf,
+    /// How the worktree is named instead of its path: a bot's name in its
+    /// home, a task's title in its folder.
+    pub named: Option<String>,
+    /// Whether the worktree is a bot's home.
+    pub bot: bool,
     pub target: String,
 }
 
@@ -1229,10 +1234,47 @@ pub fn crumbs(
     let tab = showing.tab.as_ref()?;
     let place = showing.place.as_ref()?;
     let tree = listed(work);
-    let workspace = tree.workspace_of(&place.worktree).map(|w| {
-        let name = task_named(&w.root, tasks).unwrap_or_else(|| w.name.clone());
-        (name, w.scratch)
-    });
+    let projects = &facts(work).projects;
+    let project_named = |id: &str| {
+        projects
+            .iter()
+            .find(|p| p.id == id)
+            .map(|p| (p.name.clone(), false))
+    };
+    // A bot's home and a project task's folder are named by their project,
+    // then by the bot or the task: their folders are named by ids.
+    let bot = projects
+        .iter()
+        .flat_map(|p| p.bots.iter())
+        .filter(|b| !b.home.as_os_str().is_empty() && place.worktree.starts_with(&b.home))
+        .max_by_key(|b| b.home.components().count());
+    let task = tasks
+        .iter()
+        .filter(|t| !t.dir.as_os_str().is_empty() && place.worktree.starts_with(&t.dir))
+        .max_by_key(|t| t.dir.components().count());
+    let (workspace, named) = if let Some(bot) = bot {
+        let rest = place
+            .worktree
+            .strip_prefix(&bot.home)
+            .unwrap_or(Path::new(""));
+        let named = if rest.as_os_str().is_empty() {
+            bot.name.clone()
+        } else {
+            format!("{}/{}", bot.name, rest.display())
+        };
+        (project_named(&bot.project), Some(named))
+    } else if let Some(project) = task
+        .and_then(|t| t.project.as_deref())
+        .and_then(project_named)
+    {
+        (Some(project), task_named(&place.worktree, tasks))
+    } else {
+        let workspace = tree.workspace_of(&place.worktree).map(|w| {
+            let name = task_named(&w.root, tasks).unwrap_or_else(|| w.name.clone());
+            (name, w.scratch)
+        });
+        (workspace, task_named(&place.worktree, tasks))
+    };
     let target = match tab {
         Tab::Browser { .. } => "Browser".into(),
         Tab::Session(_, id) => nav::find(tree, id)
@@ -1260,6 +1302,8 @@ pub fn crumbs(
     Some(Crumbs {
         workspace,
         worktree: place.worktree.clone(),
+        named,
+        bot: bot.is_some(),
         target,
     })
 }
