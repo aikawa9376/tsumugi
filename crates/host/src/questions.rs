@@ -171,9 +171,13 @@ fn claude_visible(live: &Live, screen: &[String]) -> bool {
     // when the text has no spaces (Japanese), so rows are compared with every
     // space taken out rather than joined with one.
     let normalized = |text: &str| text.split_whitespace().collect::<String>();
+    // Claude Code 2.1.341 draws the question behind a `│` quote bar.
     let body = preceding[start..]
         .iter()
-        .map(|line| normalized(line))
+        .map(|line| {
+            let line = line.trim_start();
+            normalized(line.strip_prefix('│').unwrap_or(line))
+        })
         .collect::<String>();
     let prompt = normalized(&first.text);
     if prompt.is_empty() {

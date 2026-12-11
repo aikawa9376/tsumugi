@@ -38,6 +38,10 @@ rule_above_input = { within = "above_input", last = "rule" }
 dialog_above_input = { within = "above_input", after = "rule_above_input" }
 # Where a dialog sits in place of the input box.
 below_lowest_rule = { after = "lowest_rule" }
+# Where a dialog sits between two rules: Claude Code 2.1.341 closes a dialog
+# in place of the input box with a rule, as in `──── fix ─` for a named session.
+rule_above_lowest = { within = "above_lowest_rule", last = "rule" }
+between_lowest_rules = { within = "above_lowest_rule", after = "rule_above_lowest" }
 # A tip can sit under the spinner; anything further up is the reply.
 near_input = { within = "above_input", tail_non_empty = 3 }
 input_on = { after = "input" }
@@ -48,6 +52,7 @@ recent = { tail = 24 }
 dialog = { any = [
   { in = "dialog_above_input", has = "key_hint" },
   { absent = "input", in = "below_lowest_rule", has = "key_hint" },
+  { absent = "input", in = "between_lowest_rules", has = "key_hint" },
 ] }
 
 [[rules]]

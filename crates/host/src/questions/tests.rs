@@ -257,3 +257,22 @@ fn claude_confirms_a_question_wrapped_inside_a_word() {
         &screen(&wrapped.replace("まだしない", "あとで"))
     ));
 }
+
+#[test]
+fn claude_confirms_a_question_drawn_behind_a_quote_bar() {
+    // Claude Code 2.1.341 draws the question behind `│`, wrapped inside a word.
+    let call = tsumugi_agents::links::call_message(
+        "toolu_question",
+        "AskUserQuestion",
+        &json!({"questions":[{"header":"確認","question":"スマホから質問に答えられるかの確認です。長い日本語の質問は画面の端で単語の途中から折り返されますが、修正後はそれでも照合が通るはずです。この質問はわざと長くして、何行かに折り返されるようにしています。","multiSelect":false,
+            "options":[{"label":"はい","description":"答えられた"},{"label":"いいえ","description":"拒否された"}]}]}),
+        None,
+    );
+    let live = find(Agent::Claude, &[call], &[]).unwrap();
+    let actual = "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\n  Ask · 確認\n\n  │ スマホから質問に答えられるかの確認です。長い日本語の質問は画面の端で単語の途中から折り返されますが、修正後はそれで\n  │ も照合が通るはずです。この質問はわざと長くして、何行かに折り返されるようにしています。\n  ❯ 1. はい\n       答えられた\n    2. いいえ\n       拒否された\n    3. Type something else\n\n  ↑/↓ to navigate · enter to select · esc to cancel\n──────────────────────────────────────────────────────────────────────────────────────────────────────────────── qtest ─";
+    assert!(claude_visible(&live, &screen(actual)));
+    assert!(!claude_visible(
+        &live,
+        &screen(&actual.replace("いいえ", "あとで"))
+    ));
+}
