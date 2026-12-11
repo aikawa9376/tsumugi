@@ -374,6 +374,8 @@ pub struct Settings {
     /// The command that gates each repository, run once at a time on the work
     /// host for the sessions that ask.
     pub gate: GateSettings,
+    /// How repositories and project tasks deliver work, by default merging.
+    pub finish: FinishSettings,
     /// The language a leader speaks to the user in, as a tag such as `ja` or
     /// `en`; empty for the language of the environment's locale. What the user
     /// does not read — prompts to sessions, commit messages, code — stays
@@ -533,6 +535,7 @@ impl Default for Settings {
             ai_actions: AiActionsSettings::default(),
             governor: GovernorSettings::default(),
             gate: GateSettings::default(),
+            finish: FinishSettings::default(),
             language: String::new(),
             leader: LeaderSettings::default(),
             worker_tiers: WorkerTiers::default(),
@@ -884,10 +887,12 @@ pub fn reread(current: &Settings, text: &str) -> Option<Settings> {
 
 mod ai_actions;
 mod earlier;
+mod finish;
 mod governor;
 mod leader;
 mod suggestions;
 pub use ai_actions::{AiActionsSettings, Recipe, RepositoryRecipe, Resolved};
+pub use finish::{Finish, FinishSettings, ProjectFinish, RepositoryFinish};
 pub use governor::{BuildCache, GateSettings, GovernorSettings, RepositoryGate};
 pub use leader::{
     Act, Discretion, DiscretionSettings, LeaderSettings, Tier, WorkerTier, WorkerTiers, language,
