@@ -104,7 +104,11 @@ async fn run(program: &str, args: &[&str], cwd: Option<&Path>) -> Result<String,
     if let Some(cwd) = cwd {
         cmd.current_dir(cwd);
     }
-    let out = cmd.output().await.map_err(|source| Error::Spawn {
+    run_output(program, &mut cmd).await
+}
+
+async fn run_output(program: &str, command: &mut Command) -> Result<String, Error> {
+    let out = command.output().await.map_err(|source| Error::Spawn {
         program: program.into(),
         source,
     })?;
