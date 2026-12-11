@@ -254,6 +254,16 @@ async fn answer(watched: &Watched, judged: &watch::Sender<Judged>, ask: Ask) -> 
             .await
             .map(|()| Answer::Done)
             .map_err(|error| error.message),
+        Ask::ReadBotConnectors { project, bot } => crate::bots::named(project, bot)
+            .await
+            .map(|found| Answer::BotConnectors {
+                connectors: crate::connector_sign_in::read(
+                    &crate::connectors::root(),
+                    &tsumugi_program(),
+                    &found,
+                ),
+            })
+            .map_err(|error| error.message),
         Ask::ReadBotTidy { id } => crate::bots::tidy_state(id)
             .await
             .map(|tidy| Answer::BotTidy { tidy })

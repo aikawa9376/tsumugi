@@ -33,6 +33,7 @@ impl Ask {
                 | Self::PathEntries { .. }
                 | Self::PastPreview { .. }
                 | Self::ReadBotTidy { .. }
+                | Self::ReadBotConnectors { .. }
                 | Self::Drafts
                 | Self::Review { .. }
                 | Self::Readiness { .. }

@@ -36,6 +36,11 @@ headers is given that command. An agent that can name the headers only once
 for its run is given a local server of Tsumugi instead, which carries its
 messages to the remote one.
 
+The sign-in is made where the secrets stay: the window never holds the
+client's secret or the tokens. It opens a terminal on the work machine that
+runs the work host's own commands, so the secret travels from the user's
+keyboard to the work host's private file and through nothing else.
+
 ## Alternatives considered
 
 - **Let each agent run the OAuth login itself.** The official servers need a
@@ -52,6 +57,9 @@ messages to the remote one.
 - **Write the token into the headers of an agent that cannot ask again.**
   The token would be in its launch, which the decision keeps it out of, and
   would end within the hour in a session that lasts longer.
+- **Take the client's secret in a form of the window.** It would cross the
+  window's connection to the work host and sit in the window's memory; a
+  terminal on the work machine keeps it out of both.
 - **Run Orca's way: a cloud relays the sign-in.** Tsumugi has no cloud, and
   the user's own computer reaching the service directly is the property
   Orca's Google connector has.

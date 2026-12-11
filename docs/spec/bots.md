@@ -387,6 +387,15 @@ tsumugi bot connector login  <bot> <connector> --project <project>
 tsumugi bot connector login  <bot> <connector> --project <project> --finish
 ```
 
+The bot sheet makes the same sign-in without typing these: each connector
+shows whether it is signed in, has no client yet or is not signed in, and its
+**Sign in…** button (**Sign in again…** once signed in) opens a terminal tab
+on the work machine that asks for the client id and secret, prints the
+address to open, takes the redirected address pasted back and says how it
+ended. A client already kept can be reused. The secret is read without being
+shown and reaches the work host only on standard input, never as an
+argument. The sheet's **Refresh** shows the states again after a sign-in.
+
 `login` prints the address to open in any browser. The browser ends on a
 page that does not load, since nothing listens at the redirect address; the
 user copies that page's whole address and gives it to `login --finish` on
@@ -687,6 +696,14 @@ claiming a review or lost confirmation, check its Home Chat and the
 - an access token near its end is renewed before it is given
 - the headers command answers with a bearer token and never prints the secret
 - the connectors of a bot are listed with their sign-in state
+- the sheet's read of a bot's connectors says, for each, whether it is on, its client is kept and it is signed in
+- what the sheet reads of a bot's connectors holds no secret or token
+- the sign-in script names the client's registration page and the redirect address
+- the sign-in script quotes the program and the names it runs
+- the secret typed into the sign-in script reaches the client command on standard input and never as an argument
+- a kept client is reused unless the user declines it
+- the sign-in script ends at the step that failed and goes no further
+- a connector's row in the bot sheet says how far its sign-in is, and its button signs in again once it is made
 - a task queued from a bot's Home Chat is led by that bot when none is named
 - a task queued from a Home Chat names another bot, or none with `none`, as asked
 - a task of another project than the bot's is led by no bot unless one is named

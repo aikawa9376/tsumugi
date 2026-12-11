@@ -5,10 +5,11 @@ use dioxus::prelude::*;
 use tsumugi_core::msg::Msg;
 use tsumugi_model::SessionId;
 use tsumugi_model::bot::Bot;
-use tsumugi_protocol::{Answer, Ask};
+use tsumugi_protocol::{Answer, Ask, BotConnector};
 
 use crate::bridge::AppCtx;
 use crate::components::{Button, Dialog};
+use crate::shell::Ui;
 
 #[component]
 pub(crate) fn BotSheet() -> Element {
@@ -24,6 +25,7 @@ pub(crate) fn BotSheet() -> Element {
 #[component]
 fn Sheet(asked: tsumugi_core::overlay::BotSheet) -> Element {
     let app = use_context::<AppCtx>();
+    let ui = use_context::<Ui>();
     let environment = asked.environment.clone();
     let id = use_signal(|| {
         asked
@@ -67,7 +69,6 @@ fn Sheet(asked: tsumugi_core::overlay::BotSheet) -> Element {
         .collect();
     let now = tsumugi_model::time::now_ms();
     let made = kept.is_some();
-    let bot_name = kept.as_ref().map(|b| b.name.clone()).unwrap_or_default();
     let mut refresh = use_signal(|| 0u32);
     let mut show_diff = use_signal(|| false);
     let tidy = use_resource({
@@ -90,6 +91,28 @@ fn Sheet(asked: tsumugi_core::overlay::BotSheet) -> Element {
         }
     });
     let tidy = tidy.read().clone().flatten();
+    let mut reload = use_signal(|| 0u32);
+    let connectors = use_resource({
+        let environment = environment.clone();
+        let project = asked.project.clone();
+        move || {
+            reload();
+            let (environment, project) = (environment.clone(), project.clone());
+            async move {
+                if !made {
+                    return None;
+                }
+                match app
+                    .ask_in(&environment, Ask::ReadBotConnectors { project, bot: id() })
+                    .await
+                {
+                    Answer::BotConnectors { connectors } => Some(connectors),
+                    _ => None,
+                }
+            }
+        }
+    });
+    let connectors = connectors.read().clone().flatten().unwrap_or_default();
     let close = move || app.dispatch(Msg::BotSheetClose);
     let ask = {
         let environment = environment.clone();
@@ -168,6 +191,27 @@ fn Sheet(asked: tsumugi_core::overlay::BotSheet) -> Element {
                     },
                     None,
                 );
+            }
+        }
+    };
+    let sign_in = {
+        let environment = environment.clone();
+        let home = kept.as_ref().map(|b| b.home.clone());
+        move |row: &BotConnector| {
+            let (label, script) = (format!("Sign in {}", row.label), row.sign_in.clone());
+            let (environment, home) = (environment.clone(), home.clone());
+            let ui = ui.clone();
+            move |_| {
+                if let Some(home) = home.clone().filter(|home| !home.as_os_str().is_empty()) {
+                    // Behind nothing: the user types into it, so it is shown.
+                    ui.run_saved_command(
+                        tsumugi_core::tree::Place::at(&environment, home),
+                        label.clone(),
+                        script.clone(),
+                        false,
+                    );
+                    app.dispatch(Msg::BotSheetClose);
+                }
             }
         }
     };
@@ -306,14 +350,25 @@ fn Sheet(asked: tsumugi_core::overlay::BotSheet) -> Element {
                 }
                 if made {
                     div { class: "local-issue-form",
-                        p { class: "adding-note", "Connectors give this bot's Claude Code, Codex and OpenCode sessions tools in other services. Each needs its own sign-in, made in a terminal on the work machine with `tsumugi bot connector client`, then `login` and `login --finish`, naming this bot ({bot_name}) and its project ({project_name})." }
+                        p { class: "adding-note", "Connectors give this bot's Claude Code, Codex and OpenCode sessions tools in other services. Each needs its own sign-in, made in a terminal on the work machine." }
                         for found in tsumugi_model::connector::CATALOG.iter() {
-                            label { key: "{found.id}", title: "{found.summary}",
-                                input { r#type: "checkbox", disabled: busy(),
-                                    checked: kept.as_ref().is_some_and(|b| b.connectors.iter().any(|c| c == found.id)),
-                                    onchange: connector_toggle(found.id) }
-                                " {found.label}"
+                            div { class: "connector-row", key: "{found.id}",
+                                label { title: "{found.summary}",
+                                    input { r#type: "checkbox", disabled: busy(),
+                                        checked: kept.as_ref().is_some_and(|b| b.connectors.iter().any(|c| c == found.id)),
+                                        onchange: connector_toggle(found.id) }
+                                    " {found.label}"
+                                }
+                                if let Some(row) = connectors.iter().find(|row| row.id == found.id) {
+                                    span { class: "connector-state", "{sign_in_state(row)}" }
+                                    Button { onclick: sign_in(row), disabled: busy(),
+                                        "{sign_in_label(row)}"
+                                    }
+                                }
                             }
+                        }
+                        div { class: "local-issue-actions",
+                            Button { onclick: move |_| reload += 1, "Refresh" }
                         }
                     }
                 }
@@ -378,6 +433,27 @@ fn Sheet(asked: tsumugi_core::overlay::BotSheet) -> Element {
                 }
             }
         }
+    }
+}
+
+/// How a connector's sign-in stands, in a word for its row.
+fn sign_in_state(row: &BotConnector) -> &'static str {
+    if row.signed_in {
+        "Signed in"
+    } else if row.client {
+        "Not signed in"
+    } else {
+        "No client"
+    }
+}
+
+/// What the button that signs a connector in says: signing in again when it
+/// is signed in already.
+fn sign_in_label(row: &BotConnector) -> &'static str {
+    if row.signed_in {
+        "Sign in again…"
+    } else {
+        "Sign in…"
     }
 }
 
@@ -450,6 +526,23 @@ mod tests {
         assert_eq!(prefilled(reviewer, Some("reviewer"), None), "");
         assert_eq!(prefilled("Mine", Some("reviewer"), Some("ops")), "Mine");
         assert_eq!(prefilled("Mine", None, Some("ops")), "Mine");
+    }
+
+    #[test]
+    fn a_connector_row_says_how_far_its_sign_in_is_and_offers_to_make_it_again_once_made() {
+        let row = |client, signed_in| BotConnector {
+            id: "google".into(),
+            label: "Google Workspace".into(),
+            enabled: true,
+            client,
+            signed_in,
+            sign_in: String::new(),
+        };
+        assert_eq!(sign_in_state(&row(false, false)), "No client");
+        assert_eq!(sign_in_state(&row(true, false)), "Not signed in");
+        assert_eq!(sign_in_state(&row(true, true)), "Signed in");
+        assert_eq!(sign_in_label(&row(true, false)), "Sign in…");
+        assert_eq!(sign_in_label(&row(true, true)), "Sign in again…");
     }
 
     #[test]

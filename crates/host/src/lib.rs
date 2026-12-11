@@ -21,6 +21,7 @@ mod command;
 mod completion;
 pub mod compose;
 pub mod config;
+mod connector_sign_in;
 mod connectors;
 pub mod daemon;
 pub mod delegation;

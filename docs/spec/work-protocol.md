@@ -468,3 +468,14 @@ disk, the rest it reads again, and the sessions run on in the terminal host.
 - a file of exactly the limit is kept, and its ask fits the size a change is admitted at
 - a file kept for a prompt is removed after a week, and one kept to outlast it is not
 - a host speaking a version before 35 is not sent the ask
+
+## Bot connector sign-in
+
+Work protocol 48 adds `Ask::ReadBotConnectors { project, bot }`, which
+answers `Answer::BotConnectors { connectors }` with, for each connector of
+the catalog, its `id`, `label`, whether it is `enabled` for the bot, whether
+its `client` is kept, whether it is `signed_in`, and a `sign_in` script: a
+shell script that signs the bot in on the work machine, to be run in a
+terminal there ([connectors](bots.md#signing-in)). The answer never carries
+a secret or a token. A client negotiating an earlier version does not offer
+the sign-in.

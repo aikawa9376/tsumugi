@@ -112,6 +112,10 @@ pub const PULL_REQUEST_HANDOFF: Version = Version(46);
 /// The first work protocol with the pull request comment inbox and handoff.
 pub const PULL_REQUEST_COMMENTS: Version = Version(47);
 
+/// The first work protocol with the ask that reads a bot's connectors and
+/// the script that signs one in.
+pub const BOT_CONNECTORS: Version = Version(48);
+
 /// The versions this build speaks, oldest first.
 pub const SPOKEN: &[Version] = &[
     Version(20),
@@ -142,6 +146,7 @@ pub const SPOKEN: &[Version] = &[
     WORKTREE_PIN,
     PULL_REQUEST_HANDOFF,
     PULL_REQUEST_COMMENTS,
+    BOT_CONNECTORS,
 ];
 
 /// The version two peers work in: the newest both speak, or none.
@@ -452,7 +457,8 @@ fn readiness_and_worktree_pins_extend_the_consumption_protocol() {
         READINESS,
         WORKTREE_PIN,
         PULL_REQUEST_HANDOFF,
-        PULL_REQUEST_COMMENTS
+        PULL_REQUEST_COMMENTS,
+        BOT_CONNECTORS
     ]));
     let consumption = &[BOT_SCHEDULE, SESSION_USAGE];
     assert_eq!(agree(SPOKEN, consumption), Some(SESSION_USAGE));
@@ -463,5 +469,10 @@ fn readiness_and_worktree_pins_extend_the_consumption_protocol() {
         agree(SPOKEN, &[PULL_REQUEST_HANDOFF]),
         Some(PULL_REQUEST_HANDOFF)
     );
-    assert_eq!(agree(SPOKEN, SPOKEN), Some(PULL_REQUEST_COMMENTS));
+    assert_eq!(
+        agree(SPOKEN, &[PULL_REQUEST_COMMENTS]),
+        Some(PULL_REQUEST_COMMENTS)
+    );
+    assert_eq!(BOT_CONNECTORS, Version(48));
+    assert_eq!(agree(SPOKEN, SPOKEN), Some(BOT_CONNECTORS));
 }
