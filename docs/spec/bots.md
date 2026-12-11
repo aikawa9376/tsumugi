@@ -387,6 +387,15 @@ tsumugi bot connector login  <bot> <connector> --project <project>
 tsumugi bot connector login  <bot> <connector> --project <project> --finish
 ```
 
+The bot sheet makes the same sign-in without typing these: each connector
+shows whether it is signed in, has no client yet or is not signed in, and its
+**Sign in…** button (**Sign in again…** once signed in) opens a terminal tab
+on the work machine that asks for the client id and secret, prints the
+address to open, takes the redirected address pasted back and says how it
+ended. A client already kept can be reused. The secret is read without being
+shown and reaches the work host only on standard input, never as an
+argument. The sheet's **Refresh** shows the states again after a sign-in.
+
 `login` prints the address to open in any browser. The browser ends on a
 page that does not load, since nothing listens at the redirect address; the
 user copies that page's whole address and gives it to `login --finish` on
@@ -687,6 +696,11 @@ claiming a review or lost confirmation, check its Home Chat and the
 - an access token near its end is renewed before it is given
 - the headers command answers with a bearer token and never prints the secret
 - the connectors of a bot are listed with their sign-in state
+- the sheet's read of a bot's connectors says, for each, whether it is on, its client is kept and it is signed in
+- the sheet's sign-in script names the client's registration page and the redirect address and carries no secret
+- the sheet's sign-in script quotes the program and the names it runs, reads the secret without echo and stops at the first step that fails
+- the sheet's read of another project's bot is refused
+- a connector's row in the bot sheet says whether it is signed in, and its button signs in again when it is
 - a task queued from a bot's Home Chat is led by that bot when none is named
 - a task queued from a Home Chat names another bot, or none with `none`, as asked
 - a task of another project than the bot's is led by no bot unless one is named
