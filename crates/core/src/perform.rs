@@ -58,6 +58,12 @@ pub(crate) fn perform(
     let on_console = area == Area::Console && pane;
     let half = i32::from((probe.rows / 2).max(1));
     let thing = state.content.active().cloned();
+    if action == Action::GithubReviewers
+        && !matches!(&thing, Some(Tab::GitHub { environment, listing: tsumugi_model::github::Listing::Pulls, .. })
+            if crate::pull_change::supports_handoff(&state.hosts, environment))
+    {
+        return Vec::new();
+    }
     // Reading the work again reads again the pull request, issue or check
     // log shown.
     if area == Area::Console
@@ -174,6 +180,7 @@ pub(crate) fn perform(
         | Action::GithubAutoMerge
         | Action::GithubClose
         | Action::GithubReady
+        | Action::GithubReviewers
         | Action::CheckRerun
         | Action::BoardOpen
         | Action::BoardLeft

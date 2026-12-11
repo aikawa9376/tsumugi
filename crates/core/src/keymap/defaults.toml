@@ -399,6 +399,7 @@
 "m a" = "github.auto_merge"
 "m c" = "github.close"
 "m d" = "github.ready"
+"m v" = "github.reviewers"
 
 [check]
 "r" = "check.rerun"

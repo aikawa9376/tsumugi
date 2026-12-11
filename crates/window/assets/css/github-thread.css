@@ -8,6 +8,8 @@
 .gh-state-draft{background:#6e7781}
 .gh-state-closed{background:#cf222e}
 .gh-state-merged{background:#8250df}
+.gh-state-review-requested{background:#0969da}
+.gh-state-changes-requested{background:#9a6700}
 .gh-ref{font-family:var(--fontStack-monospace,ui-monospace,monospace);font-size:12px;padding:1px 6px;border-radius:6px;background:var(--bgColor-muted);color:var(--fgColor-accent)}
 .gh-labels{display:flex;flex-wrap:wrap;gap:4px;margin-top:8px}
 .gh-label{padding:0 8px;border-radius:999px;font-size:12px;line-height:20px;font-weight:500;border:1px solid color-mix(in srgb,var(--label) 60%,transparent);background:color-mix(in srgb,var(--label) 18%,transparent)}

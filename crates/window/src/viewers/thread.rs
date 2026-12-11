@@ -2,7 +2,7 @@
 //! title and how it stands, then a card for its body and for each thing
 //! said on it, each drawn by Arto from what was written.
 
-use tsumugi_model::github::{Check, Did, FileChange, Outcome, Post, Thread};
+use tsumugi_model::github::{Check, Did, FileChange, Outcome, Post, PullStage, Thread};
 use tsumugi_model::time::{ago, parse_utc};
 
 use super::markdown::{escape, render_post};
@@ -44,14 +44,22 @@ pub fn thread_fragment(slug: &str, thread: &Thread, now_ms: u64) -> String {
             )
         })
         .collect();
+    let stage = thread.pull_stage();
+    let state = match stage {
+        Some(PullStage::ReviewRequested) => "gh-state-review-requested",
+        Some(PullStage::ChangesRequested) => "gh-state-changes-requested",
+        _ => state_class(&thread.state),
+    };
     let mut out = format!(
         "<header class=\"gh-head\"><h1 class=\"gh-title\">{title} <span class=\"gh-number\">#{number}</span></h1>\
          <div class=\"gh-meta\"><span class=\"gh-state {state}\">{state_word}</span>{did} · {opened}\
          <span class=\"gh-number\">{slug}</span></div>",
         title = escape(&item.title),
         number = item.number,
-        state = state_class(&thread.state),
-        state_word = state_word(&thread.state),
+        state_word = stage.map_or_else(
+            || state_word(&thread.state),
+            tsumugi_core::pull_change::stage_label,
+        ),
         opened = when(&item.created_at),
         slug = escape(slug),
     );
@@ -383,6 +391,24 @@ pub fn label_colour(colour: &str) -> &str {
 #[cfg(test)]
 mod tests {
     use tsumugi_model::github::{Image, Item, Label, Pull};
+
+    #[test]
+    fn the_pull_tab_shows_the_review_stage_beside_the_checks() {
+        let thread = Thread {
+            item: Item {
+                pull: Some(Pull {
+                    review: Some(tsumugi_model::github::Review::Approved),
+                    ..Default::default()
+                }),
+                ..Default::default()
+            },
+            state: "open".into(),
+            ..Default::default()
+        };
+        let page = thread_fragment("owner/repo", &thread, 0);
+        assert!(page.contains(">Approved</span>"));
+        assert!(page.contains(">Checks"));
+    }
 
     use super::{Check, FileChange, Outcome};
 

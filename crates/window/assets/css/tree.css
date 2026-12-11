@@ -75,3 +75,9 @@
 /* A pull request's or an issue's title gives way last: who opened it shrinks first. */
 .list-row.github-item .list-row-name { min-width: 4em; }
 .list-row.github-item .list-row-meta { flex: 0 1 auto; min-width: 0; max-width: 35%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pull-stage { flex: none; color: var(--text-2); font-size: var(--ui-font-tiny); }
+.list-row.with-linked-pulls { flex-wrap: wrap; min-height: 32px; height: auto; row-gap: 2px; padding-top: 4px; padding-bottom: 4px; }
+.linked-pulls { display: flex; flex-wrap: wrap; gap: 3px 6px; min-width: 0; width: 100%; }
+.linked-pull { appearance: none; background: var(--raised); color: var(--run); border: 0; border-radius: 5px; padding: 2px 5px;
+  font: 500 var(--ui-font-tiny)/1.35 var(--mono); text-align: left; overflow-wrap: anywhere; white-space: normal; }
+.linked-pull:hover { text-decoration: underline; }

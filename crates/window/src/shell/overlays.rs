@@ -3,6 +3,7 @@
 //! daemon. They only draw: the view state holds them.
 
 use dioxus::prelude::*;
+use tsumugi_core::actions::Action;
 use tsumugi_core::msg::Msg;
 use tsumugi_core::overlay::context_menu::{Reach, Target};
 use tsumugi_core::overlay::{self, MenuEntry, hints};
@@ -22,10 +23,15 @@ use tsumugi_protocol::TerminalHostStanding;
 pub(crate) fn KeysHelp() -> Element {
     let app = use_context::<AppCtx>();
     let chrome = app.chrome.read();
-    let groups = chrome
-        .keys_help
-        .as_ref()
-        .map(|here| keys_help::groups(&chrome.keymap, here));
+    let groups = chrome.keys_help.as_ref().map(|here| {
+        let hosts = app.hosts.read();
+        let content = app.content.read();
+        let environment = tsumugi_core::content::shown_environment_of(&content, &hosts);
+        let reviewers = tsumugi_core::pull_change::supports_handoff(&hosts, &environment);
+        keys_help::groups_offering(&chrome.keymap, here, |action| {
+            *action != Action::GithubReviewers || reviewers
+        })
+    });
     let hints = hints::keys_help(&chrome.keymap);
     drop(chrome);
     rsx! {

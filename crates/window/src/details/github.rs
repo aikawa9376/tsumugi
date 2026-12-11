@@ -6,9 +6,9 @@ use dioxus::prelude::*;
 use tsumugi_core::actions::Action;
 use tsumugi_core::content::Area;
 use tsumugi_core::msg::Msg;
-use tsumugi_model::EnvironmentId;
-use tsumugi_model::github::{Item, Listing, Outcome, Review, Thread};
+use tsumugi_model::github::{Item, Listing, Outcome, PullStage, Review, Thread};
 use tsumugi_model::time::{ago, parse_utc};
+use tsumugi_model::{EnvironmentId, PullState};
 use tsumugi_protocol::{Answer, Ask};
 
 use crate::bridge::AppCtx;
@@ -485,10 +485,15 @@ fn outcome_glyph(outcome: Outcome) -> (&'static str, Icon) {
 
 /// How `item` stands, in a word, with the tone of its badge.
 fn state(item: &Item) -> (&'static str, &'static str) {
-    match (&item.pull, item.draft) {
-        (Some(_), true) => ("Draft", "idle"),
-        _ => ("Open", "run"),
-    }
+    let stage = item.pull_stage(PullState::Open).unwrap_or(PullStage::Open);
+    let tone = match stage {
+        PullStage::Draft | PullStage::Closed => "idle",
+        PullStage::ReviewRequested => "wait",
+        PullStage::ChangesRequested => "fail",
+        PullStage::Approved | PullStage::Merged => "done",
+        PullStage::Open => "run",
+    };
+    (tsumugi_core::pull_change::stage_label(stage), tone)
 }
 
 fn review(review: Option<Review>) -> (&'static str, &'static str) {

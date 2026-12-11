@@ -1,6 +1,6 @@
 use crate::testing::here;
 use tsumugi_model::{Session, Wait};
-use tsumugi_protocol::{Sight, TreeChange};
+use tsumugi_protocol::{Event, Sight, TreeChange};
 
 use super::*;
 use crate::actions::Action;
@@ -922,6 +922,182 @@ fn the_sight_starts_empty() {
         sight(&TreeView::default(), &EnvironmentId::unbound()),
         Sight::default().tree
     );
+}
+
+#[test]
+fn linked_pull_demand_follows_the_visible_task_rows_and_issue_sheet() {
+    use tsumugi_model::github::{LinkedPull, PullKey, PullStage};
+
+    let issue = |id: &str, hidden| tsumugi_model::LocalIssue {
+        id: id.into(),
+        title: id.into(),
+        dir: format!("/tasks/{id}").into(),
+        project: Some("p".into()),
+        state: tsumugi_model::LocalIssueState::Running,
+        hidden,
+        number: 0,
+        body: String::new(),
+        record: None,
+        session: None,
+        error: None,
+        schedule: None,
+        attempts: Vec::new(),
+        members: Vec::new(),
+        priority: Default::default(),
+        after: Vec::new(),
+        bot: None,
+        requester: None,
+    };
+    let link = |number| LinkedPull {
+        key: PullKey {
+            repository: "org/repo".into(),
+            number,
+        },
+        title: "Work".into(),
+        url: format!("https://github.com/org/repo/pull/{number}"),
+        stage: Some(PullStage::Draft),
+        stale: false,
+    };
+    let shown = link(7);
+    let hidden = link(8);
+    let group = Item::ProjectPart(here(), "p".into(), nav::ProjectPart::Tasks);
+    let opened = Scenario::new()
+        .event(Event::Welcome {
+            version: tsumugi_protocol::PULL_REQUEST_HANDOFF,
+        })
+        .event(listing(Vec::<Session>::new()).with(|work| {
+            work.tree.projects = vec![tsumugi_model::testing::project("p", "Project").build()];
+            work.tree.local_issues = vec![issue("shown", false), issue("hidden", true)];
+            work.tree.linked_pulls = BTreeMap::from([
+                ("shown".into(), vec![shown.clone()]),
+                ("hidden".into(), vec![hidden]),
+            ]);
+        }))
+        .send(Msg::TreeFold {
+            row: group.clone(),
+            open: true,
+        });
+    let requested = |run: &Scenario| {
+        crate::settle::sight(run.state(), &here())
+            .linked_pulls
+            .pulls
+    };
+    assert_eq!(requested(&opened), BTreeSet::from([shown.key.clone()]));
+    let closed = opened.send(Msg::TreeFold {
+        row: group,
+        open: false,
+    });
+    assert!(requested(&closed).is_empty());
+    let sheet = closed.send(Msg::LocalIssueShow(here(), "shown".into()));
+    assert_eq!(requested(&sheet), BTreeSet::from([shown.key]));
+    assert!(requested(&sheet.send(Msg::LocalIssuesClose)).is_empty());
+}
+
+#[test]
+fn a_pull_link_opens_its_tab_after_the_task_worktree_goes() {
+    use tsumugi_model::github::{LinkedPull, PullKey, PullStage};
+    let pull = LinkedPull {
+        key: PullKey {
+            repository: "org/repo".into(),
+            number: 7,
+        },
+        title: "Handoff".into(),
+        url: "https://github.com/org/repo/pull/7".into(),
+        stage: Some(PullStage::Merged),
+        stale: false,
+    };
+    let mut work = WorkSnapshot::default();
+    work.tree.github.insert(
+        "/main/repo".into(),
+        Repository {
+            slug: "org/repo".into(),
+            ..Repository::default()
+        },
+    );
+    work.tree
+        .linked_pulls
+        .insert("task".into(), vec![pull.clone()]);
+    let tab = linked_pull_tab(Some(&work), &here(), &pull).unwrap();
+    assert_eq!(
+        tab,
+        Tab::GitHub {
+            environment: here(),
+            repository: "/main/repo".into(),
+            listing: Listing::Pulls,
+            number: 7,
+        }
+    );
+    assert_eq!(github_title(Some(&work), &tab).as_deref(), Some("Handoff"));
+}
+
+#[test]
+fn a_parallel_worktree_does_not_show_the_task_members_pull_request() {
+    use tsumugi_model::github::{LinkedPull, PullKey, PullStage};
+    use tsumugi_model::{WorkspaceNode, Worktree, WorktreeNode};
+    use tsumugi_protocol::Listed;
+
+    let task: tsumugi_model::LocalIssue = serde_json::from_value(serde_json::json!({
+        "id": "task", "dir": "/tasks/task", "title": "Work", "body": "",
+        "state": "running",
+        "members": [{
+            "alias": "repo", "path": "/tasks/task/repo", "branch": "task", "ready": true
+        }]
+    }))
+    .unwrap();
+    let member = task.members[0].path.clone();
+    let parallel: PathBuf = "/tasks/task/parallel".into();
+    let worktree = |path: &Path| WorktreeNode {
+        worktree: Worktree {
+            path: path.into(),
+            repo: "/main/repo".into(),
+            branch: None,
+        },
+        sessions: Vec::new(),
+        terminals: Vec::new(),
+    };
+    let links = vec![LinkedPull {
+        key: PullKey {
+            repository: "org/repo".into(),
+            number: 7,
+        },
+        title: "Handoff".into(),
+        url: "https://github.com/org/repo/pull/7".into(),
+        stage: Some(PullStage::Draft),
+        stale: false,
+    }];
+    let row = |path| Item::InTask(task.id.clone(), Box::new(Item::Worktree(here(), path)));
+    let member_row = row(member.clone());
+    let parallel_row = row(parallel.clone());
+    let mut work = WorkSnapshot::default();
+    work.tree.github.insert(
+        "/main/repo".into(),
+        Repository {
+            slug: "org/repo".into(),
+            ..Repository::default()
+        },
+    );
+    work.tree
+        .linked_pulls
+        .insert(task.id.clone(), links.clone());
+    work.tree.local_issues.push(task);
+    work.tree.listed = Some(Box::new(Listed {
+        tree: Tree {
+            workspaces: vec![WorkspaceNode {
+                root: "/main/repo".into(),
+                name: "repo".into(),
+                git: true,
+                scratch: false,
+                branch: None,
+                worktrees: vec![worktree(&member), worktree(&parallel)],
+            }],
+        },
+        ..Listed::default()
+    }));
+    assert_eq!(
+        row_pulls(Some(&work), &member_row),
+        links.iter().collect::<Vec<_>>()
+    );
+    assert!(row_pulls(Some(&work), &parallel_row).is_empty());
 }
 
 /// An environment other than the window's own.

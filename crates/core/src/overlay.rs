@@ -134,6 +134,17 @@ pub struct LocalIssues {
     pub edit_attached: Vec<std::path::PathBuf>,
 }
 
+impl LocalIssues {
+    /// Whether the sheet draws this issue's row.
+    pub fn shows(&self, issue: &tsumugi_model::LocalIssue) -> bool {
+        !self.leader
+            && self
+                .selected
+                .as_ref()
+                .map_or(!issue.hidden, |id| *id == issue.id)
+    }
+}
+
 /// The sheet of the resources a project keeps, opened on the place whose
 /// project they belong to.
 #[derive(Debug, Clone, PartialEq)]
@@ -728,14 +739,21 @@ pub(crate) fn answer(state: &mut ViewState, yes: bool) -> Vec<Effect> {
             repository,
             number,
             write,
-        } => vec![Effect::GitHubWrite {
-            environment,
-            repository,
-            listing: tsumugi_model::github::Listing::Pulls,
-            number,
-            write,
-            prompt: false,
-        }],
+        } => {
+            if matches!(write, tsumugi_model::github::Write::Reviewers { .. })
+                && !crate::pull_change::supports_handoff(&state.hosts, &environment)
+            {
+                return Vec::new();
+            }
+            vec![Effect::GitHubWrite {
+                environment,
+                repository,
+                listing: tsumugi_model::github::Listing::Pulls,
+                number,
+                write,
+                prompt: false,
+            }]
+        }
         Ask::AmendCommit {
             environment,
             worktree,

@@ -18,7 +18,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use tsumugi_model::files::Entry;
-use tsumugi_model::github::{Listing, Repository};
+use tsumugi_model::github::{LinkedPull, Listing, Repository};
 use tsumugi_model::{EnvironmentId, InboxItem, State, TerminalSession, Tree, inbox};
 use tsumugi_protocol::{Request, Seq, TreeSight, TreeWork, WorkSnapshot};
 
@@ -249,6 +249,68 @@ fn facts(work: Option<&WorkSnapshot>) -> &TreeWork {
 /// The local issues, tasks among them.
 pub fn listed_issues(work: Option<&WorkSnapshot>) -> &[tsumugi_model::LocalIssue] {
     &facts(work).local_issues
+}
+
+pub fn issue_pulls<'a>(work: Option<&'a WorkSnapshot>, issue: &str) -> &'a [LinkedPull] {
+    facts(work)
+        .linked_pulls
+        .get(issue)
+        .map_or(&[], Vec::as_slice)
+}
+
+/// Find a main checkout for the GitHub tab even after a task's worktree goes.
+pub fn linked_pull_tab(
+    work: Option<&WorkSnapshot>,
+    environment: &EnvironmentId,
+    pull: &LinkedPull,
+) -> Option<Tab> {
+    let (repository, _) = facts(work)
+        .github
+        .iter()
+        .find(|(_, repo)| repo.slug.eq_ignore_ascii_case(&pull.key.repository))?;
+    Some(Tab::GitHub {
+        environment: environment.clone(),
+        repository: repository.clone(),
+        listing: Listing::Pulls,
+        number: pull.key.number,
+    })
+}
+
+/// The links a tree row shows. A task's worktree shows the links for its
+/// own repository.
+pub fn row_pulls<'a>(work: Option<&'a WorkSnapshot>, row: &Item) -> Vec<&'a LinkedPull> {
+    match row {
+        Item::InTask(id, row) => {
+            let Item::Worktree(_, path) = row.own() else {
+                return Vec::new();
+            };
+            let pulls = issue_pulls(work, id);
+            if pulls.is_empty()
+                || !listed_issues(work).iter().any(|issue| {
+                    issue.id == *id && issue.members.iter().any(|member| member.path == *path)
+                })
+            {
+                return Vec::new();
+            }
+            let slug = listed(work)
+                .worktrees()
+                .find(|node| node.worktree.path == *path)
+                .and_then(|node| github(work, &node.worktree.repo))
+                .map(|repo| repo.slug.as_str());
+            pulls
+                .iter()
+                .filter(|pull| {
+                    slug.is_some_and(|slug| slug.eq_ignore_ascii_case(&pull.key.repository))
+                })
+                .collect()
+        }
+        _ => match row.own() {
+            Item::Task(_, id) | Item::LocalIssue(_, _, id) => {
+                issue_pulls(work, id).iter().collect()
+            }
+            _ => Vec::new(),
+        },
+    }
 }
 
 /// The resources every project and repository keeps.
@@ -1105,9 +1167,25 @@ pub fn github_title(work: Option<&WorkSnapshot>, tab: &Tab) -> Option<String> {
             listing,
             number,
             ..
-        } => github(work, repository)
-            .and_then(|r| r.item(*listing, *number))
-            .map(|i| i.title.clone()),
+        } => {
+            let repo = github(work, repository)?;
+            repo.item(*listing, *number)
+                .map(|i| i.title.clone())
+                .or_else(|| {
+                    if *listing != Listing::Pulls {
+                        return None;
+                    }
+                    facts(work)
+                        .linked_pulls
+                        .values()
+                        .flatten()
+                        .find(|pull| {
+                            pull.key.number == *number
+                                && pull.key.repository.eq_ignore_ascii_case(&repo.slug)
+                        })
+                        .map(|pull| pull.title.clone())
+                })
+        }
         _ => None,
     }
 }

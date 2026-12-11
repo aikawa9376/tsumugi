@@ -3,9 +3,21 @@
 //! before anything is asked of it, and what is allowed is asked of the user
 //! first. Nothing here writes; the answer to the question does.
 
-use tsumugi_model::github::{Merge, Method, Review, Status, Thread, Write};
+use tsumugi_model::github::{Merge, Method, PullStage, Review, Status, Thread, Write};
 
 use crate::viewers::Github;
+
+pub fn stage_label(stage: PullStage) -> &'static str {
+    match stage {
+        PullStage::Open => "Open",
+        PullStage::Draft => "Draft",
+        PullStage::ReviewRequested => "Review requested",
+        PullStage::ChangesRequested => "Changes requested",
+        PullStage::Approved => "Approved",
+        PullStage::Merged => "Merged",
+        PullStage::Closed => "Closed",
+    }
+}
 
 /// What a key of a pull request's tab that merges, closes or marks it comes
 /// to: the write to ask the user about, or why it cannot be made.
@@ -83,6 +95,56 @@ fn open(thread: &Thread) -> Result<(), String> {
         )),
         _ => Ok(()),
     }
+}
+
+pub fn supports_handoff(
+    hosts: &crate::host::Hosts,
+    environment: &tsumugi_model::EnvironmentId,
+) -> bool {
+    matches!(
+        hosts.get(environment).map(|host| &host.link),
+        Some(crate::host::Link::Ready { version })
+            if *version >= tsumugi_protocol::PULL_REQUEST_HANDOFF
+    )
+}
+
+/// Check the pull request before asking which reviewers to notify.
+pub fn may_request_reviewers(thread: &Thread) -> Result<(), String> {
+    if thread.item.pull.is_none() {
+        return Err("Only a pull request can request reviewers".into());
+    }
+    open(thread)?;
+    if thread.state != "open" || thread.item.draft {
+        return Err(format!(
+            "Pull request #{} must be ready and open to request reviewers",
+            thread.item.number
+        ));
+    }
+    Ok(())
+}
+
+pub(crate) fn named_reviewer(name: &str) -> bool {
+    let part = |name: &str| {
+        !name.is_empty()
+            && name
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'))
+    };
+    name.split_once('/')
+        .map_or_else(|| part(name), |(org, team)| part(org) && part(team))
+}
+
+/// The logins and teams to put in the question and send together.
+pub fn reviewers(input: &str) -> Result<Vec<String>, String> {
+    let names = input
+        .split(|ch: char| ch == ',' || ch.is_whitespace())
+        .filter(|name| !name.is_empty())
+        .map(str::to_owned)
+        .collect::<Vec<_>>();
+    if names.is_empty() || !names.iter().all(|name| named_reviewer(name)) {
+        return Err("Enter GitHub logins or teams as organization/team".into());
+    }
+    Ok(names)
 }
 
 /// What was read of its merging, or why it was not.
@@ -255,6 +317,15 @@ pub fn question(number: u64, write: &Write) -> (String, String, &'static str, bo
             "Convert to draft",
             false,
         ),
+        Write::Reviewers { add } => (
+            format!("Request reviewers for PR #{number}?"),
+            format!(
+                "GitHub will ask {} to review this pull request.",
+                add.join(", ")
+            ),
+            "Request reviewers",
+            false,
+        ),
         Write::Rerun { run } => (
             format!("Re-run failed jobs of PR #{number}?"),
             format!(
@@ -316,6 +387,25 @@ mod tests {
 
     fn refused(key: Github, thread: &Thread) -> String {
         plan(key, thread).unwrap_err()
+    }
+
+    #[test]
+    fn review_requests_require_a_ready_open_pull_and_named_reviewers() {
+        let add = reviewers("alice, org/team  bob").unwrap();
+        assert_eq!(add, ["alice", "org/team", "bob"]);
+        assert!(reviewers(" , \t").is_err());
+        assert!(reviewers("org/team/subteam").is_err());
+        assert!(may_request_reviewers(&thread()).is_ok());
+        for state in ["draft", "closed", "merged"] {
+            let pull = with(|t, _| t.state = state.into());
+            assert!(may_request_reviewers(&pull).unwrap_err().contains(state));
+        }
+        let issue = with(|t, _| t.item.pull = None);
+        assert!(
+            may_request_reviewers(&issue)
+                .unwrap_err()
+                .contains("Only a pull request")
+        );
     }
 
     #[test]

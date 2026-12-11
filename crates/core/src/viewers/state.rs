@@ -56,6 +56,7 @@ pub enum Github {
     Close,
     /// Mark a draft ready, or an open one a draft.
     Ready,
+    Reviewers,
 }
 
 /// What a key does in a diff tab beside the diff itself.
@@ -170,6 +171,7 @@ impl ViewerAction {
             Action::GithubAutoMerge => V::Github(Github::AutoMerge),
             Action::GithubClose => V::Github(Github::Close),
             Action::GithubReady => V::Github(Github::Ready),
+            Action::GithubReviewers => V::Github(Github::Reviewers),
             Action::CheckRerun => V::Rerun,
             Action::WindowQuit => V::Close,
             _ => return None,

@@ -41,6 +41,14 @@ pub struct Keys {
 /// their order, then every other area in the order the file names them. An
 /// area that binds nothing is left out.
 pub fn groups(keymap: &Keymap, here: &[Context]) -> Vec<Group> {
+    groups_offering(keymap, here, |_| true)
+}
+
+pub fn groups_offering(
+    keymap: &Keymap,
+    here: &[Context],
+    offered: impl Fn(&Action) -> bool,
+) -> Vec<Group> {
     let listed = keymap.listed();
     let rest = Context::ALL.into_iter().filter(|c| !here.contains(c));
     here.iter()
@@ -52,7 +60,7 @@ pub fn groups(keymap: &Keymap, here: &[Context]) -> Vec<Group> {
                 let Ok(action) = name.parse::<Action>() else {
                     continue;
                 };
-                if *area != ctx.name() {
+                if *area != ctx.name() || !offered(&action) {
                     continue;
                 }
                 match bound.iter_mut().find(|(a, _)| *a == action) {
