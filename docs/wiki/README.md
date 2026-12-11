@@ -16,13 +16,13 @@ Tsumugi の機能を「どう操作すればできるか」を中心にまとめ
 | [セッション](sessions.md) | 始める、状態と消費量を見る、上限を付ける、切り替える、再起動・再開・休止、ボード、通知 |
 | [ターミナルとブラウザー](terminals.md) | シェル、Neovim、浮動ターミナル、ブラウザー、CLI からの操作 |
 | [Git と worktree](git.md) | 詳細パネルの Changes と Log、マージ前チェック（Readiness）、コミット・push・PR、worktree の作成・マージ・掃除・ピン留め、AI アクション |
-| [差分レビューと GitHub](review.md) | 差分タブ、行コメント、エージェントのメモ、PR・issue の操作、レビュー依頼、新着の PR コメントをエージェントに渡す |
+| [差分レビューと GitHub](review.md) | 差分タブ、レビューガイド（ガイド順に読む）、行コメント、エージェントのメモ、PR・issue の操作、レビュー依頼、新着の PR コメントをエージェントに渡す |
 | [ドラフト PR で作業を引き渡す](pull-request-workflow.md) | リポジトリとゲートの設定、ドラフトの確認、チームへのレビュー依頼、指摘への対応 |
 | [プロジェクトとタスク](projects.md) | プロジェクトとツリー、タスクのリーダーと worktree、マージ・ドラフト PR での引き渡し、ローカル issue、主チェックアウトでの確認 |
 | [ボット](bots.md) | ボットの作成、`SOUL.md` / `MEMORY.md`、ロール、メモリの整理、ボット同士の相談、Home Chat、スケジュール実行、コネクター、Slack と GitHub からの呼び出し、`tsumugi bot` |
 | [エージェントの連携](agents.md) | エージェントが使える道具、セッションがセッションを開く、タイムライン、返事待ち、ローカル issue、リーダー、ゲート、スケジュール（issue・セッション・ボット）、リソース、保存コマンド、スキル |
 | [設定と運用](config.md) | 設定ファイル、プロファイル、インスタンス、リモート作業、Android、負荷の上限、監督下の作業の消費量上限、画面ルール |
-| [Android アプリ](android.md) | ペアリング、セッションとワーカー、会話、質問への回答、画像の注釈、待ち行列、Issues、消費量、Overview、PR コメント、ボット、通知、アプリの更新 |
+| [Android アプリ](android.md) | ペアリング、セッションとワーカー、会話、質問への回答、画像の注釈、待ち行列、Issues、消費量、Overview、PR コメント、ボット、通知、アプリの更新、差分のレビュー（Review） |
 | [Android から Tailcat で接続する](tailcat.md) | ペアリング後の接続、回答待ちの表示、外出先からの返信 |
 
 ## キーの表記
@@ -143,4 +143,5 @@ Tsumugi は 3 つのプロセスに分かれています。ウィンドウを閉
 - マージ前に確認する・worktree を保管する → [マージ前チェック（Readiness）](git.md#マージ前チェックreadiness)・[worktree のピン留め](git.md#worktree-をピン留めする)
 - 添付画像に丸・枠・矢印・ピンを描く → [デスクトップ](basics.md#添付画像に注釈を付ける)・[Android](android.md#添付画像に注釈を付ける)
 - ドラフト PR で作業を引き渡す → [設定](pull-request-workflow.md#リポジトリを設定する)・[チームへのレビュー依頼](pull-request-workflow.md#ドラフトを確認してレビューを依頼する)
+- 差分をガイド順に読む（12/10）→ [レビューガイド](review.md#ガイド順に読むレビューガイド)・[Android の Review](android.md#差分をレビューするreview)
 - PR の指摘をエージェントに渡す → [PR タブ](review.md#新着の-pr-コメントを渡す)・[Android](android.md#pr-のレビューコメントを渡す)
