@@ -303,18 +303,19 @@ starts, which also gives it the tools above, for OpenCode the plugin Tsumugi
 loads into every OpenCode session it starts, and for Antigravity the hooks of
 Tsumugi's plugin: one waiting as its model is called goes in with the call,
 and one for an idle session is handed over through Antigravity's own API once
-its hooks have told where that is. An Antigravity agent so waits for messages
-by ending its turn, not by looping on `wait`. For Claude Code, Codex and
-Antigravity alike, a message that is waiting as a turn ends keeps that turn
-going: the agent is handed the message, headed as below, in place of stopping,
-a few times in a row at most. A turn you interrupt, one that failed and a
-session with no hook that runs as its turn ends are not held, and a hook that
-cannot reach the work host holds nothing. A message for an OpenCode
-conversation not yet made, as one is before its first prompt is sent, waits
-for it. It reaches the agent between turns and starts one, headed by
-who sent it: the sender's id, name and directory. A message sent while the
-recipient waits on a dialog or is still starting is handed over once it is
-ready. Handing it over is receipt; no acknowledgement is asked for.
+its hooks have told where that is. That address survives a work host restart.
+An Antigravity agent so waits for messages by ending its turn, not by looping
+on `wait`. For Claude Code, Codex and Antigravity alike, a message that is
+waiting as a turn ends keeps that turn going: the agent is handed the message,
+headed as below, in place of stopping, a few times in a row at most. A turn you
+interrupt, one that failed and a session with no hook that runs as its turn
+ends are not held, and a hook that cannot reach the work host holds nothing.
+A message for an OpenCode conversation not yet made, as one is before its
+first prompt is sent, waits for it. It reaches the agent between turns and
+starts one, headed by who sent it: the sender's id, name and directory. A
+message sent while the recipient waits on a dialog or is still starting is
+handed over once it is ready. Handing it over is receipt; no acknowledgement
+is asked for.
 
 A message from the session that opened the recipient says so in its heading.
 The user let that session open the recipient, so the recipient reads such a
@@ -661,6 +662,7 @@ run as the same user and set out to impersonate a session.
 - the hooks written for Claude Code name the stop-failure event only for a release that knows it
 - Codex is given the stop and permission hooks beside its patch hooks
 - a message waiting as a turn ends keeps the turn of a Claude Code, Codex or Antigravity session going and is handed over once
+- an Antigravity language server address survives a work host restart until its session ends
 - a turn that a hook kept going, ended again with a message waiting, is kept going only a few times in a row
 - a turn that the user interrupted or that failed is not kept going with a message
 - a worker that ends its turn with no report and no question is held once, and its next end is let be
