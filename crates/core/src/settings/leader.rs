@@ -339,10 +339,10 @@ pub fn language(chosen: &str, environment: impl Fn(&str) -> Option<String>) -> S
         .unwrap_or_else(|| "en".to_string())
 }
 
-/// What a leader is told of the language: the user is spoken to in `language`,
-/// and everything the user does not read stays English.
-pub fn language_instructions(language: &str) -> String {
-    let name = match language {
+/// The English name of a language tag, as a prompt names it: the tag itself
+/// when it is not one of the common ones.
+pub fn language_name(language: &str) -> &str {
+    match language {
         "ja" => "Japanese",
         "en" => "English",
         "zh" => "Chinese",
@@ -354,7 +354,13 @@ pub fn language_instructions(language: &str) -> String {
         "it" => "Italian",
         "ru" => "Russian",
         other => other,
-    };
+    }
+}
+
+/// What a leader is told of the language: the user is spoken to in `language`,
+/// and everything the user does not read stays English.
+pub fn language_instructions(language: &str) -> String {
+    let name = language_name(language);
     format!(
         "Speak to the user in {name}: every report, question and confirmation. \
          Write everything the user does not read in English whatever the language: prompts to sessions, messages to sessions, \

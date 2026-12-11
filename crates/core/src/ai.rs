@@ -175,7 +175,10 @@ fn recipe(
         .workspace_of(worktree)
         .map_or_else(|| worktree.to_path_buf(), |w| w.root.clone());
     let settings = &state.config.settings;
-    let resolved = settings.ai_actions.resolve(action, &primary)?;
+    let mut resolved = settings.ai_actions.resolve(action, &primary)?;
+    if action == AiAction::ReviewGuide {
+        resolved.template = in_language(&resolved.template, &settings.language);
+    }
     if let Some(id) = &resolved.profile
         && settings.find_profile(id).is_none()
     {
@@ -185,6 +188,20 @@ fn recipe(
         ));
     }
     Ok(resolved)
+}
+
+/// A review guide is read by the user, so it is written in the language set
+/// for speaking to the user; left unset, or English, the prompt is unchanged.
+fn in_language(template: &str, language: &str) -> String {
+    let language = language.trim();
+    if language.is_empty() || language.eq_ignore_ascii_case("en") {
+        return template.to_string();
+    }
+    let name = crate::settings::language_name(language);
+    format!(
+        "{template}\n\nWrite the summary, the section titles and the explanations in {name}. \
+         Keep paths, code and the JSON keys and kinds as they are."
+    )
 }
 
 /// What the user is told is being asked, by the agent's profile.
@@ -473,5 +490,15 @@ mod guide_tests {
             None
         );
         assert!(!run.state().ai.is_writing());
+    }
+
+    #[test]
+    fn a_review_guide_is_asked_for_in_the_language_set_for_the_user() {
+        assert_eq!(super::in_language("{basePrompt}", ""), "{basePrompt}");
+        assert_eq!(super::in_language("{basePrompt}", "en"), "{basePrompt}");
+        let japanese = super::in_language("{basePrompt}", "ja");
+        assert!(japanese.starts_with("{basePrompt}"));
+        assert!(japanese.contains("explanations in Japanese"));
+        assert!(super::in_language("Brief. {basePrompt}", "nl").contains("in nl"));
     }
 }

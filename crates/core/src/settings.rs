@@ -896,7 +896,7 @@ pub use finish::{Finish, FinishSettings, ProjectFinish, RepositoryFinish};
 pub use governor::{BuildCache, GateSettings, GovernorSettings, RepositoryGate};
 pub use leader::{
     Act, Discretion, DiscretionSettings, LeaderSettings, Tier, WorkerTier, WorkerTiers, language,
-    language_instructions,
+    language_instructions, language_name,
 };
 pub use suggestions::{Suggester, SuggestionsSettings};
 

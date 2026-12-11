@@ -27,6 +27,10 @@ A [diff tab](details.md#guide) can ask for a guide to the change it shows.
 - **Generate guide** (`review.guide`) runs an agent once when asked. The work
   host checks the reply against the diff and saves the result as a
   [review guide](review.md#guided-review). Invalid replies give an error.
+  The guide is read by you, so when `language` in the
+  [settings](reference/settings.md) names a language other than English, the
+  prompt asks for its summary, section titles and explanations in that
+  language; paths, code and the guide's keys stay as they are.
 
 The keys are in the [reference](reference/keys.md). Nothing is run or written
 when the prompt is left unsent. An agent that cannot be run, answers nothing
@@ -81,3 +85,4 @@ starts them, in the worktree, on the worktree's machine.
 - A guide reply can be bare JSON or a fenced JSON block.
 - Guide generation rejects unknown paths and invalid hunk numbers.
 - A guide generated while the change is edited is judged against the current diff.
+- A guide is asked for in the language set for the user, and in the prompt as it is when that is English or unset.
