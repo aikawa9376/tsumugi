@@ -1,9 +1,14 @@
 //! What the hooks of Antigravity's plugin ask of the work host: which
 //! conversation the session holds, where its language server answers, the
 //! messages other sessions sent it, and how its turn ended.
-use std::collections::HashMap;
-use std::sync::{Arc, Mutex};
+use std::{
+    collections::{HashMap, HashSet},
+    fs, io,
+    path::{Path, PathBuf},
+    sync::{Arc, Mutex},
+};
 
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tsumugi_agents::antigravity::Endpoint;
 use tsumugi_model::{Agent, SessionId};
@@ -14,24 +19,75 @@ use super::stopping::{Stop, hold, waiting};
 use crate::delegation::{Result, Session, protocol};
 use crate::hooked::Told;
 
-/// What the hooks of each session told, kept while the work host runs: the
-/// address of a language server lasts as long as its `agy` does.
-#[derive(Clone, Default)]
+const FILE: &str = "antigravity-hooks.json";
+
+#[derive(Deserialize, PartialEq, Serialize)]
+struct LanguageServer {
+    address: String,
+    csrf: String,
+}
+
+/// The entry itself remembers that a hook ran, even without an address.
+type Heard = HashMap<SessionId, Option<LanguageServer>>;
+
+/// What the hooks told across work host restarts, for as long as their
+/// session runs.
+#[derive(Clone)]
 pub(super) struct Hooks {
-    heard: Arc<Mutex<HashMap<SessionId, Option<Endpoint>>>>,
+    path: PathBuf,
+    heard: Arc<Mutex<Heard>>,
 }
 
 impl Hooks {
-    /// Note that a hook of `id` ran, telling `endpoint` if it did; whether it
-    /// is the first the work host has heard from the session.
-    fn hear(&self, id: SessionId, endpoint: Option<Endpoint>) -> bool {
+    pub(super) fn open(root: &Path) -> Self {
+        let path = root.join(FILE);
+        let heard = fs::read(&path)
+            .and_then(|bytes| {
+                serde_json::from_slice(&bytes)
+                    .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "invalid hook records"))
+            })
+            .unwrap_or_else(|error| {
+                if error.kind() != io::ErrorKind::NotFound {
+                    tracing::warn!(%error, "cannot read Antigravity hook records");
+                }
+                Heard::new()
+            });
+        Self {
+            path,
+            heard: Arc::new(Mutex::new(heard)),
+        }
+    }
+
+    fn keep(&self, heard: &Heard) {
+        let kept = serde_json::to_vec(heard)
+            .map_err(io::Error::other)
+            .and_then(|bytes| tsumugi_sys::fs::replace(&self.path, bytes, 0o600));
+        if let Err(error) = kept {
+            tracing::warn!(%error, "cannot save Antigravity hook records");
+        }
+    }
+
+    /// Whether the session has yet to tell its first hook.
+    fn first(&self, id: SessionId) -> bool {
+        !self
+            .heard
+            .lock()
+            .expect("the hooks' lock")
+            .contains_key(&id)
+    }
+
+    /// Note that a hook of `id` ran, keeping a new endpoint when it tells one.
+    fn hear(&self, id: SessionId, endpoint: Option<LanguageServer>) {
         let mut heard = self.heard.lock().expect("the hooks' lock");
         let first = !heard.contains_key(&id);
         let known = heard.entry(id).or_default();
-        if endpoint.is_some() {
+        let changed = endpoint.is_some() && *known != endpoint;
+        if changed {
             *known = endpoint;
         }
-        first
+        if first || changed {
+            self.keep(&heard);
+        }
     }
 
     /// Where the language server of `id` answers, once a hook told.
@@ -40,8 +96,41 @@ impl Hooks {
             .lock()
             .expect("the hooks' lock")
             .get(&id)
-            .cloned()
-            .flatten()
+            .and_then(Option::as_ref)
+            .map(|kept| Endpoint {
+                address: kept.address.clone(),
+                csrf: kept.csrf.clone(),
+            })
+    }
+
+    /// The hook may have told a new address while the message was in flight.
+    pub(super) fn forget_endpoint(&self, id: SessionId, tried: &Endpoint) {
+        let mut heard = self.heard.lock().expect("the hooks' lock");
+        if let Some(known) = heard.get_mut(&id)
+            && known
+                .as_ref()
+                .is_some_and(|kept| kept.address == tried.address && kept.csrf == tried.csrf)
+        {
+            *known = None;
+            self.keep(&heard);
+        }
+    }
+
+    pub(super) fn discard_ended(&self, sessions: &[Session]) {
+        let mut heard = self.heard.lock().expect("the hooks' lock");
+        if heard.is_empty() {
+            return;
+        }
+        let running: HashSet<_> = sessions
+            .iter()
+            .filter(|session| session.agent == Agent::Antigravity && !session.ended)
+            .map(|session| session.id)
+            .collect();
+        let count = heard.len();
+        heard.retain(|id, _| running.contains(id));
+        if heard.len() != count {
+            self.keep(&heard);
+        }
     }
 }
 
@@ -63,20 +152,28 @@ pub(super) async fn hook(
         .address
         .clone()
         .zip(asked.csrf.clone())
-        .map(|(address, csrf)| Endpoint { address, csrf });
-    let first = context.antigravity.hear(caller.id, endpoint);
-    if let Some(conversation) = asked.conversation.as_deref().filter(|c| !c.is_empty()) {
-        // What the first hook of a session names is its conversation, which
-        // corrects a guess made from what `agy` keeps on disk. Later ones
-        // may be the conversations of its subagents.
-        let held = caller.conversation.as_deref();
-        if held.is_none() || (first && held != Some(conversation)) {
-            let (id, learned) = (caller.id, conversation.to_owned());
-            context
-                .call(move |store| store.learn_conversation(id, &learned))
-                .await?;
-        }
-    }
+        .map(|(address, csrf)| LanguageServer { address, csrf });
+    let (id, hooks) = (caller.id, context.antigravity.clone());
+    let conversation = asked.conversation.clone();
+    context
+        .call(move |store| {
+            let record = store.known(id)?;
+            if record.ended {
+                return Ok(());
+            }
+            if let Some(conversation) = conversation.as_deref().filter(|c| !c.is_empty()) {
+                // What the first hook of a session names is its conversation,
+                // which corrects a guess made from what `agy` keeps on disk.
+                // Later hooks may name the conversations of its subagents.
+                let held = record.conversation.as_deref();
+                if held.is_none() || (held != Some(conversation) && hooks.first(id)) {
+                    store.learn_conversation(id, conversation)?;
+                }
+            }
+            hooks.hear(id, endpoint);
+            Ok(())
+        })
+        .await?;
     let note = match asked.event.as_str() {
         "SessionStart" => {
             super::commands::goes_on(caller);
@@ -346,8 +443,8 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn the_first_hook_names_the_conversation_and_later_ones_leave_it_be() {
-        let (_dir, context, caller, _) = watching(Agent::Antigravity, None, Vec::new());
+    async fn the_first_hook_names_the_conversation_and_later_ones_leave_it_be_after_restart() {
+        let (dir, mut context, caller, _) = watching(Agent::Antigravity, None, Vec::new());
         let ask = |conversation: &str| protocol::AntigravityHook {
             conversation: Some(conversation.into()),
             ..told("PreInvocation", None)
@@ -364,7 +461,7 @@ mod tests {
         // A guess made from what `agy` kept on disk is corrected.
         hook(&context, &caller, ask("real")).await.unwrap();
         assert_eq!(held(&context).as_deref(), Some("real"));
-        // The conversation of a subagent is not the session's.
+        context.antigravity = Hooks::open(dir.path());
         let now = context.store.lock().unwrap().known(caller.id).unwrap();
         hook(&context, &now, ask("subagent")).await.unwrap();
         assert_eq!(held(&context).as_deref(), Some("real"));
@@ -419,6 +516,66 @@ mod tests {
         );
         hook(&context, &caller, with(None, None)).await.unwrap();
         assert_eq!(context.antigravity.endpoint(caller.id), Some(endpoint));
+    }
+
+    async fn advertise(context: &Context, caller: &Session, port: u16) -> Endpoint {
+        let endpoint = Endpoint {
+            address: format!("127.0.0.1:{port}"),
+            csrf: "test-token".into(),
+        };
+        let asked = protocol::AntigravityHook {
+            address: Some(endpoint.address.clone()),
+            csrf: Some(endpoint.csrf.clone()),
+            ..told("PreInvocation", None)
+        };
+        hook(context, caller, asked).await.unwrap();
+        endpoint
+    }
+
+    #[tokio::test]
+    async fn a_language_server_address_survives_a_work_host_restart_until_its_session_ends() {
+        let (dir, mut context, caller, _) = watching(Agent::Antigravity, None, Vec::new());
+        let endpoint = advertise(&context, &caller, 1).await;
+        context.antigravity = Hooks::open(dir.path());
+        assert_eq!(context.antigravity.endpoint(caller.id), Some(endpoint));
+
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(dir.path().join(FILE))
+                .unwrap()
+                .permissions()
+                .mode();
+            assert_eq!(mode & 0o777, 0o600);
+        }
+
+        let id = caller.id;
+        let sessions = context
+            .call(move |store| {
+                store.end(id)?;
+                store.session_records()
+            })
+            .await
+            .unwrap();
+        context.antigravity.discard_ended(&sessions);
+        assert_eq!(context.antigravity.endpoint(id), None);
+        assert!(Hooks::open(dir.path()).first(id));
+    }
+
+    #[tokio::test]
+    async fn a_failed_send_forgets_only_the_endpoint_it_used_and_keeps_the_first_hook_heard() {
+        let (dir, mut context, caller, _) = watching(Agent::Antigravity, None, Vec::new());
+        let old = advertise(&context, &caller, 1).await;
+        let new = advertise(&context, &caller, 2).await;
+        let id = caller.id;
+        context.antigravity.forget_endpoint(id, &old);
+        assert_eq!(context.antigravity.endpoint(id), Some(new.clone()));
+        context.antigravity.forget_endpoint(id, &new);
+        assert_eq!(context.antigravity.endpoint(id), None);
+
+        context.antigravity = Hooks::open(dir.path());
+        assert_eq!(context.antigravity.endpoint(id), None);
+        assert!(!context.antigravity.first(id));
     }
 
     /// A session of Antigravity that runs in the terminal `terminal`, and how

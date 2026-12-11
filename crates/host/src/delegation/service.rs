@@ -104,6 +104,8 @@ impl Service {
         let claim = tsumugi_sys::fs::lockable(root).map_err(Error::storage)?;
         claim.try_lock().map_err(Error::storage)?;
         let store = Store::open(&super::app::database(root))?;
+        let antigravity = antigravity::Hooks::open(root);
+        antigravity.discard_ended(&store.session_records()?);
         let context = Context {
             store: Arc::new(Mutex::new(store)),
             models: Arc::new(Mutex::new(ModelCatalog::default())),
@@ -112,7 +114,7 @@ impl Service {
             root: root.to_path_buf(),
             settings: Arc::new(settings),
             watched,
-            antigravity: Default::default(),
+            antigravity,
             holds: Default::default(),
         };
         let socket = protocol::socket(root);
