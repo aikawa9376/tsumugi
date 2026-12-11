@@ -628,6 +628,37 @@ fn reason(stderr: &str) -> String {
 mod tests {
     use super::*;
 
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_linked_pull_is_read_by_number_after_leaving_the_open_listing() {
+        let dir = tempfile::tempdir().unwrap();
+        let gh = dir.path().join("gh");
+        let key = PullKey {
+            repository: "org/api".into(),
+            number: 42,
+        };
+        for (state, stage) in [("MERGED", PullStage::Merged), ("CLOSED", PullStage::Closed)] {
+            crate::testing::program(
+                &gh,
+                &format!(
+                    r#"#!/bin/sh
+[ "$1 $2 $3 $4 $5" = "pr view 42 --repo org/api" ] || exit 1
+echo '{{"number":42,"title":"Deliver","url":"https://github.com/org/api/pull/42","state":"{state}","isDraft":true,"reviewDecision":"APPROVED","reviewRequests":[{{"name":"team"}}]}}'
+"#
+                ),
+            );
+            let read = read_linked_pull_with(gh.to_str().unwrap(), &key)
+                .await
+                .unwrap();
+            assert_eq!((read.key, read.stage), (key.clone(), Some(stage)));
+        }
+        crate::testing::program(&gh, "#!/bin/sh\necho offline >&2\nexit 1");
+        assert_eq!(
+            read_linked_pull_with(gh.to_str().unwrap(), &key).await,
+            Err("offline".into())
+        );
+    }
+
     #[test]
     fn pull_requests_of_every_state_are_read_with_the_commit_they_end_at() {
         let out = r#"[

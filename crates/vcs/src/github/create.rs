@@ -84,14 +84,16 @@ async fn create_with(gh: &str, path: &Path, new: &NewPull) -> Result<Created, Er
 
 /// Publish a draft for the branch at the commit the work host checked.
 /// The host serializes calls for the repository through link recording.
+/// `before_push` lets the host check the gate again after the GitHub reads.
 pub async fn publish_draft(
     path: &Path,
     remote: &Remote,
     branch: &str,
     commit: &str,
     new: &NewPull,
+    before_push: impl FnOnce() -> Result<(), String>,
 ) -> Result<LinkedPull, Error> {
-    publish_draft_with("gh", path, remote, branch, commit, new).await
+    publish_draft_with("gh", path, remote, branch, commit, new, before_push).await
 }
 
 async fn publish_draft_with(
@@ -101,6 +103,7 @@ async fn publish_draft_with(
     branch: &str,
     commit: &str,
     new: &NewPull,
+    before_push: impl FnOnce() -> Result<(), String>,
 ) -> Result<LinkedPull, Error> {
     if !new.draft {
         return Err(failed("only a draft can be handed off".into()));
@@ -187,6 +190,7 @@ async fn publish_draft_with(
     if let Some(link) = matching {
         return Ok(link);
     }
+    before_push().map_err(failed)?;
     let refspec = format!("{commit}:refs/heads/{branch}");
     git(
         path,
@@ -578,6 +582,7 @@ esac"#,
                     base: None,
                     ..new()
                 },
+                || Ok(()),
             )
             .await
             .unwrap();
@@ -608,20 +613,88 @@ esac"#
                 ),
             );
             let remote = test_remote();
-            let read = publish_draft_with(&gh, &work, &remote, "feature", &commit, &new())
-                .await
-                .unwrap();
+            let read =
+                publish_draft_with(&gh, &work, &remote, "feature", &commit, &new(), || Ok(()))
+                    .await
+                    .unwrap();
             assert_eq!((read.key.number, read.stage), (4, Some(PullStage::Open)));
             for (base, sha) in [("other", commit.as_str()), ("main", "another")] {
                 let ask = NewPull {
                     base: Some(base.into()),
                     ..new()
                 };
-                let error = publish_draft_with(&gh, &work, &remote, "feature", sha, &ask)
-                    .await
-                    .unwrap_err();
+                let error =
+                    publish_draft_with(&gh, &work, &remote, "feature", sha, &ask, || Ok(()))
+                        .await
+                        .unwrap_err();
                 assert!(error.to_string().contains("open already: #4"), "{error}");
             }
+            assert_eq!(git_in_out(&dir.path().join("remote.git"), &["branch"]), "");
+            assert!(!calls(dir.path()).contains("pr create"));
+        }
+
+        #[tokio::test]
+        async fn a_retry_after_a_lost_creation_answer_finds_the_draft() {
+            let (dir, work) = worktree();
+            let commit = git_in_out(&work, &["rev-parse", "HEAD"]).trim().to_string();
+            let gh = gh(
+                dir.path(),
+                &format!(
+                    r#"case "$1 $2" in
+  "pr list")
+    if [ -f "{state}/opened" ]; then
+      echo '[{{"number":10,"url":"https://github.com/o/r/pull/10","title":"Draft","headRefOid":"{commit}","baseRefName":"main","state":"OPEN","isDraft":true,"reviewRequests":[]}}]'
+    else
+      echo '[]'
+    fi;;
+  "pr create") touch "{state}/opened"; exit 1;;
+esac"#,
+                    state = dir.path().display()
+                ),
+            );
+            let remote = test_remote();
+            let first =
+                publish_draft_with(&gh, &work, &remote, "feature", &commit, &new(), || Ok(()))
+                    .await
+                    .unwrap_err();
+            assert!(first.to_string().contains("branch was pushed"));
+            let retry =
+                publish_draft_with(&gh, &work, &remote, "feature", &commit, &new(), || Ok(()))
+                    .await
+                    .unwrap();
+            assert_eq!(retry.key.number, 10);
+            assert_eq!(
+                calls(dir.path())
+                    .lines()
+                    .filter(|s| s.starts_with("pr create"))
+                    .count(),
+                1
+            );
+        }
+
+        #[tokio::test]
+        async fn a_gate_rerun_detected_after_the_github_read_prevents_the_push() {
+            let (dir, work) = worktree();
+            let commit = git_in_out(&work, &["rev-parse", "HEAD"]).trim().to_string();
+            let gh = gh(dir.path(), HAPPY);
+            let error = publish_draft_with(
+                &gh,
+                &work,
+                &test_remote(),
+                "feature",
+                &commit,
+                &new(),
+                || {
+                    assert!(calls(dir.path()).contains("pr list"));
+                    Err("The gate is still active".into())
+                },
+            )
+            .await
+            .unwrap_err();
+            assert!(
+                error.to_string().contains("gate is still active"),
+                "{error}"
+            );
             assert_eq!(git_in_out(&dir.path().join("remote.git"), &["branch"]), "");
             assert!(!calls(dir.path()).contains("pr create"));
         }
