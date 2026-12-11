@@ -216,6 +216,10 @@ pub enum Msg {
         pull: tsumugi_model::github::PullKey,
         draft: tsumugi_protocol::PullRequestCommentsDraft,
     },
+    RestorePullRequestDraftClaim {
+        draft: Tab,
+        claim: tsumugi_protocol::PullRequestCommentsDraftClaim,
+    },
     /// Edit the file at this path in a Neovim started in its folder in the
     /// environment, or in the one already on it; the keys go to that Neovim.
     EditFile(EnvironmentId, PathBuf),

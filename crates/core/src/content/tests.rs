@@ -794,6 +794,29 @@ fn a_pull_request_draft_opens_in_its_worktree_and_keeps_its_claim() {
 }
 
 #[test]
+fn a_recovered_remote_draft_keeps_its_original_pull_request_claim() {
+    use tsumugi_model::github::PullKey;
+    use tsumugi_protocol::PullRequestCommentsDraftClaim;
+
+    let draft = Tab::draft(there(), "/work/branch");
+    let claim = PullRequestCommentsDraftClaim {
+        pull: PullKey {
+            repository: "org/repo".into(),
+            number: 7,
+        },
+        revision: "r1".into(),
+    };
+    let run = Scenario::new()
+        .send(show(draft.clone()))
+        .send(Msg::RestorePullRequestDraftClaim {
+            draft: draft.clone(),
+            claim: claim.clone(),
+        });
+    assert_eq!(run.state().content.drafts.claims.get(&draft), Some(&claim));
+    assert_eq!(active(&run), Some(draft));
+}
+
+#[test]
 fn a_draft_takes_the_options_chosen_with_nothing_open() {
     let chosen = DraftOptions {
         model: Some("m".into()),

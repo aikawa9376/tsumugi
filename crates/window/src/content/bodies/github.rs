@@ -360,6 +360,7 @@ pub(crate) fn GitHubWindow(
             }
             if comment_label.is_some() && reviewing_comments() && app.content.read().active() == Some(&tab) {
                 crate::pull_comments::ReviewComments {
+                    key: "{slug}#{number}",
                     environment,
                     pull: PullKey { repository: slug.to_ascii_lowercase(), number },
                     close: move |_| reviewing_comments.set(false),
