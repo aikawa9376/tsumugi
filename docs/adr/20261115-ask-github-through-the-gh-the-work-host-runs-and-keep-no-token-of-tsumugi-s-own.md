@@ -35,7 +35,8 @@ logging in, and choosing which login speaks for which repository, are left to
 - What the tree shows of GitHub is what the login `gh` uses on the work
   machine can see.
 - Each read costs a run of `gh` and a request against that login's rate
-  limit, so the host reads only what a window shows.
+  limit, so the host confines reads to what clients and agents ask for and
+  the pull requests whose feedback it follows.
 - Tsumugi follows the shape of `gh`'s JSON output, which `gh` keeps stable but
   may extend, and of what GitHub's REST API answers through `gh api`.
 - An image a private repository shows is served only to its login. The host
