@@ -157,6 +157,12 @@ pub fn awaits(id: &str) -> bool {
         .is_some_and(|replies| replies.awaits(id))
 }
 
+/// Feedback must not answer a question the agent left at the end of its turn,
+/// even if the session listing has not read that turn yet.
+pub(crate) async fn holds_for_feedback(session: &Session) -> bool {
+    ended(session) && (awaits(&session.id) || judge(session).await == Some(true))
+}
+
 /// Whether the conversation of `session` ends waiting for a reply; none
 /// where it cannot be read, which its agent may write down nowhere.
 async fn judge(session: &Session) -> Option<bool> {

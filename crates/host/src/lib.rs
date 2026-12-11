@@ -60,6 +60,7 @@ pub mod processes;
 pub mod programs;
 mod project_cli;
 mod projects;
+mod pull_request_comments;
 mod questions;
 pub mod remote;
 mod replies;

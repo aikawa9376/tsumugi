@@ -640,6 +640,7 @@ fn a_session_subscriber_sees_only_changes_to_the_states_that_can_notify() {
                 version: *SPOKEN.last().unwrap()
             },
             Event::SessionStates { sessions: None },
+            Event::PullRequestCommentStates { pulls: Vec::new() },
         ]
     );
 
@@ -1080,7 +1081,8 @@ fn changes(event: Option<Event>) -> Vec<DetailsChange> {
                 | Change::Prompt(_)
                 | Change::Config(_)
                 | Change::Console(_)
-                | Change::ProfileModels(_) => None,
+                | Change::ProfileModels(_)
+                | Change::PullRequestInbox(_) => None,
             })
             .collect(),
         _ => Vec::new(),
@@ -1229,7 +1231,8 @@ fn tree_changes(events: Vec<Event>) -> Vec<TreeChange> {
             | Change::Prompt(_)
             | Change::Config(_)
             | Change::Console(_)
-            | Change::ProfileModels(_) => None,
+            | Change::ProfileModels(_)
+            | Change::PullRequestInbox(_) => None,
         })
         .collect()
 }
@@ -2271,5 +2274,50 @@ fn old_peers_neither_receive_linked_pull_changes_nor_create_refresh_demand() {
     assert_eq!(
         host.windows[&B].work.tree().local_issues[0].state,
         tsumugi_model::LocalIssueState::Done
+    );
+}
+
+#[test]
+fn pull_request_feedback_reaches_only_capable_work_and_notification_peers() {
+    use tsumugi_protocol::{PULL_REQUEST_COMMENTS, PULL_REQUEST_HANDOFF};
+
+    let mut host = Host::new(Work::default());
+    let old = WindowId(81);
+    let new = WindowId(82);
+    let lean = WindowId(83);
+    for (window, version) in [(old, PULL_REQUEST_HANDOFF), (new, PULL_REQUEST_COMMENTS)] {
+        host.handle(
+            window,
+            Request::Hello {
+                versions: vec![version],
+            },
+        );
+    }
+    let init = host.handle(
+        lean,
+        Request::HelloSessionStates {
+            versions: vec![PULL_REQUEST_COMMENTS],
+        },
+    );
+    assert!(init.contains(&(lean, Event::PullRequestCommentStates { pulls: vec![] })));
+    let summary = serde_json::from_value(serde_json::json!({
+        "pull": {
+            "key": { "repository": "o/r", "number": 2 },
+            "title": "Change", "url": "https://github.com/o/r/pull/2", "stage": "open"
+        },
+        "pending": 1, "latest": 5, "draft_ready": false
+    }))
+    .unwrap();
+    let events = host.record([Change::PullRequestInbox(vec![summary])]);
+    assert!(
+        events
+            .iter()
+            .any(|(id, e)| *id == new && matches!(e, Event::Patch(_)))
+    );
+    assert!(!events.iter().any(|(id, _)| *id == old));
+    assert!(
+        events
+            .iter()
+            .any(|(id, e)| *id == lean && matches!(e, Event::PullRequestCommentStates { .. }))
     );
 }

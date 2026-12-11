@@ -342,6 +342,15 @@ async fn answer(watched: &Watched, judged: &watch::Sender<Judged>, ask: Ask) -> 
             answer,
         } => permission::answer_permission(&session, agent, wait, request, answer).await,
         Ask::StartSession(start) => start_session(watched, *start).await,
+        Ask::ReadPullRequestComments { pull } => {
+            crate::pull_request_comments::read(watched, pull).await
+        }
+        Ask::SendPullRequestComments { pull, entries } => {
+            crate::pull_request_comments::send(watched, pull, entries).await
+        }
+        Ask::RefreshPullRequestComments { project, bot, pull } => {
+            crate::pull_request_comments::refresh_hint(watched, project, bot, pull).await
+        }
         Ask::StartTerminal(start) => start_terminal(watched, *start).await,
         Ask::TerminalHost => terminal_host::judged(judged.subscribe())
             .await
@@ -777,6 +786,27 @@ pub(crate) async fn submit_prompt(
     wait: Option<u64>,
     external: bool,
 ) -> Result<Answer, String> {
+    submit_checked_prompt(session, agent, text, images, wait, external, None).await
+}
+
+pub(crate) async fn submit_feedback_prompt(
+    session: &str,
+    agent: tsumugi_model::Agent,
+    text: &str,
+    worktree: &std::path::Path,
+) -> Result<Answer, String> {
+    submit_checked_prompt(session, agent, text, &[], None, true, Some(worktree)).await
+}
+
+async fn submit_checked_prompt(
+    session: &str,
+    agent: tsumugi_model::Agent,
+    text: &str,
+    images: &[PathBuf],
+    wait: Option<u64>,
+    external: bool,
+    worktree: Option<&std::path::Path>,
+) -> Result<Answer, String> {
     let id = sessions::id_of(session).ok_or("invalid session ID")?;
     let daemon = daemon::daemon();
     let listed = daemon.sessions().await.map_err(|e| e.to_string())?;
@@ -786,8 +816,27 @@ pub(crate) async fn submit_prompt(
     if actual.agent != agent {
         return Err("the prompt's agent does not match the session".into());
     }
+    if let Some(worktree) = worktree
+        && (!crate::pull_request_comments::destination::writable(&actual)
+            || !tsumugi_vcs::inspect(&actual.cwd)
+                .await
+                .is_some_and(|git| git.path == worktree))
+    {
+        return Err("the feedback session no longer works in the pull request's worktree".into());
+    }
+    if worktree.is_some() && crate::replies::holds_for_feedback(&actual).await {
+        return Err("the feedback session is waiting for the user's reply".into());
+    }
     let screen = daemon.visible(id).await.map_err(|e| e.to_string())?;
     check_prompt(agent, &actual.state, &screen, external)?;
+    if worktree.is_some()
+        && !tsumugi_agents::adapter(agent)
+            .screen_state(&screen)
+            .as_ref()
+            .is_some_and(crate::bots::accepts_external_prompt)
+    {
+        return Err("the pull request feedback must wait for an idle prompt".into());
+    }
     let composed = crate::compose::compose(0, agent, text, images);
     if composed.image_missing {
         return Err("a prompt attachment is missing on the work machine".into());
@@ -971,7 +1020,28 @@ fn here(place: HostPath) -> Result<PathBuf, String> {
 
 /// Start the session `start` asks for, held, as the delegation store records
 /// it: a draft's in the scratch folder, made if need be, when it is there.
-async fn start_session(watched: &Watched, start: SessionStart) -> Result<Answer, String> {
+async fn start_session(watched: &Watched, mut start: SessionStart) -> Result<Answer, String> {
+    let Some(claim) = start.pull_request_comments_draft.take() else {
+        return start_session_inner(watched, start, false).await;
+    };
+    if start.resume.is_some() || start.prompt.trim().is_empty() {
+        return Err("A pull request draft requires a new session and a prompt".into());
+    }
+    let cwd = here(start.cwd.clone())?;
+    crate::pull_request_comments::start_from_draft(
+        watched,
+        claim,
+        cwd,
+        start_session_inner(watched, start, true),
+    )
+    .await
+}
+
+async fn start_session_inner(
+    watched: &Watched,
+    start: SessionStart,
+    feedback_draft: bool,
+) -> Result<Answer, String> {
     let settings = settings::current();
     let verb = if start.resume.is_some() && start.fork {
         "fork"
@@ -1028,16 +1098,18 @@ async fn start_session(watched: &Watched, start: SessionStart) -> Result<Answer,
     let id = match terminal_host.spawn_held(spawn).await {
         Ok(id) => id,
         Err(e) => {
-            if crate::remote::active() && spawn_may_have_happened(&e) {
-                return failed_spawn(e, &format!("cannot {verb} {name}"));
+            if (feedback_draft || crate::remote::active()) && spawn_may_have_happened(&e) {
+                return Ok(Answer::Unconfirmed {
+                    text: format!("cannot confirm starting {name}: {e}"),
+                });
             }
             recorded.failed().await;
             return Err(format!("cannot {verb} {name}: {e}"));
         }
     };
     if let Err(e) = recorded.attach(&terminal_host, id).await {
-        let _ = terminal_host.end(id).await;
-        if crate::remote::active() {
+        let ended = terminal_host.end(id).await;
+        if crate::remote::active() || feedback_draft && ended.is_err() {
             return Ok(Answer::Unconfirmed {
                 text: format!("cannot confirm starting {name}: {e}"),
             });

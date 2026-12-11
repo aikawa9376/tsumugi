@@ -88,6 +88,7 @@ pub enum Command {
     RequestGate(RequestGate),
     /// Hand off a checked commit as a draft pull request.
     OpenPullRequest(OpenPullRequest),
+    PullRequestComments(PullRequestComments),
     /// List, and clear away, the worktrees that are done with.
     CleanupWorktrees(CleanupWorktrees),
     /// Merge a finished worktree's branch into the main checkout, or read how that stands.
@@ -896,6 +897,20 @@ pub struct OpenPullRequest {
     pub draft: Option<bool>,
     /// The branch it merges into, the GitHub repository's default when omitted.
     pub base: Option<String>,
+}
+
+/// Read all feedback on one pull request through the work host's GitHub login.
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(untagged, deny_unknown_fields)]
+pub enum PullRequestComments {
+    Url {
+        url: String,
+    },
+    Checkout {
+        dir: PathBuf,
+        #[schemars(range(min = 1, max = 2147483647))]
+        number: u64,
+    },
 }
 
 /// List the worktrees of a repository that are done with, and optionally remove them.

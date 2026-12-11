@@ -16,6 +16,7 @@ use crate::local_issues::{IssueQueue, TaskLaunch};
 use crate::starting::Stage;
 
 pub(super) mod pull_request;
+pub(super) mod pull_request_comments;
 
 /// Save an issue for a directory, or as a task of the project the caller
 /// names or whose task's folder the directory is in.

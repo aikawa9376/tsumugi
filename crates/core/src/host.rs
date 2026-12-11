@@ -396,6 +396,7 @@ fn receive(environment: &EnvironmentId, host: &mut Host, event: Event) -> Vec<Ef
         | Event::Answer { .. }
         | Event::Browser(_)
         | Event::SessionStates { .. }
+        | Event::PullRequestCommentStates { .. }
         | Event::Pong => {}
     }
     Vec::new()
