@@ -127,6 +127,7 @@ pub const CATALOG: &[Connector] = &[
             scopes: &[
                 "gmail.readonly",
                 "gmail.compose",
+                "gmail.modify",
                 "calendar.calendarlist.readonly",
                 "calendar.events",
                 "drive.readonly",
