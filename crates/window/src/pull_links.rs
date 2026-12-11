@@ -7,6 +7,7 @@ use tsumugi_core::pull_change::stage_label;
 use tsumugi_core::tree::linked_pull_tab;
 use tsumugi_model::EnvironmentId;
 use tsumugi_model::github::LinkedPull;
+use tsumugi_protocol::WorkSnapshot;
 
 use crate::bridge::AppCtx;
 
@@ -18,16 +19,13 @@ pub(crate) fn PullLinks(
 ) -> Element {
     let app = use_context::<AppCtx>();
     let open = EventHandler::new(move |pull: LinkedPull| {
-        let tab = linked_pull_tab(app.hosts.peek().work(&environment), &environment, &pull);
-        if let Some(thing) = tab {
-            if close_sheet {
-                app.dispatch(Msg::LocalIssuesClose);
-            }
-            app.dispatch(Msg::Show {
-                thing,
-                place: None,
-                how: Some(Opening::Existing),
-            });
+        let action = open_pull(app.hosts.peek().work(&environment), &environment, pull);
+        let shows_pull = matches!(action, Msg::Show { .. });
+        if close_sheet {
+            app.dispatch(Msg::LocalIssuesClose);
+        }
+        app.dispatch(action);
+        if shows_pull {
             app.dispatch(Msg::Focus(Area::Console));
         }
     });
@@ -39,6 +37,21 @@ pub(crate) fn PullLinks(
                 }
             }
         }
+    }
+}
+
+fn open_pull(work: Option<&WorkSnapshot>, environment: &EnvironmentId, pull: LinkedPull) -> Msg {
+    match linked_pull_tab(work, environment, &pull) {
+        Some(thing) => Msg::Show {
+            thing,
+            place: None,
+            how: Some(Opening::Existing),
+        },
+        None => Msg::OpenLink {
+            environment: environment.clone(),
+            url: pull.url,
+            modifier: false,
+        },
     }
 }
 
@@ -76,11 +89,11 @@ fn pull_label(pull: &LinkedPull) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use tsumugi_model::github::{PullKey, PullStage};
+    use tsumugi_core::content::Tab;
+    use tsumugi_model::github::{Listing, PullKey, PullStage, Repository};
 
-    #[test]
-    fn a_link_names_its_repository_and_marks_stale_stages_as_last_known() {
-        let mut pull = LinkedPull {
+    fn pull() -> LinkedPull {
+        LinkedPull {
             key: PullKey {
                 repository: "org/repo".into(),
                 number: 7,
@@ -89,9 +102,54 @@ mod tests {
             url: "https://github.com/org/repo/pull/7".into(),
             stage: Some(PullStage::Merged),
             stale: true,
-        };
+        }
+    }
+
+    #[test]
+    fn a_link_names_its_repository_and_marks_stale_stages_as_last_known() {
+        let mut pull = pull();
         assert_eq!(pull_label(&pull), "org/repo#7 · Merged (last known)");
         pull.stage = None;
         assert_eq!(pull_label(&pull), "org/repo#7 · Unavailable");
+    }
+
+    #[test]
+    fn a_link_opens_the_pull_tab_when_its_checkout_is_known() {
+        let environment = EnvironmentId::new("work");
+        let mut work = WorkSnapshot::default();
+        work.tree.github.insert(
+            "/main/repo".into(),
+            Repository {
+                slug: "org/repo".into(),
+                ..Repository::default()
+            },
+        );
+        assert_eq!(
+            open_pull(Some(&work), &environment, pull()),
+            Msg::Show {
+                thing: Tab::GitHub {
+                    environment,
+                    repository: "/main/repo".into(),
+                    listing: Listing::Pulls,
+                    number: 7,
+                },
+                place: None,
+                how: Some(Opening::Existing),
+            },
+        );
+    }
+
+    #[test]
+    fn a_link_opens_its_saved_url_when_its_checkout_is_unknown() {
+        let environment = EnvironmentId::new("work");
+        let work = WorkSnapshot::default();
+        assert_eq!(
+            open_pull(Some(&work), &environment, pull()),
+            Msg::OpenLink {
+                environment,
+                url: pull().url,
+                modifier: false,
+            },
+        );
     }
 }
