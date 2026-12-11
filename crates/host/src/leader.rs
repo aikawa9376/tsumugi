@@ -1,6 +1,8 @@
 //! Handing issues to a leader: the first prompt a leader session is given, and
 //! the start of that session.
 
+use std::collections::BTreeSet;
+
 use tsumugi_model::{LocalIssue, LocalIssueState};
 use tsumugi_protocol::Answer;
 
@@ -17,6 +19,7 @@ pub(crate) fn prompt(
     language: &str,
     issues: &[(u64, LocalIssue)],
     max_workers: Option<u32>,
+    pull_requests: &BTreeSet<u64>,
 ) -> Result<String, String> {
     if issues.is_empty() {
         return Err("choose the issues to hand to the leader".into());
@@ -49,10 +52,22 @@ pub(crate) fn prompt(
     told.push_str("Issues (work each in its own worktree; start its worker with `issue` set to its number):\n");
     for (number, issue) in issues {
         told.push_str(&format!(
-            "- #{number} {} ({})\n",
+            "- #{number} {} ({}) (finish: {})\n",
             issue.title,
-            issue.dir.display()
+            issue.dir.display(),
+            if pull_requests.contains(number) {
+                "pull_request"
+            } else {
+                "merge"
+            },
         ));
+    }
+    if !pull_requests.is_empty() {
+        told.push_str(
+            "\nFor `pull_request`, have the worker commit and pass `request_gate` where set, then call `open_pull_request` \
+             from the worker's worktree. The repository opt-in authorizes the draft and its push. Report the link and gate result. \
+             The user decides when to mark it ready and request reviewers. Apply your merge discretion to the issues that finish by merging.\n",
+        );
     }
     told.push_str(&format!(
         "\nKeep at most {workers} worker{} at work at once.\n\nWorker tiers (start a worker with `tier`):\n",
@@ -105,7 +120,17 @@ pub(crate) async fn start(
     .await
     .map_err(|e| e.to_string())?;
     let language = crate::settings::language(&settings.language, |name| std::env::var(name).ok());
-    let told = prompt(&settings, &language, &issues, max_workers)?;
+    let mut pull_requests = BTreeSet::new();
+    for (number, issue) in &issues {
+        if issue.project.is_none()
+            && !settings.finish.repositories.is_empty()
+            && let Ok(primary) = tsumugi_vcs::worktree::primary(&issue.dir).await
+            && settings.finish.of(&primary, None) == crate::settings::Finish::PullRequest
+        {
+            pull_requests.insert(*number);
+        }
+    }
+    let told = prompt(&settings, &language, &issues, max_workers, &pull_requests)?;
     let context = crate::programs::starting(&settings, None, settings.leader.profile.as_ref())?;
     let daemon = crate::daemon::daemon();
     let listed = daemon.sessions().await.map_err(|e| e.to_string())?;
@@ -180,8 +205,19 @@ mod tests {
     }
 
     #[test]
+    fn a_leader_tells_the_worker_to_hand_off_a_pull_request_only_for_opted_in_work() {
+        let mut issues = open();
+        issues.push((8, issue(LocalIssueState::Open)));
+        let told = prompt(&defined(), "en", &issues, None, &[7].into()).unwrap();
+        assert!(told.contains("#7 Fix the flaky test (/r/api) (finish: pull_request)"));
+        assert!(told.contains("#8 Fix the flaky test (/r/api) (finish: merge)"));
+        assert!(told.contains("`open_pull_request`"));
+        assert!(told.contains("request reviewers"));
+    }
+
+    #[test]
     fn a_leader_is_handed_the_issues_the_tiers_the_discretion_and_the_language() {
-        let told = prompt(&defined(), "ja", &open(), Some(3)).unwrap();
+        let told = prompt(&defined(), "ja", &open(), Some(3), &Default::default()).unwrap();
         assert!(told.contains("#7 Fix the flaky test (/r/api)"), "{told}");
         assert!(
             told.contains("`tsumugi skills get issue-supervisor`"),
@@ -207,7 +243,7 @@ mod tests {
         let settings =
             Settings::parse("[leader]\nmax_workers = 1\n[worker_tiers.light]\nmodel = 'haiku'\n")
                 .unwrap();
-        let told = prompt(&settings, "en", &open(), None).unwrap();
+        let told = prompt(&settings, "en", &open(), None, &Default::default()).unwrap();
         assert!(told.contains("at most 1 worker at work"), "{told}");
     }
 
@@ -215,18 +251,25 @@ mod tests {
     fn issues_that_cannot_be_handed_over_refuse_the_start_with_the_reason() {
         let settings = defined();
         assert!(
-            prompt(&settings, "en", &[], None)
+            prompt(&settings, "en", &[], None, &Default::default())
                 .unwrap_err()
                 .contains("choose")
         );
         let started = vec![(9, issue(LocalIssueState::Running))];
-        let refused = prompt(&settings, "en", &started, None).unwrap_err();
+        let refused = prompt(&settings, "en", &started, None, &Default::default()).unwrap_err();
         assert!(refused.contains("#9 is running"), "{refused}");
     }
 
     #[test]
     fn a_leader_with_no_tier_defined_is_refused_rather_than_left_to_start_nothing() {
-        let refused = prompt(&Settings::default(), "en", &open(), None).unwrap_err();
+        let refused = prompt(
+            &Settings::default(),
+            "en",
+            &open(),
+            None,
+            &Default::default(),
+        )
+        .unwrap_err();
         assert!(refused.contains("[worker_tiers]"), "{refused}");
     }
 
@@ -236,7 +279,7 @@ mod tests {
             "[delegation]\nenabled = false\n[worker_tiers.light]\nmodel = 'haiku'\n",
         )
         .unwrap();
-        let refused = prompt(&settings, "en", &open(), None).unwrap_err();
+        let refused = prompt(&settings, "en", &open(), None, &Default::default()).unwrap_err();
         assert!(refused.contains("switched off"), "{refused}");
     }
 }
