@@ -410,6 +410,18 @@ Preparing a request sends nothing to the agent: you edit the prompt and send it
 as any other. Neither preparing nor sending replies on GitHub, resolves a
 thread, pushes or merges; those stay your own acts.
 
+### New review comments
+
+A pull request with [new feedback](review.md#new-pull-request-feedback)
+from the team is marked in its tree and linked rows. The window shows a
+notice naming the pull request when comments arrive. In its tab, **Review
+comments** shows the pending remarks with their authors, links and line
+context. Choose the remarks you have read and **Send** them to the branch's
+session. The tab tells where the message went or why it is still pending.
+If the work host has prepared a draft, open it there and send it as a new
+session's first prompt. The tab tells when the comments could not be
+refreshed and keeps them available to read.
+
 ## Making and deleting worktrees
 
 A worktree is made from the tree, by the `+` of a workspace or a worktree, its
@@ -859,5 +871,11 @@ into a heading or a workspace goes to its first row, as in a directory.
 - requesting named users or teams confirms the pull request and names before
   sending the reviewer write, and empty input, cancel or refusal writes nothing
 - successful ready and reviewer writes refresh the tab and its stage
+- the tree and linked rows show pending feedback, and new arrivals prompt a
+  notice naming the pull request
+- the pull request tab shows the pending remarks before it accepts Send,
+  uses the selected revisions and keeps changed feedback available to read
+- the pull request tab opens a prepared review draft in the correct worktree
+  and clears it only after a confirmed session start
 - tests of GitHub reads and writes use a fake `gh`, following
   `with_a_fake_gh` in `crates/vcs/src/github/create.rs`

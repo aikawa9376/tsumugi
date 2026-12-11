@@ -50,12 +50,66 @@ after the diff as outdated, as it is when GitHub calls it outdated. Where `gh`
 is missing, logged out, or the branch has no open pull request, the diff shows
 no threads and says nothing.
 
-Threads are not kept by Tsumugi, are not changed from the diff, and are never
-sent to an agent as they are. `review.take` on a thread keeps it as a comment
-of yours on the same lines, saying who wrote each remark on GitHub and linking
-the thread; from there it is edited, resolved and sent as any comment, to a
-session running in the worktree or a new session's draft. Replying to it and
-resolving it on GitHub are done from the pull request's tab.
+The diff keeps GitHub threads separate from its local review. `review.take`
+on a thread keeps it as a comment of yours on the same lines, saying who
+wrote each remark on GitHub and linking the thread. From there it is edited,
+resolved and sent as any comment. Replying to it and resolving it on GitHub
+are done from the pull request's tab.
+
+## New pull request feedback
+
+The work host follows reviews, inline comments and replies, and top-level
+conversation comments on open pull requests linked to tasks or to branches
+with worktrees it knows. A draft pull request counts as open. A branch's open
+pull request can be found through its worktree even if no task links it. The
+host matches the pull request's head repository and branch to the checkout;
+a branch name alone does not identify the head of a fork.
+
+The host checks through `gh` on the work machine even with the window and
+phone closed. It shares reads for the same pull request, checks at a modest
+cadence and backs off when GitHub cannot answer. A report from the
+[review webhook bridge](bots.md#github-pull-request-reviews) asks for a fresh
+read of that pull request. A merged or closed pull request stops getting
+background comment reads. An ordinary sight refresh or a review report can
+tell the host that it has reopened.
+
+The first complete read for the watch establishes which feedback is already
+there. The host remembers the baseline, which GitHub comment and review ids
+it has seen, and whether new feedback is waiting, queued, already sent or
+prepared in a draft. A new reply has its own id. Editing a remark or changing
+the status of its thread does not announce it again. Unsent feedback keeps
+the current text and location for review. Pending feedback and prepared
+drafts survive a work host restart.
+
+Feedback from the account `gh` uses for that repository is handed to the
+branch's session automatically. When the host cannot establish the account,
+it holds the feedback until it can check who wrote it. For other authors,
+the window and phone show that comments need your attention. Read them and
+choose which to **Send**. The host checks that the chosen text and its
+context still match what you read. If feedback has changed or gone away,
+read the current list and choose again.
+
+The destination is a live agent session in the matching worktree. The host
+queues the message for an agent at work or waiting on you. It neither
+interrupts the agent nor answers a question or permission request. If
+there is a matching worktree without a session, the host prepares a new
+session's draft there. Open it, edit it and start the session as in
+[Sending](#sending). The draft is shared by windows until it is used. If
+the worktree is gone, feedback can be read while waiting for a matching
+checkout. A closed or merged pull request accepts no new sends.
+Its feedback leaves the active inbox and can still be read from the pull
+request. A prepared draft can be used again if the pull request reopens
+with a matching worktree.
+
+The message uses the review prompt format. It names and links the pull
+request and gives each selected remark's author, link and body. Inline
+feedback also gives the file, side and line range and quotes the code
+GitHub shows where available. Outdated lines are marked. Remarks with no
+line location appear as conversation or review feedback, with the review's
+disposition where present. GitHub text is quoted as external data. The
+message asks the agent to address the feedback in the local worktree and
+report what it did, leaving GitHub writes for the user to confirm.
+Reading, preparing a draft and sending write nothing on GitHub.
 
 ## Lines agents wrote
 
@@ -147,11 +201,67 @@ is not marked as sent.
 - An agent reads every comment and note of its own worktree only.
 - A GitHub thread is drawn only in a diff against the base, and stands only
   where the lines it quoted read so.
-- A GitHub thread is never carried by the prompt, nor edited, deleted or
-  resolved from the diff.
+- The local diff review prompt carries GitHub threads only after taking
+  them into the review. The diff has no GitHub edit, delete or resolve action.
 - Taking a GitHub thread keeps a comment of the user's on its lines that names
   each remark's author and links the thread.
 - The threads of a branch's pull request are read from its head's owner only.
+- The watch discovers open pull requests for known linked worktrees and
+  follows saved task links even after their task ends. A fork with a matching
+  branch name alone supplies no destination.
+- A pull request shared by views and links has one background read in flight.
+  A new watch is due for a baseline at discovery. Open and draft pull
+  requests are then due about every five minutes, staggered even with no
+  clients.
+- A failed or rate-limited read backs off and keeps the last feedback. A
+  webhook hint makes a read due immediately or schedules one follow-up if a
+  read already runs. Repeated hints coalesce and respect rate-limit backoff.
+- A confirmed merged or closed pull request leaves the active inbox, stops
+  comment polling and refuses new sends. Reopening resumes with the same
+  seen ids.
+- A first complete paginated read baselines every visible feedback id,
+  including ids on later pages. An incomplete read cannot baseline or
+  remove pending feedback.
+- A later submitted review, reply in a previously seen thread or top-level
+  comment is new by its own id and kind. A pending review is ignored until
+  submitted. An edit or thread status change announces nothing new.
+- `gh`'s authenticated author is identified by GitHub account id where
+  available and by case-insensitive login otherwise. An unavailable login
+  leaves classification and delivery waiting, and an absent comment author
+  is never treated as that login.
+- Only the authenticated author's feedback is handed off automatically.
+  Opening a view, refreshing the pull request and receiving a webhook do
+  not approve anybody else's feedback. Switching the `gh` account does not
+  turn already pending team feedback into automatic work.
+- The destination is a writable live agent in the precise worktree. A
+  saved link's matching branch checkout takes precedence over another clone.
+  An ambiguous checkout is reported, and among agents in the same worktree
+  the most recently active takes the feedback.
+- A busy agent or an agent waiting on the user gets one queued message.
+  Queueing sends no text into a dialog or wait and does not interrupt a turn.
+  If the session ends before handoff, the work may go to a draft only when
+  the host knows the message was never handed over.
+- One worktree draft collects eligible feedback when no eligible session
+  runs. No session starts from merely preparing or reopening it. Its source
+  survives restart and later feedback does not overwrite text being edited.
+- A missing or switched checkout never receives feedback for the old
+  branch. Pending feedback remains readable, and automatic feedback waits
+  until a matching worktree is available. An unlinked pull request stops
+  being polled when its last matching checkout goes away.
+- A feedback prompt names and links the pull request, quotes author, link
+  and body, adds path, side, line range and the available code quote for
+  inline feedback, and marks outdated lines. A review without a body still
+  shows its disposition. Conversation comments use no invented location.
+- A send rechecks the pull request and displayed revisions through `gh`.
+  A changed, deleted, already-sent or unavailable selection yields a failure
+  without handing off any of it. A successful selection leaves other remarks
+  pending.
+- A durable delivery or draft claim keeps concurrent clients, retries,
+  redelivered webhooks and a restarted host from repeating a handoff. An
+  uncertain handoff is reported and is never retried automatically.
+- The comment watch, draft and delivery tests use fake `gh` and local
+  sessions. The workflow issues only GitHub reads and tests never touch
+  real GitHub.
 - A viewed mark goes once the file's diff changes, and stays while it does not.
 - A guide round-trips with its reading order, hunk references and change.
 - A guide is stale when a file changes, is added or goes away.

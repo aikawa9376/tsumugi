@@ -231,6 +231,70 @@ names the user confirmed. The Ready action still sends `Draft { draft:
 false }`. A peer negotiating an earlier version receives the work it can
 read and neither sends the new sight fields nor offers the reviewers write.
 
+## Pull request comments
+
+`PULL_REQUEST_COMMENTS` is the next free protocol version after 46. It
+shares the work host's [pull request feedback](review.md#new-pull-request-feedback)
+with the window and phone. This has no sight fields. The watch belongs to
+the host and runs independently of its clients.
+
+The work snapshot has an optional `pull_request_inbox` array, empty when
+omitted. `Change::PullRequestInbox` replaces that array. Each summary has
+`pull` (the linked pull shape from [handoff](#pull-request-handoff), even
+for a branch with no task link), `pending` (the number of unsent team
+remarks), `latest` (the host's persisted increasing counter for new team
+remarks on that pull request), and `draft_ready` (whether there is a new
+session's draft). A summary is present while an open pull request has
+pending team feedback or a draft. In the lean notification stream,
+`Event::PullRequestCommentStates { pulls }` sends the initial list and
+replacements, limited to summaries with pending team feedback. It carries
+no comment bodies. An increase in `latest` identifies new feedback even
+when the pending count is unchanged.
+
+Clients work with the same summaries and ids on the same host:
+
+- `Ask::ReadPullRequestComments { pull }`, with `pull` a `PullKey`, answers
+  `Answer::PullRequestComments { pending, draft, projects, stale, send_unavailable }`
+  for a pull request the host has linked or discovered through a worktree.
+  `pending` lists remarks with `id` (opaque, unique within this pull request
+  across kinds), `revision` (opaque), `kind` (`inline`, `review` or
+  `conversation`), `author` (login or null), `body`, `url`, and optional
+  `review_state` or `location`. The inline `location` has `path`, `side`,
+  `start_line`, `end_line`, `quote`, `resolved` and `outdated` as in the
+  [agent read tool](opening-sessions.md#reading-pull-request-comments).
+  `draft` is null or `{ revision, worktree, text }` with the host worktree
+  path and the prepared prompt. `projects` lists the ids of projects that
+  hold the pull request's linked work or matching worktree. `stale` is
+  true when the read could not refresh the last known feedback.
+  `send_unavailable` is a reason string or null. Reading does not
+  acknowledge feedback or use the draft.
+- `Ask::SendPullRequestComments { pull, entries }` sends the nonempty set of
+  selected `{ id, revision }` pairs from the read. The host checks the
+  current pull, destination and revisions before accepting any. A revision
+  covers the displayed text and context. The response is
+  `Answer::PullRequestCommentsSent { delivery }`, where `delivery` is
+  `session { session, queued }` or `draft { revision }`. `session` is the
+  listed session id. A failed ask hands off none of the selected remarks.
+  Those still available remain pending. A concurrent send or a retry after
+  a lost answer cannot queue the same feedback a second time.
+- `SessionStart.pull_request_comments_draft`, when supplied on the existing
+  `StartSession` ask, carries `{ pull, revision }`. The host checks that
+  the pull request is open, that the draft still belongs to the start's
+  worktree and that the revision is current and unused. The start's prompt
+  is the text the user chose to send. One successful start uses the draft.
+  A failed start keeps it. A refused start reports why and the window
+  keeps the text the user wrote.
+- `Ask::RefreshPullRequestComments { project, bot, pull }` is used by the
+  local bridge command. It names full project and bot ids and a `PullKey`.
+  It schedules a read for matching watched work and answers `Done`. A
+  paired client cannot use this local bridge entry.
+
+An earlier peer gets no inbox field, change or notification event and
+sends none of the new asks or start fields. It still has the work it can
+read, including the version 46 links and stage updates where supported.
+The host can keep following the branch's feedback while older clients are
+connected.
+
 ## Answering a permission dialog
 
 Work protocol 37 adds the request a session of Claude Code's permission dialog
@@ -326,6 +390,18 @@ disk, the rest it reads again, and the sessions run on in the terminal host.
 - a reviewer write round-trips with the confirmed names and is offered only
   when the host speaks the pull request handoff version
 - an earlier peer receives the ordinary work without pull request handoff fields
+- the pull request inbox round-trips with the work snapshot and a replacement
+  patch can add or clear its rows without changing tasks or stages
+- notification summaries carry no bodies and advance even when a new remark
+  and a send leave the pending count unchanged
+- comment reads, revision-bound sends, both delivery answers and the optional
+  draft start field round-trip at `PULL_REQUEST_COMMENTS`
+- competing starts take a draft only once. A refused or failed start keeps
+  the draft available and starting with an old revision is refused
+- the bridge refresh ask requires the local command entry and valid project
+  and bot identifiers, and never makes unwatched work eligible for polling
+- earlier peers omit the inbox, notification event and new asks and retain
+  the handoff they already support
 - phone login requires a greeted paired connection speaking the login version
 - login secrets cross the wire with redacted debug output and stay outside mutations
 - a fake Claude CLI receives one complete code in its profile's environment
