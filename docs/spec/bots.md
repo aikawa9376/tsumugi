@@ -697,10 +697,13 @@ claiming a review or lost confirmation, check its Home Chat and the
 - the headers command answers with a bearer token and never prints the secret
 - the connectors of a bot are listed with their sign-in state
 - the sheet's read of a bot's connectors says, for each, whether it is on, its client is kept and it is signed in
-- the sheet's sign-in script names the client's registration page and the redirect address and carries no secret
-- the sheet's sign-in script quotes the program and the names it runs, reads the secret without echo and stops at the first step that fails
-- the sheet's read of another project's bot is refused
-- a connector's row in the bot sheet says whether it is signed in, and its button signs in again when it is
+- what the sheet reads of a bot's connectors holds no secret or token
+- the sign-in script names the client's registration page and the redirect address
+- the sign-in script quotes the program and the names it runs
+- the secret typed into the sign-in script reaches the client command on standard input and never as an argument
+- a kept client is reused unless the user declines it
+- the sign-in script ends at the step that failed and goes no further
+- a connector's row in the bot sheet says how far its sign-in is, and its button signs in again once it is made
 - a task queued from a bot's Home Chat is led by that bot when none is named
 - a task queued from a Home Chat names another bot, or none with `none`, as asked
 - a task of another project than the bot's is led by no bot unless one is named
