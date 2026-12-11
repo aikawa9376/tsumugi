@@ -159,6 +159,25 @@ worktree に「to do / in progress / in review / completed」の状態と 1 行�
 
 エージェントも自分の worktree の状態をこのコマンドで更新します。
 
+## マージ前チェック（Readiness）
+
+ブランチやタスクをマージする前に、確認が必要な項目をまとめて見られます。
+
+**やり方**
+
+1. ツリーで worktree やタスクの行を選び、右の詳細パネルの **Overview** を開きます。既定では先頭に **Readiness** が出ます。
+2. 赤はマージ前の解消が必要な項目、黄は警告、緑は通過したチェックです。リンクのある項目をクリックすると、調べる先を開けます。
+
+| チェック | 開く先 |
+| --- | --- |
+| 未コミット・未追跡の変更、コンフリクト、途中の Git 操作、ベースより遅れたコミット | **Changes** のあるタブ |
+| 設定済みのセントラルゲート | 現在の HEAD の判定が出る。失敗時に出力が残っていれば **Gate** ターミナル |
+| 開いている PR の GitHub チェック | 失敗したチェックのログ |
+| ローカルの未解決コメント、GitHub の未解決スレッド | 対応する差分レビュー |
+| タスク内でベースより先のコミットがある worktree | 最初に該当する worktree のリポジトリの **Clean Up Worktrees** |
+
+読み取れるチェックが表示されます。ゲートを実行する手順は [セントラルゲート](agents.md#セントラルゲート) を参照してください。仕様は [Details の Readiness](../spec/details.md#components) と [Gate](../spec/gate.md) にあります。
+
 ## main へマージする
 
 終わった worktree のブランチを、メインのチェックアウトが今いるブランチへマージします。
@@ -175,6 +194,8 @@ worktree に「to do / in progress / in review / completed」の状態と 1 行�
 - Git が途中で失敗したら abort して元に戻します。
 
 コマンドラインやエージェントからは `tsumugi worktree merge --dir <path>`（または `--branch <name>`）で同じマージができます。
+
+GitHub でレビューしてから取り込む運用は [ドラフト PR で作業を引き渡す](pull-request-workflow.md) を参照してください。
 
 ## worktree を眠らせる
 
@@ -195,3 +216,11 @@ worktree に「to do / in progress / in review / completed」の状態と 1 行�
 | コマンドラインで | `tsumugi cleanup`（一覧のみ）、`tsumugi cleanup --remove`（消しても失うもののないものを削除） |
 
 `C` の一覧には、各 worktree のブランチ、変更ファイル、未 push のコミット、ベースにマージ済みか、PR の状態、ディスク使用量、最終コミットの古さが出ます。PR がマージ済み・クローズ済みのものは最初から選ばれています。変更や未 push のコミットがあるものは選ばれず、ロック中のものは選べません。
+
+### worktree をピン留めする
+
+片付けの対象から外して保管したい worktree は、ツリーで `C` を押して **Clean Up Worktrees** を開き、その一覧で worktree を選んで `p` を押します。行の右クリックやピンのボタンでも操作できます。Git の worktree ロックが付き、`tsumugi cleanup --remove` など、一覧の外で行う片付けからも保護されます。同じ操作で解除できます。Git で付けたほかのロックは一覧で区別され、Git で管理します。
+
+ツリー上部に表示しておきたいときは、ツリーの worktree の行で `p` を押します。ワークスペース内の先頭に出て、ツリーの非表示フィルターをかけても表示されます。
+
+仕様は [worktree の片付け](../spec/tree.md#cleaning-up-worktrees)・[ツリーの並べ方](../spec/tree.md#arranging-the-tree)・[CLI の片付け](../spec/resource-limits.md#clearing-away-worktrees) を参照してください。

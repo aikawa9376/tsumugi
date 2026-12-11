@@ -92,8 +92,7 @@ tsumugi project list | show <project>
 
 ### タスクの終わり
 
-The steps below apply to repositories that finish by merging. For teams
-that require GitHub review, see [Finish work with a draft pull request](pull-request-workflow.md).
+終わり方はリポジトリごとに選べます。以下は主チェックアウトへマージする手順です。GitHub でレビューしてから取り込むリポジトリは、[ドラフト PR で作業を引き渡す](pull-request-workflow.md) ように設定します。必要なドラフトが引き渡され、リーダーのセッションが終了するとタスクは **Done** になります。GitHub でレビュー中でも、タスクから PR を開けます。
 
 - リーダーはターンの間も生き続け、セッションが生きている限りタスクは動いています。タスクが「あなた待ち」になるのは、リーダーがダイアログや返事であなたを待っているときだけです。リーダーが報告でターンを終えたときや、ワーカーの報告・`ask_opener` での依頼元の返事を待っている間は、タスクは実行中のままです。
 - タスクは **リーダーのセッションが終わったとき** に終わります。あなたが閉じた、`Stop task` した、リーダーがあなたの同意を得て自分で閉じた、のどれかなら done、ターミナルホストごと失われた、またはプログラムが勝手に終了したなら failed です。

@@ -167,7 +167,7 @@ known_failures = ["flaky_network"]  # このマシンでいつも落ちるテス
 
 ## スケジュール
 
-同じ作業を定期的に頼めます。時刻が来るたびに、そのプロンプトがローカル issue としてキューに入り、ほかの issue と同じ順番で実行されます。ワークホストが動いていれば、ウィンドウを閉じていても動きます。
+同じ作業を定期的に頼めます。ディレクトリを対象にすると、時刻が来るたびにプロンプトがローカル issue としてキューに入ります。動いているセッションやボットも対象にできます。ワークホストが動いていれば、ウィンドウを閉じていても実行されます。
 
 ### 作る
 
@@ -184,6 +184,7 @@ tsumugi schedule create --name deps --trigger weekdays --time 09:00 \
 | プロファイル | `--profile <name>`（省略すると既定） |
 | 見逃した時刻の猶予 | `--missed-run-grace-minutes <n>`（既定 12 時間） |
 | 動いているセッションを起こす | `--session <コード>`（issue の代わりに、そのセッションへメッセージを渡す） |
+| ボットに頼む | `--bot <名前または ID> [--project <プロジェクト>]` で Home Chat へ渡す。`--as-task` を足すと、そのボットが率いるプロジェクトのタスクをキューに入れる。[ボットのスケジュール実行](bots.md#ボットのスケジュール実行) |
 
 ### 動かす・止める
 
@@ -192,12 +193,14 @@ tsumugi schedule create --name deps --trigger weekdays --time 09:00 \
 ```sh
 tsumugi schedule list                 # 一覧（有効か、次の時刻、前回の結果）
 tsumugi schedule edit <番号> --enabled  # 有効にする（--disabled で止める）
-tsumugi schedule run <番号>            # 今すぐ 1 回キューに入れる
+tsumugi schedule run <番号>            # 対象に応じて今すぐ 1 回分を受け付ける
 tsumugi schedule runs <番号>           # 実行の履歴
 tsumugi schedule remove <番号>
 ```
 
 スケジュールの一覧と状態は、Local Issues のシートでも見られます。ホストが止まっていた間に過ぎた時刻は、猶予内なら最新の 1 回だけ実行され、それより古いものは skipped として記録されます。
+
+仕様は [Schedules](../spec/schedules.md) を参照してください。
 
 ## リソース
 

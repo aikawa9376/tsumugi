@@ -135,6 +135,27 @@ Home Chat は話すたびに長くなり、毎ターン全部を読み直すの�
 
 終わったことや、タスクのリーダーが `ask_opener` で送った相談は、頼んだ Home Chat が終わっていても、ボットの今の Home Chat に届きます（眠っていれば起こし、開いている Home Chat がなく元のセッションも終わっていればリーダーにあなたへ直接聞くよう伝えます。[依頼元への報告](projects.md#依頼元への報告)）。
 
+## ボットのスケジュール実行
+
+決まった時刻に、ボットの Home Chat に依頼を送ったり、そのボットが率いるプロジェクトのタスクをキューに入れたりできます。
+
+**やり方**
+
+1. コマンドで作ります。たとえば Ops プロジェクトの Review ボットに平日 9:00 に依頼します。
+
+   ```sh
+   tsumugi schedule create --bot Review --project Ops --name "朝の確認" \
+     --trigger weekdays --time 09:00 --prompt "未対応のレビューを確認してまとめて"
+   ```
+
+   この例は Home Chat に届きます。タスクとして頼むには作成時に `--as-task` を足します。タスクの題名にはスケジュール名が使われ、`--profile <名前>` でワーカーのプロファイルを選べます。今いる場所がボットのプロジェクト内なら `--project` は省けます。プロジェクト外では、プロジェクトを指定するかボットの完全な ID を使います。
+2. 作成直後は一時停止です。`tsumugi schedule list --bot Review --project Ops` で番号を調べ、`tsumugi schedule edit <番号> --enabled` で有効にします。`tsumugi schedule run <番号>` なら、一時停止中でも 1 回分を受け付けます。
+3. ツリーでボットの行を右クリックして **Bot…** を開くと、**Schedules** にモード、有効・一時停止の状態、次の時刻、前回の結果が出ます。ツリーのボットの行には有効な件数が付きます。CLI では `tsumugi bot show Review --project Ops` でも見られます。停止・手動実行・削除は Local Issues の **Schedules** からも操作できます。
+
+Home Chat は必要なときに開きます。作業中やあなたの返事待ちなら、1 回分だけを保留し、受け取れるときに渡します。タスクの場合は、前回のタスクが未完了なら次の時刻をスキップします。
+
+間隔などの共通設定は [スケジュール](agents.md#スケジュール)、仕様は [Schedules](../spec/schedules.md#waking-a-bot) と [Bots](../spec/bots.md#scheduled-runs) を参照してください。
+
 ## エージェントからボットを使う
 
 Tsumugi が始めたセッションは、`tsumugi` の道具でプロジェクトのボットを使えます。ボットは名前・ID・ID の先頭で指し、プロジェクトを指定しなければ、そのセッションが仕事をしているプロジェクトのものになります。
@@ -236,6 +257,10 @@ tsumugi bot connector logout  <bot> <connector> --project <project>
 同じ橋渡しの設定に `github`（`repository_id`、`repository`、`recipient_ids`（PR の作者の数値 ID）、`project`、`bot`）を足すと、PR のレビューがボットを起こします（`slack` は省略可）。GitHub のリポジトリの Webhook に、プロキシの `…/github/reviews` を JSON 形式で登録し、**Pull request reviews** を購読します。Webhook のシークレットは橋渡しの `TSUMUGI_GITHUB_WEBHOOK_SECRET` に同じ値を置きます。GitHub の API の資格情報は要りません。
 
 ボットにはレビューへのリンクと判定が通常の Home Chat に届きます。レビューの本文や PR の文章は転送されません。答えは Home Chat で読みます。再配信されたレビューも同じものとして扱われ、再起動後は待っていたレビューが続きます。橋渡しが取り込んだあとで止まった場合は、Home Chat と `pending` を見てから、もう一度ボットに頼むかを決めてください。
+
+橋渡しは、追跡中の PR の新着コメントを読み直すきっかけにもなります。コメントへの対応をボットに任せたいときは Home Chat で依頼します。[Android の Review comments](android.md#pr-のレビューコメントを渡す) の **Ask a bot** からは、PR の URL が入った依頼の下書きを開けます。自分で見直して送ってください。
+
+PR の引き渡しからチームの指摘への対応までの流れは [ドラフト PR で作業を引き渡す](pull-request-workflow.md) を参照してください。
 
 ### 手元から直接
 
