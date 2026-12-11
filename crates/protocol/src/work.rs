@@ -29,6 +29,8 @@ pub struct WorkSnapshot {
     pub agents: AgentsWork,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub profile_models: Vec<tsumugi_model::ProfileModels>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pull_request_inbox: Vec<crate::PullRequestCommentSummary>,
     pub details: DetailsWork,
     pub tree: TreeWork,
     pub past: PastWork,
@@ -51,6 +53,7 @@ pub struct WorkPatch {
 #[serde(rename_all = "snake_case")]
 pub enum Change {
     ProfileModels(Vec<tsumugi_model::ProfileModels>),
+    PullRequestInbox(Vec<crate::PullRequestCommentSummary>),
     Details(DetailsChange),
     Tree(TreeChange),
     Past(PastChange),
@@ -66,6 +69,7 @@ impl WorkSnapshot {
     pub fn apply(&mut self, change: Change) -> bool {
         match change {
             Change::ProfileModels(models) => set(&mut self.profile_models, models),
+            Change::PullRequestInbox(pulls) => set(&mut self.pull_request_inbox, pulls),
             Change::Details(change) => self.details.apply(change),
             Change::Tree(change) => self.tree.apply(change),
             Change::Past(change) => self.past.apply(change),
@@ -89,6 +93,7 @@ impl WorkSnapshot {
             seq,
             agents,
             profile_models,
+            pull_request_inbox,
             details: _,
             tree,
             past,
@@ -102,6 +107,7 @@ impl WorkSnapshot {
             seq: *seq,
             agents: agents.clone(),
             profile_models: profile_models.clone(),
+            pull_request_inbox: pull_request_inbox.clone(),
             details: DetailsWork::default(),
             tree: tree.clone(),
             past: past.clone(),
@@ -121,6 +127,7 @@ impl WorkSnapshot {
             seq: _,
             agents,
             profile_models,
+            pull_request_inbox,
             details: _,
             tree,
             past,
@@ -132,6 +139,7 @@ impl WorkSnapshot {
         } = self;
         *agents == held.agents
             && *profile_models == held.profile_models
+            && *pull_request_inbox == held.pull_request_inbox
             && *tree == held.tree
             && *past == held.past
             && *pick == held.pick
@@ -272,4 +280,37 @@ mod tests {
         assert!(changed);
         assert_eq!(slot, Some(1));
     }
+}
+#[test]
+fn a_pull_request_inbox_round_trips_and_can_be_cleared_by_a_patch() {
+    let row = serde_json::json!({
+        "pull": {
+            "key": { "repository": "owner/repo", "number": 42 },
+            "title": "Fix parsing",
+            "url": "https://github.com/owner/repo/pull/42",
+            "stage": "draft"
+        },
+        "pending": 2, "latest": 7, "draft_ready": true
+    });
+    let mut work = WorkSnapshot::default();
+    let change = serde_json::from_value(serde_json::json!({
+        "pull_request_inbox": [row]
+    }))
+    .unwrap();
+    assert!(work.apply(change));
+    assert_eq!(
+        serde_json::to_value(&work).unwrap()["pull_request_inbox"][0],
+        row
+    );
+    assert_eq!(
+        serde_json::from_value::<WorkSnapshot>(serde_json::to_value(&work).unwrap()).unwrap(),
+        work
+    );
+    assert!(work.apply(Change::PullRequestInbox(Vec::new())));
+    assert!(
+        serde_json::to_value(&work)
+            .unwrap()
+            .get("pull_request_inbox")
+            .is_none()
+    );
 }

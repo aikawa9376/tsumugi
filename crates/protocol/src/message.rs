@@ -170,6 +170,9 @@ pub enum Event {
     Refused { versions: Vec<Version> },
     /// The notification stream's current view, absent until the host has listed sessions.
     SessionStates { sessions: Option<Vec<SessionState>> },
+    PullRequestCommentStates {
+        pulls: Vec<crate::PullRequestCommentSummary>,
+    },
     /// The response to a session-state subscriber's ping.
     Pong,
     /// The whole work, replacing what the window had.

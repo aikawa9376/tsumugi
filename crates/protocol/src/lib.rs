@@ -20,6 +20,7 @@ mod phone_login;
 mod pick;
 mod place;
 mod prompt;
+mod pull_request_comments;
 mod remote;
 mod review_mobile;
 #[cfg(any(test, feature = "testing"))]
@@ -45,6 +46,7 @@ pub use phone_login::*;
 pub use pick::*;
 pub use place::*;
 pub use prompt::*;
+pub use pull_request_comments::*;
 pub use remote::*;
 pub use review_mobile::*;
 pub use tree::*;

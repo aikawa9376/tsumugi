@@ -1393,6 +1393,7 @@ mod tests {
         round_trips(Event::Snapshot(Box::new(WorkSnapshot {
             seq: Seq(7),
             profile_models: Vec::new(),
+            pull_request_inbox: Vec::new(),
             agents: AgentsWork {
                 agents: vec![AgentFacts {
                     agent: tsumugi_model::Agent::Codex,

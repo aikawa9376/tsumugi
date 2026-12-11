@@ -4,6 +4,7 @@
 use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
+use tsumugi_model::github::PullKey;
 use tsumugi_model::{Agent, AgentPermissions, TerminalProgram, TerminalSession};
 
 use crate::{DraftChanges, Drafts, HostPath};
@@ -16,6 +17,18 @@ pub const MAX_KEPT_FILE_BYTES: u32 = 750 * 1024;
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Ask {
+    ReadPullRequestComments {
+        pull: PullKey,
+    },
+    SendPullRequestComments {
+        pull: PullKey,
+        entries: Vec<crate::PullRequestCommentSelection>,
+    },
+    RefreshPullRequestComments {
+        project: String,
+        bot: String,
+        pull: PullKey,
+    },
     PhoneLogin(crate::PhoneLoginAsk),
     /// What came of the browser command numbered `call`, which the work host
     /// handed this window for a session's agent.
@@ -772,6 +785,8 @@ pub enum GitOp {
 /// A session to start.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct SessionStart {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pull_request_comments_draft: Option<crate::PullRequestCommentsDraftClaim>,
     pub agent: Agent,
     /// The profile it starts from, which has to start `agent`; `agent`'s
     /// default profile when none is named.
@@ -908,6 +923,16 @@ fn is_yes(on: &bool) -> bool {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Answer {
+    PullRequestComments {
+        pending: Vec<crate::PullRequestComment>,
+        draft: Option<crate::PullRequestCommentsDraft>,
+        projects: Vec<String>,
+        stale: bool,
+        send_unavailable: Option<String>,
+    },
+    PullRequestCommentsSent {
+        delivery: crate::PullRequestCommentDelivery,
+    },
     PhoneLogin(crate::PhoneLoginProgress),
     Readiness(ReadinessRead),
     PhoneLoginProfiles {
