@@ -5,6 +5,9 @@
 use std::path::Path;
 
 use serde::Deserialize;
+use tsumugi_model::github::{LinkedPull, PullKey, PullStage};
+
+use super::{PullSummary, Remote};
 
 use crate::git::git;
 use crate::{Error, run, write};
@@ -36,26 +39,10 @@ pub async fn create(path: &Path, new: &NewPull) -> Result<Created, Error> {
 
 /// [`create`], running `gh` as the program `gh`.
 async fn create_with(gh: &str, path: &Path, new: &NewPull) -> Result<Created, Error> {
-    let failed = |stderr: String| Error::Failed {
-        program: "gh".into(),
-        stderr,
-    };
     if new.title.trim().is_empty() {
         return Err(failed("the pull request title is empty".into()));
     }
-    match run(gh, &["auth", "status"], Some(path)).await {
-        Ok(_) => {}
-        Err(Error::Spawn { .. }) => {
-            return Err(failed(
-                "gh is not installed on the machine that holds the worktree".into(),
-            ));
-        }
-        Err(Error::Failed { .. }) => {
-            return Err(failed(
-                "gh is not logged in to GitHub; run `gh auth login` on the machine that holds the worktree".into(),
-            ));
-        }
-    }
+    authenticate(gh, path).await?;
     let branch = git(path, &["symbolic-ref", "--quiet", "--short", "HEAD"])
         .await
         .map(|b| b.trim().to_string())
@@ -91,15 +78,190 @@ async fn create_with(gh: &str, path: &Path, new: &NewPull) -> Result<Created, Er
             open.number, open.url
         )));
     }
-    write::push(path, false).await.map_err(|e| match e {
+    write::push(path, false).await.map_err(push_failed)?;
+    create_pushed(gh, path, &branch, new, None).await
+}
+
+/// Publish a draft for the branch at the commit the work host checked.
+/// The host serializes calls for the repository through link recording.
+pub async fn publish_draft(
+    path: &Path,
+    remote: &Remote,
+    branch: &str,
+    commit: &str,
+    new: &NewPull,
+) -> Result<LinkedPull, Error> {
+    publish_draft_with("gh", path, remote, branch, commit, new).await
+}
+
+async fn publish_draft_with(
+    gh: &str,
+    path: &Path,
+    remote: &Remote,
+    branch: &str,
+    commit: &str,
+    new: &NewPull,
+) -> Result<LinkedPull, Error> {
+    if !new.draft {
+        return Err(failed("only a draft can be handed off".into()));
+    }
+    if new.title.trim().is_empty() {
+        return Err(failed("the pull request title is empty".into()));
+    }
+    authenticate(gh, path).await?;
+    let repo = format!("--repo={}", remote.slug);
+    let base = match new.base.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        Some(base) => base.to_owned(),
+        None => run(
+            gh,
+            &[
+                "repo",
+                "view",
+                &repo,
+                "--json",
+                "defaultBranchRef",
+                "--jq",
+                ".defaultBranchRef.name",
+            ],
+            Some(path),
+        )
+        .await
+        .map_err(|e| failed(explain(&e)))?
+        .trim()
+        .to_owned(),
+    };
+    if base.is_empty() || base == "null" {
+        return Err(failed("GitHub returned no default branch".into()));
+    }
+    if base == branch {
+        return Err(failed(format!(
+            "the base is {branch}, the branch itself; choose another base"
+        )));
+    }
+    let fields = format!(
+        "{},headRefOid,baseRefName,isCrossRepository",
+        super::PULL_SUMMARY_FIELDS
+    );
+    let listed = run(
+        gh,
+        &[
+            "pr",
+            "list",
+            &repo,
+            &format!("--head={branch}"),
+            "--state=open",
+            "--limit=100",
+            "--json",
+            &fields,
+        ],
+        Some(path),
+    )
+    .await
+    .map_err(|e| failed(explain(&e)))?;
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Existing {
+        #[serde(flatten)]
+        pull: PullSummary,
+        head_ref_oid: String,
+        base_ref_name: String,
+        #[serde(default)]
+        is_cross_repository: bool,
+    }
+    let listed: Vec<Existing> = serde_json::from_str(&listed).map_err(|e| {
+        failed(format!(
+            "gh printed an unreadable pull request listing: {e}"
+        ))
+    })?;
+    let mut matching = None;
+    for open in listed.into_iter().filter(|p| !p.is_cross_repository) {
+        if open.head_ref_oid == commit && open.base_ref_name == base {
+            matching = Some(open.pull.link(&remote.slug).map_err(failed)?);
+        } else {
+            return Err(failed(format!(
+                "{branch} has a pull request open already: #{} {} (base {}, head {})",
+                open.pull.number, open.pull.url, open.base_ref_name, open.head_ref_oid
+            )));
+        }
+    }
+    if let Some(link) = matching {
+        return Ok(link);
+    }
+    let refspec = format!("{commit}:refs/heads/{branch}");
+    git(
+        path,
+        &[
+            "push",
+            "--no-follow-tags",
+            "--recurse-submodules=no",
+            "--",
+            &remote.name,
+            &refspec,
+        ],
+    )
+    .await
+    .map_err(push_failed)?;
+    let new = NewPull {
+        base: Some(base),
+        ..new.clone()
+    };
+    let opened = create_pushed(gh, path, branch, &new, Some(&repo)).await?;
+    Ok(LinkedPull {
+        key: PullKey {
+            repository: remote.slug.clone(),
+            number: opened.number,
+        },
+        title: new.title.trim().into(),
+        url: opened.url,
+        stage: Some(PullStage::Draft),
+        stale: false,
+    })
+}
+
+async fn authenticate(gh: &str, path: &Path) -> Result<(), Error> {
+    match run(gh, &["auth", "status"], Some(path)).await {
+        Ok(_) => {}
+        Err(Error::Spawn { .. }) => {
+            return Err(failed(
+                "gh is not installed on the machine that holds the worktree".into(),
+            ));
+        }
+        Err(Error::Failed { .. }) => {
+            return Err(failed(
+                "gh is not logged in to GitHub; run `gh auth login` on the machine that holds the worktree".into(),
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn failed(stderr: String) -> Error {
+    Error::Failed {
+        program: "gh".into(),
+        stderr,
+    }
+}
+
+fn push_failed(error: Error) -> Error {
+    match error {
         Error::Failed { stderr, .. } => Error::Failed {
             program: "git".into(),
             stderr: format!("push failed, no pull request was created: {stderr}"),
         },
-        e => e,
-    })?;
-    let args = create_args(&branch, new);
-    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+        other => other,
+    }
+}
+
+async fn create_pushed(
+    gh: &str,
+    path: &Path,
+    branch: &str,
+    new: &NewPull,
+    repo: Option<&str>,
+) -> Result<Created, Error> {
+    let args = create_args(branch, new);
+    let mut args: Vec<&str> = args.iter().map(String::as_str).collect();
+    args.extend(repo);
     let out = run(gh, &args, Some(path))
         .await
         .map_err(|e| failed(format!("the branch was pushed, but {}", explain(&e))))?;
@@ -389,6 +551,86 @@ esac"#,
             let text = error.to_string();
             assert!(text.contains("was pushed"), "{text}");
             assert!(text.contains("no commits between"), "{text}");
+        }
+
+        #[tokio::test]
+        async fn a_draft_pushes_the_checked_commit_even_if_head_moves() {
+            let (dir, work) = worktree();
+            let commit = git_in_out(&work, &["rev-parse", "HEAD"]).trim().to_string();
+            let gh = gh(
+                dir.path(),
+                r#"case "$1 $2" in
+  "auth status") exit 0;;
+  "repo view") echo main;;
+  "pr list")
+    git -c user.name=a -c user.email=a@b commit --allow-empty -qm later
+    echo '[]';;
+  "pr create") echo "https://github.com/o/r/pull/9";;
+esac"#,
+            );
+            let link = publish_draft_with(
+                &gh,
+                &work,
+                &test_remote(),
+                "feature",
+                &commit,
+                &NewPull {
+                    base: None,
+                    ..new()
+                },
+            )
+            .await
+            .unwrap();
+            assert_eq!(link.stage, Some(PullStage::Draft));
+            assert_eq!(
+                git_in_out(&dir.path().join("remote.git"), &["rev-parse", "feature"]).trim(),
+                commit
+            );
+            assert_ne!(git_in_out(&work, &["rev-parse", "HEAD"]).trim(), commit);
+            let called = calls(dir.path());
+            assert!(
+                called.contains("--base=main")
+                    && called.contains("--draft")
+                    && called.contains("--title=core: add it")
+            );
+        }
+
+        #[tokio::test]
+        async fn an_existing_ready_pull_is_returned_only_for_the_same_base_and_commit() {
+            let (dir, work) = worktree();
+            let commit = git_in_out(&work, &["rev-parse", "HEAD"]).trim().to_string();
+            let gh = gh(
+                dir.path(),
+                &format!(
+                    r#"case "$1 $2" in
+  "pr list") echo '[{{"number":4,"url":"https://github.com/o/r/pull/4","title":"Existing","headRefOid":"{commit}","baseRefName":"main","state":"OPEN","isDraft":false,"reviewRequests":[]}}]' ;;
+esac"#
+                ),
+            );
+            let remote = test_remote();
+            let read = publish_draft_with(&gh, &work, &remote, "feature", &commit, &new())
+                .await
+                .unwrap();
+            assert_eq!((read.key.number, read.stage), (4, Some(PullStage::Open)));
+            for (base, sha) in [("other", commit.as_str()), ("main", "another")] {
+                let ask = NewPull {
+                    base: Some(base.into()),
+                    ..new()
+                };
+                let error = publish_draft_with(&gh, &work, &remote, "feature", sha, &ask)
+                    .await
+                    .unwrap_err();
+                assert!(error.to_string().contains("open already: #4"), "{error}");
+            }
+            assert_eq!(git_in_out(&dir.path().join("remote.git"), &["branch"]), "");
+            assert!(!calls(dir.path()).contains("pr create"));
+        }
+
+        fn test_remote() -> super::super::Remote {
+            super::super::Remote {
+                name: "origin".into(),
+                slug: "o/r".into(),
+            }
         }
 
         #[tokio::test]

@@ -98,6 +98,7 @@ fn done(listing: Listing, number: u64, write: &Write) -> String {
         Write::Close { closed: false } => format!("Reopened {what} #{number}"),
         Write::Draft { draft: true } => format!("Made {what} #{number} a draft"),
         Write::Draft { draft: false } => format!("Marked {what} #{number} ready for review"),
+        Write::Reviewers { .. } => format!("Requested reviewers for {what} #{number}"),
         Write::Rerun { run } => {
             format!("Re-ran the failed jobs of run {run} on {what} #{number}")
         }
@@ -244,6 +245,25 @@ fn args(slug: &str, listing: Listing, number: u64, write: &Write) -> Result<Vec<
                 return Err("Only a pull request is merged, closed or made ready".into());
             }
             pull_command(slug, number, write)
+        }
+        Write::Reviewers { add } => {
+            if listing != Listing::Pulls {
+                return Err("Only a pull request can request reviewers".into());
+            }
+            if add.is_empty()
+                || add.iter().any(|name| {
+                    name.is_empty() || name.contains(',') || name.contains(char::is_whitespace)
+                })
+            {
+                return Err("Name each reviewer by login or organization/team".into());
+            }
+            vec![
+                "pr".into(),
+                "edit".into(),
+                number.to_string(),
+                format!("--add-reviewer={}", add.join(",")),
+                format!("--repo={slug}"),
+            ]
         }
         Write::Rerun { run } => {
             if listing != Listing::Pulls {
@@ -567,6 +587,35 @@ mod tests {
         assert_eq!(
             one(Write::Draft { draft: true }),
             ["pr", "ready", "7", "--undo", "--repo=o/r"]
+        );
+    }
+
+    #[test]
+    fn a_reviewer_write_passes_users_and_teams_in_one_argument() {
+        assert_eq!(
+            pulls(&Write::Reviewers {
+                add: vec!["alice".into(), "org/team".into()]
+            })
+            .unwrap(),
+            [
+                "pr",
+                "edit",
+                "7",
+                "--add-reviewer=alice,org/team",
+                "--repo=o/r"
+            ],
+        );
+        assert!(pulls(&Write::Reviewers { add: vec![] }).is_err());
+        assert!(
+            args(
+                "o/r",
+                Listing::Issues,
+                7,
+                &Write::Reviewers {
+                    add: vec!["alice".into()]
+                }
+            )
+            .is_err()
         );
     }
 

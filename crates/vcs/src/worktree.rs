@@ -17,7 +17,7 @@ mod removal;
 mod starts;
 pub mod sync;
 
-pub use gating::{head, place_gate};
+pub use gating::{branch_head, head, place_gate, reaches};
 pub use listing::{Entry, all};
 pub use placing::{included, place, relative};
 pub use removal::{Facts, delete, facts, set_pinned, standing};
