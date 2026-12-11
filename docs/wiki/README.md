@@ -12,17 +12,17 @@ Tsumugi の機能を「どう操作すればできるか」を中心にまとめ
 
 | ページ | 内容 |
 | --- | --- |
-| [画面とキーの基本](basics.md) | 画面構成、キーの届く先、プロンプト、ピッカー、タブと分割、ビューアー |
-| [セッション](sessions.md) | 始める、状態を見る、切り替える、再起動・再開・休止、ボード、通知 |
+| [画面とキーの基本](basics.md) | 画面構成、キーの届く先、プロンプト、添付画像の注釈、ピッカー、タブと分割、ビューアー |
+| [セッション](sessions.md) | 始める、状態と消費量を見る、上限を付ける、切り替える、再起動・再開・休止、ボード、通知 |
 | [ターミナルとブラウザー](terminals.md) | シェル、Neovim、浮動ターミナル、ブラウザー、CLI からの操作 |
-| [Git と worktree](git.md) | 詳細パネルの Changes と Log、コミット・push・PR、worktree の作成・マージ・掃除、AI アクション |
-| [差分レビューと GitHub](review.md) | 差分タブ、行コメントを送る、エージェントのメモ、PR・issue の操作 |
-| [Finish work with a draft pull request](pull-request-workflow.md) | Set workplace rules and a gate, review a draft, and hand it to the team |
-| [プロジェクトとタスク](projects.md) | プロジェクトの作り方、ツリーの構成、タスク（リーダー・worktree・終わり方・フォルダーの掃除）、ローカル issue（優先度・順序・試行）、主チェックアウトでの確認、エージェントにタスクを始めてもらう |
-| [ボット](bots.md) | ボットの作成、`SOUL.md` / `MEMORY.md`、ロール、メモリの整理、ボット同士の相談、Home Chat、コネクター（Slack・Google Workspace）、Slack の DM と GitHub レビューからの呼び出し、`tsumugi bot` |
-| [エージェントの連携](agents.md) | エージェントが使える道具、セッションがセッションを開く、タイムライン、返事待ち、ローカル issue、リーダー、ゲート、スケジュール、リソース、保存コマンド、スキル |
-| [設定と運用](config.md) | 設定ファイル、プロファイル、インスタンス、リモート作業、Android、負荷の上限、画面ルール |
-| [Android アプリ](android.md) | ペアリング、セッション一覧とワーカー、会話、質問への回答、画像・待ち行列、Issues、Overview、ボット、通知、アプリの更新 |
+| [Git と worktree](git.md) | 詳細パネルの Changes と Log、マージ前チェック（Readiness）、コミット・push・PR、worktree の作成・マージ・掃除・ピン留め、AI アクション |
+| [差分レビューと GitHub](review.md) | 差分タブ、行コメント、エージェントのメモ、PR・issue の操作、レビュー依頼、新着の PR コメントをエージェントに渡す |
+| [ドラフト PR で作業を引き渡す](pull-request-workflow.md) | リポジトリとゲートの設定、ドラフトの確認、チームへのレビュー依頼、指摘への対応 |
+| [プロジェクトとタスク](projects.md) | プロジェクトとツリー、タスクのリーダーと worktree、マージ・ドラフト PR での引き渡し、ローカル issue、主チェックアウトでの確認 |
+| [ボット](bots.md) | ボットの作成、`SOUL.md` / `MEMORY.md`、ロール、メモリの整理、ボット同士の相談、Home Chat、スケジュール実行、コネクター、Slack と GitHub からの呼び出し、`tsumugi bot` |
+| [エージェントの連携](agents.md) | エージェントが使える道具、セッションがセッションを開く、タイムライン、返事待ち、ローカル issue、リーダー、ゲート、スケジュール（issue・セッション・ボット）、リソース、保存コマンド、スキル |
+| [設定と運用](config.md) | 設定ファイル、プロファイル、インスタンス、リモート作業、Android、負荷の上限、監督下の作業の消費量上限、画面ルール |
+| [Android アプリ](android.md) | ペアリング、セッションとワーカー、会話、質問への回答、画像の注釈、待ち行列、Issues、消費量、Overview、PR コメント、ボット、通知、アプリの更新 |
 | [Android から Tailcat で接続する](tailcat.md) | ペアリング後の接続、回答待ちの表示、外出先からの返信 |
 
 ## キーの表記
@@ -135,3 +135,12 @@ Tsumugi は 3 つのプロセスに分かれています。ウィンドウを閉
 | ターミナルホスト | 端末を動かす。スクロールバックもここに残る |
 
 ホストは別のマシンで動かすこともできます（[設定と運用](config.md#別のマシンで作業する)）。
+
+## 最近入った機能（2026-12-11）
+
+- ボットに定期的に頼む → [ボットのスケジュール実行](bots.md#ボットのスケジュール実行)・[共通のスケジュール操作](agents.md#スケジュール)
+- トークン数や推定費用を確認する・上限を付ける → [消費量の表示](sessions.md#セッションとタスクの消費量)・[ワーカーを上限付きで開く](sessions.md#監督下の作業に上限を付ける)・[既定値の設定](config.md#監督下の作業の消費量上限)・[Android の表示](android.md#セッションとタスクの消費量)
+- マージ前に確認する・worktree を保管する → [マージ前チェック（Readiness）](git.md#マージ前チェックreadiness)・[worktree のピン留め](git.md#worktree-をピン留めする)
+- 添付画像に丸・枠・矢印・ピンを描く → [デスクトップ](basics.md#添付画像に注釈を付ける)・[Android](android.md#添付画像に注釈を付ける)
+- ドラフト PR で作業を引き渡す → [設定](pull-request-workflow.md#リポジトリを設定する)・[チームへのレビュー依頼](pull-request-workflow.md#ドラフトを確認してレビューを依頼する)
+- PR の指摘をエージェントに渡す → [PR タブ](review.md#新着の-pr-コメントを渡す)・[Android](android.md#pr-のレビューコメントを渡す)
