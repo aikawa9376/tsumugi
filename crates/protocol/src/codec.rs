@@ -754,6 +754,32 @@ mod tests {
             id: "b1".into(),
             on: false,
         });
+        let connectors = Ask::ReadBotConnectors {
+            project: "p1".into(),
+            bot: "b1".into(),
+        };
+        assert!(!connectors.mutates());
+        round_trips(connectors);
+        round_trips(crate::Answer::BotConnectors {
+            connectors: vec![
+                crate::BotConnector {
+                    id: "google".into(),
+                    label: "Google Workspace".into(),
+                    enabled: true,
+                    client: true,
+                    signed_in: false,
+                    sign_in: "#!/bin/sh\nexit 0\n".into(),
+                },
+                crate::BotConnector {
+                    id: "slack".into(),
+                    label: "Slack".into(),
+                    enabled: false,
+                    client: false,
+                    signed_in: false,
+                    sign_in: String::new(),
+                },
+            ],
+        });
         let state = Ask::ReadBotTidy { id: "b1".into() };
         assert!(!state.mutates());
         round_trips(state);

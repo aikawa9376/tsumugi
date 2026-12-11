@@ -273,6 +273,12 @@ pub enum Ask {
     ReadBotTidy {
         id: String,
     },
+    /// Read the connectors of the bot `bot` of the project `project`: whether
+    /// each is on and signed in, and the script that signs it in.
+    ReadBotConnectors {
+        project: String,
+        bot: String,
+    },
     /// Keep the bot of `id` no more, and remove its home.
     DeleteBot {
         id: String,
@@ -894,6 +900,21 @@ pub struct BotTidy {
     pub diff: String,
 }
 
+/// One connector of a bot, as the bot sheet shows it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BotConnector {
+    pub id: String,
+    pub label: String,
+    /// Whether the bot's sessions are given its tools.
+    pub enabled: bool,
+    /// Whether the OAuth client's id and secret are kept.
+    pub client: bool,
+    pub signed_in: bool,
+    /// A shell script, to run in a terminal on the work machine, that signs
+    /// the bot in. It holds no secret.
+    pub sign_in: String,
+}
+
 /// How a tidy of a bot's memory ended.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BotTidyLast {
@@ -954,6 +975,10 @@ pub enum Answer {
     /// How a bot's memory is tidied.
     BotTidy {
         tidy: BotTidy,
+    },
+    /// The connectors of a bot, in the order of the catalog.
+    BotConnectors {
+        connectors: Vec<BotConnector>,
     },
     Mutation {
         status: crate::MutationState,
