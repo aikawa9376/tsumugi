@@ -215,6 +215,22 @@ Work protocol 45 adds the ask to set or clear the pin on a linked worktree.
 A client negotiating an earlier version still reads the worktree's Git lock
 and leaves the pin control unavailable.
 
+## Pull request handoff
+
+PROTOCOL 46 carries the pull requests linked to tasks and local issues in
+the work snapshot and patches. A link identifies the GitHub repository and
+pull request, gives its title and URL, and tells its
+[stage](tree.md#pull-request-stages) when known. A client may declare which
+linked pull requests it shows, or that its Overview shows the linked pull
+requests awaiting review on this machine. The host shares the reads with
+its existing GitHub views and can send stage changes without a change to
+the task or issue state.
+
+The desktop's GitHub write request carries `Reviewers { add }`, with the
+names the user confirmed. The Ready action still sends `Draft { draft:
+false }`. A peer negotiating an earlier version receives the work it can
+read and neither sends the new sight fields nor offers the reviewers write.
+
 ## Answering a permission dialog
 
 Work protocol 37 adds the request a session of Claude Code's permission dialog
@@ -303,6 +319,13 @@ disk, the rest it reads again, and the sessions run on in the terminal host.
 
 ## Tests
 
+- linked pull request identities, titles and stages round-trip with task
+  and issue work, and a stage patch keeps the task's state
+- the phone's Overview and linked pull requests in sight round-trip as
+  refresh demand and dropping the demand cancels refreshes from that view
+- a reviewer write round-trips with the confirmed names and is offered only
+  when the host speaks the pull request handoff version
+- an earlier peer receives the ordinary work without pull request handoff fields
 - phone login requires a greeted paired connection speaking the login version
 - login secrets cross the wire with redacted debug output and stay outside mutations
 - a fake Claude CLI receives one complete code in its profile's environment

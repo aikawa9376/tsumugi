@@ -15,8 +15,9 @@ A leader works from the `issue-supervisor` skill Tsumugi ships, installed like
 the others by `tsumugi skills install` ([skills](skills.md)). It tells the
 leader how to find the work, start workers by tier and supervised, wait for
 their reports instead of polling, have the central gate run
-([the gate](gate.md)), merge finished branches while `main` is clean, remove
-finished worktrees and close the issues, and when to ask the user instead.
+([the gate](gate.md)), deliver finished branches the way their repositories
+finish, remove finished worktrees and close the issues, and when to ask the
+user instead.
 Everything the user does not read is written in English in it, and it asks
 the leader to speak to the user in the language it is given.
 
@@ -43,6 +44,15 @@ The leader is told its discretion in full, and that whatever is not listed is
 asked too.
 
 ## Integrating a finished branch
+
+Where you opt a repository into finishing by pull request, the leader has
+the gate run if one is set, hands off the finished branch with
+[`open_pull_request`](opening-sessions.md#opening-a-draft-pull-request), and
+reports its link. The opt-in authorizes the push for that draft. The user's
+confirmation governs subsequent GitHub writes
+([writing on GitHub](tree.md#writing-on-a-pull-request-or-an-issue)).
+
+### Finishing by merging
 
 A leader merges a finished branch with `tsumugi worktree merge`, or the
 `merge_worktree` tool, and does not use `git merge` in the main checkout. It
@@ -100,3 +110,9 @@ The Agents panel groups the sessions a leader opened under it, each with its
 state ([the agents panel](agents-panel.md)). The leader's details list its
 workers with how each stands and what it last said, those waiting on the user
 first, so a question is seen before work in hand.
+
+## Tests
+
+- the leader's instructions choose a gated draft handoff for a repository
+  opted in to pull requests and name the user actions that follow it
+- repositories that finish by merging still use the merge discretion

@@ -47,11 +47,12 @@ permission or an answer keeps its place until its session can continue.
 The issue list shows progress and opens the session that works on an issue.
 An agent finishing its turn marks its issue done, and so does ending its
 session from Tsumugi once it has worked; this records the agent's completion,
-not a human review. A project task is the exception: its leader ends turns
-while it waits for its workers and for the user, so the task is done when its
-leader's session ends ([the leader](projects.md#the-leader)). A session lost with the terminal host, or whose program
-exits on its own, fails its issue. A failed issue retains its request and
-error and can be retried explicitly. Queued issues can be cancelled.
+not a human review. A project task ends with its leader's session and
+follows the completion rules for its repositories
+([finishing a task](projects.md#finishing-a-task)). A session lost with the
+terminal host, or whose program exits on its own, fails its issue. A failed
+issue retains its request and error and can be retried explicitly. Queued
+issues can be cancelled.
 
 ## Priority and order
 
@@ -261,8 +262,8 @@ again by the user loses the one it had.
 The work host tells the requester how the task ended, once for each end,
 whether or not its leader said anything: when the task is done, failed or
 cancelled, and again when it ended with worktrees left behind, which are told as
-unmerged or left ([tasks](projects.md#the-leader)). The notice names the task, how it
-ended, why when it failed, and which worktrees stayed. It reaches the
+unmerged or left ([tasks](projects.md#worktrees-left-behind)). The notice
+names the task, how it ended, why when it failed, and which worktrees stayed. It reaches the
 requester as any message does, between its turns
 ([messages](opening-sessions.md#messages)), so a requester can end its turn
 rather than poll. The leader's own report reaches it the same way
@@ -280,6 +281,21 @@ the session was started for, whatever state its session left it in, since the
 work is in. Marking it done does not end the session, an issue done already
 stays done, and an issue closed already is left alone ([merging a worktree into main](tree.md#merging-a-worktree-into-main)).
 
+### Following a pull request
+
+A draft handed off by a task or an issue's session is linked to that task
+or issue. The Issues list names the repository, the pull request and its
+[stage](tree.md#pull-request-stages) alongside the local state. The link
+opens the pull request and stays available after the worktree is removed.
+
+Opening a draft alone leaves the issue's state as it was. A directory
+issue follows its session as usual. A project task follows its leader and
+its [handoff rules](projects.md#finishing-a-task). Once it is done, the
+issues that follow it are free to start while GitHub review is still under
+way. Merging, closing or reopening the pull request changes its displayed
+stage. The local issue's state, including whether the user took it off the
+lists, is kept.
+
 ### Working an issue from a session
 
 A session that opens another can name a local issue for it to work
@@ -296,6 +312,13 @@ ends, but is itself never made to wait for a request already at work there.
 
 ## Tests
 
+- An issue and a task list each linked pull request with its repository,
+  stage and link beside the local state.
+- A draft alone does not end a directory issue or an active project task.
+- An issue following a completed task can start while the task's draft is open.
+- A linked pull request that is merged, closed or reopened keeps the local
+  issue's state, visibility and place in the queue.
+- A link survives removal of the worktree and can still be opened.
 - Issue references in prose and inline code open existing local issues.
 - References inside code blocks and URLs, beside a word, and to missing
   issues stay as text.
