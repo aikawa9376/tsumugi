@@ -77,7 +77,7 @@ pub(super) fn watching(
             Arc::new(Mutex::new(crate::work::Host::default())),
             Arc::new(|_, _| {}),
         ),
-        antigravity: Default::default(),
+        antigravity: super::antigravity::Hooks::open(dir.path()),
         holds: Default::default(),
     };
     let native = tsumugi_term::Session {

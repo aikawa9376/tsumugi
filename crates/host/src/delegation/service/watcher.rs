@@ -87,7 +87,14 @@ impl Watcher {
             .map_err(Error::storage)?;
         let now = context.daemon.generation();
         let mut interrupted = self.terminals(context, &native, now.as_deref()).await?;
-        let records = context.call(|store| store.session_records()).await?;
+        let antigravity = context.antigravity.clone();
+        let records = context
+            .call(move |store| {
+                let records = store.session_records()?;
+                antigravity.discard_ended(&records);
+                Ok(records)
+            })
+            .await?;
         for (record, terminal) in records
             .iter()
             .filter(|record| !record.ended)
@@ -490,7 +497,13 @@ impl Watcher {
                 Err(error) => {
                     tracing::warn!(%error, "cannot hand a message to Antigravity");
                     let message = message.id;
-                    let _ = context.call(move |store| store.requeue(message)).await;
+                    let hooks = context.antigravity.clone();
+                    let _ = context
+                        .call(move |store| {
+                            hooks.forget_endpoint(id, &endpoint);
+                            store.requeue(message)
+                        })
+                        .await;
                     true
                 }
             };
