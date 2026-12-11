@@ -600,6 +600,7 @@ pub(crate) fn sight(state: &ViewState, environment: &EnvironmentId) -> Sight {
             }
             tree
         },
+        linked_pulls: linked_pulls(state, environment),
         // The list of conversations being picked from wins over History,
         // which reads again once the list closes.
         past: state
@@ -631,6 +632,41 @@ pub(crate) fn sight(state: &ViewState, environment: &EnvironmentId) -> Sight {
             .collect(),
         ..shown_part
     }
+}
+
+fn linked_pulls(
+    state: &ViewState,
+    environment: &EnvironmentId,
+) -> tsumugi_protocol::LinkedPullSight {
+    if !crate::pull_change::supports_handoff(&state.hosts, environment) {
+        return Default::default();
+    }
+    let work = state.hosts.work(environment);
+    let mut sight = tsumugi_protocol::LinkedPullSight::default();
+    if state.chrome.panels.layout.show_sidebar && state.sidebar.panel == crate::sidebar::Panel::Tree
+    {
+        sight.pulls.extend(
+            state
+                .tree
+                .rows()
+                .iter()
+                .filter(|row| row.environment() == environment)
+                .flat_map(|row| tree::row_pulls(work, row))
+                .map(|link| link.key.clone()),
+        );
+    }
+    if let Some(sheet) = &state.overlays.local_issues
+        && &sheet.place.environment == environment
+    {
+        sight.pulls.extend(
+            tree::listed_issues(work)
+                .iter()
+                .filter(|issue| sheet.shows(issue))
+                .flat_map(|issue| tree::issue_pulls(work, &issue.id))
+                .map(|link| link.key.clone()),
+        );
+    }
+    sight
 }
 
 /// `state` with every rule applied once, and what the rules ask done.

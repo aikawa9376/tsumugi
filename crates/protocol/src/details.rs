@@ -41,6 +41,9 @@ pub struct Sight {
     /// The worktree shown and each spot of its repository the panel lists.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub repositories: Vec<RepositorySight>,
+    /// Linked pull requests in sight and demand from the phone's Overview.
+    #[serde(default, skip_serializing_if = "LinkedPullSight::is_empty")]
+    pub linked_pulls: LinkedPullSight,
     /// The task whose recorded consumption its details show.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub task_usage: Option<String>,
@@ -77,6 +80,21 @@ impl Sight {
     pub fn listed_dirs(&self) -> BTreeSet<PathBuf> {
         let picked = self.pick.iter().flat_map(|p| p.listed.iter());
         self.tree.listed.iter().chain(picked).cloned().collect()
+    }
+}
+
+/// Refresh demand from one view for pull requests already linked on this host.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LinkedPullSight {
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub pulls: BTreeSet<tsumugi_model::github::PullKey>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub overview: bool,
+}
+
+impl LinkedPullSight {
+    pub fn is_empty(&self) -> bool {
+        !self.overview && self.pulls.is_empty()
     }
 }
 

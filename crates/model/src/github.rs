@@ -50,6 +50,87 @@ pub struct Item {
     pub pull: Option<Pull>,
 }
 
+/// The standing of a pull request independently of its checks or local task.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PullStage {
+    Open,
+    Draft,
+    ReviewRequested,
+    ChangesRequested,
+    Approved,
+    Merged,
+    Closed,
+}
+
+impl PullStage {
+    pub fn of(
+        state: crate::PullState,
+        draft: bool,
+        review: Option<Review>,
+        requested: bool,
+    ) -> Self {
+        match (state, draft, review, requested) {
+            (crate::PullState::Merged, ..) => Self::Merged,
+            (crate::PullState::Closed, ..) => Self::Closed,
+            (_, true, ..) => Self::Draft,
+            (_, _, Some(Review::ChangesRequested), _) => Self::ChangesRequested,
+            (_, _, Some(Review::Approved), _) => Self::Approved,
+            (_, _, _, true) => Self::ReviewRequested,
+            _ => Self::Open,
+        }
+    }
+
+    pub fn awaits_review(self) -> bool {
+        matches!(self, Self::Open | Self::Draft | Self::ReviewRequested)
+    }
+}
+
+/// A pull request's identity on GitHub.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+pub struct PullKey {
+    /// `owner/name`.
+    pub repository: String,
+    pub number: u64,
+}
+
+/// A pull request handed off by an agent with work on a task or local issue.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LinkedPull {
+    pub key: PullKey,
+    pub title: String,
+    pub url: String,
+    pub stage: Option<PullStage>,
+    /// The last refresh failed. The stage, if present, is the last known one.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub stale: bool,
+}
+
+impl Item {
+    /// For a row in an open listing, pass `PullState::Open`.
+    pub fn pull_stage(&self, state: crate::PullState) -> Option<PullStage> {
+        let pull = self.pull.as_ref()?;
+        Some(PullStage::of(
+            state,
+            self.draft,
+            pull.review,
+            !pull.requested.is_empty(),
+        ))
+    }
+}
+
+impl Thread {
+    pub fn pull_stage(&self) -> Option<PullStage> {
+        let state = match self.state.as_str() {
+            "open" | "draft" => crate::PullState::Open,
+            "closed" => crate::PullState::Closed,
+            "merged" => crate::PullState::Merged,
+            _ => return None,
+        };
+        self.item.pull_stage(state)
+    }
+}
+
 /// A label, with its colour as GitHub gives it: six hex digits.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Label {
@@ -252,6 +333,8 @@ pub enum Write {
     Close { closed: bool },
     /// Mark the pull request as a draft, or as ready for review.
     Draft { draft: bool },
+    /// Ask the named users or teams to review the pull request.
+    Reviewers { add: Vec<String> },
     /// Run again the jobs that failed in the Actions run `run`.
     Rerun { run: u64 },
 }
@@ -609,6 +692,43 @@ impl Repository {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_pull_request_stage_gives_terminal_states_and_draft_precedence() {
+        use crate::PullState;
+        use PullStage::*;
+        let mut item = Item {
+            draft: true,
+            pull: Some(Pull {
+                review: Some(Review::ChangesRequested),
+                requested: vec!["team".into()],
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        assert_eq!(item.pull_stage(PullState::Merged), Some(Merged));
+        assert_eq!(item.pull_stage(PullState::Closed), Some(Closed));
+        assert_eq!(item.pull_stage(PullState::Open), Some(Draft));
+        item.draft = false;
+        assert_eq!(item.pull_stage(PullState::Open), Some(ChangesRequested));
+        let pull = item.pull.as_mut().unwrap();
+        pull.review = Some(Review::Approved);
+        assert_eq!(item.pull_stage(PullState::Open), Some(Approved));
+        item.pull.as_mut().unwrap().review = Some(Review::Required);
+        assert_eq!(item.pull_stage(PullState::Open), Some(ReviewRequested));
+        item.pull.as_mut().unwrap().requested.clear();
+        assert_eq!(item.pull_stage(PullState::Open), Some(Open));
+        assert_eq!(Item::default().pull_stage(PullState::Open), None);
+        assert_eq!(
+            Thread {
+                item,
+                state: "merged".into(),
+                ..Default::default()
+            }
+            .pull_stage(),
+            Some(Merged)
+        );
+    }
 
     fn item(number: u64) -> Item {
         Item {

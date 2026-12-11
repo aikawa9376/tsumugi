@@ -63,7 +63,7 @@ impl Cleared {
                     .kept
                     .iter()
                     .find(|(kept, _)| *kept == path)
-                    .filter(|(_, why)| why.as_slice() != [Why::InUse])
+                    .filter(|(_, why)| !why.is_empty() && why.as_slice() != [Why::InUse])
                     .map(|(_, why)| why.iter().map(Why::text).collect::<Vec<_>>().join(", "));
                 Some((member.alias.clone(), why))
             })
@@ -243,7 +243,7 @@ async fn run(due: &[LocalIssue], issues: &[LocalIssue]) {
     };
     let tasks = crate::projects::projects_root();
     for task in due {
-        let cleared = clear(
+        let mut cleared = clear(
             task,
             issues,
             &busy,
@@ -258,6 +258,16 @@ async fn run(due: &[LocalIssue], issues: &[LocalIssue]) {
         for (path, why) in &cleared.kept {
             let why: Vec<String> = why.iter().map(Why::text).collect();
             tracing::warn!(task = %task.id, worktree = %path.display(), why = %why.join(", "), "a task's worktree stays");
+        }
+        for (path, reasons) in &mut cleared.kept {
+            if reasons.iter().any(|why| matches!(why, Why::Unmerged(_)))
+                && let Some(member) = task.members.iter().find(|m| canonical(&m.path) == *path)
+                && handed_off(task, member).await
+            {
+                // What is shown beside the task is the PR stage for the
+                // delivered commits. The removal checks above still apply.
+                reasons.retain(|why| !matches!(why, Why::Unmerged(_)));
+            }
         }
         let left = cleared.left_behind(task);
         if cleared.again {
@@ -288,6 +298,27 @@ async fn run(due: &[LocalIssue], issues: &[LocalIssue]) {
     if let Err(error) = super::folders::sweep_now(true).await {
         tracing::warn!(%error, "cannot sweep the tasks' folders");
     }
+}
+
+async fn handed_off(task: &LocalIssue, member: &tsumugi_model::project::TaskMember) -> bool {
+    let Some(tree) = tsumugi_vcs::inspect(&member.path).await else {
+        return false;
+    };
+    if tree.branch.as_deref() != Some(&member.branch) {
+        return false;
+    }
+    let Ok(head) = tsumugi_vcs::worktree::head(&member.path).await else {
+        return false;
+    };
+    let primary = tree.repo.clone();
+    let branch = member.branch.clone();
+    let id = task.id.clone();
+    let heads = crate::delegation::app::with_store(&crate::delegation::app::root(), move |store| {
+        store.handed_off_heads(&id, &primary, &branch)
+    })
+    .await
+    .unwrap_or_default();
+    crate::local_issues::pulls::covers(&tree.repo, &head, &heads).await
 }
 
 #[cfg(test)]

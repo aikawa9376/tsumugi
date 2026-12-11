@@ -116,6 +116,8 @@ cannot act as another.
   **`merge_worktree`** merges a finished worktree's branch into the main
   checkout, or with `check` reads how that stands
   ([integrating a finished branch](leader-mode.md#integrating-a-finished-branch)).
+- **`open_pull_request`** hands off a worktree's committed change as a draft
+  pull request where you have opted in ([opening a draft pull request](#opening-a-draft-pull-request)).
 - **`await_reply`** says that the turn the caller ends waits for the user's
   reply: it asked them something in words. It takes nothing and is called in
   that turn; a later turn is judged on its own. It is refused while workers
@@ -193,6 +195,43 @@ cannot act as another.
   profile's list is its own, asked again when the profile or its login
   changes. A profile whose provider has not answered has no list, and its
   models are not checked.
+
+### Opening a draft pull request
+
+`open_pull_request` takes `title`, `body`, and optionally `dir`, `draft`
+and `base`. `dir` names the worktree and defaults to the caller's working
+directory. `draft` defaults to `true`, the only value the tool accepts.
+With no `base` the GitHub repository's default branch is used. The answer
+gives the pull request's number and URL.
+
+A session may open a draft from its own linked worktree. In a project
+task this is the repository's worktree added to the task, and its leader
+may name any such worktree of its own task. Parallel worktrees are brought
+into the task's worktree before handoff. The work host refuses a primary
+checkout, an unrelated worktree or a worktree with uncommitted work. The
+repository must finish by `pull_request` for the caller
+([settings](settings.md#how-work-finishes)). The decision is the work
+host's. A workspace outside a task needs its own repository opt-in.
+
+Where the repository has a [gate](gate.md), the commit to push must already
+have a passing result on that work host. If the result is missing, failed,
+queued, running or unreadable, the tool refuses before pushing and tells
+the caller to use `request_gate` or wait for its result. A pass for an earlier
+head or another repository cannot be used. The work host pushes the commit
+it checked, then opens the draft through `gh` on that machine. A push that
+fails creates no pull request. If the push succeeded but creation could
+not be confirmed, the answer tells what happened so it can be tried again.
+
+The same open pull request for that repository, head branch, commit and
+base is returned on retry without pushing again, even if the user has
+marked it ready. An open pull request for the same branch with a different
+base or head commit is reported for the user to deal with. Concurrent calls
+and retry after a lost answer make at most one pull request for the branch.
+The work host records the link for the caller's task or local issue when
+there is one. An agent may prepare a reply or ask the user to make the pull
+request ready or choose reviewers. Posting the text, marking ready and
+requesting reviewers require the user's action in the pull request's tab
+([writing on GitHub](tree.md#writing-on-a-pull-request-or-an-issue)).
 
 ## Settings
 
@@ -509,6 +548,28 @@ from being mistaken for one another; it does not protect against programs that
 run as the same user and set out to impersonate a session.
 
 ## Tests
+
+- `open_pull_request` defaults to a draft and the repository's default base
+  and uses the supplied title, body and optional base
+- a task leader can name its task's worktree, and its worker can use the
+  same worktree from its own directory
+- a primary checkout, a parallel task worktree, an unrelated directory,
+  uncommitted work, a repository without opt-in and `draft: false` all
+  refuse before any push or GitHub write
+- a configured gate requires a passing verdict for the exact commit and
+  repository even across a restart, and an active rerun takes precedence
+- a moving head cannot publish a commit the gate did not check
+- a repository with no gate can open an opted-in draft
+- a refused push creates nothing and a creation failure after push says
+  what has already happened
+- retry after a lost answer and concurrent calls find one pull request and
+  keep one link, even when the matching pull request is already ready
+- an existing pull request with a different base or commit is reported
+  without changing it
+- the agent tool offers no way to publish a ready pull request, post a
+  GitHub comment or request reviewers
+- GitHub calls use a fake `gh` in tests, as in `crates/vcs/src/github/create.rs`'s
+  `with_a_fake_gh`, and pushes use a local Git remote
 
 - a supervised launch inherits each omitted usage limit and can switch one off with zero
 - a database predating usage budgets leaves existing sessions unrestricted

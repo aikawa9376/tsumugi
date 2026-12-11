@@ -505,11 +505,16 @@ async fn answer(watched: &Watched, judged: &watch::Sender<Judged>, ask: Ask) -> 
             repository,
             listing,
             number,
-        } => tsumugi_vcs::github::thread(&repository, listing, number)
-            .await
-            .map(|thread| Answer::Thread {
+        } => {
+            let started = std::time::Instant::now();
+            let read = tsumugi_vcs::github::thread(&repository, listing, number).await;
+            if listing == tsumugi_model::github::Listing::Pulls {
+                watched.read_pull_thread(&repository, number, read.as_ref().ok(), started);
+            }
+            read.map(|thread| Answer::Thread {
                 thread: Box::new(thread),
-            }),
+            })
+        }
         Ask::GitHubFixContext {
             repository,
             number,
@@ -525,9 +530,23 @@ async fn answer(watched: &Watched, judged: &watch::Sender<Judged>, ask: Ask) -> 
             listing,
             number,
             write,
-        } => tsumugi_vcs::github::write(&repository, listing, number, &write)
-            .await
-            .map(|text| Answer::Told { text }),
+        } => {
+            use tsumugi_model::github::Write;
+            let told = tsumugi_vcs::github::write(&repository, listing, number, &write).await;
+            if told.is_ok()
+                && matches!(
+                    write,
+                    Write::Draft { .. }
+                        | Write::Reviewers { .. }
+                        | Write::Review { .. }
+                        | Write::Close { .. }
+                        | Write::Merge { .. }
+                )
+            {
+                watched.pull_changed(&repository, number);
+            }
+            told.map(|text| Answer::Told { text })
+        }
         Ask::GenerateText {
             worktree,
             action,

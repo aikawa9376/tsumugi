@@ -342,12 +342,14 @@ fn history_reply(event: Event, asked: u64, project: &Path) -> Option<Vec<String>
 #[derive(Debug, Default)]
 pub struct Shown {
     pub(crate) review_supported: bool,
+    pub(crate) reads_linked_pulls: bool,
     work: WorkSnapshot,
     session_states: Option<Vec<SessionState>>,
     session: Option<String>,
     asked: Option<Sight>,
-    /// Whether the Overview shows agent and system usage.
+    /// Whether the Overview is in sight, with its usage and linked pull requests.
     usage: bool,
+    issue_pulls: BTreeSet<String>,
     /// Whether the open session's details sheet shows its account's usage.
     session_usage: bool,
     task_usage: Option<String>,
@@ -450,6 +452,17 @@ impl Shown {
         self.update_sight()
     }
 
+    fn show_issue_pulls(&mut self, issues: BTreeSet<String>) -> Next {
+        if !self.reads_linked_pulls || self.issue_pulls == issues {
+            return Next::Nothing;
+        }
+        self.issue_pulls = issues;
+        if self.syncing {
+            return Next::Nothing;
+        }
+        self.update_sight()
+    }
+
     /// Declare whether the open session's details sheet is reading the usage
     /// of the account the session runs in.
     pub fn show_session_usage(&mut self, shown: bool) -> Next {
@@ -500,6 +513,16 @@ impl Shown {
         wanted.commands = self.selected_session().map(sessions::command_sight);
         if self.reads_task_usage {
             wanted.task_usage.clone_from(&self.task_usage);
+        }
+        if self.reads_linked_pulls {
+            wanted.linked_pulls.overview = self.usage;
+            wanted.linked_pulls.pulls = self
+                .issue_pulls
+                .iter()
+                .filter_map(|id| self.work.tree.linked_pulls.get(id))
+                .flatten()
+                .map(|pull| pull.key.clone())
+                .collect();
         }
         // Only this account is read, not every login the Overview lists.
         wanted.usage = self.session_usage.then(|| self.session_account()).flatten();
@@ -590,6 +613,7 @@ pub async fn watch(
             usage,
             session_usage,
             task_usage: None,
+            issue_pulls: None,
         },
         false,
         tell,
@@ -602,6 +626,7 @@ pub(crate) struct Views {
     pub usage: Receiver<bool>,
     pub session_usage: Receiver<bool>,
     pub task_usage: Option<Receiver<Option<String>>>,
+    pub issue_pulls: Option<Receiver<BTreeSet<String>>>,
 }
 
 pub(crate) async fn watch_with_mode(
@@ -616,6 +641,7 @@ pub(crate) async fn watch_with_mode(
         mut usage,
         mut session_usage,
         mut task_usage,
+        mut issue_pulls,
     } = views;
     let (mut work, hello) = match Work::open_watch(remote, notifications_only).await {
         Ok(opened) => opened,
@@ -636,6 +662,11 @@ pub(crate) async fn watch_with_mode(
             .as_mut()
             .and_then(|wanted| wanted.borrow_and_update().clone()),
         reads_task_usage: work.version >= tsumugi_protocol::SESSION_USAGE,
+        reads_linked_pulls: work.version >= tsumugi_protocol::PULL_REQUEST_HANDOFF,
+        issue_pulls: issue_pulls
+            .as_mut()
+            .map(|wanted| wanted.borrow_and_update().clone())
+            .unwrap_or_default(),
         notifications_only,
         reads_questions: work.version >= tsumugi_protocol::QUESTION_DETAILS,
         syncing: true,
@@ -672,6 +703,18 @@ pub(crate) async fn watch_with_mode(
                     return LinkError::Lost("the phone stopped watching".into());
                 }
                 shown.show_task_usage(task_usage.as_mut().and_then(|wanted| wanted.borrow_and_update().clone()))
+            }
+            shown_issues = async {
+                match issue_pulls.as_mut() {
+                    Some(wanted) => wanted.changed().await,
+                    None => std::future::pending().await,
+                }
+            } => {
+                if shown_issues.is_err() {
+                    return LinkError::Lost("the phone stopped watching".into());
+                }
+                let issues = issue_pulls.as_mut().map(|wanted| wanted.borrow_and_update().clone()).unwrap_or_default();
+                shown.show_issue_pulls(issues)
             }
             event = async {
                 if syncing { work.next_timed().await } else { work.next().await }
@@ -1491,6 +1534,52 @@ mod tests {
         };
         assert!(sight.agents && sight.session.as_deref() == Some("opened"));
         assert_eq!(watching(shown.show_usage(false)), Some(false));
+    }
+
+    #[test]
+    fn linked_pull_refresh_follows_overview_and_the_visible_issues() {
+        use tsumugi_model::github::{LinkedPull, PullKey, PullStage};
+        let key = PullKey {
+            repository: "org/repo".into(),
+            number: 7,
+        };
+        let mut work = work_with(&[]);
+        work.tree.linked_pulls.insert(
+            "issue".into(),
+            vec![LinkedPull {
+                key: key.clone(),
+                title: "Handoff".into(),
+                url: "https://github.com/org/repo/pull/7".into(),
+                stage: Some(PullStage::Draft),
+                stale: false,
+            }],
+        );
+        let wanted = |next| match next {
+            Next::Ask(request) => match *request {
+                Request::Watch(sight) => sight.linked_pulls,
+                other => panic!("{other:?}"),
+            },
+            other => panic!("{other:?}"),
+        };
+        let mut legacy = Shown::default();
+        legacy.take(Event::Snapshot(Box::new(work.clone())));
+        assert!(wanted(legacy.show_usage(true)).is_empty());
+        assert_eq!(
+            legacy.show_issue_pulls(BTreeSet::from(["issue".into()])),
+            Next::Nothing
+        );
+
+        let mut shown = Shown {
+            reads_linked_pulls: true,
+            ..Shown::default()
+        };
+        assert!(wanted(shown.take(Event::Snapshot(Box::new(work)))).is_empty());
+        assert!(wanted(shown.show_usage(true)).overview);
+        assert!(wanted(shown.show_usage(false)).is_empty());
+        let sight = wanted(shown.show_issue_pulls(BTreeSet::from(["issue".into()])));
+        assert_eq!(sight.pulls, BTreeSet::from([key]));
+        assert!(!sight.overview);
+        assert!(wanted(shown.show_issue_pulls(BTreeSet::new())).is_empty());
     }
 
     #[test]

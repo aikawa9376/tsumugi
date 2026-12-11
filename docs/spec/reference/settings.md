@@ -150,6 +150,31 @@ How much the details panel reads and shows.
 | `details.links_shown` | integer | `5` | The links of each kind the overview shows before a row that shows them all. |
 | `details.log_commits` | integer | `50` | The changes Log lists. |
 
+## `[finish]`
+
+How repositories and project tasks deliver work, by default merging.
+
+| Setting | Type | Default | Description |
+| --- | --- | --- | --- |
+
+### `[[finish.projects]]`
+
+Project defaults, one per `[[finish.projects]]` table.
+
+| Setting | Type | Default | Description |
+| --- | --- | --- | --- |
+| `finish.projects.finish` |  |  | How the project's tasks finish where the repository has no override. |
+| `finish.projects.project` | string |  | The project's id, as shown by `tsumugi project list --json`. |
+
+### `[[finish.repositories]]`
+
+Repository overrides, one per `[[finish.repositories]]` table.
+
+| Setting | Type | Default | Description |
+| --- | --- | --- | --- |
+| `finish.repositories.finish` |  |  | How this repository finishes, overriding any project default. |
+| `finish.repositories.path` | string |  | The repository's primary checkout, the directory holding its `.git`. |
+
 ## `[floating_terminal]`
 
 The shell that floats over the window.

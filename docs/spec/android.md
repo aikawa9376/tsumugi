@@ -343,7 +343,9 @@ directories. Each issue shows its number, the one `tsumugi issue list` shows,
 big enough to read at a glance, so you can tell a bot "do issue 12" and mean
 the issue on the screen. Beside it are its title, its state in the colour a
 session's status of that kind has, its priority when it is not normal, and the
-numbers of the issues it still waits for.
+numbers of the issues it still waits for. Below it are the pull requests
+linked to it, each with its repository, number and
+[stage](tree.md#pull-request-stages). Choosing one opens it on GitHub.
 
 Issues are grouped under what they belong to: a project, for its tasks, or a
 repository or directory on the work machine. A group's header says which it
@@ -431,6 +433,21 @@ is judged the same way, so the Overview and the list name the same sessions. The
 sessions wait on you beside **Overview**. The screen is made from the work the
 app already holds, so it changes as that does and shows the last work received
 while disconnected.
+
+**Pull requests awaiting review** lists the selected machine's pull requests
+linked to tasks or local issues in the lists. A draft awaits your own review,
+an open pull request with no reviewers chosen can be handed to the team,
+and a pull request with reviewers requested awaits their review. Each is
+listed once, with its repository, number, title and stage. Choosing it
+opens its GitHub page. Changes requested, approved, merged and closed
+pull requests can still be found with their task or issue in Issues.
+
+The phone takes these stages from the work host, which shares its GitHub
+cache with other views. Overview asks for refreshes only while it is in
+sight, and Issues asks only for the linked pull requests it shows. The
+phone keeps the last received stages while disconnected. The
+section is left out when the work machine does not speak this part of the
+protocol.
 
 Below the projects and issues, **AI usage** lists each agent profile of the machine whose
 agent has usage limits, as the [details panel's profiles](details.md#usage)
@@ -755,6 +772,13 @@ using the same signing key to begin receiving updates.
 - a code block is coloured by comments, strings, numbers and keywords of its language, and left plain in a language not known
 - a bare web address in text is a link
 
+- the Overview lists each linked draft, open or review-requested pull request
+  once for the selected machine and opens its GitHub page when chosen
+- the Overview leaves other stages to Issues, which keeps their links
+- the Overview uses the host's last stages while disconnected and drops
+  its refresh demand when left
+- an older host leaves out the pull request section without affecting the
+  rest of the Overview or Issues
 - the overview's usage lists each profile with limits, the login nearest its limits first and those without numbers after
 - a profile that is signed out, not polled, unread or whose ask failed says so in place of numbers
 - a limit past its reset is shown as reset, and a limit is toned by its severity and by being high

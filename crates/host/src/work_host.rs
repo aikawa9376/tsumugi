@@ -972,6 +972,70 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_reviewer_write_requires_the_handoff_version_even_when_stamped() {
+        use tsumugi_model::github::{Listing, Write};
+        use tsumugi_protocol::{MutationStamp, PULL_REQUEST_HANDOFF, WORKTREE_PIN};
+        for (version, stamped) in [
+            (WORKTREE_PIN, false),
+            (WORKTREE_PIN, true),
+            (PULL_REQUEST_HANDOFF, false),
+        ] {
+            let dir = short_dir();
+            let socket = dir.path().join("reviewers.sock");
+            let listener = bind_private(&socket).unwrap();
+            let server = tokio::spawn(async move {
+                let stream = listener.accept().await.unwrap();
+                let (stop, _) = tokio::sync::mpsc::channel(1);
+                crate::environment::asked_remotely(
+                    stamped,
+                    served().connection(stream, &hello_of("test", &[version.0]), stop),
+                )
+                .await;
+            });
+            let (mut peer, _) = Peer::connect(&socket).await;
+            peer.ask(&Request::Hello {
+                versions: vec![version],
+            })
+            .await;
+            assert_eq!(peer.told().await, Event::Welcome { version });
+            assert!(matches!(peer.told().await, Event::Snapshot(_)));
+            let mut ask = Box::new(Ask::GitHubWrite {
+                repository: "/repo".into(),
+                listing: Listing::Pulls,
+                number: 1,
+                write: Write::Reviewers {
+                    add: vec!["alice".into()],
+                },
+            });
+            if stamped {
+                ask = Box::new(Ask::Apply {
+                    stamp: MutationStamp {
+                        instance: "instance".into(),
+                        work: "host".into(),
+                        terminal: "terminal".into(),
+                        epoch: 0,
+                        id: "write".into(),
+                    },
+                    request: Box::new(Request::Ask { asked: 2, ask }),
+                });
+            }
+            peer.ask(&Request::Ask { asked: 1, ask }).await;
+            let Event::Answer { asked: 1, answer } = peer.told().await else {
+                panic!("no answer to reviewer write");
+            };
+            if version == WORKTREE_PIN {
+                assert!(
+                    matches!(answer, Answer::Failed { text } if text.contains("handoff support"))
+                );
+            } else {
+                assert_eq!(answer, Answer::Done);
+            }
+            drop(peer);
+            server.await.unwrap();
+        }
+    }
+
+    #[tokio::test]
     async fn phone_login_requires_a_greeted_paired_connection_speaking_the_login_version() {
         use tsumugi_protocol::{PHONE_LOGIN, PhoneLoginAsk, PhoneLoginProgress};
 

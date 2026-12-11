@@ -38,6 +38,35 @@ async fn linked(root: &Path, path: &Path) -> Result<Option<(u64, LinkedIssue)>, 
     }))
 }
 
+/// Task worktrees destined for a draft are excluded from local task merges.
+async fn refuse_pull_request_task(state: &Path, path: &Path) -> Result<(), String> {
+    let settings = crate::settings::current();
+    if settings.finish.projects.is_empty() && settings.finish.repositories.is_empty() {
+        return Ok(());
+    }
+    let Some(tree) = tsumugi_vcs::inspect(path).await else {
+        return Ok(());
+    };
+    let finish = with_store(state, move |store| {
+        let tasks = store.local_issue_records()?;
+        Ok(tasks.iter().any(|task| {
+            task.project.is_some()
+                && task.members.iter().any(|m| m.path == tree.path)
+                && settings.finish.of(&tree.repo, task.project.as_deref())
+                    == crate::settings::Finish::PullRequest
+        }))
+    })
+    .await
+    .map_err(|error| error.to_string())?;
+    if finish {
+        return Err(
+            "This task worktree finishes by pull request; hand it off with open_pull_request"
+                .into(),
+        );
+    }
+    Ok(())
+}
+
 /// How merging the branch of the worktree at `path` into the main checkout
 /// stands, with the issue the merge would close, read from the state under
 /// `state`. Nothing is changed.
@@ -63,6 +92,7 @@ pub(crate) async fn merge_in(
     message: Option<&str>,
     close_issue: bool,
 ) -> Result<Merged, String> {
+    refuse_pull_request_task(state, path).await?;
     // Read before the merge: nothing answers for the issue afterwards.
     let issue = linked(state, path).await?;
     let merged = tsumugi_vcs::integrate::merge(path, changes, message).await?;

@@ -7,8 +7,8 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-use tsumugi_model::Tree;
-use tsumugi_model::github::{Counts, Listing, Read, Repository};
+use tsumugi_model::github::{Counts, LinkedPull, Listing, PullKey, Read, Repository};
+use tsumugi_model::{PullState, Tree};
 use tsumugi_protocol::TreeChange;
 use tsumugi_vcs::github;
 
@@ -30,8 +30,27 @@ const LOOKS: Duration = Duration::from_secs(5);
 pub(super) async fn watch(mut watched: Watched) {
     let mut kept = Kept::default();
     loop {
-        let roots = repositories(watched.host().work().tree().tree());
-        let open = open(&watched.seen());
+        let (roots, links, visible) = {
+            let host = watched.host();
+            let tree = host.work().tree();
+            let links = tree
+                .linked_pulls
+                .values()
+                .flatten()
+                .cloned()
+                .collect::<Vec<_>>();
+            let visible = tree
+                .local_issues
+                .iter()
+                .filter(|issue| !issue.hidden)
+                .filter_map(|issue| tree.linked_pulls.get(&issue.id))
+                .flatten()
+                .cloned()
+                .collect::<Vec<_>>();
+            (repositories(tree.tree()), links, visible)
+        };
+        let seen = watched.seen();
+        let open = open(&seen);
         let now = Instant::now();
         if kept
             .gh
@@ -51,6 +70,15 @@ pub(super) async fn watch(mut watched: Watched) {
             }
         }
         kept.remotes.retain(|root, _| roots.contains(root));
+        let dirty = std::mem::take(&mut super::lock(&watched.linked_pulls).dirty);
+        kept.read.retain(|(root, listing), _| {
+            *listing != Listing::Pulls
+                || !kept.remotes.get(root).is_some_and(|(remote, _)| {
+                    remote
+                        .as_ref()
+                        .is_some_and(|r| dirty.iter().any(|key| key.repository == r.slug))
+                })
+        });
         let mut listed = BTreeSet::new();
         for (root, listing) in due(&open, &kept.read, &kept.open, now) {
             let Some((Some(remote), _)) = kept.remotes.get(&root) else {
@@ -59,7 +87,34 @@ pub(super) async fn watch(mut watched: Watched) {
             if !installed {
                 continue;
             }
+            let started = Instant::now();
             let read = github::list(&root, &remote.slug, listing).await;
+            if listing == Listing::Pulls
+                && let Ok(items) = &read
+            {
+                let mut kept = super::lock(&watched.linked_pulls);
+                for item in items.iter().filter(|item| {
+                    links.iter().any(|link| {
+                        link.key.repository == remote.slug && link.key.number == item.number
+                    })
+                }) {
+                    let key = PullKey {
+                        repository: remote.slug.clone(),
+                        number: item.number,
+                    };
+                    kept.keep(
+                        key.clone(),
+                        Some(LinkedPull {
+                            key,
+                            title: item.title.clone(),
+                            url: item.url.clone(),
+                            stage: item.pull_stage(PullState::Open),
+                            stale: false,
+                        }),
+                        started,
+                    );
+                }
+            }
             listed.insert(root.clone());
             kept.read.insert((root, listing), (read, Instant::now()));
         }
@@ -80,7 +135,120 @@ pub(super) async fn watch(mut watched: Watched) {
         kept.counted.retain(|root, _| on_github.contains(root));
         kept.open = open;
         watched.record(kept.changes(installed, &roots));
-        watched.wait(LOOKS, self::open).await;
+        refresh_linked(&watched, &seen, &links, &visible).await;
+        let changed = watched.github_changed.clone();
+        tokio::select! {
+            _ = watched.wait_since(LOOKS, &seen, |seen| (self::open(seen), linked_sight(seen))) => {}
+            _ = changed.notified() => {}
+        }
+    }
+}
+
+/// Stage reads shared by listings, tabs and views of linked pull requests.
+#[derive(Default)]
+pub(super) struct LinkedReads {
+    read: HashMap<PullKey, (Option<LinkedPull>, Instant)>,
+    dirty: BTreeSet<PullKey>,
+}
+
+impl LinkedReads {
+    pub(super) fn keep(&mut self, key: PullKey, read: Option<LinkedPull>, started: Instant) {
+        if self.read.get(&key).is_none_or(|(_, at)| *at <= started) {
+            self.read.insert(key, (read, started));
+        }
+    }
+
+    pub(super) fn invalidate(&mut self, key: PullKey) {
+        self.read.remove(&key);
+        self.dirty.insert(key);
+    }
+
+    fn due(&self, key: &PullKey, now: Instant) -> bool {
+        self.read
+            .get(key)
+            .is_none_or(|(_, at)| now.saturating_duration_since(*at) >= STANDS)
+    }
+
+    fn changes(&self, links: &[LinkedPull]) -> Vec<(PullKey, Option<LinkedPull>)> {
+        let mut changes = BTreeMap::new();
+        for link in links {
+            let Some((read, _)) = self.read.get(&link.key) else {
+                continue;
+            };
+            if read.as_ref().map_or(!link.stale, |read| read != link) {
+                changes.insert(link.key.clone(), read.clone());
+            }
+        }
+        changes.into_iter().collect()
+    }
+}
+
+fn linked_sight(seen: &[Seen]) -> (BTreeSet<PullKey>, bool) {
+    let mut sights = seen.iter().map(|s| &s.sight.linked_pulls);
+    (
+        sights
+            .clone()
+            .flat_map(|s| s.pulls.iter().cloned())
+            .collect(),
+        sights.any(|s| s.overview),
+    )
+}
+
+fn wanted_pulls(
+    (explicit, overview): &(BTreeSet<PullKey>, bool),
+    all: &[LinkedPull],
+    visible: &[LinkedPull],
+) -> BTreeSet<PullKey> {
+    all.iter()
+        .filter(|link| explicit.contains(&link.key))
+        .chain(
+            visible
+                .iter()
+                .filter(|link| *overview && link.stage.is_none_or(|s| s.awaits_review())),
+        )
+        .map(|link| link.key.clone())
+        .collect()
+}
+
+async fn refresh_linked(
+    watched: &Watched,
+    seen: &[Seen],
+    links: &[LinkedPull],
+    visible: &[LinkedPull],
+) {
+    for key in wanted_pulls(&linked_sight(seen), links, visible) {
+        if !wanted_pulls(&linked_sight(&watched.seen()), links, visible).contains(&key) {
+            continue;
+        }
+        let started = Instant::now();
+        if super::lock(&watched.linked_pulls).due(&key, started) {
+            let read = github::read_linked_pull(&key).await.ok();
+            super::lock(&watched.linked_pulls).keep(key, read, started);
+        }
+    }
+    let changes = {
+        let mut kept = super::lock(&watched.linked_pulls);
+        kept.read
+            .retain(|key, _| links.iter().any(|link| link.key == *key));
+        kept.changes(links)
+    };
+    if changes.is_empty() {
+        return;
+    }
+    let root = crate::delegation::app::root();
+    let saved = crate::delegation::app::with_store(&root, move |store| {
+        for (key, read) in changes {
+            store.refresh_linked_pull(&key, read.as_ref())?;
+        }
+        Ok(())
+    })
+    .await;
+    if let Err(error) = saved {
+        tracing::warn!(%error, "cannot save linked pull request stages");
+        return;
+    }
+    if let Err(error) = crate::local_issues::publish_at(watched, &root).await {
+        tracing::warn!(%error, "cannot publish linked pull request stages");
     }
 }
 
@@ -222,6 +390,37 @@ mod tests {
 
     fn listing(root: &str, listing: Listing) -> (PathBuf, Listing) {
         (root.into(), listing)
+    }
+
+    #[test]
+    fn overlapping_views_share_one_demand_and_leaving_ends_it() {
+        use tsumugi_model::github::PullStage;
+        let link = LinkedPull {
+            key: PullKey {
+                repository: "org/repo".into(),
+                number: 1,
+            },
+            title: "Draft".into(),
+            url: "https://github.com/org/repo/pull/1".into(),
+            stage: Some(PullStage::Draft),
+            stale: false,
+        };
+        let all = [link.clone()];
+        let wanted = [link.key.clone()].into();
+        let demand = (wanted, true);
+        assert_eq!(wanted_pulls(&demand, &all, &all), [link.key.clone()].into());
+        assert!(wanted_pulls(&Default::default(), &all, &all).is_empty());
+        let mut reads = LinkedReads::default();
+        let now = Instant::now();
+        assert!(reads.due(&link.key, now));
+        reads.keep(link.key.clone(), Some(link.clone()), now);
+        assert!(!reads.due(&link.key, now + LOOKS));
+        reads.keep(link.key.clone(), None, now + STANDS);
+        assert!(!reads.due(&link.key, now + STANDS));
+        assert_eq!(
+            reads.changes(std::slice::from_ref(&link)),
+            [(link.key, None)]
+        );
     }
 
     #[test]

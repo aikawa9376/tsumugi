@@ -33,6 +33,7 @@ import androidx.compose.runtime.setValue
 import kotlinx.coroutines.delay
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
@@ -42,6 +43,7 @@ import io.github.aikawa9376.tsumugi.core.IssueEntry
 import io.github.aikawa9376.tsumugi.core.LimitTone
 import io.github.aikawa9376.tsumugi.core.NeedsYou
 import io.github.aikawa9376.tsumugi.core.ProfileUsage
+import io.github.aikawa9376.tsumugi.core.PullRequest
 import io.github.aikawa9376.tsumugi.core.Standing
 import io.github.aikawa9376.tsumugi.core.SystemResource
 import io.github.aikawa9376.tsumugi.core.UsageLimit
@@ -56,7 +58,7 @@ internal fun OverviewScreen(
     modifier: Modifier = Modifier,
 ) {
     val overview = screen.board?.overview
-    // This screen declares agent and system usage together.
+    // Showing Overview also asks the host to refresh linked pull requests.
     DisposableEffect(Unit) {
         usage.show(true)
         onDispose { usage.show(false) }
@@ -119,6 +121,14 @@ internal fun OverviewScreen(
             if (overview.projects.isEmpty() && issues.isEmpty()) {
                 item(key = "no-issues") { Panel("Issues and tasks") { Quiet("None yet.") } }
             }
+            overview.awaitingReview?.let { pulls ->
+                item(key = "awaiting-review") {
+                    Panel("Pull requests awaiting review") {
+                        if (pulls.isEmpty()) Quiet("No linked pull requests awaiting review.")
+                        for (pull in pulls) PullRequestRow(pull)
+                    }
+                }
+            }
             item(key = "usage") {
                 Panel("AI usage") { UsageRows(usageView(screen.usageProfiles, screen.usage, nowMs), nowMs) }
             }
@@ -129,6 +139,27 @@ internal fun OverviewScreen(
                     else for (resource in resources) SystemResourceRow(resource)
                 }
             }
+        }
+    }
+}
+
+@Composable
+internal fun PullRequestRow(pull: PullRequest, showTitle: Boolean = true) {
+    val uri = LocalUriHandler.current
+    val address = "${pull.repository}#${pull.number}"
+    Surface(
+        onClick = { runCatching { uri.openUri(pull.url) } },
+        enabled = pull.url.startsWith("https://") || pull.url.startsWith("http://"),
+        modifier = Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.small,
+    ) {
+        Column(Modifier.padding(horizontal = 8.dp, vertical = 6.dp)) {
+            Text(
+                "$address · ${pull.stage}",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.primary,
+            )
+            if (showTitle) Text(pull.title, style = MaterialTheme.typography.bodyMedium)
         }
     }
 }

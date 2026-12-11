@@ -63,6 +63,8 @@ pub struct Watched {
     commands: watch::Receiver<u64>,
     inputs: watch::Receiver<BTreeMap<u128, u64>>,
     budgets: Arc<Mutex<crate::delegation::budget::Statuses>>,
+    linked_pulls: Arc<Mutex<github::LinkedReads>>,
+    github_changed: Arc<tokio::sync::Notify>,
 }
 
 impl Watched {
@@ -86,6 +88,8 @@ impl Watched {
             commands,
             inputs,
             budgets: Arc::default(),
+            linked_pulls: Arc::default(),
+            github_changed: Arc::default(),
         }
     }
 
@@ -173,6 +177,65 @@ impl Watched {
         let mut host = self.host();
         let sent = host.terminal_closed(id);
         self.send(sent);
+    }
+
+    /// Reuse the stage a pull request tab already read for any linked views.
+    pub(crate) fn read_pull_thread(
+        &self,
+        repository: &std::path::Path,
+        number: u64,
+        thread: Option<&tsumugi_model::github::Thread>,
+        started: std::time::Instant,
+    ) {
+        let Some(key) = self.pull_key(repository, number, thread) else {
+            return;
+        };
+        let read = thread.and_then(|thread| {
+            Some(tsumugi_model::github::LinkedPull {
+                key: key.clone(),
+                title: thread.item.title.clone(),
+                url: thread.item.url.clone(),
+                stage: Some(thread.pull_stage()?),
+                stale: false,
+            })
+        });
+        lock(&self.linked_pulls).keep(key, read, started);
+        self.github_changed.notify_one();
+    }
+
+    /// A GitHub state or reviewer write makes the shared reads due again.
+    pub(crate) fn pull_changed(&self, repository: &std::path::Path, number: u64) {
+        if let Some(key) = self.pull_key(repository, number, None) {
+            lock(&self.linked_pulls).invalidate(key);
+        }
+        self.github_changed.notify_one();
+    }
+
+    fn pull_key(
+        &self,
+        repository: &std::path::Path,
+        number: u64,
+        thread: Option<&tsumugi_model::github::Thread>,
+    ) -> Option<tsumugi_model::github::PullKey> {
+        use tsumugi_model::github::PullKey;
+        let slug = thread
+            .and_then(|thread| {
+                let path = thread.item.url.strip_prefix("https://github.com/")?;
+                let (slug, _) = path.split_once("/pull/")?;
+                Some(slug.to_owned())
+            })
+            .or_else(|| {
+                self.host()
+                    .work()
+                    .tree()
+                    .github
+                    .get(repository)
+                    .map(|read| read.slug.clone())
+            })?;
+        Some(PullKey {
+            repository: slug,
+            number,
+        })
     }
 
     /// List the sessions again now.

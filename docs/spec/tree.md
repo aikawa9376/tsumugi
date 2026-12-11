@@ -171,7 +171,8 @@ is left out, Issues only while no [local issue](local-issues.md) is under
 it either, and comes back once one is opened. Both start folded. Unfolded, each
 lists what is open on GitHub, as the login
 `gh` uses there sees it, each row by its title and who opened it, a pull
-request marked with how its checks stand and drawn dim while it is a draft.
+request marked with its [stage](#pull-request-stages) and how its checks
+stand, and drawn dim while it is a draft.
 What is listed is read again every minute while the heading is open. Each
 heading shows how many are open, all GitHub counts and not only those
 listed, folded too: that count is read again every few minutes while the
@@ -271,6 +272,31 @@ A worktree where something runs is closed the same ways: it asks first, then
 ends every session and terminal running there, and its row goes while its
 workspace stays listed.
 
+## Pull request stages
+
+The pull request's row and tab, the task and local issue that link to it,
+and the [phone's Overview](android.md#overview) read the same stage from the
+work host. Checks keep their own standing. The host takes the first matching
+row from what GitHub reports. The open listings supply `OPEN` for their rows.
+
+| Stage | What GitHub reports |
+| --- | --- |
+| Merged | `state` is `MERGED`. |
+| Closed | `state` is `CLOSED`. |
+| Draft | The pull request is open and `isDraft` is true. |
+| Changes requested | The pull request is open and `reviewDecision` is `CHANGES_REQUESTED`. |
+| Approved | The pull request is open and `reviewDecision` is `APPROVED`. |
+| Review requested | The pull request is open and `reviewRequests` names a person or team. |
+| Open | The pull request is open, ready and has none of the review stages above. This includes `REVIEW_REQUIRED` with nobody requested. |
+
+A linked pull request keeps its link after it leaves the open listing.
+The work host shares its GitHub reads across views and uses the existing
+listing and tab cache. When a linked pull request in sight is missing from
+the open listing, it can be read by its own number on the same refresh
+cadence. Refreshing linked pull requests lasts only while they are in sight.
+A failed read leaves the last stage marked as last known, or says it is
+unavailable if the host has never read it.
+
 ## Writing on a pull request or an issue
 
 The tab of a pull request or an issue shows the prompt, and what is written
@@ -286,11 +312,12 @@ the conversation, with where they are and whether their thread is resolved;
 starting a new one on a line is not offered here. A file of a pull request
 has a box to mark it viewed.
 
-Nothing is written on GitHub but by sending the prompt, by the key that
-resolves a thread, by that box and by the keys that finish a pull request
-([below](#merging-and-closing-a-pull-request)). A write that fails, because the work
-machine is offline, `gh` is logged out or GitHub refuses the login, says why
-in GitHub's words and leaves the text in the prompt to be sent again.
+The user sends the prompt to post a comment, reply or review. Resolving a
+thread, marking a file viewed and [changing a pull request's
+standing](#merging-and-closing-a-pull-request) have their own actions. A
+write that fails, because the work machine is offline, `gh` is logged out
+or GitHub refuses the login, says why in GitHub's words and leaves the text
+in the prompt to be sent again.
 Leaving the prompt gives a prepared write up, and the text stays. A comment
 or review that is posted is never edited or deleted from here, and neither
 is anyone else's.
@@ -318,6 +345,18 @@ read, nothing is merged until the tab is read again.
 The repository's merge queue is not looked for: auto-merge is asked of
 `gh pr merge --auto`, which GitHub applies to a queue itself. The keys act on
 the tab shown; a pull request's row in the tree has none of them.
+
+### Marking ready and asking reviewers
+
+Marking a draft ready asks you first and uses the existing `Draft` write
+with `draft: false` (`gh pr ready`). **Request reviewers** is a separate
+action for a ready, open pull request. Enter GitHub logins or teams as
+`organization/team`. The question to confirm names the pull request and
+the reviewers entered. Only yes sends the `Reviewers` write, with the
+names to add, through `gh pr edit --add-reviewer` on the work host. The
+tab shows the result and reads the pull request again. Backing out of the
+entry or the question sends nothing. If the pull request or the login does
+not allow the action, the tab says why.
 
 ## Reading a check's log
 
@@ -804,3 +843,21 @@ listed only while the hidden are shown, and are drawn dim.
 
 In the tree, going out of any row closes the one it sits under, and going
 into a heading or a workspace goes to its first row, as in a directory.
+
+## Tests
+
+- GitHub's terminal states take precedence over draft and review fields,
+  and a draft takes precedence over review fields
+- changes requested and approved take precedence over a pending request,
+  and a required review with nobody requested is shown as open
+- the tree and pull request tab show the same stage alongside checks
+- a linked pull request missing from the open listing can be read as
+  merged or closed, and a failed read keeps any last known stage
+- views of the same linked pull request share a read and closing the views
+  ends their demand for refreshes
+- marking ready requires confirmation and sends only the existing ready write
+- requesting named users or teams confirms the pull request and names before
+  sending the reviewer write, and empty input, cancel or refusal writes nothing
+- successful ready and reviewer writes refresh the tab and its stage
+- tests of GitHub reads and writes use a fake `gh`, following
+  `with_a_fake_gh` in `crates/vcs/src/github/create.rs`

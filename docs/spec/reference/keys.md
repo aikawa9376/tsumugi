@@ -272,6 +272,7 @@ changes them ([keys](../keys.md)).
 | `github.auto_merge` |  | in a pull request's tab, have GitHub merge it once what it waits on is met, or stop it where that is on, after asking; offered only while something holds the merge back | `github`: `m a` |
 | `github.close` |  | in a pull request's tab, close it, or open it again where it is closed, after asking | `github`: `m c` |
 | `github.ready` |  | in a pull request's tab, mark a draft ready for review, or make an open one a draft, after asking | `github`: `m d` |
+| `github.reviewers` |  | in a ready pull request's tab, enter the logins or teams to ask for review and confirm before notifying them ([tree](../tree.md#marking-ready-and-asking-reviewers)) | `github`: `m v` |
 | `check.rerun` |  | in a check's log, run the failed jobs of its Actions run again, after asking; a check whose address does not name its Actions run is said instead of asked ([tree](../tree.md#reading-a-checks-log)) | `check`: `r` |
 | `board.open` |  | open the agent board, a window of every session as a card in the lane of what it asks of you; where it is open, go to it ([board](../board.md)) | `global`: `Ctrl+q a` |
 | `board.left` |  | in the agent board, go to the lane on the left, skipping lanes without cards | `board`: `h`, `ArrowLeft` |
@@ -719,6 +720,7 @@ changes them ([keys](../keys.md)).
 "m a" = "github.auto_merge"
 "m c" = "github.close"
 "m d" = "github.ready"
+"m v" = "github.reviewers"
 
 [check]
 "r" = "check.rerun"

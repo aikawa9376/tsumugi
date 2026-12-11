@@ -1,6 +1,7 @@
 //! What the app's Kotlin calls, through the bindings uniffi generates: the
 //! phone with its key and its machines, pairing, browsing work and sending prompts.
 
+use std::collections::BTreeSet;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -427,6 +428,7 @@ pub struct WorkWatch {
     usage_shown: watch::Sender<bool>,
     session_usage_shown: watch::Sender<bool>,
     task_usage_shown: watch::Sender<Option<String>>,
+    issue_pulls_shown: watch::Sender<BTreeSet<String>>,
     update_routes: watch::Receiver<Option<Arc<UpdateRoute>>>,
     state: Arc<Mutex<WatchState>>,
 }
@@ -469,6 +471,12 @@ impl WorkWatch {
     /// Say which task's details show its recorded consumption.
     pub fn show_task_usage(&self, task: Option<String>) {
         self.task_usage_shown.send_replace(task);
+    }
+
+    /// Say which issue rows show their linked pull requests.
+    pub fn show_issue_pulls(&self, issues: Vec<String>) {
+        self.issue_pulls_shown
+            .send_replace(issues.into_iter().collect());
     }
 
     /// The account the open session runs in; none while not connected, with
@@ -881,6 +889,7 @@ impl Phone {
         let (usage_shown, usage_wanted) = watch::channel(false);
         let (session_usage_shown, session_usage_wanted) = watch::channel(false);
         let (task_usage_shown, task_usage_wanted) = watch::channel(None);
+        let (issue_pulls_shown, issue_pulls_wanted) = watch::channel(BTreeSet::new());
         let state = Arc::new(Mutex::new(WatchState::default()));
         let current = state.clone();
         let (candidate, update_routes) = watch::channel::<Option<Arc<UpdateRoute>>>(None);
@@ -930,6 +939,8 @@ impl Phone {
                                     session_usage: session_usage_wanted.clone(),
                                     task_usage: (!notifications_only)
                                         .then(|| task_usage_wanted.clone()),
+                                    issue_pulls: (!notifications_only)
+                                        .then(|| issue_pulls_wanted.clone()),
                                 },
                                 notifications_only,
                                 |shown| {
@@ -982,7 +993,8 @@ impl Phone {
                                     }
                                     let sessions = shown.entries();
                                     let projects = sessions::bot_projects(shown.work());
-                                    let board = issues::board(shown.work());
+                                    let board =
+                                        issues::board(shown.work(), shown.reads_linked_pulls);
                                     let usage = usage::accounts(shown.work());
                                     let session_account =
                                         shown.session_account().map(SessionAccount::from);
@@ -1117,6 +1129,7 @@ impl Phone {
             usage_shown,
             session_usage_shown,
             task_usage_shown,
+            issue_pulls_shown,
             update_routes,
             state,
         }))

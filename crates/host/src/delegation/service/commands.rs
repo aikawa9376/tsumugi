@@ -15,6 +15,8 @@ use crate::delegation::{Code, Error, Result, Session, protocol};
 use crate::local_issues::{IssueQueue, TaskLaunch};
 use crate::starting::Stage;
 
+pub(super) mod pull_request;
+
 /// Save an issue for a directory, or as a task of the project the caller
 /// names or whose task's folder the directory is in.
 pub(super) async fn create_local_issue(
@@ -217,13 +219,17 @@ pub(super) async fn local_issues(
         let dir = caller.cwd.join(dir);
         tsumugi_sys::fs::canonicalize(&dir).unwrap_or(dir)
     });
-    let (project, all) = context
+    let (project, all, links) = context
         .call(move |store| {
             let project = asked
                 .project
                 .map(|named| store.project_named(&named).map(|p| p.id))
                 .transpose()?;
-            Ok((project, store.numbered_local_issues()?))
+            Ok((
+                project,
+                store.numbered_local_issues()?,
+                store.linked_pulls()?,
+            ))
         })
         .await?;
     let mut listed: Vec<&(u64, tsumugi_model::LocalIssue)> = all
@@ -238,7 +244,7 @@ pub(super) async fn local_issues(
     listed.sort_by_key(|(_, issue)| issue.priority);
     let issues: Vec<Value> = listed
         .into_iter()
-        .map(|(number, issue)| crate::local_issues::view(*number, issue, &all))
+        .map(|(number, issue)| issue_with_pulls(*number, issue, &all, links.get(&issue.id)))
         .collect();
     Ok(serde_json::json!({"issues": issues}))
 }
@@ -248,13 +254,32 @@ pub(super) async fn local_issue(
     context: &Context,
     asked: protocol::LocalIssueName,
 ) -> Result<Value> {
-    let (number, issue, all) = context
+    let (number, issue, all, mut links) = context
         .call(move |store| {
             let (number, issue) = store.local_issue_named(&asked.issue)?;
-            Ok((number, issue, store.numbered_local_issues()?))
+            Ok((
+                number,
+                issue,
+                store.numbered_local_issues()?,
+                store.linked_pulls()?,
+            ))
         })
         .await?;
-    Ok(serde_json::json!({"issue": crate::local_issues::view(number, &issue, &all)}))
+    let pulls = links.remove(&issue.id);
+    Ok(serde_json::json!({"issue": issue_with_pulls(number, &issue, &all, pulls.as_ref())}))
+}
+
+fn issue_with_pulls(
+    number: u64,
+    issue: &tsumugi_model::LocalIssue,
+    all: &[(u64, tsumugi_model::LocalIssue)],
+    pulls: Option<&Vec<tsumugi_model::github::LinkedPull>>,
+) -> Value {
+    let mut view = crate::local_issues::view(number, issue, all);
+    if let Some(pulls) = pulls {
+        view["linked_pulls"] = serde_json::json!(pulls);
+    }
+    view
 }
 
 /// Change an issue's priority or the issues it follows. It starts nothing,

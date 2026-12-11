@@ -17,6 +17,7 @@ Tsumugi の機能を「どう操作すればできるか」を中心にまとめ
 | [ターミナルとブラウザー](terminals.md) | シェル、Neovim、浮動ターミナル、ブラウザー、CLI からの操作 |
 | [Git と worktree](git.md) | 詳細パネルの Changes と Log、コミット・push・PR、worktree の作成・マージ・掃除、AI アクション |
 | [差分レビューと GitHub](review.md) | 差分タブ、行コメントを送る、エージェントのメモ、PR・issue の操作 |
+| [Finish work with a draft pull request](pull-request-workflow.md) | Set workplace rules and a gate, review a draft, and hand it to the team |
 | [プロジェクトとタスク](projects.md) | プロジェクトの作り方、ツリーの構成、タスク（リーダー・worktree・終わり方・フォルダーの掃除）、ローカル issue（優先度・順序・試行）、主チェックアウトでの確認、エージェントにタスクを始めてもらう |
 | [ボット](bots.md) | ボットの作成、`SOUL.md` / `MEMORY.md`、ロール、メモリの整理、ボット同士の相談、Home Chat、コネクター（Slack・Google Workspace）、Slack の DM と GitHub レビューからの呼び出し、`tsumugi bot` |
 | [エージェントの連携](agents.md) | エージェントが使える道具、セッションがセッションを開く、タイムライン、返事待ち、ローカル issue、リーダー、ゲート、スケジュール、リソース、保存コマンド、スキル |

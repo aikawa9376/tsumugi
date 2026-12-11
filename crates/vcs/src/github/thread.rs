@@ -6,10 +6,10 @@ use base64::Engine;
 use serde::Deserialize;
 use tsumugi_model::github::{
     Check, Did, FileChange, Image, Item, Label, Listing, Merge, Method, Methods, Outcome, Post,
-    Pull, REACTIONS, Reaction, Review, ReviewThread, Status, Thread,
+    Pull, REACTIONS, Reaction, ReviewThread, Status, Thread,
 };
 
-use super::{reason, remote};
+use super::{reason, remote, review_of};
 use crate::{Error, run};
 
 /// The most bytes of images a thread carries, short enough of the largest
@@ -129,6 +129,9 @@ async fn graphql(root: &Path, owner: &str, name: &str, number: u64) -> Result<St
 /// viewed, and the comments on lines among the rest said, oldest first.
 fn merge(thread: &mut Thread, texts: &mut Vec<Text>, graph: Graph) {
     thread.pull_id = graph.id;
+    if let Some(pull) = &mut thread.item.pull {
+        pull.review = graph.merge.review;
+    }
     thread.merge = Some(graph.merge);
     thread.open_review_threads = graph.open_review_threads;
     for file in &mut thread.files {
@@ -218,6 +221,12 @@ fn read(
         changed_files: u64,
         #[serde(default)]
         requested_reviewers: Vec<User>,
+        #[serde(default)]
+        requested_teams: Vec<ReviewTeam>,
+    }
+    #[derive(Deserialize)]
+    struct ReviewTeam {
+        slug: String,
     }
     #[derive(Deserialize)]
     struct Written {
@@ -307,7 +316,12 @@ fn read(
                 additions: p.additions,
                 deletions: p.deletions,
                 changed_files: p.changed_files,
-                requested: p.requested_reviewers.into_iter().map(|r| r.login).collect(),
+                requested: p
+                    .requested_reviewers
+                    .into_iter()
+                    .map(|r| r.login)
+                    .chain(p.requested_teams.into_iter().map(|team| team.slug))
+                    .collect(),
                 ..Default::default()
             }),
         },
@@ -520,12 +534,7 @@ fn graph(out: &str) -> Result<Graph, String> {
             _ => Status::Unknown,
         },
         conflicting: pull.mergeable.as_deref() == Some("CONFLICTING"),
-        review: match pull.review.as_deref() {
-            Some("REVIEW_REQUIRED") => Some(Review::Required),
-            Some("CHANGES_REQUESTED") => Some(Review::ChangesRequested),
-            Some("APPROVED") => Some(Review::Approved),
-            _ => None,
-        },
+        review: review_of(pull.review.as_deref()),
         auto: pull.auto.and_then(|a| method_of(&a.method)),
         methods,
         permission,
@@ -919,6 +928,7 @@ fn mime(content_type: &str) -> Option<&'static str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use tsumugi_model::github::Review;
 
     const PULL_ISSUE: &str = r#"{
         "number": 7, "title": "Fix the parser", "html_url": "https://github.com/o/r/pull/7",

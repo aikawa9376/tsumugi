@@ -5,7 +5,9 @@ use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
 use tsumugi_model::PullState;
-use tsumugi_model::github::{Checks, Counts, Item, Label, Listing, Pull, Read, Review};
+use tsumugi_model::github::{
+    Checks, Counts, Item, Label, LinkedPull, Listing, Pull, PullKey, PullStage, Read, Review,
+};
 
 use crate::{Error, run};
 
@@ -66,6 +68,100 @@ pub async fn list(root: &Path, slug: &str, listing: Listing) -> Read {
         Err(Error::Failed { stderr, .. }) => Err(reason(&stderr)),
         Err(e) => Err(e.to_string()),
     }
+}
+
+const PULL_SUMMARY_FIELDS: &str = "number,title,url,state,isDraft,reviewDecision,reviewRequests";
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct PullSummary {
+    number: u64,
+    title: String,
+    url: String,
+    state: String,
+    is_draft: bool,
+    review_decision: Option<String>,
+    review_requests: Vec<Requested>,
+}
+
+#[derive(Deserialize)]
+struct Requested {
+    login: Option<String>,
+    name: Option<String>,
+}
+
+fn review_of(decision: Option<&str>) -> Option<Review> {
+    match decision {
+        Some("REVIEW_REQUIRED") => Some(Review::Required),
+        Some("CHANGES_REQUESTED") => Some(Review::ChangesRequested),
+        Some("APPROVED") => Some(Review::Approved),
+        _ => None,
+    }
+}
+
+impl PullSummary {
+    fn link(self, slug: &str) -> Result<LinkedPull, String> {
+        let state = match self.state.as_str() {
+            "OPEN" => PullState::Open,
+            "MERGED" => PullState::Merged,
+            "CLOSED" => PullState::Closed,
+            _ => return Err(format!("unknown pull request state: {}", self.state)),
+        };
+        let requested = self
+            .review_requests
+            .iter()
+            .any(|r| r.login.is_some() || r.name.is_some());
+        Ok(LinkedPull {
+            key: PullKey {
+                repository: slug.into(),
+                number: self.number,
+            },
+            title: self.title,
+            url: self.url,
+            stage: Some(PullStage::of(
+                state,
+                self.is_draft,
+                review_of(self.review_decision.as_deref()),
+                requested,
+            )),
+            stale: false,
+        })
+    }
+}
+
+/// Refresh a linked pull request by number when the open listing does not cover it.
+pub async fn read_linked_pull(key: &PullKey) -> Result<LinkedPull, String> {
+    read_linked_pull_with("gh", key).await
+}
+
+async fn read_linked_pull_with(gh: &str, key: &PullKey) -> Result<LinkedPull, String> {
+    let out = run(
+        gh,
+        &[
+            "pr",
+            "view",
+            &key.number.to_string(),
+            "--repo",
+            &key.repository,
+            "--json",
+            PULL_SUMMARY_FIELDS,
+        ],
+        None,
+    )
+    .await
+    .map_err(|error| match error {
+        Error::Failed { stderr, .. } => reason(&stderr),
+        e => e.to_string(),
+    })?;
+    let pull: PullSummary =
+        serde_json::from_str(&out).map_err(|e| format!("gh printed what cannot be read: {e}"))?;
+    if pull.number != key.number {
+        return Err(format!(
+            "gh returned pull request #{} instead of #{}",
+            pull.number, key.number
+        ));
+    }
+    pull.link(&key.repository)
 }
 
 /// How many pull requests and issues the repository `slug` has open, asked
@@ -413,11 +509,6 @@ fn items(out: &str) -> Read {
         title: String,
     }
     #[derive(Deserialize)]
-    struct Requested {
-        login: Option<String>,
-        name: Option<String>,
-    }
-    #[derive(Deserialize)]
     struct Check {
         name: Option<String>,
         context: Option<String>,
@@ -507,12 +598,7 @@ fn items(out: &str) -> Read {
                 additions: l.additions,
                 deletions: l.deletions,
                 changed_files: l.changed_files,
-                review: match l.review_decision.as_deref() {
-                    Some("REVIEW_REQUIRED") => Some(Review::Required),
-                    Some("CHANGES_REQUESTED") => Some(Review::ChangesRequested),
-                    Some("APPROVED") => Some(Review::Approved),
-                    _ => None,
-                },
+                review: review_of(l.review_decision.as_deref()),
                 requested: l
                     .review_requests
                     .into_iter()
@@ -541,6 +627,37 @@ fn reason(stderr: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_linked_pull_is_read_by_number_after_leaving_the_open_listing() {
+        let dir = tempfile::tempdir().unwrap();
+        let gh = dir.path().join("gh");
+        let key = PullKey {
+            repository: "org/api".into(),
+            number: 42,
+        };
+        for (state, stage) in [("MERGED", PullStage::Merged), ("CLOSED", PullStage::Closed)] {
+            crate::testing::program(
+                &gh,
+                &format!(
+                    r#"#!/bin/sh
+[ "$1 $2 $3 $4 $5" = "pr view 42 --repo org/api" ] || exit 1
+echo '{{"number":42,"title":"Deliver","url":"https://github.com/org/api/pull/42","state":"{state}","isDraft":true,"reviewDecision":"APPROVED","reviewRequests":[{{"name":"team"}}]}}'
+"#
+                ),
+            );
+            let read = read_linked_pull_with(gh.to_str().unwrap(), &key)
+                .await
+                .unwrap();
+            assert_eq!((read.key, read.stage), (key.clone(), Some(stage)));
+        }
+        crate::testing::program(&gh, "#!/bin/sh\necho offline >&2\nexit 1");
+        assert_eq!(
+            read_linked_pull_with(gh.to_str().unwrap(), &key).await,
+            Err("offline".into())
+        );
+    }
 
     #[test]
     fn pull_requests_of_every_state_are_read_with_the_commit_they_end_at() {

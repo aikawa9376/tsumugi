@@ -703,7 +703,29 @@ impl Store {
         Ok(())
     }
 
+    /// Tasks with a leader which Tsumugi ended and which the terminal host
+    /// no longer lists. Check their repositories before settling their state.
+    pub(crate) fn ending_tasks(&self, sessions: &[Session]) -> Result<Vec<LocalIssue>> {
+        let mut ending = Vec::new();
+        for issue in self.local_issue_records()?.iter().filter(|issue| {
+            issue.project.is_some()
+                && matches!(
+                    issue.state,
+                    LocalIssueState::Starting | LocalIssueState::Running | LocalIssueState::Waiting
+                )
+                && !sessions
+                    .iter()
+                    .any(|session| session.delegation == issue.record && issue.record.is_some())
+        }) {
+            if self.left(issue.record)? == Left::Ended {
+                ending.push(issue.clone());
+            }
+        }
+        Ok(ending)
+    }
+
     /// Follow only a successful terminal listing; an unavailable host proves nothing.
+    #[cfg(test)]
     pub fn follow_local_issues(&mut self, sessions: &[Session]) -> Result<()> {
         self.follow_local_issues_judging(sessions, None)
     }
@@ -711,11 +733,23 @@ impl Store {
     /// [`Self::follow_local_issues`], with `replies` the sessions whose turn
     /// that ended waits for the user's reply, as the host judged them; none
     /// when it did not, which leaves every turn that ended waiting.
+    #[cfg(test)]
     pub fn follow_local_issues_judging(
         &mut self,
         sessions: &[Session],
         replies: Option<&BTreeSet<String>>,
     ) -> Result<()> {
+        self.follow_local_issues_finishing(sessions, replies, None)
+    }
+
+    pub(crate) fn follow_local_issues_finishing(
+        &mut self,
+        sessions: &[Session],
+        replies: Option<&BTreeSet<String>>,
+        handoffs: Option<&crate::local_issues::pulls::Completions>,
+    ) -> Result<()> {
+        use crate::local_issues::pulls::Completion;
+
         for issue in self.local_issue_records()?.iter() {
             let (mut current, mut record) = (issue.state, issue.record);
             if let Some(leader) = restarted_leader(issue, sessions)
@@ -753,7 +787,7 @@ impl Store {
                 issue.project.is_some(),
                 replies,
             );
-            let state = if let Some(id) = record
+            let mut state = if let Some(id) = record
                 && sessions
                     .iter()
                     .any(|session| session.delegation == Some(id))
@@ -763,13 +797,32 @@ impl Store {
             } else {
                 state
             };
-            let error = match (error, left) {
+            let mut error = match (error, left) {
                 (Some(error), Left::Lost) => Some(match self.exit_tail(record)? {
                     Some(tail) => format!("{error}. Its screen last showed: {tail}"),
                     None => error.to_owned(),
                 }),
                 (error, _) => error.map(str::to_owned),
             };
+            if left == Left::Ended
+                && issue.project.is_some()
+                && matches!(state, LocalIssueState::Done | LocalIssueState::Failed)
+                && let Some(handoffs) = handoffs
+            {
+                match handoffs.get(&issue.id) {
+                    Some(Completion::Merge) => {}
+                    Some(Completion::HandedOff) => {
+                        state = LocalIssueState::Done;
+                        error = None;
+                    }
+                    Some(Completion::Missing(why)) => {
+                        state = LocalIssueState::Failed;
+                        error = Some(why.clone());
+                    }
+                    // A session ending after this pass's checks is read next time.
+                    None => continue,
+                }
+            }
             self.connection.execute(
                 "UPDATE local_issues SET state = ?2, error = ?3, worked = ?4
                  WHERE id = ?1 AND (state IS NOT ?2 OR error IS NOT ?3 OR worked IS NOT ?4
@@ -2020,6 +2073,81 @@ mod tests {
         assert_eq!(ended(super::Left::Ended, true), State::Done);
         assert_eq!(ended(super::Left::Lost, true), State::Failed);
         assert_eq!(ended(super::Left::Not, true), State::Waiting);
+    }
+
+    #[test]
+    fn a_task_keeps_working_after_a_handoff_and_its_end_controls_the_dependent_queue() {
+        use crate::local_issues::pulls::Completion;
+        use tsumugi_model::github::{LinkedPull, PullKey, PullStage};
+
+        let directory = tempfile::tempdir().unwrap();
+        let mut store = Store::open(&directory.path().join("state.sqlite3")).unwrap();
+        store.create_project("p1", "EC", "").unwrap();
+        let make_task = |title| NewLocalIssue {
+            project: Some("p1".into()),
+            ..issue(&format!("/tasks/{title}"), title)
+        };
+        let done = make_task("Delivered");
+        let missed = make_task("Undelivered");
+        let next = NewLocalIssue {
+            after: vec![done.id.clone()],
+            ..make_task("Follow-up")
+        };
+        for task in [&done, &missed, &next] {
+            queue(&mut store, task.clone());
+        }
+        let claimed = store.claim_local_issues().unwrap();
+        assert_eq!(claimed.len(), 2);
+        let (first, _) = store
+            .register(crate::delegation::store::tests::new(None, "first"))
+            .unwrap();
+        let (second, _) = store
+            .register(crate::delegation::store::tests::new(None, "second"))
+            .unwrap();
+        store.attach_local_issue(&done.id, first).unwrap();
+        store.attach_local_issue(&missed.id, second).unwrap();
+        let draft = LinkedPull {
+            key: PullKey {
+                repository: "org/api".into(),
+                number: 1,
+            },
+            title: "Deliver".into(),
+            url: "https://github.com/org/api/pull/1".into(),
+            stage: Some(PullStage::Draft),
+            stale: false,
+        };
+        store
+            .keep_linked_pull(&done.id, "/api".as_ref(), "feature", "abc", &draft)
+            .unwrap();
+        assert!(
+            store
+                .local_issue_named(&done.id)
+                .unwrap()
+                .1
+                .state
+                .is_active()
+        );
+        assert!(store.claim_local_issues().unwrap().is_empty());
+        store.end(first).unwrap();
+        store.end(second).unwrap();
+        let error = "Missing pull request handoff: api".to_string();
+        let settlements = [
+            (done.id.clone(), Completion::HandedOff),
+            (missed.id.clone(), Completion::Missing(error.clone())),
+        ]
+        .into();
+        store
+            .follow_local_issues_finishing(&[], None, Some(&settlements))
+            .unwrap();
+        assert_eq!(
+            store.local_issue_named(&done.id).unwrap().1.state,
+            State::Done
+        );
+        let failed = store.local_issue_named(&missed.id).unwrap().1;
+        assert_eq!(failed.state, State::Failed);
+        assert_eq!(failed.error, Some(error));
+        assert_eq!(store.linked_pulls().unwrap()[&done.id], [draft]);
+        assert_eq!(store.claim_local_issues().unwrap()[0].id, next.id);
     }
 
     #[test]

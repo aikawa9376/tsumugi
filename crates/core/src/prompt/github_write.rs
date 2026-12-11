@@ -172,6 +172,8 @@ pub enum Act {
     Write(Write),
     /// Write once the user has answered yes to the question about it.
     Ask(Write),
+    /// Ask for the names of the reviewers before preparing a write.
+    Reviewers,
 }
 
 /// What `key` comes to in the tab of `thread`, with the card numbered
@@ -202,6 +204,10 @@ pub fn act(key: Github, thread: &Thread, selected: Option<usize>) -> Result<Act,
         Github::Merge(_) | Github::AutoMerge | Github::Close | Github::Ready => {
             Act::Ask(crate::pull_change::plan(key, thread)?)
         }
+        Github::Reviewers => {
+            crate::pull_change::may_request_reviewers(thread)?;
+            Act::Reviewers
+        }
         Github::Resolve => {
             let on = card()?
                 .thread
@@ -229,6 +235,15 @@ pub fn act(key: Github, thread: &Thread, selected: Option<usize>) -> Result<Act,
 pub(crate) fn ask(state: &mut ViewState, write: Write) -> Vec<Effect> {
     match subject(state.content.active()) {
         Some((environment, repository, Listing::Pulls, number)) => {
+            if let Write::Reviewers { add } = &write
+                && (!crate::pull_change::supports_handoff(&state.hosts, &environment)
+                    || add.is_empty()
+                    || !add
+                        .iter()
+                        .all(|name| crate::pull_change::named_reviewer(name)))
+            {
+                return Vec::new();
+            }
             state.overlays.confirm = Some(crate::overlay::confirm::Ask::PullWrite {
                 environment,
                 repository,
@@ -876,6 +891,66 @@ mod tests {
             let no = step(&mut state, Msg::ConfirmAnswer(false));
             assert_eq!(writes(&no), []);
             assert_eq!(state.overlays.confirm, None);
+        }
+
+        #[test]
+        fn marking_ready_asks_and_only_yes_sends_the_ready_write() {
+            let mut state = shown(Listing::Pulls);
+            let ready = Write::Draft { draft: false };
+            assert!(writes(&step(&mut state, Msg::GitHubAsk(ready.clone()))).is_empty());
+            let (_, title, _, _) = state.overlays.confirm.as_ref().unwrap().dialog();
+            assert_eq!(title, "Mark PR #7 ready for review?");
+            assert!(writes(&step(&mut state, Msg::ConfirmAnswer(false))).is_empty());
+            step(&mut state, Msg::GitHubAsk(ready.clone()));
+            assert_eq!(
+                writes(&step(&mut state, Msg::ConfirmAnswer(true))),
+                [(&ready, false)]
+            );
+        }
+
+        #[test]
+        fn named_reviewers_are_confirmed_and_older_hosts_cannot_send_them() {
+            let mut state = shown(Listing::Pulls);
+            let request = Write::Reviewers {
+                add: vec!["alice".into(), "org/team".into()],
+            };
+            state.hosts.own_mut().link = crate::host::Link::Ready {
+                version: tsumugi_protocol::WORKTREE_PIN,
+            };
+            assert!(writes(&step(&mut state, Msg::GitHubAsk(request.clone()))).is_empty());
+            assert!(state.overlays.confirm.is_none());
+
+            state.hosts.own_mut().link = crate::host::Link::Ready {
+                version: tsumugi_protocol::PULL_REQUEST_HANDOFF,
+            };
+            step(&mut state, Msg::GitHubAsk(Write::Reviewers { add: vec![] }));
+            assert!(state.overlays.confirm.is_none());
+            assert!(writes(&step(&mut state, Msg::GitHubAsk(request.clone()))).is_empty());
+            let (_, title, body, _) = state.overlays.confirm.as_ref().unwrap().dialog();
+            assert!(title.contains("PR #7"));
+            assert!(body.contains("alice") && body.contains("org/team"));
+            assert!(writes(&step(&mut state, Msg::ConfirmAnswer(false))).is_empty());
+            step(&mut state, Msg::GitHubAsk(request.clone()));
+            assert_eq!(
+                writes(&step(&mut state, Msg::ConfirmAnswer(true))),
+                [(&request, false)]
+            );
+            let reloaded = step(
+                &mut state,
+                Msg::GitHubWritten {
+                    environment: crate::testing::here(),
+                    repository: "/r".into(),
+                    listing: Listing::Pulls,
+                    number: 7,
+                },
+            );
+            assert!(reloaded.iter().any(|effect| matches!(
+                effect,
+                Effect::Viewer {
+                    action: crate::viewers::ViewerAction::Reload,
+                    ..
+                }
+            )));
         }
 
         #[test]

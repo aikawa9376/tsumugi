@@ -42,6 +42,7 @@ async fn readiness_reads_the_gate_verdict_for_the_repository_and_commit_after_a_
         ..passing("abc")
     };
     assert_eq!(gate.status(root.path(), &checked), Ok(GateStatus::NeverRun));
+    assert!(gate.require_pass(root.path(), &checked).is_err());
     keep_status(root.path(), &checked, &Ok(failed)).unwrap();
     assert_eq!(
         Gate::default().status(root.path(), &checked),
@@ -51,9 +52,11 @@ async fn readiness_reads_the_gate_verdict_for_the_repository_and_commit_after_a_
     );
     for other in [key("abcd"), other_repository] {
         assert_eq!(gate.status(root.path(), &other), Ok(GateStatus::NeverRun));
+        assert!(gate.require_pass(root.path(), &other).is_err());
     }
     keep_status(root.path(), &checked, &Ok(passing("abc"))).unwrap();
     assert_eq!(gate.status(root.path(), &checked), Ok(GateStatus::Passed));
+    assert!(Gate::default().require_pass(root.path(), &checked).is_ok());
 }
 
 #[tokio::test]
@@ -74,6 +77,11 @@ async fn readiness_reads_an_active_rerun_over_the_previous_gate_verdict() {
     let check = async {
         started.notified().await;
         assert_eq!(gate.status(root.path(), &checked), Ok(GateStatus::Running));
+        assert!(
+            gate.require_pass(root.path(), &checked)
+                .unwrap_err()
+                .contains("still active")
+        );
         release.notify_one();
     };
     let (answer, _) = tokio::join!(run, check);

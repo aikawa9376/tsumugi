@@ -81,6 +81,21 @@ settings, a command written there as a shell would split it.
 Agents holds the [profiles](#profiles). Programs holds the shell and Neovim
 options.
 
+### How work finishes
+
+Set `finish` to `merge` or `pull_request` in the work host's `settings.toml`.
+Each `[[finish.repositories]]` names a repository by `path`, the path of its
+primary checkout, as a gate does. Each `[[finish.projects]]` names a project
+by `project`, its id as shown by `tsumugi project list --json`.
+
+A repository's choice takes precedence over the default of the project
+whose task is working on it. A session outside a project task uses the
+repository choice alone. With neither applicable choice, including in a
+settings file written before these tables existed, the host uses `merge`.
+The work host reads the user's settings to decide whether it may
+[open a draft](opening-sessions.md#opening-a-draft-pull-request) for an agent.
+A configured gate must pass before the work host publishes the change.
+
 ### Agent setups in the Settings window
 
 Under Agents the sidebar lists every profile, marking the one new sessions
@@ -483,3 +498,13 @@ its reader quits is shown live. One that quits as it starts, as a
 broken configuration makes it, or cannot be started is tried again after a
 wait that grows while it keeps failing, the status line saying so; fixing
 the configuration is enough to bring it back, without restarting Tsumugi.
+
+## Tests
+
+- a repository's finish choice overrides a project default, including
+  an explicit merge in a project finishing by pull request
+- a task takes its own project's default when its repository has no override
+- the repository choice is read by primary checkout and the project choice
+  by id, so renaming the project keeps its choice
+- a session outside a task cannot take a project's opt-in
+- settings from before finish choices keep work finishing by merge

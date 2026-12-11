@@ -380,6 +380,8 @@ fn IssueRow(
     let original_title = issue.title.clone();
     let original_body = issue.body.clone();
     let state = issue.standing();
+    let pulls =
+        tsumugi_core::tree::issue_pulls(app.hosts.read().work(&environment), &issue.id).to_vec();
     let left: Vec<String> = issue
         .orphaned()
         .into_iter()
@@ -447,6 +449,7 @@ fn IssueRow(
                 "{issue.dir.display()}"
                 if let Some(schedule) = from_schedule { " · from schedule {schedule}" }
             }
+            crate::pull_links::PullLinks { environment: environment.clone(), pulls, close_sheet: true }
             if !usage.is_empty() {
                 dl { class: "local-issue-consumption",
                     for (label, value) in usage {

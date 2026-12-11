@@ -11,6 +11,33 @@ pub async fn head(dir: &Path) -> Result<String> {
     Ok(out.trim().to_string())
 }
 
+/// Whether the named commit is an ancestor of or equal to the other one.
+pub async fn reaches(dir: &Path, from: &str, to: &str) -> bool {
+    crate::git::git(dir, &["merge-base", "--is-ancestor", "--", from, to])
+        .await
+        .is_ok()
+}
+
+/// The full commit on the named local branch, if it exists.
+pub async fn branch_head(dir: &Path, branch: &str) -> Result<Option<String>> {
+    let reference = format!("refs/heads/{branch}");
+    let refs = crate::git::git(
+        dir,
+        &[
+            "for-each-ref",
+            "--format=%(refname) %(objectname)",
+            "--",
+            &reference,
+        ],
+    )
+    .await
+    .map_err(|e| e.to_string())?;
+    Ok(refs
+        .lines()
+        .filter_map(|line| line.split_once(' '))
+        .find_map(|(name, head)| (name == reference).then(|| head.to_owned())))
+}
+
 /// Puts the gate worktree of the repository whose primary checkout is
 /// `primary` at `path` on `commit`: made detached when it is not there, else
 /// moved. Files the commit tracks are reset and untracked ones that are not

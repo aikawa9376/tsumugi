@@ -298,6 +298,18 @@ impl Served {
                         }));
                         continue;
                     }
+                    if negotiated < Some(tsumugi_protocol::PULL_REQUEST_HANDOFF)
+                        && requests_reviewers(&ask)
+                    {
+                        let _ = out.send(encode(&Event::Answer {
+                            asked,
+                            answer: Answer::Failed {
+                                text: "requesting reviewers requires pull request handoff support"
+                                    .into(),
+                            },
+                        }));
+                        continue;
+                    }
                     match *ask {
                         Ask::PhoneLogin(request) => {
                             let service = self.phone_login.clone();
@@ -475,6 +487,20 @@ fn outbox(windows: &Windows) -> crate::watch::Outbox {
             let _ = out.send(encode(&event));
         }
     })
+}
+
+fn requests_reviewers(ask: &Ask) -> bool {
+    match ask {
+        Ask::GitHubWrite {
+            write: tsumugi_model::github::Write::Reviewers { .. },
+            ..
+        } => true,
+        Ask::Apply { request, .. } => match &**request {
+            Request::Ask { ask, .. } => requests_reviewers(ask),
+            _ => false,
+        },
+        _ => false,
+    }
 }
 
 #[cfg(test)]

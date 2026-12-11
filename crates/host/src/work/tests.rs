@@ -2213,3 +2213,63 @@ fn consumption_patches_keep_the_old_conversation_shape_and_show_tasks_only_in_si
         ]
     );
 }
+
+#[test]
+fn old_peers_neither_receive_linked_pull_changes_nor_create_refresh_demand() {
+    use tsumugi_model::github::{LinkedPull, PullKey, PullStage};
+    use tsumugi_protocol::{LinkedPullSight, PULL_REQUEST_HANDOFF, WORKTREE_PIN};
+
+    let mut host = Host::default();
+    let key = PullKey {
+        repository: "org/repo".into(),
+        number: 3,
+    };
+    let mut link = LinkedPull {
+        key: key.clone(),
+        title: "Draft".into(),
+        url: "https://github.com/org/repo/pull/3".into(),
+        stage: Some(PullStage::Draft),
+        stale: false,
+    };
+    host.record([
+        TreeChange::LocalIssues {
+            issues: vec![an_issue("task", false)],
+        },
+        TreeChange::LinkedPulls {
+            issues: [("task".into(), vec![link.clone()])].into(),
+        },
+    ]);
+    for (window, version) in [(A, WORKTREE_PIN), (B, PULL_REQUEST_HANDOFF)] {
+        let opened = host.handle(window, hello(&[version.0]));
+        let Event::Snapshot(work) = &opened[1].1 else {
+            panic!("no snapshot");
+        };
+        assert_eq!(
+            work.tree.local_issues[0].state,
+            tsumugi_model::LocalIssueState::Done
+        );
+        assert_eq!(work.tree.linked_pulls.is_empty(), window == A);
+        host.handle(
+            window,
+            Request::Watch(Box::new(Sight {
+                linked_pulls: LinkedPullSight {
+                    pulls: [key.clone()].into(),
+                    overview: true,
+                },
+                ..Default::default()
+            })),
+        );
+    }
+    assert!(host.windows[&A].seen.sight.linked_pulls.is_empty());
+    assert!(!host.windows[&B].seen.sight.linked_pulls.is_empty());
+    link.stage = Some(PullStage::Closed);
+    let sent = host.record([TreeChange::LinkedPulls {
+        issues: [("task".into(), vec![link])].into(),
+    }]);
+    assert_eq!(sent.len(), 1);
+    assert_eq!(sent[0].0, B);
+    assert_eq!(
+        host.windows[&B].work.tree().local_issues[0].state,
+        tsumugi_model::LocalIssueState::Done
+    );
+}

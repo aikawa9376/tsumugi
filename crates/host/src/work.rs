@@ -196,11 +196,16 @@ struct Shown {
     reads_permission: bool,
     reads_session_usage: bool,
     reads_question: bool,
+    reads_linked_pulls: bool,
 }
 
 impl Shown {
     /// What a window that speaks `version` is first sent.
     fn new(mut work: Work, version: Version) -> Self {
+        let reads_linked_pulls = version >= tsumugi_protocol::PULL_REQUEST_HANDOFF;
+        if !reads_linked_pulls {
+            work.0.tree.linked_pulls.clear();
+        }
         let reads_tidy = version >= TIDY_SCHEDULE;
         let reads_bot_schedules = version >= tsumugi_protocol::BOT_SCHEDULE;
         readable_schedules(&mut work.0.tree.schedules, reads_tidy, reads_bot_schedules);
@@ -238,6 +243,7 @@ impl Shown {
             reads_permission,
             reads_session_usage: version >= tsumugi_protocol::SESSION_USAGE,
             reads_question,
+            reads_linked_pulls,
             ..Self::default()
         }
     }
@@ -591,6 +597,9 @@ impl Host {
         if !shown.reads_session_usage {
             sight.task_usage = None;
         }
+        if !shown.reads_linked_pulls {
+            sight.linked_pulls = Default::default();
+        }
         let was = &shown.seen.sight;
         if was.session != sight.session
             || was.overview != sight.overview
@@ -838,9 +847,14 @@ impl Host {
         let reads_permission = shown.reads_permission;
         let reads_session_usage = shown.reads_session_usage;
         let reads_question = shown.reads_question;
+        let reads_linked_pulls = shown.reads_linked_pulls;
         let work = &mut shown.work;
         let changes: Vec<Change> = changes
             .into_iter()
+            .filter(|change| {
+                reads_linked_pulls
+                    || !matches!(change, Change::Tree(TreeChange::LinkedPulls { .. }))
+            })
             .filter(|change| {
                 reads_suggestions
                     || !matches!(change, Change::Details(DetailsChange::Suggestions { .. }))
@@ -1029,6 +1043,7 @@ fn common(change: &Change) -> bool {
                 | TreeChange::Failing { .. }
                 | TreeChange::GitHub { .. }
                 | TreeChange::LocalIssues { .. }
+                | TreeChange::LinkedPulls { .. }
                 | TreeChange::Projects { .. }
                 | TreeChange::Syncs { .. }
                 | TreeChange::Resources { .. }
@@ -1057,6 +1072,7 @@ fn in_sight(change: &Change, sight: &Sight) -> bool {
             | TreeChange::Failing { .. }
             | TreeChange::GitHub { .. }
             | TreeChange::LocalIssues { .. }
+            | TreeChange::LinkedPulls { .. }
             | TreeChange::Projects { .. }
             | TreeChange::Syncs { .. }
             | TreeChange::Resources { .. }

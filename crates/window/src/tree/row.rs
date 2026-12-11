@@ -541,6 +541,8 @@ pub(crate) fn TreeRow(item: Item, context: RowContext, on: RowEvents) -> Element
     let tasks = keeper.map_or(&[][..], |work| work.tree.local_issues.as_slice());
     let mut task_tip = None;
     let mut marks = IssueMarks::default();
+    let linked_pulls = tree::row_pulls(work, &it);
+    let mut pull_stage = None;
     let number = number_tag(
         &own,
         if matches!(own, Item::LocalIssue(..)) {
@@ -758,6 +760,7 @@ pub(crate) fn TreeRow(item: Item, context: RowContext, on: RowEvents) -> Element
         }
         Item::GitHubItem(_, root, listing, number) => {
             let found = tree::github(work, root).and_then(|r| r.item(*listing, *number));
+            pull_stage = found.and_then(|item| item.pull_stage(tsumugi_model::PullState::Open));
             (
                 if found.is_some_and(|i| i.draft) {
                     "github-item dim"
@@ -955,6 +958,11 @@ pub(crate) fn TreeRow(item: Item, context: RowContext, on: RowEvents) -> Element
     } else {
         kind
     };
+    let kind = if linked_pulls.is_empty() {
+        kind
+    } else {
+        format!("{kind} with-linked-pulls")
+    };
     let muted = {
         let notices = app.notices.read();
         match &own {
@@ -1142,6 +1150,9 @@ pub(crate) fn TreeRow(item: Item, context: RowContext, on: RowEvents) -> Element
             if !meta.is_empty() {
                 span { class: "list-row-meta", "{meta}" }
             }
+            if let Some(stage) = pull_stage {
+                span { class: "pull-stage", "{tsumugi_core::pull_change::stage_label(stage)}" }
+            }
             if !marks.is_empty() {
                 IssueMarksView { marks }
             }
@@ -1184,6 +1195,9 @@ pub(crate) fn TreeRow(item: Item, context: RowContext, on: RowEvents) -> Element
                         on.onclose.call(close.clone());
                     },
                 }
+            }
+            if !linked_pulls.is_empty() {
+                crate::pull_links::PullLinks { environment: it.environment().clone(), pulls: linked_pulls.into_iter().cloned().collect::<Vec<_>>() }
             }
         }
     }

@@ -7,14 +7,17 @@ use std::time::Duration;
 
 use arto_frontend::Libraries;
 use dioxus::prelude::*;
+use tsumugi_core::content::Tab;
 use tsumugi_core::msg::Msg;
 use tsumugi_core::prompt::github_write::{Act, act};
-use tsumugi_core::viewers::{Effect, MarkdownState, ViewerAction, ViewerState};
+use tsumugi_core::pull_change::{may_request_reviewers, reviewers, supports_handoff};
+use tsumugi_core::viewers::{Effect, Github, MarkdownState, ViewerAction, ViewerState};
 use tsumugi_model::EnvironmentId;
-use tsumugi_model::github::{Listing, Thread, Write};
+use tsumugi_model::github::{Listing, PullStage, Thread, Write};
 use tsumugi_protocol::{Answer, Ask};
 
 use crate::bridge::AppCtx;
+use crate::components::{Button, Dialog};
 use crate::content::WindowId;
 use crate::themes::Document;
 use crate::viewers::{
@@ -55,6 +58,7 @@ pub(crate) fn GitHubWindow(
     let mut reads = use_signal(|| 0_u64);
     // The card the keys act on, by its number among the thread's posts.
     let mut selected = use_signal(|| None::<usize>);
+    let mut entering_reviewers = use_signal(|| false);
     let last =
         use_hook(|| std::rc::Rc::new(std::cell::Cell::new(command.peek().map_or(0, |c| c.seq))));
     let slug = {
@@ -155,6 +159,7 @@ pub(crate) fn GitHubWindow(
     // A link pressed in the page is opened in the browser.
     use_hook({
         let media_id = media_id.clone();
+        let environment = environment.clone();
         let mut select = select.clone();
         move || {
             spawn(async move {
@@ -210,9 +215,33 @@ pub(crate) fn GitHubWindow(
         }
     });
 
+    let reviewers_supported =
+        listing == Listing::Pulls && supports_handoff(&app.hosts.read(), &environment);
+    let act_on_thread = {
+        let environment = environment.clone();
+        let mut select = select.clone();
+        move |key| {
+            if key == Github::Reviewers && !supports_handoff(&app.hosts.peek(), &environment) {
+                return;
+            }
+            let thread = match read.peek().as_ref() {
+                Some(Ok(thread)) => thread.clone(),
+                _ => return,
+            };
+            match act(key, &thread, *selected.peek()) {
+                Ok(Act::Select(card)) => select(card),
+                Ok(Act::Compose(aim)) => app.dispatch(Msg::GitHubCompose(aim)),
+                Ok(Act::Fix(fix)) => app.dispatch(Msg::GitHubFix(fix)),
+                Ok(Act::Write(write)) => app.dispatch(Msg::GitHubWrite(write)),
+                Ok(Act::Ask(write)) => app.dispatch(Msg::GitHubAsk(write)),
+                Ok(Act::Reviewers) => entering_reviewers.set(true),
+                Err(why) => app.notice(why),
+            }
+        }
+    };
     use_effect({
         let media_id = media_id.clone();
-        let mut select = select.clone();
+        let mut act_on_thread = act_on_thread.clone();
         move || {
             let Some(cmd) = command() else {
                 return;
@@ -222,18 +251,7 @@ pub(crate) fn GitHubWindow(
             }
             last.set(cmd.seq);
             if let ViewerAction::Github(key) = cmd.action {
-                let thread = match read.peek().as_ref() {
-                    Some(Ok(thread)) => thread.clone(),
-                    _ => return,
-                };
-                match act(key, &thread, *selected.peek()) {
-                    Ok(Act::Select(card)) => select(card),
-                    Ok(Act::Compose(aim)) => app.dispatch(Msg::GitHubCompose(aim)),
-                    Ok(Act::Fix(fix)) => app.dispatch(Msg::GitHubFix(fix)),
-                    Ok(Act::Write(write)) => app.dispatch(Msg::GitHubWrite(write)),
-                    Ok(Act::Ask(write)) => app.dispatch(Msg::GitHubAsk(write)),
-                    Err(why) => app.notice(why),
-                }
+                act_on_thread(key);
                 return;
             }
             match state.write().apply(cmd.action) {
@@ -268,12 +286,18 @@ pub(crate) fn GitHubWindow(
         ViewerState::Markdown(s) => s.zoom,
         _ => Default::default(),
     };
-    let detail = match read().as_ref() {
+    let reading = read();
+    let stage = reading
+        .as_ref()
+        .and_then(|read| read.as_ref().ok())
+        .and_then(Thread::pull_stage);
+    let open = stage.is_some_and(|stage| !matches!(stage, PullStage::Closed | PullStage::Merged));
+    let detail = match reading.as_ref() {
         None => "reading…".to_string(),
         Some(Err(why)) => why.clone(),
         Some(Ok(_)) => format!("{}%", zoom.percent()),
     };
-    let body = match (frame_doc.read().clone(), read().as_ref()) {
+    let body = match (frame_doc.read().clone(), reading.as_ref()) {
         (Some((doc, _)), _) => page_frame(
             media_id.clone(),
             box_id.clone(),
@@ -287,6 +311,14 @@ pub(crate) fn GitHubWindow(
         },
         (None, _) => rsx! {},
     };
+    let tab = Tab::GitHub {
+        environment,
+        repository,
+        listing,
+        number,
+    };
+    let mut ready = act_on_thread.clone();
+    let mut request = act_on_thread;
     rsx! {
         div { class: "win-viewer",
             div { class: "viewer",
@@ -294,7 +326,70 @@ pub(crate) fn GitHubWindow(
                 div { id: "{box_id}", class: "viewer-box", {body} }
                 div { class: "viewer-status",
                     span { class: "name", "{slug}#{number}" }
+                    if open {
+                        Button { onclick: move |_| {
+                            app.dispatch(Msg::WindowFocus(window));
+                            ready(Github::Ready);
+                        }, if stage == Some(PullStage::Draft) { "Mark ready" } else { "Convert to draft" } }
+                    }
+                    if reviewers_supported && open && stage != Some(PullStage::Draft) {
+                        Button { onclick: move |_| {
+                            app.dispatch(Msg::WindowFocus(window));
+                            request(Github::Reviewers);
+                        }, "Request reviewers" }
+                    }
                     span { "{detail}" }
+                }
+            }
+            if reviewers_supported && entering_reviewers() && app.content.read().active() == Some(&tab) {
+                ReviewerEntry {
+                    number,
+                    close: move |_| entering_reviewers.set(false),
+                    submit: move |add| {
+                        entering_reviewers.set(false);
+                        let Some(Ok(thread)) = &*read.peek() else { return };
+                        match may_request_reviewers(thread) {
+                            Ok(()) => app.dispatch(Msg::GitHubAsk(Write::Reviewers { add })),
+                            Err(why) => app.notice(why),
+                        }
+                    },
+                }
+            }
+        }
+    }
+}
+
+#[component]
+fn ReviewerEntry(
+    number: u64,
+    close: EventHandler<()>,
+    submit: EventHandler<Vec<String>>,
+) -> Element {
+    let mut text = use_signal(String::new);
+    let names = reviewers(&text());
+    let enabled = names.is_ok();
+    let enter = move || {
+        if let Ok(add) = reviewers(&text()) {
+            submit.call(add);
+        }
+    };
+    rsx! {
+        Dialog { kind: "adding-dialog", title: "Request reviewers for PR #{number}", escapes: true, onclose: close,
+            div { class: "adding-body",
+                label { class: "adding-label", r#for: "github-reviewer-names", "GitHub logins or teams" }
+                input { id: "github-reviewer-names", class: "adding-input", placeholder: "login, organization/team", value: "{text()}",
+                        onmounted: move |e| async move { let _ = e.data().set_focus(true).await; },
+                        oninput: move |e| text.set(e.value()),
+                        onkeydown: move |e: Event<KeyboardData>| {
+                            if crate::keys::of_field(&e).is_some_and(|key| key.key == "Enter") {
+                                e.prevent_default();
+                                enter();
+                            }
+                        },
+                }
+                div { class: "adding-address",
+                    Button { onclick: move |_| close.call(()), "Cancel" }
+                    Button { kind: "primary", disabled: !enabled, onclick: move |_| enter(), "Continue" }
                 }
             }
         }

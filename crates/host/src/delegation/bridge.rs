@@ -287,6 +287,11 @@ fn tools() -> Vec<Value> {
             schemars::schema_for!(super::protocol::RequestGate),
         ),
         tool(
+            "open_pull_request",
+            "Hand off committed work as a draft pull request in a repository the user opted in. From your linked worktree, or as a task leader from one of your task's added worktrees, commit and pass request_gate for that commit when there is a gate. The host pushes the checked commit and opens a draft, or returns the same open pull request on retry. Tell the user its URL and gate result. The user decides when to mark it ready and request reviewers.",
+            schemars::schema_for!(super::protocol::OpenPullRequest),
+        ),
+        tool(
             "cleanup_worktrees",
             "List the worktrees of this repository that are done with: clean, with every commit already in the main checkout and on a remote, and no session or terminal in them; and what keeps each of the others, with how much disk each takes. With `remove` it deletes those that are done with and no others; one with changes, commits no one else has or a session in it is never removed. Do it when the work of worktrees is merged, or when the user asks you to free the disk.",
             schemars::schema_for!(super::protocol::CleanupWorktrees),
@@ -445,6 +450,9 @@ fn command(name: &str, arguments: Value) -> std::result::Result<Command, String>
         }
         "sessions" => Command::Sessions(serde_json::from_value(arguments).map_err(parsed)?),
         "ports" => Command::Ports(serde_json::from_value(arguments).map_err(parsed)?),
+        "open_pull_request" => {
+            Command::OpenPullRequest(serde_json::from_value(arguments).map_err(parsed)?)
+        }
         "request_gate" => Command::RequestGate(serde_json::from_value(arguments).map_err(parsed)?),
         "cleanup_worktrees" => {
             Command::CleanupWorktrees(serde_json::from_value(arguments).map_err(parsed)?)
@@ -2127,6 +2135,7 @@ mod tests {
                 "browser_capture_stop",
                 "browser_set_device",
                 "request_gate",
+                "open_pull_request",
                 "cleanup_worktrees",
                 "merge_worktree",
                 "set_worktree_checkpoint",
@@ -2140,6 +2149,21 @@ mod tests {
                 "reset_home_chat_after_turn",
                 "models"
             ]
+        );
+    }
+
+    #[test]
+    fn an_agent_pull_request_only_has_the_draft_handoff_arguments() {
+        let asked = |arguments| command("open_pull_request", arguments);
+        let Command::OpenPullRequest(new) =
+            asked(json!({"title":"Deliver work","body":"Reviewed"})).unwrap()
+        else {
+            panic!("open_pull_request should be a draft handoff");
+        };
+        assert_eq!(new.draft, None);
+        assert_eq!(new.base, None);
+        assert!(
+            asked(json!({"title":"Deliver work","body":"Reviewed","reviewers":["alice"]})).is_err()
         );
     }
 

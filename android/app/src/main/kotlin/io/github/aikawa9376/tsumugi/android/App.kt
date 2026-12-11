@@ -140,6 +140,7 @@ internal fun App(
                         screen.machine?.let { model.replaceImage(ImageTarget.Issue(slot.key(it)), old, new) }
                     },
                     showTaskUsage = model::showTaskUsage,
+                    showIssuePulls = model::showIssuePulls,
                 ),
                 onDraft = model::edit,
                 onPickImage = { session, source -> pickImage(ImageTarget.Prompt(session), source) },

@@ -105,6 +105,10 @@ pub const READINESS: Version = Version(44);
 /// host's standings still tell a client which worktrees are locked.
 pub const WORKTREE_PIN: Version = Version(45);
 
+/// The first work protocol with linked pull requests, their refresh demand
+/// and the write to request reviewers.
+pub const PULL_REQUEST_HANDOFF: Version = Version(46);
+
 /// The versions this build speaks, oldest first.
 pub const SPOKEN: &[Version] = &[
     Version(20),
@@ -133,6 +137,7 @@ pub const SPOKEN: &[Version] = &[
     SESSION_USAGE,
     READINESS,
     WORKTREE_PIN,
+    PULL_REQUEST_HANDOFF,
 ];
 
 /// The version two peers work in: the newest both speak, or none.
@@ -437,10 +442,17 @@ fn peers_without_consumption_can_still_speak_to_the_work_host() {
 fn readiness_and_worktree_pins_extend_the_consumption_protocol() {
     assert_eq!(READINESS, Version(44));
     assert_eq!(WORKTREE_PIN, Version(45));
-    assert!(SPOKEN.ends_with(&[BOT_SCHEDULE, SESSION_USAGE, READINESS, WORKTREE_PIN]));
+    assert!(SPOKEN.ends_with(&[
+        BOT_SCHEDULE,
+        SESSION_USAGE,
+        READINESS,
+        WORKTREE_PIN,
+        PULL_REQUEST_HANDOFF
+    ]));
     let consumption = &[BOT_SCHEDULE, SESSION_USAGE];
     assert_eq!(agree(SPOKEN, consumption), Some(SESSION_USAGE));
     assert_eq!(agree(consumption, SPOKEN), Some(SESSION_USAGE));
     assert_eq!(agree(SPOKEN, &[SESSION_USAGE, READINESS]), Some(READINESS));
-    assert_eq!(agree(SPOKEN, SPOKEN), Some(WORKTREE_PIN));
+    assert_eq!(agree(SPOKEN, &[WORKTREE_PIN]), Some(WORKTREE_PIN));
+    assert_eq!(agree(SPOKEN, SPOKEN), Some(PULL_REQUEST_HANDOFF));
 }

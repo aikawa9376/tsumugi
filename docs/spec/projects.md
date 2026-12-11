@@ -49,6 +49,14 @@ tsumugi project list | show <project>  # --json for programs
 
 A project is named by its name, its id or the start of its id.
 
+### How work finishes
+
+A project's repositories can finish by merging into their main checkouts
+(`merge`) or by opening draft pull requests (`pull_request`). The work host
+takes the repository's setting, then the project's default, then `merge`
+([settings](settings.md#how-work-finishes)). A task that works in several
+repositories can finish each one's change its own way.
+
 ### Its resources
 
 A project's resources are the paths and addresses kept for the whole
@@ -130,8 +138,8 @@ change those worktrees and reports to the user what changed in each.
 A task that a session queued has a requester
 ([local issues](local-issues.md#telling-the-requester)), and its leader is told
 who in its first prompt, with how to reach it. The leader calls
-`report_done` once the work is taken in or it cannot go on, as a supervised
-worker does ([supervised workers](opening-sessions.md#supervised-workers)),
+`report_done` once the work is taken in or handed off for review, or it
+cannot go on, as a [supervised worker](opening-sessions.md#supervised-workers) does,
 and the report reaches the requester. It is not needed: the work host tells
 the requester how the task ended itself. While `[delegation] ask_opener` is on
 ([opening sessions](opening-sessions.md#settings)), a leader with a requester
@@ -161,9 +169,9 @@ A worktree a session in a task's folder or one of its worktrees asks for
 ([opening sessions](opening-sessions.md)) is made in that task's folder, on a
 branch of the task's, from the commit the session is at. The tree lists it
 under the task and it is cleared away with its branch when the task ends. Its
-branch is merged into the task's branch by the worker that asked for it; only
-the task's own worktree of a repository is merged into the repository's main
-checkout. It does not stand the task as unmerged when it stays.
+branch is merged into the task's branch by the worker that asked for it. The
+task delivers its work from the worktree added with `add_task_repository`.
+A parallel worktree left behind does not stand the task as unmerged.
 
 A task's leader waits between its turns: while its session lives, the task is
 at work. It stands as waiting only while the leader waits on the user, for a
@@ -171,10 +179,32 @@ dialog or for a reply, as the leader's session does
 ([how a session is marked](sessions.md#how-a-session-is-marked)); a leader whose
 turn ended with a report, that waits for its workers' reports, or that waits
 for its requester's answer after `ask_opener`, leaves the task
-running. The task ends when
-the leader's session does: done when it is ended from Tsumugi, by the user,
-by `task.stop` or by the leader once the user, or the task's requester, agreed to close it, failed when
-it was lost with its terminal host or its program exited on its own.
+running. The task ends when the leader's session does. Losing the session
+with its terminal host or its program exiting on its own fails the task.
+Ending it from Tsumugi finishes the task as described below. The leader
+reports the result and asks to close.
+
+### Finishing a task
+
+The leader is told how each repository finishes. It reviews the workers'
+changes and has the [gate](gate.md) run where one is set. For a repository
+that finishes by merging, the leader asks you whether to merge its worktree's
+branch into the main checkout, then merges with your agreement. For a
+repository that finishes by pull request, the leader makes sure the task
+hands off a draft through [`open_pull_request`](opening-sessions.md#opening-a-draft-pull-request)
+and reports its link and gate result. A worker can make that handoff from
+the task's worktree of the repository.
+
+A task's leader ended from Tsumugi leaves the task **Done** once each
+repository finishing by pull request has handed off its changes. A
+repository with no changes to deliver needs no pull request. Ending the
+leader before a required handoff fails the task and names each missing
+handoff, so it can be retried. The leader can stay at work to recover from
+a refused push or pull request. GitHub can still be reviewing the pull
+request after the task is done. A later merge, close or reopen on GitHub
+changes the pull request's stage independently of the task.
+
+### Worktrees left behind
 
 When a task's leader ends, whether the task finished, failed or was stopped,
 the work host clears away its worktrees, with their branches, and every
@@ -186,21 +216,22 @@ when a worktree stayed with commits the main checkout does not hold, and
 `worktree left` beside it when one stayed for another reason, with changes not
 committed, locked, detached or holding commits no remote has. They say which of
 its worktrees stayed and why. The row keeps the mark of how the task ended, and
-adds the mark of what stayed after its title. Before it ends, its
-leader asks the user whether to merge each worktree's branch into its main
-checkout, and merges those the user agrees to, so a task whose work is taken
-in ends without one. `worktree.merge` on the task's row merges what it left,
-the same way as on a worktree's row, and once that merge is made the work host
-weighs the worktree again, so one that holds nothing that would be lost no
-longer keeps its task unmerged though its folder stays. It stays so until those worktrees
-are gone, deleted by the user or by a cleanup once nothing would be lost, or
-until its leader is started again. One a session or terminal still works in
-is weighed again once nothing does, and does not stand as unmerged while it
-waits. The worktrees
-of a task at work are never cleared away for another's ending, and archiving
-a project clears away nothing. A worktree cleared away is made anew from the
-repository's current commit if the task's leader, started again, asks for its
-repository again.
+adds the mark of what stayed after its title. A worktree handed off by pull
+request shows the pull request's stage in place of `unmerged` for the
+commits handed off. It can still say why other work in it was kept. The
+same cleanup checks protect local work, including after the pull request
+is merged or closed. `worktree.merge` on the task's row merges worktrees
+that finish by merging, the same way as on a worktree's row. After that
+merge the work host weighs the worktree again, so one that holds nothing
+that would be lost no longer keeps its task unmerged though its folder stays.
+The task stays unmerged until those worktrees are gone, deleted by the user
+or by a cleanup once nothing would be lost, or until its leader is started
+again. A worktree a session or terminal still works in is weighed again
+once nothing does, and does not stand as unmerged while it waits. A task at
+work keeps its worktrees through other tasks' endings, and archiving a
+project clears away nothing. A worktree cleared away is made anew from the
+repository's current commit if the task's leader, started again, asks for
+its repository again.
 
 A task's folder goes once its task is over or deleted and nothing in it
 would be lost: when the task ends with every worktree in its folder
@@ -241,8 +272,10 @@ Under a project are five headings, each folding apart:
 
 - **Tasks**: its tasks once started, each with its leader, what runs in
   its folder, and each worktree made inside it with what runs there and
-  its files; a task led as a bot names it, and its requester when that is
-  not the bot ([local issues](local-issues.md#telling-the-requester));
+  its files. A task names its linked pull requests by repository and
+  [stage](tree.md#pull-request-stages), including after its worktrees go.
+  Each link opens the pull request. A task led as a bot names the bot and
+  its requester when it has another ([local issues](local-issues.md#telling-the-requester));
 - **Bots**: its [bots](bots.md), each with its Home Chat;
 - **Repositories**: each of its repositories by its main checkout, with its
   branch, what runs there, its own issues and resources, followed by each
@@ -315,6 +348,20 @@ again until it is removed from the tree.
 - a task whose leader waits for a reply or on a dialog stands as waiting
 - a task whose leader waits for its workers leaves the task running
 - a task ends when its leader's session ends
+- a task's leader is told how each repository finishes, and a mixed task
+  asks for a local merge only for work that finishes that way
+- a worker's draft handoff is available to the task's leader without a second write
+- a task remains at work after its last draft opens until the leader ends
+- a task with pull-request work ends done when its leader ends with every
+  changed pull-request repository handed off, even while GitHub review waits
+- a task's unused repository needs no pull request, and one with undelivered
+  changes names the missing handoff if its leader ends
+- a task keeps each repository's pull request link after restart and can
+  still read its stage after worktree cleanup
+- commits covered by a linked pull request show its stage in place of
+  unmerged and unpublished work still has a reason to stay
+- a later GitHub merge or close updates the pull request beside the task
+  without changing how the task ended or bypassing worktree cleanup checks
 - a worktree a task's session asks for is made in the task's folder
 - a worktree a task's session asks for starts where the session is
 - a worktree asked for outside any task is made where a new worktree goes

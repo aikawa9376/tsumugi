@@ -5,6 +5,7 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
+use tsumugi_model::github::{LinkedPull, PullStage};
 use tsumugi_model::project::{Project, task_title};
 use tsumugi_model::{LocalIssue, LocalIssueState, NewLocalIssue, Priority, SessionId, State};
 use tsumugi_protocol::WorkSnapshot;
@@ -41,6 +42,43 @@ pub struct IssueEntry {
     /// user started, which says nothing of the kind.
     pub requested_by: Option<String>,
     pub consumption: Option<crate::consumption::Consumption>,
+    pub pull_requests: Vec<PullRequest>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct PullRequest {
+    pub repository: String,
+    pub number: u64,
+    pub title: String,
+    pub url: String,
+    pub stage: String,
+}
+
+impl From<&LinkedPull> for PullRequest {
+    fn from(link: &LinkedPull) -> Self {
+        let word = match link.stage {
+            Some(PullStage::Open) => "Open",
+            Some(PullStage::Draft) => "Draft",
+            Some(PullStage::ReviewRequested) => "Review requested",
+            Some(PullStage::ChangesRequested) => "Changes requested",
+            Some(PullStage::Approved) => "Approved",
+            Some(PullStage::Merged) => "Merged",
+            Some(PullStage::Closed) => "Closed",
+            None => "Unavailable",
+        };
+        let stage = if link.stale && link.stage.is_some() {
+            format!("{word} (last known)")
+        } else {
+            word.into()
+        };
+        Self {
+            repository: link.key.repository.clone(),
+            number: link.key.number,
+            title: link.title.clone(),
+            url: link.url.clone(),
+            stage,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
@@ -124,6 +162,8 @@ pub struct Overview {
     pub projects: Vec<ProjectStatus>,
     /// The issues of directories and repositories.
     pub issues: IssueCounts,
+    /// None when the host does not send linked pull requests.
+    pub awaiting_review: Option<Vec<PullRequest>>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, uniffi::Record)]
@@ -321,11 +361,25 @@ impl Board {
     }
 }
 
-pub fn board(work: &WorkSnapshot) -> Board {
+pub fn board(work: &WorkSnapshot, reads_linked_pulls: bool) -> Board {
+    let mut overview = overview(work);
+    overview.awaiting_review = reads_linked_pulls.then(|| {
+        work.tree
+            .local_issues
+            .iter()
+            .filter(|issue| !issue.hidden)
+            .filter_map(|issue| work.tree.linked_pulls.get(&issue.id))
+            .flatten()
+            .filter(|pull| pull.stage.is_some_and(PullStage::awaits_review))
+            .map(|pull| (&pull.key, PullRequest::from(pull)))
+            .collect::<BTreeMap<_, _>>()
+            .into_values()
+            .collect()
+    });
     Board {
         groups: groups(work, false),
         hidden_groups: groups(work, true),
-        overview: overview(work),
+        overview,
     }
 }
 
@@ -350,6 +404,14 @@ fn entry(work: &WorkSnapshot, issue: &LocalIssue) -> IssueEntry {
             .task_usage
             .get(&issue.id)
             .map(crate::consumption::Consumption::task),
+        pull_requests: work
+            .tree
+            .linked_pulls
+            .get(&issue.id)
+            .into_iter()
+            .flatten()
+            .map(PullRequest::from)
+            .collect(),
     }
 }
 
@@ -597,6 +659,10 @@ fn overview(work: &WorkSnapshot) -> Overview {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn board(work: &WorkSnapshot) -> Board {
+        super::board(work, true)
+    }
     use tsumugi_model::testing::{project, session};
     use tsumugi_model::{Tree, Wait, WorkspaceNode, Worktree, WorktreeNode};
     use tsumugi_protocol::testing::snapshot;
@@ -719,6 +785,86 @@ mod tests {
         assert_eq!(archived.number, 19);
         assert_eq!(archived.state, "done");
         assert_eq!(archived.body, "Kept for later readers");
+    }
+
+    #[test]
+    fn overview_lists_each_visible_pull_awaiting_review_once_and_issues_keep_other_stages() {
+        use tsumugi_model::github::{LinkedPull, PullKey, PullStage::*};
+        let entry = |id| {
+            issue(
+                id,
+                "/code/tsumugi",
+                None,
+                LocalIssueState::Done,
+                Priority::Normal,
+            )
+        };
+        let mut hidden = entry("hidden");
+        hidden.hidden = true;
+        let mut work = work(vec![entry("first"), entry("second"), hidden], &[]);
+        let link = |number, stage| LinkedPull {
+            key: PullKey {
+                repository: "org/repo".into(),
+                number,
+            },
+            title: format!("Pull request {number}"),
+            url: format!("https://github.com/org/repo/pull/{number}"),
+            stage,
+            stale: false,
+        };
+        work.tree.linked_pulls = BTreeMap::from([
+            (
+                "first".into(),
+                vec![
+                    link(1, Some(Draft)),
+                    link(2, Some(Open)),
+                    link(3, Some(ReviewRequested)),
+                    link(4, Some(Approved)),
+                ],
+            ),
+            (
+                "second".into(),
+                vec![
+                    link(1, Some(Draft)),
+                    link(5, Some(ChangesRequested)),
+                    link(6, Some(Merged)),
+                    link(7, Some(Closed)),
+                    link(8, None),
+                ],
+            ),
+            ("hidden".into(), vec![link(9, Some(Draft))]),
+        ]);
+        let projected = super::board(&work, true);
+        let overview = projected.overview.awaiting_review.unwrap();
+        assert_eq!(
+            overview.iter().map(|pull| pull.number).collect::<Vec<_>>(),
+            [1, 2, 3]
+        );
+        assert_eq!(overview[0].url, work.tree.linked_pulls["first"][0].url);
+        let second = projected
+            .groups
+            .iter()
+            .flat_map(|group| &group.issues)
+            .find(|issue| issue.id == "second")
+            .unwrap();
+        assert_eq!(
+            second
+                .pull_requests
+                .iter()
+                .map(|pull| pull.number)
+                .collect::<Vec<_>>(),
+            [1, 5, 6, 7, 8]
+        );
+        work.tree.linked_pulls.clear();
+        let legacy = super::board(&work, false);
+        assert_eq!(legacy.overview.awaiting_review, None);
+        assert!(
+            legacy
+                .groups
+                .iter()
+                .flat_map(|group| &group.issues)
+                .all(|issue| issue.pull_requests.is_empty())
+        );
     }
 
     #[test]

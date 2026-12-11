@@ -263,6 +263,9 @@ async fn dispatch(context: &Context, request: Request) -> Result<Value> {
             listed(all, &filter).await
         }
         Command::Ports(asked) => super::commands::ports(&caller, asked).await,
+        Command::OpenPullRequest(asked) => {
+            super::commands::pull_request::open(context, &caller, asked).await
+        }
         Command::RequestGate(asked) => super::commands::request_gate(context, &caller, asked).await,
         Command::CleanupWorktrees(asked) => {
             super::commands::cleanup_worktrees(context, &caller, asked).await

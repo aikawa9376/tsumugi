@@ -94,6 +94,50 @@ mod tests {
     }
 
     #[test]
+    fn linked_pull_requests_and_refresh_demand_round_trip() {
+        use tsumugi_model::github::{LinkedPull, PullKey, PullStage};
+        let key = PullKey {
+            repository: "org/repo".into(),
+            number: 13,
+        };
+        let sight = Sight {
+            linked_pulls: crate::LinkedPullSight {
+                pulls: [key.clone()].into(),
+                overview: true,
+            },
+            ..Default::default()
+        };
+        round_trips(Request::Watch(Box::new(sight)));
+        let mut work = crate::WorkSnapshot::default();
+        let mut link = LinkedPull {
+            key,
+            title: "Deliver changes".into(),
+            url: "https://github.com/org/repo/pull/13".into(),
+            stage: Some(PullStage::Draft),
+            stale: false,
+        };
+        work.tree
+            .linked_pulls
+            .insert("task".into(), vec![link.clone()]);
+        work.tree
+            .linked_pulls
+            .insert("issue".into(), vec![link.clone()]);
+        round_trips(Event::Snapshot(Box::new(work.clone())));
+        link.stage = Some(PullStage::Merged);
+        let change = TreeChange::LinkedPulls {
+            issues: [
+                ("task".into(), vec![link.clone()]),
+                ("issue".into(), vec![link]),
+            ]
+            .into(),
+        };
+        round_trips(change.clone());
+        let issues = work.tree.local_issues.clone();
+        assert!(work.apply(change.into()));
+        assert_eq!(work.tree.local_issues, issues);
+    }
+
+    #[test]
     fn guides_are_read_kept_deleted_and_generated_over_the_work_protocol() {
         use crate::{Answer, Ask, REVIEW_GUIDE};
         use tsumugi_model::repository::Rev;
@@ -863,6 +907,7 @@ mod tests {
             turn_snapshots: true,
             suggestions: BTreeSet::from(["s".into()]),
             task_usage: Some("task-a".into()),
+            linked_pulls: Default::default(),
             repositories: vec![RepositorySight {
                 worktree: "/w".into(),
                 spot: Spot::Files(Rev::Commit("abc".into())),
@@ -1233,6 +1278,9 @@ mod tests {
             },
             tsumugi_model::github::Write::Close { closed: true },
             tsumugi_model::github::Write::Draft { draft: false },
+            tsumugi_model::github::Write::Reviewers {
+                add: vec!["alice".into(), "org/team".into()],
+            },
         ] {
             round_trips(Request::Ask {
                 asked: 14,
