@@ -43,6 +43,7 @@ pub struct Host {
     /// The failure the host last told, said once until its work comes
     /// again: a link that cannot reach its host tells it at every try.
     failed: Option<String>,
+    latest_pull_comments: BTreeMap<tsumugi_model::github::PullKey, u64>,
 }
 
 impl Host {
@@ -61,6 +62,7 @@ impl Host {
             name,
             remote,
             failed,
+            latest_pull_comments,
         } = self;
         Host {
             link: link.clone(),
@@ -70,6 +72,7 @@ impl Host {
             name: name.clone(),
             remote: *remote,
             failed: failed.clone(),
+            latest_pull_comments: latest_pull_comments.clone(),
         }
     }
 
@@ -84,6 +87,7 @@ impl Host {
             name,
             remote,
             failed,
+            latest_pull_comments,
         } = self;
         *link == held.link
             && match (work, &held.work) {
@@ -96,6 +100,7 @@ impl Host {
             && *name == held.name
             && *remote == held.remote
             && *failed == held.failed
+            && *latest_pull_comments == held.latest_pull_comments
     }
 }
 
@@ -439,7 +444,27 @@ pub(crate) fn told(state: &mut ViewState, environment: EnvironmentId, event: Eve
             // A host is known from the first word it says, whether or not the
             // window was told it shows that environment.
             let host = state.hosts.each.entry(environment.clone()).or_default();
+            let inbox_changed = match &event {
+                Event::Snapshot(_) => true,
+                Event::Patch(patch) => host.work.as_ref().is_some_and(|work| {
+                    patch.seq == work.seq.next()
+                        && patch.changes.iter().any(|change| {
+                            matches!(change, tsumugi_protocol::Change::PullRequestInbox(_))
+                        })
+                }),
+                _ => false,
+            };
             let mut effects = receive(&environment, host, event);
+            if inbox_changed {
+                let arrivals = pull_comment_arrivals(host);
+                if is_patch && !arrivals.is_empty() {
+                    let text = named(
+                        &state.hosts,
+                        format!("New review comments on {}", arrivals.join(", ")),
+                    );
+                    effects.extend(status_line::notice(&mut state.chrome.status, text));
+                }
+            }
             // A snapshot is the work as a window first finds it, not sessions
             // appearing while the user looks on.
             if is_patch {
@@ -450,6 +475,24 @@ pub(crate) fn told(state: &mut ViewState, environment: EnvironmentId, event: Eve
             effects
         }
     }
+}
+
+fn pull_comment_arrivals(host: &mut Host) -> Vec<String> {
+    let mut arrivals = Vec::new();
+    if let Some(work) = &host.work {
+        for row in &work.pull_request_inbox {
+            let key = &row.pull.key;
+            let seen = host.latest_pull_comments.entry(key.clone()).or_default();
+            if row.latest > *seen && row.pending > 0 {
+                arrivals.push(format!(
+                    "{}#{} · {}",
+                    key.repository, key.number, row.pull.title
+                ));
+            }
+            *seen = (*seen).max(row.latest);
+        }
+    }
+    arrivals
 }
 
 /// The sessions and terminals of an environment, by their ids, as listed

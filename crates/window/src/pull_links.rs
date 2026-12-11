@@ -18,8 +18,9 @@ pub(crate) fn PullLinks(
     #[props(default)] close_sheet: bool,
 ) -> Element {
     let app = use_context::<AppCtx>();
+    let host = environment.clone();
     let open = EventHandler::new(move |pull: LinkedPull| {
-        let action = open_pull(app.hosts.peek().work(&environment), &environment, pull);
+        let action = open_pull(app.hosts.peek().work(&host), &host, pull);
         let shows_pull = matches!(action, Msg::Show { .. });
         if close_sheet {
             app.dispatch(Msg::LocalIssuesClose);
@@ -33,7 +34,7 @@ pub(crate) fn PullLinks(
         if !pulls.is_empty() {
             div { class: "linked-pulls",
                 for pull in pulls {
-                    PullLink { key: "{pull.key.repository}#{pull.key.number}", pull, open }
+                    PullLink { key: "{pull.key.repository}#{pull.key.number}", environment: environment.clone(), pull, open }
                 }
             }
         }
@@ -56,8 +57,18 @@ fn open_pull(work: Option<&WorkSnapshot>, environment: &EnvironmentId, pull: Lin
 }
 
 #[component]
-fn PullLink(pull: LinkedPull, open: EventHandler<LinkedPull>) -> Element {
+fn PullLink(
+    environment: EnvironmentId,
+    pull: LinkedPull,
+    open: EventHandler<LinkedPull>,
+) -> Element {
+    let app = use_context::<AppCtx>();
     let label = pull_label(&pull);
+    let mark = crate::pull_comments::inbox_mark(
+        app.hosts.read().work(&environment),
+        &pull.key.repository,
+        pull.key.number,
+    );
     let title = pull.title.clone();
     rsx! {
         button {
@@ -69,6 +80,7 @@ fn PullLink(pull: LinkedPull, open: EventHandler<LinkedPull>) -> Element {
                 open.call(pull.clone());
             },
             "{label}"
+            if let Some(mark) = mark { " · {mark}" }
         }
     }
 }

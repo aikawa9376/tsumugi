@@ -13,7 +13,7 @@ use tsumugi_core::prompt::github_write::{Act, act};
 use tsumugi_core::pull_change::{may_request_reviewers, reviewers, supports_handoff};
 use tsumugi_core::viewers::{Effect, Github, MarkdownState, ViewerAction, ViewerState};
 use tsumugi_model::EnvironmentId;
-use tsumugi_model::github::{Listing, PullStage, Thread, Write};
+use tsumugi_model::github::{Listing, PullKey, PullStage, Thread, Write};
 use tsumugi_protocol::{Answer, Ask};
 
 use crate::bridge::AppCtx;
@@ -59,6 +59,7 @@ pub(crate) fn GitHubWindow(
     // The card the keys act on, by its number among the thread's posts.
     let mut selected = use_signal(|| None::<usize>);
     let mut entering_reviewers = use_signal(|| false);
+    let mut reviewing_comments = use_signal(|| false);
     let last =
         use_hook(|| std::rc::Rc::new(std::cell::Cell::new(command.peek().map_or(0, |c| c.seq))));
     let slug = {
@@ -217,6 +218,16 @@ pub(crate) fn GitHubWindow(
 
     let reviewers_supported =
         listing == Listing::Pulls && supports_handoff(&app.hosts.read(), &environment);
+    let comment_label = (listing == Listing::Pulls
+        && !slug.is_empty()
+        && crate::pull_comments::supported(&app.hosts.read(), &environment))
+    .then(|| {
+        crate::pull_comments::inbox_mark(app.hosts.read().work(&environment), &slug, number)
+            .map_or_else(
+                || "Review comments".into(),
+                |mark| format!("Review comments · {mark}"),
+            )
+    });
     let act_on_thread = {
         let environment = environment.clone();
         let mut select = select.clone();
@@ -312,7 +323,7 @@ pub(crate) fn GitHubWindow(
         (None, _) => rsx! {},
     };
     let tab = Tab::GitHub {
-        environment,
+        environment: environment.clone(),
         repository,
         listing,
         number,
@@ -338,7 +349,20 @@ pub(crate) fn GitHubWindow(
                             request(Github::Reviewers);
                         }, "Request reviewers" }
                     }
+                    if let Some(label) = &comment_label {
+                        Button { onclick: move |_| {
+                            app.dispatch(Msg::WindowFocus(window));
+                            reviewing_comments.set(true);
+                        }, "{label}" }
+                    }
                     span { "{detail}" }
+                }
+            }
+            if comment_label.is_some() && reviewing_comments() && app.content.read().active() == Some(&tab) {
+                crate::pull_comments::ReviewComments {
+                    environment,
+                    pull: PullKey { repository: slug.to_ascii_lowercase(), number },
+                    close: move |_| reviewing_comments.set(false),
                 }
             }
             if reviewers_supported && entering_reviewers() && app.content.read().active() == Some(&tab) {

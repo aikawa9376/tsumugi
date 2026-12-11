@@ -263,6 +263,7 @@ fn go(state: &mut ViewState, taken: Taken) -> Vec<Effect> {
                 .cloned()
                 .unwrap_or_default();
             let profile = crate::content::profile_of(state, Some(&draft));
+            let claim = state.content.drafts.claims.get(&draft).cloned();
             state.prompt.sending = Some(Sending::Handed(taken.clone()));
             vec![Effect::StartDraft(Box::new(Start {
                 draft,
@@ -272,6 +273,7 @@ fn go(state: &mut ViewState, taken: Taken) -> Vec<Effect> {
                 text,
                 options,
                 taken,
+                claim,
             }))]
         }
         Some(
@@ -306,6 +308,7 @@ pub struct Start {
     pub text: String,
     pub options: DraftOptions,
     pub taken: Taken,
+    pub claim: Option<tsumugi_protocol::PullRequestCommentsDraftClaim>,
 }
 
 /// The prompt handed to the window went, or did not: one that did not is

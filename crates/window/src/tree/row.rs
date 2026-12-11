@@ -408,6 +408,11 @@ pub(crate) fn TreeRow(item: Item, context: RowContext, on: RowEvents) -> Element
     let shows = content_now.focused().cloned();
     let it = item;
     let own = it.own().clone();
+    let review_comments = match &own {
+        Item::GitHubItem(_, root, Listing::Pulls, number) => tree::github(work, root)
+            .and_then(|repo| crate::pull_comments::inbox_mark(work, &repo.slug, *number)),
+        _ => None,
+    };
     let is_sel = focus.selected;
     let open = view.folds.is_open(&it);
     // A project's work can be on several machines, so no row stands back
@@ -1152,6 +1157,9 @@ pub(crate) fn TreeRow(item: Item, context: RowContext, on: RowEvents) -> Element
             }
             if let Some(stage) = pull_stage {
                 span { class: "pull-stage", "{tsumugi_core::pull_change::stage_label(stage)}" }
+            }
+            if let Some(mark) = review_comments {
+                span { class: "pull-stage", "{mark}" }
             }
             if !marks.is_empty() {
                 IssueMarksView { marks }
