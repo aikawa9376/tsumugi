@@ -24,6 +24,16 @@ Tsumugi のセッションを見て、短いメッセージを返せます。
 Android 側の Tailcat は Tsumugi アプリに組み込まれています。
 [Tailcat v0.8.0 の配布ページ](https://github.com/tailscale/tailcat/releases/tag/v0.8.0)
 
+## 作業マシンで常時つなげるようにする
+
+ログインし直したり再起動したりしても接続を受け付けるには、作業マシンで Tailcat をサービスとして有効にします。ログインシェルの `PATH` に Tailcat v0.8.0 が必要です。
+
+| やりたいこと | 操作 |
+| --- | --- |
+| サービスを有効にする | Settings → **Accept connections** → **Internet (Tailcat)**、または `tsumugi remote tailcat enable` |
+| 状態を確認する | `tsumugi remote tailcat status`。アドレスと QR コードはインスタンスのリモート用ディレクトリの `tailcat.log` に出ます |
+| Tailcat を止める | 同じスイッチをオフにするか、`tsumugi remote tailcat disable`。ゲートウェイは引き続き接続を受け付けます |
+
 ## 「No session waits on you.」が出るとき
 
 選んだ作業マシンにつながっていて、**あなたの回答を待っているセッションがいまはゼロ件** という意味です。エージェントが作業中なら、ターンが終わるまで待ちます。起動したばかりで未入力のセッションや、休止・終了したセッションも一覧の対象外です。
@@ -32,14 +42,14 @@ Android 側の Tailcat は Tsumugi アプリに組み込まれています。
 
 1. 作業マシンの Tsumugi で Codex などに「接続確認とだけ答えて、最後に『よろしいですか？』と質問して」のように、質問で終わる依頼を送ります。
 2. エージェントが答え終わると、そのセッションが返事待ちになります。次の指示を送らずに Android アプリを前面に出します。同じ作業マシンを選んでいれば、**あなた待ち** の中にそのセッションが現れます。
-3. セッションを開いて、会話の下の入力欄に次の指示を書いて送信します。質問に選択肢があれば、ボタンやチェックボックスで答えます。許可の確認や、選択肢のない質問は、作業マシンの Tsumugi ウィンドウで答えます（セッションにそう表示されます）。
+3. セッションを開いて、会話の下の入力欄に次の指示を書いて送信します。選択肢や許可の操作が表示されているときは、[質問と許可に答える](android.md#質問と許可に答える)を参照してください。
 
 ## それでも見つからないとき
 
 | Android の表示・状況 | 確認すること |
 | --- | --- |
 | 質問で終わったはずなのに `No session waits on you.` が続く | 画面上部で正しいマシンを選びます。作業マシンで複数の Tsumugi インスタンスを使っている場合は、Tailcat をセッションがあるインスタンスで起動します。既定以外を使うなら `tsumugi remote tailcat --instance <名前>` のように指定します。 |
-| `Connecting…` や `Cannot reach the work machine through Tailcat` が出る | 作業マシンで `tsumugi remote tailcat` が動き続けているか、Android にそのアドレスが保存されているかを確認します。 |
+| `Connecting…` や `Cannot reach the work machine through Tailcat` が出る | 作業マシンで Tailcat サービスか `tsumugi remote tailcat` が動いているか、Android にそのアドレスが保存されているかを確認します。 |
 | 同じ Wi-Fi ではつながる | アプリは LAN を優先します。Tailcat 経由で確認するには、作業マシンはそのままにして、Android だけをモバイル回線やスマホのテザリングなど別のネットワークに切り替えます。 |
 
 ## Tailcat アドレスを登録する

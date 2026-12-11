@@ -79,6 +79,20 @@ shared_directories = [".cache"]   # 全 worktree でリンクして共有する�
 
 Changes の各行は Git と同じ 2 文字（index・worktree）で状態を示します。その下の **Committed on Branch** には、ベースから分かれて以降にこのブランチがコミットしたファイルが並びます。ブランチ名、比較しているベース、ahead / behind の数、追加・削除行数も Changes に出ます。
 
+### ターンの前後の差分を見る・ファイルを戻す
+
+Git の worktree でセッションを開くと、ファイルが変わったターンごとのスナップショットを使えます。最初の状態や、自分で編集したファイルも含まれます。
+
+**やり方**
+
+1. セッションを開き、詳細パネル（`Mod+d`）の **Code** → **Turn snapshots** を開きます。
+2. 差分を見るには **Compare from** と **Compare to or rewind to** で比較する時点を選び、**Compare** を押します。
+3. ファイルを戻すには **Compare to or rewind to** で戻り先を選び、**Rewind** → **Confirm rewind** を押します。
+
+戻るのは worktree のファイルです。会話、ブランチ、ステージ、stash は保たれます。直前のファイルは **Before rewind** として保存され、同じ操作で戻せます。その worktree でエージェントのターンが進行中なら、終了してから操作してください。
+
+仕様は [Turn snapshots](../spec/details.md#turn-snapshots) を参照してください。
+
 ## ステージとコミット
 
 詳細パネルの Changes で操作します。

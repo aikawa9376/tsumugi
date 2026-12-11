@@ -114,10 +114,12 @@ Tsumugi がモデルサーバーを起動したり、モデルをダウンロー
 | --- | --- |
 | 拡大 / 縮小 / 元に戻す | `Mod+=` / `Mod+-` / `Mod+0` |
 | ライト・ダークを切り替える | Settings の外観の設定、または `settings.toml` の `appearance` |
-| コンソールの描き方を変える（Linux：内蔵 / kitty / VTE） | Settings のコンソール設定 |
+| コンソールの描き方を変える（Linux：内蔵 / kitty / VTE） | Settings → **Console panel** → **Terminal display** |
 | 自分の Neovim をテーマ色で描く | セッションに渡される `$TSUMUGI_THEME_FILE` を、同梱のカラースキームで読む |
 
 高解像度の画面では自動スケールが働きます。システムの倍率が優先です。ウィンドウを動かしても、あなたの Zoom の設定は上書きされません。
+
+kitty を選んだコンソールも、Tsumugi のフォントと配色を使います。外観を変えるには Tsumugi の Settings を調整してください。仕様は [Terminal display](../spec/settings.md#terminal-display) を参照してください。
 
 ## インスタンスを分ける
 
