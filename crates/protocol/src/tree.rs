@@ -32,6 +32,9 @@ pub struct TreeSight {
 pub struct TreeWork {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub local_issues: Vec<tsumugi_model::LocalIssue>,
+    /// Pull requests linked to tasks or local issues, by the local issue id.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub linked_pulls: BTreeMap<String, Vec<github::LinkedPull>>,
     /// The projects the user named, archived ones too.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub projects: Vec<tsumugi_model::project::Project>,
@@ -140,6 +143,9 @@ pub enum TreeChange {
     LocalIssues {
         issues: Vec<tsumugi_model::LocalIssue>,
     },
+    LinkedPulls {
+        issues: BTreeMap<String, Vec<github::LinkedPull>>,
+    },
     Resources {
         resources: Vec<tsumugi_model::Resource>,
     },
@@ -206,6 +212,7 @@ impl TreeWork {
     pub fn apply(&mut self, change: TreeChange) -> bool {
         match change {
             TreeChange::LocalIssues { issues } => set(&mut self.local_issues, issues),
+            TreeChange::LinkedPulls { issues } => set(&mut self.linked_pulls, issues),
             TreeChange::Projects { projects } => set(&mut self.projects, projects),
             TreeChange::Syncs { syncs } => set(&mut self.syncs, syncs),
             TreeChange::Resources { resources } => set(&mut self.resources, resources),
