@@ -13,6 +13,7 @@ use tokio::net::TcpStream;
 use tokio::sync::watch::Receiver;
 use tokio_rustls::client::TlsStream;
 use tsumugi_model::config::UsageSettings;
+use tsumugi_model::github::PullKey;
 use tsumugi_model::{Agent, Session};
 use tsumugi_net::{Channel, Remote};
 use tsumugi_protocol::client::Frames;
@@ -31,6 +32,10 @@ pub use issues::{create_issue, edit_issue, hide_issue, move_issue};
 
 use tsumugi_model::references::with_references;
 
+use crate::issues::PullRequest;
+use crate::pull_comments::{
+    CommentArrivals, PullFeedback, PullFeedbackDelivery, PullFeedbackSelection,
+};
 use crate::reply::{Outcome, settled};
 use crate::sessions::{self, SessionDetail, SessionEntry};
 use crate::{OutgoingPrompt, PromptFile};
@@ -343,6 +348,8 @@ fn history_reply(event: Event, asked: u64, project: &Path) -> Option<Vec<String>
 pub struct Shown {
     pub(crate) review_supported: bool,
     pub(crate) reads_linked_pulls: bool,
+    pub(crate) reads_pull_feedback: bool,
+    pub(crate) new_pull_feedback: Vec<PullRequest>,
     work: WorkSnapshot,
     session_states: Option<Vec<SessionState>>,
     session: Option<String>,
@@ -663,6 +670,7 @@ pub(crate) async fn watch_with_mode(
             .and_then(|wanted| wanted.borrow_and_update().clone()),
         reads_task_usage: work.version >= tsumugi_protocol::SESSION_USAGE,
         reads_linked_pulls: work.version >= tsumugi_protocol::PULL_REQUEST_HANDOFF,
+        reads_pull_feedback: work.version >= tsumugi_protocol::PULL_REQUEST_COMMENTS,
         issue_pulls: issue_pulls
             .as_mut()
             .map(|wanted| wanted.borrow_and_update().clone())
@@ -748,6 +756,7 @@ async fn watch_session_states(
 ) -> LinkError {
     let mut shown = Shown::default();
     let mut have_stream = false;
+    let mut feedback = CommentArrivals::default();
     loop {
         let event = if have_stream {
             work.next_with_keepalive().await
@@ -759,6 +768,15 @@ async fn watch_session_states(
                 have_stream = true;
                 shown.session_states = sessions;
                 tell(Some(&mut shown));
+            }
+            Ok(Event::PullRequestCommentStates { pulls })
+                if work.version >= tsumugi_protocol::PULL_REQUEST_COMMENTS =>
+            {
+                have_stream = true;
+                shown.new_pull_feedback = feedback.take(pulls);
+                if !shown.new_pull_feedback.is_empty() {
+                    tell(Some(&mut shown));
+                }
             }
             Ok(_) => {}
             Err(error) => return error,
@@ -1106,6 +1124,62 @@ async fn keep(
     Err(not_sent(format!(
         "The work machine did not confirm the {what} upload"
     )))
+}
+
+pub(crate) async fn read_pull_feedback(
+    remote: &Remote,
+    identity: &RemoteInfo,
+    pull: PullKey,
+) -> Result<PullFeedback, String> {
+    let (mut work, hello) = Work::open(remote)
+        .await
+        .map_err(|error| error.to_string())?;
+    if work.version < tsumugi_protocol::PULL_REQUEST_COMMENTS || !same_hosts(&hello, identity) {
+        return Err("Review comments are unavailable on this connection".into());
+    }
+    work.ask_with_timeout(Ask::ReadPullRequestComments { pull }, OUTCOME)
+        .await
+        .map_err(|error| error.to_string())?
+        .try_into()
+}
+
+pub(crate) async fn send_pull_feedback(
+    remote: &Remote,
+    identity: &RemoteInfo,
+    pull: PullKey,
+    entries: Vec<PullFeedbackSelection>,
+    still_current: impl FnOnce() -> bool,
+) -> PullFeedbackDelivery {
+    let applied = async {
+        let (mut work, epoch) = open_mutation(remote, identity).await?;
+        if work.version < tsumugi_protocol::PULL_REQUEST_COMMENTS {
+            return Err(not_sent("The work host does not support review comments"));
+        }
+        check_current(still_current)?;
+        let request = Request::Ask {
+            asked: 1,
+            ask: Box::new(Ask::SendPullRequestComments {
+                pull,
+                entries: entries.into_iter().map(Into::into).collect(),
+            }),
+        };
+        apply(&mut work, stamp(identity, epoch), request)
+            .await
+            .map_err(unknown)
+    }
+    .await;
+    match applied {
+        Ok(MutationState::Result { answer }) => match *answer {
+            Answer::PullRequestCommentsSent { delivery } => delivery.into(),
+            Answer::Failed { text } => PullFeedbackDelivery::Failed { why: text },
+            Answer::Unconfirmed { text } => PullFeedbackDelivery::Unconfirmed { why: text },
+            _ => PullFeedbackDelivery::Unconfirmed {
+                why: "The work host did not say where the comments went".into(),
+            },
+        },
+        Ok(status) => settled(status).into(),
+        Err(outcome) => outcome.into(),
+    }
 }
 
 pub async fn open_bot(

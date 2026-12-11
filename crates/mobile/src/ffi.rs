@@ -8,13 +8,15 @@ use std::time::Duration;
 
 use tokio::sync::watch;
 use tsumugi_model::Agent;
+use tsumugi_model::github::PullKey;
 use tsumugi_net::{AndroidUpdate, Fingerprint, Identity, Remote};
 use tsumugi_protocol::{Answer, CommandsSight, PhoneLoginAsk, RemoteInfo};
 
-use crate::issues::{self, Board, IssueChange, NewIssue};
+use crate::issues::{self, Board, IssueChange, NewIssue, PullRequest};
 use crate::link::{self, LinkError};
 use crate::machines::{self, Machine, Machines};
 use crate::pairing::{self, Step};
+use crate::pull_comments::{PullFeedback, PullFeedbackDelivery, PullFeedbackSelection};
 use crate::reply::{Outcome, Replies, ReplyKey};
 use crate::review::{ReviewAction, ReviewPatch, ReviewSnapshot, ReviewTarget};
 use crate::sessions::{
@@ -371,6 +373,7 @@ impl From<Outcome> for IssueOutcome {
 pub trait WorkListener: Send + Sync {
     fn standing(&self, standing: Standing);
     fn update_available(&self, offer: Option<UpdateOffer>);
+    fn new_pull_feedback(&self, pulls: Vec<PullRequest>);
     fn work(
         &self,
         generation: String,
@@ -529,6 +532,13 @@ impl Drop for WorkWatch {
 }
 
 impl WorkWatch {
+    fn pull_feedback_route(&self, generation: &str) -> Option<Arc<SelectedRoute>> {
+        let state = self.state.lock().unwrap();
+        let live = state.live.as_ref()?;
+        (live.route.generation == generation && live.board.pull_feedback.is_some())
+            .then(|| live.route.clone())
+    }
+
     fn review_route(&self, generation: &str, session: &str) -> Option<Arc<SelectedRoute>> {
         let state = self.state.lock().unwrap();
         let live = state.live.as_ref()?;
@@ -954,6 +964,7 @@ impl Phone {
                                         return;
                                     };
                                     if notifications_only {
+                                        let feedback = std::mem::take(&mut shown.new_pull_feedback);
                                         let sessions = shown.notification_sessions();
                                         {
                                             let mut state = current.lock().unwrap();
@@ -989,12 +1000,18 @@ impl Phone {
                                             );
                                             live = true;
                                         }
+                                        if !feedback.is_empty() {
+                                            listener.new_pull_feedback(feedback);
+                                        }
                                         return;
                                     }
                                     let sessions = shown.entries();
                                     let projects = sessions::bot_projects(shown.work());
-                                    let board =
-                                        issues::board(shown.work(), shown.reads_linked_pulls);
+                                    let board = issues::board(
+                                        shown.work(),
+                                        shown.reads_linked_pulls,
+                                        shown.reads_pull_feedback,
+                                    );
                                     let usage = usage::accounts(shown.work());
                                     let session_account =
                                         shown.session_account().map(SessionAccount::from);
@@ -1138,6 +1155,70 @@ impl Phone {
 
 #[uniffi::export]
 impl Phone {
+    pub fn read_pull_feedback(
+        &self,
+        watch: Arc<WorkWatch>,
+        generation: String,
+        repository: String,
+        number: u64,
+    ) -> Result<PullFeedback, PhoneError> {
+        let route = watch
+            .pull_feedback_route(&generation)
+            .ok_or_else(|| failed("Review comments are unavailable on this connection"))?;
+        let pull = PullKey { repository, number };
+        self.runtime
+            .block_on(link::read_pull_feedback(
+                &route.remote,
+                &route.identity,
+                pull,
+            ))
+            .map_err(|why| {
+                failed(connection_failure(
+                    why.clone(),
+                    route.bridge.is_some() && why.contains("127.0.0.1:"),
+                ))
+            })
+    }
+
+    pub fn send_pull_feedback(
+        &self,
+        watch: Arc<WorkWatch>,
+        generation: String,
+        repository: String,
+        number: u64,
+        entries: Vec<PullFeedbackSelection>,
+    ) -> PullFeedbackDelivery {
+        let Some(route) = watch.pull_feedback_route(&generation) else {
+            return PullFeedbackDelivery::Failed {
+                why: "Review comments are unavailable on this connection".into(),
+            };
+        };
+        let pull = PullKey { repository, number };
+        let mut delivery = self.runtime.block_on(link::send_pull_feedback(
+            &route.remote,
+            &route.identity,
+            pull,
+            entries,
+            || {
+                watch
+                    .pull_feedback_route(&generation)
+                    .is_some_and(|live| Arc::ptr_eq(&live, &route))
+            },
+        ));
+        if route.bridge.is_some() {
+            match &mut delivery {
+                PullFeedbackDelivery::Failed { why }
+                | PullFeedbackDelivery::Unconfirmed { why }
+                    if why.contains("127.0.0.1:") =>
+                {
+                    *why = connection_failure(std::mem::take(why), true);
+                }
+                _ => {}
+            }
+        }
+        delivery
+    }
+
     /// The changed file count, or none when the session is outside Git.
     pub fn review_count(
         &self,

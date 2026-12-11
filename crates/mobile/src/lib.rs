@@ -12,6 +12,7 @@ pub mod link;
 pub mod machines;
 pub mod markdown;
 pub mod pairing;
+mod pull_comments;
 pub mod reply;
 mod review;
 pub mod rollup;
