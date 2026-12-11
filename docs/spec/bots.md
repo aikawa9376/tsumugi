@@ -277,6 +277,9 @@ project, only a bot's whole id names it.
   because the Home Chat waits for the user. A message given with it is sent to
   the Home Chat from the caller, as `send` sends one, so the caller can `wait`
   for an answer.
+- A bot asked to address feedback on a pull request can use
+  [`pull_request_comments`](opening-sessions.md#reading-pull-request-comments)
+  to read it and open a session in the pull request's worktree.
 - **`bot_tidy`** tidies a bot's memory now, in a session the caller opens,
   and answers with its code. It is refused while the bot's Home Chat is in a
   turn or another tidy of it runs.
@@ -507,6 +510,21 @@ Home Chat. Read its answer there. The bridge forwards submitted reviews
 for the bound repository and recipients. It forwards the review reference
 without the review body or pull request text.
 
+For these same reviews, the bridge also asks the work host to refresh
+[new pull request feedback](review.md#new-pull-request-feedback) for the
+verified pull request. The host uses this as a hint for work it already
+follows in the bound project and reads the feedback through `gh`. The hint
+can refresh the comments even if the bot cannot take the Home Chat prompt.
+The prompt asks the bot to report what needs attention. A bot starts work
+on the feedback when the user asks.
+
+The bridge sends the hint through `tsumugi bot refresh-pull-request
+<bot-id> --project <project-id> --url <pull-request-url> --json`. It carries
+the bound destination and canonical pull request URL. The command schedules
+a read or answers successfully without taking action if the pull request
+is outside the project's watched work. Losing the hint leaves polling and
+the existing Home Chat delivery available.
+
 Keep the same database across bridge restarts. The bridge remembers each
 accepted review even when GitHub gives its redelivery a different delivery
 id. A queued review resumes after restart. If the bridge stopped after
@@ -637,6 +655,13 @@ claiming a review or lost confirmation, check its Home Chat and the
 - GitHub routes signed submitted reviews for the bound repository and pull request author
 - redeliveries with new delivery ids still name the same review across restarts
 - a GitHub review uses the ordinary bot entry without posting to Slack or passing credentials
+- a verified submitted review refreshes its watched pull request even when
+  the bot cannot take the prompt, and forwards only the review reference to it
+- an invalid signature, another project's pull request or an unbound event
+  cannot start a refresh. An unsupported hint leaves the ordinary bot handoff
+  available
+- the bridge tests use signed local fixtures and a fake work host, with no
+  GitHub API credentials or writes
 - a connector is data of a catalog and names the servers it is reached through
 - a bot has no connector until it is enabled and enabling twice changes nothing
 - an unknown connector is refused

@@ -281,6 +281,11 @@ class BotBridgeTest(unittest.TestCase):
                       [], 0, stdout=stdout)) as run,
                   patch("bot_bridge.post_slack") as post):
                 dispatch(database, database.claim(), "tsumugi", SLACK, "token", GITHUB)
+            self.assertEqual(run.call_args_list[0].args[0], [
+                "tsumugi", "bot", "refresh-pull-request", "reviewer", "--project",
+                "github-project", "--json", "--url", "https://github.com/test/repo/pull/12",
+            ])
+            self.assertIsNone(run.call_args_list[0].kwargs["input"])
             self.assertEqual(run.call_args.args[0], [
                 "tsumugi", "bot", "prompt", "reviewer", "--project", "github-project", "--json",
             ])

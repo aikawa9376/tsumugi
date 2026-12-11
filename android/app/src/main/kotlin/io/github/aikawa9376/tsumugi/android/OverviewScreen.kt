@@ -23,6 +23,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -129,6 +130,14 @@ internal fun OverviewScreen(
                     }
                 }
             }
+            val feedback = extraFeedbackPulls(overview.awaitingReview.orEmpty(), screen.board?.pullFeedback)
+            if (feedback.isNotEmpty()) {
+                item(key = "pull-feedback") {
+                    Panel("Pull requests with review comments") {
+                        for (pull in feedback) PullRequestRow(pull)
+                    }
+                }
+            }
             item(key = "usage") {
                 Panel("AI usage") { UsageRows(usageView(screen.usageProfiles, screen.usage, nowMs), nowMs) }
             }
@@ -144,22 +153,30 @@ internal fun OverviewScreen(
 }
 
 @Composable
-internal fun PullRequestRow(pull: PullRequest, showTitle: Boolean = true) {
+internal fun PullRequestRow(pull: PullRequest, showTitle: Boolean = true, beforeReview: () -> Unit = {}) {
     val uri = LocalUriHandler.current
     val address = "${pull.repository}#${pull.number}"
-    Surface(
-        onClick = { runCatching { uri.openUri(pull.url) } },
-        enabled = pull.url.startsWith("https://") || pull.url.startsWith("http://"),
-        modifier = Modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.small,
-    ) {
-        Column(Modifier.padding(horizontal = 8.dp, vertical = 6.dp)) {
-            Text(
-                "$address · ${pull.stage}",
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.primary,
-            )
-            if (showTitle) Text(pull.title, style = MaterialTheme.typography.bodyMedium)
+    Column(Modifier.fillMaxWidth()) {
+        Surface(
+            onClick = { runCatching { uri.openUri(pull.url) } },
+            enabled = pull.url.startsWith("https://") || pull.url.startsWith("http://"),
+            modifier = Modifier.fillMaxWidth(),
+            shape = MaterialTheme.shapes.small,
+        ) {
+            Column(Modifier.padding(horizontal = 8.dp, vertical = 6.dp)) {
+                Text(
+                    "$address · ${pull.stage}",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+                if (showTitle) Text(pull.title, style = MaterialTheme.typography.bodyMedium)
+            }
+        }
+        LocalPullFeedbackLinks.current?.let { feedback ->
+            TextButton(onClick = {
+                beforeReview()
+                feedback.open(pull)
+            }) { Text(feedback.label(pull)) }
         }
     }
 }

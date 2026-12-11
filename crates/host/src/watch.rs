@@ -65,11 +65,12 @@ pub struct Watched {
     budgets: Arc<Mutex<crate::delegation::budget::Statuses>>,
     linked_pulls: Arc<Mutex<github::LinkedReads>>,
     github_changed: Arc<tokio::sync::Notify>,
+    pull_request_comments: Arc<crate::pull_request_comments::Watch>,
 }
 
 impl Watched {
     pub fn new(host: Arc<Mutex<Host>>, events: Outbox) -> Self {
-        let (seen, again, relist, commands, inputs) = {
+        let (seen, again, relist, commands, inputs, pull_request_comments) = {
             let host = lock(&host);
             (
                 host.seen(),
@@ -77,6 +78,7 @@ impl Watched {
                 host.relist(),
                 host.commands_wanted(),
                 host.inputs(),
+                host.pull_request_comments.clone(),
             )
         };
         Self {
@@ -90,7 +92,12 @@ impl Watched {
             budgets: Arc::default(),
             linked_pulls: Arc::default(),
             github_changed: Arc::default(),
+            pull_request_comments,
         }
+    }
+
+    pub(crate) fn pull_request_comments(&self) -> &crate::pull_request_comments::Watch {
+        &self.pull_request_comments
     }
 
     /// What every window shows now, with the session each shows.
@@ -199,6 +206,9 @@ impl Watched {
                 stale: false,
             })
         });
+        if let Some(link) = &read {
+            self.pull_request_comments.sight(self, link);
+        }
         lock(&self.linked_pulls).keep(key, read, started);
         self.github_changed.notify_one();
     }
@@ -206,6 +216,11 @@ impl Watched {
     /// A GitHub state or reviewer write makes the shared reads due again.
     pub(crate) fn pull_changed(&self, repository: &std::path::Path, number: u64) {
         if let Some(key) = self.pull_key(repository, number, None) {
+            if let Ok(normalized) =
+                tsumugi_vcs::github::checked_pull_key(&key.repository, key.number)
+            {
+                self.pull_request_comments.hint(self, &normalized);
+            }
             lock(&self.linked_pulls).invalidate(key);
         }
         self.github_changed.notify_one();
@@ -453,6 +468,7 @@ pub fn start(watched: Watched) {
     crate::environment::spawn(place::watch(watched.clone()));
     crate::environment::spawn(entries::watch(watched.clone()));
     crate::environment::spawn(github::watch(watched.clone()));
+    crate::environment::spawn(crate::pull_request_comments::watch(watched.clone()));
     crate::environment::spawn(repository::watch(watched.clone()));
     crate::environment::spawn(conversation::watch(watched.clone()));
     crate::environment::spawn(task_usage::watch(watched.clone()));

@@ -88,15 +88,22 @@ struct Pull {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Thread {
-    is_resolved: bool,
-    is_outdated: bool,
-    path: String,
+    #[serde(flatten)]
+    location: ThreadLocation,
+    comments: Nodes<Remark>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct ThreadLocation {
+    pub(super) is_resolved: bool,
+    pub(super) is_outdated: bool,
+    pub(super) path: String,
     diff_side: String,
     line: Option<u32>,
     start_line: Option<u32>,
     original_line: Option<u32>,
     original_start_line: Option<u32>,
-    comments: Nodes<Remark>,
 }
 
 #[derive(Deserialize)]
@@ -125,34 +132,45 @@ fn read(out: &str, owner: &str) -> Result<Vec<LineThread>, String> {
     Ok(pull.threads.nodes.into_iter().filter_map(thread).collect())
 }
 
-fn thread(t: Thread) -> Option<LineThread> {
-    // An outdated thread has lines only where it was first made.
-    let end = t.line.or(t.original_line)?;
-    let start = if t.line.is_some() {
-        t.start_line
-    } else {
-        t.original_start_line
+impl ThreadLocation {
+    pub(super) fn range(&self) -> Option<(u32, u32)> {
+        // An outdated thread can have lines only where it was first made.
+        let end = self.line.or(self.original_line)?;
+        let start = if self.line.is_some() {
+            self.start_line
+        } else {
+            self.original_start_line
+        }
+        .unwrap_or(end)
+        .min(end);
+        Some((start, end))
     }
-    .unwrap_or(end)
-    .min(end);
-    let side = if t.diff_side == "LEFT" {
-        Side::Old
-    } else {
-        Side::New
-    };
+
+    pub(super) fn side(&self) -> Option<Side> {
+        match self.diff_side.as_str() {
+            "LEFT" => Some(Side::Old),
+            "RIGHT" => Some(Side::New),
+            _ => None,
+        }
+    }
+}
+
+fn thread(t: Thread) -> Option<LineThread> {
+    let (start, end) = t.location.range()?;
+    let side = t.location.side().unwrap_or(Side::New);
     let first = t.comments.nodes.first()?;
     let quoted = quoted(&first.diff_hunk, side, (end - start + 1) as usize);
     Some(LineThread {
         url: first.url.clone(),
         anchor: Anchor {
-            path: t.path,
+            path: t.location.path,
             side,
             start,
             end,
         },
         quoted,
-        resolved: t.is_resolved,
-        outdated: t.is_outdated,
+        resolved: t.location.is_resolved,
+        outdated: t.location.is_outdated,
         remarks: t
             .comments
             .nodes
@@ -167,7 +185,7 @@ fn thread(t: Thread) -> Option<LineThread> {
 
 /// The last `lines` lines of `side` in the hunk GitHub quotes a thread with,
 /// which ends at the line the thread is on.
-fn quoted(hunk: &str, side: Side, lines: usize) -> Vec<String> {
+pub(super) fn quoted(hunk: &str, side: Side, lines: usize) -> Vec<String> {
     let skipped = match side {
         Side::Old => '+',
         Side::New => '-',

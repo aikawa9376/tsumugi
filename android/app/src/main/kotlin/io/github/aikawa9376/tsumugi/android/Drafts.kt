@@ -93,6 +93,8 @@ data class Draft(
     val preparingImage: Boolean = false,
     val imageProblem: String? = null,
     val files: List<DraftFile> = emptyList(),
+    /** Text added by a shortcut while a previous message is on its way. */
+    val followingText: String = "",
 ) {
     val canAllowAnotherSend: Boolean
         get() = deliveryTarget?.wait == null && delivery is Delivery.Unknown
@@ -130,6 +132,11 @@ class Drafts(private val bySession: Map<SessionKey, Draft> = emptyMap()) {
         if (it.sending || it.text.isNotBlank()) it else it.copy(text = text)
     }
 
+    internal fun append(session: SessionKey, text: String) = change(session) {
+        if (it.sending) it.copy(followingText = joined(it.followingText, text))
+        else it.copy(text = joined(it.text, text))
+    }
+
     fun canAttach(session: SessionKey): Boolean = get(session).let { it.attachments.canAttach(it.sending) }
 
     fun canChoose(session: SessionKey): Boolean = get(session).let { it.attachments.canChoose(it.sending) }
@@ -164,9 +171,10 @@ class Drafts(private val bySession: Map<SessionKey, Draft> = emptyMap()) {
 
     fun settled(target: PromptTarget, delivery: Delivery) = change(target.session) {
         if (delivery == Delivery.Sent) {
-            Draft(delivery = delivery, deliveryTarget = target)
+            Draft(text = it.followingText, delivery = delivery, deliveryTarget = target)
         } else {
-            it.copy(sending = false, delivery = delivery)
+            val text = if (it.followingText.isEmpty()) it.text else joined(it.text, it.followingText)
+            it.copy(text = text, sending = false, delivery = delivery, followingText = "")
         }
     }
 
@@ -185,6 +193,8 @@ class Drafts(private val bySession: Map<SessionKey, Draft> = emptyMap()) {
     private fun change(session: SessionKey, update: (Draft) -> Draft) =
         Drafts(bySession + (session to update(get(session))))
 }
+
+private fun joined(before: String, after: String): String = if (before.isEmpty()) after else "$before\n\n$after"
 
 private const val MaxPromptImages = 4
 private const val MaxPromptFiles = 4

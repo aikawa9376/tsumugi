@@ -118,6 +118,8 @@ cannot act as another.
   ([integrating a finished branch](leader-mode.md#integrating-a-finished-branch)).
 - **`open_pull_request`** hands off a worktree's committed change as a draft
   pull request where you have opted in ([opening a draft pull request](#opening-a-draft-pull-request)).
+- **`pull_request_comments`** reads a GitHub pull request and its feedback
+  through `gh` on the work machine ([reading pull request comments](#reading-pull-request-comments)).
 - **`await_reply`** says that the turn the caller ends waits for the user's
   reply: it asked them something in words. It takes nothing and is called in
   that turn; a later turn is judged on its own. It is refused while workers
@@ -232,6 +234,45 @@ there is one. An agent may prepare a reply or ask the user to make the pull
 request ready or choose reviewers. Posting the text, marking ready and
 requesting reviewers require the user's action in the pull request's tab
 ([writing on GitHub](tree.md#writing-on-a-pull-request-or-an-issue)).
+
+### Reading pull request comments
+
+`pull_request_comments` takes exactly one of `{ "url": string }` and
+`{ "dir": string, "number": integer }`, with a positive `number`. `url`
+is an HTTPS GitHub pull request URL and may have a comment or review
+fragment. The whole pull request is read. `dir` names a directory of a Git
+checkout on the work host. Its GitHub remote, as used by the tree's
+pull request list, supplies the repository. An agent in a bot's Home Chat
+can use a URL without a checkout of its own. Unsupported addresses and
+unreadable pull requests return a reason.
+
+The answer is a JSON object with `repository` (`owner/name`), `number`,
+`url`, `title`, `state` (`open`, `closed` or `merged`), `stage` (the
+[pull stage](tree.md#pull-request-stages) in snake case), `head_repository`
+(`owner/name` or null), `head_branch`, `base_branch`, `head_commit` and
+`worktree` (the matching worktree's absolute path on the host or null).
+Three arrays carry the feedback:
+
+- `threads` gives each thread's `id`, `path`, `side` (`old` or `new` or
+  null), `start_line`, `end_line`, `quote`, `resolved`, `outdated` and
+  `comments`. The lines and quote can be null when unavailable. Outdated
+  threads can carry the original lines and quote.
+- `reviews` gives submitted reviews, each with `id`, `author`, `body`,
+  `url` and `review_state` (GitHub's disposition in snake case).
+- `comments` gives top-level conversation comments. Each comment, here or
+  within a thread, carries `id`, `author`, `body` and `url`. The author is
+  a GitHub login or null, and ids are opaque strings.
+
+The result includes resolved and outdated threads, and the reviews and
+comments the `gh` login can read even on a closed or merged pull request.
+GitHub text comes as external data. The tool cannot send feedback to a
+session, change its pending status or write to GitHub.
+
+When the user asks for a fix, the bot can use the result to open a session
+in `worktree` and give it the relevant feedback. If there is no matching
+worktree, the bot reports that it needs the pull request's branch checked
+out. A reply or thread resolution on GitHub is yours to make in the pull
+request's tab.
 
 ## Settings
 
@@ -549,6 +590,18 @@ run as the same user and set out to impersonate a session.
 
 ## Tests
 
+- `pull_request_comments` accepts exactly a GitHub pull request URL or a
+  work-host checkout directory and positive request number, and rejects
+  other hosts, targets, mixed inputs and extra options
+- the tool reads from a bot's Home Chat by URL and uses the tree's GitHub
+  remote for a directory and number
+- the tool returns the pull request identity, stage and exact head worktree
+  when it exists, with every readable thread, submitted review and top-level
+  comment, including later pages, resolved threads and outdated locations
+- the tool reports missing `gh`, authorization errors and failed reads and
+  never returns an incomplete list as a complete one
+- the tool leaves all feedback pending or delivered as it was. The tests
+  stub `gh` and assert that no GitHub write or real network request occurs
 - `open_pull_request` defaults to a draft and the repository's default base
   and uses the supplied title, body and optional base
 - a task leader can name its task's worktree, and its worker can use the

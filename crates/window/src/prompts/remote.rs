@@ -12,7 +12,7 @@ use tsumugi_core::content::{Tab, kept_name};
 use tsumugi_core::msg::Msg;
 use tsumugi_core::prompt::send::Taken;
 use tsumugi_model::EnvironmentId;
-use tsumugi_protocol::{Answer, Ask, MutationState};
+use tsumugi_protocol::{Answer, Ask, MutationState, Request};
 
 pub(crate) fn context(taken: &Taken) -> Option<PromptContext> {
     let target = match taken.tab.as_ref()? {
@@ -140,8 +140,9 @@ impl Ui {
                 );
             }
         } else if restore {
+            let shown = tab.clone().ok_or("the retained prompt has no tab")?;
             self.app.dispatch(Msg::Show {
-                thing: tab.clone().ok_or("the retained prompt has no tab")?,
+                thing: shown.clone(),
                 place: None,
                 how: None,
             });
@@ -163,6 +164,15 @@ impl Ui {
                     .remote_draft(environment, record.intent.stamp, false, checked)
                     .await?;
                 return Err("This tab holds a different draft. The recovered prompt remains in saved drafts.".into());
+            }
+            if let Request::Ask { ask, .. } = &record.intent.request
+                && let Ask::StartSession(start) = ask.as_ref()
+                && let Some(claim) = &start.pull_request_comments_draft
+            {
+                self.app.dispatch(Msg::RestorePullRequestDraftClaim {
+                    draft: shown,
+                    claim: claim.clone(),
+                });
             }
         }
         if sent {

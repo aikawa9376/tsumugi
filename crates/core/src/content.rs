@@ -131,6 +131,7 @@ impl Default for ContentView {
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Drafts {
     pub options: HashMap<Tab, DraftOptions>,
+    pub(crate) claims: HashMap<Tab, tsumugi_protocol::PullRequestCommentsDraftClaim>,
     pub next: Option<DraftOptions>,
     pub last_profile: Option<ProfileId>,
 }
@@ -703,9 +704,16 @@ pub(crate) fn remember_shown(view: &mut ContentView, work: Option<&WorkSnapshot>
 /// it.
 pub(crate) fn forget_drafts(view: &mut ContentView) {
     let shown = view.shown_in_layouts();
-    if view.drafts.options.keys().any(|t| !shown.contains(&t)) {
+    if view
+        .drafts
+        .options
+        .keys()
+        .chain(view.drafts.claims.keys())
+        .any(|t| !shown.contains(&t))
+    {
         let shown: Vec<Tab> = shown.into_iter().cloned().collect();
         view.drafts.options.retain(|t, _| shown.contains(t));
+        view.drafts.claims.retain(|t, _| shown.contains(t));
     }
 }
 

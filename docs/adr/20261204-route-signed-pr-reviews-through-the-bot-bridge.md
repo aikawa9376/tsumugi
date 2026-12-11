@@ -16,8 +16,8 @@ review off at most once.
 
 ## Alternatives considered
 
-- Poll GitHub from the work host. Polling would need API credentials and
-  persistent polling state even while no project uses the trigger.
+- Poll GitHub for bot wakeups. Polling would need API access and per-binding
+  state to wake the bot a repository chose.
 - Retry every handoff after a lost response or restart. A prompt may have
   reached the agent before its outcome was recorded, and the agent could
   act twice.

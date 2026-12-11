@@ -11,7 +11,7 @@ use crate::delegation::Error;
 use crate::delegation::store::BotChange;
 use crate::watch::Watched;
 
-const USAGE: &str = "usage: tsumugi bot <list | roles | show <bot> | create --name <name> [--description <text>] [--role <role>] [--profile <profile>] [--model <model>] | edit <bot> [--name <name>] [--description <text>] [--role <role> | --no-role] [--profile <profile> | --default-profile] [--model <model> | --default-model] | delete <bot> | chat <bot> [--new] | tidy <bot> [--last | --on | --off | --new-chat | --keep-chat] | prompt <bot-id> [--slack-reply] | reply-draft <bot-id> --session <session-id> --reference <reference> [--slack-reply] | connector …> --project <project> [--json] [--instance <name>]";
+const USAGE: &str = "usage: tsumugi bot <list | roles | show <bot> | create --name <name> [--description <text>] [--role <role>] [--profile <profile>] [--model <model>] | edit <bot> [--name <name>] [--description <text>] [--role <role> | --no-role] [--profile <profile> | --default-profile] [--model <model> | --default-model] | delete <bot> | chat <bot> [--new] | tidy <bot> [--last | --on | --off | --new-chat | --keep-chat] | prompt <bot-id> [--slack-reply] | reply-draft <bot-id> --session <session-id> --reference <reference> [--slack-reply] | refresh-pull-request <bot-id> --url <pull-request-url> | connector …> --project <project> [--json] [--instance <name>]";
 
 #[derive(Debug, PartialEq, Eq)]
 struct Asked {
@@ -50,6 +50,10 @@ enum What {
         bot: String,
         slack_reply: bool,
     },
+    RefreshPullRequest {
+        bot: String,
+        pull: tsumugi_model::github::PullKey,
+    },
     ReplyDraft {
         bot: String,
         session: String,
@@ -75,6 +79,7 @@ fn parse(args: &[String]) -> Option<Asked> {
     let mut slack_reply = false;
     let mut project = None;
     let (mut session, mut reference) = (None, None);
+    let mut pull_url = None;
     let (mut name, mut description) = (None, None);
     let mut role: Option<Option<String>> = None;
     let (mut profile, mut model): (Option<Option<String>>, Option<Option<String>>) = (None, None);
@@ -111,6 +116,7 @@ fn parse(args: &[String]) -> Option<Asked> {
             ("tidy", "--off") if tidying.is_none() => tidying = Some(Tidying::Nightly(false)),
             ("tidy", "--new-chat") if tidying.is_none() => tidying = Some(Tidying::NewChat(true)),
             ("tidy", "--keep-chat") if tidying.is_none() => tidying = Some(Tidying::NewChat(false)),
+            ("refresh-pull-request", "--url") if pull_url.is_none() => pull_url = Some(value()?),
             ("reply-draft", "--session") if session.is_none() => session = Some(value()?),
             ("reply-draft", "--reference") if reference.is_none() => reference = Some(value()?),
             ("prompt" | "reply-draft", "--slack-reply") if !slack_reply => slack_reply = true,
@@ -162,6 +168,10 @@ fn parse(args: &[String]) -> Option<Asked> {
             bot: bot.clone(),
             slack_reply,
         },
+        ("refresh-pull-request", [bot]) => What::RefreshPullRequest {
+            bot: bot.clone(),
+            pull: tsumugi_vcs::github::pull_key_from_url(&pull_url?).ok()?,
+        },
         ("reply-draft", [bot]) => What::ReplyDraft {
             bot: bot.clone(),
             session: session?,
@@ -188,6 +198,16 @@ pub fn cli(args: &[String]) -> i32 {
         eprintln!("{USAGE}");
         return 2;
     };
+    if let What::RefreshPullRequest { bot, pull } = parsed.what {
+        return refresh_pull_request(
+            parsed.json,
+            tsumugi_protocol::Ask::RefreshPullRequestComments {
+                project: parsed.project,
+                bot,
+                pull,
+            },
+        );
+    }
     let input = if matches!(parsed.what, What::Prompt { .. }) {
         let mut text = String::new();
         let input = std::io::stdin()
@@ -204,6 +224,34 @@ pub fn cli(args: &[String]) -> i32 {
     let mut ask = vec!["bot".to_owned()];
     ask.extend(args.iter().cloned());
     crate::work_host::run_command(ask, input)
+}
+
+fn refresh_pull_request(as_json: bool, ask: tsumugi_protocol::Ask) -> i32 {
+    use tsumugi_protocol::Answer;
+
+    let answer = crate::cli::block_on(crate::work_host::asked(&crate::work_host::socket(), ask))
+        .map_err(|error| error.to_string())
+        .and_then(|answer| answer);
+    match answer {
+        Ok(Answer::Done) => {
+            if as_json {
+                println!("{}", json!({"ok": true, "result": {}}));
+            }
+            0
+        }
+        Ok(Answer::Failed { text }) | Err(text) => {
+            if as_json {
+                println!("{}", json!({"ok": false, "error": {"message": text}}));
+            } else {
+                eprintln!("tsumugi: {text}");
+            }
+            1
+        }
+        Ok(answer) => {
+            eprintln!("tsumugi: the work host answered {answer:?}");
+            1
+        }
+    }
 }
 
 /// `tsumugi bot <args>` as the work host runs it.
@@ -292,6 +340,12 @@ async fn carry_out(
         ));
     }
     Ok(match what {
+        What::RefreshPullRequest { .. } => {
+            return Err(Error::new(
+                crate::delegation::Code::Refused,
+                "The review bridge must use the local refresh command",
+            ));
+        }
         What::List => {
             let mut found = with_store(&root(), move |store| store.project_named(&project)).await?;
             bots::homed(&mut found, &crate::projects::projects_root());

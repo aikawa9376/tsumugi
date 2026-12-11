@@ -751,6 +751,72 @@ fn a_draft_no_window_shows_is_given_up_with_its_options() {
 }
 
 #[test]
+fn a_pull_request_draft_opens_in_its_worktree_and_keeps_its_claim() {
+    use tsumugi_model::github::PullKey;
+    use tsumugi_protocol::{PullRequestCommentsDraft, PullRequestCommentsDraftClaim};
+
+    let pull = PullKey {
+        repository: "org/repo".into(),
+        number: 7,
+    };
+    let open = Msg::OpenPullRequestDraft {
+        environment: here(),
+        pull: pull.clone(),
+        draft: PullRequestCommentsDraft {
+            revision: "r1".into(),
+            worktree: "/w".into(),
+            text: "Address the remarks".into(),
+        },
+    };
+    let run = Scenario::new().send(open.clone());
+    let tab = active(&run).unwrap();
+    assert_eq!(run.state().content.place, place("/w"));
+    assert_eq!(run.state().content.focus, Area::Prompt);
+    assert!(run.last_effects().iter().any(|effect| matches!(
+        effect, Effect::PromptRestore { tab: Some(shown), text, .. }
+        if shown == &tab && text == "Address the remarks"
+    )));
+    assert_eq!(
+        run.state().content.drafts.claims.get(&tab),
+        Some(&PullRequestCommentsDraftClaim {
+            pull,
+            revision: "r1".into()
+        }),
+    );
+    let reopened = run.send(open);
+    assert_eq!(active(&reopened).as_ref(), Some(&tab));
+    assert!(
+        !reopened
+            .last_effects()
+            .iter()
+            .any(|effect| matches!(effect, Effect::PromptRestore { .. }))
+    );
+}
+
+#[test]
+fn a_recovered_remote_draft_keeps_its_original_pull_request_claim() {
+    use tsumugi_model::github::PullKey;
+    use tsumugi_protocol::PullRequestCommentsDraftClaim;
+
+    let draft = Tab::draft(there(), "/work/branch");
+    let claim = PullRequestCommentsDraftClaim {
+        pull: PullKey {
+            repository: "org/repo".into(),
+            number: 7,
+        },
+        revision: "r1".into(),
+    };
+    let run = Scenario::new()
+        .send(show(draft.clone()))
+        .send(Msg::RestorePullRequestDraftClaim {
+            draft: draft.clone(),
+            claim: claim.clone(),
+        });
+    assert_eq!(run.state().content.drafts.claims.get(&draft), Some(&claim));
+    assert_eq!(active(&run), Some(draft));
+}
+
+#[test]
 fn a_draft_takes_the_options_chosen_with_nothing_open() {
     let chosen = DraftOptions {
         model: Some("m".into()),

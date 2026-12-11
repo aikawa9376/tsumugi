@@ -10,6 +10,7 @@ use tsumugi_model::project::{Project, task_title};
 use tsumugi_model::{LocalIssue, LocalIssueState, NewLocalIssue, Priority, SessionId, State};
 use tsumugi_protocol::WorkSnapshot;
 
+use crate::pull_comments::PullFeedbackSummary;
 use crate::{PromptFile, PromptImage};
 
 /// What a group of issues belongs to.
@@ -172,6 +173,8 @@ pub struct Board {
     /// Details available by reference for issues taken off the lists.
     pub hidden_groups: Vec<IssueGroup>,
     pub overview: Overview,
+    /// None when the work host does not share its pull request inbox.
+    pub pull_feedback: Option<Vec<PullFeedbackSummary>>,
 }
 
 /// What an issue is saved for.
@@ -361,7 +364,7 @@ impl Board {
     }
 }
 
-pub fn board(work: &WorkSnapshot, reads_linked_pulls: bool) -> Board {
+pub fn board(work: &WorkSnapshot, reads_linked_pulls: bool, reads_pull_feedback: bool) -> Board {
     let mut overview = overview(work);
     overview.awaiting_review = reads_linked_pulls.then(|| {
         work.tree
@@ -380,6 +383,12 @@ pub fn board(work: &WorkSnapshot, reads_linked_pulls: bool) -> Board {
         groups: groups(work, false),
         hidden_groups: groups(work, true),
         overview,
+        pull_feedback: reads_pull_feedback.then(|| {
+            work.pull_request_inbox
+                .iter()
+                .map(PullFeedbackSummary::from)
+                .collect()
+        }),
     }
 }
 
@@ -661,7 +670,7 @@ mod tests {
     use super::*;
 
     fn board(work: &WorkSnapshot) -> Board {
-        super::board(work, true)
+        super::board(work, true, true)
     }
     use tsumugi_model::testing::{project, session};
     use tsumugi_model::{Tree, Wait, WorkspaceNode, Worktree, WorktreeNode};
@@ -834,7 +843,8 @@ mod tests {
             ),
             ("hidden".into(), vec![link(9, Some(Draft))]),
         ]);
-        let projected = super::board(&work, true);
+        let projected = super::board(&work, true, false);
+        assert!(projected.pull_feedback.is_none());
         let overview = projected.overview.awaiting_review.unwrap();
         assert_eq!(
             overview.iter().map(|pull| pull.number).collect::<Vec<_>>(),
@@ -856,7 +866,7 @@ mod tests {
             [1, 5, 6, 7, 8]
         );
         work.tree.linked_pulls.clear();
-        let legacy = super::board(&work, false);
+        let legacy = super::board(&work, false, false);
         assert_eq!(legacy.overview.awaiting_review, None);
         assert!(
             legacy

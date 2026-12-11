@@ -51,6 +51,7 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
@@ -122,6 +123,7 @@ internal fun WorkScreen(
     onEdit: (MachineEntry) -> Unit,
     onOpen: (SessionKey?) -> Unit,
     onOpenBot: (String, String, String?) -> Unit,
+    feedbackActions: PullFeedbackActions,
     usageActions: UsageActions,
     issueActions: IssueActions,
     onDraft: (SessionKey, String) -> Unit,
@@ -157,7 +159,7 @@ internal fun WorkScreen(
     LaunchedEffect(screen.notificationOpen) {
         if (screen.notificationOpen != null && screen.notificationOpen != handledNotification) {
             handledNotification = screen.notificationOpen
-            view = WorkView.Sessions
+            view = if (screen.pullComments == null) WorkView.Sessions else WorkView.Overview
             choosingBot = false
             asking = null
             focus.clearFocus()
@@ -218,21 +220,28 @@ internal fun WorkScreen(
                 }
             },
         ) {
-            WithIssueSheets(screen, issueActions, onAskBot = { group, issue -> asking = group to issue }) { issueNavigation ->
-                WorkContent(
-                    screen, machine, view, selection, selected, paneState, open,
-                    onOpenSessionFromOverview = { session ->
-                        view = WorkView.Sessions
-                        open(SessionKey(machine.key, session))
-                    },
-                    usageActions, issueNavigation,
-                    onOpenDrawer = { scope.launch { drawer.open() } },
-                    onEdit, onBots = { choosingBot = true },
-                    onDraft, onPickImage, onRemoveImage, onReplaceImage, onSend, onAllowAnotherSend, onChoose,
-                    onDownloadUpdate, onInstallUpdate, onAgentLogin, notifications,
-                )
+            CompositionLocalProvider(
+                LocalPullFeedbackLinks provides screen.board?.pullFeedback?.let { PullFeedbackLinks(it, feedbackActions.open) },
+            ) {
+                WithIssueSheets(screen, issueActions, onAskBot = { group, issue -> asking = group to issue }) { issueNavigation ->
+                    WorkContent(
+                        screen, machine, view, selection, selected, paneState, open,
+                        onOpenSessionFromOverview = { session ->
+                            view = WorkView.Sessions
+                            open(SessionKey(machine.key, session))
+                        },
+                        usageActions, issueNavigation,
+                        onOpenDrawer = { scope.launch { drawer.open() } },
+                        onEdit, onBots = { choosingBot = true },
+                        onDraft, onPickImage, onRemoveImage, onReplaceImage, onSend, onAllowAnotherSend, onChoose,
+                        onDownloadUpdate, onInstallUpdate, onAgentLogin, notifications,
+                    )
+                }
             }
         }
+    }
+    screen.pullComments?.let { pull ->
+        PullFeedbackSheet(screen, pull, feedbackActions, onBotOpened = { view = WorkView.Sessions })
     }
 }
 
@@ -396,7 +405,7 @@ private fun UpdateLine(screen: Screen, onDownload: () -> Unit, onInstall: () -> 
 }
 
 @Composable
-private fun BotChooser(
+internal fun BotChooser(
     projects: List<BotProject>,
     connected: Boolean,
     onDismiss: () -> Unit,

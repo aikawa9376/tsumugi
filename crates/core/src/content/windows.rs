@@ -334,6 +334,34 @@ pub(crate) fn draft_written(
     effects
 }
 
+pub(crate) fn open_pull_request_draft(
+    state: &mut ViewState,
+    environment: EnvironmentId,
+    pull: tsumugi_model::github::PullKey,
+    draft: tsumugi_protocol::PullRequestCommentsDraft,
+) -> Vec<Effect> {
+    let claim = tsumugi_protocol::PullRequestCommentsDraftClaim {
+        pull,
+        revision: draft.revision,
+    };
+    let content = &mut state.content;
+    if let Some(tab) = content.drafts.claims.iter().find_map(|(tab, held)| {
+        matches!(tab, Tab::Draft { environment: host, worktree, .. }
+            if host == &environment && worktree == &draft.worktree && held == &claim)
+        .then(|| tab.clone())
+    }) {
+        content.go_to_place(Place::at(&environment, draft.worktree));
+        content.windows.open_in(tab, Opening::Existing);
+        content.focus = Area::Prompt;
+        return vec![Effect::StartWriting];
+    }
+    let effects = draft_written(state, environment, draft.worktree, draft.text);
+    if let Some(tab) = state.content.active().cloned() {
+        state.content.drafts.claims.insert(tab, claim);
+    }
+    effects
+}
+
 /// The worktree a page opened now for `environment` hangs under: the one
 /// the keys are in, else the first the environment lists.
 pub(crate) fn browser_worktree(

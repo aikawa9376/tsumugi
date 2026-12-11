@@ -393,6 +393,7 @@ impl Ui {
                 text,
                 options,
                 taken,
+                claim,
             } = asked;
             let Tab::Draft {
                 environment,
@@ -420,84 +421,79 @@ impl Ui {
                 resume: None,
                 fork: false,
                 home: None,
+                pull_request_comments_draft: claim,
                 cols: size.cols,
                 rows: size.rows,
             };
-            let failed = |e| format!("cannot start {name}: {e}");
-            if app.remote_status_of(&environment).is_some() {
+            let claims_comments = start.pull_request_comments_draft.is_some();
+            let ask = Ask::StartSession(Box::new(start));
+            let (answer, remote_context) = if app.remote_status_of(&environment).is_some() {
                 let Some(context) = crate::prompts::remote::context(&taken) else {
                     app.dispatch(Msg::PromptRetained);
                     return;
                 };
-                match app
-                    .ask_prompt(
-                        &environment,
-                        Ask::StartSession(Box::new(start)),
-                        context.clone(),
-                    )
-                    .await
-                {
-                    Answer::Session { id } => {
-                        let cleanup = ui.finish_remote_prompt(&environment, &context, true).await;
-                        app.dispatch(Msg::Relist);
-                        match cleanup {
-                            Ok(()) => {
-                                app.dispatch(Msg::Replace {
-                                    from: draft,
-                                    to: Tab::Session(environment.clone(), id.clone()),
-                                });
-                                app.dispatch(Msg::PromptWent(true));
-                            }
-                            Err(text) => {
-                                app.status(Some(format!("The session started; {text}")));
-                                app.dispatch(Msg::PromptRetained);
-                            }
-                        }
-                        if let Some(terminal) = sessions::id_of(&id)
-                            && let Err(error) = attach_held(
-                                app,
-                                &ui.hub,
-                                terminal,
-                                Tab::Session(environment, id),
-                                size,
-                            )
-                            .await
-                        {
-                            app.status(Some(format!(
-                                "The session started, but its console could not attach: {error}"
-                            )));
-                        }
+                (
+                    app.ask_prompt(&environment, ask, context.clone()).await,
+                    Some(context),
+                )
+            } else {
+                (app.ask_in(&environment, ask).await, None)
+            };
+            let Answer::Session { id } = answer else {
+                if let Some(context) = remote_context {
+                    if matches!(answer, Answer::Failed { .. })
+                        && let Err(text) =
+                            ui.finish_remote_prompt(&environment, &context, false).await
+                    {
+                        app.status(Some(text));
                     }
-                    answer => {
-                        if matches!(answer, Answer::Failed { .. })
-                            && let Err(text) =
-                                ui.finish_remote_prompt(&environment, &context, false).await
-                        {
-                            app.status(Some(text));
-                        }
-                        app.status(Some(format!("The draft is retained: {answer:?}")));
-                        app.dispatch(Msg::PromptRetained);
-                    }
+                    app.status(Some(format!("The draft is retained: {answer:?}")));
+                    app.dispatch(Msg::PromptRetained);
+                } else {
+                    let why = match answer {
+                        Answer::Failed { text } | Answer::Unconfirmed { text } => text,
+                        answer => format!("the work host answered {answer:?}"),
+                    };
+                    app.status(Some(format!("Cannot confirm the start of {name}: {why}")));
+                    app.dispatch(Msg::PromptWent(false));
                 }
                 return;
-            }
-            match ui.start_session(&environment, start, failed).await {
-                Ok(id) => {
-                    app.dispatch(Msg::Relist);
+            };
+            let cleanup = match &remote_context {
+                Some(context) => ui.finish_remote_prompt(&environment, context, true).await,
+                None => Ok(()),
+            };
+            let tab = Tab::Session(environment.clone(), id.clone());
+            let attach_error = match sessions::id_of(&id) {
+                Some(terminal) => attach_held(app, &ui.hub, terminal, tab.clone(), size)
+                    .await
+                    .err()
+                    .map(|error| error.to_string()),
+                None => Some(format!("The work host did not name the terminal for {id}")),
+            };
+            app.dispatch(Msg::Relist);
+            if cleanup.is_ok() || claims_comments {
+                if remote_context.is_none() {
                     app.dispatch(Msg::TreeSelect(Some(Item::Session(
                         environment.clone(),
                         id.clone(),
                     ))));
-                    app.dispatch(Msg::Replace {
-                        from: draft,
-                        to: Tab::Session(environment, id),
-                    });
-                    app.dispatch(Msg::PromptWent(true));
                 }
-                Err(e) => {
-                    app.status(Some(e));
-                    app.dispatch(Msg::PromptWent(false));
-                }
+                app.dispatch(Msg::Replace {
+                    from: draft,
+                    to: tab,
+                });
+                app.dispatch(Msg::PromptWent(true));
+            } else {
+                app.dispatch(Msg::PromptRetained);
+            }
+            if let Err(text) = cleanup {
+                app.status(Some(format!("The session started; {text}")));
+            }
+            if let Some(error) = attach_error {
+                app.status(Some(format!(
+                    "The session started, but its console could not attach: {error}"
+                )));
             }
         });
     }

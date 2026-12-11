@@ -9,9 +9,10 @@ use tokio::sync::{mpsc, watch};
 use tsumugi_model::{Agent, Session, State, TerminalProgram, TerminalSession};
 use tsumugi_protocol::{
     AgentFacts, AgentsWork, Change, ConfigWork, DetailsChange, DetailsWork, Event, ISSUE_HIDE,
-    PastChange, PickChange, PlaceChange, PromptChange, QUESTION_STATES, RepositoryRead, Request,
-    SESSION_STATES, SPOKEN, SUGGESTIONS, SessionState, Sight, TIDY_SCHEDULE, TRANSCRIPT_APPEND,
-    TreeChange, TreeWork, Version, WorkPatch, WorkSnapshot, agree,
+    PULL_REQUEST_COMMENTS, PastChange, PickChange, PlaceChange, PromptChange, QUESTION_STATES,
+    RepositoryRead, Request, SESSION_STATES, SPOKEN, SUGGESTIONS, SessionState, Sight,
+    TIDY_SCHEDULE, TRANSCRIPT_APPEND, TreeChange, TreeWork, Version, WorkPatch, WorkSnapshot,
+    agree,
 };
 
 mod session_questions;
@@ -62,6 +63,7 @@ impl Work {
             seq: self.0.seq,
             agents: self.0.agents.clone(),
             profile_models: self.0.profile_models.clone(),
+            pull_request_inbox: self.0.pull_request_inbox.clone(),
             details: DetailsWork {
                 sessions: BTreeMap::new(),
                 task_usage: BTreeMap::new(),
@@ -76,6 +78,15 @@ impl Work {
             config: self.0.config.clone(),
             ..WorkSnapshot::default()
         })
+    }
+
+    fn pull_request_comment_states(&self) -> Vec<tsumugi_protocol::PullRequestCommentSummary> {
+        self.0
+            .pull_request_inbox
+            .iter()
+            .filter(|row| row.pending > 0)
+            .cloned()
+            .collect()
     }
 
     fn session_states(&self) -> Option<Vec<SessionState>> {
@@ -197,11 +208,16 @@ struct Shown {
     reads_session_usage: bool,
     reads_question: bool,
     reads_linked_pulls: bool,
+    reads_pull_request_comments: bool,
 }
 
 impl Shown {
     /// What a window that speaks `version` is first sent.
     fn new(mut work: Work, version: Version) -> Self {
+        let reads_pull_request_comments = version >= PULL_REQUEST_COMMENTS;
+        if !reads_pull_request_comments {
+            work.0.pull_request_inbox.clear();
+        }
         let reads_linked_pulls = version >= tsumugi_protocol::PULL_REQUEST_HANDOFF;
         if !reads_linked_pulls {
             work.0.tree.linked_pulls.clear();
@@ -244,6 +260,7 @@ impl Shown {
             reads_session_usage: version >= tsumugi_protocol::SESSION_USAGE,
             reads_question,
             reads_linked_pulls,
+            reads_pull_request_comments,
             ..Self::default()
         }
     }
@@ -310,6 +327,7 @@ pub struct Host {
     quits: Option<mpsc::UnboundedReceiver<u128>>,
     /// The commands agents gave the browser, which windows have not answered.
     browser: std::sync::Arc<crate::browser::Relay>,
+    pub(crate) pull_request_comments: std::sync::Arc<crate::pull_request_comments::Watch>,
 }
 
 impl Default for Host {
@@ -345,6 +363,7 @@ impl Host {
             quit,
             quits: Some(quits),
             browser: Default::default(),
+            pull_request_comments: Default::default(),
         }
     }
 
@@ -451,7 +470,7 @@ impl Host {
                 if version >= QUESTION_STATES {
                     self.refresh_session_questions();
                 }
-                vec![
+                let mut sent = vec![
                     (window, Event::Welcome { version }),
                     (
                         window,
@@ -459,7 +478,16 @@ impl Host {
                             sessions: self.session_states(version),
                         },
                     ),
-                ]
+                ];
+                if version >= PULL_REQUEST_COMMENTS {
+                    sent.push((
+                        window,
+                        Event::PullRequestCommentStates {
+                            pulls: self.work.pull_request_comment_states(),
+                        },
+                    ));
+                }
+                sent
             }
             Request::Ping => Vec::new(),
             Request::Hello { versions } => match agree(SPOKEN, &versions) {
@@ -762,6 +790,14 @@ impl Host {
         let previous_states = (!self.session_watchers.is_empty()
             && (relisted || waits_changed || questions_changed))
             .then(|| self.session_states(QUESTION_STATES));
+        let before_comments = (self
+            .session_watchers
+            .values()
+            .any(|v| *v >= PULL_REQUEST_COMMENTS)
+            && shared
+                .iter()
+                .any(|c| matches!(c, Change::PullRequestInbox(_))))
+        .then(|| self.work.pull_request_comment_states());
         self.patch_shared(shared);
         if (relisted || waits_changed) && self.reads_session_questions() {
             self.refresh_session_questions();
@@ -796,6 +832,24 @@ impl Host {
             .collect();
         if let Some(before) = previous_states {
             sent.extend(self.session_state_updates(before));
+        }
+        if let Some(before) = before_comments {
+            let pulls = self.work.pull_request_comment_states();
+            if pulls != before {
+                sent.extend(
+                    self.session_watchers
+                        .iter()
+                        .filter(|(_, v)| **v >= PULL_REQUEST_COMMENTS)
+                        .map(|(&window, _)| {
+                            (
+                                window,
+                                Event::PullRequestCommentStates {
+                                    pulls: pulls.clone(),
+                                },
+                            )
+                        }),
+                );
+            }
         }
         sent
     }
@@ -848,9 +902,13 @@ impl Host {
         let reads_session_usage = shown.reads_session_usage;
         let reads_question = shown.reads_question;
         let reads_linked_pulls = shown.reads_linked_pulls;
+        let reads_pull_request_comments = shown.reads_pull_request_comments;
         let work = &mut shown.work;
         let changes: Vec<Change> = changes
             .into_iter()
+            .filter(|change| {
+                reads_pull_request_comments || !matches!(change, Change::PullRequestInbox(_))
+            })
             .filter(|change| {
                 reads_linked_pulls
                     || !matches!(change, Change::Tree(TreeChange::LinkedPulls { .. }))
@@ -1059,6 +1117,7 @@ fn common(change: &Change) -> bool {
                 | DetailsChange::System { .. },
         ) | Change::Config(_)
             | Change::ProfileModels(_)
+            | Change::PullRequestInbox(_)
     )
 }
 
@@ -1113,7 +1172,10 @@ fn in_sight(change: &Change, sight: &Sight) -> bool {
         Change::Prompt(PromptChange::Commands { read }) => {
             sight.commands.as_ref().is_some_and(|s| read.is_for(s))
         }
-        Change::Config(_) | Change::Console(_) | Change::ProfileModels(_) => true,
+        Change::Config(_)
+        | Change::Console(_)
+        | Change::ProfileModels(_)
+        | Change::PullRequestInbox(_) => true,
     }
 }
 

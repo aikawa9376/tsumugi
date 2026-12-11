@@ -207,6 +207,19 @@ pub fn update(state: &mut ViewState, msg: Msg) -> Vec<Effect> {
             worktree,
             prompt,
         } => content::draft_written(state, environment, worktree, prompt),
+        Msg::OpenPullRequestDraft {
+            environment,
+            pull,
+            draft,
+        } => content::open_pull_request_draft(state, environment, pull, draft),
+        Msg::RestorePullRequestDraftClaim { draft, claim } => {
+            if matches!(draft, content::Tab::Draft { .. })
+                && state.content.shows_in_any_layout(&draft)
+            {
+                state.content.drafts.claims.insert(draft, claim);
+            }
+            Vec::new()
+        }
         Msg::EditFile(environment, path) => content::edit_file(state, environment, path),
         Msg::OpenFile(environment, path) => {
             content::open_file(state, environment, path, content::Opening::Existing)

@@ -40,6 +40,7 @@ impl Ask {
                 | Self::Viewed { .. }
                 | Self::ReviewGuide { .. }
                 | Self::ReadMobileReview { .. }
+                | Self::ReadPullRequestComments { .. }
                 | Self::Written { .. }
                 | Self::Picture { .. }
                 | Self::DiffPicture { .. }

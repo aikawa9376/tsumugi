@@ -282,7 +282,7 @@ pub fn run_command(args: Vec<String>, input: Option<String>) -> i32 {
 /// What the work host at `socket`, started where none runs, answers `ask`.
 /// One of another build is asked all the same when it shares a version
 /// with this one: a command is not to replace the host a window works with.
-async fn asked(socket: &Path, ask: Ask) -> std::result::Result<Answer, String> {
+pub(crate) async fn asked(socket: &Path, ask: Ask) -> std::result::Result<Answer, String> {
     if crate::remote::active() {
         let waits = match &ask {
             Ask::Run { args, .. } => crate::terminals::waits_for(args),
@@ -308,6 +308,14 @@ async fn asked_inner(socket: &Path, ask: Ask) -> std::result::Result<Answer, Str
         None => start(socket, &tsumugi_program(), &serve_args())
             .await
             .map_err(|e| e.to_string())?,
+        Some(Some(said))
+            if matches!(ask, Ask::RefreshPullRequestComments { .. })
+                && !said
+                    .speaks
+                    .contains(&tsumugi_protocol::PULL_REQUEST_COMMENTS) =>
+        {
+            return Err("the work host does not support pull request comments".into());
+        }
         Some(Some(said)) if agree(SPOKEN, &said.speaks).is_some() => {}
         Some(_) => return Err("the work host speaks no version this tsumugi does".into()),
     }

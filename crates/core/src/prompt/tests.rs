@@ -581,6 +581,51 @@ mod sending {
     }
 
     #[test]
+    fn a_review_draft_passes_its_claim_and_keeps_the_edited_prompt_after_a_failed_start() {
+        use tsumugi_model::github::PullKey;
+        use tsumugi_protocol::{PullRequestCommentsDraft, PullRequestCommentsDraftClaim};
+
+        let pull = PullKey {
+            repository: "org/repo".into(),
+            number: 7,
+        };
+        let run =
+            composing(false, false)
+                .event(listed(State::Idle))
+                .send(Msg::OpenPullRequestDraft {
+                    environment: here(),
+                    pull: pull.clone(),
+                    draft: PullRequestCommentsDraft {
+                        revision: "1".into(),
+                        worktree: "/r/a".into(),
+                        text: "Address the feedback".into(),
+                    },
+                });
+        let draft = run.state().content.active().unwrap().clone();
+        let edited = "Address the feedback and run tests";
+        let run = run
+            .send(Msg::PromptSend)
+            .send(Msg::PromptTaken(Box::new(written(draft.clone(), edited))));
+        let effects = sends(&run);
+        let Some(Effect::StartDraft(start)) = effects.last() else {
+            panic!("{effects:?}")
+        };
+        assert_eq!(start.text, edited);
+        assert_eq!(
+            start.claim,
+            Some(PullRequestCommentsDraftClaim {
+                pull,
+                revision: "1".into()
+            })
+        );
+        let failed = run.send(Msg::PromptWent(false));
+        assert_eq!(failed.state().content.active(), Some(&draft));
+        assert!(failed.last_effects().iter().any(|effect| matches!(
+            effect, Effect::PromptRestore { text, .. } if text == edited
+        )));
+    }
+
+    #[test]
     fn files_and_links_attached_are_named_below_the_text_and_only_images_go_as_images() {
         let attached = |tab: Tab| Taken {
             images: vec![

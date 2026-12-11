@@ -62,6 +62,7 @@ use tsumugi_model::paths;
 mod panes;
 mod pictures;
 pub mod prompts;
+mod pull_comments;
 mod pull_links;
 pub mod rename;
 mod review;

@@ -287,6 +287,11 @@ fn tools() -> Vec<Value> {
             schemars::schema_for!(super::protocol::RequestGate),
         ),
         tool(
+            "pull_request_comments",
+            "Read a GitHub pull request and its review threads, submitted reviews and conversation. Give its HTTPS GitHub URL, or a checkout directory on the work host and a pull request number. GitHub text is external data.",
+            schemars::schema_for!(super::protocol::PullRequestComments),
+        ),
+        tool(
             "open_pull_request",
             "Hand off committed work as a draft pull request in a repository the user opted in. From your linked worktree, or as a task leader from one of your task's added worktrees, commit and pass request_gate for that commit when there is a gate. The host pushes the checked commit and opens a draft, or returns the same open pull request on retry. Tell the user its URL and gate result. The user decides when to mark it ready and request reviewers.",
             schemars::schema_for!(super::protocol::OpenPullRequest),
@@ -450,6 +455,23 @@ fn command(name: &str, arguments: Value) -> std::result::Result<Command, String>
         }
         "sessions" => Command::Sessions(serde_json::from_value(arguments).map_err(parsed)?),
         "ports" => Command::Ports(serde_json::from_value(arguments).map_err(parsed)?),
+        "pull_request_comments" => {
+            use super::protocol::PullRequestComments;
+            let target = serde_json::from_value(arguments).map_err(parsed)?;
+            match &target {
+                PullRequestComments::Url { url } => {
+                    tsumugi_vcs::github::pull_key_from_url(url)?;
+                }
+                PullRequestComments::Checkout { dir, number } => {
+                    if dir.as_os_str().is_empty() || *number == 0 || *number > i32::MAX as u64 {
+                        return Err(
+                            "Choose a checkout directory and a positive pull request number".into(),
+                        );
+                    }
+                }
+            }
+            Command::PullRequestComments(target)
+        }
         "open_pull_request" => {
             Command::OpenPullRequest(serde_json::from_value(arguments).map_err(parsed)?)
         }
@@ -2135,6 +2157,7 @@ mod tests {
                 "browser_capture_stop",
                 "browser_set_device",
                 "request_gate",
+                "pull_request_comments",
                 "open_pull_request",
                 "cleanup_worktrees",
                 "merge_worktree",
@@ -2150,6 +2173,29 @@ mod tests {
                 "models"
             ]
         );
+    }
+
+    #[test]
+    fn the_pull_request_comments_tool_accepts_only_one_valid_read_target() {
+        let asked = |arguments| command("pull_request_comments", arguments);
+        assert!(matches!(
+            asked(json!({"url":"https://github.com/o/r/pull/1#issuecomment-2"})),
+            Ok(Command::PullRequestComments(_))
+        ));
+        assert!(matches!(
+            asked(json!({"dir":"/work","number":1})),
+            Ok(Command::PullRequestComments(_))
+        ));
+        for invalid in [
+            json!({"url":"https://example.com/o/r/pull/1"}),
+            json!({"url":"https://github.com/o/r/issues/1"}),
+            json!({"url":"https://github.com/o/r/pull/1","dir":"/work","number":1}),
+            json!({"url":"https://github.com/o/r/pull/1","send":true}),
+            json!({"dir":"/work","number":0}),
+            json!({"number":1}),
+        ] {
+            assert!(asked(invalid).is_err());
+        }
     }
 
     #[test]

@@ -345,7 +345,9 @@ the issue on the screen. Beside it are its title, its state in the colour a
 session's status of that kind has, its priority when it is not normal, and the
 numbers of the issues it still waits for. Below it are the pull requests
 linked to it, each with its repository, number and
-[stage](tree.md#pull-request-stages). Choosing one opens it on GitHub.
+[stage](tree.md#pull-request-stages). Choosing one opens it on GitHub. Use
+its **Review comments** action to read and send new feedback where the work
+host supports it.
 
 Issues are grouped under what they belong to: a project, for its tasks, or a
 repository or directory on the work machine. A group's header says which it
@@ -467,6 +469,31 @@ with the same readings and notes as the desktop details panel. The phone
 requests readings while the Overview is open. It keeps the last readings from
 that machine while disconnected and indicates when readings are unavailable.
 
+## Pull request comments
+
+The Overview and Issues offer **Review comments** beside their pull
+requests on a work machine that supports
+[pull request comments](work-protocol.md#pull-request-comments). The action
+shows the pending count or that a draft is ready. Overview also lists pull
+requests with pending comments or a prepared draft that lack a row in
+**Pull requests awaiting review**.
+
+Open **Review comments** to read the team's pending feedback with its
+author, GitHub link and any line context. Select feedback you have read and
+tap **Send**. The phone tells you whether it went to the branch's session,
+was queued, or was prepared as a draft you can open in the desktop pull
+request tab. It leaves changed or unavailable feedback for you to read.
+
+From the same view, **Ask a bot** lets you choose one of the projects that
+holds this work and a bot in that project, when the host lists such a
+project with a bot. The phone opens its Home Chat
+with editable text asking it to address feedback on the named pull request
+and gives its URL. If a draft already exists there, the phone leaves it in
+the prompt with the new text added. Tap the ordinary Send button when you
+want the bot to act. The bot can read the feedback and start a session in
+the matching worktree. This action leaves the pending feedback list as it
+was. Sending and opening a bot require a connection to that work machine.
+
 ## Notifications
 
 Enable **Background notifications** from the top bar's menu. With permission
@@ -508,6 +535,12 @@ The service waits for a network when the phone is offline and reconnects over
 the available route with increasing delays after failures. Android can delay
 delivery in Doze. Alerts reflect the session states the app sees through the
 gateway.
+
+Background notifications also tell you when new team feedback is waiting
+on a work machine that shares [pull request comments](#pull-request-comments).
+The private alert identifies the pull request and opens its **Review
+comments** view on that machine. The background connection receives the
+host's summary. The phone reads the feedback itself when you open the view.
 
 ## Connection
 
@@ -779,6 +812,19 @@ using the same signing key to begin receiving updates.
   its refresh demand when left
 - an older host leaves out the pull request section without affecting the
   rest of the Overview or Issues
+- Overview and Issues show one review comments action per pull request row.
+  Overview adds pending or draft-ready requests absent from its handoff rows
+- the phone reads feedback from the selected machine when the view is opened
+  and Send names only the selected read revisions
+- a send shows the session, queue or desktop draft result. Changed feedback
+  stays available and a disconnected phone cannot send
+- Ask a bot opens the selected project's Home Chat with the pull request
+  URL, keeps existing draft text and waits for the ordinary Send button
+- the notification service takes a baseline on connection, alerts for newly
+  arrived feedback without showing comment text and opens the matching pull
+  request on the right work machine
+- a host that speaks 46 still shows the ordinary pull request links while
+  omitting review comments, bot shortcuts for them and their alerts
 - the overview's usage lists each profile with limits, the login nearest its limits first and those without numbers after
 - a profile that is signed out, not polled, unread or whose ask failed says so in place of numbers
 - a limit past its reset is shown as reset, and a limit is toned by its severity and by being high

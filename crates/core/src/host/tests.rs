@@ -33,6 +33,53 @@ fn seq_of(run: &Scenario, environment: &EnvironmentId) -> Option<u64> {
 }
 
 #[test]
+fn new_pull_request_comments_name_the_pull_without_reannouncing_its_snapshot() {
+    use tsumugi_model::github::{LinkedPull, PullKey};
+    use tsumugi_protocol::{Change, PullRequestCommentSummary, WorkPatch, WorkSnapshot};
+
+    let row = |pending, latest| PullRequestCommentSummary {
+        pull: LinkedPull {
+            key: PullKey {
+                repository: "org/repo".into(),
+                number: 7,
+            },
+            title: "Improve startup".into(),
+            url: "https://github.com/org/repo/pull/7".into(),
+            stage: None,
+            stale: false,
+        },
+        pending,
+        latest,
+        draft_ready: false,
+    };
+    let initial = WorkSnapshot {
+        pull_request_inbox: vec![row(1, 2)],
+        ..WorkSnapshot::default()
+    };
+    let run = Scenario::new().event(Event::Snapshot(Box::new(initial)));
+    assert!(run.state().chrome.status.line.is_none());
+    let updates = |seq, pulls| {
+        Event::Patch(WorkPatch {
+            seq: tsumugi_protocol::Seq(seq),
+            changes: vec![Change::PullRequestInbox(pulls)],
+        })
+    };
+    let run = run.event(updates(1, vec![row(2, 3)]));
+    assert!(run.last_effects().iter().any(|effect| matches!(
+        effect, Effect::LapseNotice { text, .. }
+        if text.contains("org/repo#7") && text.contains("Improve startup")
+    )));
+    let run = run
+        .event(updates(2, Vec::new()))
+        .event(updates(3, vec![row(1, 3)]));
+    assert!(
+        !run.last_effects()
+            .iter()
+            .any(|effect| matches!(effect, Effect::LapseNotice { .. }))
+    );
+}
+
+#[test]
 fn opening_the_window_says_hello_in_every_version_it_speaks_to_its_own_environments_host() {
     let run = Scenario::new().send(Msg::Opened {
         environment: there(),

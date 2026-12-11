@@ -14,10 +14,10 @@ otherwise be sent as if it were current.
 
 ## Decision
 
-A request to fix a pull request's failed checks or unresolved review threads
-is prepared as the text of a new session's draft, built from what the work
-host reads afresh through `gh`, and is sent only when the user sends the
-prompt. Preparing and sending it write nothing on GitHub.
+A request from a pull request's tab to fix its failed checks or unresolved
+review threads is prepared as the text of a new session's draft, built from
+what the work host reads afresh through `gh`, and is sent only when the user
+sends the prompt. Preparing and sending it write nothing on GitHub.
 
 ## Alternatives considered
 

@@ -89,26 +89,26 @@ impl Store {
         &self,
         key: &PullKey,
         read: Option<&LinkedPull>,
-    ) -> Result<()> {
+    ) -> Result<bool> {
         let number = i64::try_from(key.number).map_err(Error::storage)?;
-        match read {
+        let changed = match read {
             Some(link) => {
                 let stage = serde_json::to_string(&link.stage).map_err(Error::storage)?;
                 self.connection.execute(
                     "UPDATE linked_pulls SET title = ?3, url = ?4, stage = ?5, stale = 0
-                     WHERE repository = ?1 AND number = ?2
+                     WHERE repository = ?1 COLLATE NOCASE AND number = ?2
                        AND (title IS NOT ?3 OR url IS NOT ?4 OR stage IS NOT ?5 OR stale != 0)",
                     params![key.repository, number, link.title, link.url, stage],
-                )?;
+                )?
             }
             None => {
                 self.connection.execute(
-                    "UPDATE linked_pulls SET stale = 1 WHERE repository = ?1 AND number = ?2 AND stale = 0",
+                    "UPDATE linked_pulls SET stale = 1 WHERE repository = ?1 COLLATE NOCASE AND number = ?2 AND stale = 0",
                     params![key.repository, number],
-                )?;
+                )?
             }
-        }
-        Ok(())
+        };
+        Ok(changed > 0)
     }
 }
 

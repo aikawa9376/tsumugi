@@ -11,3 +11,46 @@
   color: var(--text-3, #7b8494); border-top: 1px solid var(--line, #22262d); white-space: nowrap; }
 .viewer-status .name { overflow: hidden; text-overflow: ellipsis; flex: 1; }
 .viewer-empty { margin: auto; color: var(--text-3, #7b8494); font: var(--ui-font-small) var(--sans, sans-serif); }
+
+.review-comments-dialog {
+    width: min(44rem, 90vw);
+}
+
+.review-comments-body {
+    max-height: 60vh;
+    overflow: auto;
+    padding: 0 1rem;
+}
+
+.review-comment {
+    border-top: 1px solid var(--line);
+    padding: .8rem 0;
+    overflow-wrap: anywhere;
+}
+
+.review-comment-heading,
+.review-comments-actions {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: .6rem;
+}
+
+.review-comments-actions {
+    justify-content: flex-end;
+    padding: .8rem 1rem;
+}
+
+.review-comment-heading label {
+    display: flex;
+    align-items: center;
+    gap: .4rem;
+}
+
+.review-comment pre {
+    overflow: auto;
+}
+
+.review-comment-text {
+    white-space: pre-wrap;
+}

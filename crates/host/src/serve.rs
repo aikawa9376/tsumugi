@@ -310,6 +310,13 @@ impl Served {
                         }));
                         continue;
                     }
+                    if let Some(text) = pull_request_comments_refusal(&ask, negotiated, remote) {
+                        let _ = out.send(encode(&Event::Answer {
+                            asked,
+                            answer: Answer::Failed { text: text.into() },
+                        }));
+                        continue;
+                    }
                     match *ask {
                         Ask::PhoneLogin(request) => {
                             let service = self.phone_login.clone();
@@ -489,6 +496,36 @@ fn outbox(windows: &Windows) -> crate::watch::Outbox {
     })
 }
 
+fn pull_request_comments_refusal(
+    ask: &Ask,
+    negotiated: Option<tsumugi_protocol::Version>,
+    remote: bool,
+) -> Option<&'static str> {
+    match ask {
+        Ask::Apply { request, .. } => match &**request {
+            Request::Ask { ask, .. } => pull_request_comments_refusal(ask, negotiated, remote),
+            _ => None,
+        },
+        Ask::RefreshPullRequestComments { .. } if remote => {
+            Some("pull request bridge hints require the local command entry")
+        }
+        Ask::ReadPullRequestComments { .. }
+        | Ask::SendPullRequestComments { .. }
+        | Ask::RefreshPullRequestComments { .. }
+            if negotiated.is_some_and(|v| v < tsumugi_protocol::PULL_REQUEST_COMMENTS) =>
+        {
+            Some("pull request comments require work protocol 47")
+        }
+        Ask::StartSession(start)
+            if start.pull_request_comments_draft.is_some()
+                && negotiated.is_some_and(|v| v < tsumugi_protocol::PULL_REQUEST_COMMENTS) =>
+        {
+            Some("pull request comments require work protocol 47")
+        }
+        _ => None,
+    }
+}
+
 fn requests_reviewers(ask: &Ask) -> bool {
     match ask {
         Ask::GitHubWrite {
@@ -506,6 +543,33 @@ fn requests_reviewers(ask: &Ask) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_pull_request_hint_is_local_and_an_earlier_peer_cannot_claim_a_draft() {
+        use tsumugi_protocol::{PULL_REQUEST_COMMENTS, PULL_REQUEST_HANDOFF};
+
+        let pull = tsumugi_model::github::PullKey {
+            repository: "o/r".into(),
+            number: 3,
+        };
+        let hint = Ask::RefreshPullRequestComments {
+            project: "p".into(),
+            bot: "b".into(),
+            pull: pull.clone(),
+        };
+        assert!(pull_request_comments_refusal(&hint, Some(PULL_REQUEST_COMMENTS), true).is_some());
+        assert!(pull_request_comments_refusal(&hint, Some(PULL_REQUEST_COMMENTS), false).is_none());
+        assert!(pull_request_comments_refusal(&hint, None, false).is_none());
+        let draft = Ask::StartSession(Box::new(tsumugi_protocol::SessionStart {
+            pull_request_comments_draft: Some(tsumugi_protocol::PullRequestCommentsDraftClaim {
+                pull,
+                revision: "old".into(),
+            }),
+            ..Default::default()
+        }));
+        assert!(pull_request_comments_refusal(&draft, Some(PULL_REQUEST_HANDOFF), false).is_some());
+        assert!(pull_request_comments_refusal(&draft, Some(PULL_REQUEST_COMMENTS), true).is_none());
+    }
 
     #[test]
     fn a_local_window_is_queued_whatever_its_reader_lags_and_a_remote_one_is_bounded() {

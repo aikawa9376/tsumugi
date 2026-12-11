@@ -263,6 +263,9 @@ async fn dispatch(context: &Context, request: Request) -> Result<Value> {
             listed(all, &filter).await
         }
         Command::Ports(asked) => super::commands::ports(&caller, asked).await,
+        Command::PullRequestComments(asked) => {
+            super::commands::pull_request_comments::read(context, &caller, asked).await
+        }
         Command::OpenPullRequest(asked) => {
             super::commands::pull_request::open(context, &caller, asked).await
         }

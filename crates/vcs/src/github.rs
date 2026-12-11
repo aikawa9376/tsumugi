@@ -11,12 +11,14 @@ use tsumugi_model::github::{
 
 use crate::{Error, run};
 
+mod comments;
 mod create;
 mod fix;
 mod job_log;
 mod lines;
 mod thread;
 mod write;
+pub use comments::*;
 pub use create::*;
 pub use fix::fix_context;
 pub use job_log::job_log;
