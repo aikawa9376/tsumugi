@@ -32,6 +32,14 @@ internal fun visibleGroups(groups: List<IssueGroup>, filter: IssueFilter): List<
     IssueFilter.Issues -> groups.filter { it.kind == GroupKind.DIRECTORY }
 }
 
+internal fun issueRowKey(group: IssueGroup, issue: IssueEntry): String =
+    "issue/${group.kind}/${group.key}/${issue.id}"
+
+internal fun visibleIssuePullRows(groups: List<IssueGroup>, visible: Set<Any>): List<String> =
+    groups.flatMap { group ->
+        group.issues.filter { it.pullRequests.isNotEmpty() && issueRowKey(group, it) in visible }.map { it.id }
+    }
+
 internal fun groupKindLabel(kind: GroupKind): String = when (kind) {
     GroupKind.PROJECT -> "Project"
     GroupKind.DIRECTORY -> "Repo"

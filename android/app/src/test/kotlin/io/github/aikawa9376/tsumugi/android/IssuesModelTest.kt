@@ -8,6 +8,7 @@ import io.github.aikawa9376.tsumugi.core.IssueEntry
 import io.github.aikawa9376.tsumugi.core.IssueGroup
 import io.github.aikawa9376.tsumugi.core.IssueMove
 import io.github.aikawa9376.tsumugi.core.IssueOutcome
+import io.github.aikawa9376.tsumugi.core.PullRequest
 import io.github.aikawa9376.tsumugi.core.SessionCounts
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -17,7 +18,7 @@ import org.junit.Test
 
 class IssuesModelTest {
     private fun entry(number: ULong, state: String = "open", priority: String = "normal", title: String = "Title $number") =
-        IssueEntry(number, "id$number", title, "", state, state, priority, emptyList(), null, null, null)
+        IssueEntry(number, "id$number", title, "", state, state, priority, emptyList(), null, null, null, emptyList())
 
     private fun group(kind: GroupKind, key: String, canAdd: Boolean = true) = IssueGroup(
         kind = kind,
@@ -36,6 +37,20 @@ class IssuesModelTest {
         assertEquals(listOf("api", "/code/tsumugi"), visibleGroups(groups, IssueFilter.All).map { it.key })
         assertEquals(listOf("api"), visibleGroups(groups, IssueFilter.Tasks).map { it.key })
         assertEquals(listOf("/code/tsumugi"), visibleGroups(groups, IssueFilter.Issues).map { it.key })
+    }
+
+    @Test
+    fun only_visible_issue_rows_with_links_request_refreshes() {
+        val linked = entry(7uL).copy(pullRequests = listOf(
+            PullRequest("org/repo", 11uL, "Handoff", "https://github.com/org/repo/pull/11", "Draft"),
+        ))
+        val unlinked = entry(8uL)
+        val other = linked.copy(id = "other")
+        val project = group(GroupKind.PROJECT, "api").copy(issues = listOf(linked, unlinked, other))
+        val repository = group(GroupKind.DIRECTORY, "/repo").copy(issues = listOf(linked))
+        val visible = setOf(issueRowKey(project, linked), issueRowKey(project, unlinked))
+        assertEquals(listOf(linked.id), visibleIssuePullRows(listOf(project, repository), visible))
+        assertEquals(emptyList<String>(), visibleIssuePullRows(listOf(repository), visible))
     }
 
     @Test

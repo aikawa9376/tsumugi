@@ -288,6 +288,7 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
         watching?.showUsage(usageShown)
         watching?.showSessionUsage(sessionUsageShown)
         watching?.showTaskUsage(taskUsageShown)
+        watching?.showIssuePulls(issuePullsShown)
         // A first work may have been told before the watch was in hand.
         watching?.let { watch ->
             val board = watch.board()
@@ -300,7 +301,10 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun select(key: String) {
-        if (key != state.value.machine) taskUsageShown = null
+        if (key != state.value.machine) {
+            taskUsageShown = null
+            issuePullsShown = emptyList()
+        }
         state.update { it.showMachine(key) }
         restartWatch()
     }
@@ -338,6 +342,13 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
     fun showTaskUsage(task: String?) {
         taskUsageShown = task
         watching?.showTaskUsage(task)
+    }
+
+    private var issuePullsShown = emptyList<String>()
+
+    fun showIssuePulls(issues: List<String>) {
+        issuePullsShown = issues
+        watching?.showIssuePulls(issues)
     }
 
     suspend fun refreshUsageProfiles() {

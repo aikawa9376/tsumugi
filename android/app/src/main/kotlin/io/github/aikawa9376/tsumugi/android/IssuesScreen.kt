@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
@@ -49,6 +50,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.heading
@@ -65,6 +67,7 @@ import io.github.aikawa9376.tsumugi.core.IssueMove
 import io.github.aikawa9376.tsumugi.core.issueMoves
 import io.github.aikawa9376.tsumugi.core.Standing
 import io.github.aikawa9376.tsumugi.core.maxTaskTitleChars
+import kotlinx.coroutines.flow.collect
 
 /** What the issues screen asks of the model, for the group an issue is written in. */
 internal class IssueActions(
@@ -79,6 +82,7 @@ internal class IssueActions(
     val removeImage: (IssueSlot, DraftAttachment) -> Unit,
     val replaceImage: (IssueSlot, DraftImage, DraftImage) -> Unit,
     val showTaskUsage: (String?) -> Unit,
+    val showIssuePulls: (List<String>) -> Unit,
 )
 
 internal class IssueNavigator(
@@ -86,6 +90,7 @@ internal class IssueNavigator(
     val show: (String) -> Unit,
     val hide: (IssueEntry) -> Unit,
     val hideFailure: String?,
+    val visiblePullRows: (List<String>) -> Unit,
 )
 
 internal fun issuePathAfterOpening(path: ArrayList<String>, id: String): ArrayList<String> =
@@ -142,9 +147,18 @@ internal fun WithIssueSheets(
         }
     }
     val links = IssueLinks(numbers.keys) { number -> numbers[number]?.let(show) }
+    var visiblePullRows by remember(machine) { mutableStateOf(emptyList<String>()) }
+    val written = board?.let { slotWritten(machine, it, composing) }
+    val shown = path.lastOrNull()?.let(details::get)
+    val detailPullRow = shown?.issue?.takeIf { written == null && it.pullRequests.isNotEmpty() }?.id
+    LaunchedEffect(machine, visiblePullRows, detailPullRow) {
+        actions.showIssuePulls((visiblePullRows + listOfNotNull(detailPullRow)).distinct())
+    }
+    DisposableEffect(machine) {
+        onDispose { actions.showIssuePulls(emptyList()) }
+    }
     CompositionLocalProvider(LocalIssueLinks provides links) {
-        content(IssueNavigator(compose, show, hide, hideFailure))
-        val written = board?.let { slotWritten(machine, it, composing) }
+        content(IssueNavigator(compose, show, hide, hideFailure) { visiblePullRows = it })
         if (written != null) {
             ComposeSheet(
                 slot = written,
@@ -154,7 +168,6 @@ internal fun WithIssueSheets(
                 onClose = { composing = null },
             )
         } else {
-            val shown = path.lastOrNull()?.let(details::get)
             if (shown != null) key(shown.issue.id) {
                 if (shown.group.kind == GroupKind.PROJECT) {
                     DisposableEffect(machine, shown.issue.id) {
@@ -190,6 +203,15 @@ internal fun IssuesScreen(
     val live = screen.standing == Standing.Live
     val board = screen.board
     val groups = remember(board, filter) { visibleGroups(board?.groups.orEmpty(), filter) }
+    val list = rememberLazyListState()
+    LaunchedEffect(groups, list) {
+        snapshotFlow {
+            visibleIssuePullRows(groups, list.layoutInfo.visibleItemsInfo.mapTo(mutableSetOf()) { it.key })
+        }.collect { navigation.visiblePullRows(it) }
+    }
+    DisposableEffect(Unit) {
+        onDispose { navigation.visiblePullRows(emptyList()) }
+    }
 
     Column(modifier.fillMaxSize()) {
         Text(
@@ -222,7 +244,8 @@ internal fun IssuesScreen(
             }
         } else {
             LazyColumn(
-                Modifier.fillMaxWidth().weight(1f),
+                state = list,
+                modifier = Modifier.fillMaxWidth().weight(1f),
                 contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 20.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
@@ -241,7 +264,7 @@ internal fun IssuesScreen(
                             )
                         }
                     }
-                    items(group.issues, key = { "issue/${group.kind}/${group.key}/${it.id}" }) { issue ->
+                    items(group.issues, key = { issueRowKey(group, it) }) { issue ->
                         IssueRow(issue, live, onHide = { navigation.hide(issue) }) { navigation.show(issue.id) }
                     }
                 }
@@ -319,6 +342,7 @@ private fun IssueRow(issue: IssueEntry, connected: Boolean, onHide: () -> Unit, 
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(issue.title, style = MaterialTheme.typography.titleSmall, maxLines = 3, overflow = TextOverflow.Ellipsis)
                 IssueFacts(issue)
+                for (pull in issue.pullRequests) PullRequestRow(pull, showTitle = false)
             }
             IconButton(onClick = onHide, enabled = connected && issue.hideable(), modifier = Modifier.size(32.dp)) {
                 WorkspaceIcon(R.drawable.ic_x, Modifier.size(18.dp), description = "Take ${issueTag(issue) ?: issue.title} off the list")
@@ -389,6 +413,7 @@ private fun IssueDetailSheet(
                 style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             IssueFacts(issue)
+            for (pull in issue.pullRequests) PullRequestRow(pull, showTitle = false)
             issue.consumption?.let { ConsumptionFacts(it) }
             issue.error?.let {
                 Surface(color = MaterialTheme.colorScheme.errorContainer, shape = MaterialTheme.shapes.small) {
