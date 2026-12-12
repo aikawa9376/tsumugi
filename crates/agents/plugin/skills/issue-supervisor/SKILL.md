@@ -98,8 +98,8 @@ Tell the user which sessions you opened and why, in one short report.
 ## 4. Watch
 
 - A worker reports with `report_done`, and you are told when it stops without
-  one. End your turn or call `wait` for the next message; do not poll its
-  console. A report of failure is not success: say so to the user.
+  one. End your turn: you are woken when the message arrives. Never call
+  `wait` in a loop and do not poll its console. A report of failure is not success: say so to the user.
 - A worker that asks a question: answer it by Orca. Ask the user only for what
   Orca does not settle, or what your discretion keeps from you.
 - `sessions` lists what runs; `send` tells a session what it should know.
