@@ -5,7 +5,7 @@
 //! keeps read what the window shows. The link runs on a thread of its own,
 //! so the window can wait for the first snapshot before it is drawn.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -27,12 +27,39 @@ pub(crate) use route::*;
 
 #[derive(Clone)]
 enum Sending {
-    Local(mpsc::UnboundedSender<Request>),
+    Local(mpsc::UnboundedSender<Outgoing>),
     Remote(remote::Sender),
 }
 
 /// What an ask in flight is answered when the host goes before answering.
 pub(crate) const GONE: &str = "The work host went away before it answered; try again";
+
+/// A connection-bound ask reached no connection on which it could be sent.
+pub(crate) const NOT_SENT: &str = "The work host disconnected before the request was sent";
+
+struct Outgoing {
+    request: Request,
+    epoch: Option<u64>,
+}
+
+/// An odd value marks a connection that has provided its first snapshot.
+#[derive(Default)]
+struct ConnectionEpoch(AtomicU64);
+
+impl ConnectionEpoch {
+    fn current(&self) -> Option<u64> {
+        let epoch = self.0.load(Ordering::Acquire);
+        (epoch % 2 == 1).then_some(epoch)
+    }
+
+    fn set_connected(&self, connected: bool) {
+        let _ = self
+            .0
+            .try_update(Ordering::AcqRel, Ordering::Acquire, |epoch| {
+                ((epoch % 2 == 1) != connected).then_some(epoch + 1)
+            });
+    }
+}
 
 /// How long the link waits before trying the host again.
 const AGAIN: Duration = Duration::from_millis(500);
@@ -62,6 +89,7 @@ pub(crate) struct Link {
     requests: Sending,
     asked: Arc<AtomicU64>,
     waiting: Waiting,
+    epoch: Arc<ConnectionEpoch>,
     daemon: tsumugi_term::Daemon,
     /// The name the environment was last called through the link.
     called: Arc<Mutex<Option<String>>>,
@@ -182,7 +210,9 @@ impl Link {
         let (told, events) = mpsc::unbounded_channel();
         let (greeted, first) = std::sync::mpsc::channel();
         let waiting = Waiting::default();
+        let epoch = Arc::<ConnectionEpoch>::default();
         let keeping = Keep {
+            epoch: epoch.clone(),
             to,
             scope,
             asked,
@@ -208,6 +238,7 @@ impl Link {
             requests: Sending::Local(requests),
             asked: Arc::default(),
             waiting,
+            epoch,
             daemon: tsumugi_term::Daemon::new(terminal),
             called: Arc::default(),
         };
@@ -219,7 +250,10 @@ impl Link {
         // A link whose thread is gone has nothing to send through.
         match &self.requests {
             Sending::Local(sender) => {
-                let _ = sender.send(request);
+                let _ = sender.send(Outgoing {
+                    request,
+                    epoch: None,
+                });
             }
             Sending::Remote(sender) => sender.send(request, &self.waiting),
         }
@@ -240,10 +274,34 @@ impl Link {
         self.ask_with_prompt(ask, None)
     }
 
+    /// A batch may only keep sending on the connection it began on.
+    pub(crate) fn writable_epoch(&self) -> Option<u64> {
+        if self.remote_status().is_some_and(|status| !status.writable) {
+            return None;
+        }
+        self.epoch.current()
+    }
+
+    pub(crate) async fn ask_on(&self, epoch: u64, ask: Ask) -> Option<Answer> {
+        if self.writable_epoch() != Some(epoch) {
+            return None;
+        }
+        Some(self.ask_through(ask, None, Some(epoch)).await)
+    }
+
     pub(crate) fn ask_with_prompt(
         &self,
         ask: Ask,
         prompt: Option<tsumugi_connect::journal::PromptContext>,
+    ) -> impl Future<Output = Answer> + use<> {
+        self.ask_through(ask, prompt, None)
+    }
+
+    fn ask_through(
+        &self,
+        ask: Ask,
+        prompt: Option<tsumugi_connect::journal::PromptContext>,
+        epoch: Option<u64>,
     ) -> impl Future<Output = Answer> + use<> {
         let asked = self.asked.fetch_add(1, Ordering::Relaxed) + 1;
         let (answer, answered) = oneshot::channel();
@@ -253,13 +311,17 @@ impl Link {
             ask: Box::new(ask),
         };
         match &self.requests {
-            Sending::Remote(sender) => sender.send_prompt(request, prompt, &self.waiting),
-            Sending::Local(_) => self.send(request),
+            Sending::Remote(sender) => sender.send_prompt(request, prompt, epoch, &self.waiting),
+            Sending::Local(sender) => {
+                if sender.send(Outgoing { request, epoch }).is_err() {
+                    lock(&self.waiting).remove(&asked);
+                }
+            }
         }
         async move {
-            answered
-                .await
-                .unwrap_or_else(|_| Answer::Failed { text: GONE.into() })
+            answered.await.unwrap_or_else(|_| Answer::Failed {
+                text: if epoch.is_some() { NOT_SENT } else { GONE }.into(),
+            })
         }
     }
 }
@@ -318,7 +380,8 @@ impl Shown {
 struct Keep {
     to: To,
     scope: Option<String>,
-    asked: mpsc::UnboundedReceiver<Request>,
+    asked: mpsc::UnboundedReceiver<Outgoing>,
+    epoch: Arc<ConnectionEpoch>,
     told: mpsc::UnboundedSender<Event>,
     waiting: Waiting,
     greeted: Option<std::sync::mpsc::Sender<()>>,
@@ -363,7 +426,7 @@ impl Keep {
             mut requests,
             ..
         } = connection;
-        let mut in_flight = HashSet::new();
+        let mut in_flight = HashMap::new();
         let greeting = Request::Hello {
             versions: SPOKEN.to_vec(),
         };
@@ -381,11 +444,21 @@ impl Keep {
                 request = self.asked.recv() => match request {
                     // The window greets through the link, which greets
                     // every host it connects to.
-                    Some(Request::Hello { .. }) => {}
-                    Some(request) => {
+                    Some(Outgoing { request: Request::Hello { .. }, .. }) => {}
+                    Some(Outgoing { request, epoch }) => {
+                        if let Some(bound) = epoch
+                            && Some(bound) != self.epoch.current()
+                        {
+                            if let Request::Ask { asked, .. } = request
+                                && let Some(waiting) = lock(&self.waiting).remove(&asked)
+                            {
+                                let _ = waiting.send(Answer::Failed { text: NOT_SENT.into() });
+                            }
+                            continue;
+                        }
                         shown.note(&request);
                         if let Request::Ask { asked, .. } = &request {
-                            in_flight.insert(*asked);
+                            in_flight.insert(*asked, epoch.is_some());
                         }
                         if requests.send(&request).await.is_err() {
                             break Served::Gone;
@@ -395,11 +468,18 @@ impl Keep {
                 },
             }
         };
-        // What was asked of the host gone is not known to be done.
+        self.epoch.set_connected(false);
         let mut waiting = lock(&self.waiting);
-        for asked in in_flight {
+        for (asked, bound) in in_flight {
             if let Some(answer) = waiting.remove(&asked) {
-                let _ = answer.send(Answer::Failed { text: GONE.into() });
+                let result = if bound {
+                    Answer::Unconfirmed {
+                        text: "The work host disconnected before confirming the change".into(),
+                    }
+                } else {
+                    Answer::Failed { text: GONE.into() }
+                };
+                let _ = answer.send(result);
             }
         }
         gone
@@ -407,7 +487,7 @@ impl Keep {
 
     /// `event`, told by the host: an answer to whoever asked, anything else
     /// to the window.
-    fn take(&mut self, event: Event, in_flight: &mut HashSet<u64>) {
+    fn take(&mut self, event: Event, in_flight: &mut HashMap<u64, bool>) {
         match event {
             Event::Answer { asked, answer } => {
                 in_flight.remove(&asked);
@@ -417,6 +497,9 @@ impl Keep {
             }
             event => {
                 let snapshot = matches!(event, Event::Snapshot(_));
+                if snapshot {
+                    self.epoch.set_connected(true);
+                }
                 // A window that stopped listening has closed.
                 let _ = self.told.send(event);
                 if snapshot && let Some(greeted) = self.greeted.take() {
@@ -699,6 +782,46 @@ mod tests {
             })
             .await;
         assert_eq!(answered.await, Answer::Done);
+    }
+
+    #[tokio::test]
+    async fn bulk_issues_asks_distinguish_a_lost_answer_and_do_not_cross_into_a_reconnect() {
+        let dir = short_dir();
+        let socket = dir.path().join("h.sock");
+        let listener = tsumugi_sys::local::Listener::bind(&socket).unwrap();
+        let (link, mut events, _) = Link::open(to(&socket), dir.path().join("felis.sock"), None);
+        let mut host = Accepted::from(&listener).await;
+        host.asked().await;
+        assert!(link.writable_epoch().is_none());
+        host.tell(&Event::from(snapshot())).await;
+        told(&mut events).await;
+        let epoch = link.writable_epoch().unwrap();
+        let change = || Ask::DoneLocalIssue {
+            id: "stable".into(),
+        };
+        let mut answer = std::pin::pin!(link.ask_on(epoch, change()));
+        tokio::select! {
+            answer = &mut answer => panic!("answered before reaching the host: {answer:?}"),
+            request = host.asked() => assert!(matches!(request, Request::Ask { ask, .. } if *ask == change())),
+        }
+        drop(host);
+        assert!(matches!(answer.await, Some(Answer::Unconfirmed { .. })));
+        assert_eq!(link.ask_on(epoch, change()).await, None);
+
+        let mut reconnected = Accepted::from(&listener).await;
+        assert!(matches!(reconnected.asked().await, Request::Hello { .. }));
+        reconnected.tell(&Event::from(snapshot())).await;
+        told(&mut events).await;
+        assert_ne!(link.writable_epoch(), Some(epoch));
+        assert_eq!(link.ask_on(epoch, change()).await, None);
+        assert_eq!(
+            link.ask_through(change(), None, Some(epoch)).await,
+            Answer::Failed {
+                text: NOT_SENT.into()
+            }
+        );
+        link.send(Request::Snapshot);
+        assert_eq!(reconnected.asked().await, Request::Snapshot);
     }
 
     #[tokio::test]

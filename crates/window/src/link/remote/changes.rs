@@ -12,6 +12,7 @@ pub(super) enum Command {
     Work {
         request: Box<Request>,
         prompt: Option<Box<PromptContext>>,
+        epoch: Option<u64>,
     },
     Query(MutationStamp),
     Draft {
