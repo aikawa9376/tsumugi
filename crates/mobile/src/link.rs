@@ -1670,7 +1670,7 @@ mod tests {
         use tokio::sync::{mpsc, watch};
         use tsumugi_protocol::Seq;
 
-        // Exercise the oldest supported wire version as well as the current one.
+        // Older hosts fall back to a fresh watch when they cannot acknowledge a resume.
         for version in [SPOKEN[0], *SPOKEN.last().unwrap()] {
             let (app, host) = tokio::io::duplex(16_384);
             let (read, requests) = tokio::io::split(app);
@@ -1735,6 +1735,14 @@ mod tests {
                     foreground: true,
                     revision: 2,
                 });
+                if version == SPOKEN[0] {
+                    assert!(
+                        requests.next().await.unwrap().is_none(),
+                        "an older host gets a fresh stream"
+                    );
+                    assert!(app.await.unwrap().passing());
+                    return;
+                }
                 assert_eq!(take(requests.next().await.unwrap()), initial);
                 let Request::Compose { asked, .. } = take(requests.next().await.unwrap()) else {
                     panic!("expected a barrier on the existing stream");
