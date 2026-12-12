@@ -348,6 +348,8 @@ ends, but is itself never made to wait for a request already at work there.
 - Copy and Home Chat drafts use the selected numbers once each in list order.
 - A batch uses the single-issue state rules, reports each outcome and leaves
   unresolved changes for the user to check.
+- A saved issue change is confirmed even if the issue lists could not be
+  refreshed immediately.
 - A priority is read back from its word, and sorts high first.
 - A task queued by an agent remembers the session that queued it, and its
   bot when that session is a bot's Home Chat.
