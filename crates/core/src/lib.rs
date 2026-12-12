@@ -40,6 +40,7 @@ pub mod picker;
 pub mod profiles;
 pub mod prompt;
 pub mod pull_change;
+pub mod question;
 pub mod reference;
 mod resources;
 pub mod review;

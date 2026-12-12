@@ -1,0 +1,265 @@
+//! The card above a session's prompt that answers the question the session
+//! waits on, as the work host read it: each question's options, ticked or
+//! chosen, and words of one's own where it takes them.
+
+use dioxus::prelude::*;
+use tsumugi_core::content::{Area, Tab};
+use tsumugi_core::question::{Draft, pending};
+use tsumugi_core::tree as tree_view;
+use tsumugi_model::{Agent, EnvironmentId};
+use tsumugi_protocol::{Answer, Ask, QuestionRead};
+
+use crate::bridge::AppCtx;
+use crate::components::{Button, InlineField, Keys};
+use crate::icons::{Icon, IconView};
+
+/// The number a digit key picks, from 1 to 9.
+fn digit(key: &Key) -> Option<u8> {
+    match key {
+        Key::Character(text) => text
+            .parse::<u8>()
+            .ok()
+            .filter(|number| (1..=9).contains(number)),
+        _ => None,
+    }
+}
+
+/// The card for the question the session `tab` shows waits on, while the work
+/// host tells one; nothing for any other tab. It follows what the host reads
+/// apart from the window around it, which is drawn again at each reading.
+#[component]
+pub(crate) fn QuestionSlot(tab: Tab) -> Element {
+    let app = use_context::<AppCtx>();
+    let asked = use_memo(move || {
+        let Tab::Session(environment, id) = &tab else {
+            return None;
+        };
+        let hosts = app.hosts.read();
+        let readings = app.readings.read();
+        let work = hosts.joined(environment, &readings);
+        let read = pending(work, id)?.clone();
+        let (_, session) =
+            tsumugi_core::tree::nav::find(tree_view::listed(hosts.work(environment)), id)?;
+        Some((environment.clone(), id.clone(), session.agent, read))
+    });
+    let Some((environment, session, agent, read)) = asked() else {
+        return rsx! {};
+    };
+    // Digits typed into the prompt are its own: a card that appears while the
+    // prompt has the keys waits to be clicked.
+    let focus = app.content.peek().focus != Area::Prompt;
+    rsx! {
+        QuestionCard {
+            key: "{session}/{read.wait}/{read.questions.len()}",
+            environment,
+            session,
+            agent,
+            read,
+            focus,
+        }
+    }
+}
+
+/// The card for the `read` question of `session`, on `agent`, of
+/// `environment`'s work host.
+///
+/// It is drawn anew for each wait, so what was chosen for one is not carried
+/// to the next. It holds the keys while it is focused: the number keys pick,
+/// Enter answers, and Escape gives them back to the window.
+#[component]
+pub(crate) fn QuestionCard(
+    environment: EnvironmentId,
+    session: String,
+    agent: Agent,
+    read: QuestionRead,
+    /// Whether the card takes the keys as it appears.
+    focus: bool,
+) -> Element {
+    let app = use_context::<AppCtx>();
+    let mut draft = use_signal({
+        let read = read.clone();
+        move || Draft::new(&read)
+    });
+    let mut folded = use_signal(|| false);
+    let mut sending = use_signal(|| false);
+    let mut sent = use_signal(|| false);
+    let mut refusal = use_signal(|| Option::<String>::None);
+
+    let mut answer = {
+        let read = read.clone();
+        move || {
+            if sending() || sent() {
+                return;
+            }
+            let replies = match draft.peek().replies(&read) {
+                Ok(replies) => replies,
+                Err(why) => {
+                    refusal.set(Some(why));
+                    return;
+                }
+            };
+            sending.set(true);
+            refusal.set(None);
+            let ask = Ask::AnswerQuestions {
+                session: session.clone(),
+                agent,
+                wait: read.wait,
+                replies,
+            };
+            let asked = app.ask_in(&environment, ask);
+            spawn(async move {
+                match asked.await {
+                    Answer::Done => sent.set(true),
+                    Answer::Failed { text } | Answer::Unconfirmed { text } => {
+                        refusal.set(Some(text));
+                    }
+                    _ => refusal.set(Some("The work host did not answer".into())),
+                }
+                sending.set(false);
+            });
+        }
+    };
+
+    if folded() {
+        return rsx! {
+            div { class: "question-bar", role: "status",
+                IconView { icon: Icon::MessageQuestion, size: 14 }
+                span { class: "question-bar-text", "The session asks a question" }
+                Button { kind: "primary", onclick: move |_| folded.set(false), "Answer here" }
+            }
+        };
+    }
+
+    let current = draft.read().current(&read);
+    let ready = draft.read().ready(&read);
+    let busy = sending() || sent();
+    let on_keys = {
+        let (read, mut answer) = (read.clone(), answer.clone());
+        move |e: KeyboardEvent| {
+            if e.modifiers().ctrl() || e.modifiers().alt() || e.modifiers().meta() {
+                return;
+            }
+            match e.key() {
+                Key::Escape => {
+                    e.prevent_default();
+                    e.stop_propagation();
+                    // The window's keys are on its own text area.
+                    document::eval("document.getElementById('tsumugi-keys')?.focus()");
+                }
+                Key::Enter => {
+                    e.prevent_default();
+                    e.stop_propagation();
+                    answer();
+                }
+                key => {
+                    if let Some(number) = digit(&key) {
+                        e.prevent_default();
+                        e.stop_propagation();
+                        if !busy {
+                            let at = draft.peek().current(&read);
+                            draft.write().pick(&read, at, number);
+                        }
+                    }
+                }
+            }
+        }
+    };
+    let count = read.questions.len();
+    rsx! {
+        div {
+            class: "question-card",
+            role: "dialog",
+            aria_label: "Question from the session",
+            tabindex: "-1",
+            onmounted: move |e: MountedEvent| async move {
+                if focus {
+                    let _ = e.data().set_focus(true).await;
+                }
+            },
+            onkeydown: on_keys,
+            onmousedown: move |e| e.stop_propagation(),
+            div { class: "question-head",
+                IconView { icon: Icon::MessageQuestion, size: 14 }
+                span { class: "question-head-text", "The session asks" }
+                span { class: "question-keys",
+                    Keys { keys: "1-9" }
+                    " pick, "
+                    Keys { keys: "Enter" }
+                    " answer, "
+                    Keys { keys: "Esc" }
+                    " keys back"
+                }
+            }
+            div { class: "question-list",
+                for (at , question) in read.questions.iter().enumerate() {
+                    fieldset { key: "{at}", class: if at == current && count > 1 { "question current" } else { "question" },
+                        if !question.header.is_empty() {
+                            legend { class: "question-header", "{question.header}" }
+                        }
+                        p { class: "question-text", "{question.text}" }
+                        div { class: "question-options", role: if question.multiple { "group" } else { "radiogroup" },
+                            for (index , option) in question.options.iter().enumerate() {
+                                {
+                                    let number = u8::try_from(index + 1).unwrap_or(u8::MAX);
+                                    let checked = draft.read().choices.get(at).is_some_and(|c| c.picked.contains(&number));
+                                    let read = read.clone();
+                                    rsx! {
+                                        label { key: "{index}", class: if checked { "question-option checked" } else { "question-option" },
+                                            input {
+                                                r#type: if question.multiple { "checkbox" } else { "radio" },
+                                                name: "question-{at}",
+                                                checked,
+                                                disabled: busy,
+                                                onchange: move |_| draft.write().pick(&read, at, number),
+                                            }
+                                            span { class: "question-number", "{number}" }
+                                            span { class: "question-option-text",
+                                                span { class: "question-label", "{option.label}" }
+                                                if !option.about.is_empty() {
+                                                    span { class: "question-about", "{option.about}" }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            if question.allows_own {
+                                {
+                                    let read = read.clone();
+                                    let words = draft.read().choices.get(at).map(|c| c.own.clone()).unwrap_or_default();
+                                    rsx! {
+                                        InlineField {
+                                            class: "question-own",
+                                            value: words,
+                                            aria_label: "Your own answer",
+                                            placeholder: "Or write your own answer…",
+                                            contained: true,
+                                            onenter: {
+                                                let mut answer = answer.clone();
+                                                move |_| answer()
+                                            },
+                                            onescape: move |_| {
+                                                document::eval("document.getElementById('tsumugi-keys')?.focus()");
+                                            },
+                                            oninput: move |text: String| draft.write().write(&read, at, &text),
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            if let Some(why) = refusal() {
+                p { class: "question-refusal", role: "alert", "{why}" }
+            }
+            if sent() {
+                p { class: "question-sent", role: "status", "Sent. Waiting for the session…" }
+            }
+            div { class: "question-actions",
+                Button { kind: "primary", disabled: busy || !ready, onclick: move |_| answer(), if sending() { "Answering…" } else { "Answer" } }
+                Button { disabled: busy, title: "Leave it to the session's own screen".to_string(), onclick: move |_| folded.set(true), "Leave it" }
+            }
+        }
+    }
+}

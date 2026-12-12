@@ -30,6 +30,7 @@ pub const CSS: &str = concat!(
     include_str!("../assets/css/review.css"),
     include_str!("../assets/css/console.css"),
     include_str!("../assets/css/prompt.css"),
+    include_str!("../assets/css/question.css"),
     include_str!("../assets/css/details.css"),
     include_str!("../assets/css/footer.css"),
     include_str!("../assets/css/controls-base.css"),
