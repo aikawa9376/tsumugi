@@ -261,7 +261,7 @@ mod tests {
                     open: 1,
                     first: Some(Rev::WorkingCopy),
                 }),
-                unmerged_worktrees: None,
+                ..ReadinessRead::default()
             }),
         });
         round_trips(Event::Answer {
@@ -2094,4 +2094,44 @@ fn login_secrets_cross_the_wire_with_redacted_debug_output_and_stay_outside_muta
     assert!(!debug.contains("secret-url"));
     assert!(!debug.contains("secret-code"));
     assert_eq!(decode::<Answer>(encode(&answer)).unwrap(), answer);
+}
+
+#[cfg(test)]
+#[test]
+fn task_overlap_readiness_is_optional_and_round_trips_both_sides() {
+    use crate::{
+        Answer, Event, ReadinessRead, TaskOverlap, TaskOverlapLevel, TaskOverlapReason,
+        TaskOverlapSide,
+    };
+    use tsumugi_model::repository::{Change, Rev};
+    let old: ReadinessRead =
+        decode(r#"{"gate":null,"local_review":null,"unmerged_worktrees":[]}"#).unwrap();
+    assert!(old.task_overlaps.is_empty());
+    assert!(!encode(&old).contains("task_overlaps"));
+    let side = |number, worktree: &str, status: &str| TaskOverlapSide {
+        number,
+        worktree: worktree.into(),
+        rev: Rev::Base("start".into()),
+        change: Change {
+            path: "[x]".into(),
+            status: status.into(),
+            from: None,
+        },
+    };
+    let event = Event::Answer {
+        asked: 1,
+        answer: Answer::Readiness(ReadinessRead {
+            task_overlaps: vec![TaskOverlap {
+                path: "[x]".into(),
+                level: TaskOverlapLevel::File,
+                reason: TaskOverlapReason::Path,
+                sides: [side(7, "/a/tree", "D"), side(8, "/b/tree", "??")],
+            }],
+            ..old
+        }),
+    };
+    assert_eq!(
+        encode(&decode::<Event>(encode(&event)).unwrap()),
+        encode(&event)
+    );
 }

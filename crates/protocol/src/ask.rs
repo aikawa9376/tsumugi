@@ -1224,6 +1224,43 @@ pub struct ReadinessRead {
     pub local_review: Option<LocalReview>,
     /// The task's worktrees with commits ahead of their bases, when known.
     pub unmerged_worktrees: Option<Vec<UnmergedWorktree>>,
+    /// Concurrent changes to paths this task shares with other active tasks.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub task_overlaps: Vec<TaskOverlap>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TaskOverlap {
+    pub path: String,
+    pub level: TaskOverlapLevel,
+    pub reason: TaskOverlapReason,
+    pub sides: [TaskOverlapSide; 2],
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TaskOverlapLevel {
+    File,
+    Lines,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TaskOverlapReason {
+    Path,
+    NoCommonBase,
+    NoTextPatch,
+    SeparateLines,
+    TouchingLines,
+    Unread,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TaskOverlapSide {
+    pub number: u64,
+    pub worktree: PathBuf,
+    pub rev: tsumugi_model::repository::Rev,
+    pub change: tsumugi_model::repository::Change,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

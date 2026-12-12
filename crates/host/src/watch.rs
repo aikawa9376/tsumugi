@@ -41,6 +41,7 @@ mod standings;
 pub(crate) mod stuck;
 mod suggestions;
 mod system;
+mod task_overlaps;
 mod task_usage;
 mod timeline;
 mod turn_snapshots;
@@ -98,6 +99,34 @@ impl Watched {
 
     pub(crate) fn pull_request_comments(&self) -> &crate::pull_request_comments::Watch {
         &self.pull_request_comments
+    }
+
+    pub(crate) fn task_overlaps(
+        &self,
+        folder: &std::path::Path,
+    ) -> Vec<tsumugi_protocol::TaskOverlap> {
+        let host = self.host();
+        let Some(warnings) = host.task_overlaps.get(folder) else {
+            return Vec::new();
+        };
+        let active: std::collections::BTreeSet<_> = host
+            .work()
+            .tree()
+            .local_issues
+            .iter()
+            .filter(|issue| task_overlaps::active(issue))
+            .map(|issue| issue.number)
+            .collect();
+        warnings
+            .iter()
+            .filter(|warning| {
+                warning
+                    .sides
+                    .iter()
+                    .all(|side| active.contains(&side.number))
+            })
+            .cloned()
+            .collect()
     }
 
     /// What every window shows now, with the session each shows.
@@ -456,6 +485,7 @@ pub fn start(watched: Watched) {
         crate::environment::spawn(crate::jobs::quit(quits));
     }
     crate::environment::spawn(sessions::watch(watched.clone()));
+    crate::environment::spawn(task_overlaps::watch(watched.clone()));
     crate::environment::spawn(marks::watch(watched.clone()));
     crate::environment::spawn(standings::watch(watched.clone()));
     crate::environment::spawn(past::watch(watched.clone()));

@@ -43,6 +43,31 @@ pub(crate) fn listed_repositories(projects: &[Project]) -> Vec<PathBuf> {
         .collect()
 }
 
+/// Linked worktrees directly in a task folder, including idle worker
+/// worktrees. A failed directory reading does not mean there are none.
+pub(crate) async fn task_worktree_paths(folder: &Path) -> std::io::Result<Vec<PathBuf>> {
+    let folder = folder.to_path_buf();
+    crate::environment::spawn_blocking(move || {
+        let mut paths = Vec::new();
+        for entry in std::fs::read_dir(folder)? {
+            let entry = entry?;
+            if entry.file_type()?.is_dir() {
+                let path = entry.path();
+                match std::fs::symlink_metadata(path.join(".git")) {
+                    Ok(meta) if meta.is_file() => paths.push(path),
+                    Ok(_) => {}
+                    Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+                    Err(error) => return Err(error),
+                }
+            }
+        }
+        paths.sort();
+        Ok(paths)
+    })
+    .await
+    .map_err(std::io::Error::other)?
+}
+
 /// The folder the work host keeps the projects' tasks in.
 pub(crate) fn projects_root() -> PathBuf {
     crate::paths::data_dir().join("projects")

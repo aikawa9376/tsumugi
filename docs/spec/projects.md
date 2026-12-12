@@ -204,6 +204,26 @@ a refused push or pull request. GitHub can still be reviewing the pull
 request after the task is done. A later merge, close or reopen on GitHub
 changes the pull request's stage independently of the task.
 
+### Changes shared with another task
+
+Readiness in a task's Details warns when another active project task changes
+the same path in the same Git repository, including across projects. It
+compares each managed worktree's files with the task's starting point, taking
+committed changes, edits and unignored new files together. Each warning names
+both issues and opens the change in either task. A stronger warning marks
+touching or overlapping changes to lines when both sides can be compared
+from a proven common starting point. Other shared changes have a file warning.
+
+The work host sends a notice to both task leaders and to the sessions that
+hold their requesters' notices, including the current Home Chat when it
+holds a bot requester's notices. A recipient gets one notice when a path
+first becomes shared and at most one more if the warning grows stronger.
+A warning clears when either task ends or a fresh reading shows the path is
+no longer shared. A path shared again after that earns a new notice.
+A failed reading cannot establish that a shared change has cleared.
+The work host remembers which warnings it sent while it runs, including
+when clients reconnect.
+
 ### Worktrees left behind
 
 When a task's leader ends, whether the task finished, failed or was stopped,
@@ -307,6 +327,15 @@ its last project, or of one archived, is listed as a project of its own
 again until it is removed from the tree.
 
 ## Tests
+
+- task overlaps compare committed and uncommitted net changes in linked worktrees
+- task overlaps use a common starting point for adjacent or overlapping old lines
+- task overlaps warn at file level for different bases, structural changes and unreadable patches
+- task overlaps count a path once per pair of tasks and Git repository
+- task overlaps clear after a verified revert or task end and notify again after a recurrence
+- task overlap notices reach shared recipients once, even while readings fail or severity oscillates
+- readiness for either task reads the work host's shared warning across connections
+- a peer before task overlap warnings reads the existing readiness facts
 
 - a task counts its leader and sessions in its folder and worktrees, including ended sessions
 - resuming the same conversation does not count its transcript twice in a task

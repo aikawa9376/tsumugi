@@ -12,6 +12,7 @@ pub mod ghq;
 pub mod git;
 pub mod github;
 pub mod integrate;
+pub mod overlap;
 mod picture;
 mod review;
 #[cfg(test)]

@@ -126,6 +126,9 @@ pub const BOT_EDIT_CHECKED: Version = Version(50);
 /// The first work protocol with asks to read and change the default Obsidian Vault.
 pub const OBSIDIAN_VAULT: Version = Version(53);
 
+/// The first work protocol with concurrent task warnings in readiness.
+pub const TASK_OVERLAPS: Version = Version(57);
+
 /// The versions this build speaks, oldest first.
 pub const SPOKEN: &[Version] = &[
     Version(20),
@@ -160,6 +163,7 @@ pub const SPOKEN: &[Version] = &[
     BOT_HOME_CHAT,
     BOT_EDIT_CHECKED,
     OBSIDIAN_VAULT,
+    TASK_OVERLAPS,
 ];
 
 /// The version two peers work in: the newest both speak, or none.
