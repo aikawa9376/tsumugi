@@ -37,12 +37,15 @@ pub struct Connector {
 }
 
 /// Whether a session of `agent` is given the servers of a bot's connectors:
-/// those whose MCP clients take a remote server, with a token that is asked
-/// for as the server needs it or a local server that asks for it.
+/// those whose MCP clients take a local server, Tsumugi's proxy, which asks
+/// for the token as the service needs it and answers its approvals.
 pub fn taken_by(agent: crate::Agent) -> bool {
     matches!(
         agent,
-        crate::Agent::Claude | crate::Agent::Codex | crate::Agent::OpenCode
+        crate::Agent::Claude
+            | crate::Agent::Codex
+            | crate::Agent::OpenCode
+            | crate::Agent::Antigravity
     )
 }
 
@@ -191,12 +194,17 @@ mod tests {
     }
 
     #[test]
-    fn only_agents_that_can_take_a_server_with_a_fresh_token_are_given_connectors() {
+    fn only_agents_that_can_take_a_local_server_are_given_connectors() {
         use crate::Agent;
-        for agent in [Agent::Claude, Agent::Codex, Agent::OpenCode] {
+        for agent in [
+            Agent::Claude,
+            Agent::Codex,
+            Agent::OpenCode,
+            Agent::Antigravity,
+        ] {
             assert!(taken_by(agent), "{agent:?}");
         }
-        for agent in [Agent::Pi, Agent::Cursor, Agent::Antigravity, Agent::Generic] {
+        for agent in [Agent::Pi, Agent::Cursor, Agent::Generic] {
             assert!(!taken_by(agent), "{agent:?}");
         }
     }
