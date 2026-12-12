@@ -355,6 +355,30 @@ fn quoted(text: &str) -> String {
     format!("\"{}\"", text.replace('\\', "\\\\").replace('"', "\\\""))
 }
 
+/// The headers that say which protocol version `body` is sent under and, for
+/// a message that names its own version in `_meta` (as a call that answers
+/// forms does), which method and tool it is: a server of that version refuses
+/// a call whose headers do not repeat them. Other messages go under the
+/// version the server agreed to, `agreed`.
+fn routing(body: &str, agreed: Option<&str>) -> Vec<String> {
+    let message: Value = serde_json::from_str(body).unwrap_or(Value::Null);
+    let own = message["params"]["_meta"]["io.modelcontextprotocol/protocolVersion"].as_str();
+    let mut headers: Vec<String> = own
+        .or(agreed)
+        .map(|version| format!("MCP-Protocol-Version: {version}"))
+        .into_iter()
+        .collect();
+    if own.is_some() {
+        if let Some(method) = message["method"].as_str() {
+            headers.push(format!("Mcp-Method: {method}"));
+        }
+        if let Some(name) = message["params"]["name"].as_str() {
+            headers.push(format!("Mcp-Name: {name}"));
+        }
+    }
+    headers
+}
+
 /// Send `body` to `url` with `curl`, and answer with what came back.
 fn post(
     url: &str,
@@ -382,11 +406,8 @@ fn post(
             quoted(&format!("Mcp-Session-Id: {session}"))
         ));
     }
-    if let Some(version) = version {
-        config.push_str(&format!(
-            "header = {}\n",
-            quoted(&format!("MCP-Protocol-Version: {version}"))
-        ));
+    for header in routing(body, version) {
+        config.push_str(&format!("header = {}\n", quoted(&header)));
     }
     config.push_str(&format!("data-binary = {}\n", quoted(body)));
     let mut child = Command::new("curl")
@@ -450,6 +471,25 @@ fn parsed(text: &str) -> Result<Reply, String> {
 #[cfg(test)]
 mod tests {
     use super::super::approval::Nobody;
+
+    #[test]
+    fn a_call_under_its_own_version_names_that_version_its_method_and_its_tool_in_headers() {
+        let call = r#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"trash_file","arguments":{},"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28"}}}"#;
+        assert_eq!(
+            super::routing(call, Some("2025-06-18")),
+            [
+                "MCP-Protocol-Version: 2026-07-28",
+                "Mcp-Method: tools/call",
+                "Mcp-Name: trash_file"
+            ]
+        );
+        let plain = r#"{"jsonrpc":"2.0","id":2,"method":"tools/list"}"#;
+        assert_eq!(
+            super::routing(plain, Some("2025-06-18")),
+            ["MCP-Protocol-Version: 2025-06-18"]
+        );
+        assert!(super::routing(plain, None).is_empty());
+    }
     use super::*;
     use std::io::{BufReader, Read};
     use std::net::TcpListener;
