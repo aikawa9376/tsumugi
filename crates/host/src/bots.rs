@@ -766,7 +766,8 @@ mod tests {
     }
 
     #[test]
-    fn a_bot_s_home_chat_that_runs_or_would_be_resumed_is_told_apart_from_one_set_aside_or_never_held() {
+    fn a_bot_s_home_chat_that_runs_or_would_be_resumed_is_told_apart_from_one_set_aside_or_never_held()
+     {
         let dir = tempfile::tempdir().unwrap();
         let bot = bot(dir.path());
         let home = dir.path().to_str().unwrap();

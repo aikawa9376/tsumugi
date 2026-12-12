@@ -2,10 +2,11 @@
 //! launch, the soul and memory of its home, a new Home Chat, and deleting
 //! it.
 use dioxus::prelude::*;
+use tsumugi_core::host::Link;
 use tsumugi_core::msg::Msg;
-use tsumugi_model::SessionId;
 use tsumugi_model::bot::Bot;
-use tsumugi_protocol::{Answer, Ask, BotConnector};
+use tsumugi_model::{EnvironmentId, SessionId};
+use tsumugi_protocol::{Answer, Ask, BOT_HOME_CHAT, BotConnector};
 
 use crate::bridge::AppCtx;
 use crate::components::{Button, Dialog};
@@ -61,6 +62,8 @@ fn Sheet(asked: tsumugi_core::overlay::BotSheet) -> Element {
             .unwrap_or_default()
     });
     let mut busy = use_signal(|| false);
+    // Whether the saved Agent or Model is offered a new Home Chat to take effect.
+    let mut offer = use_signal(|| false);
     let mut error = use_signal(|| None::<String>);
     let schedules: Vec<_> = work
         .into_iter()
@@ -142,9 +145,29 @@ fn Sheet(asked: tsumugi_core::overlay::BotSheet) -> Element {
     let save = {
         let mut ask = ask.clone();
         let project = asked.project.clone();
+        let environment = environment.clone();
+        let kept = kept.clone();
         move |_| {
             let typed = model().trim().to_owned();
             let model = (!typed.is_empty()).then_some(typed);
+            offer.set(false);
+            // What the bot had is read now: `kept` follows the tree, which the
+            // save changes.
+            let before = Launch::of(
+                kept.as_ref().and_then(|b| b.profile.as_deref()),
+                kept.as_ref().and_then(|b| b.model.as_deref()),
+            );
+            let after = Launch::of(profile().as_deref(), model.as_deref());
+            let then: Option<Box<dyn FnOnce()>> = (made && before != after).then(|| {
+                let (environment, project, bot) = (environment.clone(), project.clone(), id());
+                Box::new(move || {
+                    let mut offer = offer;
+                    spawn(async move {
+                        let has_chat = has_home_chat(app, &environment, &project, &bot).await;
+                        offer.set(offers_switch(&before, &after, has_chat));
+                    });
+                }) as Box<dyn FnOnce()>
+            });
             let asked = if made {
                 Ask::EditBot {
                     id: id(),
@@ -165,7 +188,7 @@ fn Sheet(asked: tsumugi_core::overlay::BotSheet) -> Element {
                     model,
                 }
             };
-            ask(asked, None);
+            ask(asked, then);
         }
     };
     let open = {
@@ -248,6 +271,7 @@ fn Sheet(asked: tsumugi_core::overlay::BotSheet) -> Element {
             );
         }
     };
+    // The New Home Chat button and the offer after a save do the same.
     let reset = {
         let environment = environment.clone();
         move |_| {
@@ -345,6 +369,15 @@ fn Sheet(asked: tsumugi_core::overlay::BotSheet) -> Element {
                     div { class: "local-issue-actions",
                         Button { kind: "primary", disabled: busy() || name().trim().is_empty(), onclick: save,
                             if made { "Save" } else { "Make bot" }
+                        }
+                    }
+                    if offer() {
+                        p { class: "adding-note", role: "status",
+                            "Settings saved. To use them, switch to a new Home Chat; the current conversation stays in the conversation history."
+                        }
+                        div { class: "local-issue-actions",
+                            Button { kind: "primary", onclick: reset.clone(), disabled: busy(), "Switch now" }
+                            Button { onclick: move |_| offer.set(false), "Later" }
                         }
                     }
                 }
@@ -490,6 +523,57 @@ fn prefilled(typed: &str, before: Option<&str>, after: Option<&str>) -> String {
     }
 }
 
+/// Whether the Home Chat of the bot `bot` of `project` runs or would be
+/// resumed: what the work host says, or, from one that cannot say, whether
+/// one runs in the tree.
+async fn has_home_chat(app: AppCtx, environment: &EnvironmentId, project: &str, bot: &str) -> bool {
+    let speaks = matches!(
+        app.hosts.read().get(environment).map(|h| &h.link),
+        Some(Link::Ready { version }) if *version >= BOT_HOME_CHAT
+    );
+    if speaks
+        && let Answer::BotHomeChat { exists } = app
+            .ask_in(environment, Ask::ReadBotChat { id: bot.to_owned() })
+            .await
+    {
+        return exists;
+    }
+    let hosts = app.hosts.read();
+    let work = hosts.work(environment);
+    tsumugi_core::tree::listed_bot(work, project, bot).is_some_and(|bot| {
+        !tsumugi_core::tree::nav::home_chats(tsumugi_core::tree::listed(work), bot).is_empty()
+    })
+}
+
+/// The Agent and Model a bot launches with, as the sheet compares them: one
+/// left empty is Default.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Launch {
+    profile: Option<String>,
+    model: Option<String>,
+}
+
+impl Launch {
+    fn of(profile: Option<&str>, model: Option<&str>) -> Self {
+        let kept = |text: Option<&str>| {
+            text.map(str::trim)
+                .filter(|text| !text.is_empty())
+                .map(str::to_owned)
+        };
+        Self {
+            profile: kept(profile),
+            model: kept(model),
+        }
+    }
+}
+
+/// Whether a saved edit offers a switch to a new Home Chat: the Agent or the
+/// Model changed, to or from Default included, and the bot has a Home Chat
+/// that runs or would be resumed, which keeps the launch it began with.
+fn offers_switch(before: &Launch, after: &Launch, has_chat: bool) -> bool {
+    has_chat && before != after
+}
+
 /// The models offered for a bot: the ones its agent profile lists, and the
 /// one it keeps when that list lacks it, so saving the sheet never drops a
 /// model named by `tsumugi bot` or a catalog that has not loaded yet.
@@ -574,6 +658,31 @@ mod tests {
             ..last(true, false)
         };
         assert!(tidied(&left).ends_with("so it was left as it was."));
+    }
+
+    #[test]
+    fn a_saved_change_of_agent_or_model_offers_a_new_home_chat_only_where_one_runs_or_would_be_resumed()
+     {
+        let launch = Launch::of;
+        let same = launch(Some("claude"), Some("opus"));
+        assert!(!offers_switch(&same, &same, true), "only the name changed");
+        assert!(offers_switch(&same, &launch(Some("codex"), None), true));
+        assert!(
+            offers_switch(&same, &launch(Some("claude"), Some("sonnet")), true),
+            "a model within the same agent"
+        );
+        assert!(offers_switch(&same, &launch(Some("claude"), None), true));
+        assert!(offers_switch(&same, &launch(None, Some("opus")), true));
+        assert!(offers_switch(&launch(None, None), &same, true));
+        assert!(
+            !offers_switch(&same, &launch(Some("codex"), None), false),
+            "no Home Chat to switch"
+        );
+        assert_eq!(
+            launch(Some(" "), Some("")),
+            launch(None, None),
+            "empty is Default"
+        );
     }
 
     #[test]

@@ -2035,9 +2035,7 @@ impl AppCtx {
         spawn(async move {
             match asked.await {
                 Answer::Done => {}
-                Answer::BotChatReserved => app.notice(format!(
-                    "{name}'s Home Chat is in a turn; it switches to a new one when the turn ends"
-                )),
+                Answer::BotChatReserved => app.notice(new_chat_reserved(&name)),
                 Answer::BotChatWaits { what } => {
                     app.dispatch(Msg::Confirm(Box::new(
                         tsumugi_core::overlay::confirm::Ask::NewBotChat {
@@ -2048,11 +2046,28 @@ impl AppCtx {
                         },
                     )));
                 }
-                Answer::Failed { text } | Answer::Unconfirmed { text } => app.notice(text),
-                answer => app.notice(format!("the work host answered {answer:?}")),
+                Answer::Failed { text } | Answer::Unconfirmed { text } => {
+                    app.notice(new_chat_failed(&name, &text))
+                }
+                answer => app.notice(new_chat_failed(
+                    &name,
+                    &format!("the work host answered {answer:?}"),
+                )),
             }
         });
     }
+}
+
+/// What the status line says when a new Home Chat of `name` waits for the end
+/// of the turn the old one is in.
+fn new_chat_reserved(name: &str) -> String {
+    format!("{name}'s Home Chat is in a turn; it switches to a new Home Chat when this turn ends")
+}
+
+/// What the status line says when a new Home Chat of `name` could not be
+/// opened: why, and that New Home Chat can be asked for again.
+fn new_chat_failed(name: &str, reason: &str) -> String {
+    format!("Could not open a new Home Chat for {name}: {reason}. Try New Home Chat again.")
 }
 
 fn set_changed<T: Clone + PartialEq + 'static>(mut signal: Signal<T>, now: &T) {
@@ -2130,6 +2145,18 @@ fn open_shown(environment: &Environment) -> Result<(Link, Events), String> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_new_home_chat_that_cannot_be_opened_says_why_and_that_it_can_be_asked_for_again() {
+        assert_eq!(
+            super::new_chat_failed("Ada", "no such profile"),
+            "Could not open a new Home Chat for Ada: no such profile. Try New Home Chat again."
+        );
+        assert_eq!(
+            super::new_chat_reserved("Ada"),
+            "Ada's Home Chat is in a turn; it switches to a new Home Chat when this turn ends"
+        );
+    }
+
     use tokio::sync::mpsc::UnboundedSender;
     use tsumugi_core::host::Link;
     use tsumugi_core::zoom::Step;
