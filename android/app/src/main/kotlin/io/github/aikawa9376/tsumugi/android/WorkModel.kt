@@ -17,6 +17,8 @@ import io.github.aikawa9376.tsumugi.core.AgentLoginAction
 import io.github.aikawa9376.tsumugi.core.AgentLoginProfile
 import io.github.aikawa9376.tsumugi.core.AgentLoginProgress
 import io.github.aikawa9376.tsumugi.core.Board
+import io.github.aikawa9376.tsumugi.core.BotAction
+import io.github.aikawa9376.tsumugi.core.BotEditOutcome
 import io.github.aikawa9376.tsumugi.core.BotProject
 import io.github.aikawa9376.tsumugi.core.QuestionChoice
 import io.github.aikawa9376.tsumugi.core.DiscoveredMachine
@@ -442,6 +444,89 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
         val screen = state.value
         if (screen.pullComments == pull && screen.board?.pullFeedback != null) {
             openBot(project, bot, pullFeedbackPrompt(pull), pull, opened)
+        }
+    }
+
+    private val botSwitches = MutableStateFlow<Map<BotEditorKey, BotSwitch>>(emptyMap())
+
+    internal val botEditorActions = BotEditorActions(
+        choices = { source ->
+            readBotEditor(source) { phone.botChoices(it, source.generation) }
+        },
+        connectors = { source ->
+            readBotEditor(source) { phone.botConnectors(it, source.generation, source.key.address) }
+        },
+        tidy = { source ->
+            readBotEditor(source) { phone.botTidy(it, source.generation, source.key.address) }
+        },
+        hasChat = { source ->
+            readBotEditor(source) { phone.botHasHomeChat(it, source.generation, source.key.address) }
+        },
+        change = ::changeBot,
+        switches = botSwitches.asStateFlow(),
+        switch = ::switchBotChat,
+        checkSwitch = ::checkBotSwitch,
+        clearSwitch = ::clearBotSwitch,
+    )
+
+    private fun botWatch(source: BotEditorSource): WorkWatch? {
+        val screen = state.value
+        return watching?.takeIf {
+            screen.machine == source.key.machine && screen.watchId == source.watchId &&
+                screen.generation == source.generation && screen.standing == Standing.Live
+        }
+    }
+
+    private suspend fun <T> readBotEditor(source: BotEditorSource, read: (WorkWatch) -> T): Result<T> {
+        val watch = botWatch(source) ?: return Result.failure(IllegalStateException("The connection changed."))
+        val result = withContext(Dispatchers.IO) { runCatching { read(watch) } }
+        return if (botWatch(source) === watch) result else Result.failure(IllegalStateException("The connection changed."))
+    }
+
+    private suspend fun changeBot(source: BotEditorSource, action: BotAction): BotEditOutcome {
+        val watch = botWatch(source) ?: return BotEditOutcome.Failed("The connection changed before sending.")
+        return withContext(Dispatchers.IO) {
+            runCatching { phone.changeBot(watch, source.generation, source.key.address, action) }
+                .getOrElse { BotEditOutcome.Unknown(it.message ?: "The work machine did not confirm the change.") }
+        }
+    }
+
+    private fun switchBotChat(source: BotEditorSource, force: Boolean) {
+        val before = botSwitches.value[source.key] ?: BotSwitch()
+        if (!before.maySend(force)) return
+        val chat = state.value.sessions.firstOrNull { it.homeChat == source.key.address }
+        if (force && (before.requested != source || before.chat != chat?.session || before.wait != chat?.wait)) {
+            botSwitches.update {
+                it + (source.key to BotSwitch(outcome = BotEditOutcome.Failed("The Home Chat changed. Check it and try again.")))
+            }
+            return
+        }
+        botSwitches.update { it + (source.key to before.copy(sending = true)) }
+        viewModelScope.launch {
+            val outcome = changeBot(source, BotAction.NewChat(force))
+            botSwitches.update {
+                it + (source.key to BotSwitch(outcome = outcome, requested = source, chat = chat?.session, wait = chat?.wait))
+            }
+            if (outcome is BotEditOutcome.Unknown && botWatch(source) != null) checkBotSwitch(source)
+        }
+    }
+
+    private fun checkBotSwitch(source: BotEditorSource) {
+        val held = botSwitches.value[source.key] ?: return
+        if (held.outcome !is BotEditOutcome.Unknown || held.checking || botWatch(source) == null) return
+        botSwitches.update { it + (source.key to held.copy(checking = true, checked = source)) }
+        viewModelScope.launch {
+            val exists = botEditorActions.hasChat(source).getOrNull()
+            botSwitches.update {
+                it + (source.key to held.copy(exists = exists, checked = source.takeIf { exists != null }))
+            }
+        }
+    }
+
+    private fun clearBotSwitch(key: BotEditorKey) {
+        botSwitches.update {
+            val held = it[key]
+            if (held?.sending == true || held?.outcome is BotEditOutcome.Unknown) it else it - key
         }
     }
 

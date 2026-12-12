@@ -1,6 +1,7 @@
 package io.github.aikawa9376.tsumugi.android
 
 import io.github.aikawa9376.tsumugi.core.BotEntry
+import io.github.aikawa9376.tsumugi.core.BotFields
 import io.github.aikawa9376.tsumugi.core.BotProject
 import io.github.aikawa9376.tsumugi.core.GroupKind
 import io.github.aikawa9376.tsumugi.core.IssueCounts
@@ -92,8 +93,8 @@ class IssuesModelTest {
         assertEquals("issue #12 を進めて", askBotText(entry(12uL)))
         assertEquals("「Fix it」を進めて", askBotText(entry(0uL, title = "Fix it")))
         val projects = listOf(
-            BotProject("api", "API", listOf(BotEntry("b1", "Bot", null))),
-            BotProject("web", "Web", listOf(BotEntry("b2", "Bot", null))),
+            BotProject("api", "API", listOf(BotEntry("b1", "Bot", null, BotFields("Bot", "", null, null, null)))),
+            BotProject("web", "Web", listOf(BotEntry("b2", "Bot", null, BotFields("Bot", "", null, null, null)))),
         )
         assertEquals(listOf("api"), botsFor(group(GroupKind.PROJECT, "api"), projects).map { it.id })
         assertEquals(listOf("api", "web"), botsFor(group(GroupKind.DIRECTORY, "/code"), projects).map { it.id })

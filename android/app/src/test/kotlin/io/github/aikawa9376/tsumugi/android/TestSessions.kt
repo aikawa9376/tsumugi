@@ -42,4 +42,5 @@ internal fun testSession(
     profile = profile,
     model = model,
     bot = bot,
+    homeChat = null,
 )

@@ -39,5 +39,6 @@ class SessionSectionsTest {
         profile = "",
         model = null,
         bot = null,
+        homeChat = null,
     )
 }

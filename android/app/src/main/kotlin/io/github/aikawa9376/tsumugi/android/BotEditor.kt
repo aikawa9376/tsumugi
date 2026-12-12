@@ -1,0 +1,369 @@
+package io.github.aikawa9376.tsumugi.android
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SheetValue
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import io.github.aikawa9376.tsumugi.core.BotAction
+import io.github.aikawa9376.tsumugi.core.BotAddress
+import io.github.aikawa9376.tsumugi.core.BotChoices
+import io.github.aikawa9376.tsumugi.core.BotConnectorState
+import io.github.aikawa9376.tsumugi.core.BotEditOutcome
+import io.github.aikawa9376.tsumugi.core.BotFields
+import io.github.aikawa9376.tsumugi.core.BotTidyState
+import io.github.aikawa9376.tsumugi.core.Standing
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
+
+internal val LocalEditBot = staticCompositionLocalOf<((BotAddress) -> Unit)?> { null }
+
+internal data class BotEditorKey(val machine: String, val address: BotAddress)
+internal data class BotEditorTarget(val key: BotEditorKey, val projectName: String, val first: BotFields)
+internal data class BotEditorSource(val key: BotEditorKey, val watchId: Long, val generation: String)
+
+internal data class BotSwitch(
+    val sending: Boolean = false,
+    val outcome: BotEditOutcome? = null,
+    val exists: Boolean? = null,
+    val checking: Boolean = false,
+    val checked: BotEditorSource? = null,
+    val requested: BotEditorSource? = null,
+    val chat: String? = null,
+    val wait: ULong? = null,
+) {
+    fun maySend(force: Boolean): Boolean = !sending && when (outcome) {
+        is BotEditOutcome.Waits -> force
+        null, is BotEditOutcome.Failed -> !force
+        else -> false
+    }
+}
+
+internal class BotEditorActions(
+    val choices: suspend (BotEditorSource) -> Result<BotChoices>,
+    val connectors: suspend (BotEditorSource) -> Result<List<BotConnectorState>>,
+    val tidy: suspend (BotEditorSource) -> Result<BotTidyState>,
+    val hasChat: suspend (BotEditorSource) -> Result<Boolean>,
+    val change: suspend (BotEditorSource, BotAction) -> BotEditOutcome,
+    val switches: StateFlow<Map<BotEditorKey, BotSwitch>>,
+    val switch: (BotEditorSource, Boolean) -> Unit,
+    val checkSwitch: (BotEditorSource) -> Unit,
+    val clearSwitch: (BotEditorKey) -> Unit,
+)
+
+internal fun Screen.botSource(key: BotEditorKey): BotEditorSource? {
+    if (standing != Standing.Live || machine != key.machine) return null
+    if (botProjects.none { it.id == key.address.project && it.bots.any { bot -> bot.id == key.address.bot } }) return null
+    return generation?.let { BotEditorSource(key, watchId, it) }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun BotEditor(
+    target: BotEditorTarget,
+    screen: Screen,
+    actions: BotEditorActions,
+    onClose: () -> Unit,
+) {
+    val source = screen.botSource(target.key)
+    val switches by actions.switches.collectAsStateWithLifecycle()
+    val switching = switches[target.key] ?: BotSwitch()
+    var was by remember(target) { mutableStateOf(target.first) }
+    var draft by remember(target) { mutableStateOf(target.first) }
+    var choices by remember(target) { mutableStateOf<BotChoices?>(null) }
+    var catalogError by remember(target) { mutableStateOf<String?>(null) }
+    var connectors by remember(target) { mutableStateOf<List<BotConnectorState>?>(null) }
+    var tidy by remember(target) { mutableStateOf<BotTidyState?>(null) }
+    var detailsError by remember(target) { mutableStateOf<String?>(null) }
+    var note by remember(target) { mutableStateOf<String?>(null) }
+    var problem by remember(target) { mutableStateOf<String?>(null) }
+    var busy by remember(target) { mutableStateOf(false) }
+    var reload by remember(target) { mutableStateOf(0) }
+    var offerSwitch by remember(target) { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+
+    LaunchedEffect(source, reload) {
+        if (source == null) return@LaunchedEffect
+        while (true) {
+            actions.choices(source).fold(
+                onSuccess = { choices = it; catalogError = null },
+                onFailure = { catalogError = it.message },
+            )
+            delay(3_000)
+        }
+    }
+    LaunchedEffect(source, reload) {
+        if (source == null) return@LaunchedEffect
+        detailsError = null
+        coroutineScope {
+            val readConnectors = async { actions.connectors(source) }
+            val readTidy = async { actions.tidy(source) }
+            readConnectors.await().fold(
+                onSuccess = { connectors = it },
+                onFailure = { detailsError = it.message },
+            )
+            readTidy.await().fold(
+                onSuccess = { tidy = it },
+                onFailure = { if (detailsError == null) detailsError = it.message },
+            )
+        }
+    }
+    LaunchedEffect(source, switching.outcome) {
+        if (source != null && switching.outcome is BotEditOutcome.Unknown && switching.checked != source) {
+            actions.checkSwitch(source)
+        }
+    }
+
+    val enabled = source != null && choices?.editable == true && !busy && !switching.sending
+    val close = {
+        if (!busy && !switching.sending) {
+            actions.clearSwitch(target.key)
+            onClose()
+        }
+    }
+    val update: (BotAction) -> Unit = update@{ action ->
+        if (!enabled || busy) return@update
+        busy = true
+        problem = null
+        note = null
+        scope.launch {
+            try {
+                when (val result = actions.change(source, action)) {
+                    BotEditOutcome.Done -> {
+                        if (action is BotAction.Save) {
+                            val launchChanged = action.was.profile != action.fields.profile || action.was.model != action.fields.model
+                            was = action.fields
+                            draft = action.fields
+                            note = "Bot settings saved."
+                            if (launchChanged && switching.outcome !is BotEditOutcome.Unknown &&
+                                switching.outcome !is BotEditOutcome.Reserved
+                            ) {
+                                actions.clearSwitch(target.key)
+                                actions.hasChat(source).fold(
+                                    onSuccess = { offerSwitch = it },
+                                    onFailure = { problem = "Saved. Could not check the Home Chat. Use New Home Chat when connected." },
+                                )
+                            }
+                        } else {
+                            when (action) {
+                                is BotAction.Connector -> connectors = connectors?.map {
+                                    if (it.id == action.connector) it.copy(enabled = action.on) else it
+                                }
+                                is BotAction.Nightly -> tidy = tidy?.copy(nightly = action.on)
+                                is BotAction.SwitchAfterTidy -> tidy = tidy?.copy(newChat = action.on)
+                                else -> Unit
+                            }
+                            reload += 1
+                        }
+                    }
+                    is BotEditOutcome.Failed -> problem = result.why
+                    is BotEditOutcome.Unknown -> {
+                        problem = "The change may have been saved. ${result.why}"
+                        reload += 1
+                    }
+                    else -> problem = "The work machine did not confirm the settings change."
+                }
+            } finally {
+                busy = false
+            }
+        }
+    }
+    val requestSwitch: (Boolean) -> Unit = { force ->
+        if (enabled && !busy) {
+            offerSwitch = false
+            actions.switch(source, force)
+        }
+    }
+    val cleaned = draft.copy(
+        name = if (draft.name == was.name) was.name else draft.name.trim(),
+        description = if (draft.description == was.description) was.description else draft.description.trim(),
+    )
+    val canDismiss by rememberUpdatedState(!busy && !switching.sending)
+    ModalBottomSheet(
+        onDismissRequest = close,
+        sheetState = rememberBottomSheetState(
+            initialValue = SheetValue.Hidden,
+            enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
+            confirmValueChange = { it != SheetValue.Hidden || canDismiss },
+        ),
+    ) {
+        Column(
+            Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
+                .navigationBarsPadding().imePadding().padding(horizontal = 20.dp).padding(bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            SectionHeading("Edit Bot")
+            Text(target.projectName, style = MaterialTheme.typography.bodyMedium)
+            if (source == null) Text("The bot or connection is unavailable.")
+            if (choices?.editable == false) Text("Update Tsumugi on the work machine to edit this bot.")
+            if (choices == null && catalogError == null && source != null) LinearProgressIndicator(Modifier.fillMaxWidth())
+            catalogError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            OutlinedTextField(
+                value = draft.name,
+                onValueChange = { draft = draft.copy(name = it) },
+                label = { Text("Name") },
+                modifier = Modifier.fillMaxWidth(),
+                enabled = enabled,
+                singleLine = true,
+            )
+            OutlinedTextField(
+                value = draft.description,
+                onValueChange = { draft = draft.copy(description = it) },
+                label = { Text("Description") },
+                modifier = Modifier.fillMaxWidth(),
+                enabled = enabled,
+                minLines = 2,
+            )
+            EditorDropdown("Role", "None", draft.role, choices?.roles.orEmpty(), enabled) {
+                draft = draft.copy(role = it)
+            }
+            ProfileModelPicker(
+                profiles = choices?.profiles.orEmpty(),
+                defaultProfile = choices?.defaultProfile,
+                profile = draft.profile,
+                model = draft.model,
+                enabled = enabled,
+                onProfile = { draft = draft.copy(profile = it) },
+                onModel = { draft = draft.copy(model = it) },
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(
+                    onClick = { update(BotAction.Save(was, cleaned)) },
+                    enabled = enabled && cleaned.name.isNotEmpty() && cleaned != was,
+                ) { Text("Save") }
+                TextButton(onClick = close, enabled = !busy && !switching.sending) { Text("Close") }
+            }
+            note?.let { Text(it) }
+            problem?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+
+            HorizontalDivider()
+            SectionHeading("Home Chat")
+            if (switching.sending) LinearProgressIndicator(Modifier.fillMaxWidth())
+            when (val outcome = switching.outcome) {
+                BotEditOutcome.Done -> Text("New Home Chat opened.")
+                BotEditOutcome.Reserved -> Text("A new Home Chat is reserved for the end of the current turn.")
+                is BotEditOutcome.Unknown -> {
+                    Text("The work machine did not confirm the switch.")
+                    when (switching.exists) {
+                        true -> Text("A Home Chat runs or can be resumed. Open it from Bots to see which conversation is active.")
+                        false -> Text("There is no Home Chat to resume. Opening the bot will start one.")
+                        null -> Text(outcome.why)
+                    }
+                    TextButton(
+                        onClick = { source?.let(actions.checkSwitch) },
+                        enabled = source != null && !switching.checking,
+                    ) { Text(if (switching.checking) "Checking…" else "Check Home Chat") }
+                }
+                else -> {
+                    if (outcome is BotEditOutcome.Failed) Text(outcome.why, color = MaterialTheme.colorScheme.error)
+                    TextButton(
+                        onClick = { requestSwitch(false) },
+                        enabled = enabled && switching.maySend(force = false) && !offerSwitch,
+                    ) { Text(if (outcome is BotEditOutcome.Failed) "Retry New Home Chat" else "New Home Chat") }
+                }
+            }
+
+            HorizontalDivider()
+            SectionHeading("Connectors")
+            Text("Changes apply immediately. Sign in on the work machine.")
+            connectors?.forEach { connector ->
+                BotToggle(
+                    label = connector.label,
+                    detail = if (connector.signedIn) "Signed in" else "Signed out",
+                    checked = connector.enabled,
+                    enabled = enabled,
+                    onChange = { update(BotAction.Connector(connector.id, it)) },
+                )
+            }
+
+            HorizontalDivider()
+            SectionHeading("Memory tidy")
+            Text("Changes apply immediately.")
+            tidy?.let { settings ->
+                BotToggle("Nightly tidy", settings.nightly, enabled, onChange = { update(BotAction.Nightly(it)) })
+                BotToggle("Switch to a new Home Chat after tidy", settings.newChat, enabled, onChange = {
+                    update(BotAction.SwitchAfterTidy(it))
+                })
+            }
+            detailsError?.let {
+                Text(it, color = MaterialTheme.colorScheme.error)
+                TextButton(onClick = { reload += 1 }, enabled = source != null && !busy) { Text("Reload settings") }
+            }
+        }
+    }
+    if (offerSwitch) {
+        AlertDialog(
+            onDismissRequest = { offerSwitch = false },
+            title = { Text("Switch to a new Home Chat?") },
+            text = { Text("The current chat keeps its Agent and Model. Its conversation stays in history.") },
+            confirmButton = {
+                TextButton(onClick = { requestSwitch(false) }, enabled = enabled && switching.maySend(false)) {
+                    Text("Switch")
+                }
+            },
+            dismissButton = { TextButton(onClick = { offerSwitch = false }) { Text("Later") } },
+        )
+    }
+    val waits = switching.outcome as? BotEditOutcome.Waits
+    if (waits != null && !switching.sending) {
+        AlertDialog(
+            onDismissRequest = { actions.clearSwitch(target.key) },
+            title = { Text("Home Chat is waiting") },
+            text = { Text("The Home Chat is waiting for ${waits.what}. End it and start a new one?") },
+            confirmButton = {
+                TextButton(onClick = { requestSwitch(true) }, enabled = enabled) { Text("Switch anyway") }
+            },
+            dismissButton = { TextButton(onClick = { actions.clearSwitch(target.key) }) { Text("Cancel") } },
+        )
+    }
+}
+
+@Composable
+private fun BotToggle(
+    label: String,
+    checked: Boolean,
+    enabled: Boolean,
+    detail: String? = null,
+    onChange: (Boolean) -> Unit,
+) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(Modifier.weight(1f)) {
+            Text(label)
+            detail?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+        }
+        Switch(checked = checked, onCheckedChange = onChange, enabled = enabled)
+    }
+}

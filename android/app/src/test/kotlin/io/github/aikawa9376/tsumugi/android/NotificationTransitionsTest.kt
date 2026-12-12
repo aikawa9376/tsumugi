@@ -57,7 +57,7 @@ class NotificationTransitionsTest {
         val workersOnly = NotificationKinds(asks = false, workers = true)
         val leader = SessionEntry(
             "leader", "Task", "test", "Claude Code", "claude", "done", 4uL, Prompt.Reply(4uL), null, null,
-            "home", "Reviewer", "Reviewer", null, "", "", null, null,
+            "home", "Reviewer", "Reviewer", null, "", "", null, null, null,
         )
         tracker.take("host", listOf(leader.copy(state = "working", prompt = Prompt.Message, wait = null)), null, everything)
         val alert = tracker.take("host", listOf(leader), null, everything).single()
@@ -204,5 +204,5 @@ class NotificationTransitionsTest {
         tracker.take("host", listOf(entry), viewing, kinds)
 
     private fun session(state: String, prompt: Prompt = Prompt.Unavailable, wait: ULong? = null) =
-        SessionEntry("session", "Session", "test", "Claude Code", "claude", state, wait, prompt, null, null, null, null, null, null, "", "", null, null)
+        SessionEntry("session", "Session", "test", "Claude Code", "claude", state, wait, prompt, null, null, null, null, null, null, "", "", null, null, null)
 }
