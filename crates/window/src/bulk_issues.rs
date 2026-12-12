@@ -5,7 +5,8 @@ use std::future::Future;
 use std::path::PathBuf;
 use std::rc::Rc;
 
-use tsumugi_core::tree::nav::Item;
+use tsumugi_core::overlay::LocalIssues;
+use tsumugi_core::tree::{Place, nav::Item};
 use tsumugi_model::{EnvironmentId, Key, LocalIssue, LocalIssueState, Priority};
 use tsumugi_protocol::{Answer, Ask};
 
@@ -311,11 +312,43 @@ impl Plan {
     }
 }
 
+pub(crate) const FOCUS_SHEET_LIST: &str =
+    "document.getElementById('local-issue-list-keys')?.focus();";
+
+#[derive(Clone, PartialEq, Eq)]
+pub(crate) enum ListFocus {
+    Tree,
+    Sheet(Place),
+}
+
+impl ListFocus {
+    pub(crate) fn script(
+        &self,
+        in_tree: bool,
+        sheet: Option<&LocalIssues>,
+    ) -> Option<&'static str> {
+        match self {
+            Self::Tree if in_tree => Some("document.getElementById('tsumugi-keys')?.focus();"),
+            Self::Sheet(place)
+                if sheet.is_some_and(|sheet| {
+                    sheet.place == *place && sheet.selected.is_none() && !sheet.leader
+                }) =>
+            {
+                Some(
+                    "(document.getElementById('local-issue-list-keys') ?? document.getElementById('local-issue-title'))?.focus();",
+                )
+            }
+            _ => None,
+        }
+    }
+}
+
 #[derive(Clone)]
 pub(crate) struct Target {
     group: Group,
     rows: Vec<Issue>,
     selection: Signal<Selection>,
+    from: ListFocus,
     link: Option<Rc<crate::link::Link>>,
 }
 
@@ -324,6 +357,7 @@ impl PartialEq for Target {
         self.group == other.group
             && self.rows == other.rows
             && self.selection == other.selection
+            && self.from == other.from
             && match (&self.link, &other.link) {
                 (Some(a), Some(b)) => Rc::ptr_eq(a, b),
                 (None, None) => true,
@@ -339,7 +373,7 @@ pub(crate) enum DialogState {
     Priority(Target),
     Confirm(Target, Plan),
     Working,
-    Results(EnvironmentId, Vec<(Issue, Outcome)>),
+    Results(EnvironmentId, Vec<(Issue, Outcome)>, ListFocus),
 }
 
 #[cfg(test)]

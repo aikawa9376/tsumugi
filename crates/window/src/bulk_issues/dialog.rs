@@ -20,15 +20,10 @@ use crate::shell::Ui;
 pub(crate) fn BulkIssueDialog() -> Element {
     let ui = use_context::<Ui>();
     let app = ui.app;
-    let mut dialog = app.bulk_issues;
-    let Some(state) = dialog.read().clone() else {
+    let Some(state) = app.bulk_issues.read().clone() else {
         return rsx! {};
     };
-    let dismiss = move |_| {
-        if !matches!(*dialog.peek(), Some(DialogState::Working)) {
-            dialog.set(None);
-        }
-    };
+    let onclose = move |_| dismiss(app);
     let (title, body) = match state {
         DialogState::Menu(target) => ("Selected issues", rsx! { Menu { target } }),
         DialogState::Bot(target, error) => ("Ask a bot", rsx! { ChooseBot { target, error } }),
@@ -37,13 +32,13 @@ pub(crate) fn BulkIssueDialog() -> Element {
             (plan.action.label(), rsx! { Confirm { target, plan } })
         }
         DialogState::Working => ("Selected issues", rsx! { p { role: "status", "Working…" } }),
-        DialogState::Results(environment, results) => (
+        DialogState::Results(environment, results, _) => (
             "Issue results",
-            rsx! { Results { machine: app.environment_name(&environment), results, onclose: dismiss } },
+            rsx! { Results { machine: app.environment_name(&environment), results, onclose } },
         ),
     };
     rsx! {
-        Dialog { kind: "bulk-issue-dialog", title, escapes: true, onclose: dismiss,
+        Dialog { kind: "bulk-issue-dialog", title, escapes: true, onclose,
             div {
                 key: "{title}",
                 class: "bulk-issue-body",
@@ -52,6 +47,27 @@ pub(crate) fn BulkIssueDialog() -> Element {
                 {body}
             }
         }
+    }
+}
+
+fn dismiss(app: AppCtx) {
+    let mut dialog = app.bulk_issues;
+    let from = match dialog.peek().as_ref() {
+        Some(
+            DialogState::Menu(target)
+            | DialogState::Bot(target, _)
+            | DialogState::Priority(target)
+            | DialogState::Confirm(target, _),
+        ) => target.from.clone(),
+        Some(DialogState::Results(_, _, from)) => from.clone(),
+        Some(DialogState::Working) | None => return,
+    };
+    dialog.set(None);
+    let in_tree = app.focus() == Area::Sidebar
+        && app.sidebar.peek().panel == tsumugi_core::sidebar::Panel::Tree
+        && app.held().is_empty();
+    if let Some(script) = from.script(in_tree, app.overlays.peek().local_issues.as_ref()) {
+        document::eval(script);
     }
 }
 
@@ -74,7 +90,7 @@ fn Menu(target: Target) -> Element {
                 match crate::clipboard::copy_to_clipboard(&tags) {
                     Ok(()) => {
                         app.notice(format!("Copied {tags}"));
-                        dialog.set(None);
+                        dismiss(app);
                     }
                     Err(error) => app.notice(format!("Could not copy issue numbers: {error}")),
                 }
@@ -125,6 +141,7 @@ fn Confirm(target: Target, plan: Plan) -> Element {
             return;
         }
         let plan = execution.clone();
+        let from = target.from.clone();
         let environment = target.group.environment.clone();
         let link = target.link.clone();
         let epoch = link.as_ref().and_then(|link| link.writable_epoch());
@@ -139,7 +156,7 @@ fn Confirm(target: Target, plan: Plan) -> Element {
             let results = plan
                 .run(|ask| send(app, &environment, link.as_ref(), epoch, ask))
                 .await;
-            dialog.set(Some(DialogState::Results(environment, results)));
+            dialog.set(Some(DialogState::Results(environment, results, from)));
         });
     };
     rsx! {

@@ -7,7 +7,8 @@ use tsumugi_core::tree::{self, TreeView, nav::Item};
 use tsumugi_model::{EnvironmentId, Key, LocalIssue, github::Listing};
 
 use super::{
-    DialogState, Group, Issue, KeyAction, Scope, Selection, Target, issue_item, key_action,
+    DialogState, FOCUS_SHEET_LIST, Group, Issue, KeyAction, ListFocus, Scope, Selection, Target,
+    issue_item, key_action,
 };
 use crate::bridge::AppCtx;
 use crate::components::Button;
@@ -154,12 +155,20 @@ pub(crate) fn tree_checkbox(app: AppCtx, item: Item, group: Group, issue: Issue)
 fn menu(app: AppCtx, selection: Signal<Selection>, group: Group, rows: &[Issue]) {
     let rows = selection.peek().ordered(&group, rows);
     if !rows.is_empty() {
+        let from = if selection == app.bulk_tree {
+            ListFocus::Tree
+        } else if let Some(sheet) = app.overlays.peek().local_issues.as_ref() {
+            ListFocus::Sheet(sheet.place.clone())
+        } else {
+            return;
+        };
         let mut dialog = app.bulk_issues;
         let link = app.exact_link(&group.environment);
         dialog.set(Some(DialogState::Menu(Target {
             group,
             rows,
             selection,
+            from,
             link,
         })));
     }
@@ -257,7 +266,7 @@ impl SheetList {
 }
 
 pub(crate) fn focus_sheet_list() {
-    document::eval("document.getElementById('local-issue-list-keys')?.focus();");
+    document::eval(FOCUS_SHEET_LIST);
 }
 
 #[component]
@@ -364,6 +373,7 @@ pub(crate) fn sheet_checkbox(
             ontoggle: move |_| {
                 cursor.set(Some(issue.id.clone()));
                 selection.write().toggle(&group, &issue.id);
+                focus_sheet_list();
             }
         }
     }

@@ -102,11 +102,16 @@ const optionIsAlt = () => {
   const as = window.tsumugiOptionAsAlt || 'both';
   return as === 'both' || (as === 'left' && option === 'AltLeft') || (as === 'right' && option === 'AltRight');
 };
+const treeCheckbox = (a) => a instanceof Element && a.hasAttribute('data-tree-issue-checkbox');
+// A tree checkbox changes through its native click, then the tree takes the keys.
+document.addEventListener('click', (e) => {
+  if (current() && treeCheckbox(e.target)) t.focus();
+}, true);
 // Whether the user types in this field: a text field taking text, or a list
 // to choose from, shown. A field hidden, gone or read-only would hold the keys
 // without using them; taking focus from a list closes it as it opens.
 const typesIn = (a) => (a instanceof HTMLInputElement || a instanceof HTMLTextAreaElement || a instanceof HTMLSelectElement)
-  && a !== t && !a.hasAttribute('data-tree-issue-checkbox') && a.isConnected && !a.readOnly && !a.disabled && a.getClientRects().length > 0;
+  && a !== t && !treeCheckbox(a) && a.isConnected && !a.readOnly && !a.disabled && a.getClientRects().length > 0;
 const panelControl = (a) => a instanceof Element && a.tagName === 'BUTTON' && a.isConnected
   && !a.disabled && a.getClientRects().length > 0 && a.closest('.turn-snapshots, .issue-selection-bar');
 const take = () => {
