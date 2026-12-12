@@ -1,6 +1,8 @@
 package io.github.aikawa9376.tsumugi.android
 
+import io.github.aikawa9376.tsumugi.core.AgentLoginProfile
 import io.github.aikawa9376.tsumugi.core.AgentLoginProgress
+import io.github.aikawa9376.tsumugi.core.Standing
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -8,6 +10,21 @@ import org.junit.Test
 
 class AgentLoginTest {
     private val attempt = LoginAttempt("office", "host-generation", "profile", "Work", "attempt-key")
+
+    @Test
+    fun aNewSignInUsesTheWorkHostGenerationAcrossDisplayRevisions() {
+        val profile = AgentLoginProfile("profile", "Work", "claude", true)
+        val live = Screen(
+            machine = "office", standing = Standing.Live, agentLoginProfiles = listOf(profile),
+            generation = "opaque-display-generation", workGeneration = "host-generation",
+        )
+        val started = checkNotNull(live.newAgentLoginAttempt(profile))
+        val resumed = live.copy(generation = "next-display-generation")
+        assertTrue(started.uses(live.machine, live.workGeneration))
+        assertTrue(started.uses(resumed.machine, resumed.workGeneration))
+        assertFalse(started.uses(live.machine, live.generation))
+        assertFalse(started.uses(live.machine, "restarted-host"))
+    }
 
     @Test
     fun aCompletedSignInClearsTheChallengeAndStopsPolling() {

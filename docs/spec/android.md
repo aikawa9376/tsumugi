@@ -679,6 +679,7 @@ using the same signing key to begin receiving updates.
 - a retained stream that fails to acknowledge the resume in time falls back to reconnecting
 - an older work host starts a fresh watch before actions become available again
 
+- a new sign-in uses the work host generation across display revisions
 - a completed sign-in clears the challenge and stops polling the attempt
 - a sign-in for a previous machine or a previous attempt cannot update the current dialog
 - the same attempt can be checked after the app returns from the browser

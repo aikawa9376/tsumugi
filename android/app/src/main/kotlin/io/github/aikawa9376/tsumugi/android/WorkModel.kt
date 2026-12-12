@@ -210,6 +210,17 @@ internal fun Screen.withPickedPrompt(source: PromptPickerSource, text: String, c
     return if (picked === drafts) this else copy(drafts = picked)
 }
 
+internal fun Screen.newAgentLoginAttempt(profile: AgentLoginProfile): LoginAttempt? {
+    val machine = machine ?: return null
+    val workGeneration = workGeneration ?: return null
+    if (standing != Standing.Live || generation == null || loginAttempt?.progress?.pending() == true ||
+        agentLoginProfiles?.any { it.id == profile.id && it.loggedOut } != true
+    ) return null
+    return LoginAttempt(
+        machine, workGeneration, profile.id, profile.name, UUID.randomUUID().toString().replace("-", ""),
+    )
+}
+
 fun SessionEntry.target(key: SessionKey, generation: String?): PromptTarget? {
     if (generation == null) return null
     return when (val kind = prompt) {
@@ -730,15 +741,7 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun startAgentLogin(profile: AgentLoginProfile) {
-        val before = state.value
-        val machine = before.machine ?: return
-        val generation = before.generation ?: return
-        if (before.standing != Standing.Live || before.loginAttempt?.progress?.pending() == true ||
-            before.agentLoginProfiles?.any { it.id == profile.id && it.loggedOut } != true
-        ) return
-        val attempt = LoginAttempt(
-            machine, generation, profile.id, profile.name, UUID.randomUUID().toString().replace("-", ""),
-        )
+        val attempt = state.value.newAgentLoginAttempt(profile) ?: return
         sendAgentLogin(AgentLoginAction.Start(profile.id), attempt)
     }
 
@@ -756,18 +759,18 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
         val watch = watching ?: return
         val screen = state.value
         val attempt = newAttempt ?: screen.loginAttempt ?: return
-        val generation = screen.generation ?: return
+        val displayGeneration = screen.generation ?: return
         if (screen.standing != Standing.Live || !attempt.uses(screen.machine, screen.workGeneration) ||
             attempt.inFlight || !attempt.progress.pending()
         ) return
         val sending = attempt.copy(inFlight = true, problem = null)
         val current = state.updateAndGet {
-            if (it.watchId != screen.watchId || it.standing != Standing.Live ||
+            if (it.watchId != screen.watchId || it.standing != Standing.Live || it.generation != displayGeneration ||
                 !sending.uses(it.machine, it.workGeneration) || it.loginAttempt != screen.loginAttempt
             ) it else it.copy(loginAttempts = it.loginAttempts + (sending.machine to sending))
         }
         if (current.loginAttempt == sending) {
-            viewModelScope.launch { askAgentLogin(watch, generation, sending, action) }
+            viewModelScope.launch { askAgentLogin(watch, displayGeneration, sending, action) }
         }
     }
 
@@ -778,24 +781,26 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
         if (screen.standing != Standing.Live || !attempt.uses(screen.machine, screen.workGeneration) ||
             !attempt.progress.pending()
         ) return false
-        val generation = screen.generation ?: return false
-        if (!attempt.inFlight) askAgentLogin(watch, generation, attempt, AgentLoginAction.Read)
+        val displayGeneration = screen.generation ?: return false
+        if (!attempt.inFlight) askAgentLogin(watch, displayGeneration, attempt, AgentLoginAction.Read)
         return state.value.loginAttempt?.let { it.key == attempt.key && it.progress.pending() } == true
     }
 
     private suspend fun askAgentLogin(
         watch: WorkWatch,
-        generation: String,
+        displayGeneration: String,
         before: LoginAttempt,
         action: AgentLoginAction,
     ) {
         val result = withContext(Dispatchers.IO) {
-            runCatching { phone.agentLogin(watch, generation, before.key, action) }
+            runCatching { phone.agentLogin(watch, displayGeneration, before.key, action) }
         }
         val received = result.getOrNull()
         state.update { current ->
             val attempt = current.loginAttempt ?: return@update current
-            if (current.generation != generation || !before.uses(current.machine, current.workGeneration) || attempt != before) {
+            if (current.generation != displayGeneration || !before.uses(current.machine, current.workGeneration) ||
+                attempt != before
+            ) {
                 return@update current
             }
             val next = when (received) {
