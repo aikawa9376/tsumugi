@@ -12,6 +12,7 @@ use serde_json::json;
 use sha2::{Digest, Sha256};
 use tsumugi_model::connector::{self, Connector, REDIRECT_URI, Server};
 
+mod approval;
 mod proxy;
 
 /// How long before its end an access token is renewed, in milliseconds.
@@ -320,12 +321,50 @@ fn servers_of(ids: &[String]) -> impl Iterator<Item = (&'static Connector, &'sta
         .flat_map(|found| found.servers.iter().map(move |server| (found, server)))
 }
 
+/// How long an agent that allows it lets a connector's tool call take, in
+/// seconds: a call that waits for the user's approval lasts as long as they
+/// take to answer.
+const TOOL_SECONDS: u64 = 900;
+
+/// How much sooner than the agent's limit the proxy gives up on an approval,
+/// so the agent is given a result and not a timeout.
+const SPARE_SECONDS: u64 = 60;
+
+/// How long a proxy waits for the user's answer at most, for the agents whose
+/// limit on a tool call [`TOOL_SECONDS`] raises.
+pub(crate) const PATIENCE_SECONDS: u64 = TOOL_SECONDS - SPARE_SECONDS;
+
+/// The environment Claude Code is started with besides its own, so that its
+/// calls of a connector's server last as long as an approval can.
+pub(crate) fn claude_env() -> (String, String) {
+    ("MCP_TOOL_TIMEOUT".into(), (TOOL_SECONDS * 1000).to_string())
+}
+
+/// The arguments of `tsumugi` that run the proxy of the server `server` of
+/// `connector` for the bot `bot`, whose sign-ins `dir` keeps.
+fn proxy_args(bot: &str, connector: &str, server: &str, dir: &Path) -> Vec<String> {
+    [
+        "bot",
+        "connector",
+        "proxy",
+        bot,
+        connector,
+        server,
+        "--root",
+        &dir.to_string_lossy(),
+        "--patience",
+        &PATIENCE_SECONDS.to_string(),
+    ]
+    .map(str::to_owned)
+    .to_vec()
+}
+
 /// The arguments that give a Codex session the servers of `connectors` of
-/// the bot of `bot`. Codex runs a command of the server's own for the
-/// headers, at its start and again when the server turns a request down, so
-/// a token that ended is renewed without a restart; no secret or token is in
-/// the launch. It runs the command with an environment of its own, so the
-/// command is told where `dir` keeps the sign-ins.
+/// the bot of `bot`, each a local server, `program`'s proxy, so that the
+/// token is asked for with every request and the service's approvals are
+/// answered. Codex starts it with an environment cut down to what it is told
+/// to keep, so the session's credential is named among those, and its limit
+/// on a tool call is raised. No secret or token is in the launch.
 pub(crate) fn codex_args(
     program: &Path,
     dir: &Path,
@@ -334,20 +373,18 @@ pub(crate) fn codex_args(
 ) -> Vec<String> {
     servers_of(connectors)
         .flat_map(|(found, server)| {
-            let helper = format!(
-                "{} bot connector headers {} {} --root {}",
-                tsumugi_agents::shell_word(program),
-                tsumugi_agents::shell_word(bot),
-                found.id,
-                tsumugi_agents::shell_word(dir),
-            );
+            let name = server.name;
             [
-                format!("mcp_servers.{}.url={}", server.name, json!(server.url)),
+                format!("mcp_servers.{name}.command={}", json!(program)),
                 format!(
-                    "mcp_servers.{}.http_headers_helper={}",
-                    server.name,
-                    json!(helper)
+                    "mcp_servers.{name}.args={}",
+                    json!(proxy_args(bot, found.id, name, dir))
                 ),
+                format!(
+                    "mcp_servers.{name}.env_vars={}",
+                    json!(crate::delegation::launch::CODEX_ENV_VARS)
+                ),
+                format!("mcp_servers.{name}.tool_timeout_sec={TOOL_SECONDS}"),
             ]
         })
         .flat_map(|value| ["-c".to_owned(), value])
@@ -355,10 +392,9 @@ pub(crate) fn codex_args(
 }
 
 /// The arguments that give an OpenCode session the servers of `connectors`
-/// of the bot of `bot`. OpenCode names a remote server's headers once for
-/// the run, which a token that ends within the hour would outlive, and a
-/// token in them would be in its launch; so each server is a local one,
-/// `program`'s proxy, which asks for the token with every request.
+/// of the bot of `bot`, each a local one, `program`'s proxy, which asks for
+/// the token with every request, so none is in the launch, and answers the
+/// service's approvals; and a longer limit on a call of any server.
 pub(crate) fn opencode_args(
     program: &Path,
     dir: &Path,
@@ -367,43 +403,54 @@ pub(crate) fn opencode_args(
 ) -> Vec<String> {
     let servers: serde_json::Map<String, serde_json::Value> = servers_of(connectors)
         .map(|(found, server)| {
+            let mut command = vec![json!(program)];
+            command.extend(
+                proxy_args(bot, found.id, server.name, dir)
+                    .into_iter()
+                    .map(serde_json::Value::from),
+            );
             (
                 server.name.to_owned(),
-                json!({
-                    "type": "local",
-                    "command": [
-                        program, "bot", "connector", "proxy", bot, found.id, server.name,
-                        "--root", dir,
-                    ],
-                    "codemode": false,
-                }),
+                json!({"type": "local", "command": command, "codemode": false}),
             )
         })
         .collect();
     if servers.is_empty() {
         return Vec::new();
     }
-    tsumugi_agents::opencode::config_args(json!({"mcp": {"servers": servers}}))
+    tsumugi_agents::opencode::config_args(json!({
+        "mcp": {"servers": servers},
+        "experimental": {"mcp_timeout": TOOL_SECONDS * 1000},
+    }))
 }
 
 /// The arguments that give a Claude Code session the servers of `connectors`
-/// of the bot of `bot`: each is told to ask `program` for its headers, so no
-/// secret or token is in the launch. None when the bot has no connector.
-pub(crate) fn claude_args(program: &Path, bot: &str, connectors: &[String]) -> Vec<String> {
+/// of the bot of `bot`, each a local one, `program`'s proxy. A session of
+/// Tsumugi (`delegated`) hands the proxy its credential, which Claude Code
+/// would not pass on; no secret or token is in the launch. None when the bot
+/// has no connector.
+pub(crate) fn claude_args(
+    program: &Path,
+    dir: &Path,
+    bot: &str,
+    connectors: &[String],
+    delegated: bool,
+) -> Vec<String> {
+    use crate::delegation::launch::{ROOT_ENV, TOKEN_ENV};
     let mut servers = serde_json::Map::new();
     for (found, server) in servers_of(connectors) {
-        servers.insert(
-            server.name.to_owned(),
-            json!({
-                "type": "http",
-                "url": server.url,
-                "headersHelper": format!(
-                    "{} bot connector headers {bot} {}",
-                    tsumugi_agents::shell_word(program),
-                    found.id
-                ),
-            }),
-        );
+        let mut entry = json!({
+            "type": "stdio",
+            "command": program,
+            "args": proxy_args(bot, found.id, server.name, dir),
+        });
+        if delegated {
+            entry["env"] = json!({
+                TOKEN_ENV: format!("${{{TOKEN_ENV}}}"),
+                ROOT_ENV: format!("${{{ROOT_ENV}}}"),
+            });
+        }
+        servers.insert(server.name.to_owned(), entry);
     }
     if servers.is_empty() {
         return Vec::new();
@@ -440,27 +487,94 @@ pub(crate) fn headers_for(
     Ok(headers(&token))
 }
 
+/// Whom a proxy serves.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Whom<'a> {
+    /// The bot, the connector and the server named by the agent's launch.
+    Bot {
+        bot: &'a str,
+        connector: &'a str,
+        server: &'a str,
+    },
+    /// The server named, for whichever bot the session this runs in is the
+    /// Home Chat of, if that bot has its connector on; it lists no tools for
+    /// any other. An agent that cannot be launched with servers of one run
+    /// declares every server of the catalog for all its sessions.
+    Session { server: &'a str },
+}
+
 /// `tsumugi bot connector proxy`: carry an agent's MCP messages from standard
-/// input to the server `server` of the connector `connector` and its replies
-/// to standard output, until the agent closes its end. The address is the
-/// catalog's, never one the agent names, so the token goes nowhere else.
+/// input to the server it names of the catalog and its replies to standard
+/// output, until the agent closes its end, and ask the user for the
+/// approvals the service wants, for as long as `patience` at most. The
+/// address is the catalog's, never one the agent names, so the token goes
+/// nowhere else.
 pub(crate) fn serve_proxy(
-    bot: &str,
-    connector: &str,
-    server: &str,
+    whom: Whom,
     dir: Option<&Path>,
+    patience: Option<std::time::Duration>,
 ) -> Result<(), String> {
-    let found = connector::find(connector).ok_or("No such connector")?;
-    let url = found
-        .servers
-        .iter()
-        .find(|known| known.name == server)
-        .ok_or("No such server")?
-        .url;
+    let (found, server) = match whom {
+        Whom::Bot {
+            connector, server, ..
+        } => {
+            let found = connector::find(connector).ok_or("No such connector")?;
+            let server = found
+                .servers
+                .iter()
+                .find(|known| known.name == server)
+                .ok_or("No such server")?;
+            (found, server)
+        }
+        Whom::Session { server } => servers_named(server).ok_or("No such server")?,
+    };
+    let host = approval::Host::of_session();
+    let bot = match whom {
+        Whom::Bot { bot, .. } => Some(bot.to_owned()),
+        Whom::Session { .. } => {
+            host.as_ref()
+                .and_then(|host| host.scope().ok())
+                .and_then(|scope| {
+                    scope
+                        .bot
+                        .filter(|_| scope.connectors.iter().any(|c| c == found.id))
+                })
+        }
+    };
+    let Some(bot) = bot else {
+        proxy::inert(std::io::stdin().lock(), std::io::stdout());
+        return Ok(());
+    };
     let dir = dir.map_or_else(root, Path::to_path_buf);
-    let token = || access_token(&dir, bot, found, tsumugi_model::time::now_ms(), &post_form);
-    proxy::pump(url, &token, std::io::stdin().lock(), std::io::stdout());
+    let token = || access_token(&dir, &bot, found, tsumugi_model::time::now_ms(), &post_form);
+    let source = format!("{} ({})", found.label, server.name);
+    let approver: &dyn approval::Approver = match &host {
+        Some(host) => host,
+        None => &approval::Nobody,
+    };
+    proxy::pump(
+        &proxy::Proxy {
+            url: server.url,
+            token: &token,
+            source: &source,
+            approver,
+            patience: patience.unwrap_or(DEFAULT_PATIENCE),
+        },
+        std::io::stdin().lock(),
+        std::io::stdout(),
+    );
     Ok(())
+}
+
+/// How long an approval waits when the agent's launch does not say.
+const DEFAULT_PATIENCE: std::time::Duration = std::time::Duration::from_secs(120);
+
+/// The server of the catalog named `name`, with its connector.
+fn servers_named(name: &str) -> Option<(&'static Connector, &'static Server)> {
+    connector::CATALOG
+        .iter()
+        .flat_map(|found| found.servers.iter().map(move |server| (found, server)))
+        .find(|(_, server)| server.name == name)
 }
 
 fn tokens_of(reply: &str, kept_refresh: Option<String>, now_ms: u64) -> Result<Tokens, String> {
@@ -910,25 +1024,40 @@ mod tests {
     }
 
     #[test]
-    fn a_session_as_a_bot_with_a_connector_is_given_its_servers_and_not_its_secret() {
+    fn a_claude_session_is_given_each_server_as_a_local_one_that_runs_the_proxy_with_its_credential_and_not_its_secret()
+     {
         let dir = tempfile::tempdir().unwrap();
         signed_in_client(dir.path());
         let args = claude_args(
             Path::new("/opt/my tools/tsumugi"),
+            Path::new("/data/connectors"),
             "b1",
             &["slack".into(), "google".into()],
+            true,
         );
         assert_eq!(args.len(), 1);
         let json = args[0].strip_prefix("--mcp-config=").unwrap();
         let config: serde_json::Value = serde_json::from_str(json).unwrap();
         let servers = config["mcpServers"].as_object().unwrap();
         assert_eq!(servers.len(), 6, "slack and five of google's");
-        assert_eq!(servers["slack"]["url"], "https://mcp.slack.com/mcp");
-        assert_eq!(servers["slack"]["type"], "http");
-        let helper = servers["google_gmail"]["headersHelper"].as_str().unwrap();
         assert_eq!(
-            helper,
-            "'/opt/my tools/tsumugi' bot connector headers b1 google"
+            servers["google_gmail"],
+            json!({
+                "type": "stdio",
+                "command": "/opt/my tools/tsumugi",
+                "args": [
+                    "bot", "connector", "proxy", "b1", "google", "google_gmail",
+                    "--root", "/data/connectors", "--patience", "840"
+                ],
+                "env": {
+                    "TSUMUGI_DELEGATION_TOKEN": "${TSUMUGI_DELEGATION_TOKEN}",
+                    "TSUMUGI_DELEGATION_ROOT": "${TSUMUGI_DELEGATION_ROOT}",
+                },
+            })
+        );
+        assert!(
+            !args[0].contains("https://"),
+            "the proxy knows the address, the launch does not"
         );
         let saved = std::fs::read_to_string(file(dir.path(), "b1", "slack")).unwrap();
         for secret in ["the-secret", "the-client"] {
@@ -937,16 +1066,32 @@ mod tests {
     }
 
     #[test]
+    fn a_claude_session_that_is_not_one_of_tsumugi_is_not_told_to_hand_on_a_credential_it_has_not()
+    {
+        let args = claude_args(
+            Path::new("/bin/tsumugi"),
+            Path::new("/d"),
+            "b1",
+            &["slack".into()],
+            false,
+        );
+        let config: serde_json::Value =
+            serde_json::from_str(args[0].strip_prefix("--mcp-config=").unwrap()).unwrap();
+        assert!(config["mcpServers"]["slack"].get("env").is_none());
+    }
+
+    #[test]
     fn a_session_as_a_bot_without_a_connector_is_launched_as_before() {
-        assert!(claude_args(Path::new("/bin/tsumugi"), "b1", &[]).is_empty());
-        assert!(claude_args(Path::new("/bin/tsumugi"), "b1", &["gone".into()]).is_empty());
         let (program, dir) = (Path::new("/bin/tsumugi"), Path::new("/d"));
+        assert!(claude_args(program, dir, "b1", &[], true).is_empty());
+        assert!(claude_args(program, dir, "b1", &["gone".into()], true).is_empty());
         assert!(codex_args(program, dir, "b1", &["gone".into()]).is_empty());
         assert!(opencode_args(program, dir, "b1", &[]).is_empty());
     }
 
     #[test]
-    fn a_codex_session_is_given_each_server_with_a_command_for_its_headers_and_not_its_secret() {
+    fn a_codex_session_is_given_each_server_as_a_local_one_that_runs_the_proxy_its_credential_among_the_variables_it_keeps()
+     {
         let dir = tempfile::tempdir().unwrap();
         signed_in_client(dir.path());
         let args = codex_args(
@@ -961,28 +1106,53 @@ mod tests {
             .chunks(2)
             .map(|pair| pair[1].split_once('=').unwrap())
             .collect();
-        assert_eq!(assigned.len(), 12, "a url and a helper for six servers");
         assert_eq!(
-            assigned["mcp_servers.slack.url"],
-            r#""https://mcp.slack.com/mcp""#
+            assigned.len(),
+            24,
+            "a command, arguments, variables and a limit for each of six servers"
         );
-        let helper: String =
-            serde_json::from_str(assigned["mcp_servers.google_gmail.http_headers_helper"]).unwrap();
         assert_eq!(
-            helper,
-            "'/opt/my tools/tsumugi' bot connector headers b1 google --root '/data/my dir/connectors'"
+            assigned["mcp_servers.slack.command"],
+            r#""/opt/my tools/tsumugi""#
         );
-        // It is the value of a TOML string too.
+        let words: Vec<String> =
+            serde_json::from_str(assigned["mcp_servers.google_gmail.args"]).unwrap();
+        assert_eq!(
+            words,
+            [
+                "bot",
+                "connector",
+                "proxy",
+                "b1",
+                "google",
+                "google_gmail",
+                "--root",
+                "/data/my dir/connectors",
+                "--patience",
+                "840"
+            ]
+        );
+        // Codex strips what it is not told to keep, the credential included.
+        let variables: Vec<String> =
+            serde_json::from_str(assigned["mcp_servers.slack.env_vars"]).unwrap();
+        for name in ["TSUMUGI_DELEGATION_TOKEN", "TSUMUGI_DELEGATION_ROOT"] {
+            assert!(variables.iter().any(|kept| kept == name), "{name}");
+        }
+        // A call that waits for an approval outlasts Codex's own minute.
+        assert_eq!(assigned["mcp_servers.google_drive.tool_timeout_sec"], "900");
         assert!(
             assigned
                 .values()
                 .all(|value| value.parse::<toml::Value>().is_ok())
         );
         assert!(!args.join(" ").contains("the-secret"));
+        assert!(!args.join(" ").contains("https://"));
+        assert!(!args.join(" ").contains("http_headers_helper"));
     }
 
     #[test]
-    fn an_opencode_session_is_given_each_server_as_a_local_one_that_runs_the_proxy() {
+    fn an_opencode_session_is_given_each_server_as_a_local_one_that_runs_the_proxy_and_a_longer_limit()
+     {
         let args = opencode_args(
             Path::new("/bin/tsumugi"),
             Path::new("/d"),
@@ -999,11 +1169,12 @@ mod tests {
                 "type": "local",
                 "command": [
                     "/bin/tsumugi", "bot", "connector", "proxy", "b1", "google", "google_gmail",
-                    "--root", "/d"
+                    "--root", "/d", "--patience", "840"
                 ],
                 "codemode": false,
             })
         );
+        assert_eq!(config["experimental"]["mcp_timeout"], 900_000);
         assert!(
             !args[1].contains("https://"),
             "the proxy knows the address, the launch does not"
@@ -1011,10 +1182,38 @@ mod tests {
     }
 
     #[test]
+    fn claude_code_is_let_a_connector_call_last_as_long_as_an_approval_can_wait() {
+        let (name, value) = claude_env();
+        assert_eq!(name, "MCP_TOOL_TIMEOUT");
+        let limit: u64 = value.parse().unwrap();
+        assert!(limit > PATIENCE_SECONDS * 1000, "the proxy gives up first");
+    }
+
+    #[test]
     fn the_proxy_goes_only_to_the_servers_of_the_catalog() {
-        let unknown = serve_proxy("b1", "slack", "elsewhere", Some(Path::new("/d")));
+        let unknown = serve_proxy(
+            Whom::Bot {
+                bot: "b1",
+                connector: "slack",
+                server: "elsewhere",
+            },
+            Some(Path::new("/d")),
+            None,
+        );
         assert_eq!(unknown, Err("No such server".into()));
-        assert!(serve_proxy("b1", "gone", "slack", None).is_err());
+        let gone = Whom::Bot {
+            bot: "b1",
+            connector: "gone",
+            server: "slack",
+        };
+        assert!(serve_proxy(gone, None, None).is_err());
+        let session = Whom::Session {
+            server: "elsewhere",
+        };
+        assert_eq!(
+            serve_proxy(session, None, None),
+            Err("No such server".into())
+        );
     }
 
     #[test]

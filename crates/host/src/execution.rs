@@ -351,19 +351,23 @@ pub fn resolve(
     };
     let state = crate::paths::instance_state();
     let mut args = adapter.integration_args_for(&context, tsumugi_program, &state);
+    // Claude Code limits a tool call by its environment, not its launch.
+    let longer_calls = given.is_some() && request.agent == Agent::Claude;
     if let Some(connectors) = given {
         let (bot, ids) = (&connectors.bot, &connectors.ids);
+        let dir = crate::connectors::root();
         args.extend(match request.agent {
-            Agent::Codex => {
-                crate::connectors::codex_args(tsumugi_program, &crate::connectors::root(), bot, ids)
-            }
-            Agent::OpenCode => crate::connectors::opencode_args(
+            Agent::Codex => crate::connectors::codex_args(tsumugi_program, &dir, bot, ids),
+            Agent::OpenCode => crate::connectors::opencode_args(tsumugi_program, &dir, bot, ids),
+            // Antigravity's plugin declares the proxies; it takes no flag.
+            Agent::Antigravity => Vec::new(),
+            _ => crate::connectors::claude_args(
                 tsumugi_program,
-                &crate::connectors::root(),
+                &dir,
                 bot,
                 ids,
+                request.delegation.is_some(),
             ),
-            _ => crate::connectors::claude_args(tsumugi_program, bot, ids),
         });
     }
     if let Some(delegation) = &request.delegation {
@@ -423,6 +427,13 @@ pub fn resolve(
         }
     }
     let (program, args, mut env) = agents::launch_in(&context, args, request.env);
+    if longer_calls {
+        // The user's own limit, if they set one, stands.
+        let (name, value) = crate::connectors::claude_env();
+        if !env.iter().any(|(set, _)| *set == name) {
+            env.push((name, value));
+        }
+    }
     if let Some(delegation) = &request.delegation {
         env.retain(|(name, _)| !crate::env::reserved_delegation(name));
         env.extend(delegation.environment());

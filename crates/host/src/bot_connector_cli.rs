@@ -38,11 +38,17 @@ enum What {
     /// for its run starts as a local server: the bot's, the connector's and
     /// the remote server's name.
     Proxy(String, String, String),
+    /// The same, for the session it runs in: the server's name alone, as an
+    /// agent whose servers cannot be named per run declares it for all its
+    /// sessions.
+    SessionProxy(String),
 }
 
 #[derive(Debug, PartialEq, Eq)]
 struct Asked {
     json: bool,
+    /// How long, in seconds, a proxy waits for the user's approval at most.
+    patience: Option<u64>,
     project: Option<String>,
     /// Where the sign-ins are kept, for a command run by an agent whose own
     /// environment does not say.
@@ -59,8 +65,8 @@ impl What {
 
 fn parse(args: &[String]) -> Option<Asked> {
     let (verb, mut rest) = args.split_first()?;
-    let (mut json, mut finish) = (false, false);
-    let (mut project, mut client_id, mut root) = (None, None, None);
+    let (mut json, mut finish, mut session) = (false, false, false);
+    let (mut project, mut client_id, mut root, mut patience) = (None, None, None, None);
     let mut words: Vec<String> = Vec::new();
     while let Some((word, after)) = rest.split_first() {
         rest = after;
@@ -78,6 +84,15 @@ fn parse(args: &[String]) -> Option<Asked> {
             ("headers" | "proxy", "--root") if root.is_none() => {
                 root = Some(std::path::PathBuf::from(value()?));
             }
+            ("proxy", "--patience") if patience.is_none() => {
+                patience = Some(
+                    value()?
+                        .parse::<u64>()
+                        .ok()
+                        .filter(|seconds| *seconds > 0)?,
+                );
+            }
+            ("proxy", "--session") if !session => session = true,
             ("client", "--client-id") if client_id.is_none() => client_id = Some(value()?),
             ("login", "--finish") if !finish => finish = true,
             (_, flag) if flag.starts_with("--") => return None,
@@ -100,16 +115,23 @@ fn parse(args: &[String]) -> Option<Asked> {
         },
         ("logout", [bot, connector]) => What::Logout(bot.clone(), connector.clone()),
         ("headers", [bot, connector]) => What::Headers(bot.clone(), connector.clone()),
-        ("proxy", [bot, connector, server]) => {
+        ("proxy", [bot, connector, server]) if !session => {
             What::Proxy(bot.clone(), connector.clone(), server.clone())
         }
+        ("proxy", [server]) if session => What::SessionProxy(server.clone()),
         _ => return None,
     };
-    if project.is_none() && !matches!(what, What::Headers(..) | What::Proxy(..)) {
+    if project.is_none()
+        && !matches!(
+            what,
+            What::Headers(..) | What::Proxy(..) | What::SessionProxy(..)
+        )
+    {
         return None;
     }
     Some(Asked {
         json,
+        patience,
         project,
         root,
         what,
@@ -129,9 +151,20 @@ pub fn cli(args: &[String], all: &[String]) -> i32 {
             crate::connectors::headers_for(bot, connector, root)
                 .map(|headers| println!("{headers}")),
         ),
-        What::Proxy(bot, connector, server) => {
-            Some(crate::connectors::serve_proxy(bot, connector, server, root))
-        }
+        What::Proxy(bot, connector, server) => Some(crate::connectors::serve_proxy(
+            crate::connectors::Whom::Bot {
+                bot,
+                connector,
+                server,
+            },
+            root,
+            parsed.patience.map(std::time::Duration::from_secs),
+        )),
+        What::SessionProxy(server) => Some(crate::connectors::serve_proxy(
+            crate::connectors::Whom::Session { server },
+            root,
+            parsed.patience.map(std::time::Duration::from_secs),
+        )),
         _ => None,
     };
     if let Some(answered) = asked_of_an_agent {
@@ -293,7 +326,9 @@ async fn carry_out(
                 json!({"signed_in": false}),
             )
         }
-        What::Headers(..) | What::Proxy(..) => return Err(refused(USAGE.into())),
+        What::Headers(..) | What::Proxy(..) | What::SessionProxy(..) => {
+            return Err(refused(USAGE.into()));
+        }
     })
 }
 
@@ -433,6 +468,39 @@ mod tests {
         );
         assert!(parsed(&["proxy", "b1", "google"]).is_none());
         assert!(parsed(&["list", "b1", "--project", "p", "--root", "/d"]).is_none());
+    }
+
+    #[test]
+    fn a_proxy_takes_how_long_it_waits_for_an_approval_and_may_serve_the_session_it_runs_in() {
+        let parsed = |words: &[&str]| {
+            let args: Vec<String> = words.iter().map(|w| w.to_string()).collect();
+            parse(&args)
+        };
+        let bot = parsed(&["proxy", "b1", "google", "google_gmail", "--patience", "840"]).unwrap();
+        assert_eq!(bot.patience, Some(840));
+        let session = parsed(&["proxy", "--session", "google_drive", "--patience", "150"]).unwrap();
+        assert_eq!(session.what, What::SessionProxy("google_drive".into()));
+        assert_eq!(session.patience, Some(150));
+        assert_eq!(
+            parsed(&["proxy", "--session", "slack"]).unwrap().patience,
+            None
+        );
+        for refused in [
+            &["proxy", "--session", "b1", "google", "google_gmail"][..],
+            &["proxy", "--session"],
+            &["proxy", "b1", "google", "google_gmail", "--patience", "0"],
+            &[
+                "proxy",
+                "b1",
+                "google",
+                "google_gmail",
+                "--patience",
+                "soon",
+            ],
+            &["headers", "b1", "slack", "--patience", "9"],
+        ] {
+            assert!(parsed(refused).is_none(), "{refused:?}");
+        }
     }
 
     #[test]

@@ -276,3 +276,112 @@ fn claude_confirms_a_question_drawn_behind_a_quote_bar() {
         &screen(&actual.replace("いいえ", "あとで"))
     ));
 }
+
+fn an_approval() -> tsumugi_protocol::ChoiceQuestion {
+    ChoiceQuestion {
+        header: "Google Workspace (google_drive)".into(),
+        text: "Allow claude-code to use trash_file?".into(),
+        options: vec![option("Allow once", ""), option("Don't allow", "")],
+        multiple: false,
+        allows_own: false,
+    }
+}
+
+fn reply(options: u8, picked: &[u8]) -> QuestionReply {
+    QuestionReply {
+        multiple: false,
+        options,
+        picked: picked.to_vec(),
+        own: None,
+    }
+}
+
+#[tokio::test]
+async fn a_session_of_any_agent_that_takes_connectors_asks_what_its_proxy_waits_on() {
+    for agent in [
+        Agent::Claude,
+        Agent::Codex,
+        Agent::OpenCode,
+        Agent::Antigravity,
+    ] {
+        assert!(reads(agent), "{agent:?}");
+        let id = format!("question-approval-{agent:?}");
+        let session = tsumugi_model::testing::session(&id)
+            .agent(agent)
+            .state(State::Waiting(Wait::Input))
+            .build();
+        let (guard, _answer) = crate::approvals::hold(&id, an_approval(), || {});
+        let active = read(&session).await.expect("the proxy's question");
+        assert!(matches!(active.source, Source::ConnectorProxy(_)));
+        assert_eq!(active.questions, [an_approval()]);
+        // Only while the session stands as waiting for an answer.
+        let working = tsumugi_model::testing::session(&id)
+            .agent(agent)
+            .state(State::Working)
+            .build();
+        assert!(read(&working).await.is_none());
+        drop(guard);
+        assert!(read(&session).await.is_none());
+    }
+    for agent in [Agent::Pi, Agent::Cursor, Agent::Generic] {
+        assert!(!reads(agent), "{agent:?}");
+    }
+}
+
+#[tokio::test]
+async fn the_answer_to_a_proxy_s_question_is_one_of_its_options_and_reaches_the_proxy_not_the_terminal()
+ {
+    let id = "question-approval-route";
+    let session = tsumugi_model::testing::session(id)
+        .agent(Agent::Antigravity)
+        .state(State::Waiting(Wait::Input))
+        .build();
+    let (_guard, mut answered) = crate::approvals::hold(id, an_approval(), || {});
+    // No terminal host runs here: the question is read from the proxy's own
+    // request, and a session the listing does not show yet is still answered.
+    let live = confirm(session, 0)
+        .await
+        .expect("the question is confirmed");
+    let (question, number) = live.approval_pick(&[reply(2, &[2])]).unwrap();
+    assert_eq!(number, 2);
+    crate::approvals::answer(id, &question, number).unwrap();
+    assert_eq!(answered.try_recv().unwrap(), 2);
+}
+
+#[test]
+fn an_answer_that_does_not_match_the_options_a_proxy_asked_is_refused() {
+    let live = Live {
+        active: Active {
+            source: Source::ConnectorProxy("connector-1".into()),
+            questions: vec![an_approval()],
+        },
+        selected: None,
+    };
+    assert!(live.approval_pick(&[reply(2, &[1])]).is_ok());
+    for refused in [
+        vec![],
+        vec![reply(2, &[])],
+        vec![reply(2, &[3])],
+        vec![reply(2, &[0])],
+        vec![reply(2, &[1, 2])],
+        vec![reply(3, &[1])],
+        vec![reply(2, &[1]), reply(2, &[1])],
+        vec![QuestionReply {
+            multiple: false,
+            options: 2,
+            picked: Vec::new(),
+            own: Some("never".into()),
+        }],
+    ] {
+        assert!(live.approval_pick(&refused).is_err(), "{refused:?}");
+    }
+    // A dialog's question is not answered as a proxy's.
+    let dialog = Live {
+        active: Active {
+            source: Source::ClaudeCall("call".into()),
+            questions: vec![an_approval()],
+        },
+        selected: None,
+    };
+    assert!(dialog.approval_pick(&[reply(2, &[1])]).is_err());
+}

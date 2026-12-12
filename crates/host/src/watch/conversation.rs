@@ -60,7 +60,7 @@ pub(super) async fn watch(mut watched: Watched) {
         });
         let mut notes = None;
         for (s, overview, transcript) in shown {
-            let reads_question = transcript && crate::questions::supported(s.agent);
+            let reads_question = transcript && crate::questions::reads(s.agent);
             let mut held = match readers.remove(&s.id) {
                 Some(held) => held,
                 None => {
@@ -285,7 +285,7 @@ fn conversation_sessions(
         }
     }
     shown.retain(|(s, _, transcript)| {
-        has_transcript(s) || (*transcript && crate::questions::supported(s.agent))
+        has_transcript(s) || (*transcript && crate::questions::reads(s.agent))
     });
     for session in sessions {
         if session

@@ -15,6 +15,9 @@ pub(crate) enum Source {
     ClaudeCall(String),
     CodexCall(String),
     CodexRateLimit,
+    /// An approval a connector's proxy waits on, held by the work host; its
+    /// answer goes to the proxy and no key is typed.
+    ConnectorProxy(String),
 }
 
 /// Selection can move without changing the question that owns the wait.
@@ -29,8 +32,16 @@ pub(crate) struct Live {
     selected: Option<u8>,
 }
 
+/// Whether a dialog of the agent can be read and answered in its terminal.
 pub(crate) fn supported(agent: Agent) -> bool {
     matches!(agent, Agent::Claude | Agent::Codex)
+}
+
+/// Whether the questions of the agent's sessions are read: those it asks in
+/// a terminal dialog, and the approvals of a connector's proxy, which every
+/// agent that takes connectors may wait on.
+pub(crate) fn reads(agent: Agent) -> bool {
+    supported(agent) || tsumugi_model::connector::taken_by(agent)
 }
 
 fn find(agent: Agent, messages: &[Message], screen: &[String]) -> Option<Live> {
@@ -101,6 +112,9 @@ pub(crate) async fn shown(session: &Session, messages: &[Message]) -> Option<Que
 
 async fn active(session: &Session, messages: &[Message]) -> Option<Active> {
     if session.rest.is_none() && session.state == State::Waiting(Wait::Input) {
+        if let Some(approval) = crate::approvals::active(&session.id) {
+            return Some(approval);
+        }
         let screen = if session.agent == Agent::Codex {
             visible(crate::sessions::id_of(&session.id)?)
                 .await
@@ -116,6 +130,12 @@ async fn active(session: &Session, messages: &[Message]) -> Option<Active> {
 
 /// Read just what identifies the question for a session-state subscriber.
 pub(crate) async fn read(session: &Session) -> Option<Active> {
+    if let Some(approval) = crate::approvals::active(&session.id)
+        && session.rest.is_none()
+        && session.state == State::Waiting(Wait::Input)
+    {
+        return Some(approval);
+    }
     let mut messages = messages(session).await;
     if session.agent == Agent::Claude {
         crate::asked::complete(session, &mut messages);
@@ -125,6 +145,16 @@ pub(crate) async fn read(session: &Session) -> Option<Active> {
 
 /// Read the conversation and terminal afresh before reserving its wait.
 pub(crate) async fn confirm(mut session: Session, id: u128) -> Option<Live> {
+    // The proxy's own request is what waits, not a dialog on the screen, and
+    // the listing this session was read from may not show its wait yet.
+    if session.rest.is_none()
+        && let Some(active) = crate::approvals::active(&session.id)
+    {
+        return Some(Live {
+            active,
+            selected: None,
+        });
+    }
     if session.rest.is_some() || !supported(session.agent) {
         return None;
     }
@@ -240,6 +270,19 @@ impl Live {
         Ok(())
     }
 
+    /// The number of the option the reply picks in an approval, and the id of
+    /// the question that holds it.
+    pub(crate) fn approval_pick(&self, replies: &[QuestionReply]) -> Result<(String, u8), String> {
+        let Source::ConnectorProxy(id) = &self.active.source else {
+            return Err("this is not a connector's approval".into());
+        };
+        self.validate(replies)?;
+        match replies[0].picked.as_slice() {
+            [number] if (1..=replies[0].options).contains(number) => Ok((id.clone(), *number)),
+            _ => Err("choose one answer the question offers".into()),
+        }
+    }
+
     pub(crate) fn codex_typing(&self, replies: &[QuestionReply]) -> Result<Vec<Typing>, String> {
         typing(self, replies)
     }
@@ -265,7 +308,9 @@ fn typing(live: &Live, replies: &[QuestionReply]) -> Result<Vec<Typing>, String>
             let selected = live.selected.ok_or("the dialog shows no selected option")?;
             codex_typing(selected, reply)
         }
-        Source::ClaudeCall(_) => Err("this is not a Codex question".into()),
+        Source::ClaudeCall(_) | Source::ConnectorProxy(_) => {
+            Err("this is not a Codex question".into())
+        }
     }
 }
 

@@ -1,0 +1,28 @@
+/* The card that answers the question a session waits on, above its prompt. */
+.question-card, .question-bar { position: absolute; left: 14px; right: 14px; bottom: calc(var(--composer, 0px) + 4px); z-index: 5;
+  background: var(--raised); border: 1px solid var(--wait); border-radius: 10px; box-shadow: 0 -6px 30px var(--shadow); }
+.question-card { display: flex; flex-direction: column; gap: 8px; max-height: 60%; padding: 10px 14px; outline: none; }
+.question-card:focus-within { border-color: var(--focus-border); }
+.question-head { display: flex; align-items: center; gap: 8px; color: var(--wait); font-size: var(--ui-font-small); font-weight: 500; flex: none; }
+.question-keys { margin-left: auto; color: var(--text-3); font-weight: 400; }
+.question-list { display: flex; flex-direction: column; gap: 10px; overflow-y: auto; min-height: 0; }
+.question { margin: 0; padding: 0; border: 0; min-width: 0; }
+.question.current .question-text { color: var(--text); }
+.question-header { padding: 0; color: var(--text-3); font-size: var(--ui-font-caption); text-transform: uppercase; letter-spacing: 0.04em; }
+.question-text { margin: 2px 0 6px; color: var(--text); white-space: pre-wrap; overflow-wrap: anywhere; }
+.question-options { display: flex; flex-direction: column; gap: 2px; }
+.question-option { display: flex; align-items: flex-start; gap: 8px; padding: 5px 8px; border-radius: 6px; cursor: default; }
+.question-option:hover { background: var(--select); }
+.question-option.checked { background: var(--wait-tint); }
+.question-option input { margin-top: 3px; accent-color: var(--wait); }
+.question-number { flex: none; min-width: 1.2em; color: var(--text-3); font-family: var(--mono); font-size: var(--ui-font-small); }
+.question-option-text { display: flex; flex-direction: column; min-width: 0; }
+.question-label { color: var(--text); overflow-wrap: anywhere; }
+.question-about { color: var(--text-2); font-size: var(--ui-font-small); white-space: pre-wrap; overflow-wrap: anywhere; }
+.question-own { margin-top: 4px; padding: 6px 8px; border: 1px solid var(--line-strong); border-radius: 6px; background: var(--ground); color: var(--text); font: inherit; }
+.question-own:focus { outline: none; border-color: var(--focus-border); }
+.question-refusal { margin: 0; color: var(--fail); font-size: var(--ui-font-small); overflow-wrap: anywhere; }
+.question-sent { margin: 0; color: var(--text-2); font-size: var(--ui-font-small); }
+.question-actions { display: flex; gap: 8px; flex: none; }
+.question-bar { display: flex; align-items: center; gap: 8px; padding: 6px 12px; color: var(--wait); }
+.question-bar-text { flex: 1; min-width: 0; color: var(--text); }

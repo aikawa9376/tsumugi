@@ -40,7 +40,11 @@ async fn reply(stream: tsumugi_sys::local::Stream, context: Context) -> Result<(
     let frame = protocol::read_frame(&mut read).await?;
     let result = match serde_json::from_slice::<Request>(&frame) {
         Ok(request) if request.version == VERSION => {
-            if matches!(&request.command, Command::Wait(_)) {
+            // These hold the request open, so the caller going away ends them.
+            if matches!(
+                &request.command,
+                Command::Wait(_) | Command::ConnectorApproval(_)
+            ) {
                 let Some(result) = until_disconnected(&mut read, dispatch(&context, request)).await
                 else {
                     return Ok(());
@@ -198,6 +202,10 @@ async fn dispatch(context: &Context, request: Request) -> Result<Value> {
         Command::ReportDone(asked) => report_done(context, &caller, asked).await,
         Command::AskOpener(asked) => ask_opener(context, &caller, asked).await,
         Command::Wait(asked) => wait(context, &caller, asked).await,
+        Command::ConnectorApproval(asked) => {
+            super::commands::connector_approval(context, &caller, asked).await
+        }
+        Command::ConnectorScope => super::commands::connector_scope(context, &caller).await,
         Command::Prompted { cleared } => prompted(context, &caller, cleared).await,
         Command::Here { dir } => {
             // Told with each prompt and tool, so the agent has gone on.

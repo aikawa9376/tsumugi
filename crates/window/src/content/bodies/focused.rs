@@ -8,7 +8,7 @@ use tsumugi_core::content::{Area, Tab, file_name, shows_prompt};
 use tsumugi_core::msg::Msg;
 use tsumugi_core::tree as tree_view;
 
-use super::{ConversationScreen, DraftForm, NothingOpen, ProfileChoice, Starting};
+use super::{ConversationScreen, DraftForm, NothingOpen, ProfileChoice, QuestionSlot, Starting};
 use crate::actions::Action;
 use crate::bridge::AppCtx;
 use crate::components::Keys;
@@ -233,6 +233,9 @@ pub(crate) fn FocusedBody(
                     span { class: "direct-banner-title", "Passing every key" }
                     span { "to the session. " Keys { keys: "Esc" } " stops, " Keys { keys: "Ctrl-c" } " sends Esc." }
                 }
+            }
+            if let Some(tab @ Tab::Session(..)) = &active_tab {
+                QuestionSlot { tab: tab.clone() }
             }
             if prompt_shown {
                 Composer {

@@ -26,15 +26,15 @@ host, which keeps them with the tokens in its private data. The agent is
 handed only the way to ask the work host for the current access token, never
 the secret or the token itself in its launch, its prompt or its logs.
 
-A bot with no connector starts as it did. A connector reaches the agents
-whose adapters can take such a server; for the others it is not given, and
-Tsumugi says so rather than starting them without it.
+A bot with no connector starts as it did. A connector reaches every agent
+that takes an MCP server; for the others it is not given, and Tsumugi says so
+rather than starting them without it.
 
 The token is asked for each time it is used, so the sign-in outlasts any one
-token. An agent whose MCP client can run a command for a remote server's
-headers is given that command. An agent that can name the headers only once
-for its run is given a local server of Tsumugi instead, which carries its
-messages to the remote one.
+token. Every agent is given a local server of Tsumugi, a proxy, instead of the
+remote one; it carries the agent's messages to the remote server with the
+token as it is then, and is where a service's own questions are answered
+(`20261212-answer-a-connector-s-approvals-with-tsumugi-s-own-question-through-a-proxy-every-agent-goes-through.md`).
 
 The sign-in is made where the secrets stay: the window never holds the
 client's secret or the tokens. It opens a terminal on the work machine that
@@ -73,7 +73,7 @@ keyboard to the work host's private file and through nothing else.
 - The secret and tokens are as private as the work host's account: an agent
   with unrestricted access to that account can read them, as with any
   credential file there.
-- A local server of Tsumugi stands between such an agent and the service,
-  and ends with the agent.
+- A local server of Tsumugi stands between every agent and the service, and
+  ends with the agent.
 - More connectors, or more agents, are added to the catalog and the launch
   without a change in how a bot, its sign-in or its sessions work.

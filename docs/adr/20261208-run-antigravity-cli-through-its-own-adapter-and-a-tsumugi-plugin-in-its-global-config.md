@@ -32,7 +32,10 @@ customization root, before it starts any Antigravity session. The plugin carries
 Tsumugi's MCP server and `agy`'s lifecycle hooks. The hooks tell the work host which
 conversation a session holds, and hand the session the messages other sessions sent
 it, through the hooks' answers and through `agy`'s own API. An Antigravity agent so
-ends its turn to wait for messages instead of looping on a tool.
+ends its turn to wait for messages instead of looping on a tool. The plugin also
+declares the connector proxies of the catalog, since a flag of one run cannot give a
+session its bot's connectors; each proxy asks the work host, by the session's
+credential, whether its session has the connector, and offers no tools when it has not.
 
 The plugin replaces the entry Tsumugi once wrote into the global MCP configuration,
 which Tsumugi removes, and nothing else of the user's. Outside a session Tsumugi

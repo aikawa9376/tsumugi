@@ -41,6 +41,40 @@ fn text(value: &Value) -> String {
     text
 }
 
+/// How long a connector's proxy waits for the user's approval at most, in
+/// seconds: Antigravity ends every MCP tool call after three minutes, and the
+/// call must be answered before that.
+const APPROVAL_SECONDS: u32 = 150;
+
+/// The servers of the plugin: Tsumugi's own, and a proxy for each server of
+/// the connector catalog. A flag of one run cannot give a session its bot's
+/// connectors, so every session is declared them all, and a proxy serves
+/// only the session the work host says has its connector, listing no tools
+/// for any other.
+fn servers(program: &Path) -> Value {
+    let mut servers = serde_json::Map::new();
+    servers.insert(
+        "tsumugi".into(),
+        json!({"command": program, "args": ["mcp"]}),
+    );
+    for server in tsumugi_model::connector::CATALOG
+        .iter()
+        .flat_map(|connector| connector.servers)
+    {
+        servers.insert(
+            server.name.into(),
+            json!({
+                "command": program,
+                "args": [
+                    "bot", "connector", "proxy", "--session", server.name,
+                    "--patience", APPROVAL_SECONDS.to_string(),
+                ],
+            }),
+        );
+    }
+    json!({"mcpServers": servers})
+}
+
 /// Write the plugin naming `program` as Tsumugi's command, over what an
 /// earlier Tsumugi wrote there, and take the entry that Tsumugi once put in
 /// the global `mcp_config.json` out, so that its server loads once. What is
@@ -50,10 +84,7 @@ pub fn install(home: &Path, program: &Path) -> std::io::Result<()> {
     let dir = dir(home);
     std::fs::create_dir_all(&dir)?;
     write_whole(&dir.join("plugin.json"), &text(&json!({"name": "tsumugi"})))?;
-    write_whole(
-        &dir.join("mcp_config.json"),
-        &text(&json!({"mcpServers": {"tsumugi": {"command": program, "args": ["mcp"]}}})),
-    )?;
+    write_whole(&dir.join("mcp_config.json"), &text(&servers(program)))?;
     write_whole(&dir.join("hooks.json"), &text(&hooks(program)))?;
     super::mcp::forget(home)
 }
@@ -73,8 +104,8 @@ mod tests {
         let dir = dir(home.path());
         assert_eq!(read(&dir.join("plugin.json")), json!({"name": "tsumugi"}));
         assert_eq!(
-            read(&dir.join("mcp_config.json")),
-            json!({"mcpServers": {"tsumugi": {"command": "/My Apps/tsumugi", "args": ["mcp"]}}})
+            read(&dir.join("mcp_config.json"))["mcpServers"]["tsumugi"],
+            json!({"command": "/My Apps/tsumugi", "args": ["mcp"]})
         );
         let hooks = read(&dir.join("hooks.json"));
         for event in ["SessionStart", "PreInvocation", "Stop"] {
@@ -89,6 +120,36 @@ mod tests {
             );
         }
         assert_eq!(hooks["tsumugi"].as_object().unwrap().len(), 3);
+    }
+
+    #[test]
+    fn the_plugin_declares_a_proxy_for_each_server_of_the_connector_catalog_and_no_token() {
+        let home = tempfile::tempdir().unwrap();
+        install(home.path(), Path::new("/bin/tsumugi")).unwrap();
+        let config = read(&dir(home.path()).join("mcp_config.json"));
+        let servers = config["mcpServers"].as_object().unwrap();
+        let catalog: Vec<_> = tsumugi_model::connector::CATALOG
+            .iter()
+            .flat_map(|connector| connector.servers)
+            .collect();
+        assert_eq!(servers.len(), catalog.len() + 1, "and Tsumugi's own");
+        for server in catalog {
+            assert_eq!(
+                servers[server.name],
+                json!({
+                    "command": "/bin/tsumugi",
+                    "args": [
+                        "bot", "connector", "proxy", "--session", server.name,
+                        "--patience", "150"
+                    ],
+                }),
+                "{}",
+                server.name
+            );
+        }
+        // Nothing names a bot or carries a credential: every session is
+        // declared the same, and the work host says which one is served.
+        assert!(!config.to_string().contains("https://"));
     }
 
     #[test]
