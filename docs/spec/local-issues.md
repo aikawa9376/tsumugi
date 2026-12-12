@@ -133,8 +133,8 @@ before confirmation. Hiding takes issues off the desktop and phone lists.
 Done records completion, and Close records abandonment. Both satisfy the
 prerequisite for issues that follow them. A batch reports each issue's
 outcome, including issues skipped and changes the work host could not
-confirm. Tsumugi sends each change at most once and stops the batch if the
-connection is lost.
+confirm. Tsumugi sends each change at most once. If the connection is lost,
+the batch stops and reports skipped changes without waiting for a reconnect.
 
 ## Trying an issue several ways
 
@@ -352,6 +352,8 @@ ends, but is itself never made to wait for a request already at work there.
 - Copy and Home Chat drafts use the selected numbers once each in list order.
 - A batch uses the single-issue state rules, reports each outcome and leaves
   unresolved changes for the user to check.
+- A queued batch ask that loses its connection is skipped promptly, and a
+  new connection never sends it.
 - A saved issue change is confirmed even if the issue lists could not be
   refreshed immediately.
 - A priority is read back from its word, and sorts high first.

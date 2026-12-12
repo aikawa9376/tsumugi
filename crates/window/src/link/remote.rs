@@ -229,7 +229,7 @@ impl Sender {
         if let Request::Ask { asked, .. } = request
             && let Some(answer) = lock(waiting).remove(&asked)
         {
-            let _ = answer.send(Answer::Failed { text: text.into() });
+            let _ = answer.reply.send(Answer::Failed { text: text.into() });
         }
         let _ = self
             .shared
@@ -356,7 +356,7 @@ impl Keep {
         if let Request::Ask { asked, .. } = *request
             && let Some(waiting) = lock(&self.waiting).remove(&asked)
         {
-            let _ = waiting.send(Answer::Failed {
+            let _ = waiting.reply.send(Answer::Failed {
                 text: if epoch.is_some() {
                     NOT_SENT
                 } else {
@@ -515,7 +515,7 @@ impl Keep {
                 event = events.next() => match event {
                     Ok(Some(Event::Answer { asked, answer })) => {
                         pending.remove(&asked);
-                        if let Some(waiting) = lock(&self.waiting).remove(&asked) { let _ = waiting.send(answer); }
+                        if let Some(waiting) = lock(&self.waiting).remove(&asked) { let _ = waiting.reply.send(answer); }
                     },
                     Ok(Some(event)) => {
                         if matches!(event, Event::Snapshot(_)) {
@@ -552,7 +552,7 @@ impl Keep {
                                 | Ask::KeepReviewGuide { .. } | Ask::DeleteReviewGuide { .. })
                         {
                             if let Some(waiting) = lock(&self.waiting).remove(asked) {
-                                let _ = waiting.send(Answer::Failed { text: "The work host does not support review guides".into() });
+                                let _ = waiting.reply.send(Answer::Failed { text: "The work host does not support review guides".into() });
                             }
                             continue;
                         }
@@ -561,12 +561,12 @@ impl Keep {
                         if let Request::Ask { asked, ask } = &request {
                             if matches!(ask.as_ref(), tsumugi_protocol::Ask::Readiness { .. }) && !reads_readiness {
                                 if let Some(waiting) = lock(&self.waiting).remove(asked) {
-                                    let _ = waiting.send(Answer::Failed { text: "The work host cannot read readiness".into() });
+                                    let _ = waiting.reply.send(Answer::Failed { text: "The work host cannot read readiness".into() });
                                 }
                                 continue;
                             }
                             if pending.len() >= 32 {
-                                if let Some(waiting) = lock(&self.waiting).remove(asked) { let _ = waiting.send(Answer::Failed { text: "Too many remote reads are pending".into() }); }
+                                if let Some(waiting) = lock(&self.waiting).remove(asked) { let _ = waiting.reply.send(Answer::Failed { text: "Too many remote reads are pending".into() }); }
                                 continue;
                             }
                             pending.insert(*asked, Instant::now() + Duration::from_secs(30));
@@ -579,7 +579,7 @@ impl Keep {
                     if greeting.is_some_and(|deadline| Instant::now() >= deadline) { break false; }
                     pending.retain(|asked, deadline| {
                         if Instant::now() < *deadline { return true; }
-                        if let Some(waiting) = lock(&self.waiting).remove(asked) { let _ = waiting.send(Answer::Failed { text: "The remote read timed out".into() }); }
+                        if let Some(waiting) = lock(&self.waiting).remove(asked) { let _ = waiting.reply.send(Answer::Failed { text: "The remote read timed out".into() }); }
                         false
                     });
                 },
@@ -594,7 +594,7 @@ impl Keep {
         self.phase(Phase::Reconnecting, None);
         for asked in pending.keys() {
             if let Some(waiting) = lock(&self.waiting).remove(asked) {
-                let _ = waiting.send(Answer::Failed {
+                let _ = waiting.reply.send(Answer::Failed {
                     text: "The remote host disconnected before answering".into(),
                 });
             }
@@ -709,7 +709,13 @@ mod tests {
         let typed = shared.input.ticket();
         assert!(typed.is_some(), "console input opens with the snapshot");
         let (reply, answered) = tokio::sync::oneshot::channel();
-        lock(&waiting).insert(1, reply);
+        lock(&waiting).insert(
+            1,
+            super::super::Waiter {
+                reply,
+                local_bound: false,
+            },
+        );
         sender.send(
             Request::Ask {
                 asked: 1,
@@ -719,7 +725,13 @@ mod tests {
         );
         assert!(matches!(answered.await.unwrap(), Answer::Failed { .. }));
         let (reply, answered) = tokio::sync::oneshot::channel();
-        lock(&waiting).insert(2, reply);
+        lock(&waiting).insert(
+            2,
+            super::super::Waiter {
+                reply,
+                local_bound: false,
+            },
+        );
         sender.send(
             Request::Ask {
                 asked: 2,
@@ -749,7 +761,13 @@ mod tests {
             "keys queued before the disconnect never reach the program"
         );
         let (reply, answered) = tokio::sync::oneshot::channel();
-        lock(&waiting).insert(3, reply);
+        lock(&waiting).insert(
+            3,
+            super::super::Waiter {
+                reply,
+                local_bound: false,
+            },
+        );
         sender.send(
             Request::Ask {
                 asked: 3,

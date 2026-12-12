@@ -159,7 +159,7 @@ impl Shared {
         if let Request::Ask { asked, .. } = request
             && let Some(waiting) = lock(waiting).remove(asked)
         {
-            let _ = waiting.send(answer);
+            let _ = waiting.reply.send(answer);
             return;
         }
         let text = match answer {

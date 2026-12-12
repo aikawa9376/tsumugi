@@ -5,7 +5,7 @@
 //! keeps read what the window shows. The link runs on a thread of its own,
 //! so the window can wait for the first snapshot before it is drawn.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -80,8 +80,14 @@ pub(crate) struct To {
     pub(crate) build: String,
 }
 
-/// The asks sent and not yet answered, by their numbers.
-type Waiting = Arc<Mutex<HashMap<u64, oneshot::Sender<Answer>>>>;
+struct Waiter {
+    reply: oneshot::Sender<Answer>,
+    /// This local ask must be answered even if it is still queued when the socket closes.
+    local_bound: bool,
+}
+
+/// The asks awaiting answers, including those still queued, by their numbers.
+type Waiting = Arc<Mutex<HashMap<u64, Waiter>>>;
 
 /// The window's end of the link, shared by the windows it opens beside it.
 #[derive(Clone)]
@@ -305,16 +311,36 @@ impl Link {
     ) -> impl Future<Output = Answer> + use<> {
         let asked = self.asked.fetch_add(1, Ordering::Relaxed) + 1;
         let (answer, answered) = oneshot::channel();
-        lock(&self.waiting).insert(asked, answer);
-        let request = Request::Ask {
-            asked,
-            ask: Box::new(ask),
+        let local_bound = epoch.is_some() && matches!(&self.requests, Sending::Local(_));
+        let admitted = {
+            // The socket closes its epoch and removes its waiters under this same lock.
+            let mut waiting = lock(&self.waiting);
+            if local_bound && self.epoch.current() != epoch {
+                false
+            } else {
+                waiting.insert(
+                    asked,
+                    Waiter {
+                        reply: answer,
+                        local_bound,
+                    },
+                );
+                true
+            }
         };
-        match &self.requests {
-            Sending::Remote(sender) => sender.send_prompt(request, prompt, epoch, &self.waiting),
-            Sending::Local(sender) => {
-                if sender.send(Outgoing { request, epoch }).is_err() {
-                    lock(&self.waiting).remove(&asked);
+        if admitted {
+            let request = Request::Ask {
+                asked,
+                ask: Box::new(ask),
+            };
+            match &self.requests {
+                Sending::Remote(sender) => {
+                    sender.send_prompt(request, prompt, epoch, &self.waiting)
+                }
+                Sending::Local(sender) => {
+                    if sender.send(Outgoing { request, epoch }).is_err() {
+                        lock(&self.waiting).remove(&asked);
+                    }
                 }
             }
         }
@@ -426,7 +452,7 @@ impl Keep {
             mut requests,
             ..
         } = connection;
-        let mut in_flight = HashMap::new();
+        let mut in_flight = HashSet::new();
         let greeting = Request::Hello {
             versions: SPOKEN.to_vec(),
         };
@@ -452,13 +478,13 @@ impl Keep {
                             if let Request::Ask { asked, .. } = request
                                 && let Some(waiting) = lock(&self.waiting).remove(&asked)
                             {
-                                let _ = waiting.send(Answer::Failed { text: NOT_SENT.into() });
+                                let _ = waiting.reply.send(Answer::Failed { text: NOT_SENT.into() });
                             }
                             continue;
                         }
                         shown.note(&request);
                         if let Request::Ask { asked, .. } = &request {
-                            in_flight.insert(*asked, epoch.is_some());
+                            in_flight.insert(*asked);
                         }
                         if requests.send(&request).await.is_err() {
                             break Served::Gone;
@@ -468,31 +494,33 @@ impl Keep {
                 },
             }
         };
-        self.epoch.set_connected(false);
         let mut waiting = lock(&self.waiting);
-        for (asked, bound) in in_flight {
-            if let Some(answer) = waiting.remove(&asked) {
-                let result = if bound {
-                    Answer::Unconfirmed {
-                        text: "The work host disconnected before confirming the change".into(),
-                    }
-                } else {
-                    Answer::Failed { text: GONE.into() }
-                };
-                let _ = answer.send(result);
-            }
+        self.epoch.set_connected(false);
+        for (asked, waiter) in
+            waiting.extract_if(|asked, waiter| waiter.local_bound || in_flight.contains(asked))
+        {
+            let result = match (waiter.local_bound, in_flight.contains(&asked)) {
+                (true, true) => Answer::Unconfirmed {
+                    text: "The work host disconnected before confirming the change".into(),
+                },
+                (true, false) => Answer::Failed {
+                    text: NOT_SENT.into(),
+                },
+                (false, _) => Answer::Failed { text: GONE.into() },
+            };
+            let _ = waiter.reply.send(result);
         }
         gone
     }
 
     /// `event`, told by the host: an answer to whoever asked, anything else
     /// to the window.
-    fn take(&mut self, event: Event, in_flight: &mut HashMap<u64, bool>) {
+    fn take(&mut self, event: Event, in_flight: &mut HashSet<u64>) {
         match event {
             Event::Answer { asked, answer } => {
                 in_flight.remove(&asked);
                 if let Some(waiting) = lock(&self.waiting).remove(&asked) {
-                    let _ = waiting.send(answer);
+                    let _ = waiting.reply.send(answer);
                 }
             }
             event => {
@@ -822,6 +850,78 @@ mod tests {
         );
         link.send(Request::Snapshot);
         assert_eq!(reconnected.asked().await, Request::Snapshot);
+    }
+
+    #[tokio::test]
+    async fn bulk_issues_queued_asks_are_refused_while_the_host_is_down_and_never_replayed() {
+        let dir = short_dir();
+        let socket = dir.path().join("h.sock");
+        let listener = tsumugi_sys::local::Listener::bind(&socket).unwrap();
+        let (link, mut events, _) = Link::open(to(&socket), dir.path().join("felis.sock"), None);
+        let mut host = Accepted::from(&listener).await;
+        host.asked().await;
+        host.tell(&Event::from(snapshot())).await;
+        told(&mut events).await;
+        let epoch = link.writable_epoch().unwrap();
+
+        // Hold the outgoing requests between admission and the socket writer.
+        let (sender, mut queued) = mpsc::unbounded_channel();
+        let mut delayed = link.clone();
+        delayed.requests = Sending::Local(sender);
+        let bound = delayed.ask_through(
+            Ask::DoneLocalIssue {
+                id: "stable".into(),
+            },
+            None,
+            Some(epoch),
+        );
+        let unsent = queued.try_recv().unwrap();
+        let ordinary = delayed.ask(Ask::TerminalHost);
+        let ordinary_request = queued.try_recv().unwrap();
+        drop(host);
+
+        assert_eq!(
+            tokio::time::timeout(Duration::from_secs(2), bound)
+                .await
+                .unwrap(),
+            Answer::Failed {
+                text: NOT_SENT.into()
+            }
+        );
+        assert!(link.writable_epoch().is_none());
+        let late = link.ask_through(Ask::DoneLocalIssue { id: "late".into() }, None, Some(epoch));
+        assert_eq!(
+            tokio::time::timeout(Duration::from_secs(2), late)
+                .await
+                .unwrap(),
+            Answer::Failed {
+                text: NOT_SENT.into()
+            }
+        );
+        let Sending::Local(outgoing) = &link.requests else {
+            unreachable!()
+        };
+        outgoing
+            .send(unsent)
+            .unwrap_or_else(|_| panic!("the link closed"));
+        outgoing
+            .send(ordinary_request)
+            .unwrap_or_else(|_| panic!("the link closed"));
+
+        let mut reconnected = Accepted::from(&listener).await;
+        assert!(matches!(reconnected.asked().await, Request::Hello { .. }));
+        reconnected.tell(&Event::from(snapshot())).await;
+        let Request::Ask { asked, ask } = reconnected.asked().await else {
+            panic!("the ordinary ask was lost");
+        };
+        assert_eq!(*ask, Ask::TerminalHost);
+        reconnected
+            .tell(&Event::Answer {
+                asked,
+                answer: Answer::Done,
+            })
+            .await;
+        assert_eq!(ordinary.await, Answer::Done);
     }
 
     #[tokio::test]
