@@ -27,6 +27,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
@@ -77,6 +79,8 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import io.github.aikawa9376.tsumugi.core.BotAddress
+import io.github.aikawa9376.tsumugi.core.BotChoices
 import io.github.aikawa9376.tsumugi.core.BotProject
 import io.github.aikawa9376.tsumugi.core.QuestionChoice
 import io.github.aikawa9376.tsumugi.core.IssueEntry
@@ -123,6 +127,7 @@ internal fun WorkScreen(
     onEdit: (MachineEntry) -> Unit,
     onOpen: (SessionKey?) -> Unit,
     onOpenBot: (String, String, String?) -> Unit,
+    botEditorActions: BotEditorActions,
     feedbackActions: PullFeedbackActions,
     usageActions: UsageActions,
     issueActions: IssueActions,
@@ -142,6 +147,23 @@ internal fun WorkScreen(
     val selection = screen.session?.let { SessionKey(machine.key, it) }
     val selected = screen.sessions.firstOrNull { it.session == selection?.session }
     var choosingBot by rememberSaveable(machine.key) { mutableStateOf(false) }
+    var editBot by remember(machine.key) { mutableStateOf<BotEditorTarget?>(null) }
+    val botListState = rememberLazyListState()
+    var botListChoices by remember(machine.key) { mutableStateOf<BotChoices?>(null) }
+    val firstBot = screen.botProjects.firstOrNull()?.let { project ->
+        project.bots.firstOrNull()?.let { BotAddress(project.id, it.id) }
+    }
+    val botListSource = firstBot?.let { screen.botSource(BotEditorKey(machine.key, it)) }
+    LaunchedEffect(choosingBot, botListSource) {
+        if (choosingBot && botListSource != null) {
+            botEditorActions.choices(botListSource).onSuccess { botListChoices = it }
+        }
+    }
+    val openBotEditor: (BotAddress) -> Unit = openEditor@{ address ->
+        val project = screen.botProjects.firstOrNull { it.id == address.project } ?: return@openEditor
+        val bot = project.bots.firstOrNull { it.id == address.bot } ?: return@openEditor
+        editBot = BotEditorTarget(BotEditorKey(machine.key, address), project.name, bot.fields)
+    }
     var view by rememberSaveable(machine.key) { mutableStateOf(WorkView.Sessions) }
     var asking by remember(machine.key) { mutableStateOf<Pair<IssueGroup, IssueEntry>?>(null) }
     val paneState = rememberSaveableStateHolder()
@@ -162,6 +184,7 @@ internal fun WorkScreen(
             view = if (screen.pullComments == null) WorkView.Sessions else WorkView.Overview
             choosingBot = false
             asking = null
+            editBot = null
             focus.clearFocus()
             drawer.close()
         }
@@ -177,11 +200,14 @@ internal fun WorkScreen(
     BackHandler(enabled = drawer.isOpen) { scope.launch { drawer.close() } }
     BackHandler(enabled = view != WorkView.Sessions && !drawer.isOpen) { view = WorkView.Sessions }
     BackHandler(enabled = selection != null && view == WorkView.Sessions && !drawer.isOpen) { open(null) }
-    if (choosingBot || asking != null) {
+    if (editBot == null && (choosingBot || asking != null)) {
         val about = asking
         BotChooser(
             projects = if (about == null) screen.botProjects else botsFor(about.first, screen.botProjects),
             connected = screen.standing == Standing.Live,
+            listState = if (about == null) botListState else null,
+            choices = if (about == null) botListChoices else null,
+            onEdit = openBotEditor.takeIf { about == null },
             onDismiss = {
                 choosingBot = false
                 asking = null
@@ -195,6 +221,7 @@ internal fun WorkScreen(
             },
         )
     }
+    editBot?.let { BotEditor(it, screen, botEditorActions) { editBot = null } }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val sheetWidth = maxWidth * 0.8f
         val sections = drawerSections(
@@ -222,6 +249,7 @@ internal fun WorkScreen(
         ) {
             CompositionLocalProvider(
                 LocalPullFeedbackLinks provides screen.board?.pullFeedback?.let { PullFeedbackLinks(it, feedbackActions.open) },
+                LocalEditBot provides openBotEditor.takeIf { screen.standing == Standing.Live },
             ) {
                 WithIssueSheets(screen, issueActions, onAskBot = { group, issue -> asking = group to issue }) { issueNavigation ->
                     WorkContent(
@@ -409,6 +437,9 @@ internal fun BotChooser(
     projects: List<BotProject>,
     connected: Boolean,
     onDismiss: () -> Unit,
+    listState: LazyListState? = null,
+    choices: BotChoices? = null,
+    onEdit: ((BotAddress) -> Unit)? = null,
     onOpen: (String, String) -> Unit,
 ) {
     AlertDialog(
@@ -421,6 +452,7 @@ internal fun BotChooser(
             } else {
                 LazyColumn(
                     Modifier.fillMaxWidth().heightIn(max = 360.dp),
+                    state = listState ?: rememberLazyListState(),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     item {
@@ -440,8 +472,29 @@ internal fun BotChooser(
                             ) {
                                 ListItem(
                                     leadingContent = { WorkspaceIcon(R.drawable.ic_bot, Modifier.size(20.dp)) },
-                                    supportingContent = bot.role?.let { role -> @Composable { Text(role) } },
-                                    trailingContent = { WorkspaceIcon(R.drawable.ic_arrow_right, Modifier.size(18.dp)) },
+                                    supportingContent = if (onEdit == null) {
+                                        bot.role?.let { role -> @Composable { Text(role) } }
+                                    } else {
+                                        {
+                                            Text(listOfNotNull(
+                                                project.name,
+                                                bot.role,
+                                                botAgentLabel(bot.fields.profile, choices),
+                                                editorChoiceLabel(
+                                                    bot.fields.model,
+                                                    editorModels(choices?.profiles.orEmpty(), choices?.defaultProfile, bot.fields.profile),
+                                                    "Default model",
+                                                ),
+                                            ).joinToString(" · "))
+                                        }
+                                    },
+                                    trailingContent = {
+                                        if (onEdit == null) {
+                                            WorkspaceIcon(R.drawable.ic_arrow_right, Modifier.size(18.dp))
+                                        } else {
+                                            BotRowMenu(bot.name, connected) { onEdit(BotAddress(project.id, bot.id)) }
+                                        }
+                                    },
                                     colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surface),
                                     modifier = Modifier.clickable(enabled = connected, role = Role.Button) {
                                         onOpen(project.id, bot.id)
@@ -456,6 +509,33 @@ internal fun BotChooser(
         confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } },
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
     )
+}
+
+
+private fun botAgentLabel(profile: String?, choices: BotChoices?): String {
+    val id = profile ?: choices?.defaultProfile
+    val label = choices?.profiles?.firstOrNull { it.id == id }?.label
+    return when {
+        profile != null -> label ?: profile
+        label != null -> "Default ($label)"
+        else -> "Default agent"
+    }
+}
+
+@Composable
+private fun BotRowMenu(name: String, enabled: Boolean, onEdit: () -> Unit) {
+    var menu by remember { mutableStateOf(false) }
+    Box {
+        IconButton(onClick = { menu = true }, enabled = enabled) {
+            WorkspaceIcon(R.drawable.ic_dots_vertical, description = "Actions for $name")
+        }
+        DropdownMenu(expanded = menu && enabled, onDismissRequest = { menu = false }) {
+            DropdownMenuItem(text = { Text("Edit") }, onClick = {
+                menu = false
+                onEdit()
+            })
+        }
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -614,7 +694,7 @@ private fun SessionList(
 }
 
 @Composable
-private fun SectionHeading(title: String, modifier: Modifier = Modifier) {
+internal fun SectionHeading(title: String, modifier: Modifier = Modifier) {
     Text(
         title, modifier.semantics { heading() },
         style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,

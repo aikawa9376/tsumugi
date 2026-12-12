@@ -175,6 +175,9 @@ pub struct Session {
     /// runs, one that slept, or one whose exit was not seen.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub exit: Option<Exit>,
+    /// The bot this session was opened as a Home Chat for.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub home_chat: Option<String>,
     /// For the leader of a task that a session queued: who requested it and
     /// which session holds its reports now ([`Requester`]); none for any
     /// other session.

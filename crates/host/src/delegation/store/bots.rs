@@ -168,7 +168,42 @@ impl Store {
 
     /// The bot of `id` changed as `change` says.
     pub fn change_bot(&mut self, id: &str, change: BotChange) -> Result<Bot> {
-        let kept = self.bot(id)?;
+        self.change_bot_checked(id, change, None)
+    }
+
+    pub(crate) fn change_bot_checked(
+        &mut self,
+        id: &str,
+        change: BotChange,
+        was: Option<&tsumugi_protocol::BotBasics>,
+    ) -> Result<Bot> {
+        let transaction = self
+            .connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let kept = transaction
+            .query_row(
+                "SELECT id, project, name, description, profile, model, role FROM bots WHERE id = ?1",
+                [id],
+                read,
+            )
+            .optional()?
+            .ok_or_else(|| Error::new(Code::NotFound, format!("No bot has the id {id}")))?;
+        if let Some(was) = was {
+            let archived: bool = transaction.query_row(
+                "SELECT archived FROM projects WHERE id = ?1",
+                [&kept.project],
+                |row| row.get(0),
+            )?;
+            if archived {
+                return Err(Error::new(Code::Refused, "This bot's project is archived"));
+            }
+            if *was != tsumugi_protocol::BotBasics::from(&kept) {
+                return Err(Error::new(
+                    Code::Refused,
+                    "The bot changed while the editor was open. Reopen the editor to see its saved settings.",
+                ));
+            }
+        }
         let name = match &change.name {
             Some(name) => Some(bot::name(name).map_err(|why| Error::new(Code::Invalid, why))?),
             None => None,
@@ -180,9 +215,6 @@ impl Store {
         {
             return Err(Error::new(Code::Invalid, why));
         }
-        let transaction = self
-            .connection
-            .transaction_with_behavior(TransactionBehavior::Immediate)?;
         if let Some(name) = name {
             refuse_taken(&transaction, &kept.project, name, Some(id))?;
         }
@@ -415,6 +447,50 @@ mod tests {
             Code::Refused
         );
         assert_eq!(store.bots("p1").unwrap().len(), 1);
+    }
+
+    #[test]
+    fn a_checked_edit_refuses_changed_archived_or_deleted_bots() {
+        let (_dir, mut store) = store();
+        project(&mut store, "p1");
+        let bot = store
+            .create_bot("b1", "p1", "Bot", "", Some("retired"), None)
+            .unwrap();
+        let before = tsumugi_protocol::BotBasics::from(&bot);
+        let rename = |name: &str| BotChange {
+            name: Some(name.into()),
+            ..Default::default()
+        };
+        let saved = store
+            .change_bot_checked("b1", rename("Changed"), Some(&before))
+            .unwrap();
+        assert_eq!(saved.profile, bot.profile);
+        assert_eq!(
+            store
+                .change_bot_checked("b1", rename("Stale"), Some(&before))
+                .unwrap_err()
+                .code,
+            Code::Refused,
+        );
+        assert_eq!(store.bot("b1").unwrap().name, "Changed");
+        let current = tsumugi_protocol::BotBasics::from(&saved);
+        store.archive_project("p1", true).unwrap();
+        assert_eq!(
+            store
+                .change_bot_checked("b1", rename("Archived"), Some(&current))
+                .unwrap_err()
+                .code,
+            Code::Refused,
+        );
+        assert_eq!(store.bot("b1").unwrap().name, "Changed");
+        store.delete_bot("b1").unwrap();
+        assert_eq!(
+            store
+                .change_bot_checked("b1", rename("Missing"), Some(&current))
+                .unwrap_err()
+                .code,
+            Code::NotFound,
+        );
     }
 
     #[test]

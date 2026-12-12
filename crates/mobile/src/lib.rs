@@ -3,6 +3,7 @@
 //! through the bindings uniffi generates.
 
 mod agent_login;
+mod bots;
 pub mod consumption;
 pub mod conversation;
 mod ffi;
@@ -20,6 +21,7 @@ pub mod sessions;
 pub mod usage;
 
 pub use agent_login::*;
+pub use bots::*;
 pub use ffi::*;
 
 uniffi::setup_scaffolding!();

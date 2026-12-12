@@ -490,3 +490,17 @@ runs or would be resumed when its row is opened, by the work host's own rule
 and a bot that has held no conversation, are `false`. A client negotiating an
 earlier version does not send the ask; the bot sheet then offers a switch
 only where the tree shows a Home Chat running.
+
+## Checked bot edits
+
+Work protocol 50 adds an optional `was` to `Ask::EditBot`. It carries the
+name, description, role, profile and model that the editor opened with.
+The host compares them with the stored fields as part of the write and
+returns `Answer::Failed` if they differ, the bot is gone or its project is
+archived. Clients negotiating earlier versions omit `was`. An edit that
+omits it keeps the earlier behaviour.
+
+### Tests
+
+- a checked edit and an edit without a baseline both round-trip
+- a checked edit compares and writes in one transaction and refuses an archived project

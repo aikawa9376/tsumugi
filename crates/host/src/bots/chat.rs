@@ -248,7 +248,7 @@ pub(crate) async fn new_chat(
     opener: Option<SessionId>,
     force: bool,
 ) -> crate::delegation::Result<NewChat> {
-    let bot = super::known(id).await?;
+    let bot = super::active(id).await?;
     let records = with_store(&root(), |store| store.sessions()).await?;
     let Chat::Running(old) = super::chat_for(&bot, &records, false) else {
         return super::open_chat(watched, bot.id, true, opener)

@@ -10,8 +10,11 @@ use tokio::sync::watch;
 use tsumugi_model::Agent;
 use tsumugi_model::github::PullKey;
 use tsumugi_net::{AndroidUpdate, Fingerprint, Identity, Remote};
-use tsumugi_protocol::{Answer, CommandsSight, PhoneLoginAsk, RemoteInfo};
+use tsumugi_protocol::{Answer, Ask, CommandsSight, PhoneLoginAsk, RemoteInfo};
 
+use crate::bots::{
+    self, BotAction, BotAddress, BotChoices, BotConnectorState, BotEditOutcome, BotTidyState,
+};
 use crate::issues::{self, Board, IssueChange, NewIssue, PullRequest};
 use crate::link::{self, LinkError};
 use crate::machines::{self, Machine, Machines};
@@ -151,6 +154,9 @@ struct LiveWork {
     route: Arc<SelectedRoute>,
     sessions: Vec<SessionEntry>,
     projects: Vec<BotProject>,
+    bot_edit_supported: bool,
+    config: tsumugi_protocol::ConfigWork,
+    profile_models: Vec<tsumugi_model::ProfileModels>,
     board: Board,
     usage: Vec<AccountUsage>,
     history: Option<(String, CommandsSight)>,
@@ -528,6 +534,25 @@ impl WorkWatch {
 impl Drop for WorkWatch {
     fn drop(&mut self) {
         self.stop();
+    }
+}
+
+impl Phone {
+    fn read_bot(
+        &self,
+        watch: &WorkWatch,
+        generation: &str,
+        target: &BotAddress,
+        ask: Ask,
+    ) -> Result<Answer, PhoneError> {
+        let current = || watch.route_for_bot(generation, &target.project, &target.bot);
+        let route =
+            current().ok_or_else(|| failed("The bot or connection changed before reading"))?;
+        self.runtime
+            .block_on(link::read_bot(&route.remote, &route.identity, ask, || {
+                current().is_some_and(|live| Arc::ptr_eq(&live, &route))
+            }))
+            .map_err(failed)
     }
 }
 
@@ -1036,6 +1061,9 @@ impl Phone {
                                             route: target.clone(),
                                             sessions: sessions.clone(),
                                             projects: projects.clone(),
+                                            bot_edit_supported: shown.bot_edit_supported,
+                                            config: shown.work().config.clone(),
+                                            profile_models: shown.work().profile_models.clone(),
                                             board,
                                             usage,
                                             history,
@@ -1488,6 +1516,86 @@ impl Phone {
             let via_bridge = route.bridge.is_some() && why.contains("127.0.0.1:");
             failed(connection_failure(why, via_bridge))
         })
+    }
+
+    /// The choices from the foreground watch, without settings files crossing UniFFI.
+    pub fn bot_choices(
+        &self,
+        watch: Arc<WorkWatch>,
+        generation: String,
+    ) -> Result<BotChoices, PhoneError> {
+        let state = watch.state.lock().unwrap();
+        let live = state
+            .live
+            .as_ref()
+            .filter(|live| live.route.generation == generation)
+            .ok_or_else(|| failed("The connection changed before reading bot settings"))?;
+        Ok(BotChoices::of(
+            &live.config,
+            &live.profile_models,
+            live.bot_edit_supported,
+        ))
+    }
+
+    pub fn bot_connectors(
+        &self,
+        watch: Arc<WorkWatch>,
+        generation: String,
+        target: BotAddress,
+    ) -> Result<Vec<BotConnectorState>, PhoneError> {
+        let ask = Ask::ReadBotConnectors {
+            project: target.project.clone(),
+            bot: target.bot.clone(),
+        };
+        bots::connectors(self.read_bot(&watch, &generation, &target, ask)?).map_err(failed)
+    }
+
+    pub fn bot_tidy(
+        &self,
+        watch: Arc<WorkWatch>,
+        generation: String,
+        target: BotAddress,
+    ) -> Result<BotTidyState, PhoneError> {
+        let ask = Ask::ReadBotTidy {
+            id: target.bot.clone(),
+        };
+        bots::tidy(self.read_bot(&watch, &generation, &target, ask)?).map_err(failed)
+    }
+
+    pub fn bot_has_home_chat(
+        &self,
+        watch: Arc<WorkWatch>,
+        generation: String,
+        target: BotAddress,
+    ) -> Result<bool, PhoneError> {
+        let ask = Ask::ReadBotChat {
+            id: target.bot.clone(),
+        };
+        bots::chat(self.read_bot(&watch, &generation, &target, ask)?).map_err(failed)
+    }
+
+    pub fn change_bot(
+        &self,
+        watch: Arc<WorkWatch>,
+        generation: String,
+        target: BotAddress,
+        action: BotAction,
+    ) -> BotEditOutcome {
+        let Some(route) = watch.route_for_bot(&generation, &target.project, &target.bot) else {
+            return BotEditOutcome::Failed {
+                why: "The bot or connection changed before saving".into(),
+            };
+        };
+        self.runtime.block_on(link::change_bot(
+            &route.remote,
+            &route.identity,
+            action.ask(target.bot.clone()),
+            || {
+                watch
+                    .route_for_bot(&generation, &target.project, &target.bot)
+                    .is_some_and(|live| Arc::ptr_eq(&live, &route))
+            },
+        ))
     }
 
     /// Answer the question the selected session waits on, once, via the view

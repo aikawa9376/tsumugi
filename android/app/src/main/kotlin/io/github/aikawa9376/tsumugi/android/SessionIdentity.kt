@@ -19,6 +19,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -172,12 +173,26 @@ internal fun SessionDetailsButton(session: SessionEntry, liveModel: String?, con
     IconButton(onClick = { open = true }) {
         WorkspaceIcon(R.drawable.ic_menu_2, description = "Session details")
     }
-    if (open) SessionDetailsSheet(session, liveModel, consumption) { open = false }
+    val editBot = LocalEditBot.current
+    val address = session.homeChat
+    val edit = if (editBot == null || address == null) null else {
+        {
+            open = false
+            editBot(address)
+        }
+    }
+    if (open) SessionDetailsSheet(session, liveModel, consumption, edit) { open = false }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun SessionDetailsSheet(session: SessionEntry, liveModel: String?, consumption: Consumption?, onClose: () -> Unit) {
+private fun SessionDetailsSheet(
+    session: SessionEntry,
+    liveModel: String?,
+    consumption: Consumption?,
+    onEditBot: (() -> Unit)?,
+    onClose: () -> Unit,
+) {
     ModalBottomSheet(onDismissRequest = onClose, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(
             Modifier.fillMaxWidth().navigationBarsPadding().verticalScroll(rememberScrollState())
@@ -188,6 +203,7 @@ private fun SessionDetailsSheet(session: SessionEntry, liveModel: String?, consu
                 AgentGlyph(session, 22.dp)
                 Text(session.name, Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.titleLarge)
             }
+            onEditBot?.let { TextButton(onClick = it) { Text("Edit Bot") } }
             SelectionContainer {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     for ((label, value) in sessionFacts(session, liveModel)) {

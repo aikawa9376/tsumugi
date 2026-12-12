@@ -347,6 +347,7 @@ fn history_reply(event: Event, asked: u64, project: &Path) -> Option<Vec<String>
 #[derive(Debug, Default)]
 pub struct Shown {
     pub(crate) review_supported: bool,
+    pub(crate) bot_edit_supported: bool,
     pub(crate) reads_linked_pulls: bool,
     pub(crate) reads_pull_feedback: bool,
     pub(crate) new_pull_feedback: Vec<PullRequest>,
@@ -662,6 +663,7 @@ pub(crate) async fn watch_with_mode(
     }
     let mut shown = Shown {
         review_supported: review::supported(work.version),
+        bot_edit_supported: work.version >= tsumugi_protocol::BOT_EDIT_CHECKED,
         session: selection.borrow_and_update().clone(),
         usage: *usage.borrow_and_update(),
         session_usage: *session_usage.borrow_and_update(),
@@ -1216,6 +1218,76 @@ pub async fn open_bot(
             "The work machine did not confirm that the Home Chat opened".into()
         }
     })
+}
+
+pub(crate) async fn read_bot(
+    remote: &Remote,
+    identity: &RemoteInfo,
+    ask: Ask,
+    still_current: impl FnOnce() -> bool,
+) -> Result<Answer, String> {
+    let (mut work, hello) = Work::open(remote)
+        .await
+        .map_err(|error| error.to_string())?;
+    if !same_hosts(&hello, identity) || !still_current() {
+        return Err("The bot or connection changed before reading".into());
+    }
+    let needed = if matches!(ask, Ask::ReadBotChat { .. }) {
+        tsumugi_protocol::BOT_HOME_CHAT
+    } else {
+        tsumugi_protocol::BOT_CONNECTORS
+    };
+    if work.version < needed {
+        return Err("Update Tsumugi on the work machine to read these bot settings".into());
+    }
+    work.ask(ask).await.map_err(|error| error.to_string())
+}
+
+pub(crate) async fn change_bot(
+    remote: &Remote,
+    identity: &RemoteInfo,
+    ask: Ask,
+    still_current: impl FnOnce() -> bool,
+) -> crate::BotEditOutcome {
+    use crate::BotEditOutcome;
+
+    let applied = async {
+        let (mut work, epoch) = open_mutation(remote, identity).await?;
+        if work.version < tsumugi_protocol::BOT_EDIT_CHECKED {
+            return Err(not_sent("Update Tsumugi on the work machine to edit bots"));
+        }
+        check_current(still_current)?;
+        apply(
+            &mut work,
+            stamp(identity, epoch),
+            Request::Ask {
+                asked: 1,
+                ask: Box::new(ask),
+            },
+        )
+        .await
+        .map_err(unknown)
+    }
+    .await;
+    match applied {
+        Ok(MutationState::Result { answer }) => match *answer {
+            Answer::Done => BotEditOutcome::Done,
+            Answer::BotChatReserved => BotEditOutcome::Reserved,
+            Answer::BotChatWaits { what } => BotEditOutcome::Waits { what },
+            Answer::Failed { text } => BotEditOutcome::Failed { why: text },
+            Answer::Unconfirmed { text } => BotEditOutcome::Unknown { why: text },
+            _ => BotEditOutcome::Unknown {
+                why: "The work machine did not confirm the bot change".into(),
+            },
+        },
+        Ok(MutationState::Retired | MutationState::Unknown | MutationState::Accepted) => {
+            BotEditOutcome::Unknown {
+                why: "The work machine did not confirm the bot change".into(),
+            }
+        }
+        Ok(status) => settled(status).into(),
+        Err(outcome) => outcome.into(),
+    }
 }
 
 /// Ask the paired host directly. Login secrets do not enter the mutation path.

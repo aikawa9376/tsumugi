@@ -334,6 +334,27 @@ own. The work machine opens its [Home Chat](bots.md#home-chat),
 starting or resuming it when needed. Read its conversation and send a prompt
 from the same session view you use for other agents.
 
+The Bots list shows each bot's project and current Agent and Model. Its row
+menu opens **Edit** without opening a conversation. A Home Chat also offers
+**Edit Bot** in its details. Closing the editor returns to the list or
+conversation where it was opened. Bot pickers for issues and pull request
+feedback offer only to open a conversation.
+
+The editor opens with the bot's saved values. Agent and Model offer Default,
+and the model choices follow the selected Agent. The editor keeps an existing
+value while its choices are missing. A host that predates checked edits leaves
+the editor read-only and still opens Home Chats. If another edit wins, the
+phone keeps the draft and reports the conflict.
+
+Saving an Agent or Model change offers a new Home Chat when one runs or
+would be resumed. **Later** keeps the saved settings and leaves **New Home
+Chat** available. The phone reports reservations and asks before ending a chat
+that waits for the user. If the switch answer is lost, the phone checks the
+Home Chat standing before reporting what is known.
+
+Connector and memory tidy switches apply immediately. Connector sign-in
+takes place on the work machine. **Save** applies the bot's basic fields.
+
 ## Issues and tasks
 
 Open **Issues** from the drawer to see the [local issues](local-issues.md) and
@@ -681,6 +702,11 @@ using the same signing key to begin receiving updates.
 - the Android core browses, reads and sends images to a session through the
   paired gateway
 - the phone lists bot names with their project and stable address
+- the Home Chat identity uses the project and bot ids, even when projects have same-named bots
+- the Bot list edit action opens the editor alone and is absent from issue and feedback pickers
+- changing a profile refreshes its model choices and a missing choice keeps its saved value
+- a lost save keeps the draft and a repeated save still checks the original values
+- a lost switch answer prompts a read of Home Chat standing and sends no second switch
 - the phone lists each bot's role by its name, and none for a bot without one or with a role it does not know
 - the phone lists issues and tasks with their numbers, grouped under their project or directory
 - a group that holds no issue yet can take one, an archived project cannot
