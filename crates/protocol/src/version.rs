@@ -1,6 +1,7 @@
 use serde::{Deserialize, Serialize};
 
-/// A version of the work protocol, including what is sent and in which order.
+/// A version of the work protocol, raised only when what is sent changes
+/// shape.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct Version(pub u32);

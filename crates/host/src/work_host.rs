@@ -941,7 +941,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_display_watch_barrier_follows_the_patch_from_its_sight_change() {
-        use tsumugi_protocol::{DISPLAY_WATCH_BARRIER, DetailsChange, Sight};
+        use tsumugi_protocol::{BOT_EDIT_CHECKED, DISPLAY_WATCH_BARRIER, DetailsChange, Sight};
 
         let served = served();
         let watched = served.watched();
@@ -963,26 +963,40 @@ mod tests {
             ..Sight::default()
         })))
         .await;
-        let barrier = |asked| Request::Ask {
-            asked,
-            ask: Box::new(Ask::MutationEpoch),
-        };
-        peer.ask(&barrier(31)).await;
-        assert!(matches!(
-            peer.told().await,
-            Event::Answer {
-                asked: 31,
-                answer: Answer::MutationEpoch { .. }
+        let mut older = Peer::to(&socket).await;
+        older
+            .ask(&Request::Hello {
+                versions: vec![BOT_EDIT_CHECKED],
+            })
+            .await;
+        assert_eq!(
+            older.told().await,
+            Event::Welcome {
+                version: BOT_EDIT_CHECKED
             }
-        ));
+        );
+        assert!(matches!(older.told().await, Event::Snapshot(s) if s.seq == Seq(0)));
+        let barrier = |asked| Request::WatchBarrier { asked };
+        older.ask(&barrier(30)).await;
+        older.ask(&Request::Snapshot).await;
+        assert!(matches!(older.told().await, Event::Snapshot(s) if s.seq == Seq(0)));
+
+        peer.ask(&barrier(31)).await;
+        assert_eq!(
+            peer.told().await,
+            Event::WatchBarrierAck {
+                asked: 31,
+                seq: Seq(0),
+            }
+        );
 
         watched.record([DetailsChange::Links {
             session: "a".into(),
             links: Default::default(),
         }]);
-        assert!(matches!(peer.told().await, Event::Patch(_)));
         peer.ask(&Request::Watch(Box::default())).await;
         peer.ask(&barrier(32)).await;
+        assert!(matches!(peer.told().await, Event::Patch(p) if p.seq == Seq(1)));
         assert_eq!(
             peer.told().await,
             patch(2)
@@ -991,13 +1005,13 @@ mod tests {
                 })
                 .into()
         );
-        assert!(matches!(
+        assert_eq!(
             peer.told().await,
-            Event::Answer {
+            Event::WatchBarrierAck {
                 asked: 32,
-                answer: Answer::MutationEpoch { .. }
+                seq: Seq(2),
             }
-        ));
+        );
     }
 
     #[tokio::test]

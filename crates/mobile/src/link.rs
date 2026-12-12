@@ -22,7 +22,7 @@ use tsumugi_protocol::{
     MAX_KEPT_FILE_BYTES, MutationStamp, MutationState, PERMISSION_ANSWER, PHONE_LOGIN,
     PROFILE_USAGE, PermissionAnswer, PhoneLoginAsk, PromptChange, QUESTION_ANSWER,
     QUESTIONS_ANSWER, QUEUE_NOW, QuestionAnswer, QuestionReply, RemoteInfo, Request,
-    SESSION_STATES, SPOKEN, SessionState, Sight, Version, WorkSnapshot, agree, decode, encode,
+    SESSION_STATES, SPOKEN, Seq, SessionState, Sight, Version, WorkSnapshot, agree, decode, encode,
 };
 
 mod issues;
@@ -430,13 +430,15 @@ impl Shown {
                 self.work.seq = patch.seq;
             }
             Event::Patch(patch) if patch.seq <= self.work.seq => return Next::Nothing,
-            Event::Patch(_) => {
-                self.syncing = true;
-                return Next::Ask(Box::new(Request::Snapshot));
-            }
+            Event::Patch(_) => return self.resync(),
             _ => return Next::Nothing,
         }
         self.update_sight()
+    }
+
+    fn resync(&mut self) -> Next {
+        self.syncing = true;
+        Next::Ask(Box::new(Request::Snapshot))
     }
 
     pub fn select(&mut self, session: Option<String>) -> Next {
@@ -647,28 +649,18 @@ impl ResumeBarrier {
     fn request(&mut self) -> Request {
         self.asked += 1;
         self.pending = Some(self.asked);
-        // Version 51 queues this read-only reply along with the display's patches.
-        // Ping belongs to the notification stream and carries no request number.
-        Request::Ask {
-            asked: self.asked,
-            ask: Box::new(Ask::MutationEpoch),
-        }
+        Request::WatchBarrier { asked: self.asked }
     }
 
-    fn confirm(&mut self, shown: &Shown, event: &Event) -> bool {
-        if shown.syncing {
-            return false;
+    fn confirm(&mut self, shown: &mut Shown, asked: u64, seq: Seq) -> Next {
+        if self.pending != Some(asked) || shown.syncing {
+            return Next::Nothing;
         }
-        if let Event::Answer {
-            asked,
-            answer: Answer::MutationEpoch { .. },
-        } = event
-            && self.pending == Some(*asked)
-        {
-            self.pending = None;
-            return true;
+        if seq != shown.work.seq {
+            return shown.resync();
         }
-        false
+        self.pending = None;
+        Next::Tell
     }
 }
 
@@ -873,7 +865,7 @@ async fn watch_patches(
                 shown.show_issue_pulls(issues)
             }
             event = read_until(deadline, work.next()) => match event {
-                Ok(event) if barrier.confirm(&shown, &event) => Next::Tell,
+                Ok(Event::WatchBarrierAck { asked, seq }) => barrier.confirm(&mut shown, asked, seq),
                 Ok(event) => shown.take(event),
                 Err(error) => return error,
             }
@@ -1625,43 +1617,9 @@ mod tests {
         assert_eq!(shown.set_paused(false), Next::Ask(foreground));
     }
 
-    fn epoch_reply(asked: u64) -> Event {
-        Event::Answer {
-            asked,
-            answer: Answer::MutationEpoch { epoch: 1 },
-        }
-    }
-
-    #[test]
-    fn resume_requires_its_own_ordered_reply_after_a_gap() {
-        let mut shown = Shown::default();
-        shown.take(snapshot().seq(5).into());
-        let mut barrier = ResumeBarrier::default();
-        let Request::Ask { asked: first, ask } = barrier.request() else {
-            panic!("expected the display epoch check")
-        };
-        assert_eq!(*ask, Ask::MutationEpoch);
-        assert!(!barrier.confirm(&shown, &epoch_reply(first + 1)));
-        assert_eq!(
-            shown.take(patch(7).into()),
-            Next::Ask(Box::new(Request::Snapshot))
-        );
-        assert!(!barrier.confirm(&shown, &epoch_reply(first)));
-
-        let Request::Ask { asked: second, .. } = barrier.request() else {
-            panic!()
-        };
-        shown.take(snapshot().seq(8).into());
-        assert!(!barrier.confirm(&shown, &epoch_reply(first)));
-        assert!(barrier.confirm(&shown, &epoch_reply(second)));
-        assert!(!barrier.confirm(&shown, &epoch_reply(second)));
-    }
-
     #[tokio::test]
     async fn a_retained_display_restores_sight_and_catches_up_on_the_same_stream() {
         use tokio::sync::{mpsc, watch};
-        use tsumugi_protocol::Seq;
-
         // Older hosts fall back to a fresh watch when they cannot acknowledge a resume.
         for version in [
             tsumugi_protocol::BOT_EDIT_CHECKED,
@@ -1703,9 +1661,9 @@ mod tests {
 
             tokio::time::timeout(STEP, async {
                 let take = |line: Option<String>| decode::<Request>(line.unwrap()).unwrap();
-                let snapshot: Event = snapshot().seq(5).into();
+                let initial_snapshot: Event = snapshot().seq(5).into();
                 events
-                    .write_all(encode(&snapshot).as_bytes())
+                    .write_all(encode(&initial_snapshot).as_bytes())
                     .await
                     .unwrap();
                 let initial = take(requests.next().await.unwrap());
@@ -1739,10 +1697,9 @@ mod tests {
                     return;
                 }
                 assert_eq!(take(requests.next().await.unwrap()), initial);
-                let Request::Ask { asked, ask } = take(requests.next().await.unwrap()) else {
+                let Request::WatchBarrier { asked } = take(requests.next().await.unwrap()) else {
                     panic!("expected a barrier on the existing stream");
                 };
-                assert_eq!(*ask, Ask::MutationEpoch);
                 assert!(told.try_recv().is_err());
                 let catch_up: Event = patch(7).into();
                 events
@@ -1750,15 +1707,72 @@ mod tests {
                     .await
                     .unwrap();
                 events
-                    .write_all(encode(&epoch_reply(asked)).as_bytes())
+                    .write_all(encode(&Event::WatchBarrierAck { asked, seq: Seq(7) }).as_bytes())
                     .await
                     .unwrap();
                 assert_eq!(told.recv().await, Some((2, Some(Seq(7)))));
 
+                // The only indication of a dropped final patch is the barrier's sequence.
+                display.send_replace(DisplayPhase {
+                    foreground: false,
+                    revision: 3,
+                });
+                assert_eq!(
+                    take(requests.next().await.unwrap()),
+                    Request::Watch(Box::default())
+                );
+                display.send_replace(DisplayPhase {
+                    foreground: true,
+                    revision: 4,
+                });
+                assert_eq!(take(requests.next().await.unwrap()), initial);
+                let Request::WatchBarrier { asked: resume } = take(requests.next().await.unwrap())
+                else {
+                    panic!("expected a new barrier for the second resume");
+                };
+                assert!(resume > asked);
+                // The old reply matches the phone's sequence, but not this resume.
+                for (asked, seq) in [(asked, Seq(7)), (resume, Seq(8))] {
+                    events
+                        .write_all(encode(&Event::WatchBarrierAck { asked, seq }).as_bytes())
+                        .await
+                        .unwrap();
+                }
+                assert_eq!(told.recv().await, Some((4, None)));
+                assert_eq!(take(requests.next().await.unwrap()), Request::Snapshot);
+                // An acknowledgement from before recovery cannot make the display live.
+                for event in [
+                    Event::WatchBarrierAck {
+                        asked: resume,
+                        seq: Seq(7),
+                    },
+                    snapshot().seq(8).into(),
+                ] {
+                    events.write_all(encode(&event).as_bytes()).await.unwrap();
+                }
+                let Request::WatchBarrier { asked: recovered } =
+                    take(requests.next().await.unwrap())
+                else {
+                    panic!("expected a barrier after the new snapshot");
+                };
+                assert!(recovered > resume);
+                assert!(told.try_recv().is_err());
+                events
+                    .write_all(
+                        encode(&Event::WatchBarrierAck {
+                            asked: recovered,
+                            seq: Seq(8),
+                        })
+                        .as_bytes(),
+                    )
+                    .await
+                    .unwrap();
+                assert_eq!(told.recv().await, Some((4, Some(Seq(8)))));
+
                 // A missing patch invalidates the live view and resynchronizes it.
-                let gap: Event = patch(9).into();
+                let gap: Event = patch(10).into();
                 events.write_all(encode(&gap).as_bytes()).await.unwrap();
-                assert_eq!(told.recv().await, Some((2, None)));
+                assert_eq!(told.recv().await, Some((4, None)));
                 assert_eq!(take(requests.next().await.unwrap()), Request::Snapshot);
 
                 // The caller receives a passing failure when the stream hangs up.
@@ -1773,13 +1787,31 @@ mod tests {
 
     #[tokio::test]
     async fn a_silent_retained_watch_times_out_instead_of_becoming_live() {
-        let error = read_until(
-            Some(tokio::time::Instant::now()),
-            std::future::pending::<Result<Event, LinkError>>(),
-        )
-        .await
-        .unwrap_err();
-        assert!(error.passing());
+        let deadline = Some(tokio::time::Instant::now());
+        assert!(
+            read_until(deadline, std::future::pending())
+                .await
+                .unwrap_err()
+                .passing()
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn unrelated_events_do_not_extend_the_resume_deadline() {
+        let deadline = Some(tokio::time::Instant::now() + STEP);
+        for _ in 0..STEP.as_secs() {
+            assert_eq!(
+                read_until(deadline, std::future::ready(Ok(Event::Pong))).await,
+                Ok(Event::Pong)
+            );
+            tokio::time::advance(Duration::from_secs(1)).await;
+        }
+        assert!(
+            read_until(deadline, std::future::ready(Ok(Event::Pong)))
+                .await
+                .unwrap_err()
+                .passing()
+        );
     }
 
     #[test]

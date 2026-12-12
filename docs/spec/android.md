@@ -569,12 +569,14 @@ The app reads the selected session and open views while it is in front. For a
 short absence of up to one minute, the display can keep its common work stream
 on the same machine and Android default network. It pauses foreground reads
 while away and restores the views on return. On a healthy retained stream, the
-app catches up through patches. An expired or lost connection, a changed
-machine or network, or a stream that cannot confirm it has caught up requires
-fresh work. On older work hosts, the display reconnects on return to confirm
-the latest work with a fresh snapshot. While disconnected, the app shows the work it last received and
-how long ago that was. Sending is available once the foreground view is
-current.
+app catches up through patches and confirms it has the host's current
+sequence using a [display watch barrier](work-protocol.md#the-work-as-a-window-shows-it).
+A sequence gap, including a missing final patch, requires a fresh snapshot.
+An expired or lost connection, a changed machine or network, or a stream
+that cannot confirm it has caught up requires a fresh watch. With work
+protocols older than 51, the display reconnects on return. While disconnected,
+the app shows the work it last received and how long ago that was. Sending
+is available once the foreground view is current.
 
 The display waits for a network and for the app to be in front before dialing
 or retrying. It can reconnect over the last verified route for this machine
@@ -673,7 +675,8 @@ using the same signing key to begin receiving updates.
 - time spent asleep counts toward expiry and loss or a machine change discards the watch
 - a suspended display drops heavy sight and restores the requested views
 - the retained stream confirms its ordered patches before sending is allowed
-- a sequence gap requests a snapshot and a silent stream falls back to reconnecting
+- a sequence gap, even at the end of the stream, requests a snapshot
+- a retained stream that fails to acknowledge the resume in time falls back to reconnecting
 - an older work host starts a fresh watch before actions become available again
 
 - a completed sign-in clears the challenge and stops polling the attempt
