@@ -565,13 +565,19 @@ host's summary. The phone reads the feedback itself when you open the view.
 
 ## Connection
 
-The app reads the selected session while it is in front. Each time it comes
-to the front, or after losing the connection, it takes the whole work again
-and resumes reading the selected session. The app
-also reconnects when Android changes the default network. While disconnected,
-it shows the work it last received and how long ago that was.
+The app reads the selected session and open views while it is in front. For a
+short absence of up to one minute, the display can keep its common work stream
+on the same machine and Android default network. It pauses foreground reads
+while away and restores the views on return. On a healthy retained stream, the
+app catches up through patches. An expired or lost connection, a changed
+machine or network, or a stream that cannot confirm it has caught up requires
+fresh work. While disconnected, the app shows the work it last received and
+how long ago that was. Sending is available once the foreground view is
+current.
 
-The app prefers the local address and discovery before falling back to Tailcat.
+The display waits for a network and for the app to be in front before dialing
+or retrying. It can reconnect over the last verified route for this machine
+and network. It falls back to the saved local address, discovery and Tailcat.
 Messages use the active connection route and are never retried on another route.
 If the saved address fails, the app looks for the paired key on the local
 network and can follow the machine to a new address after verifying its key.
@@ -661,6 +667,12 @@ using the same signing key to begin receiving updates.
 - three option buttons leave the alert tap to open the app for an answer in your own words
 - the notification watch leaves conversation and usage reads to the foreground client
 - availability is lost only when the current default network is lost
+- the seeded default network's first announcement leaves the display watch alone
+- a short absence keeps the watch and a stale timeout cannot close it after return
+- time spent asleep counts toward expiry and loss or a machine change discards the watch
+- a suspended display drops heavy sight and restores the requested views
+- the retained stream confirms its ordered patches before sending is allowed
+- a sequence gap requests a snapshot and a silent stream falls back to reconnecting
 
 - a completed sign-in clears the challenge and stops polling the attempt
 - a sign-in for a previous machine or a previous attempt cannot update the current dialog
