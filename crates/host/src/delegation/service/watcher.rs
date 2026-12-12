@@ -442,8 +442,9 @@ impl Watcher {
     /// Hands an Antigravity session that waits at its input its oldest
     /// waiting message through its language server, which its hooks told
     /// where to find. A session that works is left to its hooks, which hand
-    /// it the message as its turn goes on or ends; one whose hooks have not
-    /// told where its language server is is left to them too.
+    /// it the message as its turn goes on or ends. One whose hooks have not
+    /// told yet, as a conversation just resumed, has the message typed at its
+    /// input instead: the turn that starts tells its hooks where to find it.
     async fn hand_over(
         &mut self,
         context: &Context,
@@ -454,12 +455,11 @@ impl Watcher {
         if self.delivering.contains(&id) || self.cooling.contains_key(&id) {
             return Ok(());
         }
-        let (Some(conversation), Some(endpoint)) = (
-            record.conversation.clone(),
-            context.antigravity.endpoint(id),
-        ) else {
+        let endpoint = context.antigravity.endpoint(id);
+        let conversation = record.conversation.clone();
+        if endpoint.is_some() && conversation.is_none() {
             return Ok(());
-        };
+        }
         if context
             .call(move |store| store.next_undelivered(id))
             .await?
@@ -482,6 +482,30 @@ impl Watcher {
         };
         self.delivering.insert(id);
         let text = envelope(&message, sender.as_ref(), record.parent);
+        let (Some(endpoint), Some(conversation)) = (endpoint, conversation) else {
+            let (context, native) = (context.clone(), crate::sessions::hex(terminal));
+            self.deliveries.spawn(async move {
+                let typed = crate::asks::submit_prompt(
+                    &native,
+                    Agent::Antigravity,
+                    &text,
+                    &[],
+                    None,
+                    false,
+                )
+                .await;
+                // An unconfirmed prompt may have been typed: handing it again
+                // could show it twice.
+                let failed = typed.is_err();
+                if let Err(error) = typed {
+                    tracing::warn!(%error, "cannot type a message at Antigravity's input");
+                    let message = message.id;
+                    let _ = context.call(move |store| store.requeue(message)).await;
+                }
+                (id, failed)
+            });
+            return Ok(());
+        };
         let (context, cwd) = (context.clone(), record.started_dir().to_path_buf());
         self.deliveries.spawn(async move {
             let handed = tsumugi_agents::antigravity::Antigravity::send(
