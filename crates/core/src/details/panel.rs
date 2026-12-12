@@ -744,12 +744,16 @@ struct ReadinessFacts<'a> {
 
 impl Readiness {
     pub fn summary(&self) -> Option<(CheckTone, String)> {
+        self.summary_with_warnings(0)
+    }
+
+    pub fn summary_with_warnings(&self, additional: usize) -> Option<(CheckTone, String)> {
         use CheckTone::{Blocker, Okay, Warning};
-        if self.rows.is_empty() {
+        if self.rows.is_empty() && additional == 0 {
             return None;
         }
         let blockers = self.rows.iter().filter(|row| row.tone == Blocker).count();
-        let warnings = self.rows.iter().filter(|row| row.tone == Warning).count();
+        let warnings = additional + self.rows.iter().filter(|row| row.tone == Warning).count();
         match (blockers, warnings) {
             (0, 0) => Some((Okay, "Ready to merge".into())),
             (0, w) => Some((Warning, quantity(w, "warning"))),

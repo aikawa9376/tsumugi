@@ -18,6 +18,7 @@ pub(super) async fn read(watched: &Watched, path: PathBuf) -> ReadinessRead {
     if task {
         return ReadinessRead {
             unmerged_worktrees: task_worktrees(&path).await,
+            task_overlaps: watched.task_overlaps(&path),
             ..ReadinessRead::default()
         };
     }
@@ -38,29 +39,14 @@ pub(super) async fn read(watched: &Watched, path: PathBuf) -> ReadinessRead {
     ReadinessRead {
         gate,
         local_review,
-        unmerged_worktrees: None,
+        ..ReadinessRead::default()
     }
 }
 
 /// The task's managed worktrees are direct children of its folder, including
 /// the worktrees workers leave behind when the tree is showing running work.
 async fn task_worktrees(folder: &Path) -> Option<Vec<UnmergedWorktree>> {
-    let folder = folder.to_path_buf();
-    let paths = crate::environment::spawn_blocking(move || -> std::io::Result<_> {
-        let mut paths = Vec::new();
-        for entry in std::fs::read_dir(folder)? {
-            let entry = entry?;
-            let path = entry.path();
-            if entry.file_type()?.is_dir() && path.join(".git").is_file() {
-                paths.push(path);
-            }
-        }
-        paths.sort();
-        Ok(paths)
-    })
-    .await
-    .ok()?
-    .ok()?;
+    let paths = crate::projects::task_worktree_paths(folder).await.ok()?;
     let mut unmerged = Vec::new();
     let mut unread = false;
     for path in paths {

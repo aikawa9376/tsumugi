@@ -253,3 +253,20 @@ fn readiness_reads_the_host_of_the_worktree_shown_by_the_tree_cursor() {
         })
     );
 }
+
+#[test]
+fn a_task_overlap_counts_as_a_warning_when_there_are_no_other_readiness_facts() {
+    let empty = super::Readiness::from_facts(super::ReadinessFacts {
+        files: None,
+        branch: None,
+        gate: None,
+        github_checks: None,
+        local_comments: None,
+        github_threads: None,
+        task: None,
+    });
+    assert_eq!(
+        empty.summary_with_warnings(1),
+        Some((super::CheckTone::Warning, "1 warning".into()))
+    );
+}

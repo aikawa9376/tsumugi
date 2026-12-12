@@ -415,6 +415,7 @@ impl Served {
                                     }
                                     false => answering.await,
                                 };
+                                let answer = answer_for_peer(answer, negotiated);
                                 let _ = out.send(encode(&Event::Answer { asked, answer }));
                             });
                         }
@@ -535,6 +536,15 @@ fn pull_request_comments_refusal(
     }
 }
 
+fn answer_for_peer(mut answer: Answer, version: Option<tsumugi_protocol::Version>) -> Answer {
+    if version.is_some_and(|version| version < tsumugi_protocol::TASK_OVERLAPS)
+        && let Answer::Readiness(read) = &mut answer
+    {
+        read.task_overlaps.clear();
+    }
+    answer
+}
+
 fn obsidian_vault_refused(ask: &Ask, negotiated: Option<tsumugi_protocol::Version>) -> bool {
     if negotiated.is_none_or(|version| version >= tsumugi_protocol::OBSIDIAN_VAULT) {
         return false;
@@ -639,5 +649,46 @@ mod tests {
         }
         assert!(remote.send("event\n".into()).is_err());
         assert!(*failure.borrow());
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn task_overlap_readiness_preserves_existing_facts_for_older_peers() {
+    use tsumugi_model::repository::{Change, Rev};
+    use tsumugi_protocol::{
+        OBSIDIAN_VAULT, ReadinessRead, TASK_OVERLAPS, TaskOverlap, TaskOverlapLevel,
+        TaskOverlapReason, TaskOverlapSide,
+    };
+    let side = |number| TaskOverlapSide {
+        number,
+        worktree: format!("/task/{number}").into(),
+        rev: Rev::WorkingCopy,
+        change: Change {
+            path: "file".into(),
+            status: "M".into(),
+            from: None,
+        },
+    };
+    let read = ReadinessRead {
+        unmerged_worktrees: Some(vec![]),
+        task_overlaps: vec![TaskOverlap {
+            path: "file".into(),
+            level: TaskOverlapLevel::File,
+            reason: TaskOverlapReason::Path,
+            sides: [side(1), side(2)],
+        }],
+        ..ReadinessRead::default()
+    };
+    for version in [None, Some(OBSIDIAN_VAULT), Some(TASK_OVERLAPS)] {
+        let answer = answer_for_peer(Answer::Readiness(read.clone()), version);
+        let Answer::Readiness(answer) = answer else {
+            panic!("readiness was lost")
+        };
+        assert_eq!(answer.unmerged_worktrees, read.unmerged_worktrees);
+        assert_eq!(
+            answer.task_overlaps.is_empty(),
+            version == Some(OBSIDIAN_VAULT)
+        );
     }
 }

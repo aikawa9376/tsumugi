@@ -12,7 +12,7 @@ use crate::git::{UNQUOTED, git, parse_name_status};
 
 /// The refs tried as the base, in order, when none was chosen and the remote
 /// does not say which branch is its default.
-const DEFAULT_BASES: [&str; 4] = ["origin/main", "origin/master", "main", "master"];
+pub(crate) const DEFAULT_BASES: [&str; 4] = ["origin/main", "origin/master", "main", "master"];
 
 /// What HEAD is: the branch checked out, or else the commit.
 pub async fn head(path: &Path) -> Result<Head, Error> {

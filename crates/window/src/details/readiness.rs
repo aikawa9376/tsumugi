@@ -12,7 +12,9 @@ use tsumugi_core::msg::Msg;
 use tsumugi_model::EnvironmentId;
 use tsumugi_model::github::{Listing, Outcome, Thread};
 use tsumugi_model::repository::{Rev, Spot};
-use tsumugi_protocol::{Answer, Ask, ReadinessRead};
+use tsumugi_protocol::{
+    Answer, Ask, ReadinessRead, TaskOverlap, TaskOverlapLevel, TaskOverlapReason, TaskOverlapSide,
+};
 
 use crate::bridge::AppCtx;
 use crate::icons::{Icon, IconView};
@@ -129,7 +131,8 @@ fn draw(
     let work = hosts.joined(environment, &readings);
     let threads = pull.as_ref().and_then(|p| p.thread?.open_review_threads);
     let report = readiness(&details, work, read, threads);
-    let Some((summary_tone, summary)) = report.summary() else {
+    let Some((summary_tone, summary)) = report.summary_with_warnings(read.task_overlaps.len())
+    else {
         return rsx! {};
     };
     let github_checks = pull.as_ref().and_then(|p| {
@@ -165,6 +168,18 @@ fn draw(
             div { class: "readiness-summary",
                 {glyph(summary_tone)}
                 strong { "{summary}" }
+            }
+            for overlap in &read.task_overlaps {
+                {
+                    let [a, b] = &overlap.sides;
+                    rsx! {
+                        OverlapWarning {
+                            key: "{a.worktree.display()}-{b.worktree.display()}-{overlap.path}",
+                            environment: environment.clone(),
+                            overlap: overlap.clone(),
+                        }
+                    }
+                }
             }
             for row in report.rows {
                 {
@@ -245,6 +260,60 @@ fn draw(
     }
 }
 
+#[component]
+fn OverlapWarning(environment: EnvironmentId, overlap: TaskOverlap) -> Element {
+    let app = use_context::<AppCtx>();
+    let (level, class) = match overlap.level {
+        TaskOverlapLevel::File => ("Shared file", ""),
+        TaskOverlapLevel::Lines => ("Shared lines", "readiness-overlap-lines"),
+    };
+    let reason = match overlap.reason {
+        TaskOverlapReason::Path => "The changes include a file operation or a conflict",
+        TaskOverlapReason::NoCommonBase => "A common starting point could not be verified",
+        TaskOverlapReason::NoTextPatch => "A complete text comparison was unavailable",
+        TaskOverlapReason::SeparateLines => "The changed lines are separate",
+        TaskOverlapReason::TouchingLines => "The changed lines overlap or touch",
+        TaskOverlapReason::Unread => "Previously shared. The current changes could not be read.",
+    };
+    rsx! {
+        div { class: "readiness-overlap {class}",
+            div { class: "readiness-row",
+                {glyph(CheckTone::Warning)}
+                span { class: "readiness-label", "{level}" }
+                strong { class: "readiness-value", "{overlap.path}" }
+            }
+            div { class: "readiness-overlap-actions",
+                span { "{reason}" }
+                for side in &overlap.sides {
+                    {
+                        let message = overlap_diff(&environment, side);
+                        rsx! {
+                            button {
+                                class: "github-check-link",
+                                r#type: "button",
+                                title: "Open task #{side.number}'s diff in {side.worktree.display()}",
+                                onmousedown: move |event| event.stop_propagation(),
+                                onclick: move |_| app.dispatch(message.clone()),
+                                "#{side.number}"
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn overlap_diff(environment: &EnvironmentId, side: &TaskOverlapSide) -> Msg {
+    Msg::OpenDiff {
+        environment: environment.clone(),
+        worktree: side.worktree.clone(),
+        spot: Spot::Lines(side.rev.clone(), side.change.clone()),
+        neovim: false,
+        line: None,
+    }
+}
+
 fn glyph(tone: CheckTone) -> Element {
     let (tone, icon) = match tone {
         CheckTone::Blocker => ("fail", Icon::X),
@@ -252,4 +321,39 @@ fn glyph(tone: CheckTone) -> Element {
         CheckTone::Okay => ("done", Icon::Check),
     };
     rsx! { span { class: "state-glyph {tone}", "aria-hidden": "true", IconView { icon, size: 14 } } }
+}
+
+#[cfg(test)]
+#[test]
+fn task_overlap_links_target_each_sides_worktree_and_changed_path() {
+    use tsumugi_model::repository::Change;
+    let environment = EnvironmentId::new("host");
+    for (number, worktree, base, status) in [
+        (1, "/first/worker", "left", "D"),
+        (2, "/second/repo", "right", "??"),
+    ] {
+        let change = Change {
+            path: "file[1]".into(),
+            status: status.into(),
+            from: None,
+        };
+        let side = TaskOverlapSide {
+            number,
+            worktree: worktree.into(),
+            rev: Rev::Base(base.into()),
+            change: change.clone(),
+        };
+        let Msg::OpenDiff {
+            environment: target,
+            worktree: path,
+            spot,
+            ..
+        } = overlap_diff(&environment, &side)
+        else {
+            panic!("expected a diff")
+        };
+        assert_eq!(target, environment);
+        assert_eq!(path, PathBuf::from(worktree));
+        assert_eq!(spot, Spot::Lines(Rev::Base(base.into()), change));
+    }
 }

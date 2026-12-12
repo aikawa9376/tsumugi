@@ -328,6 +328,7 @@ pub struct Host {
     /// The commands agents gave the browser, which windows have not answered.
     browser: std::sync::Arc<crate::browser::Relay>,
     pub(crate) pull_request_comments: std::sync::Arc<crate::pull_request_comments::Watch>,
+    pub(crate) task_overlaps: BTreeMap<PathBuf, Vec<tsumugi_protocol::TaskOverlap>>,
 }
 
 impl Default for Host {
@@ -364,6 +365,7 @@ impl Host {
             quits: Some(quits),
             browser: Default::default(),
             pull_request_comments: Default::default(),
+            task_overlaps: BTreeMap::new(),
         }
     }
 

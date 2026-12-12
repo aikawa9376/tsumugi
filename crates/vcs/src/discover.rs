@@ -106,6 +106,18 @@ pub fn linked_common_dir(dir: &Path) -> Option<PathBuf> {
     tsumugi_sys::fs::canonicalize(shared_git_dir(&git)).ok()
 }
 
+/// The common directory of a linked checkout rooted exactly at `path`.
+/// Submodules and ordinary checkouts have no separate common directory.
+pub fn linked_worktree_common_dir(path: &Path) -> Option<PathBuf> {
+    let private = git_pointer(&path.join(".git"))?;
+    let relative = metadata_text(&private.join("commondir"))?;
+    let relative = relative.trim_end_matches(['\r', '\n']);
+    if relative.is_empty() {
+        return None;
+    }
+    tsumugi_sys::fs::canonicalize(private.join(relative)).ok()
+}
+
 fn dot_git(dir: &Path) -> Option<PathBuf> {
     dir.ancestors()
         .map(|ancestor| ancestor.join(".git"))
@@ -151,6 +163,20 @@ pub struct RepositoryStamp {
     head: (String, Option<FileStamp>),
     packed_refs: Option<FileStamp>,
     branch: Option<FileStamp>,
+}
+
+impl RepositoryStamp {
+    pub(crate) fn is_in(&self, repository: &Path) -> bool {
+        tsumugi_sys::fs::canonicalize(&self.common_dir).is_ok_and(|common| common == repository)
+    }
+
+    pub(crate) fn patch_config_files(&self) -> [PathBuf; 3] {
+        [
+            self.common_dir.join("info/attributes"),
+            self.common_dir.join("config"),
+            self.git_dir.join("config.worktree"),
+        ]
+    }
 }
 
 pub fn repository_stamp(dir: &Path) -> Option<RepositoryStamp> {
