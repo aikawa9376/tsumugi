@@ -18,9 +18,9 @@ use tsumugi_model::{Agent, Session};
 use tsumugi_net::{Channel, Remote};
 use tsumugi_protocol::client::Frames;
 use tsumugi_protocol::{
-    Account, Answer, Ask, Change, CommandsSight, DetailsChange, Event, Hello, KEEP_FILE,
-    MAX_KEPT_FILE_BYTES, MutationStamp, MutationState, PERMISSION_ANSWER, PHONE_LOGIN,
-    PROFILE_USAGE, PermissionAnswer, PhoneLoginAsk, PromptChange, QUESTION_ANSWER,
+    Account, Answer, Ask, Change, CommandsSight, DISPLAY_WATCH_BARRIER, DetailsChange, Event,
+    Hello, KEEP_FILE, MAX_KEPT_FILE_BYTES, MutationStamp, MutationState, PERMISSION_ANSWER,
+    PHONE_LOGIN, PROFILE_USAGE, PermissionAnswer, PhoneLoginAsk, PromptChange, QUESTION_ANSWER,
     QUESTIONS_ANSWER, QUEUE_NOW, QuestionAnswer, QuestionReply, RemoteInfo, Request,
     SESSION_STATES, SPOKEN, Seq, SessionState, Sight, Version, WorkSnapshot, agree, decode, encode,
 };
@@ -747,15 +747,18 @@ pub(crate) async fn watch_with_mode(
     if notifications_only && work.version >= SESSION_STATES {
         return watch_session_states(&mut work, |shown| tell(shown, 0)).await;
     }
-    watch_patches(&mut work, views, notifications_only, tell).await
+    watch_patches(&mut work, &hello.speaks, views, notifications_only, tell).await
 }
 
 async fn watch_patches(
     work: &mut Work<impl AsyncRead + Unpin, impl AsyncWrite + Unpin>,
+    speaks: &[Version],
     views: Views,
     notifications_only: bool,
     mut tell: impl FnMut(Option<&mut Shown>, u64),
 ) -> LinkError {
+    let supports_barrier =
+        work.version >= DISPLAY_WATCH_BARRIER && speaks.contains(&DISPLAY_WATCH_BARRIER);
     let Views {
         mut selection,
         mut usage,
@@ -809,7 +812,7 @@ async fn watch_patches(
                 barrier.pending = None;
                 probe = phase.foreground;
                 if phase.foreground {
-                    if work.version < tsumugi_protocol::DISPLAY_WATCH_BARRIER {
+                    if !supports_barrier {
                         return LinkError::Lost("the work host needs a fresh display watch".into());
                     }
                     shown.session = selection.borrow_and_update().clone();
@@ -1620,11 +1623,20 @@ mod tests {
     #[tokio::test]
     async fn a_retained_display_restores_sight_and_catches_up_on_the_same_stream() {
         use tokio::sync::{mpsc, watch};
-        // Older hosts fall back to a fresh watch when they cannot acknowledge a resume.
-        for version in [
-            tsumugi_protocol::BOT_EDIT_CHECKED,
-            tsumugi_protocol::DISPLAY_WATCH_BARRIER,
-        ] {
+        use tsumugi_protocol::{BOT_EDIT_CHECKED, OBSIDIAN_VAULT};
+
+        let cases: &[(&[Version], bool)] = &[
+            (&[BOT_EDIT_CHECKED], false),
+            (&[BOT_EDIT_CHECKED, OBSIDIAN_VAULT], false),
+            (&[BOT_EDIT_CHECKED, DISPLAY_WATCH_BARRIER], true),
+            (
+                &[BOT_EDIT_CHECKED, DISPLAY_WATCH_BARRIER, OBSIDIAN_VAULT],
+                true,
+            ),
+        ];
+        for &(speaks, supports_barrier) in cases {
+            let version = versions(SPOKEN, speaks).unwrap();
+            assert_eq!(Some(version), speaks.last().copied());
             let (app, host) = tokio::io::duplex(16_384);
             let (read, requests) = tokio::io::split(app);
             let mut work = Work {
@@ -1642,6 +1654,7 @@ mod tests {
             let app = tokio::spawn(async move {
                 watch_patches(
                     &mut work,
+                    speaks,
                     Views {
                         selection,
                         usage,
@@ -1688,10 +1701,10 @@ mod tests {
                     foreground: true,
                     revision: 2,
                 });
-                if version < tsumugi_protocol::DISPLAY_WATCH_BARRIER {
+                if !supports_barrier {
                     assert!(
                         requests.next().await.unwrap().is_none(),
-                        "an older host gets a fresh stream"
+                        "a host advertising {speaks:?} needs a fresh stream"
                     );
                     assert!(app.await.unwrap().passing());
                     return;

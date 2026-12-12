@@ -573,8 +573,9 @@ app catches up through patches and confirms it has the host's current
 sequence using a [display watch barrier](work-protocol.md#the-work-as-a-window-shows-it).
 A sequence gap, including a missing final patch, requires a fresh snapshot.
 An expired or lost connection, a changed machine or network, or a stream
-that cannot confirm it has caught up requires a fresh watch. With work
-protocols older than 51, the display reconnects on return. While disconnected,
+that cannot confirm it has caught up requires a fresh watch. The display also
+reconnects on return if the host does not advertise the display watch barrier
+or the agreed protocol is older than 51. While disconnected,
 the app shows the work it last received and how long ago that was. Sending
 is available once the foreground view is current.
 
