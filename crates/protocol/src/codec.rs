@@ -733,6 +733,7 @@ mod tests {
             model: None,
         });
         round_trips(Ask::EditBot {
+            was: None,
             id: "b1".into(),
             name: "Reviewer".into(),
             description: String::new(),
@@ -898,6 +899,32 @@ mod tests {
                 requester: None,
             }],
         });
+    }
+
+    #[test]
+    fn checked_bot_edits_keep_the_baseline_optional_on_the_wire() {
+        use crate::Ask;
+        let old = serde_json::json!({
+            "type": "edit_bot", "id": "bot", "name": "New", "description": ""
+        });
+        let plain: Ask = serde_json::from_value(old.clone()).unwrap();
+        assert_eq!(serde_json::to_value(plain).unwrap(), old);
+        let checked = Ask::EditBot {
+            id: "bot".into(),
+            name: "New".into(),
+            description: String::new(),
+            role: None,
+            profile: None,
+            model: None,
+            was: Some(crate::BotBasics {
+                name: "Before".into(),
+                description: "Kept".into(),
+                role: Some("reviewer".into()),
+                profile: Some("old-profile".into()),
+                model: Some("old-model".into()),
+            }),
+        };
+        round_trips(checked);
     }
 
     #[test]

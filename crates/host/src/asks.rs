@@ -223,19 +223,22 @@ async fn answer(watched: &Watched, judged: &watch::Sender<Judged>, ask: Ask) -> 
             role,
             profile,
             model,
-        } => {
-            let change = crate::delegation::store::BotChange {
-                name: Some(name),
-                description: Some(description),
-                role: Some(role),
-                profile: Some(profile),
-                model: Some(model),
-            };
-            crate::bots::change(watched, id, change)
-                .await
-                .map(|_| Answer::Done)
-                .map_err(|error| error.message)
-        }
+            was,
+        } => crate::bots::edit(
+            watched,
+            id,
+            tsumugi_protocol::BotBasics {
+                name,
+                description,
+                role,
+                profile,
+                model,
+            },
+            was,
+        )
+        .await
+        .map(|_| Answer::Done)
+        .map_err(|error| error.message),
         Ask::ReadBotChat { id } => crate::bots::has_chat(id)
             .await
             .map(|exists| Answer::BotHomeChat { exists })
@@ -258,7 +261,7 @@ async fn answer(watched: &Watched, judged: &watch::Sender<Judged>, ask: Ask) -> 
             .await
             .map(|()| Answer::Done)
             .map_err(|error| error.message),
-        Ask::ReadBotConnectors { project, bot } => crate::bots::named(project, bot)
+        Ask::ReadBotConnectors { project, bot } => crate::bots::editor_bot(project, bot)
             .await
             .map(|found| Answer::BotConnectors {
                 connectors: crate::connector_sign_in::read(
@@ -280,14 +283,17 @@ async fn answer(watched: &Watched, judged: &watch::Sender<Judged>, ask: Ask) -> 
             id,
             fresh: true,
             force,
-        } => crate::bots::chat::new_chat(watched, id, None, force)
-            .await
-            .map(|asked| match asked {
-                NewChat::Opened(_) => Answer::Done,
-                NewChat::Reserved => Answer::BotChatReserved,
-                NewChat::Waits(what) => Answer::BotChatWaits { what },
-            })
-            .map_err(|error| error.message),
+        } => match crate::bots::chat::new_chat(watched, id, None, force).await {
+            Ok(NewChat::Opened(_)) => Ok(Answer::Done),
+            Ok(NewChat::Reserved) => Ok(Answer::BotChatReserved),
+            Ok(NewChat::Waits(what)) => Ok(Answer::BotChatWaits { what }),
+            Err(error) if error.code == crate::delegation::Code::Unconfirmed => {
+                Ok(Answer::Unconfirmed {
+                    text: error.message,
+                })
+            }
+            Err(error) => Err(error.message),
+        },
         Ask::OpenBotChat { id, .. } => crate::bots::open_chat(watched, id, false, None)
             .await
             .map(|_| Answer::Done)

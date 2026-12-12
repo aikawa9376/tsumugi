@@ -17,6 +17,7 @@ pub(crate) const CWD: &str = "tsumugi.cwd";
 /// The worktree a session's agent moved to and works in, which the session
 /// is placed in instead of the directory it started in.
 pub(crate) const HERE: &str = "tsumugi.here";
+const HOME_CHAT: &str = "tsumugi.home-chat";
 const STARTED: &str = "tsumugi.started";
 /// The file a Neovim was started on.
 const FILE: &str = "tsumugi.file";
@@ -155,6 +156,7 @@ pub fn read_any_environment(session: &tsumugi_term::Session) -> Option<Kept> {
                 restored_from: tags::value(t, RESTORED),
                 rest: None,
                 exit: None,
+                home_chat: tags::value(t, HOME_CHAT),
                 requester: None,
             }))
         }
@@ -226,6 +228,10 @@ pub fn agent_tags(
     ));
     out.extend(tags::tagged(KIND, agent.key()));
     out
+}
+
+pub(crate) fn home_chat_tags(bot: &str) -> Vec<String> {
+    tags::tagged(HOME_CHAT, bot)
 }
 
 /// The tag saying a session's agent works in `dir`.
@@ -332,6 +338,28 @@ mod tests {
             .build()
             .unwrap()
             .block_on(crate::environment::run(Some(environment), async { f() }))
+    }
+
+    #[test]
+    fn home_chat_identity_comes_from_its_launch_and_not_its_directory() {
+        in_test_environment(|| {
+            for bot in [Some("bot-id".to_owned()), None] {
+                let launch = resolve(
+                    &crate::settings::Settings::default(),
+                    StartRequest {
+                        cwd: "/projects/project/bots/bot-id".into(),
+                        home_chat: bot.clone(),
+                        ..Default::default()
+                    },
+                    std::path::Path::new("/tsumugi"),
+                )
+                .unwrap();
+                let Some(Kept::Agent(session)) = read(&kept(42, launch.spawn.tags)) else {
+                    panic!("an agent session");
+                };
+                assert_eq!(session.home_chat, bot);
+            }
+        });
     }
 
     #[test]

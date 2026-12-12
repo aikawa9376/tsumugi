@@ -120,6 +120,8 @@ pub const BOT_CONNECTORS: Version = Version(48);
 /// Chat that runs or would be resumed. A client does not send it to a host
 /// that does not speak it, which could not read it.
 pub const BOT_HOME_CHAT: Version = Version(49);
+/// The first work protocol that checks the baseline of a bot edit.
+pub const BOT_EDIT_CHECKED: Version = Version(50);
 
 /// The versions this build speaks, oldest first.
 pub const SPOKEN: &[Version] = &[
@@ -153,6 +155,7 @@ pub const SPOKEN: &[Version] = &[
     PULL_REQUEST_COMMENTS,
     BOT_CONNECTORS,
     BOT_HOME_CHAT,
+    BOT_EDIT_CHECKED,
 ];
 
 /// The version two peers work in: the newest both speak, or none.
@@ -465,7 +468,8 @@ fn readiness_and_worktree_pins_extend_the_consumption_protocol() {
         PULL_REQUEST_HANDOFF,
         PULL_REQUEST_COMMENTS,
         BOT_CONNECTORS,
-        BOT_HOME_CHAT
+        BOT_HOME_CHAT,
+        BOT_EDIT_CHECKED,
     ]));
     let consumption = &[BOT_SCHEDULE, SESSION_USAGE];
     assert_eq!(agree(SPOKEN, consumption), Some(SESSION_USAGE));
@@ -483,5 +487,7 @@ fn readiness_and_worktree_pins_extend_the_consumption_protocol() {
     assert_eq!(BOT_CONNECTORS, Version(48));
     assert_eq!(BOT_HOME_CHAT, Version(49));
     assert_eq!(agree(SPOKEN, &[BOT_CONNECTORS]), Some(BOT_CONNECTORS));
-    assert_eq!(agree(SPOKEN, SPOKEN), Some(BOT_HOME_CHAT));
+    assert_eq!(agree(SPOKEN, &[BOT_HOME_CHAT]), Some(BOT_HOME_CHAT));
+    assert_eq!(BOT_EDIT_CHECKED, Version(50));
+    assert_eq!(agree(SPOKEN, SPOKEN), Some(BOT_EDIT_CHECKED));
 }

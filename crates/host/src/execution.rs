@@ -86,6 +86,8 @@ pub struct StartRequest {
     pub persona: Option<String>,
     /// Directories it may write though it is kept read-only: a bot's home.
     pub writable: Vec<PathBuf>,
+    /// The bot this launch opens a Home Chat for.
+    pub home_chat: Option<String>,
     /// The connectors of the bot it starts as, whose servers it is given.
     pub connectors: Option<BotConnectors>,
 }
@@ -462,6 +464,9 @@ pub fn resolve(
         &context.profile,
         context.home.as_deref(),
     ));
+    if let Some(bot) = &request.home_chat {
+        tags.extend(sessions::home_chat_tags(bot));
+    }
     tags.extend(sessions::editor_tags(&env));
     tags.extend(crate::environment::tags());
     if let Some(delegation) = &request.delegation {

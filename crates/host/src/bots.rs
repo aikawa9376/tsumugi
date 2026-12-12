@@ -26,9 +26,27 @@ pub(crate) fn homed(project: &mut Project, projects: &Path) {
 
 /// The bot of `id` with its home filled in.
 pub(crate) async fn known(id: String) -> crate::delegation::Result<Bot> {
-    let mut bot = with_store(&root(), move |store| store.bot(&id)).await?;
+    with_store(&root(), move |store| store.bot(&id))
+        .await
+        .map(at_home)
+}
+
+fn at_home(mut bot: Bot) -> Bot {
     bot.home = bot::home(&crate::projects::projects_root(), &bot.project, &bot.id);
-    Ok(bot)
+    bot
+}
+
+/// A bot whose project still allows a new Home Chat.
+pub(crate) async fn active(id: String) -> crate::delegation::Result<Bot> {
+    with_store(&root(), move |store| {
+        let bot = store.bot(&id)?;
+        if store.project(&bot.project)?.archived {
+            return Err(Error::new(Code::Refused, "This bot's project is archived"));
+        }
+        Ok(bot)
+    })
+    .await
+    .map(at_home)
 }
 
 /// The bot `selector` names in the project `project` names, homed.
@@ -139,6 +157,51 @@ pub(crate) async fn change(
     let changed = with_store(&root(), move |store| store.change_bot(&id, change)).await?;
     published(watched).await?;
     known(changed.id).await
+}
+
+/// Save a bot from an editor, comparing the baseline inside the write.
+pub(crate) async fn edit(
+    watched: &Watched,
+    id: String,
+    after: tsumugi_protocol::BotBasics,
+    was: Option<tsumugi_protocol::BotBasics>,
+) -> crate::delegation::Result<()> {
+    let change = BotChange {
+        name: was
+            .as_ref()
+            .is_none_or(|b| b.name != after.name)
+            .then_some(after.name),
+        description: was
+            .as_ref()
+            .is_none_or(|b| b.description != after.description)
+            .then_some(after.description),
+        role: was
+            .as_ref()
+            .is_none_or(|b| b.role != after.role)
+            .then_some(after.role),
+        profile: was
+            .as_ref()
+            .is_none_or(|b| b.profile != after.profile)
+            .then_some(after.profile),
+        model: was
+            .as_ref()
+            .is_none_or(|b| b.model != after.model)
+            .then_some(after.model),
+    };
+    if was.is_none() {
+        return self::change(watched, id, change).await.map(|_| ());
+    }
+    if let Some(profile) = &change.profile {
+        refuse_profile(profile.as_deref())?;
+    }
+    with_store(&root(), move |store| {
+        store.change_bot_checked(&id, change, was.as_ref())
+    })
+    .await?;
+    if let Err(error) = published(watched).await {
+        tracing::warn!(%error, "cannot publish the saved bot edit");
+    }
+    Ok(())
 }
 
 /// Keep the bot of `id` no more, and remove its home with its soul and its
@@ -295,6 +358,13 @@ fn addressed(store: &Store, project: &str, id: &str) -> crate::delegation::Resul
     Ok(bot)
 }
 
+/// Read an exact address from the bot editor.
+pub(crate) async fn editor_bot(project: String, id: String) -> crate::delegation::Result<Bot> {
+    with_store(&root(), move |store| addressed(store, &project, &id))
+        .await
+        .map(at_home)
+}
+
 /// External clients keep a stable address even when the Home Chat resumes.
 pub(crate) async fn enter_chat(
     watched: &Watched,
@@ -302,7 +372,37 @@ pub(crate) async fn enter_chat(
     id: String,
 ) -> crate::delegation::Result<ChatSession> {
     let bot = with_store(&root(), move |store| addressed(store, &project, &id)).await?;
-    Ok(open_chat(watched, bot.id, false, None).await?.session)
+    let opened = open_chat(watched, bot.id.clone(), false, None).await?;
+    if matches!(opened.chat, Chat::Running(_))
+        && let Some(terminal) = opened.session.terminal
+    {
+        // A Home Chat from before this tag was kept gets its address when
+        // the host returns it as the Home Chat the caller explicitly opened.
+        let id = crate::sessions::hex(terminal);
+        let tagged = watched
+            .host()
+            .work()
+            .tree()
+            .sessions()
+            .iter()
+            .any(|session| {
+                session.id == id && session.home_chat.as_deref() == Some(bot.id.as_str())
+            });
+        if !tagged {
+            match crate::daemon::daemon()
+                .tag(
+                    terminal,
+                    crate::sessions::home_chat_tags(&bot.id),
+                    Vec::new(),
+                )
+                .await
+            {
+                Ok(()) => watched.relist(),
+                Err(error) => tracing::warn!(%error, "cannot keep the opened Home Chat's identity"),
+            }
+        }
+    }
+    Ok(opened.session)
 }
 
 /// The records among `records` that ran in `bot`'s home.
@@ -381,7 +481,11 @@ pub(crate) async fn open_chat(
 ) -> crate::delegation::Result<Opened> {
     static OPENING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
     let _opening = OPENING.lock().await;
-    let bot = known(id).await?;
+    let bot = if fresh {
+        active(id).await?
+    } else {
+        known(id).await?
+    };
     if let Err(error) = furnish(&bot) {
         return Err(Error::new(
             Code::Refused,
@@ -441,6 +545,7 @@ pub(crate) async fn open_chat(
         }
     };
     request.name = bot.name.clone();
+    request.home_chat = Some(bot.id.clone());
     request.name_given = true;
     let mut persona = persona_with(
         &bot,
@@ -471,7 +576,14 @@ pub(crate) async fn open_chat(
     };
     let started = crate::starting::start(host, &settings, opener, place, request)
         .await
-        .map_err(|failure| Error::new(Code::Refused, failure.message))?;
+        .map_err(|failure| {
+            let code = if failure.stage == crate::starting::Stage::MayHaveRun {
+                Code::Unconfirmed
+            } else {
+                Code::Refused
+            };
+            Error::new(code, failure.message)
+        })?;
     watched.relist();
     let session = ChatSession {
         id: started.recorded.id,

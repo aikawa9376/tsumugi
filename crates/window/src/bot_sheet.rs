@@ -170,6 +170,7 @@ fn Sheet(asked: tsumugi_core::overlay::BotSheet) -> Element {
             });
             let asked = if made {
                 Ask::EditBot {
+                    was: None,
                     id: id(),
                     name: name(),
                     description: description(),

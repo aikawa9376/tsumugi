@@ -13,6 +13,28 @@ use crate::{DraftChanges, Drafts, HostPath};
 /// the size a change is admitted at.
 pub const MAX_KEPT_FILE_BYTES: u32 = 750 * 1024;
 
+/// The editable fields of a bot, without its identity or other settings.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BotBasics {
+    pub name: String,
+    pub description: String,
+    pub role: Option<String>,
+    pub profile: Option<String>,
+    pub model: Option<String>,
+}
+
+impl From<&tsumugi_model::bot::Bot> for BotBasics {
+    fn from(bot: &tsumugi_model::bot::Bot) -> Self {
+        Self {
+            name: bot.name.clone(),
+            description: bot.description.clone(),
+            role: bot.role.clone(),
+            profile: bot.profile.clone(),
+            model: bot.model.clone(),
+        }
+    }
+}
+
 /// What is asked of the work host.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
@@ -247,6 +269,9 @@ pub enum Ask {
         profile: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         model: Option<String>,
+        /// The fields as read when the editor opened.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        was: Option<BotBasics>,
     },
     /// Turn the connector `connector` on or off for the bot of `id`.
     SetBotConnector {

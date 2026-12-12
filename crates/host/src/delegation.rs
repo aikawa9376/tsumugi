@@ -117,6 +117,8 @@ pub enum Code {
     Invalid,
     NotFound,
     Refused,
+    /// Work was sent and its outcome could not be confirmed.
+    Unconfirmed,
     /// A newer tsumugi has written the state.
     Unsupported,
     Storage,
