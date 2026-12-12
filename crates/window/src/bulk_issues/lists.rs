@@ -56,6 +56,11 @@ pub(crate) fn tree_rows(
             Issue::from(issue),
         ));
     }
+    let checked_group = checked_group.filter(|group| {
+        view.selected
+            .as_ref()
+            .is_none_or(|row| row.environment() == &group.environment)
+    });
     let group = checked_group.cloned().or_else(|| {
         let selected = view.selected.as_ref()?;
         if let Some((_, group, _)) = ordered.iter().find(|(item, ..)| *item == selected) {
@@ -260,6 +265,44 @@ impl SheetList {
         }
     }
 
+    pub(super) fn move_cursor(
+        &self,
+        issues: &[LocalIssue],
+        selection: &Selection,
+        down: bool,
+    ) -> Option<String> {
+        let checked = self.group.as_ref().is_some_and(|group| {
+            self.rows
+                .iter()
+                .any(|row| selection.contains(group, &row.id))
+        });
+        let visible: Vec<_> = if checked {
+            self.rows.iter().map(|issue| issue.id.as_str()).collect()
+        } else {
+            issues
+                .iter()
+                .filter(|issue| !issue.hidden)
+                .map(|issue| issue.id.as_str())
+                .collect()
+        };
+        let at = visible
+            .iter()
+            .position(|id| Some(*id) == self.cursor.as_deref());
+        let next = match (down, at) {
+            (true, Some(at)) => at + 1,
+            (false, Some(at)) => at.checked_sub(1)?,
+            (true, None) => 0,
+            (false, None) => visible.len().checked_sub(1)?,
+        };
+        visible.get(next).map(|id| (*id).to_owned())
+    }
+
+    pub(super) fn toggle_cursor(&self, selection: &mut Selection) {
+        if let (Some(group), Some(id)) = (&self.cursor_group, &self.cursor) {
+            selection.toggle(group, id);
+        }
+    }
+
     pub fn reconcile(&self, selection: Signal<Selection>) {
         reconcile(selection, self.group.as_ref(), &self.rows);
     }
@@ -308,26 +351,12 @@ pub(crate) fn SheetKeys(
         event.stop_propagation();
         match action {
             KeyAction::Next | KeyAction::Previous => {
-                let visible: Vec<_> = issues.iter().filter(|issue| !issue.hidden).collect();
-                if let Some(at) = visible
-                    .iter()
-                    .position(|issue| Some(&issue.id) == list.cursor.as_ref())
-                {
-                    let next = if action == KeyAction::Next {
-                        at + 1
-                    } else {
-                        at.saturating_sub(1)
-                    };
-                    if let Some(issue) = visible.get(next) {
-                        cursor.set(Some(issue.id.clone()));
-                    }
+                let next = list.move_cursor(&issues, &selection.peek(), action == KeyAction::Next);
+                if let Some(next) = next {
+                    cursor.set(Some(next));
                 }
             }
-            KeyAction::Toggle => {
-                if let (Some(group), Some(id)) = (list.cursor_group, list.cursor) {
-                    selection.write().toggle(&group, &id);
-                }
-            }
+            KeyAction::Toggle => list.toggle_cursor(&mut selection.write()),
             KeyAction::All => {
                 if let Some(group) = list.group {
                     selection.write().select_all(&group, &list.rows);

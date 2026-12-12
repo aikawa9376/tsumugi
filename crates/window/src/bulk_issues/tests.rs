@@ -266,46 +266,71 @@ fn the_sheet_groups_project_tasks_and_directory_issues_even_when_the_list_interl
 }
 
 #[test]
-fn keyboard_motion_in_the_sheet_keeps_checked_issues_across_other_groups() {
-    use crate::bulk_issues::SheetList;
-
+fn sheet_keys_skip_other_groups_and_toggle_three_checked_issues_down_to_two() {
     let machine = environment("work");
-    let expected_group = project("work", "api");
+    let api = project("work", "api");
+    let web = project("work", "web");
     let issues = [
         local(1, State::Open, Some("api"), "/api/one"),
         local(2, State::Open, Some("web"), "/web/two"),
         local(3, State::Open, Some("api"), "/api/three"),
+        local(4, State::Open, Some("web"), "/web/four"),
+        local(5, State::Open, Some("api"), "/api/five"),
     ];
+    let mut cursor = None;
     let mut selection = Selection::default();
-    selection.toggle(&expected_group, "id-1");
+    let mut press = |keys: &str| {
+        for key in keys.chars() {
+            let list = super::SheetList::new(&machine, cursor.clone(), &issues, selection.group());
+            let action = key_action(
+                &Key::new(&key.to_string()),
+                true,
+                list.group.is_some(),
+                list.cursor.is_some(),
+                !selection.is_empty(),
+            );
+            match action {
+                Some(KeyAction::Toggle) => list.toggle_cursor(&mut selection),
+                Some(KeyAction::Next | KeyAction::Previous) => {
+                    if let Some(next) =
+                        list.move_cursor(&issues, &selection, action == Some(KeyAction::Next))
+                    {
+                        cursor = Some(next);
+                    }
+                }
+                _ => panic!("unexpected key {key:?}"),
+            }
+        }
+        selection.clone()
+    };
 
-    let between = SheetList::new(&machine, Some("id-2".into()), &issues, selection.group());
-    selection.reconcile(between.group.as_ref(), &between.rows);
-    assert_eq!(between.cursor.as_deref(), Some("id-2"));
-    assert!(selection.contains(&expected_group, "id-1"));
-    assert_eq!(between.group.as_ref(), Some(&expected_group));
+    let three = press(" j j ");
+    let api_rows = super::SheetList::new(&machine, None, &issues, Some(&api)).rows;
+    assert_eq!(numbers(&three.ordered(&api, &api_rows)), "#1、#3、#5");
+    let two = press("k ");
+    assert_eq!(numbers(&two.ordered(&api, &api_rows)), "#1、#5");
 
-    let end = SheetList::new(&machine, Some("id-3".into()), &issues, selection.group());
-    selection.reconcile(end.group.as_ref(), &end.rows);
-    selection.toggle(&expected_group, "id-3");
-    assert_eq!(
-        numbers(&selection.ordered(&expected_group, &end.rows)),
-        "#1、#3"
-    );
-
-    let web = project("work", "web");
-    let other = SheetList::new(&machine, Some("id-2".into()), &issues, selection.group());
-    assert_eq!(other.cursor_group.as_ref(), Some(&web));
-    selection.toggle(other.cursor_group.as_ref().unwrap(), "id-2");
-    assert!(selection.ordered(&expected_group, &end.rows).is_empty());
-    assert!(selection.contains(&web, "id-2"));
+    let other = super::SheetList::new(&machine, Some("id-2".into()), &issues, two.group());
+    let mut changed = two;
+    other.toggle_cursor(&mut changed);
+    assert!(changed.ordered(&api, &api_rows).is_empty());
+    assert!(changed.contains(&web, "id-2"));
 }
 
 #[test]
 fn keyboard_motion_in_the_tree_keeps_checked_tasks_across_unrelated_rows() {
-    use tsumugi_core::{msg::Msg, state::ViewState, update::step};
-    use tsumugi_model::{SessionId, testing::project as build_project};
-    use tsumugi_protocol::{Event, testing::snapshot};
+    use tsumugi_core::{
+        actions::Action, console::Probe, content::Area, effect::Effect, msg::Msg, state::ViewState,
+        update::step,
+    };
+    use tsumugi_model::{
+        SessionId,
+        testing::{project as build_project, session},
+    };
+    use tsumugi_protocol::{
+        Event,
+        testing::{listed, snapshot},
+    };
 
     let mut state = ViewState::default();
     let environment = state.hosts.environment.clone();
@@ -330,29 +355,92 @@ fn keyboard_motion_in_the_tree_keeps_checked_tasks_across_unrelated_rows() {
             })),
         },
     );
-    let rows = state.tree.rows();
+    let rows = state.tree.rows().to_vec();
     let position = |item| rows.iter().position(|candidate| candidate == item).unwrap();
-    assert!(position(&started_row) < position(&between_row));
-    assert!(position(&between_row) < position(&open_row));
+    let first_index = position(&started_row);
+    let last_index = position(&open_row);
+    assert!(first_index < position(&between_row));
+    assert!(position(&between_row) < last_index);
 
     let mut selection = Selection::default();
+    step(&mut state, Msg::Focus(Area::Sidebar));
     step(&mut state, Msg::TreeCursor(started_row.clone()));
     let first = super::tree_rows(&state.tree, &state.hosts, selection.group());
     let (group, issue) = &first.items[&started_row];
     selection.toggle(group, &issue.id);
 
-    step(&mut state, Msg::TreeCursor(between_row));
-    let between = super::tree_rows(&state.tree, &state.hosts, selection.group());
-    selection.reconcile(between.group.as_ref(), &between.rows);
-    assert!(selection.contains(group, &issue.id));
-    assert_eq!(between.group.as_ref(), Some(group));
-
-    step(&mut state, Msg::TreeCursor(open_row.clone()));
+    for row in &rows[first_index + 1..=last_index] {
+        let effects = step(
+            &mut state,
+            Msg::Key {
+                key: Key::new("j"),
+                probe: Box::new(Probe::default()),
+            },
+        );
+        let (action, key) = effects
+            .into_iter()
+            .find_map(|effect| match effect {
+                Effect::PerformKey(action, key) => Some((action, key)),
+                _ => None,
+            })
+            .unwrap();
+        assert_eq!(action, Action::CursorDown);
+        step(
+            &mut state,
+            Msg::Perform {
+                action,
+                key: Some(key),
+                probe: Box::new(Probe::default()),
+            },
+        );
+        assert_eq!(state.tree.selected.as_ref(), Some(row));
+        let between = super::tree_rows(&state.tree, &state.hosts, selection.group());
+        selection.reconcile(between.group.as_ref(), &between.rows);
+        assert!(selection.contains(group, &issue.id));
+        assert_eq!(between.group.as_ref(), Some(group));
+    }
     let end = super::tree_rows(&state.tree, &state.hosts, selection.group());
-    selection.reconcile(end.group.as_ref(), &end.rows);
     let (group, issue) = &end.items[&open_row];
     selection.toggle(group, &issue.id);
     assert_eq!(numbers(&selection.ordered(group, &end.rows)), "#1、#3");
+
+    use tsumugi_core::tree::nav::ProjectPart;
+    state.tree.folds.set(
+        &Item::ProjectPart(environment.clone(), "api".into(), ProjectPart::Issues),
+        false,
+    );
+    step(&mut state, Msg::TreeCursor(started_row));
+    let folded = super::tree_rows(&state.tree, &state.hosts, selection.group());
+    selection.reconcile(folded.group.as_ref(), &folded.rows);
+    assert_eq!(numbers(&selection.ordered(group, &folded.rows)), "#1");
+
+    let another = tsumugi_model::EnvironmentId::new("another");
+    step(
+        &mut state,
+        Msg::EnvironmentOpened {
+            environment: another.clone(),
+            name: "Another".into(),
+        },
+    );
+    step(
+        &mut state,
+        Msg::Host {
+            environment: another.clone(),
+            event: Event::from(
+                snapshot().listed(
+                    listed()
+                        .session(session("away").cwd("/elsewhere"))
+                        .repo("/elsewhere"),
+                ),
+            ),
+        },
+    );
+    let remote_workspace = Item::Workspace(another, "/elsewhere".into());
+    assert!(state.tree.rows().contains(&remote_workspace));
+    step(&mut state, Msg::TreeCursor(remote_workspace));
+    let other = super::tree_rows(&state.tree, &state.hosts, selection.group());
+    selection.reconcile(other.group.as_ref(), &other.rows);
+    assert!(selection.is_empty());
 }
 
 #[test]
