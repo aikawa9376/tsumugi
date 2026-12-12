@@ -325,6 +325,12 @@ async fn answer(watched: &Watched, judged: &watch::Sender<Judged>, ask: Ask) -> 
                 },
             })
             .map_err(|error| error.message),
+        Ask::ReadObsidianVault => crate::obsidian_vault::read()
+            .await
+            .map(|vault| Answer::ObsidianVault { vault }),
+        Ask::SetObsidianVault { edit } => crate::obsidian_vault::set(edit)
+            .await
+            .map(|vault| Answer::ObsidianVault { vault }),
         Ask::PathEntries { root, typed } => crate::completion::read(root, typed)
             .await
             .map(|entries| Answer::PathEntries { entries }),

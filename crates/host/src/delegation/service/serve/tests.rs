@@ -186,6 +186,64 @@ fn request(credential: &str, command: Command) -> Request {
 }
 
 #[tokio::test]
+async fn obsidian_vault_dispatch_checks_session_credentials_and_reads_the_current_environment() {
+    use crate::environment::{Environment, run};
+    use tsumugi_protocol::{Answer, Ask, ObsidianVaultEdit, ObsidianVaultStatus as Status};
+
+    let (dir, context, _, _) = super::super::fixtures::conversation_watch("bot");
+    let (_, original) = credentialed(&context).await;
+    let (_, replacement) = credentialed(&context).await;
+    let environment = Environment::at("work", dir.path()).unwrap();
+    run(Some(environment), async {
+        let command = Command::ObsidianVault(protocol::ObsidianVault {
+            intent: protocol::VaultIntent::Read,
+        });
+        assert_eq!(
+            dispatch(&context, request("unauthenticated", command.clone()))
+                .await
+                .unwrap_err()
+                .code,
+            Code::Refused
+        );
+
+        let config = crate::paths::config_dir();
+        std::fs::create_dir_all(&config).unwrap();
+        let absent = dir.path().join("absent");
+        let kept = serde_json::json!({
+            "path": absent.join("Vault"),
+            "resolved": absent.join("Vault"),
+            "mount": { "point": absent, "source": [], "root": [], "kind": [], "id": null }
+        });
+        crate::config::write(&config.join("obsidian-vault.json"), &kept.to_string()).unwrap();
+        let asks = crate::asks::asks(
+            context.watched.clone(),
+            Arc::new(tokio::sync::watch::Sender::new(None)),
+        );
+        assert!(matches!(asks(Ask::ReadObsidianVault).await,
+            Answer::ObsidianVault { vault } if vault.path.is_some()
+                && matches!(vault.status, Status::Unmounted | Status::Unsupported)));
+        let first = dispatch(&context, request(&original, command.clone()))
+            .await
+            .unwrap();
+        assert!(matches!(
+            first["status"].as_str(),
+            Some("unmounted" | "unsupported")
+        ));
+        assert!(first.get("path").is_none());
+
+        assert!(
+            matches!(asks(Ask::SetObsidianVault { edit: ObsidianVaultEdit::Clear }).await,
+            Answer::ObsidianVault { vault } if vault.status == Status::Unset)
+        );
+        let later = dispatch(&context, request(&replacement, command))
+            .await
+            .unwrap();
+        assert_eq!(later, serde_json::json!({ "status": "unset" }));
+    })
+    .await;
+}
+
+#[tokio::test]
 async fn a_session_is_known_to_reach_mcp_by_a_command_that_is_no_hooks() {
     use crate::delegation::reach::{NoMcp, lacking};
     let (_dir, context, _, _) = super::super::fixtures::conversation_watch("lead");

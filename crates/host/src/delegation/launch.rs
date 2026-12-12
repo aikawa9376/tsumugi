@@ -273,6 +273,8 @@ When they point at such material loosely, as in \"check the conf link\" or \"see
 Keep a reference there with `add_resource` only when the user asks you to. \
 A resource listed as a `memo` is a Markdown note of the project the user writes; read it from its `target` path, and edit it only when the user asks you to. \
 \n\n\
+If the user explicitly asks to save to or read from Obsidian without specifying a vault or destination, call `obsidian_vault` with the requested intent each time. Use the returned path with your existing filesystem permissions and follow the vault's naming and layout. If the lookup cannot resolve the vault, report its status and stop or ask the user for a vault. Use any vault the user specifies directly. \
+\n\n\
 Where the user set a gate command for the repository, do not run the full check yourself: commit, then call `request_gate`, which runs it once at a time on the work host and answers with whether your commit passes. \
 \n\n\
 When the task you were given is done, or you have handed what is left of it to another session, do not just stop and wait: give the user a summary of where things stand — what was done, what is left and where it went — then ask the user whether to close this session, with your own tool for asking the user a question if you have one, otherwise in plain words at the end of your answer. \
@@ -327,6 +329,19 @@ mod tests {
         );
         assert!(told.contains("sudo"), "{told}");
         assert!(told.contains("`exit`"), "{told}");
+    }
+
+    #[test]
+    fn obsidian_vault_lookup_is_only_for_an_explicit_request_without_a_vault() {
+        for scratch in [false, true] {
+            let told = instructions(Path::new("/bin/tsumugi"), scratch, false);
+            assert!(told.contains("`obsidian_vault`"), "{told}");
+            assert!(
+                told.contains("explicitly asks to save to or read from Obsidian"),
+                "{told}"
+            );
+            assert!(told.contains("without specifying a vault"), "{told}");
+        }
     }
 
     #[test]

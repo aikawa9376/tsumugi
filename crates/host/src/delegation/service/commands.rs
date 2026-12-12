@@ -390,6 +390,13 @@ pub(super) async fn add_task_repository(
     Ok(serde_json::json!({"worktree": crate::projects::member_view(&member)}))
 }
 
+pub(super) async fn obsidian_vault(asked: protocol::ObsidianVault) -> Result<Value> {
+    let resolved = crate::obsidian_vault::lookup(asked.intent)
+        .await
+        .map_err(Error::storage)?;
+    answer(resolved)
+}
+
 /// What the user keeps in the project that holds `words`, each said to
 /// exist or not when it is a path on this machine.
 pub(super) async fn resources(

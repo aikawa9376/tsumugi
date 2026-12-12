@@ -36,6 +36,7 @@ mod details;
 mod leader;
 mod machines;
 mod neovim;
+pub(crate) mod obsidian;
 mod profiles;
 mod specimen;
 mod suggestions;
@@ -329,6 +330,18 @@ fn SettingsWindow(agents: AgentsWork, hosts: Signal<Hosts>) -> Element {
         .work(&edited.environment)
         .map(|work| work.profile_models.clone())
         .unwrap_or_default();
+    let obsidian_home = {
+        let hosts = hosts.read();
+        let host = hosts.get(&edited.environment);
+        let online =
+            remote().is_none_or(|status| status.phase == crate::link::RemotePhase::Connected);
+        (online && obsidian::supported(host.map(|host| &host.link))).then(|| {
+            host.and_then(|host| host.work.as_ref())
+                .and_then(|work| work.config.configured.as_ref())
+                .map(|config| config.home.clone())
+                .unwrap_or_default()
+        })
+    };
     // One scrolling pane shows every page, so it would keep the last one's
     // place.
     use_effect(move || {
@@ -398,7 +411,12 @@ fn SettingsWindow(agents: AgentsWork, hosts: Signal<Hosts>) -> Element {
                     match pane() {
                         Pane::Window => rsx! { WindowPane { now: now(), change } },
                         Pane::Details => rsx! { details::DetailsPane { now: now(), change } },
-                        Pane::General => rsx! { General { now: now(), change } },
+                        Pane::General => rsx! {
+                            General { now: now(), change }
+                            if let Some(home) = obsidian_home {
+                                obsidian::VaultEditor { home }
+                            }
+                        },
                         Pane::Appearance => rsx! { AppearancePane { now: now(), change } },
                         Pane::Console => rsx! { ConsolePanelPane { now: now(), change } },
                         Pane::Agents => rsx! {

@@ -147,6 +147,11 @@ fn tools() -> Vec<Value> {
             schemars::schema_for!(super::protocol::Resources),
         ),
         tool(
+            "obsidian_vault",
+            "Resolve the current default Obsidian Vault on the work machine. Call only when the user explicitly asks to save to or read from Obsidian without specifying a vault or destination. Use the matching intent. If the result has no path, report the status to the user and stop or ask them for a vault. This tool only resolves a folder reference.",
+            schemars::schema_for!(super::protocol::ObsidianVault),
+        ),
+        tool(
             "bots",
             "List the bots of your project, or of the `project` named: agents the project keeps with a name, a purpose and a memory of their own, each with its id, description, role, profile and model, its home with its SOUL.md and MEMORY.md, and the code of its Home Chat while one runs. Hand a bot a part of your work that fits its purpose: write to its Home Chat with `bot_chat`, or start a session as it with `start_session` and `bot`.",
             schemars::schema_for!(super::protocol::Bots),
@@ -446,6 +451,9 @@ fn command(name: &str, arguments: Value) -> std::result::Result<Command, String>
         "bot_chat" => Command::BotChat(serde_json::from_value(arguments).map_err(parsed)?),
         "bot_tidy" => Command::BotTidy(serde_json::from_value(arguments).map_err(parsed)?),
         "resources" => Command::Resources(serde_json::from_value(arguments).map_err(parsed)?),
+        "obsidian_vault" => {
+            Command::ObsidianVault(serde_json::from_value(arguments).map_err(parsed)?)
+        }
         "add_task_repository" => {
             Command::AddTaskRepository(serde_json::from_value(arguments).map_err(parsed)?)
         }
@@ -2099,6 +2107,22 @@ mod tests {
             .collect()
     }
 
+    #[test]
+    fn obsidian_vault_tool_requires_a_read_or_save_intent_and_is_read_only() {
+        for intent in ["read", "save"] {
+            let found = command("obsidian_vault", json!({ "intent": intent })).unwrap();
+            assert!(matches!(found, Command::ObsidianVault(_)));
+            assert!(!found.acts());
+        }
+        for args in [
+            json!({}),
+            json!({ "intent": "write" }),
+            json!({ "intent": "save", "path": "/override" }),
+        ] {
+            assert!(command("obsidian_vault", args).is_err());
+        }
+    }
+
     #[tokio::test]
     async fn every_session_has_the_same_tools_whoever_started_it() {
         let out = exchange(
@@ -2129,6 +2153,7 @@ mod tests {
                 "order_local_issue",
                 "add_task_repository",
                 "resources",
+                "obsidian_vault",
                 "bots",
                 "bot_chat",
                 "bot_tidy",

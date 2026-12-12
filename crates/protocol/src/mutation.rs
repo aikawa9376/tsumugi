@@ -31,6 +31,7 @@ impl Ask {
             Self::BrowserResult { .. }
                 | Self::TerminalHost
                 | Self::PathEntries { .. }
+                | Self::ReadObsidianVault
                 | Self::PastPreview { .. }
                 | Self::ReadBotTidy { .. }
                 | Self::ReadBotConnectors { .. }
@@ -73,4 +74,25 @@ impl Request {
             _ => false,
         }
     }
+}
+
+#[cfg(test)]
+#[test]
+fn obsidian_vault_selection_and_clear_are_mutations_but_reading_is_not() {
+    use crate::ObsidianVaultEdit;
+
+    let read = Ask::ReadObsidianVault;
+    let select = Ask::SetObsidianVault {
+        edit: ObsidianVaultEdit::Select {
+            path: "/work/My Vault".into(),
+        },
+    };
+    let clear = Ask::SetObsidianVault {
+        edit: ObsidianVaultEdit::Clear,
+    };
+    for (ask, mutates) in [(read, false), (select, true), (clear, true)] {
+        assert_eq!(ask.mutates(), mutates);
+        assert_eq!(crate::decode::<Ask>(&crate::encode(&ask)).unwrap(), ask);
+    }
+    assert!(crate::decode::<Ask>(r#"{"type":"set_obsidian_vault"}"#).is_err());
 }

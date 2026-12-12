@@ -896,6 +896,77 @@ mod tests {
         assert!(!carries_chat(&bot, &[past]), "set aside by a switch");
     }
 
+    #[tokio::test]
+    async fn obsidian_vault_phone_and_desktop_can_reach_the_same_bot_home_chat() {
+        use crate::delegation::store::NewSession;
+        use crate::environment::{Environment, run};
+        use std::sync::{Arc, Mutex};
+        use tsumugi_model::Agent;
+        use tsumugi_model::profile::ProfileId;
+        use tsumugi_protocol::{Answer, Ask, TerminalHostStanding, TreeChange, testing::listed};
+
+        let dir = tempfile::tempdir().unwrap();
+        let environment = Environment::at("work", dir.path()).unwrap();
+        run(Some(environment), async {
+            let (running, terminal_id) = with_store(&root(), |store| {
+                store.create_project("project-id", "API", "")?;
+                store.create_bot("bot-id", "project-id", "Reviewer", "", None, None)?;
+                let home = at_home(store.bot("bot-id")?).home;
+                let (id, _) = store.register(NewSession {
+                    parent: None,
+                    agent: Agent::Codex,
+                    profile: ProfileId::builtin(Agent::Codex),
+                    home: None,
+                    name: "Reviewer".into(),
+                    cwd: home,
+                    launch: crate::settings::Settings::default(),
+                    model: None,
+                    permissions: AgentPermissions::default(),
+                    started_ms: 1,
+                    name_given: false,
+                    code: None,
+                })?;
+                store.attach(id, 12, None)?;
+                Ok((id, crate::sessions::hex(12)))
+            })
+            .await
+            .unwrap();
+            let mut session = tsumugi_model::testing::session(&terminal_id)
+                .agent(Agent::Codex)
+                .build();
+            session.home_chat = Some("bot-id".into());
+            let mut host = crate::work::Host::default();
+            host.record([TreeChange::Listed {
+                listed: Box::new(listed().session(session).build()),
+            }]);
+            let watched = Watched::new(Arc::new(Mutex::new(host)), Arc::new(|_, _| {}));
+
+            let desktop = open_chat(&watched, "bot-id".into(), false, None)
+                .await
+                .unwrap();
+            assert_eq!(desktop.session.id, running);
+            assert_eq!(desktop.session.terminal, Some(12));
+
+            // This is the ask Android uses to obtain the target of its prompt.
+            let judged = Arc::new(tokio::sync::watch::Sender::new(Some(Ok(
+                TerminalHostStanding::Works,
+            ))));
+            let asks = crate::asks::asks(watched, judged);
+            let phone = asks(Ask::EnterBotChat {
+                project: "project-id".into(),
+                bot: "bot-id".into(),
+            })
+            .await;
+            assert_eq!(
+                phone,
+                Answer::BotChat {
+                    session: terminal_id
+                }
+            );
+        })
+        .await;
+    }
+
     #[test]
     fn an_external_address_requires_the_full_ids_of_a_bot_and_its_project() {
         let dir = tempfile::tempdir().unwrap();

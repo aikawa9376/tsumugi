@@ -317,6 +317,15 @@ impl Served {
                         }));
                         continue;
                     }
+                    if obsidian_vault_refused(&ask, negotiated) {
+                        let _ = out.send(encode(&Event::Answer {
+                            asked,
+                            answer: Answer::Failed {
+                                text: "The negotiated work protocol does not support the Obsidian Vault setting".into(),
+                            },
+                        }));
+                        continue;
+                    }
                     match *ask {
                         Ask::PhoneLogin(request) => {
                             let service = self.phone_login.clone();
@@ -526,6 +535,20 @@ fn pull_request_comments_refusal(
     }
 }
 
+fn obsidian_vault_refused(ask: &Ask, negotiated: Option<tsumugi_protocol::Version>) -> bool {
+    if negotiated.is_none_or(|version| version >= tsumugi_protocol::OBSIDIAN_VAULT) {
+        return false;
+    }
+    match ask {
+        Ask::ReadObsidianVault | Ask::SetObsidianVault { .. } => true,
+        Ask::Apply { request, .. } => match &**request {
+            Request::Ask { ask, .. } => obsidian_vault_refused(ask, negotiated),
+            _ => false,
+        },
+        _ => false,
+    }
+}
+
 fn requests_reviewers(ask: &Ask) -> bool {
     match ask {
         Ask::GitHubWrite {
@@ -543,6 +566,38 @@ fn requests_reviewers(ask: &Ask) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn obsidian_vault_asks_require_work_protocol_support_even_when_stamped() {
+        use tsumugi_protocol::{
+            BOT_EDIT_CHECKED, MutationStamp, OBSIDIAN_VAULT, ObsidianVaultEdit,
+        };
+
+        let set = Ask::SetObsidianVault {
+            edit: ObsidianVaultEdit::Clear,
+        };
+        let stamped = Ask::Apply {
+            stamp: MutationStamp {
+                instance: "host".into(),
+                work: "work".into(),
+                terminal: "term".into(),
+                epoch: 1,
+                id: "mutation".into(),
+            },
+            request: Box::new(Request::Ask {
+                asked: 1,
+                ask: Box::new(set.clone()),
+            }),
+        };
+        for ask in [Ask::ReadObsidianVault, set, stamped] {
+            assert!(obsidian_vault_refused(&ask, Some(BOT_EDIT_CHECKED)));
+            assert!(!obsidian_vault_refused(&ask, Some(OBSIDIAN_VAULT)));
+        }
+        assert!(!obsidian_vault_refused(
+            &Ask::ReadBotChat { id: "bot".into() },
+            Some(BOT_EDIT_CHECKED)
+        ));
+    }
 
     #[test]
     fn the_pull_request_hint_is_local_and_an_earlier_peer_cannot_claim_a_draft() {

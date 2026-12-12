@@ -70,6 +70,8 @@ pub enum Command {
     OrderLocalIssue(OrderLocalIssue),
     /// The resources the user keeps in the caller's project.
     Resources(Resources),
+    /// Resolve the default Obsidian Vault of the caller's environment.
+    ObsidianVault(ObsidianVault),
     /// Have a worktree made of a repository of the task's project.
     AddTaskRepository(AddTaskRepository),
     /// The bots of the caller's project, or of the one named.
@@ -559,6 +561,21 @@ pub struct Resources {
     /// A directory of another project on this work machine; your own project when omitted.
     #[serde(default)]
     pub dir: Option<PathBuf>,
+}
+
+/// Resolve the host default for an explicit Obsidian request.
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ObsidianVault {
+    /// Whether the user asked to read or save; saving requires a writable directory.
+    pub intent: VaultIntent,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, schemars::JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum VaultIntent {
+    Read,
+    Save,
 }
 
 /// Keep a path or an address in the project, where the user and other sessions find it.
