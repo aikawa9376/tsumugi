@@ -5,6 +5,7 @@
 mod ai_action;
 pub mod bot;
 pub mod catalog;
+pub mod catch_up;
 mod checkpoint;
 mod clone;
 mod code;

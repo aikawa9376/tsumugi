@@ -74,9 +74,11 @@ pub(super) async fn watch(mut watched: Watched) {
         kept.read.retain(|(root, listing), _| {
             *listing != Listing::Pulls
                 || !kept.remotes.get(root).is_some_and(|(remote, _)| {
-                    remote
-                        .as_ref()
-                        .is_some_and(|r| dirty.iter().any(|key| key.repository == r.slug))
+                    remote.as_ref().is_some_and(|r| {
+                        dirty
+                            .iter()
+                            .any(|key| key.repository.eq_ignore_ascii_case(&r.slug))
+                    })
                 })
         });
         let mut listed = BTreeSet::new();
@@ -95,7 +97,8 @@ pub(super) async fn watch(mut watched: Watched) {
                 let mut kept = super::lock(&watched.linked_pulls);
                 for item in items.iter().filter(|item| {
                     links.iter().any(|link| {
-                        link.key.repository == remote.slug && link.key.number == item.number
+                        link.key.repository.eq_ignore_ascii_case(&remote.slug)
+                            && link.key.number == item.number
                     })
                 }) {
                     let key = PullKey {
@@ -147,40 +150,54 @@ pub(super) async fn watch(mut watched: Watched) {
 /// Stage reads shared by listings, tabs and views of linked pull requests.
 #[derive(Default)]
 pub(super) struct LinkedReads {
-    read: HashMap<PullKey, (Option<LinkedPull>, Instant)>,
+    read: HashMap<PullKey, Instant>,
+    pending: Vec<LinkedObservation>,
     dirty: BTreeSet<PullKey>,
+}
+
+#[derive(Clone)]
+struct LinkedObservation {
+    key: PullKey,
+    read: Option<LinkedPull>,
+    started: Instant,
+    finished_ms: u64,
 }
 
 impl LinkedReads {
     pub(super) fn keep(&mut self, key: PullKey, read: Option<LinkedPull>, started: Instant) {
-        if self.read.get(&key).is_none_or(|(_, at)| *at <= started) {
-            self.read.insert(key, (read, started));
+        let key = normalized(key);
+        if self
+            .read
+            .get(&key)
+            .is_none_or(|current| *current <= started)
+        {
+            let finished_ms = tsumugi_model::time::now_ms();
+            self.read.insert(key.clone(), started);
+            self.pending.push(LinkedObservation {
+                key,
+                read,
+                started,
+                finished_ms,
+            });
         }
     }
 
     pub(super) fn invalidate(&mut self, key: PullKey) {
+        let key = normalized(key);
         self.read.remove(&key);
         self.dirty.insert(key);
     }
 
     fn due(&self, key: &PullKey, now: Instant) -> bool {
         self.read
-            .get(key)
-            .is_none_or(|(_, at)| now.saturating_duration_since(*at) >= STANDS)
+            .get(&normalized(key.clone()))
+            .is_none_or(|at| now.saturating_duration_since(*at) >= STANDS)
     }
+}
 
-    fn changes(&self, links: &[LinkedPull]) -> Vec<(PullKey, Option<LinkedPull>)> {
-        let mut changes = BTreeMap::new();
-        for link in links {
-            let Some((read, _)) = self.read.get(&link.key) else {
-                continue;
-            };
-            if read.as_ref().map_or(!link.stale, |read| read != link) {
-                changes.insert(link.key.clone(), read.clone());
-            }
-        }
-        changes.into_iter().collect()
-    }
+fn normalized(mut key: PullKey) -> PullKey {
+    key.repository.make_ascii_lowercase();
+    key
 }
 
 fn linked_sight(seen: &[Seen]) -> (BTreeSet<PullKey>, bool) {
@@ -188,7 +205,7 @@ fn linked_sight(seen: &[Seen]) -> (BTreeSet<PullKey>, bool) {
     (
         sights
             .clone()
-            .flat_map(|s| s.pulls.iter().cloned())
+            .flat_map(|s| s.pulls.iter().cloned().map(normalized))
             .collect(),
         sights.any(|s| s.overview),
     )
@@ -200,13 +217,13 @@ fn wanted_pulls(
     visible: &[LinkedPull],
 ) -> BTreeSet<PullKey> {
     all.iter()
-        .filter(|link| explicit.contains(&link.key))
+        .filter(|link| explicit.contains(&normalized(link.key.clone())))
         .chain(
             visible
                 .iter()
                 .filter(|link| *overview && link.stage.is_none_or(|s| s.awaits_review())),
         )
-        .map(|link| link.key.clone())
+        .map(|link| normalized(link.key.clone()))
         .collect()
 }
 
@@ -228,27 +245,38 @@ async fn refresh_linked(
     }
     let changes = {
         let mut kept = super::lock(&watched.linked_pulls);
-        kept.read
-            .retain(|key, _| links.iter().any(|link| link.key == *key));
-        kept.changes(links)
+        let linked: BTreeSet<_> = links
+            .iter()
+            .map(|link| normalized(link.key.clone()))
+            .collect();
+        kept.read.retain(|key, _| linked.contains(key));
+        kept.pending.retain(|read| linked.contains(&read.key));
+        kept.pending.clone()
     };
     if changes.is_empty() {
         return;
     }
     let root = crate::delegation::app::root();
+    let count = changes.len();
     let saved = crate::delegation::app::with_store(&root, move |store| {
-        for (key, read) in changes {
-            store.refresh_linked_pull(&key, read.as_ref())?;
-        }
-        Ok(())
+        store.observe_linked_pulls(changes.iter().map(|read| {
+            (
+                &read.key,
+                read.read.as_ref(),
+                read.started,
+                read.finished_ms,
+            )
+        }))
     })
     .await;
-    if let Err(error) = saved {
-        tracing::warn!(%error, "cannot save linked pull request stages");
-        return;
-    }
-    if let Err(error) = crate::local_issues::publish_at(watched, &root).await {
-        tracing::warn!(%error, "cannot publish linked pull request stages");
+    match saved {
+        Ok(changed) => {
+            super::lock(&watched.linked_pulls).pending.drain(..count);
+            if changed && let Err(error) = crate::local_issues::publish_at(watched, &root).await {
+                tracing::warn!(%error, "cannot publish linked pull request stages");
+            }
+        }
+        Err(error) => tracing::warn!(%error, "cannot save linked pull request stages"),
     }
 }
 
@@ -417,10 +445,9 @@ mod tests {
         assert!(!reads.due(&link.key, now + LOOKS));
         reads.keep(link.key.clone(), None, now + STANDS);
         assert!(!reads.due(&link.key, now + STANDS));
-        assert_eq!(
-            reads.changes(std::slice::from_ref(&link)),
-            [(link.key, None)]
-        );
+        assert_eq!(reads.pending.len(), 2);
+        assert_eq!(reads.pending[0].read.as_ref(), Some(&link));
+        assert!(reads.pending[1].read.is_none());
     }
 
     #[test]

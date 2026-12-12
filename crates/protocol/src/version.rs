@@ -129,6 +129,10 @@ pub const DISPLAY_WATCH_BARRIER: Version = Version(51);
 /// The first work protocol with asks to read and change the default Obsidian Vault.
 pub const OBSIDIAN_VAULT: Version = Version(53);
 
+/// Catch Up support must also be advertised explicitly, since version 57
+/// shipped before the reserved version 54 was implemented.
+pub const CATCH_UP: Version = Version(54);
+
 /// The first work protocol with concurrent task warnings in readiness.
 pub const TASK_OVERLAPS: Version = Version(57);
 
@@ -167,6 +171,7 @@ pub const SPOKEN: &[Version] = &[
     BOT_EDIT_CHECKED,
     DISPLAY_WATCH_BARRIER,
     OBSIDIAN_VAULT,
+    CATCH_UP,
     TASK_OVERLAPS,
 ];
 
@@ -188,6 +193,12 @@ pub struct Hello {
     pub terminal: Option<crate::RemoteEndpoint>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mutation_epoch: Option<u64>,
+}
+
+impl Hello {
+    pub fn supports_catch_up(&self, negotiated: Version) -> bool {
+        negotiated >= CATCH_UP && self.speaks.contains(&CATCH_UP)
+    }
 }
 
 /// What a window does with the work host listening.
@@ -528,4 +539,25 @@ fn obsidian_vault_asks_extend_the_protocol_without_displacing_older_peers() {
         agree(SPOKEN, &[BOT_EDIT_CHECKED, OBSIDIAN_VAULT]),
         Some(OBSIDIAN_VAULT)
     );
+}
+
+#[cfg(test)]
+#[test]
+fn catch_up_requires_an_exact_advertisement_even_if_both_peers_speak_57() {
+    let old = Hello {
+        speaks: vec![TASK_OVERLAPS],
+        build: "old".into(),
+        endpoint: None,
+        terminal: None,
+        mutation_epoch: None,
+    };
+    assert_eq!(agree(SPOKEN, &old.speaks), Some(TASK_OVERLAPS));
+    assert!(!old.supports_catch_up(TASK_OVERLAPS));
+    let new = Hello {
+        speaks: SPOKEN.to_vec(),
+        ..old
+    };
+    assert!(new.supports_catch_up(TASK_OVERLAPS));
+    assert!(new.supports_catch_up(CATCH_UP));
+    assert!(!new.supports_catch_up(OBSIDIAN_VAULT));
 }

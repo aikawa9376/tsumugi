@@ -26,6 +26,7 @@ pub(super) async fn watch(mut watched: Watched) {
     let mut ran = Ran::default();
     let mut turns = crate::turn_snapshots::Observed::default();
     let mut quiet = crate::hibernation::Quiet::default();
+    let mut failures = crate::catch_up::Failures::default();
     let mut notices = crate::notices::Kept::open(&crate::paths::instance_state());
     loop {
         // Due before the terminal host is asked, so that a time is settled
@@ -100,7 +101,10 @@ pub(super) async fn watch(mut watched: Watched) {
                 // Looked at only while the sessions can be listed, so a
                 // listing that fails is not read as every session gone and
                 // back.
-                notices.look(&tree(&[]), tsumugi_model::time::now_ms());
+                let observed_at = tsumugi_model::time::now_ms();
+                let current = tree(&[]);
+                notices.look(&current, observed_at);
+                failures.look(&current, observed_at);
                 watched.record([
                     TreeChange::Notices {
                         notices: notices.list().to_vec(),
@@ -110,7 +114,7 @@ pub(super) async fn watch(mut watched: Watched) {
                         replies: Some(crate::replies::look(&sessions).await),
                     },
                 ]);
-                let started = ran.started(&tree(&[]), &sessions, &terminals);
+                let started = ran.started(&current, &sessions, &terminals);
                 if !started.is_empty()
                     && let Err(error) =
                         crate::workspaces::keep(&crate::paths::instance_state(), started)
@@ -136,6 +140,7 @@ pub(super) async fn watch(mut watched: Watched) {
                     let listed = worktrees(&found, &mut lists).await;
                     watched.record_to([listing(&listed)], |s| s.tree.every_worktree);
                 }
+                failures.save().await;
             }
             Err(error) => watched.record([TreeChange::Failing { error: Some(error) }]),
         }
