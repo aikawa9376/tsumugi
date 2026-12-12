@@ -130,6 +130,27 @@ prompt. While the session waits on a numbered choice, such as a question
 or an approval, a number pressed picks that option; anything else in the
 agent's interface is answered by switching back to the console.
 
+## Answering a session's question
+
+While the work host tells the question a session waits on, the window shows a
+card for it above that session's prompt, in the console and in the
+conversation alike: each question's header and text, its options with what
+each is about, drawn as one to choose where the question takes one and as
+boxes to tick where it takes several, and a field for words of one's own where
+the question takes them. The same question the phone answers
+([android](android.md#sessions)) is answered here, so a connector's approval,
+which the agent does not draw a dialog for, is answered here too.
+
+The number keys pick for the first question not yet answered, Enter answers,
+and Escape gives the keys back to the window; the card has the keys as it
+appears, unless the prompt has them, when it waits to be clicked so digits
+typed there stay the prompt's. **Answer** is offered once every question has an
+answer, and sends it once for the wait it was made for. **Leave it** folds the
+card to a bar, and the question is left to the session's own screen. A refusal
+from the work host, such as a question answered elsewhere first, is shown on
+the card. The card goes when the host no longer tells the question, and a new
+question starts with nothing chosen.
+
 ## Opening
 
 Nothing opened takes the place of what a window shows, but for a document
@@ -523,3 +544,16 @@ to another image draws it whole again. While the lightbox is open it takes
 every key, by the actions of the `lightbox` area
 ([actions](reference/keys.md#actions)), and nothing behind it acts. It closes
 by its key, its close button or a click outside it.
+
+## Tests
+
+- the card shows while the host tells a question and goes when it clears it
+- a question that takes one answer keeps the last option picked
+- a question that takes several ticks and unticks in number order
+- own words displace the option of a question that takes one answer
+- own words go beside the options of a question that takes several
+- words a question does not allow are left out
+- the replies are refused until every question has an answer
+- a number the question has no option under picks nothing
+- a draft for other questions than the ones read sends nothing
+- the number keys pick for the first question left unanswered
