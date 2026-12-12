@@ -77,6 +77,10 @@ impl Selection {
         self.ids.is_empty()
     }
 
+    pub(crate) fn group(&self) -> Option<&Group> {
+        self.group.as_ref().filter(|_| !self.is_empty())
+    }
+
     pub(crate) fn clear(&mut self) {
         *self = Self::default();
     }

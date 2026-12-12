@@ -238,7 +238,7 @@ fn the_sheet_groups_project_tasks_and_directory_issues_even_when_the_list_interl
     ];
     let mut issues = issues;
     let mut selection = Selection::default();
-    let project = SheetList::new(&machine, None, &issues);
+    let project = SheetList::new(&machine, None, &issues, None);
     let project_group = project.group.unwrap();
     selection.select_all(&project_group, &project.rows);
     assert_eq!(
@@ -246,10 +246,11 @@ fn the_sheet_groups_project_tasks_and_directory_issues_even_when_the_list_interl
         "#1、#3"
     );
 
-    let directory = SheetList::new(&machine, Some("id-2".into()), &issues);
-    let group = directory.group.unwrap();
-    selection.reconcile(Some(&group), &directory.rows);
-    assert!(selection.is_empty());
+    let directory = SheetList::new(&machine, Some("id-2".into()), &issues, selection.group());
+    let group = directory.cursor_group.unwrap();
+    selection.toggle(&group, "id-2");
+    assert!(selection.ordered(&project_group, &project.rows).is_empty());
+    let directory = SheetList::new(&machine, Some("id-2".into()), &issues, selection.group());
     selection.select_all(&group, &directory.rows);
     assert_eq!(
         numbers(&selection.ordered(&group, &directory.rows)),
@@ -257,11 +258,101 @@ fn the_sheet_groups_project_tasks_and_directory_issues_even_when_the_list_interl
     );
 
     issues[4].hidden = true;
-    let hidden = SheetList::new(&machine, Some("id-2".into()), &issues);
+    let hidden = SheetList::new(&machine, Some("id-2".into()), &issues, selection.group());
     selection.reconcile(hidden.group.as_ref(), &hidden.rows);
     issues[4].hidden = false;
-    let relisted = SheetList::new(&machine, Some("id-2".into()), &issues);
+    let relisted = SheetList::new(&machine, Some("id-2".into()), &issues, selection.group());
     assert_eq!(numbers(&selection.ordered(&group, &relisted.rows)), "#2");
+}
+
+#[test]
+fn keyboard_motion_in_the_sheet_keeps_checked_issues_across_other_groups() {
+    use crate::bulk_issues::SheetList;
+
+    let machine = environment("work");
+    let expected_group = project("work", "api");
+    let issues = [
+        local(1, State::Open, Some("api"), "/api/one"),
+        local(2, State::Open, Some("web"), "/web/two"),
+        local(3, State::Open, Some("api"), "/api/three"),
+    ];
+    let mut selection = Selection::default();
+    selection.toggle(&expected_group, "id-1");
+
+    let between = SheetList::new(&machine, Some("id-2".into()), &issues, selection.group());
+    selection.reconcile(between.group.as_ref(), &between.rows);
+    assert_eq!(between.cursor.as_deref(), Some("id-2"));
+    assert!(selection.contains(&expected_group, "id-1"));
+    assert_eq!(between.group.as_ref(), Some(&expected_group));
+
+    let end = SheetList::new(&machine, Some("id-3".into()), &issues, selection.group());
+    selection.reconcile(end.group.as_ref(), &end.rows);
+    selection.toggle(&expected_group, "id-3");
+    assert_eq!(
+        numbers(&selection.ordered(&expected_group, &end.rows)),
+        "#1、#3"
+    );
+
+    let web = project("work", "web");
+    let other = SheetList::new(&machine, Some("id-2".into()), &issues, selection.group());
+    assert_eq!(other.cursor_group.as_ref(), Some(&web));
+    selection.toggle(other.cursor_group.as_ref().unwrap(), "id-2");
+    assert!(selection.ordered(&expected_group, &end.rows).is_empty());
+    assert!(selection.contains(&web, "id-2"));
+}
+
+#[test]
+fn keyboard_motion_in_the_tree_keeps_checked_tasks_across_unrelated_rows() {
+    use tsumugi_core::{msg::Msg, state::ViewState, update::step};
+    use tsumugi_model::{SessionId, testing::project as build_project};
+    use tsumugi_protocol::{Event, testing::snapshot};
+
+    let mut state = ViewState::default();
+    let environment = state.hosts.environment.clone();
+    let projects = vec![
+        build_project("api", "API")
+            .bot("bot", "Bot", "/bot")
+            .build(),
+    ];
+    let mut started = local(1, State::Running, Some("api"), "/api/one");
+    started.record = Some(SessionId::new());
+    let open = local(3, State::Open, Some("api"), "/api/three");
+    let started_row = Item::Task(environment.clone(), started.id.clone());
+    let between_row = Item::Bot(environment.clone(), "api".into(), "bot".into());
+    let open_row = Item::LocalIssue(environment.clone(), open.dir.clone(), open.id.clone());
+    step(
+        &mut state,
+        Msg::Host {
+            environment: environment.clone(),
+            event: Event::from(snapshot().with(move |work| {
+                work.tree.projects = projects;
+                work.tree.local_issues = vec![started, open];
+            })),
+        },
+    );
+    let rows = state.tree.rows();
+    let position = |item| rows.iter().position(|candidate| candidate == item).unwrap();
+    assert!(position(&started_row) < position(&between_row));
+    assert!(position(&between_row) < position(&open_row));
+
+    let mut selection = Selection::default();
+    step(&mut state, Msg::TreeCursor(started_row.clone()));
+    let first = super::tree_rows(&state.tree, &state.hosts, selection.group());
+    let (group, issue) = &first.items[&started_row];
+    selection.toggle(group, &issue.id);
+
+    step(&mut state, Msg::TreeCursor(between_row));
+    let between = super::tree_rows(&state.tree, &state.hosts, selection.group());
+    selection.reconcile(between.group.as_ref(), &between.rows);
+    assert!(selection.contains(group, &issue.id));
+    assert_eq!(between.group.as_ref(), Some(group));
+
+    step(&mut state, Msg::TreeCursor(open_row.clone()));
+    let end = super::tree_rows(&state.tree, &state.hosts, selection.group());
+    selection.reconcile(end.group.as_ref(), &end.rows);
+    let (group, issue) = &end.items[&open_row];
+    selection.toggle(group, &issue.id);
+    assert_eq!(numbers(&selection.ordered(group, &end.rows)), "#1、#3");
 }
 
 #[test]

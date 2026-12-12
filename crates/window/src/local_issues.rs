@@ -181,7 +181,12 @@ fn IssueSheet(
         .unwrap_or_default();
     // Higher priorities first; the sort keeps the order of saving within one.
     issues.sort_by_key(|issue| issue.priority);
-    let list = crate::bulk_issues::SheetList::new(&environment, cursor.read().clone(), &issues);
+    let list = crate::bulk_issues::SheetList::new(
+        &environment,
+        cursor.read().clone(),
+        &issues,
+        selection.read().group(),
+    );
     let selection_rows = use_memo(move || {
         let hosts = app.hosts.read();
         let sheet = app.overlays.read();
@@ -193,6 +198,7 @@ fn IssueSheet(
                 &sheet.place.environment,
                 cursor.read().clone(),
                 &issues,
+                selection.read().group(),
             )
         })
     });

@@ -25,7 +25,7 @@ pub(crate) fn TreePanel(
         (
             view.rows().to_vec(),
             view.narrowed_waiting().to_vec(),
-            crate::bulk_issues::tree_rows(&view, &app.hosts.read()),
+            crate::bulk_issues::tree_rows(&view, &app.hosts.read(), app.bulk_tree.read().group()),
         )
     };
     // A new entry's name is typed first among the entries of its directory.

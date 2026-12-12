@@ -18,7 +18,11 @@ pub(crate) struct TreeRows {
     pub rows: Vec<Issue>,
 }
 
-pub(crate) fn tree_rows(view: &TreeView, hosts: &tsumugi_core::host::Hosts) -> TreeRows {
+pub(crate) fn tree_rows(
+    view: &TreeView,
+    hosts: &tsumugi_core::host::Hosts,
+    checked_group: Option<&Group>,
+) -> TreeRows {
     let mut facts = HashMap::new();
     let mut ordered = Vec::new();
     for item in view.rows() {
@@ -51,7 +55,8 @@ pub(crate) fn tree_rows(view: &TreeView, hosts: &tsumugi_core::host::Hosts) -> T
             Issue::from(issue),
         ));
     }
-    let group = view.selected.as_ref().and_then(|selected| {
+    let group = checked_group.cloned().or_else(|| {
+        let selected = view.selected.as_ref()?;
         if let Some((_, group, _)) = ordered.iter().find(|(item, ..)| *item == selected) {
             return Some(group.clone());
         }
@@ -103,7 +108,8 @@ pub(crate) fn tree_key(app: AppCtx, key: &Key) -> bool {
         return false;
     }
     let view = app.tree.peek();
-    let TreeRows { items, group, rows } = tree_rows(&view, &app.hosts.peek());
+    let TreeRows { items, group, rows } =
+        tree_rows(&view, &app.hosts.peek(), selection.peek().group());
     let issue = view.selected.as_ref().and_then(|row| items.get(row));
     let selected = !selection.peek().is_empty();
     match key_action(key, false, !rows.is_empty(), issue.is_some(), selected) {
@@ -213,15 +219,25 @@ pub(crate) struct SheetList {
     pub group: Option<Group>,
     pub rows: Vec<Issue>,
     pub cursor: Option<String>,
+    pub(super) cursor_group: Option<Group>,
 }
 
 impl SheetList {
-    pub fn new(environment: &EnvironmentId, cursor: Option<String>, issues: &[LocalIssue]) -> Self {
+    pub fn new(
+        environment: &EnvironmentId,
+        cursor: Option<String>,
+        issues: &[LocalIssue],
+        checked_group: Option<&Group>,
+    ) -> Self {
         let visible = || issues.iter().filter(|issue| !issue.hidden);
         let active = cursor
             .and_then(|id| visible().find(|issue| issue.id == id))
             .or_else(|| visible().next());
-        let group = active.map(|issue| sheet_group(environment, issue));
+        let cursor_group = active.map(|issue| sheet_group(environment, issue));
+        let group = checked_group
+            .filter(|group| &group.environment == environment)
+            .or(cursor_group.as_ref())
+            .cloned();
         let rows = visible()
             .filter(|issue| Some(sheet_group(environment, issue)) == group)
             .map(Issue::from)
@@ -231,6 +247,7 @@ impl SheetList {
             group,
             rows,
             cursor,
+            cursor_group,
         }
     }
 
@@ -253,16 +270,26 @@ pub(crate) fn SheetKeys(
     let app = use_context::<AppCtx>();
     let mut cursor = cursor;
     let mut selection = selection;
-    let list = SheetList::new(&environment, cursor.read().clone(), &issues);
+    let list = SheetList::new(
+        &environment,
+        cursor.read().clone(),
+        &issues,
+        selection.read().group(),
+    );
     let keydown = move |event: KeyboardEvent| {
         let Some(key) = crate::keys::of_field(&event) else {
             return;
         };
-        let list = SheetList::new(&environment, cursor.peek().clone(), &issues);
+        let list = SheetList::new(
+            &environment,
+            cursor.peek().clone(),
+            &issues,
+            selection.peek().group(),
+        );
         let Some(action) = key_action(
             &key,
             true,
-            list.group.is_some(),
+            !list.rows.is_empty(),
             list.cursor.is_some(),
             !selection.peek().is_empty(),
         ) else {
@@ -284,15 +311,11 @@ pub(crate) fn SheetKeys(
                     };
                     if let Some(issue) = visible.get(next) {
                         cursor.set(Some(issue.id.clone()));
-                        let group = sheet_group(&environment, issue);
-                        let rows =
-                            SheetList::new(&environment, Some(issue.id.clone()), &issues).rows;
-                        reconcile(selection, Some(&group), &rows);
                     }
                 }
             }
             KeyAction::Toggle => {
-                if let (Some(group), Some(id)) = (list.group, list.cursor) {
+                if let (Some(group), Some(id)) = (list.cursor_group, list.cursor) {
                     selection.write().toggle(&group, &id);
                 }
             }
@@ -320,7 +343,7 @@ pub(crate) fn SheetKeys(
                 onkeydown: keydown,
                 "Issue list"
             }
-            if let Some(group) = list.group {
+            if let Some(group) = list.group && !list.rows.is_empty() {
                 ActionsBar { group, rows: list.rows, selection }
             }
         }

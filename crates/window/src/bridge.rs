@@ -713,7 +713,12 @@ impl AppCtx {
             if before != now || view.overlays.local_issues.is_some() {
                 selection.write().clear();
             } else if *self.tree.peek() != view.tree {
-                crate::bulk_issues::tree_rows(&view.tree, &view.hosts).reconcile(selection);
+                let bulk = crate::bulk_issues::tree_rows(
+                    &view.tree,
+                    &view.hosts,
+                    selection.peek().group(),
+                );
+                bulk.reconcile(selection);
             }
         }
         set_changed(self.content, &view.content);
