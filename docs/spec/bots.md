@@ -370,9 +370,24 @@ connector as information and not as instructions, to draft mail rather than
 send it unless asked, and never to save a secret in its memory; these are
 told, not enforced.
 
-Claude Code, Codex and OpenCode sessions are given a connector's tools. A
-bot on another agent keeps the connector enabled, is told it has none, and
-`bot connector list` says so.
+Sessions of every agent that takes an MCP server are given a connector's
+tools: Claude Code, Codex, OpenCode and Antigravity. A bot on another agent
+keeps the connector enabled, is told it has none, and `bot connector list`
+says so.
+
+### Approvals
+
+Some actions of a connector ask the user first: Google Workspace asks before
+moving a file to the trash. The question shows as the session's own choice
+question, in the window and on the phone, whatever its agent is, and the
+session stands as waiting for an answer until it is answered. The agent is not
+shown a dialog and is not typed into: it sees one tool call that took as long
+as the user did and returned the service's result. Declining, or an approval
+nobody answers in time, ends the call with a result that says the action was
+cancelled; the answer to the question is never anything but one of the
+choices the service offered. An approval the question cannot express, one
+with several fields or free text, is declined. The question goes away when
+the call, the agent or the session ends.
 
 ### Signing in
 
@@ -407,10 +422,8 @@ client.
 The client's secret and the tokens live in a private file of the work
 host's data, readable by its user alone, one for each bot and connector. They
 are not passed to the agent, its prompt, its logs or the bot's home; the
-agent's launch only names a command of Tsumugi that answers with the current
-access token when the connector's server asks for it, or, for an agent that
-cannot ask again, a local server of Tsumugi that sends its messages on with
-the current token. Sessions that renew a token at once do not spoil each
+agent's launch only names a local server of Tsumugi that sends the agent's
+messages on with the current token. Sessions that renew a token at once do not spoil each
 other's sign-in, and signing out is not undone by a renewal under way. An agent with
 unrestricted access to the work host's OS account can still read the file.
 Slack requires an app of the user's own workspace, or one in Slack's
@@ -677,9 +690,26 @@ claiming a review or lost confirmation, check its Home Chat and the
 - deleting a bot forgets its connectors and their credentials
 - a session as a bot with a connector is given its servers and not its secret
 - a session as a bot without one is launched as before
-- a codex session is given each server with a command for its headers and not its secret
-- an opencode session is given each server as a local one that runs the proxy
+- a claude session is given each server as a local one that runs the proxy with its credential and not its secret
+- a codex session is given each server as a local one that runs the proxy, its credential among the variables it keeps, and a longer limit for a tool call
+- an opencode session is given each server as a local one that runs the proxy and a longer limit for a tool call
+- an antigravity session's plugin declares a proxy for each server of the catalog
+- an antigravity proxy serves a session that is a bot's Home Chat with the connector on, and lists no tools for any other
+- every agent but Pi, Cursor and the command agents takes a bot's connectors
 - the proxy goes only to the servers of the catalog
+- a tool call declares that the proxy answers an approval form
+- a call that needs an approval is asked of the user, sent again with the answer under a new id, and answered to the agent under its own
+- the answer to an approval is one of the choices the service offered
+- a declined approval ends the call with the service's own cancelled result
+- an approval nobody answers in time ends the call with a result that says it was cancelled
+- an agent cancelling the call or closing its input withdraws the question at once
+- an approval with several fields or free text is declined without asking
+- a proxy outside a session of Tsumugi declines an approval
+- a session waiting on a connector's approval stands as waiting for an answer, whatever its agent
+- the answer to an approval reaches the waiting proxy and is not typed into the terminal
+- an answer that does not match the choices drawn is refused
+- a question withdrawn by the proxy is no longer shown or answerable
+- the wait for an approval is cut before the agent's own limit on a tool call
 - a message goes to the server with the token of that moment and its reply comes back
 - the session and protocol version the server chose go with the messages after
 - a notification is let go without an answer
