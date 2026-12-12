@@ -441,8 +441,10 @@ pub fn notification_sessions(states: &[SessionState]) -> Vec<SessionEntry> {
                 .question_agent
                 .zip(entry.question.as_ref())
                 .filter(|(agent, question)| {
-                    matches!(agent, Agent::Claude | Agent::Codex)
-                        && entry.state == State::Waiting(Wait::Input)
+                    matches!(
+                        agent,
+                        Agent::Claude | Agent::Codex | Agent::OpenCode | Agent::Antigravity
+                    ) && entry.state == State::Waiting(Wait::Input)
                         && entry.rest.is_none()
                         && !question.questions.is_empty()
                 })
