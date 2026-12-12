@@ -10,6 +10,7 @@ use tsumugi_protocol::{
     SessionState, TranscriptRead, WorkSnapshot,
 };
 
+use crate::bots::{BotAddress, BotFields};
 use crate::conversation::{self, Conversation};
 use crate::rollup::{self, TimelineRollup};
 
@@ -28,13 +29,14 @@ pub struct BotEntry {
     pub name: String,
     /// The name of the role the bot was made for; none for a bot without one.
     pub role: Option<String>,
+    pub fields: BotFields,
 }
 
 pub fn bot_projects(work: &WorkSnapshot) -> Vec<BotProject> {
     work.tree
         .projects
         .iter()
-        .filter(|project| !project.bots.is_empty())
+        .filter(|project| !project.archived && !project.bots.is_empty())
         .map(|project| BotProject {
             id: project.id.clone(),
             name: project.name.clone(),
@@ -44,6 +46,7 @@ pub fn bot_projects(work: &WorkSnapshot) -> Vec<BotProject> {
                 .map(|bot| BotEntry {
                     id: bot.id.clone(),
                     name: bot.name.clone(),
+                    fields: BotFields::from(bot),
                     role: bot
                         .role
                         .as_deref()
@@ -233,6 +236,8 @@ pub struct SessionEntry {
     /// The name of the bot the session runs as: the bot that leads its task,
     /// or whose Home Chat it is; none for a worker and any other session.
     pub bot: Option<String>,
+    /// The stable address of a session explicitly opened as a Home Chat.
+    pub home_chat: Option<BotAddress>,
 }
 
 /// The model `id` as the model is called: a Claude model by its family and
@@ -409,11 +414,30 @@ pub(crate) fn sessions_with_questions(
                     session,
                 )
                 .map(|bot| bot.name.clone()),
+                home_chat: home_chat(work, session),
             }
         })
         .collect();
     sessions.sort_by_key(|s| std::cmp::Reverse(s.wait));
     sessions
+}
+
+fn home_chat(work: &WorkSnapshot, session: &Session) -> Option<BotAddress> {
+    let bot_id = session.home_chat.as_deref()?;
+    work.tree
+        .projects
+        .iter()
+        .filter(|project| !project.archived)
+        .find_map(|project| {
+            project
+                .bots
+                .iter()
+                .find(|bot| bot.id == bot_id)
+                .map(|bot| BotAddress {
+                    project: project.id.clone(),
+                    bot: bot.id.clone(),
+                })
+        })
 }
 
 /// Whether a session in `state` whose host judged its end of turn as
@@ -479,6 +503,7 @@ pub fn notification_sessions(states: &[SessionState]) -> Vec<SessionEntry> {
                 profile: String::new(),
                 model: None,
                 bot: None,
+                home_chat: None,
             }
         })
         .collect()
@@ -878,6 +903,35 @@ mod tests {
         assert!(has_bot(&projects, "web", "b"));
         assert!(!has_bot(&projects, "api", "b"));
         assert!(!has_bot(&projects, "API", "Reviewer"));
+    }
+
+    #[test]
+    fn a_home_chat_address_uses_the_host_tag_even_when_two_bots_have_the_same_name() {
+        use tsumugi_model::testing::project;
+        let work = snapshot()
+            .with(|work| {
+                work.tree.projects = vec![
+                    project("api", "API").bot("a", "Review", "/bots/a").build(),
+                    project("web", "Web").bot("b", "Review", "/bots/b").build(),
+                ];
+            })
+            .build();
+        let mut entry = session("one").cwd("/bots/b").build();
+        assert_eq!(
+            home_chat(&work, &entry),
+            None,
+            "a directory alone has no bot"
+        );
+        entry.home_chat = Some("b".into());
+        assert_eq!(
+            home_chat(&work, &entry),
+            Some(crate::bots::BotAddress {
+                project: "web".into(),
+                bot: "b".into()
+            }),
+        );
+        entry.home_chat = Some("gone".into());
+        assert_eq!(home_chat(&work, &entry), None);
     }
 
     #[test]

@@ -12,6 +12,7 @@ crate-type = ["cdylib", "lib"]
 name = "tsumugi_mobile"
 
 [dependencies]
+tsumugi-core.workspace = true
 tsumugi-model.workspace = true
 tsumugi-net.workspace = true
 tsumugi-protocol = { workspace = true, features = ["client"] }
