@@ -105,11 +105,23 @@ impl BotChoices {
 
 #[derive(Debug, Clone, uniffi::Enum)]
 pub enum BotAction {
-    Save { was: BotFields, fields: BotFields },
-    Connector { connector: String, on: bool },
-    Nightly { on: bool },
-    SwitchAfterTidy { on: bool },
-    NewChat { force: bool },
+    Save {
+        was: Box<BotFields>,
+        fields: BotFields,
+    },
+    Connector {
+        connector: String,
+        on: bool,
+    },
+    Nightly {
+        on: bool,
+    },
+    SwitchAfterTidy {
+        on: bool,
+    },
+    NewChat {
+        force: bool,
+    },
 }
 
 impl BotAction {
@@ -122,7 +134,7 @@ impl BotAction {
                 role: fields.role,
                 profile: fields.profile,
                 model: fields.model,
-                was: Some(was.into()),
+                was: Some((*was).into()),
             },
             Self::Connector { connector, on } => Ask::SetBotConnector { id, connector, on },
             Self::Nightly { on } => Ask::SetBotTidy { id, on },
