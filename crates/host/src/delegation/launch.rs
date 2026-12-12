@@ -14,6 +14,20 @@ pub const CLAUDE_CHANNEL: &str = "server:tsumugi";
 pub const TOKEN_ENV: &str = "TSUMUGI_DELEGATION_TOKEN";
 pub const ROOT_ENV: &str = "TSUMUGI_DELEGATION_ROOT";
 
+/// What Codex keeps of its environment for a server it starts, which it
+/// strips to what it is told: the session's credential, and where the work
+/// host's data and instance are.
+pub const CODEX_ENV_VARS: [&str; 8] = [
+    TOKEN_ENV,
+    ROOT_ENV,
+    "TSUMUGI_INSTANCE",
+    "TSUMUGI_ENVIRONMENT",
+    "TSUMUGI_WORK_INSTANCE",
+    "XDG_STATE_HOME",
+    "XDG_CONFIG_HOME",
+    "XDG_DATA_HOME",
+];
+
 /// The tools of tsumugi's MCP server, as an agent's tool lists name them.
 pub const TOOLS: &str = "mcp__tsumugi__*";
 
@@ -107,20 +121,10 @@ impl Delegation {
                 }],
             })),
             Agent::Codex => {
-                let variables = [
-                    TOKEN_ENV,
-                    ROOT_ENV,
-                    "TSUMUGI_INSTANCE",
-                    "TSUMUGI_ENVIRONMENT",
-                    "TSUMUGI_WORK_INSTANCE",
-                    "XDG_STATE_HOME",
-                    "XDG_CONFIG_HOME",
-                    "XDG_DATA_HOME",
-                ];
                 [
                     format!("mcp_servers.tsumugi.command={}", json!(program)),
                     format!("mcp_servers.tsumugi.args={}", json!(["mcp"])),
-                    format!("mcp_servers.tsumugi.env_vars={}", json!(variables)),
+                    format!("mcp_servers.tsumugi.env_vars={}", json!(CODEX_ENV_VARS)),
                     "mcp_servers.tsumugi.enabled=true".into(),
                     "mcp_servers.tsumugi.required=true".into(),
                     "mcp_servers.tsumugi.default_tools_approval_mode=\"approve\"".into(),

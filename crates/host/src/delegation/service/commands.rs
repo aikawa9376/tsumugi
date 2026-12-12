@@ -940,6 +940,60 @@ pub(super) async fn wait(
     }
 }
 
+/// Ask the user the question a connector's proxy of the caller holds open,
+/// and answer with the option picked, or none once the time is up. The
+/// question stands only while this runs: the proxy closing its end drops
+/// the request, and the question with it.
+pub(super) async fn connector_approval(
+    context: &Context,
+    caller: &Session,
+    asked: protocol::ConnectorApproval,
+) -> Result<Value> {
+    let mut question = asked.question;
+    if question.options.is_empty() || question.options.len() > 9 {
+        return Err(Error::new(
+            Code::Invalid,
+            "an approval offers one to nine choices",
+        ));
+    }
+    question.multiple = false;
+    question.allows_own = false;
+    let Some(terminal) = caller.terminal else {
+        return Err(Error::new(
+            Code::Refused,
+            "only a session in a terminal of Tsumugi can be asked",
+        ));
+    };
+    let watched = context.watched.clone();
+    let (held, answered) =
+        crate::approvals::hold(&tsumugi_model::daemon::hex(terminal), question, move || {
+            watched.relist()
+        });
+    let limit = Duration::from_secs(asked.timeout_seconds).min(WAITING_AT_MOST);
+    let picked = tokio::time::timeout(limit, answered)
+        .await
+        .ok()
+        .and_then(std::result::Result::ok);
+    drop(held);
+    answer(protocol::Approved { picked })
+}
+
+/// The bot the caller is a Home Chat of, and the connectors it has turned
+/// on.
+pub(super) async fn connector_scope(context: &Context, caller: &Session) -> Result<Value> {
+    let caller = caller.clone();
+    let bot = context
+        .call(move |store| store.bot_of_home_chat(&caller))
+        .await?;
+    answer(match bot {
+        Some(bot) => protocol::Scope {
+            connectors: bot.connectors,
+            bot: Some(bot.id),
+        },
+        None => protocol::Scope::default(),
+    })
+}
+
 /// Starts the supervised worker `start` in the task's `dir`, from the task's
 /// `worker` launch unless it names an agent, profile, model or tier itself.
 fn with_task_worker(

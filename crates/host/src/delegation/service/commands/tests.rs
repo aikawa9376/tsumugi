@@ -3120,3 +3120,91 @@ async fn stopping_a_turn_saves_its_worktree_for_details() {
         [0, 1]
     );
 }
+
+fn approval_of(text: &str, timeout_seconds: u64) -> protocol::ConnectorApproval {
+    protocol::ConnectorApproval {
+        question: tsumugi_protocol::ChoiceQuestion {
+            header: "Google Drive".into(),
+            text: text.into(),
+            options: ["Allow once", "Don't allow"]
+                .into_iter()
+                .map(|label| tsumugi_protocol::ChoiceOption {
+                    label: label.into(),
+                    about: String::new(),
+                })
+                .collect(),
+            // Whatever the proxy says, the question takes one listed option.
+            multiple: true,
+            allows_own: true,
+        },
+        timeout_seconds,
+    }
+}
+
+#[tokio::test]
+async fn a_connectors_approval_is_held_for_the_callers_session_until_it_is_answered() {
+    let (_dir, context, mut caller, _) = conversation_watch("approval");
+    caller.terminal = Some(0x5a41);
+    let session = tsumugi_model::daemon::hex(0x5a41);
+    let asking = {
+        let (context, caller) = (context.clone(), caller.clone());
+        tokio::spawn(async move {
+            connector_approval(&context, &caller, approval_of("Trash report.docx?", 30)).await
+        })
+    };
+    let active = loop {
+        if let Some(active) = crate::approvals::active(&session) {
+            break active;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    };
+    assert_eq!(active.questions.len(), 1);
+    assert_eq!(active.questions[0].text, "Trash report.docx?");
+    assert!(!active.questions[0].multiple && !active.questions[0].allows_own);
+    let crate::questions::Source::ConnectorProxy(id) = active.source else {
+        panic!("not a proxy's question");
+    };
+
+    crate::approvals::answer(&session, &id, 2).unwrap();
+
+    let answered = asking.await.unwrap().unwrap();
+    assert_eq!(answered, json!({"picked": 2}));
+    assert!(!crate::approvals::holds(&session));
+}
+
+#[tokio::test]
+async fn an_approval_nobody_answers_ends_when_its_time_is_up_and_leaves_no_question() {
+    let (_dir, context, mut caller, _) = conversation_watch("approval");
+    caller.terminal = Some(0x5a42);
+    let answered = connector_approval(&context, &caller, approval_of("Trash it?", 0))
+        .await
+        .unwrap();
+    assert_eq!(answered, json!({"picked": null}));
+    assert!(!crate::approvals::holds(&tsumugi_model::daemon::hex(
+        0x5a42
+    )));
+}
+
+#[tokio::test]
+async fn an_approval_with_no_choice_or_from_a_session_outside_a_terminal_is_refused() {
+    let (_dir, context, mut caller, _) = conversation_watch("approval");
+    let mut none = approval_of("Trash it?", 30);
+    none.question.options.clear();
+    caller.terminal = Some(0x5a43);
+    let error = connector_approval(&context, &caller, none)
+        .await
+        .unwrap_err();
+    assert_eq!(error.code, Code::Invalid);
+    caller.terminal = None;
+    let error = connector_approval(&context, &caller, approval_of("Trash it?", 30))
+        .await
+        .unwrap_err();
+    assert_eq!(error.code, Code::Refused);
+}
+
+#[tokio::test]
+async fn a_session_that_is_no_bots_has_no_connectors_for_a_proxy_declared_to_serve_it() {
+    let (_dir, context, caller, _) = conversation_watch("scope");
+    let scope = connector_scope(&context, &caller).await.unwrap();
+    assert_eq!(scope, json!({"bot": null, "connectors": []}));
+}

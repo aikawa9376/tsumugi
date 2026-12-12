@@ -231,3 +231,51 @@ async fn a_request_of_another_protocol_version_marks_its_session_and_a_request_o
     assert_eq!(lacking(id, Agent::Claude), Some(NoMcp::OtherVersion));
     assert_eq!(lacking(other, Agent::Claude), None);
 }
+
+#[tokio::test]
+async fn a_proxy_that_goes_away_withdraws_the_question_it_waited_on() {
+    let (_dir, context, mut caller, _) = super::super::fixtures::conversation_watch("lead");
+    caller.terminal = Some(0x5a44);
+    let session = tsumugi_model::daemon::hex(0x5a44);
+    let (client, server) = tokio::io::duplex(64);
+    let (mut read, _write) = tokio::io::split(server);
+    let (ctx, who) = (context.clone(), caller.clone());
+    let waiting = tokio::spawn(async move {
+        until_disconnected(
+            &mut read,
+            super::super::commands::connector_approval(
+                &ctx,
+                &who,
+                protocol::ConnectorApproval {
+                    question: tsumugi_protocol::ChoiceQuestion {
+                        header: "Google Drive".into(),
+                        text: "Trash it?".into(),
+                        options: vec![tsumugi_protocol::ChoiceOption {
+                            label: "Allow once".into(),
+                            about: String::new(),
+                        }],
+                        multiple: false,
+                        allows_own: false,
+                    },
+                    timeout_seconds: 600,
+                },
+            ),
+        )
+        .await
+    });
+    while !crate::approvals::holds(&session) {
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+
+    drop(client);
+
+    let ended = tokio::time::timeout(std::time::Duration::from_secs(2), waiting)
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(ended.is_none(), "the request ended with the connection");
+    assert!(
+        !crate::approvals::holds(&session),
+        "the question is withdrawn with it"
+    );
+}

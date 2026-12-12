@@ -40,7 +40,7 @@ impl Host {
         for session in tree.sessions().iter().filter(|session| {
             session.state == State::Waiting(Wait::Input)
                 && session.rest.is_none()
-                && crate::questions::supported(session.agent)
+                && crate::questions::reads(session.agent)
         }) {
             let Some(&wait) = tree.waits.get(&session.id) else {
                 continue;

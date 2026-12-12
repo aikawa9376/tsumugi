@@ -852,7 +852,7 @@ fn with_connectors(agent: Agent) -> StartRequest {
 }
 
 #[test]
-fn claude_code_as_a_bot_with_a_connector_is_given_its_server_and_never_a_secret() {
+fn claude_code_as_a_bot_with_a_connector_is_given_a_local_proxy_and_never_a_secret() {
     let launch = resolve(
         &Settings::default(),
         with_connectors(Agent::Claude),
@@ -860,20 +860,52 @@ fn claude_code_as_a_bot_with_a_connector_is_given_its_server_and_never_a_secret(
     )
     .unwrap();
     let all = launch.spawn.args.join("\n");
-    assert!(all.contains("https://mcp.slack.com/mcp"), "{all}");
-    assert!(
-        all.contains("/bin/tsumugi bot connector headers b1 slack"),
-        "{all}"
+    // The proxy knows the address, and is handed the session's credential.
+    assert!(!all.contains("https://mcp.slack.com/mcp"), "{all}");
+    let config = launch
+        .spawn
+        .args
+        .iter()
+        .filter_map(|arg| arg.strip_prefix("--mcp-config="))
+        .find(|json| json.contains("slack"))
+        .expect("the connectors' config");
+    let config: serde_json::Value = serde_json::from_str(config).unwrap();
+    let slack = &config["mcpServers"]["slack"];
+    assert_eq!(slack["type"], "stdio");
+    assert_eq!(slack["command"], "/bin/tsumugi");
+    let words: Vec<&str> = slack["args"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|word| word.as_str().unwrap())
+        .collect();
+    assert_eq!(
+        words[..6],
+        ["bot", "connector", "proxy", "b1", "slack", "slack"]
+    );
+    assert_eq!(
+        slack["env"]["TSUMUGI_DELEGATION_TOKEN"],
+        "${TSUMUGI_DELEGATION_TOKEN}"
     );
     assert!(
         all.contains("act as the user"),
         "its persona names the connectors: {all}"
     );
     assert!(!all.contains("Bearer"), "{all}");
+    // Its calls may last as long as an approval can wait.
+    assert!(
+        launch
+            .spawn
+            .env
+            .iter()
+            .any(|(name, value)| name == "MCP_TOOL_TIMEOUT" && value == "900000"),
+        "{:?}",
+        launch.spawn.env
+    );
 }
 
 #[test]
-fn codex_as_a_bot_with_a_connector_is_given_its_server_and_a_command_for_its_headers() {
+fn codex_as_a_bot_with_a_connector_is_given_a_local_proxy_that_keeps_its_credential() {
     let launch = resolve(
         &Settings::default(),
         with_connectors(Agent::Codex),
@@ -886,25 +918,47 @@ fn codex_as_a_bot_with_a_connector_is_given_its_server_and_a_command_for_its_hea
         .filter(|pair| pair[0] == "-c")
         .map(|pair| &pair[1])
         .collect();
-    assert!(
+    let find = |prefix: &str| {
         overrides
             .iter()
-            .any(|arg| arg.as_str() == r#"mcp_servers.slack.url="https://mcp.slack.com/mcp""#),
-        "{overrides:?}"
+            .find(|arg| arg.starts_with(prefix))
+            .unwrap_or_else(|| panic!("{prefix}: {overrides:?}"))
+    };
+    assert_eq!(
+        find("mcp_servers.slack.command=").as_str(),
+        r#"mcp_servers.slack.command="/bin/tsumugi""#
     );
-    let helper = overrides
-        .iter()
-        .find(|arg| arg.starts_with("mcp_servers.slack.http_headers_helper="))
-        .unwrap();
+    assert!(find("mcp_servers.slack.args=").contains(r#""proxy","b1","slack","slack""#));
+    assert!(find("mcp_servers.slack.env_vars=").contains("TSUMUGI_DELEGATION_TOKEN"));
+    assert_eq!(
+        find("mcp_servers.slack.tool_timeout_sec=").as_str(),
+        "mcp_servers.slack.tool_timeout_sec=900"
+    );
     assert!(
-        helper.contains("/bin/tsumugi bot connector headers b1 slack --root "),
-        "{helper}"
+        !overrides.iter().any(|arg| arg.contains("mcp.slack.com")),
+        "{overrides:?}"
     );
     assert!(
         launch.spawn.args.join("\n").contains("act as the user"),
         "its persona names the connectors"
     );
     assert!(!args.join("\n").contains("Bearer"), "{args:?}");
+}
+
+#[test]
+fn antigravity_as_a_bot_with_a_connector_is_told_of_it_and_given_no_flag_for_it() {
+    let launch = resolve(
+        &Settings::default(),
+        with_connectors(Agent::Antigravity),
+        Path::new("/bin/tsumugi"),
+    )
+    .unwrap();
+    // Its plugin declares the proxies, which the work host says to serve it.
+    let all = launch.spawn.args.join("\n");
+    assert!(!all.contains("mcp.slack.com"), "{all}");
+    assert!(!all.contains("bot connector proxy"), "{all}");
+    assert!(all.contains("act as the user"), "{all}");
+    assert!(!all.contains("tools are not available here"), "{all}");
 }
 
 #[test]

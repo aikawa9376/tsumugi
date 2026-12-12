@@ -368,6 +368,9 @@ pub async fn read_sessions(
                     std::mem::take(&mut c.state),
                     crate::delegation::awaiting::waits(s.id),
                 );
+                // A connector's proxy asked the user something and waits, which
+                // its agent's program reports as work in a tool call.
+                c.state = crate::approvals::standing(std::mem::take(&mut c.state), &c.id);
                 // Named as the settings it started with call its profile,
                 // which the settings now may hold no more.
                 let mut started_with = String::new();

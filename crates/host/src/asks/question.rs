@@ -135,6 +135,13 @@ pub(super) async fn answer_questions(
             typings(replies)?
         }
         Source::CodexCall(_) | Source::CodexRateLimit => live.codex_typing(replies)?,
+        Source::ConnectorProxy(_) => {
+            // The waiting proxy is answered; no key is typed.
+            let (question, picked) = live.approval_pick(replies)?;
+            take(session, wait, &live)?;
+            crate::approvals::answer(session, &question, picked)?;
+            return Ok(Answer::Done);
+        }
     };
     take(session, wait, &live)?;
     if let Err(text) = super::type_prompt(id, &steps).await {

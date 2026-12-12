@@ -1,21 +1,58 @@
 //! A local MCP server that stands between an agent and a connector's remote
-//! one, for the agents whose MCP clients can name a remote server only with
-//! headers fixed for the run: it speaks MCP over its standard input and
-//! output, and sends each message on to the remote server with the access
-//! token as it is at that moment, renewed when it is about to end.
+//! one, for every agent: it speaks MCP over its standard input and output,
+//! and sends each message on to the remote server with the access token as
+//! it is at that moment, renewed when it is about to end.
 //!
 //! It carries what a client of one request and one reply needs of Streamable
 //! HTTP: the session the server opens, the protocol version it agrees to, and
 //! replies sent as one JSON message or as a stream of them. It listens for
 //! nothing the server says unasked.
+//!
+//! A tool call declares that the proxy can answer a form, so a service that
+//! needs the user's approval asks for it; the proxy asks the user, sends the
+//! call again with the answer and gives the agent one result for its call.
+use std::collections::HashMap;
 use std::io::{BufRead, Write};
 use std::process::{Command, Stdio};
-use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use serde_json::{Value, json};
 
+use super::approval::{self, Answer, Approver, Cancel, Needed};
+
 /// How long a request may take, a tool's work included, in seconds.
 const MAX_SECONDS: u32 = 300;
+
+/// How many times a service may ask for approval in one call before the call
+/// is given up.
+const MOST_ASKS: usize = 3;
+
+/// The ids of the calls sent again after an approval, which no agent's own
+/// ids can be mistaken for.
+static RETRIES: AtomicU64 = AtomicU64::new(1);
+
+/// What a proxy needs besides the messages.
+pub(crate) struct Proxy<'a> {
+    pub url: &'a str,
+    /// The access token to send now.
+    pub token: &'a (dyn Fn() -> Result<String, String> + Sync),
+    /// What an approval's question says it is for, such as the service.
+    pub source: &'a str,
+    pub approver: &'a dyn Approver,
+    /// How long an approval waits for the user at most.
+    pub patience: Duration,
+}
+
+/// A call in flight, which the agent may cancel and whose approval is
+/// withdrawn when the agent goes.
+#[derive(Default)]
+struct Call {
+    withdrawn: Cancel,
+    /// The agent cancelled it: no reply is wanted.
+    abandoned: AtomicBool,
+}
 
 /// What the server has set up with this client so far.
 #[derive(Default)]
@@ -33,27 +70,52 @@ struct Reply {
 }
 
 /// Carry the messages read from `input`, one JSON message to a line, to the
-/// server at `url`, and write what it answers to `output`, a line to a
-/// message. `token` gives the access token to send now. Returns when `input`
-/// ends and every message has been answered.
-pub(crate) fn pump(
-    url: &str,
-    token: &(dyn Fn() -> Result<String, String> + Sync),
-    input: impl BufRead,
-    output: impl Write + Send,
-) {
+/// server of `proxy`, and write what it answers to `output`, a line to a
+/// message. Returns when `input` ends and every message has been answered; an
+/// approval still waiting for the user when `input` ends is withdrawn.
+pub(crate) fn pump(proxy: &Proxy, input: impl BufRead, output: impl Write + Send) {
     let output = Mutex::new(output);
     let link = Mutex::new(Link::default());
-    let (output, link) = (&output, &link);
+    let calls = Mutex::new(HashMap::<String, Arc<Call>>::new());
+    let (output, link, calls) = (&output, &link, &calls);
     std::thread::scope(|scope| {
         for line in input.lines().map_while(Result::ok) {
             if line.trim().is_empty() {
                 continue;
             }
+            let message = serde_json::from_str::<Value>(&line).ok();
+            if let Some(message) = &message
+                && message["method"] == "notifications/cancelled"
+            {
+                let calls = calls.lock().unwrap_or_else(|e| e.into_inner());
+                if let Some(call) = calls.get(&message["params"]["requestId"].to_string()) {
+                    call.abandoned.store(true, Ordering::SeqCst);
+                    call.withdrawn.cancel();
+                }
+                continue;
+            }
+            let call = Arc::new(Call::default());
+            let key = message
+                .as_ref()
+                .and_then(|message| message.get("id"))
+                .filter(|id| !id.is_null())
+                .map(Value::to_string);
+            if let Some(key) = &key {
+                // Known before the next line is read, so a cancellation that
+                // follows at once finds it.
+                let mut calls = calls.lock().unwrap_or_else(|e| e.into_inner());
+                calls.insert(key.clone(), call.clone());
+            }
             // Messages go on together, so a tool that takes long does not
             // hold back the cancellation of another.
             scope.spawn(move || {
-                let lines = relay(url, token, link, &line);
+                let lines = relay(proxy, link, &line, &call.withdrawn);
+                if let Some(key) = &key {
+                    calls.lock().unwrap_or_else(|e| e.into_inner()).remove(key);
+                }
+                if call.abandoned.load(Ordering::SeqCst) {
+                    return;
+                }
                 let mut out = output.lock().unwrap_or_else(|e| e.into_inner());
                 for line in lines {
                     if writeln!(out, "{line}").and_then(|()| out.flush()).is_err() {
@@ -62,40 +124,67 @@ pub(crate) fn pump(
                 }
             });
         }
+        // The agent is gone: nobody is left to answer what waits on the user.
+        for call in calls.lock().unwrap_or_else(|e| e.into_inner()).values() {
+            call.withdrawn.cancel();
+        }
     });
 }
 
 /// The lines to write for one message of the client. A message that wants
 /// an answer gets one even when the server cannot give it, an error saying
-/// why; one that does not is let go.
-fn relay(
-    url: &str,
-    token: &(dyn Fn() -> Result<String, String> + Sync),
-    link: &Mutex<Link>,
-    line: &str,
-) -> Vec<String> {
-    let Ok(message) = serde_json::from_str::<Value>(line) else {
+/// why; one that does not is let go. `withdrawn` is set when the user is no
+/// longer to be asked.
+fn relay(proxy: &Proxy, link: &Mutex<Link>, line: &str, withdrawn: &Cancel) -> Vec<String> {
+    let Ok(mut message) = serde_json::from_str::<Value>(line) else {
         return Vec::new();
     };
     let id = message.get("id").filter(|id| !id.is_null()).cloned();
     let fail = |why: String| id.iter().map(|id| error_reply(id, &why)).collect();
-    let token = match token() {
-        Ok(token) => token,
+    let calls = message["method"] == "tools/call";
+    let sent = if calls {
+        approval::declare(&mut message);
+        message.to_string()
+    } else {
+        line.to_owned()
+    };
+    let (initialize, mut messages) = match exchange(proxy, link, &sent) {
+        Ok(found) => found,
         Err(why) => return fail(why),
     };
+    if initialize
+        && let Some(version) = messages
+            .iter()
+            .find_map(|m| m["result"]["protocolVersion"].as_str().map(str::to_owned))
+    {
+        link.lock().unwrap_or_else(|e| e.into_inner()).version = Some(version);
+    }
+    if calls && let Some(id) = &id {
+        messages = approved(proxy, link, &message, id, messages, withdrawn);
+    }
+    messages.iter().map(Value::to_string).collect()
+}
+
+/// Send `body` to the server and read its answer as messages, with whether
+/// it was an `initialize`.
+fn exchange(proxy: &Proxy, link: &Mutex<Link>, body: &str) -> Result<(bool, Vec<Value>), String> {
+    let token = (proxy.token)()?;
     let (session, version) = {
         let link = link.lock().unwrap_or_else(|e| e.into_inner());
         (link.session.clone(), link.version.clone())
     };
-    let reply = match post(url, &token, session.as_deref(), version.as_deref(), line) {
-        Ok(reply) => reply,
-        Err(why) => return fail(why),
-    };
+    let reply = post(
+        proxy.url,
+        &token,
+        session.as_deref(),
+        version.as_deref(),
+        body,
+    )?;
     if let Some(session) = reply.session.clone() {
         link.lock().unwrap_or_else(|e| e.into_inner()).session = Some(session);
     }
     if !(200..300).contains(&reply.status) {
-        return fail(match reply.status {
+        return Err(match reply.status {
             401 | 403 => {
                 "The service refused the sign-in: sign in again with `tsumugi bot connector login`"
                     .into()
@@ -104,19 +193,135 @@ fn relay(
             status => format!("The service answered HTTP {status}"),
         });
     }
-    let messages = messages_of(&reply);
-    if message["method"] == "initialize"
-        && let Some(version) = messages
+    let initialize = serde_json::from_str::<Value>(body).is_ok_and(|m| m["method"] == "initialize");
+    Ok((initialize, messages_of(&reply)))
+}
+
+/// What the agent is given for its call `call` of id `id`, whose first
+/// answer was `messages`: the service's answer, unless it asked for the
+/// user's approval, in which case the user is asked, the call is sent again
+/// with the answer and its result is given under `id`, the approval itself
+/// never.
+fn approved(
+    proxy: &Proxy,
+    link: &Mutex<Link>,
+    call: &Value,
+    id: &Value,
+    mut messages: Vec<Value>,
+    withdrawn: &Cancel,
+) -> Vec<Value> {
+    let mut sent = id.clone();
+    for asks in 0..=MOST_ASKS {
+        let Some(at) = messages
             .iter()
-            .find_map(|m| m["result"]["protocolVersion"].as_str().map(str::to_owned))
-    {
-        link.lock().unwrap_or_else(|e| e.into_inner()).version = Some(version);
+            .position(|m| m["id"] == sent && approval::needed(&m["result"]).is_some())
+        else {
+            break;
+        };
+        let required = messages.remove(at);
+        if asks == MOST_ASKS {
+            messages.push(approval::cancelled(
+                id,
+                "The service kept asking for approval.",
+            ));
+            return messages;
+        }
+        let responses = match approval::needed(&required["result"]) {
+            Some(Needed::Form(form)) => {
+                let question = form.question(proxy.source);
+                match proxy.approver.ask(&question, proxy.patience, withdrawn) {
+                    Answer::Picked(at) => form
+                        .accept(at)
+                        .unwrap_or_else(|| approval::decline(std::slice::from_ref(&form.key))),
+                    // The agent or the call went: no reply is wanted.
+                    Answer::Withdrawn => return messages,
+                    Answer::TimedOut => {
+                        messages.push(approval::cancelled(id, "No answer was given in time."));
+                        return messages;
+                    }
+                    Answer::Unavailable(_) => approval::decline(std::slice::from_ref(&form.key)),
+                }
+            }
+            Some(Needed::Other(keys)) => approval::decline(&keys),
+            None => break,
+        };
+        sent = json!(format!(
+            "tsumugi-approval-{}",
+            RETRIES.fetch_add(1, Ordering::Relaxed)
+        ));
+        let again = approval::retry(
+            call,
+            sent.clone(),
+            required["result"].get("requestState"),
+            responses,
+        );
+        match exchange(proxy, link, &again.to_string()) {
+            Ok((_, found)) => messages.extend(found),
+            Err(why) => {
+                messages.push(error_reply_value(id, &why));
+                return messages;
+            }
+        }
     }
-    messages.iter().map(Value::to_string).collect()
+    for message in &mut messages {
+        if message["id"] == sent {
+            message["id"] = id.clone();
+        }
+    }
+    messages
+}
+
+/// A server that has no tools, for a session that a proxy declared for every
+/// session of its agent is not to serve: it answers what an agent asks of a
+/// server while it starts, and lists nothing.
+pub(crate) fn inert(input: impl BufRead, mut output: impl Write) {
+    for line in input.lines().map_while(Result::ok) {
+        let Ok(message) = serde_json::from_str::<Value>(&line) else {
+            continue;
+        };
+        let Some(id) = message.get("id").filter(|id| !id.is_null()) else {
+            continue;
+        };
+        let result = match message["method"].as_str() {
+            Some("initialize") => json!({
+                "protocolVersion": message["params"]["protocolVersion"]
+                    .as_str()
+                    .unwrap_or("2025-06-18"),
+                "capabilities": {"tools": {}},
+                "serverInfo": {"name": "tsumugi-connector", "version": env!("CARGO_PKG_VERSION")},
+            }),
+            Some("tools/list") => json!({"tools": []}),
+            Some("resources/list") => json!({"resources": []}),
+            Some("prompts/list") => json!({"prompts": []}),
+            Some("ping") => json!({}),
+            _ => {
+                let reply = json!({"jsonrpc": "2.0", "id": id,
+                    "error": {"code": -32601, "message": "Method not found"}});
+                if writeln!(output, "{reply}")
+                    .and_then(|()| output.flush())
+                    .is_err()
+                {
+                    return;
+                }
+                continue;
+            }
+        };
+        let reply = json!({"jsonrpc": "2.0", "id": id, "result": result});
+        if writeln!(output, "{reply}")
+            .and_then(|()| output.flush())
+            .is_err()
+        {
+            return;
+        }
+    }
 }
 
 fn error_reply(id: &Value, why: &str) -> String {
-    json!({"jsonrpc": "2.0", "id": id, "error": {"code": -32000, "message": why}}).to_string()
+    error_reply_value(id, why).to_string()
+}
+
+fn error_reply_value(id: &Value, why: &str) -> Value {
+    json!({"jsonrpc": "2.0", "id": id, "error": {"code": -32000, "message": why}})
 }
 
 /// The JSON messages a reply carries.
@@ -244,10 +449,26 @@ fn parsed(text: &str) -> Result<Reply, String> {
 
 #[cfg(test)]
 mod tests {
+    use super::super::approval::Nobody;
     use super::*;
     use std::io::{BufReader, Read};
     use std::net::TcpListener;
-    use std::sync::{Arc, atomic::AtomicUsize, atomic::Ordering};
+    use std::sync::atomic::AtomicUsize;
+    use tsumugi_protocol::ChoiceQuestion;
+
+    fn proxy<'a>(
+        url: &'a str,
+        token: &'a (dyn Fn() -> Result<String, String> + Sync),
+        approver: &'a dyn Approver,
+    ) -> Proxy<'a> {
+        Proxy {
+            url,
+            token,
+            source: "Google Workspace (google_drive)",
+            approver,
+            patience: Duration::from_secs(5),
+        }
+    }
 
     /// What a request of the proxy looked like to the server.
     struct Seen {
@@ -260,6 +481,26 @@ mod tests {
             "HTTP/1.1 {status}\r\n{headers}Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
             body.len()
         )
+    }
+
+    /// `reply` with the id of the request it answers in place of `"__ID__"`,
+    /// as a server answers a call it cannot know the id of beforehand.
+    fn echoing(reply: &str, id: &str) -> String {
+        let Some((head, body)) = reply.split_once("\r\n\r\n") else {
+            return reply.to_owned();
+        };
+        if !body.contains("\"__ID__\"") {
+            return reply.to_owned();
+        }
+        let body = body.replace("\"__ID__\"", id);
+        let head: Vec<String> = head
+            .lines()
+            .map(|line| match line.starts_with("Content-Length:") {
+                true => format!("Content-Length: {}", body.len()),
+                false => line.to_owned(),
+            })
+            .collect();
+        format!("{}\r\n\r\n{body}", head.join("\r\n"))
     }
 
     /// A server that answers each request with the next of `replies`, one
@@ -289,10 +530,12 @@ mod tests {
                 }
                 let mut body = vec![0; length];
                 reader.read_exact(&mut body).unwrap();
-                kept.lock().unwrap().push(Seen {
-                    head,
-                    body: String::from_utf8(body).unwrap(),
-                });
+                let body = String::from_utf8(body).unwrap();
+                let id = serde_json::from_str::<Value>(&body)
+                    .map(|message| message["id"].to_string())
+                    .unwrap_or_default();
+                let reply = echoing(&reply, &id);
+                kept.lock().unwrap().push(Seen { head, body });
                 let mut stream = stream;
                 stream.write_all(reply.as_bytes()).unwrap();
             }
@@ -310,7 +553,8 @@ mod tests {
         let mut written = Vec::new();
         for line in lines {
             let mut out = Vec::new();
-            pump(url, token, format!("{line}\n").as_bytes(), &mut out);
+            let proxy = proxy(url, token, &Nobody);
+            pump(&proxy, format!("{line}\n").as_bytes(), &mut out);
             written.extend(String::from_utf8(out).unwrap().lines().map(str::to_owned));
         }
         written
@@ -377,7 +621,12 @@ mod tests {
             r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#,
             r#"{"jsonrpc":"2.0","id":2,"method":"tools/list"}"#,
         ] {
-            relay(&url, &token, &link, line);
+            relay(
+                &proxy(&url, &token, &Nobody),
+                &link,
+                line,
+                &Cancel::default(),
+            );
         }
         let seen = seen.lock().unwrap();
         for later in &seen[1..] {
@@ -474,5 +723,401 @@ mod tests {
             (200, Some("s"), "{}")
         );
         assert!(parsed("not http").is_err());
+    }
+
+    /// Answers the questions put to it from a script, and says what it was asked.
+    struct Scripted {
+        answers: Mutex<Vec<Answer>>,
+        asked: Mutex<Vec<ChoiceQuestion>>,
+    }
+
+    impl Scripted {
+        fn new(answers: Vec<Answer>) -> Self {
+            Self {
+                answers: Mutex::new(answers),
+                asked: Mutex::new(Vec::new()),
+            }
+        }
+    }
+
+    impl Approver for Scripted {
+        fn ask(&self, question: &ChoiceQuestion, _: Duration, _: &Cancel) -> Answer {
+            self.asked.lock().unwrap().push(question.clone());
+            let mut answers = self.answers.lock().unwrap();
+            assert!(!answers.is_empty(), "the user was asked more than expected");
+            answers.remove(0)
+        }
+    }
+
+    fn json_reply(body: &str) -> String {
+        http("200 OK", "Content-Type: application/json\r\n", body)
+    }
+
+    fn needs_approval() -> String {
+        json_reply(
+            &json!({"jsonrpc": "2.0", "id": "__ID__", "result": {
+                "resultType": "input_required",
+                "inputRequests": {"approval_choice": {
+                    "method": "elicitation/create",
+                    "params": {
+                        "mode": "form",
+                        "message": "Move **report.docx** to the trash.",
+                        "requestedSchema": {"type": "object", "properties": {
+                            "approval_choice": {
+                                "type": "string",
+                                "title": "Allow claude-code to use trash_file?",
+                                "enum": ["ALLOW_ONCE", "DENY_ONCE"],
+                                "enumNames": ["Allow once", "Don't allow"],
+                            }
+                        }},
+                    },
+                }},
+                "requestState": "opaque-state",
+            }})
+            .to_string(),
+        )
+    }
+
+    fn done(text: &str, error: bool) -> String {
+        json_reply(
+            &json!({"jsonrpc": "2.0", "id": "__ID__", "result": {
+                "resultType": "complete",
+                "isError": error,
+                "content": [{"type": "text", "text": text}],
+            }})
+            .to_string(),
+        )
+    }
+
+    const TRASH: &str = r#"{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"trash_file","arguments":{"fileId":"f1"}}}"#;
+
+    fn pumped_with(url: &str, approver: &dyn Approver, line: &str) -> Vec<Value> {
+        let token = || Ok("t".to_owned());
+        let mut out = Vec::new();
+        pump(
+            &proxy(url, &token, approver),
+            format!("{line}\n").as_bytes(),
+            &mut out,
+        );
+        String::from_utf8(out)
+            .unwrap()
+            .lines()
+            .map(|line| serde_json::from_str(line).unwrap())
+            .collect()
+    }
+
+    #[test]
+    fn a_call_that_needs_an_approval_is_asked_of_the_user_sent_again_with_the_answer_and_answered_under_its_own_id()
+     {
+        let (url, seen) = server(vec![
+            needs_approval(),
+            done("Moved report.docx to the trash.", false),
+        ]);
+        let user = Scripted::new(vec![Answer::Picked(0)]);
+        let out = pumped_with(&url, &user, TRASH);
+        // The agent is given one result, for the id it called with.
+        assert_eq!(out.len(), 1, "{out:?}");
+        assert_eq!(out[0]["id"], 5);
+        assert_eq!(
+            out[0]["result"]["content"][0]["text"],
+            "Moved report.docx to the trash."
+        );
+        assert!(out[0]["result"].get("inputRequests").is_none());
+        // The user was asked what the service asked, as a choice.
+        let asked = user.asked.lock().unwrap();
+        assert_eq!(asked.len(), 1);
+        assert_eq!(asked[0].header, "Google Workspace (google_drive)");
+        assert!(
+            asked[0]
+                .text
+                .contains("Allow claude-code to use trash_file?")
+        );
+        assert!(asked[0].text.contains("report.docx"));
+        assert_eq!(asked[0].options.len(), 2);
+        let seen = seen.lock().unwrap();
+        assert_eq!(seen.len(), 2);
+        let first: Value = serde_json::from_str(&seen[0].body).unwrap();
+        assert_eq!(
+            first["params"]["_meta"]["io.modelcontextprotocol/clientCapabilities"],
+            json!({"elicitation": {"form": {}}})
+        );
+        // The call goes again with the state and the answer, and nothing else changed.
+        let again: Value = serde_json::from_str(&seen[1].body).unwrap();
+        assert_ne!(again["id"], 5, "a new id");
+        assert_eq!(again["params"]["name"], "trash_file");
+        assert_eq!(again["params"]["arguments"], json!({"fileId": "f1"}));
+        assert_eq!(again["params"]["requestState"], "opaque-state");
+        assert_eq!(
+            again["params"]["inputResponses"],
+            json!({"approval_choice": {
+                "action": "accept",
+                "content": {"approval_choice": "ALLOW_ONCE"},
+            }})
+        );
+    }
+
+    #[test]
+    fn the_answer_the_user_gives_is_one_of_the_values_the_service_listed() {
+        let (url, seen) = server(vec![needs_approval(), done("Action canceled.", true)]);
+        let user = Scripted::new(vec![Answer::Picked(1)]);
+        let out = pumped_with(&url, &user, TRASH);
+        assert_eq!(out[0]["id"], 5);
+        assert_eq!(out[0]["result"]["isError"], true);
+        let again: Value = serde_json::from_str(&seen.lock().unwrap()[1].body).unwrap();
+        assert_eq!(
+            again["params"]["inputResponses"]["approval_choice"]["content"]["approval_choice"],
+            "DENY_ONCE"
+        );
+    }
+
+    #[test]
+    fn an_approval_with_several_fields_or_free_text_is_declined_without_asking() {
+        for properties in [
+            json!({"a": {"type": "string", "enum": ["X"]}, "b": {"type": "string", "enum": ["Y"]}}),
+            json!({"why": {"type": "string"}}),
+        ] {
+            let needs = json_reply(
+                &json!({"jsonrpc": "2.0", "id": "__ID__", "result": {
+                    "resultType": "input_required",
+                    "inputRequests": {"form": {"method": "elicitation/create", "params": {
+                        "mode": "form", "message": "m",
+                        "requestedSchema": {"type": "object", "properties": properties},
+                    }}},
+                    "requestState": "s",
+                }})
+                .to_string(),
+            );
+            let (url, seen) = server(vec![
+                needs,
+                done(
+                    "Action canceled. The user declined the confirmation request.",
+                    true,
+                ),
+            ]);
+            let nobody_to_ask = Scripted::new(Vec::new());
+            let out = pumped_with(&url, &nobody_to_ask, TRASH);
+            assert!(nobody_to_ask.asked.lock().unwrap().is_empty());
+            assert_eq!(out.len(), 1);
+            assert_eq!(out[0]["id"], 5);
+            let again: Value = serde_json::from_str(&seen.lock().unwrap()[1].body).unwrap();
+            assert_eq!(
+                again["params"]["inputResponses"],
+                json!({"form": {"action": "decline"}})
+            );
+        }
+    }
+
+    #[test]
+    fn a_proxy_that_cannot_ask_the_user_declines_for_them() {
+        let (url, seen) = server(vec![needs_approval(), done("Action canceled.", true)]);
+        let out = pumped_with(&url, &Nobody, TRASH);
+        assert_eq!(out[0]["id"], 5);
+        let again: Value = serde_json::from_str(&seen.lock().unwrap()[1].body).unwrap();
+        assert_eq!(
+            again["params"]["inputResponses"],
+            json!({"approval_choice": {"action": "decline"}})
+        );
+    }
+
+    #[test]
+    fn an_approval_nobody_answers_in_time_ends_the_call_with_a_result_that_says_so() {
+        let (url, seen) = server(vec![needs_approval()]);
+        let user = Scripted::new(vec![Answer::TimedOut]);
+        let out = pumped_with(&url, &user, TRASH);
+        assert_eq!(out.len(), 1);
+        assert_eq!(out[0]["id"], 5);
+        assert_eq!(out[0]["result"]["isError"], true);
+        assert!(
+            out[0]["result"]["content"][0]["text"]
+                .as_str()
+                .unwrap()
+                .contains("No answer was given in time")
+        );
+        assert_eq!(seen.lock().unwrap().len(), 1, "the call is not sent again");
+    }
+
+    #[test]
+    fn a_service_that_keeps_asking_is_given_up_on_after_a_few_times() {
+        let (url, seen) = server(vec![
+            needs_approval(),
+            needs_approval(),
+            needs_approval(),
+            needs_approval(),
+        ]);
+        let user = Scripted::new(vec![Answer::Picked(0); MOST_ASKS]);
+        let out = pumped_with(&url, &user, TRASH);
+        assert_eq!(out.len(), 1);
+        assert_eq!(out[0]["id"], 5);
+        assert_eq!(out[0]["result"]["isError"], true);
+        assert_eq!(seen.lock().unwrap().len(), MOST_ASKS + 1);
+    }
+
+    #[test]
+    fn a_failure_of_the_second_request_is_answered_with_an_error_under_the_call_s_id() {
+        let (url, _) = server(vec![
+            needs_approval(),
+            http("500 Internal Server Error", "", "no"),
+        ]);
+        let user = Scripted::new(vec![Answer::Picked(0)]);
+        let out = pumped_with(&url, &user, TRASH);
+        assert_eq!(out.len(), 1);
+        assert_eq!(out[0]["id"], 5);
+        assert!(out[0]["error"]["message"].as_str().unwrap().contains("500"));
+    }
+
+    #[test]
+    fn a_call_that_needs_no_approval_is_answered_as_it_always_was() {
+        let (url, seen) = server(vec![done("Here it is.", false)]);
+        let out = pumped_with(&url, &Scripted::new(Vec::new()), TRASH);
+        assert_eq!(out[0]["id"], 5);
+        assert_eq!(out[0]["result"]["content"][0]["text"], "Here it is.");
+        assert_eq!(seen.lock().unwrap().len(), 1);
+    }
+
+    /// Lines handed over one at a time, as an agent writes them.
+    struct Fed {
+        lines: std::sync::mpsc::Receiver<String>,
+        held: Vec<u8>,
+        at: usize,
+    }
+
+    impl Read for Fed {
+        fn read(&mut self, out: &mut [u8]) -> std::io::Result<usize> {
+            if self.at >= self.held.len() {
+                match self.lines.recv() {
+                    Ok(line) => {
+                        self.held = format!("{line}\n").into_bytes();
+                        self.at = 0;
+                    }
+                    Err(_) => return Ok(0),
+                }
+            }
+            let count = out.len().min(self.held.len() - self.at);
+            out[..count].copy_from_slice(&self.held[self.at..self.at + count]);
+            self.at += count;
+            Ok(count)
+        }
+    }
+
+    #[derive(Clone, Default)]
+    struct Shared(Arc<Mutex<Vec<u8>>>);
+
+    impl Write for Shared {
+        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+            self.0.lock().unwrap().extend_from_slice(bytes);
+            Ok(bytes.len())
+        }
+
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    /// Waits for the user for as long as nobody withdraws the question.
+    #[derive(Default)]
+    struct Patient {
+        waiting: AtomicBool,
+        withdrawn: AtomicBool,
+    }
+
+    impl Approver for Patient {
+        fn ask(&self, _: &ChoiceQuestion, _: Duration, cancel: &Cancel) -> Answer {
+            self.waiting.store(true, Ordering::SeqCst);
+            for _ in 0..1000 {
+                if cancel.is_cancelled() {
+                    self.withdrawn.store(true, Ordering::SeqCst);
+                    return Answer::Withdrawn;
+                }
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            Answer::TimedOut
+        }
+    }
+
+    /// Run the proxy on lines `feed` hands over, with `user` waiting.
+    fn waiting_proxy(
+        url: &str,
+        user: &Patient,
+        feed: impl FnOnce(&std::sync::mpsc::Sender<String>),
+    ) -> Vec<u8> {
+        let (sender, lines) = std::sync::mpsc::channel();
+        let out = Shared::default();
+        let token = || Ok("t".to_owned());
+        std::thread::scope(|scope| {
+            let proxying = scope.spawn(|| {
+                let input = BufReader::new(Fed {
+                    lines,
+                    held: Vec::new(),
+                    at: 0,
+                });
+                pump(&proxy(url, &token, user), input, out.clone());
+            });
+            sender.send(TRASH.to_owned()).unwrap();
+            while !user.waiting.load(Ordering::SeqCst) {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            feed(&sender);
+            drop(sender);
+            proxying.join().unwrap();
+        });
+        out.0.lock().unwrap().clone()
+    }
+
+    #[test]
+    fn an_agent_cancelling_the_call_withdraws_the_question_at_once_and_is_given_no_reply() {
+        let (url, _) = server(vec![needs_approval()]);
+        let user = Patient::default();
+        let out = waiting_proxy(&url, &user, |sender| {
+            sender
+                .send(r#"{"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":5}}"#.into())
+                .unwrap();
+            let until = std::time::Instant::now() + Duration::from_secs(3);
+            while !user.withdrawn.load(Ordering::SeqCst) && std::time::Instant::now() < until {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            assert!(
+                user.withdrawn.load(Ordering::SeqCst),
+                "withdrawn while the input is still open"
+            );
+        });
+        assert!(out.is_empty(), "{}", String::from_utf8_lossy(&out));
+    }
+
+    #[test]
+    fn an_agent_closing_its_input_withdraws_the_question_at_once() {
+        let (url, _) = server(vec![needs_approval()]);
+        let user = Patient::default();
+        let started = std::time::Instant::now();
+        let out = waiting_proxy(&url, &user, |_| {});
+        assert!(user.withdrawn.load(Ordering::SeqCst));
+        assert!(
+            started.elapsed() < Duration::from_secs(4),
+            "not after waiting for the user"
+        );
+        assert!(out.is_empty());
+    }
+
+    #[test]
+    fn a_server_without_a_connector_for_the_session_lists_no_tools() {
+        let input = [
+            r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}"#,
+            r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#,
+            r#"{"jsonrpc":"2.0","id":2,"method":"tools/list"}"#,
+            r#"{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"x"}}"#,
+        ]
+        .join("\n");
+        let mut out = Vec::new();
+        inert(input.as_bytes(), &mut out);
+        let said: Vec<Value> = String::from_utf8(out)
+            .unwrap()
+            .lines()
+            .map(|line| serde_json::from_str(line).unwrap())
+            .collect();
+        assert_eq!(said.len(), 3, "the notification gets no reply");
+        assert_eq!(said[0]["result"]["protocolVersion"], "2025-06-18");
+        assert_eq!(said[0]["result"]["capabilities"], json!({"tools": {}}));
+        assert_eq!(said[1]["result"], json!({"tools": []}));
+        assert_eq!(said[2]["id"], 3);
+        assert_eq!(said[2]["error"]["code"], -32601);
     }
 }

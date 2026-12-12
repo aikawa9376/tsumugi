@@ -127,6 +127,12 @@ pub enum Command {
     AskOpener(AskOpener),
     /// Block until a message arrives for the caller, and take it.
     Wait(Wait),
+    /// A connector's proxy of the caller asks the user, and waits for the
+    /// answer for as long as the request is held open.
+    ConnectorApproval(ConnectorApproval),
+    /// The connectors the caller's bot has turned on, which a proxy that is
+    /// declared for every session asks to know whether it serves this one.
+    ConnectorScope,
     /// What the caller's agent is to weigh as a prompt arrives, or once its
     /// conversation was cleared. Still read under its former name, which
     /// hooks of an Tsumugi installed before send to a work host started since.
@@ -158,12 +164,16 @@ pub enum Command {
 }
 
 impl Command {
-    /// Whether a hook of the session's agent sends the command, rather than
-    /// its MCP tools or a command of Tsumugi's own.
+    /// Whether a hook of the session's agent sends the command, or a
+    /// connector's proxy, rather than its MCP tools or a command of
+    /// Tsumugi's own.
     pub fn is_hook(&self) -> bool {
         matches!(
             self,
-            Self::Prompted { .. }
+            // A connector's proxy is no use of Tsumugi's MCP tools.
+            Self::ConnectorApproval(_)
+                | Self::ConnectorScope
+                | Self::Prompted { .. }
                 | Self::Asking(_)
                 | Self::Lifecycle(_)
                 | Self::Here { .. }
@@ -691,6 +701,30 @@ pub struct Wait {
     /// How long to wait at most; 300 when omitted, and no more than 3600 (170 in Antigravity, which ends a tool call after three minutes).
     #[serde(default)]
     pub timeout_seconds: Option<u64>,
+}
+
+/// What a connector's proxy asks of the user, one choice among those listed,
+/// and how long it waits for it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ConnectorApproval {
+    pub question: tsumugi_protocol::ChoiceQuestion,
+    pub timeout_seconds: u64,
+}
+
+/// The answer to [`Command::ConnectorApproval`]: the option the user picked,
+/// counted from 1, or none when the time ran out.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Approved {
+    pub picked: Option<u8>,
+}
+
+/// The answer to [`Command::ConnectorScope`]: the bot the caller is a Home
+/// Chat of, and the ids of the connectors it has turned on; none of either
+/// for a session of no bot.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Scope {
+    pub bot: Option<String>,
+    pub connectors: Vec<String>,
 }
 
 /// Send a message to another session.
