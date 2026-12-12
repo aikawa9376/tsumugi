@@ -1451,6 +1451,67 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_paused_display_has_empty_sight_and_restores_its_interests() {
+        let mut shown = Shown {
+            session: Some("a".into()),
+            usage: true,
+            reads_task_usage: true,
+            task_usage: Some("task".into()),
+            ..Shown::default()
+        };
+        let Next::Ask(foreground) = shown.update_sight() else { panic!("foreground sight") };
+        assert!(matches!(&*foreground, Request::Watch(sight) if
+            sight.details && sight.session.as_deref() == Some("a") &&
+            sight.agents && sight.task_usage.as_deref() == Some("task")));
+        assert_eq!(
+            shown.set_paused(true),
+            Next::Ask(Box::new(Request::Watch(Box::default())))
+        );
+        assert_eq!(shown.set_paused(false), Next::Ask(foreground));
+    }
+
+    fn composed(seq: u64, asked: u64) -> Event {
+        patch(seq)
+            .change(PromptChange::Composed {
+                composed: tsumugi_protocol::Composed {
+                    asked,
+                    shell: false,
+                    image_missing: false,
+                    typing: Vec::new(),
+                },
+            })
+            .into()
+    }
+
+    #[test]
+    fn resume_requires_its_own_contiguous_reply_after_a_gap() {
+        let mut shown = Shown::default();
+        shown.take(snapshot().seq(5).into());
+        let mut barrier = ResumeBarrier::default();
+        let Request::Compose { asked: first, .. } = barrier.request() else { panic!() };
+        assert!(!barrier.confirm(&shown, &composed(6, first + 1)));
+        assert!(!barrier.confirm(&shown, &composed(7, first)));
+        assert_eq!(shown.take(composed(7, first)), Next::Ask(Box::new(Request::Snapshot)));
+        assert!(!barrier.confirm(&shown, &composed(6, first)));
+
+        let Request::Compose { asked: second, .. } = barrier.request() else { panic!() };
+        shown.take(snapshot().seq(8).into());
+        assert!(!barrier.confirm(&shown, &composed(9, first)));
+        assert!(barrier.confirm(&shown, &composed(9, second)));
+        assert!(!barrier.confirm(&shown, &composed(9, second)));
+    }
+
+    #[tokio::test]
+    async fn a_silent_retained_watch_times_out_instead_of_becoming_live() {
+        let error = read_until(
+            Some(tokio::time::Instant::now()),
+            std::future::pending::<Result<Event, LinkError>>(),
+        )
+        .await.unwrap_err();
+        assert!(error.passing());
+    }
+
+    #[test]
     fn an_image_the_host_sends_as_a_data_url_is_read_as_its_bytes() {
         assert_eq!(
             from_data_url("data:image/png;base64,iVBORw0KGgo="),

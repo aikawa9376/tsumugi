@@ -2063,6 +2063,18 @@ mod tests {
     use super::*;
 
     #[test]
+    fn the_verified_tailcat_route_is_tried_once_before_the_local_fallback() {
+        assert_eq!(
+            route_attempts(true),
+            [RouteAttempt::Tailcat, RouteAttempt::Saved, RouteAttempt::Discovery],
+        );
+        assert_eq!(
+            route_attempts(false),
+            [RouteAttempt::Saved, RouteAttempt::Discovery, RouteAttempt::Tailcat],
+        );
+    }
+
+    #[test]
     fn a_notification_answer_for_a_stale_wait_has_no_route() {
         use tsumugi_protocol::{RemoteEndpoint, SessionState};
 
