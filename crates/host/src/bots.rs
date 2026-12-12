@@ -354,6 +354,19 @@ pub(crate) fn chat_for(bot: &Bot, records: &[Session], fresh: bool) -> Chat {
     }
 }
 
+/// Whether the Home Chat of `bot` runs or would be resumed when its row is
+/// opened, among the sessions `records`: opening it would not start a new one.
+pub(crate) fn carries_chat(bot: &Bot, records: &[Session]) -> bool {
+    !matches!(chat_for(bot, records, false), Chat::Start)
+}
+
+/// Whether the Home Chat of the bot of `id` runs or would be resumed.
+pub(crate) async fn has_chat(id: String) -> crate::delegation::Result<bool> {
+    let bot = known(id).await?;
+    let records = with_store(&root(), |store| store.sessions()).await?;
+    Ok(carries_chat(&bot, &records))
+}
+
 /// Open the Home Chat of the bot of `id`, shown to the user as it starts:
 /// the one running is left as it is, its last conversation is resumed, or a
 /// new one is started; `fresh` starts a new one and leaves the last in the
@@ -750,6 +763,24 @@ mod tests {
             Chat::Running(running.id),
             "a running Home Chat is never started beside"
         );
+    }
+
+    #[test]
+    fn a_bot_s_home_chat_that_runs_or_would_be_resumed_is_told_apart_from_one_set_aside_or_never_held() {
+        let dir = tempfile::tempdir().unwrap();
+        let bot = bot(dir.path());
+        let home = dir.path().to_str().unwrap();
+        assert!(!carries_chat(&bot, &[]), "no Home Chat yet");
+        let unsaved = record(home, 1, true, None);
+        assert!(!carries_chat(&bot, &[unsaved]), "no conversation to resume");
+        let elsewhere = record("/src/api", 2, true, Some("c2"));
+        assert!(!carries_chat(&bot, &[elsewhere]), "not the bot's home");
+        let past = record(home, 3, true, Some("c3"));
+        assert!(carries_chat(&bot, std::slice::from_ref(&past)), "resumed");
+        let running = record(home, 4, false, None);
+        assert!(carries_chat(&bot, &[running]), "running");
+        chat::put_aside(&bot, std::slice::from_ref(&past)).unwrap();
+        assert!(!carries_chat(&bot, &[past]), "set aside by a switch");
     }
 
     #[test]

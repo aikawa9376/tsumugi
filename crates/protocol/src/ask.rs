@@ -279,6 +279,12 @@ pub enum Ask {
         project: String,
         bot: String,
     },
+    /// Read whether the Home Chat of the bot of `id` runs or would be
+    /// resumed when its row is opened. A host that speaks
+    /// [`crate::BOT_HOME_CHAT`] is asked.
+    ReadBotChat {
+        id: String,
+    },
     /// Keep the bot of `id` no more, and remove its home.
     DeleteBot {
         id: String,
@@ -979,6 +985,10 @@ pub enum Answer {
     /// The connectors of a bot, in the order of the catalog.
     BotConnectors {
         connectors: Vec<BotConnector>,
+    },
+    /// Whether a bot's Home Chat runs or would be resumed.
+    BotHomeChat {
+        exists: bool,
     },
     Mutation {
         status: crate::MutationState,

@@ -745,6 +745,10 @@ mod tests {
             connector: "slack".into(),
             on: true,
         });
+        let chat = Ask::ReadBotChat { id: "b1".into() };
+        assert!(!chat.mutates());
+        round_trips(chat);
+        round_trips(crate::Answer::BotHomeChat { exists: true });
         round_trips(Ask::TidyBot { id: "b1".into() });
         round_trips(Ask::SetBotTidy {
             id: "b1".into(),

@@ -236,6 +236,10 @@ async fn answer(watched: &Watched, judged: &watch::Sender<Judged>, ask: Ask) -> 
                 .map(|_| Answer::Done)
                 .map_err(|error| error.message)
         }
+        Ask::ReadBotChat { id } => crate::bots::has_chat(id)
+            .await
+            .map(|exists| Answer::BotHomeChat { exists })
+            .map_err(|error| error.message),
         Ask::SetBotConnector { id, connector, on } => {
             crate::bots::set_connector(watched, id, connector, on)
                 .await
