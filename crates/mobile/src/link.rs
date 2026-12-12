@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use base64::Engine;
-use tokio::io::{AsyncWriteExt, BufReader, ReadHalf, WriteHalf};
+use tokio::io::{AsyncRead, AsyncWrite, AsyncWriteExt, BufReader, ReadHalf, WriteHalf};
 use tokio::net::TcpStream;
 use tokio::sync::watch::Receiver;
 use tokio_rustls::client::TlsStream;
@@ -131,9 +131,9 @@ fn hello(
 }
 
 /// A connection to the work host, welcomed in a version both speak.
-pub struct Work {
-    events: Frames<BufReader<ReadHalf<Stream>>>,
-    requests: WriteHalf<Stream>,
+pub struct Work<R = ReadHalf<Stream>, W = WriteHalf<Stream>> {
+    events: Frames<BufReader<R>>,
+    requests: W,
     version: Version,
 }
 
@@ -172,7 +172,9 @@ impl Work {
             }
         }
     }
+}
 
+impl<R: AsyncRead + Unpin, W: AsyncWrite + Unpin> Work<R, W> {
     pub async fn send(&mut self, request: &Request) -> Result<(), LinkError> {
         let line = encode(request);
         tokio::time::timeout(STEP, async {
@@ -365,6 +367,7 @@ pub struct Shown {
     notifications_only: bool,
     reads_questions: bool,
     syncing: bool,
+    paused: bool,
     detail_changed: bool,
 }
 
@@ -509,9 +512,21 @@ impl Shown {
             })
     }
 
+    fn set_paused(&mut self, paused: bool) -> Next {
+        self.paused = paused;
+        self.detail_changed = true;
+        if self.syncing {
+            return Next::Nothing;
+        }
+        self.update_sight()
+    }
+
     fn update_sight(&mut self) -> Next {
         if self.notifications_only {
             return Next::Tell;
+        }
+        if self.paused {
+            return self.watch_sight(Sight::default());
         }
         let mut wanted = sight(
             self.session.clone(),
@@ -534,6 +549,10 @@ impl Shown {
         }
         // Only this account is read, not every login the Overview lists.
         wanted.usage = self.session_usage.then(|| self.session_account()).flatten();
+        self.watch_sight(wanted)
+    }
+
+    fn watch_sight(&mut self, wanted: Sight) -> Next {
         if self.asked.as_ref() == Some(&wanted) {
             return Next::Tell;
         }
@@ -603,6 +622,75 @@ fn sight(session: Option<String>, mut conversations: BTreeSet<String>, usage: bo
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct DisplayPhase {
+    pub revision: u64,
+    pub foreground: bool,
+}
+
+impl Default for DisplayPhase {
+    fn default() -> Self {
+        Self {
+            revision: 0,
+            foreground: true,
+        }
+    }
+}
+
+#[derive(Default)]
+struct ResumeBarrier {
+    asked: u64,
+    pending: Option<u64>,
+}
+
+impl ResumeBarrier {
+    fn request(&mut self) -> Request {
+        self.asked += 1;
+        self.pending = Some(self.asked);
+        // Ping is answered only on the notification stream. An empty Compose
+        // is read-only and returns a numbered patch on this window's stream,
+        // ordered with the sight change and the other work patches.
+        Request::Compose {
+            asked: self.asked,
+            agent: Agent::Claude,
+            text: String::new(),
+            images: Vec::new(),
+        }
+    }
+
+    fn confirm(&mut self, shown: &Shown, event: &Event) -> bool {
+        let (Some(wanted), Event::Patch(patch)) = (self.pending, event) else {
+            return false;
+        };
+        if shown.syncing || patch.seq != shown.work.seq.next() {
+            return false;
+        }
+        if patch.changes.iter().any(|change| {
+            matches!(change, Change::Prompt(PromptChange::Composed { composed }) if composed.asked == wanted)
+        }) {
+            self.pending = None;
+            return true;
+        }
+        false
+    }
+}
+
+async fn read_until(
+    deadline: Option<tokio::time::Instant>,
+    event: impl Future<Output = Result<Event, LinkError>>,
+) -> Result<Event, LinkError> {
+    if let Some(deadline) = deadline {
+        if tokio::time::Instant::now() >= deadline {
+            return Err(LinkError::Lost("the work host did not answer".into()));
+        }
+        tokio::time::timeout_at(deadline, event)
+            .await
+            .map_err(|_| LinkError::Lost("the work host did not answer".into()))?
+    } else {
+        event.await
+    }
+}
+
 /// Watch the work at `remote` until the connection fails. A sequence gap
 /// invalidates the last view until the host sends a new snapshot.
 pub async fn watch(
@@ -611,7 +699,7 @@ pub async fn watch(
     selection: Receiver<Option<String>>,
     usage: Receiver<bool>,
     session_usage: Receiver<bool>,
-    tell: impl FnMut(Option<&mut Shown>),
+    mut tell: impl FnMut(Option<&mut Shown>),
 ) -> LinkError {
     watch_with_mode(
         remote,
@@ -622,9 +710,10 @@ pub async fn watch(
             session_usage,
             task_usage: None,
             issue_pulls: None,
+            display: None,
         },
         false,
-        tell,
+        |shown, _| tell(shown),
     )
     .await
 }
@@ -635,23 +724,31 @@ pub(crate) struct Views {
     pub session_usage: Receiver<bool>,
     pub task_usage: Option<Receiver<Option<String>>>,
     pub issue_pulls: Option<Receiver<BTreeSet<String>>>,
+    pub display: Option<Receiver<DisplayPhase>>,
 }
 
 pub(crate) async fn watch_with_mode(
     remote: &Remote,
     identity: &RemoteInfo,
-    views: Views,
+    mut views: Views,
     notifications_only: bool,
-    mut tell: impl FnMut(Option<&mut Shown>),
+    mut tell: impl FnMut(Option<&mut Shown>, u64),
 ) -> LinkError {
-    let Views {
-        mut selection,
-        mut usage,
-        mut session_usage,
-        mut task_usage,
-        mut issue_pulls,
-    } = views;
-    let (mut work, hello) = match Work::open_watch(remote, notifications_only).await {
+    let opened = async {
+        if let Some(display) = views.display.as_mut() {
+            tokio::select! {
+                biased;
+                _ = display.wait_for(|phase| !phase.foreground) => {
+                    Err(LinkError::Lost("the display stopped watching".into()))
+                }
+                opened = Work::open_watch(remote, notifications_only) => opened,
+            }
+        } else {
+            Work::open_watch(remote, notifications_only).await
+        }
+    }
+    .await;
+    let (mut work, hello) = match opened {
         Ok(opened) => opened,
         Err(error) => return error,
     };
@@ -659,9 +756,33 @@ pub(crate) async fn watch_with_mode(
         return LinkError::Lost("the work or terminal host changed".into());
     }
     if notifications_only && work.version >= SESSION_STATES {
-        return watch_session_states(&mut work, tell).await;
+        return watch_session_states(&mut work, |shown| tell(shown, 0)).await;
     }
+    watch_patches(&mut work, views, notifications_only, tell).await
+}
+
+async fn watch_patches(
+    work: &mut Work<impl AsyncRead + Unpin, impl AsyncWrite + Unpin>,
+    views: Views,
+    notifications_only: bool,
+    mut tell: impl FnMut(Option<&mut Shown>, u64),
+) -> LinkError {
+    let Views {
+        mut selection,
+        mut usage,
+        mut session_usage,
+        mut task_usage,
+        mut issue_pulls,
+        mut display,
+    } = views;
+    let mut phase = display
+        .as_mut()
+        .map(|phase| *phase.borrow_and_update())
+        .unwrap_or_default();
+    let mut barrier = ResumeBarrier::default();
+    let mut deadline = Some(tokio::time::Instant::now() + STEP);
     let mut shown = Shown {
+        paused: !phase.foreground,
         review_supported: review::supported(work.version),
         bot_edit_supported: work.version >= tsumugi_protocol::BOT_EDIT_CHECKED,
         session: selection.borrow_and_update().clone(),
@@ -682,9 +803,34 @@ pub(crate) async fn watch_with_mode(
         syncing: true,
         ..Shown::default()
     };
+    let mut probe = false;
     loop {
-        let syncing = shown.syncing;
         let next = tokio::select! {
+            biased;
+            changed = async {
+                match display.as_mut() {
+                    Some(display) => display.changed().await,
+                    None => std::future::pending().await,
+                }
+            } => {
+                if changed.is_err() {
+                    return LinkError::Lost("the phone stopped watching".into());
+                }
+                phase = *display.as_mut().unwrap().borrow_and_update();
+                barrier.pending = None;
+                probe = phase.foreground;
+                if phase.foreground {
+                    shown.session = selection.borrow_and_update().clone();
+                    shown.usage = *usage.borrow_and_update();
+                    shown.session_usage = *session_usage.borrow_and_update();
+                    shown.task_usage = task_usage.as_mut().and_then(|wanted| wanted.borrow_and_update().clone());
+                    shown.issue_pulls = issue_pulls.as_mut().map(|wanted| wanted.borrow_and_update().clone()).unwrap_or_default();
+                }
+                if !shown.syncing {
+                    deadline = None;
+                }
+                shown.set_paused(!phase.foreground)
+            }
             selected = selection.changed() => {
                 if selected.is_err() {
                     return LinkError::Lost("the phone stopped watching".into());
@@ -726,29 +872,38 @@ pub(crate) async fn watch_with_mode(
                 let issues = issue_pulls.as_mut().map(|wanted| wanted.borrow_and_update().clone()).unwrap_or_default();
                 shown.show_issue_pulls(issues)
             }
-            event = async {
-                if syncing { work.next_timed().await } else { work.next().await }
-            } => match event {
-                Ok(event) => shown.take(event),
+            event = read_until(deadline, work.next()) => match event {
+                Ok(event) => {
+                    barrier.confirm(&shown, &event);
+                    shown.take(event)
+                }
                 Err(error) => return error,
             }
         };
-        match next {
-            Next::Nothing => continue,
-            Next::Tell => {}
-            Next::Ask(request) => {
-                if matches!(*request, Request::Snapshot) {
-                    tell(None);
-                }
-                if let Err(error) = work.send(&request).await {
-                    return error;
-                }
-                if matches!(*request, Request::Snapshot) {
-                    continue;
-                }
+        let changed = next != Next::Nothing;
+        if let Next::Ask(request) = next {
+            if matches!(*request, Request::Snapshot) {
+                tell(None, phase.revision);
+                deadline.get_or_insert_with(|| tokio::time::Instant::now() + STEP);
+                probe |= barrier.pending.take().is_some();
+            }
+            if let Err(error) = work.send(&request).await {
+                return error;
             }
         }
-        tell(Some(&mut shown));
+        if probe && !shown.syncing {
+            probe = false;
+            deadline.get_or_insert_with(|| tokio::time::Instant::now() + STEP);
+            if let Err(error) = work.send(&barrier.request()).await {
+                return error;
+            }
+        }
+        if !shown.syncing && barrier.pending.is_none() {
+            deadline = None;
+            if changed && phase.foreground {
+                tell(Some(&mut shown), phase.revision);
+            }
+        }
     }
 }
 
@@ -1459,7 +1614,9 @@ mod tests {
             task_usage: Some("task".into()),
             ..Shown::default()
         };
-        let Next::Ask(foreground) = shown.update_sight() else { panic!("foreground sight") };
+        let Next::Ask(foreground) = shown.update_sight() else {
+            panic!("foreground sight")
+        };
         assert!(matches!(&*foreground, Request::Watch(sight) if
             sight.details && sight.session.as_deref() == Some("a") &&
             sight.agents && sight.task_usage.as_deref() == Some("task")));
@@ -1488,17 +1645,121 @@ mod tests {
         let mut shown = Shown::default();
         shown.take(snapshot().seq(5).into());
         let mut barrier = ResumeBarrier::default();
-        let Request::Compose { asked: first, .. } = barrier.request() else { panic!() };
+        let Request::Compose { asked: first, .. } = barrier.request() else {
+            panic!()
+        };
         assert!(!barrier.confirm(&shown, &composed(6, first + 1)));
         assert!(!barrier.confirm(&shown, &composed(7, first)));
-        assert_eq!(shown.take(composed(7, first)), Next::Ask(Box::new(Request::Snapshot)));
+        assert_eq!(
+            shown.take(composed(7, first)),
+            Next::Ask(Box::new(Request::Snapshot))
+        );
         assert!(!barrier.confirm(&shown, &composed(6, first)));
 
-        let Request::Compose { asked: second, .. } = barrier.request() else { panic!() };
+        let Request::Compose { asked: second, .. } = barrier.request() else {
+            panic!()
+        };
         shown.take(snapshot().seq(8).into());
         assert!(!barrier.confirm(&shown, &composed(9, first)));
         assert!(barrier.confirm(&shown, &composed(9, second)));
         assert!(!barrier.confirm(&shown, &composed(9, second)));
+    }
+
+    #[tokio::test]
+    async fn a_retained_display_restores_sight_and_catches_up_on_the_same_stream() {
+        use tokio::sync::{mpsc, watch};
+        use tsumugi_protocol::Seq;
+
+        // Exercise the oldest supported wire version as well as the current one.
+        for version in [SPOKEN[0], *SPOKEN.last().unwrap()] {
+            let (app, host) = tokio::io::duplex(16_384);
+            let (read, requests) = tokio::io::split(app);
+            let mut work = Work {
+                events: Frames::new(BufReader::new(read)),
+                requests,
+                version,
+            };
+            let (read, mut events) = tokio::io::split(host);
+            let mut requests = Frames::new(BufReader::new(read));
+            let (_selected, selection) = watch::channel(Some("a".into()));
+            let (_shown, usage) = watch::channel(true);
+            let (_session, session_usage) = watch::channel(false);
+            let (display, phase) = watch::channel(DisplayPhase::default());
+            let (tell, mut told) = mpsc::unbounded_channel();
+            let app = tokio::spawn(async move {
+                watch_patches(
+                    &mut work,
+                    Views {
+                        selection,
+                        usage,
+                        session_usage,
+                        task_usage: None,
+                        issue_pulls: None,
+                        display: Some(phase),
+                    },
+                    false,
+                    |shown, revision| {
+                        tell.send((revision, shown.map(|shown| shown.work.seq)))
+                            .unwrap()
+                    },
+                )
+                .await
+            });
+
+            tokio::time::timeout(STEP, async {
+                let take = |line: Option<String>| decode::<Request>(line.unwrap()).unwrap();
+                let snapshot: Event = snapshot().seq(5).into();
+                events
+                    .write_all(encode(&snapshot).as_bytes())
+                    .await
+                    .unwrap();
+                let initial = take(requests.next().await.unwrap());
+                assert!(matches!(&initial, Request::Watch(sight) if sight.agents));
+                assert_eq!(told.recv().await, Some((0, Some(Seq(5)))));
+
+                display.send_replace(DisplayPhase {
+                    foreground: false,
+                    revision: 1,
+                });
+                assert_eq!(
+                    take(requests.next().await.unwrap()),
+                    Request::Watch(Box::default())
+                );
+                let base_patch: Event = patch(6).into();
+                events
+                    .write_all(encode(&base_patch).as_bytes())
+                    .await
+                    .unwrap();
+
+                display.send_replace(DisplayPhase {
+                    foreground: true,
+                    revision: 2,
+                });
+                assert_eq!(take(requests.next().await.unwrap()), initial);
+                let Request::Compose { asked, .. } = take(requests.next().await.unwrap()) else {
+                    panic!("expected a barrier on the existing stream");
+                };
+                assert!(told.try_recv().is_err());
+                events
+                    .write_all(encode(&composed(7, asked)).as_bytes())
+                    .await
+                    .unwrap();
+                assert_eq!(told.recv().await, Some((2, Some(Seq(7)))));
+
+                // A missing patch invalidates the live view and resynchronizes it.
+                let gap: Event = patch(9).into();
+                events.write_all(encode(&gap).as_bytes()).await.unwrap();
+                assert_eq!(told.recv().await, Some((2, None)));
+                assert_eq!(take(requests.next().await.unwrap()), Request::Snapshot);
+
+                // The caller receives a passing failure when the stream hangs up.
+                drop(events);
+                drop(requests);
+                assert!(app.await.unwrap().passing());
+            })
+            .await
+            .unwrap();
+        }
     }
 
     #[tokio::test]
@@ -1507,7 +1768,8 @@ mod tests {
             Some(tokio::time::Instant::now()),
             std::future::pending::<Result<Event, LinkError>>(),
         )
-        .await.unwrap_err();
+        .await
+        .unwrap_err();
         assert!(error.passing());
     }
 

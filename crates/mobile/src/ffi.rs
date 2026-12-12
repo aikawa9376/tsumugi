@@ -16,7 +16,7 @@ use crate::bots::{
     self, BotAction, BotAddress, BotChoices, BotConnectorState, BotEditOutcome, BotTidyState,
 };
 use crate::issues::{self, Board, IssueChange, NewIssue, PullRequest};
-use crate::link::{self, LinkError};
+use crate::link::{self, DisplayPhase, LinkError};
 use crate::machines::{self, Machine, Machines};
 use crate::pairing::{self, Step};
 use crate::pull_comments::{PullFeedback, PullFeedbackDelivery, PullFeedbackSelection};
@@ -120,11 +120,51 @@ pub trait Tailcat: Send + Sync {
     fn stop(&self, port: u16);
 }
 
+#[derive(Clone)]
 struct SelectedRoute {
     remote: Remote,
     identity: RemoteInfo,
     generation: String,
     bridge: Option<Arc<Route>>,
+}
+
+impl SelectedRoute {
+    fn host_generation(&self) -> String {
+        format!(
+            "{}:{}",
+            self.identity.work.generation, self.identity.terminal.generation
+        )
+    }
+}
+
+/// Route preference held by the display for one selection and default network.
+#[derive(Default, uniffi::Object)]
+pub struct DisplayRoute {
+    tailcat: Mutex<Option<Fingerprint>>,
+}
+
+#[uniffi::export]
+impl DisplayRoute {
+    #[uniffi::constructor]
+    pub fn new() -> Arc<Self> {
+        Arc::new(Self::default())
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum RouteAttempt {
+    Saved,
+    Discovery,
+    Tailcat,
+}
+
+fn route_attempts(prefer_tailcat: bool) -> [RouteAttempt; 3] {
+    use RouteAttempt::{Discovery, Saved, Tailcat};
+    if prefer_tailcat {
+        [Tailcat, Saved, Discovery]
+    } else {
+        [Saved, Discovery, Tailcat]
+    }
 }
 
 struct UpdateRoute {
@@ -196,7 +236,14 @@ struct WatchState {
     live: Option<LiveWork>,
     notifications: Option<NotificationWork>,
     stopped: bool,
+    phase: DisplayPhase,
     history_revision: u64,
+}
+
+impl WatchState {
+    fn can_publish(&self, revision: u64) -> bool {
+        !self.stopped && self.phase.foreground && self.phase.revision == revision
+    }
 }
 
 struct Route {
@@ -375,20 +422,23 @@ impl From<Outcome> for IssueOutcome {
     }
 }
 
+#[derive(uniffi::Record)]
+pub struct WorkView {
+    pub revision: u64,
+    pub generation: String,
+    pub work_generation: String,
+    pub sessions: Vec<SessionEntry>,
+    pub projects: Vec<BotProject>,
+    pub detail: Option<SessionDetail>,
+    pub system_resources: Option<Vec<SystemResource>>,
+}
+
 #[uniffi::export(with_foreign)]
 pub trait WorkListener: Send + Sync {
-    fn standing(&self, standing: Standing);
-    fn update_available(&self, offer: Option<UpdateOffer>);
+    fn standing(&self, revision: u64, standing: Standing);
+    fn update_available(&self, revision: u64, offer: Option<UpdateOffer>);
     fn new_pull_feedback(&self, pulls: Vec<PullRequest>);
-    fn work(
-        &self,
-        generation: String,
-        work_generation: String,
-        sessions: Vec<SessionEntry>,
-        projects: Vec<BotProject>,
-        detail: Option<SessionDetail>,
-        system_resources: Option<Vec<SystemResource>>,
-    );
+    fn work(&self, view: WorkView);
 }
 
 #[uniffi::export(with_foreign)]
@@ -433,6 +483,7 @@ impl Drop for Task {
 pub struct WorkWatch {
     key: Fingerprint,
     task: tokio::task::AbortHandle,
+    display: watch::Sender<DisplayPhase>,
     selection: watch::Sender<Option<String>>,
     usage_shown: watch::Sender<bool>,
     session_usage_shown: watch::Sender<bool>,
@@ -444,6 +495,29 @@ pub struct WorkWatch {
 
 #[uniffi::export]
 impl WorkWatch {
+    /// Close the action gate before releasing sight. Only live display streams
+    /// can be kept while away.
+    pub fn pause(&self, revision: u64) -> bool {
+        self.set_display(revision, false)
+    }
+
+    pub fn resume(&self, revision: u64) {
+        self.set_display(revision, true);
+    }
+
+    pub fn live_generation(&self) -> Option<String> {
+        Some(
+            self.state
+                .lock()
+                .unwrap()
+                .live
+                .as_ref()?
+                .route
+                .generation
+                .clone(),
+        )
+    }
+
     pub fn select(&self, session: Option<String>) {
         let mut state = self.state.lock().unwrap();
         if self.selection.send_if_modified(|selected| {
@@ -527,6 +601,8 @@ impl WorkWatch {
         state.stopped = true;
         state.live = None;
         state.notifications = None;
+        state.phase.foreground = false;
+        self.display.send_replace(state.phase);
         self.task.abort();
     }
 }
@@ -557,6 +633,22 @@ impl Phone {
 }
 
 impl WorkWatch {
+    fn set_display(&self, revision: u64, foreground: bool) -> bool {
+        let mut state = self.state.lock().unwrap();
+        if state.stopped || revision <= state.phase.revision {
+            return false;
+        }
+        let healthy = state.live.take().is_some();
+        state.history_revision += 1;
+        let phase = DisplayPhase {
+            revision,
+            foreground,
+        };
+        state.phase = phase;
+        self.display.send_replace(phase);
+        healthy
+    }
+
     fn pull_feedback_route(&self, generation: &str) -> Option<Arc<SelectedRoute>> {
         let state = self.state.lock().unwrap();
         let live = state.live.as_ref()?;
@@ -591,7 +683,7 @@ impl WorkWatch {
     fn route_for_login(&self, generation: &str) -> Option<Arc<SelectedRoute>> {
         let state = self.state.lock().unwrap();
         let live = state.live.as_ref()?;
-        (live.route.identity.work.generation == generation).then(|| live.route.clone())
+        (live.route.generation == generation).then(|| live.route.clone())
     }
 
     fn route_for_issue(&self, generation: &str, issue: &NewIssue) -> Option<Arc<SelectedRoute>> {
@@ -667,10 +759,10 @@ impl WorkWatch {
         wait: u64,
         request: u64,
     ) -> Option<Arc<SelectedRoute>> {
+        let state = self.state.lock().unwrap();
         if self.selection.borrow().as_deref() != Some(session) {
             return None;
         }
-        let state = self.state.lock().unwrap();
         let live = state.live.as_ref()?;
         if live.route.generation != generation {
             return None;
@@ -689,10 +781,10 @@ impl WorkWatch {
         agent: &str,
         wait: Option<u64>,
     ) -> Option<Arc<SelectedRoute>> {
+        let state = self.state.lock().unwrap();
         if self.selection.borrow().as_deref() != Some(session) {
             return None;
         }
-        let state = self.state.lock().unwrap();
         let live = state.live.as_ref()?;
         (live.route.generation == generation
             && live
@@ -882,10 +974,17 @@ impl Phone {
         key: String,
         session: Option<String>,
         installed_version: u64,
+        hint: Arc<DisplayRoute>,
         multicast: Arc<dyn Multicast>,
         listener: Arc<dyn WorkListener>,
     ) -> Result<Arc<WorkWatch>, PhoneError> {
-        self.watch_machine(key, session, Some(installed_version), multicast, listener)
+        self.watch_machine(
+            key,
+            session,
+            Some((installed_version, hint)),
+            multicast,
+            listener,
+        )
     }
 
     /// Watch session states without requesting conversations, usage or updates.
@@ -904,22 +1003,25 @@ impl Phone {
         &self,
         key: String,
         session: Option<String>,
-        installed_version: Option<u64>,
+        display_options: Option<(u64, Arc<DisplayRoute>)>,
         multicast: Arc<dyn Multicast>,
         listener: Arc<dyn WorkListener>,
     ) -> Result<Arc<WorkWatch>, PhoneError> {
-        let notifications_only = installed_version.is_none();
+        let notifications_only = display_options.is_none();
+        let installed_version = display_options.as_ref().map(|(version, _)| *version);
+        let hint = display_options.map(|(_, hint)| hint);
         let max_backoff = if notifications_only {
             NOTIFICATION_BACKOFF
         } else {
             BACKOFF
         };
         let key = self::key(&key)?;
-        let machine = self.machines.lock().unwrap().get(&key).map_err(failed)?;
-        let mut remote = Remote::new(self.identity.clone(), key, machine.address.clone());
+        self.machines.lock().unwrap().get(&key).map_err(failed)?;
         let tailcat = self.tailcat.clone();
         let identity = self.identity.clone();
         let kept = self.machines.clone();
+        let (display, mut phase) = watch::channel(DisplayPhase::default());
+        let update_phase = phase.clone();
         let (selection, selected) = watch::channel(session);
         let (usage_shown, usage_wanted) = watch::channel(false);
         let (session_usage_shown, session_usage_wanted) = watch::channel(false);
@@ -932,29 +1034,79 @@ impl Phone {
         let update_listener = listener.clone();
         let work = async move {
             let mut backoff = Duration::from_secs(1);
-            let mut route: Option<Arc<Route>> = None;
-            loop {
-                listener.standing(Standing::Connecting);
-                candidate.send_if_modified(|previous| {
-                    if previous
-                        .as_ref()
-                        .is_some_and(|old| old.remote.address() == remote.address())
-                    {
-                        return false;
+            'reconnect: loop {
+                let Ok(revision) = phase.wait_for(|p| p.foreground).await.map(|p| p.revision)
+                else {
+                    return;
+                };
+                let machine = kept.lock().unwrap().get(&key);
+                let machine = match machine {
+                    Ok(machine) => machine,
+                    Err(error) => {
+                        listener.standing(
+                            revision,
+                            Standing::Refused {
+                                why: error.to_string(),
+                            },
+                        );
+                        return;
                     }
-                    *previous = (!remote.address().is_empty()).then(|| {
-                        Arc::new(UpdateRoute {
-                            remote: remote.clone(),
-                            bridge: route.clone(),
-                        })
+                };
+                listener.standing(revision, Standing::Connecting);
+                let prefer_tailcat = hint
+                    .as_ref()
+                    .is_some_and(|hint| *hint.tailcat.lock().unwrap() == Some(key));
+                let mut failure = None;
+                let mut work_unavailable_route = None;
+                for attempt in route_attempts(prefer_tailcat) {
+                    let Some(route) = while_foreground(
+                        &mut phase,
+                        revision,
+                        candidate_route(
+                            attempt,
+                            &machine,
+                            &identity,
+                            &kept,
+                            multicast.as_ref(),
+                            &tailcat,
+                        ),
+                    )
+                    .await
+                    else {
+                        continue 'reconnect;
+                    };
+                    let (remote, bridge) = match route {
+                        Ok(Some(route)) => route,
+                        Ok(None) => continue,
+                        Err(error) if !error.passing() => {
+                            failure = Some((error, false));
+                            break;
+                        }
+                        Err(error) => {
+                            if failure.is_none() {
+                                failure = Some((error, false));
+                            }
+                            continue;
+                        }
+                    };
+                    let via_tailcat = bridge.is_some();
+                    let update_route = Arc::new(UpdateRoute {
+                        remote: remote.clone(),
+                        bridge: bridge.clone(),
                     });
-                    true
-                });
-                let mut live = false;
-                let mut error = if remote.address().is_empty() {
-                    LinkError::Lost("No local address".into())
-                } else {
-                    match link::info(&remote).await {
+                    if !notifications_only {
+                        candidate.send_replace(Some(update_route.clone()));
+                    }
+                    let Some(info) =
+                        while_foreground(&mut phase, revision, link::info(&remote)).await
+                    else {
+                        continue 'reconnect;
+                    };
+                    let mut live = false;
+                    let mut verified = false;
+                    let mut published_route = None;
+                    let mut published_revision = revision;
+                    let error = match info {
                         Ok(info) => {
                             let target = Arc::new(SelectedRoute {
                                 remote: remote.clone(),
@@ -963,7 +1115,7 @@ impl Phone {
                                     info.work.generation, info.terminal.generation
                                 ),
                                 identity: info,
-                                bridge: route.clone(),
+                                bridge,
                             });
                             link::watch_with_mode(
                                 &remote,
@@ -976,16 +1128,26 @@ impl Phone {
                                         .then(|| task_usage_wanted.clone()),
                                     issue_pulls: (!notifications_only)
                                         .then(|| issue_pulls_wanted.clone()),
+                                    display: (!notifications_only).then(|| phase.clone()),
                                 },
                                 notifications_only,
-                                |shown| {
+                                |shown, revision| {
+                                    if revision != published_revision {
+                                        live = false;
+                                        published_route = None;
+                                        published_revision = revision;
+                                    }
                                     let Some(shown) = shown else {
                                         let mut state = current.lock().unwrap();
+                                        if !state.can_publish(revision) {
+                                            return;
+                                        }
                                         state.live = None;
                                         state.notifications = None;
                                         drop(state);
                                         live = false;
-                                        listener.standing(Standing::Connecting);
+                                        published_route = None;
+                                        listener.standing(revision, Standing::Connecting);
                                         return;
                                     };
                                     if notifications_only {
@@ -1015,14 +1177,19 @@ impl Phone {
                                                 });
                                         }
                                         if let Some(sessions) = sessions {
-                                            listener.work(
-                                                target.generation.clone(),
-                                                target.identity.work.generation.clone(),
+                                            listener.work(WorkView {
+                                                revision,
+                                                generation: target.generation.clone(),
+                                                work_generation: target
+                                                    .identity
+                                                    .work
+                                                    .generation
+                                                    .clone(),
                                                 sessions,
-                                                Vec::new(),
-                                                None,
-                                                None,
-                                            );
+                                                projects: Vec::new(),
+                                                detail: None,
+                                                system_resources: None,
+                                            });
                                             live = true;
                                         }
                                         if !feedback.is_empty() {
@@ -1030,6 +1197,16 @@ impl Phone {
                                         }
                                         return;
                                     }
+                                    let view_route = published_route.get_or_insert_with(|| {
+                                        Arc::new(SelectedRoute {
+                                            generation: format!(
+                                                "{}:{}",
+                                                target.generation,
+                                                uuid::Uuid::new_v4()
+                                            ),
+                                            ..(*target).clone()
+                                        })
+                                    });
                                     let sessions = shown.entries();
                                     let projects = sessions::bot_projects(shown.work());
                                     let board = issues::board(
@@ -1045,7 +1222,7 @@ impl Phone {
                                     });
                                     {
                                         let mut state = current.lock().unwrap();
-                                        if state.stopped {
+                                        if !state.can_publish(revision) {
                                             return;
                                         }
                                         if state
@@ -1056,9 +1233,13 @@ impl Phone {
                                         {
                                             state.history_revision += 1;
                                         }
+                                        if let Some(hint) = &hint {
+                                            *hint.tailcat.lock().unwrap() =
+                                                via_tailcat.then_some(key);
+                                        }
                                         state.live = Some(LiveWork {
                                             review_supported: shown.review_supported,
-                                            route: target.clone(),
+                                            route: view_route.clone(),
                                             sessions: sessions.clone(),
                                             projects: projects.clone(),
                                             bot_edit_supported: shown.bot_edit_supported,
@@ -1070,80 +1251,74 @@ impl Phone {
                                             session_account,
                                         });
                                     }
-                                    listener.work(
-                                        target.generation.clone(),
-                                        target.identity.work.generation.clone(),
+                                    verified = true;
+                                    listener.work(WorkView {
+                                        revision,
+                                        generation: view_route.generation.clone(),
+                                        work_generation: target.identity.work.generation.clone(),
                                         sessions,
                                         projects,
-                                        shown.take_detail().flatten(),
-                                        usage::system_resources(shown.work()),
-                                    );
+                                        detail: shown.take_detail().flatten(),
+                                        system_resources: usage::system_resources(shown.work()),
+                                    });
                                     if !live {
                                         live = true;
-                                        listener.standing(Standing::Live);
+                                        listener.standing(revision, Standing::Live);
                                     }
                                 },
                             )
                             .await
                         }
                         Err(error) => error,
+                    };
+                    {
+                        let mut state = current.lock().unwrap();
+                        state.live = None;
+                        state.notifications = None;
                     }
-                };
-                {
-                    let mut state = current.lock().unwrap();
-                    state.live = None;
-                    state.notifications = None;
-                }
-                if live {
-                    listener.standing(Standing::Connecting);
-                    backoff = Duration::from_secs(1);
-                }
-                let via_tailcat = route.is_some();
-                if matches!(error, LinkError::Lost(_) | LinkError::OtherMachine) {
-                    match recover(&identity, key, remote.address(), multicast.as_ref()).await {
-                        Ok(Some(found)) => {
-                            let saved = keep_recovered_address(
-                                &kept.lock().unwrap(),
-                                &key,
-                                remote.address(),
-                                found.address(),
-                            );
-                            match saved {
-                                Ok(true) => {
-                                    route = None;
-                                    remote = found;
-                                    backoff = Duration::from_secs(1);
-                                    tokio::time::sleep(backoff).await;
-                                    continue;
-                                }
-                                Ok(false) => {}
-                                Err(failure) => error = LinkError::Lost(failure.to_string()),
-                            }
-                        }
-                        Ok(None) => {}
-                        Err(failure) => error = failure,
+                    let next_phase = *phase.borrow();
+                    if !next_phase.foreground || next_phase.revision != revision {
+                        candidate.send_replace(None);
+                        continue 'reconnect;
+                    }
+                    if matches!(error, LinkError::WorkUnavailable) {
+                        work_unavailable_route.get_or_insert(update_route);
+                    }
+                    if verified || live {
+                        listener.standing(revision, Standing::Connecting);
+                        backoff = Duration::from_secs(1);
+                        failure = Some((error, via_tailcat));
+                        break;
+                    }
+                    let terminal = !error.passing() && error != LinkError::OtherMachine;
+                    if terminal
+                        || failure
+                            .as_ref()
+                            .is_none_or(|(error, _): &(LinkError, bool)| error.passing())
+                    {
+                        failure = Some((error, via_tailcat));
+                    }
+                    if terminal {
+                        break;
                     }
                 }
-                if matches!(error, LinkError::Lost(_) | LinkError::OtherMachine)
-                    && route.is_none()
-                    && let Some(secret) = &machine.tailcat
-                    && let Some(next) = Route::new(tailcat.clone(), secret)
-                {
-                    remote = Remote::new(identity.clone(), key, next.address());
-                    route = Some(next);
-                    continue;
-                }
-                if route.is_some() && error.passing() {
-                    // Retry the direct route first on every reconnect.
-                    route = None;
-                    remote = Remote::new(identity.clone(), key, machine.address.clone());
+                let (error, via_tailcat) = failure.unwrap_or_else(|| {
+                    (
+                        LinkError::Lost("No route to the paired machine".into()),
+                        false,
+                    )
+                });
+                if let Some(update_route) = work_unavailable_route {
+                    candidate.send_replace(Some(update_route));
                 }
                 if !error.passing() {
-                    listener.standing(Standing::Refused {
-                        why: error.to_string(),
-                    });
-                    // Keep the gateway route available for updates even if the
-                    // app and the work host share no protocol version.
+                    listener.standing(
+                        revision,
+                        Standing::Refused {
+                            why: error.to_string(),
+                        },
+                    );
+                    // An incompatible host may still serve an app update through its gateway.
                     std::future::pending::<()>().await;
                     return;
                 }
@@ -1152,16 +1327,22 @@ impl Phone {
                 } else {
                     error.to_string()
                 };
-                listener.standing(Standing::Lost { why });
-                tokio::time::sleep(backoff).await;
-                backoff = (backoff * 2).min(max_backoff);
+                listener.standing(revision, Standing::Lost { why });
+                if while_foreground(&mut phase, revision, tokio::time::sleep(backoff))
+                    .await
+                    .is_some()
+                {
+                    backoff = (backoff * 2).min(max_backoff);
+                } else {
+                    backoff = Duration::from_secs(1);
+                }
             }
         };
         let task = self.runtime.spawn(async move {
             if let Some(version) = installed_version {
                 tokio::join!(
                     work,
-                    watch_updates(routes, version, update_listener.as_ref())
+                    watch_updates(routes, update_phase, version, update_listener.as_ref())
                 );
             } else {
                 work.await;
@@ -1170,6 +1351,7 @@ impl Phone {
         Ok(Arc::new(WorkWatch {
             key,
             task: task.abort_handle(),
+            display,
             selection,
             usage_shown,
             session_usage_shown,
@@ -1346,19 +1528,26 @@ impl Phone {
         let (route, revision, context) = watch
             .history_route(&generation, &session)
             .ok_or_else(|| failed("The session or connection changed before reading history"))?;
+        let mut phase = watch.display.subscribe();
+        let display_revision = phase.borrow().revision;
         self.runtime
-            .block_on(link::prompt_history(
-                &route.remote,
-                &route.identity,
-                &context,
-                || {
-                    watch
-                        .history_route(&generation, &session)
-                        .is_some_and(|(live, current, _)| {
-                            current == revision && Arc::ptr_eq(&live, &route)
-                        })
-                },
-            ))
+            .block_on(async {
+                while_foreground(
+                    &mut phase,
+                    display_revision,
+                    link::prompt_history(&route.remote, &route.identity, &context, || {
+                        watch.history_route(&generation, &session).is_some_and(
+                            |(live, current, _)| current == revision && Arc::ptr_eq(&live, &route),
+                        )
+                    }),
+                )
+                .await
+                .unwrap_or_else(|| {
+                    Err(LinkError::Lost(
+                        "The display stopped reading history".into(),
+                    ))
+                })
+            })
             .map_err(|error| {
                 let why = error.to_string();
                 let via_bridge = route.bridge.is_some() && why.contains("127.0.0.1:");
@@ -1371,9 +1560,11 @@ impl Phone {
     pub fn download_update(
         &self,
         watch: Arc<WorkWatch>,
+        revision: u64,
         offer: UpdateOffer,
         output: String,
     ) -> Result<(), PhoneError> {
+        let mut phase = watch.display.subscribe();
         let mut routes = watch.update_routes.clone();
         let route = routes
             .borrow_and_update()
@@ -1391,6 +1582,7 @@ impl Phone {
         self.runtime.block_on(async {
             tokio::select! {
                 biased;
+                _ = phase.wait_for(|p| !p.foreground || p.revision != revision) => Err(failed("The update download was interrupted")),
                 _ = routes.wait_for(|_| false) => Err(failed("The update download was interrupted")),
                 result = route.remote.download_android_update(offer, &output) => result.map_err(|error| {
                     if route.bridge.is_some() && error.to_string().contains("127.0.0.1:") {
@@ -1645,7 +1837,7 @@ impl Phone {
         };
         let reply = ReplyKey {
             machine: watch.key,
-            generation: generation.clone(),
+            generation: route.host_generation(),
             session: session.clone(),
             wait,
         };
@@ -1866,7 +2058,7 @@ impl Phone {
         }
         let reply = wait.map(|wait| ReplyKey {
             machine: watch.key,
-            generation: generation.clone(),
+            generation: route.host_generation(),
             session: session.clone(),
             wait,
         });
@@ -1917,7 +2109,7 @@ impl Phone {
         };
         let reply = ReplyKey {
             machine: watch.key,
-            generation: choice.generation.clone(),
+            generation: route.host_generation(),
             session: choice.session.clone(),
             wait: choice.wait,
         };
@@ -1970,20 +2162,35 @@ impl Phone {
     }
 }
 
+async fn while_foreground<T>(
+    phase: &mut watch::Receiver<DisplayPhase>,
+    revision: u64,
+    until: impl Future<Output = T>,
+) -> Option<T> {
+    tokio::select! {
+        biased;
+        _ = phase.wait_for(|p| !p.foreground || p.revision != revision) => None,
+        result = until => Some(result),
+    }
+}
+
 async fn watch_updates(
     mut routes: watch::Receiver<Option<Arc<UpdateRoute>>>,
+    mut phase: watch::Receiver<DisplayPhase>,
     installed_version: u64,
     listener: &dyn WorkListener,
 ) {
-    let mut offered = None;
     loop {
+        let Ok(revision) = phase.wait_for(|p| p.foreground).await.map(|p| p.revision) else {
+            return;
+        };
         let route = routes.borrow_and_update().clone();
-        if offered.take().is_some() {
-            listener.update_available(None);
-        }
+        listener.update_available(revision, None);
+        let mut offered = None;
         let next = tokio::select! {
             biased;
-            next = routes.changed() => next,
+            changed = phase.changed() => changed,
+            changed = routes.changed() => changed,
             _ = async {
                 if let Some(route) = route {
                     loop {
@@ -1991,17 +2198,52 @@ async fn watch_updates(
                             .filter(|offer| u64::from(offer.version_code) > installed_version);
                         if offer != offered {
                             offered = offer;
-                            listener.update_available(offer.map(Into::into));
+                            listener.update_available(revision, offer.map(Into::into));
                         }
                         tokio::time::sleep(UPDATE_INTERVAL).await;
                     }
                 }
                 std::future::pending::<()>().await;
-            } => unreachable!("updates stay watched until the route changes"),
+            } => unreachable!("updates stay watched until the route or display changes"),
         };
         if next.is_err() {
             return;
         }
+    }
+}
+
+async fn candidate_route(
+    attempt: RouteAttempt,
+    machine: &Machine,
+    identity: &Identity,
+    kept: &Mutex<Machines>,
+    multicast: &dyn Multicast,
+    tailcat: &Arc<dyn Tailcat>,
+) -> Result<Option<(Remote, Option<Arc<Route>>)>, LinkError> {
+    let remote = |address| Remote::new(identity.clone(), machine.key, address);
+    match attempt {
+        RouteAttempt::Saved => {
+            Ok((!machine.address.is_empty()).then(|| (remote(machine.address.clone()), None)))
+        }
+        RouteAttempt::Discovery => {
+            let Some(found) = recover(identity, machine.key, &machine.address, multicast).await?
+            else {
+                return Ok(None);
+            };
+            let saved = keep_recovered_address(
+                &kept.lock().unwrap(),
+                &machine.key,
+                &machine.address,
+                found.address(),
+            )
+            .map_err(|error| LinkError::Lost(error.to_string()))?;
+            Ok(saved.then_some((found, None)))
+        }
+        RouteAttempt::Tailcat => Ok(machine
+            .tailcat
+            .as_deref()
+            .and_then(|address| Route::new(tailcat.clone(), address))
+            .map(|bridge| (remote(bridge.address()), Some(bridge)))),
     }
 }
 
@@ -2063,14 +2305,63 @@ mod tests {
     use super::*;
 
     #[test]
+    fn only_current_foreground_callbacks_can_publish_actionable_work() {
+        let mut state = WatchState::default();
+        assert!(state.can_publish(0));
+        state.phase = DisplayPhase {
+            revision: 1,
+            foreground: false,
+        };
+        assert!(!state.can_publish(0));
+        assert!(!state.can_publish(1));
+        state.phase = DisplayPhase {
+            revision: 2,
+            foreground: true,
+        };
+        assert!(!state.can_publish(0));
+        assert!(state.can_publish(2));
+        state.stopped = true;
+        assert!(!state.can_publish(2));
+    }
+
+    #[tokio::test]
+    async fn a_stopped_display_or_superseded_attempt_does_not_start_network_work() {
+        let (display, mut phase) = watch::channel(DisplayPhase {
+            revision: 1,
+            foreground: false,
+        });
+        assert_eq!(
+            while_foreground(&mut phase, 1, async { panic!("started a paused attempt") }).await,
+            None::<()>,
+        );
+        display.send_replace(DisplayPhase {
+            revision: 2,
+            foreground: true,
+        });
+        assert_eq!(
+            while_foreground(&mut phase, 0, async { panic!("started a stale attempt") }).await,
+            None::<()>,
+        );
+        assert_eq!(while_foreground(&mut phase, 2, async { 2 }).await, Some(2));
+    }
+
+    #[test]
     fn the_verified_tailcat_route_is_tried_once_before_the_local_fallback() {
         assert_eq!(
             route_attempts(true),
-            [RouteAttempt::Tailcat, RouteAttempt::Saved, RouteAttempt::Discovery],
+            [
+                RouteAttempt::Tailcat,
+                RouteAttempt::Saved,
+                RouteAttempt::Discovery
+            ],
         );
         assert_eq!(
             route_attempts(false),
-            [RouteAttempt::Saved, RouteAttempt::Discovery, RouteAttempt::Tailcat],
+            [
+                RouteAttempt::Saved,
+                RouteAttempt::Discovery,
+                RouteAttempt::Tailcat
+            ],
         );
     }
 

@@ -6,9 +6,14 @@ import android.content.Intent
 import android.content.pm.PackageInstaller
 import android.content.ContentResolver
 import android.graphics.ImageDecoder
+import android.net.ConnectivityManager
+import android.net.Network
 import android.net.Uri
 import android.provider.OpenableColumns
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
 import androidx.core.content.IntentCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -22,6 +27,7 @@ import io.github.aikawa9376.tsumugi.core.BotEditOutcome
 import io.github.aikawa9376.tsumugi.core.BotProject
 import io.github.aikawa9376.tsumugi.core.QuestionChoice
 import io.github.aikawa9376.tsumugi.core.DiscoveredMachine
+import io.github.aikawa9376.tsumugi.core.DisplayRoute
 import io.github.aikawa9376.tsumugi.core.GroupKind
 import io.github.aikawa9376.tsumugi.core.IssueChange
 import io.github.aikawa9376.tsumugi.core.IssueGroup
@@ -56,6 +62,7 @@ import io.github.aikawa9376.tsumugi.core.SystemResource
 import io.github.aikawa9376.tsumugi.core.Task
 import io.github.aikawa9376.tsumugi.core.UpdateOffer
 import io.github.aikawa9376.tsumugi.core.WorkListener
+import io.github.aikawa9376.tsumugi.core.WorkView as NativeWorkView
 import io.github.aikawa9376.tsumugi.core.WorkWatch
 import io.github.aikawa9376.tsumugi.core.maxPromptFileBytes
 import io.github.aikawa9376.tsumugi.core.maxPromptImageBytes
@@ -237,7 +244,13 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
 
     @Volatile
     private var watching: WorkWatch? = null
-    private var foreground = false
+    private val connectivity = application.getSystemService(ConnectivityManager::class.java)
+    private val main = Handler(Looper.getMainLooper())
+    private val connection = DisplayConnection<Network>()
+    private var networkCallback: ConnectivityManager.NetworkCallback? = null
+    private var expiry: Runnable? = null
+    private var displayRevision = 0uL
+    private var route = DisplayRoute()
     private var pairingTask: Task? = null
 
     init {
@@ -252,42 +265,105 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
         emptyList()
     }
 
+    private fun observeNetwork() {
+        if (networkCallback != null) return
+        val callback = object : ConnectivityManager.NetworkCallback() {
+            private var initial = true
+
+            override fun onAvailable(network: Network) {
+                if (networkCallback !== this) return
+                val first = initial
+                initial = false
+                // Reconcile after the callback, once the manager exposes the new default.
+                main.post {
+                    if (networkCallback === this &&
+                        connection.available(network, connectivity.activeNetwork, first)
+                    ) restartWatch()
+                }
+            }
+
+            override fun onLost(network: Network) {
+                if (networkCallback === this && connection.lost(network)) restartWatch()
+            }
+        }
+        connectivity.registerDefaultNetworkCallback(callback, main)
+        networkCallback = callback
+    }
+
     fun start() {
-        foreground = true
-        restartWatch()
+        if (connection.foreground) return
+        observeNetwork()
+        cancelExpiry()
+        val networkChanged = connection.sample(connectivity.activeNetwork)
+        val retained = connection.start(SystemClock.elapsedRealtime())
+        val watch = watching
+        if (networkChanged) {
+            restartWatch()
+        } else if (retained && watch != null) {
+            state.update { it.copy(standing = Standing.Connecting) }
+            watch.resume(++displayRevision)
+        } else {
+            restartWatch(resetRoute = false)
+        }
     }
 
     fun stop() {
-        foreground = false
-        clearWatch()
+        if (!connection.foreground) return
+        val healthy = watching?.pause(++displayRevision) == true
+        val pause = connection.stop(SystemClock.elapsedRealtime(), healthy)
+        if (pause == null) {
+            clearWatch()
+            return
+        }
+        state.update { it.disconnectDisplay() }
+        val timer = Runnable {
+            if (connection.expire(pause, SystemClock.elapsedRealtime())) {
+                expiry = null
+                clearWatch()
+            }
+        }
+        expiry = timer
+        main.postDelayed(timer, (pause.until - SystemClock.elapsedRealtime()).coerceAtLeast(0))
     }
 
+    private fun cancelExpiry() {
+        expiry?.let(main::removeCallbacks)
+        expiry = null
+    }
+
+    private fun Screen.disconnectDisplay() = copy(
+        standing = null,
+        generation = null,
+        reviewSupported = false,
+        openingBot = false,
+        agentLoginProfiles = null,
+        usageProfiles = UsageProfiles.Asking,
+        loginAttempts = loginAttempts.mapValues { (_, attempt) -> attempt.pause() },
+        updateOffer = null,
+        updateTransfer = if (updateTransfer == UpdateTransfer.Downloading) UpdateTransfer.Idle else updateTransfer,
+    )
+
     private fun clearWatch() {
-        state.update {
-            it.copy(
-                watchId = it.watchId + 1,
-                standing = null,
-                reviewSupported = false,
-                openingBot = false,
-                agentLoginProfiles = null,
-                usageProfiles = UsageProfiles.Asking,
-                loginAttempts = it.loginAttempts.mapValues { (_, attempt) -> attempt.pause() },
-                updateOffer = null,
-                updateTransfer = if (it.updateTransfer == UpdateTransfer.Downloading) UpdateTransfer.Idle else it.updateTransfer,
-            )
-        }
         watching?.stop()
         watching?.close()
         watching = null
+        state.update { it.disconnectDisplay().copy(watchId = it.watchId + 1) }
     }
 
-    private fun restartWatch() {
+    private fun restartWatch(resetRoute: Boolean = true) {
+        connection.invalidate()
+        cancelExpiry()
         clearWatch()
-        if (!foreground) return
+        if (resetRoute) {
+            route.close()
+            route = DisplayRoute()
+        }
+        if (!connection.canConnect) return
         val screen = state.value
         val key = screen.machine ?: return
+        displayRevision = 0uL
         watching = try {
-            phone.watch(key, screen.session, installedVersion.toULong(), multicast, Listener(screen.watchId))
+            phone.watch(key, screen.session, installedVersion.toULong(), route, multicast, Listener(screen.watchId))
         } catch (error: PhoneException) {
             state.update { it.copy(problem = error.message) }
             null
@@ -296,22 +372,12 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
         watching?.showSessionUsage(sessionUsageShown)
         watching?.showTaskUsage(taskUsageShown)
         watching?.showIssuePulls(issuePullsShown)
-        // A first work may have been told before the watch was in hand.
-        watching?.let { watch ->
-            val board = watch.board()
-            state.update {
-                if (it.watchId == screen.watchId) it.copy(
-                    board = board ?: it.board, reviewSupported = watch.reviewSupported(),
-                ) else it
-            }
-        }
     }
 
     fun select(key: String) {
-        if (key != state.value.machine) {
-            taskUsageShown = null
-            issuePullsShown = emptyList()
-        }
+        if (key == state.value.machine) return
+        taskUsageShown = null
+        issuePullsShown = emptyList()
         state.update { it.showMachine(key) }
         restartWatch()
     }
@@ -362,7 +428,7 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
     suspend fun refreshUsageProfiles() {
         val watch = watching ?: return
         val before = state.value
-        val generation = before.workGeneration ?: return
+        val generation = before.generation ?: return
         if (before.standing != Standing.Live) return
         val told = withContext(Dispatchers.IO) { runCatching { phone.usageProfiles(watch, generation) } }
         val profiles = told.fold(
@@ -370,7 +436,7 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
             onFailure = { UsageProfiles.Failed(it.message ?: "no answer") },
         )
         state.update {
-            if (it.watchId == before.watchId && it.workGeneration == generation) it.copy(usageProfiles = profiles) else it
+            if (it.watchId == before.watchId && it.generation == generation) it.copy(usageProfiles = profiles) else it
         }
     }
 
@@ -580,39 +646,45 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
     private inner class Listener(private val watchId: Long) : WorkListener {
         override fun newPullFeedback(pulls: List<PullRequest>) = Unit
 
-        override fun updateAvailable(offer: UpdateOffer?) {
-            state.update { if (it.watchId == watchId) it.copy(updateOffer = offer) else it }
-        }
+        // Posting also lets a watch returned by phone.watch be assigned before
+        // reading the native view associated with its first work callback.
+        private fun current(revision: ULong): WorkWatch? =
+            watching?.takeIf { connection.foreground && state.value.watchId == watchId && displayRevision == revision }
 
-        override fun standing(standing: Standing) {
-            val currentMachines = if (standing is Standing.Live && state.value.watchId == watchId) {
-                runCatching { phone.machines() }.getOrNull()
-            } else null
-            state.update {
-                if (it.watchId != watchId) return@update it
-                val connectionChanged = (it.standing == Standing.Live) != (standing == Standing.Live)
-                it.copy(
-                    standing = standing,
-                    machines = currentMachines ?: it.machines,
-                    promptPickerRevision = if (connectionChanged) it.promptPickerRevision + 1 else it.promptPickerRevision,
-                )
+        override fun updateAvailable(revision: ULong, offer: UpdateOffer?) {
+            main.post {
+                if (current(revision) != null) state.update { it.copy(updateOffer = offer) }
             }
         }
 
-        override fun work(
-            generation: String,
-            workGeneration: String,
-            sessions: List<SessionEntry>,
-            projects: List<BotProject>,
-            detail: SessionDetail?,
-            systemResources: List<SystemResource>?,
-        ) {
-            state.update { screen ->
-                if (screen.watchId == watchId) {
+        override fun standing(revision: ULong, standing: Standing) {
+            main.post {
+                val watch = current(revision) ?: return@post
+                val live = standing == Standing.Live
+                if (live && (state.value.generation == null || watch.liveGeneration() != state.value.generation)) return@post
+                val currentMachines = if (live) runCatching { phone.machines() }.getOrNull() else null
+                state.update {
+                    val connectionChanged = (it.standing == Standing.Live) != live
+                    it.copy(
+                        standing = standing,
+                        generation = it.generation.takeIf { live },
+                        machines = currentMachines ?: it.machines,
+                        promptPickerRevision = if (connectionChanged) it.promptPickerRevision + 1 else it.promptPickerRevision,
+                    )
+                }
+            }
+        }
+
+        override fun work(view: NativeWorkView) {
+            main.post {
+                val (revision, generation, workGeneration, sessions, projects, detail, systemResources) = view
+                val watch = current(revision) ?: return@post
+                if (watch.liveGeneration() != generation) return@post
+                state.update { screen ->
                     val selected = screen.session
                     val currentDetail = when {
                         detail != null && selected == detail.session -> detail
-                        sessions.any { it.session == selected } -> screen.detail
+                        screen.generation == generation && sessions.any { it.session == selected } -> screen.detail
                         else -> null
                     }
                     val login = screen.loginAttempt
@@ -624,10 +696,10 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
                     screen.copy(
                         sessions = sessions, botProjects = projects, detail = currentDetail,
                         asOfMs = System.currentTimeMillis(), generation = generation, loginAttempts = attempts,
-                        board = watching?.board() ?: screen.board,
-                        reviewSupported = watching?.reviewSupported() ?: screen.reviewSupported,
-                        usage = watching?.usage() ?: screen.usage,
-                        sessionAccount = watching?.sessionAccount(),
+                        board = watch.board() ?: screen.board,
+                        reviewSupported = watch.reviewSupported(),
+                        usage = watch.usage() ?: screen.usage,
+                        sessionAccount = watch.sessionAccount(),
                         systemResources = systemResources,
                         choices = screen.choices.takeIf { screen.workGeneration == workGeneration }.orEmpty(),
                         workGeneration = workGeneration,
@@ -635,7 +707,7 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
                             ?: UsageProfiles.Asking,
                         agentLoginProfiles = screen.agentLoginProfiles.takeIf { screen.workGeneration == workGeneration },
                     )
-                } else screen
+                }
             }
         }
     }
@@ -643,7 +715,7 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
     suspend fun refreshAgentLoginProfiles() {
         val watch = watching ?: return
         val before = state.value
-        val generation = before.workGeneration ?: return
+        val generation = before.generation ?: return
         if (before.standing != Standing.Live) return
         val profiles = withContext(Dispatchers.IO) {
             runCatching { phone.agentLoginProfiles(watch, generation) }
@@ -651,7 +723,7 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
         state.update {
             val justSignedIn = it.loginAttempt?.progress == AgentLoginProgress.Succeeded &&
                 before.loginAttempt?.progress != AgentLoginProgress.Succeeded
-            if (it.watchId == before.watchId && it.workGeneration == generation && !justSignedIn) {
+            if (it.watchId == before.watchId && it.generation == generation && !justSignedIn) {
                 it.copy(agentLoginProfiles = profiles)
             } else it
         }
@@ -660,7 +732,7 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
     fun startAgentLogin(profile: AgentLoginProfile) {
         val before = state.value
         val machine = before.machine ?: return
-        val generation = before.workGeneration ?: return
+        val generation = before.generation ?: return
         if (before.standing != Standing.Live || before.loginAttempt?.progress?.pending() == true ||
             before.agentLoginProfiles?.any { it.id == profile.id && it.loggedOut } != true
         ) return
@@ -684,6 +756,7 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
         val watch = watching ?: return
         val screen = state.value
         val attempt = newAttempt ?: screen.loginAttempt ?: return
+        val generation = screen.generation ?: return
         if (screen.standing != Standing.Live || !attempt.uses(screen.machine, screen.workGeneration) ||
             attempt.inFlight || !attempt.progress.pending()
         ) return
@@ -694,7 +767,7 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
             ) it else it.copy(loginAttempts = it.loginAttempts + (sending.machine to sending))
         }
         if (current.loginAttempt == sending) {
-            viewModelScope.launch { askAgentLogin(watch, screen.watchId, sending, action) }
+            viewModelScope.launch { askAgentLogin(watch, generation, sending, action) }
         }
     }
 
@@ -705,23 +778,24 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
         if (screen.standing != Standing.Live || !attempt.uses(screen.machine, screen.workGeneration) ||
             !attempt.progress.pending()
         ) return false
-        if (!attempt.inFlight) askAgentLogin(watch, screen.watchId, attempt, AgentLoginAction.Read)
+        val generation = screen.generation ?: return false
+        if (!attempt.inFlight) askAgentLogin(watch, generation, attempt, AgentLoginAction.Read)
         return state.value.loginAttempt?.let { it.key == attempt.key && it.progress.pending() } == true
     }
 
     private suspend fun askAgentLogin(
         watch: WorkWatch,
-        watchId: Long,
+        generation: String,
         before: LoginAttempt,
         action: AgentLoginAction,
     ) {
         val result = withContext(Dispatchers.IO) {
-            runCatching { phone.agentLogin(watch, before.generation, before.key, action) }
+            runCatching { phone.agentLogin(watch, generation, before.key, action) }
         }
         val received = result.getOrNull()
         state.update { current ->
             val attempt = current.loginAttempt ?: return@update current
-            if (current.watchId != watchId || !before.uses(current.machine, current.workGeneration) || attempt != before) {
+            if (current.generation != generation || !before.uses(current.machine, current.workGeneration) || attempt != before) {
                 return@update current
             }
             val next = when (received) {
@@ -743,7 +817,8 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
         val watch = watching ?: return
         val before = state.value
         val offer = before.updateOffer ?: return
-        if (before.updateTransfer != UpdateTransfer.Idle) return
+        val revision = displayRevision
+        if (!connection.foreground || before.updateTransfer != UpdateTransfer.Idle) return
         state.update { it.copy(updateTransfer = UpdateTransfer.Downloading) }
         viewModelScope.launch {
             var downloaded: File? = null
@@ -752,10 +827,10 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
                 withContext(Dispatchers.IO) {
                     val file = File.createTempFile("update-", ".apk", app.cacheDir)
                     downloaded = file
-                    phone.downloadUpdate(watch, offer, file.path)
+                    phone.downloadUpdate(watch, revision, offer, file.path)
                     verifyUpdate(app, file, offer.versionCode.toLong())
                 }
-                if (state.value.watchId != before.watchId) return@launch
+                if (displayRevision != revision || state.value.watchId != before.watchId) return@launch
                 readyUpdate = downloaded
                 downloaded = null
                 state.update { it.copy(updateTransfer = UpdateTransfer.Ready) }
@@ -763,7 +838,7 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
                 throw error
             } catch (error: Exception) {
                 state.update {
-                    if (it.watchId == before.watchId) {
+                    if (displayRevision == revision && it.watchId == before.watchId) {
                         it.copy(updateTransfer = UpdateTransfer.Idle, problem = error.message ?: "Could not download the update")
                     } else it
                 }
@@ -1002,7 +1077,7 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
         val key = "$whole:$path"
         pictures[key]?.let { return it }
         val watch = watching ?: return null
-        val generation = state.value.workGeneration ?: return null
+        val generation = state.value.generation ?: return null
         val bytes = withContext(Dispatchers.IO) { runCatching { phone.picture(watch, generation, path, whole) }.getOrNull() }
         if (bytes != null) pictures.put(key, bytes)
         return bytes
@@ -1069,8 +1144,10 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
                 }
             }
             state.update { it.copy(drafts = it.drafts.settled(target, delivery)) }
-            if (delivery is Delivery.NotSent && foreground && watching === watch && state.value.session == session.session) {
-                restartWatch()
+            if (delivery is Delivery.NotSent && connection.foreground && watching === watch &&
+                state.value.generation == target.generation && state.value.session == session.session
+            ) {
+                restartWatch(resetRoute = false)
             }
         }
     }
@@ -1086,7 +1163,8 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
             screen.session != session.session || asked == null || asked.wait != wait ||
             screen.choices[session].sendingFor(wait)
         ) return
-        state.update { it.copy(choices = it.choices + (session to ChoiceStatus(wait, sending = true))) }
+        val pending = ChoiceStatus(wait, sending = true)
+        state.update { it.copy(choices = it.choices + (session to pending)) }
         val outgoing = OutgoingChoice(generation, entry.session, entry.agentKey, wait, choices)
         viewModelScope.launch {
             val note = withContext(Dispatchers.IO) {
@@ -1097,7 +1175,7 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
                 }
             }
             state.update {
-                if (it.generation != generation || it.choices[session]?.wait != wait) it
+                if (it.choices[session] !== pending) it
                 else it.copy(choices = it.choices + (session to ChoiceStatus(wait, sending = note == null, note = note)))
             }
         }
@@ -1114,7 +1192,8 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
             screen.session != session.session || asked == null || asked.wait != wait ||
             asked.request.request != request || screen.choices[session].sendingFor(wait)
         ) return
-        state.update { it.copy(choices = it.choices + (session to ChoiceStatus(wait, sending = true))) }
+        val pending = ChoiceStatus(wait, sending = true)
+        state.update { it.copy(choices = it.choices + (session to pending)) }
         val outgoing = OutgoingPermission(generation, entry.session, entry.agentKey, wait, request, choice)
         viewModelScope.launch {
             val note = withContext(Dispatchers.IO) {
@@ -1125,7 +1204,7 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
                 }
             }
             state.update {
-                if (it.generation != generation || it.choices[session]?.wait != wait) it
+                if (it.choices[session] !== pending) it
                 else it.copy(choices = it.choices + (session to ChoiceStatus(wait, sending = note == null, note = note)))
             }
         }
@@ -1151,7 +1230,8 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
     /** Take `issue` off the lists, once, and tell `done` how it came out. */
     internal fun hideIssue(issue: IssueEntry, done: (IssueOutcome) -> Unit) {
         val watch = watching ?: return
-        val generation = state.value.generation ?: return
+        val screen = state.value
+        val generation = screen.generation?.takeIf { screen.standing == Standing.Live } ?: return
         viewModelScope.launch {
             val outcome = withContext(Dispatchers.IO) {
                 try {
@@ -1167,7 +1247,8 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
     /** Move `issue` to the state chosen in its menu, once, and tell `done` how it came out. */
     internal fun moveIssue(issue: IssueEntry, to: IssueMove, done: (IssueOutcome) -> Unit) {
         val watch = watching ?: return
-        val generation = state.value.generation ?: return
+        val screen = state.value
+        val generation = screen.generation?.takeIf { screen.standing == Standing.Live } ?: return
         viewModelScope.launch {
             val outcome = withContext(Dispatchers.IO) {
                 try {
@@ -1316,7 +1397,12 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
     fun dismissProblem() = state.update { it.copy(problem = null) }
 
     override fun onCleared() {
-        stop()
+        cancelExpiry()
+        connection.invalidate()
+        networkCallback?.let(connectivity::unregisterNetworkCallback)
+        networkCallback = null
+        clearWatch()
+        route.close()
         cancelPairing()
         updateInstaller.close()
         discardUpdate()

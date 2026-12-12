@@ -5,10 +5,6 @@ import android.Manifest.permission.POST_NOTIFICATIONS
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.pm.PackageManager.PERMISSION_GRANTED
-import android.net.ConnectivityManager
-import android.net.Network
-import android.os.Handler
-import android.os.Looper
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
@@ -73,23 +69,8 @@ class MainActivity : ComponentActivity() {
             TsumugiTheme {
                 if (localNetworkAllowed) {
                     LifecycleStartEffect(model) {
-                        val connectivity = getSystemService(ConnectivityManager::class.java)
-                        val current = DefaultNetwork<Network>()
-                        var active = true
-                        val callback = object : ConnectivityManager.NetworkCallback() {
-                            override fun onAvailable(network: Network) {
-                                if (active && current.available(network)) model.start()
-                            }
-
-                            override fun onLost(network: Network) {
-                                if (active && current.lost(network)) model.start()
-                            }
-                        }
                         model.start()
-                        connectivity.registerDefaultNetworkCallback(callback, Handler(Looper.getMainLooper()))
                         onStopOrDispose {
-                            active = false
-                            connectivity.unregisterNetworkCallback(callback)
                             model.stop()
                             model.cancelPairing()
                         }
