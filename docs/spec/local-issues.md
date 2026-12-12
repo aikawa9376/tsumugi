@@ -119,11 +119,10 @@ edit ends.
 
 The tree and Local Issues sheet let you check visible local issues in one
 project or directory group at a time. The selection follows the issues as
-they move in the list and drops rows that leave the view. The sheet moves
-the cursor within the checked group. The tree keeps the checked group when
-the cursor crosses other rows on the same machine. Checking an issue in
-another group starts a selection there. Opening a reference shows only that issue's
-details.
+they move in the list and drops rows that leave the view. The checked group
+stays selected as the cursor moves through other rows on the same machine.
+Checking an issue in another group starts a selection there. Opening a
+reference shows only that issue's details.
 
 **Ask a bot** opens a Home Chat and appends an editable request to its draft.
 A project offers its own bots, and a directory offers the work machine's
@@ -348,7 +347,7 @@ ends, but is itself never made to wait for a request already at work there.
   taken off the lists.
 - Desktop selection follows stable issue ids within one group and work
   machine, drops filtered rows and excludes GitHub issues.
-- The sheet's cursor moves between visible issues in the checked group.
+- The sheet walks interleaved rows while keeping the checked group.
 - The tree keeps a project's checked rows while the cursor moves through
   other rows on that machine.
 - Copy and Home Chat drafts use the selected numbers once each in list order.

@@ -266,7 +266,7 @@ fn the_sheet_groups_project_tasks_and_directory_issues_even_when_the_list_interl
 }
 
 #[test]
-fn sheet_keys_skip_other_groups_and_toggle_three_checked_issues_down_to_two() {
+fn sheet_keys_cross_other_groups_and_toggle_three_checked_issues_down_to_two() {
     let machine = environment("work");
     let api = project("work", "api");
     let web = project("work", "web");
@@ -292,22 +292,24 @@ fn sheet_keys_skip_other_groups_and_toggle_three_checked_issues_down_to_two() {
             match action {
                 Some(KeyAction::Toggle) => list.toggle_cursor(&mut selection),
                 Some(KeyAction::Next | KeyAction::Previous) => {
-                    if let Some(next) =
-                        list.move_cursor(&issues, &selection, action == Some(KeyAction::Next))
-                    {
+                    if let Some(next) = list.move_cursor(&issues, action == Some(KeyAction::Next)) {
                         cursor = Some(next);
                     }
                 }
                 _ => panic!("unexpected key {key:?}"),
             }
         }
-        selection.clone()
+        (cursor.clone(), selection.clone())
     };
 
-    let three = press(" j j ");
+    let (between, first) = press(" j");
     let api_rows = super::SheetList::new(&machine, None, &issues, Some(&api)).rows;
+    assert_eq!(between.as_deref(), Some("id-2"));
+    assert_eq!(numbers(&first.ordered(&api, &api_rows)), "#1");
+
+    let (_, three) = press("j jj ");
     assert_eq!(numbers(&three.ordered(&api, &api_rows)), "#1、#3、#5");
-    let two = press("k ");
+    let (_, two) = press("kk ");
     assert_eq!(numbers(&two.ordered(&api, &api_rows)), "#1、#5");
 
     let other = super::SheetList::new(&machine, Some("id-2".into()), &issues, two.group());

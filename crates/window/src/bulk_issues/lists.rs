@@ -265,36 +265,17 @@ impl SheetList {
         }
     }
 
-    pub(super) fn move_cursor(
-        &self,
-        issues: &[LocalIssue],
-        selection: &Selection,
-        down: bool,
-    ) -> Option<String> {
-        let checked = self.group.as_ref().is_some_and(|group| {
-            self.rows
-                .iter()
-                .any(|row| selection.contains(group, &row.id))
-        });
-        let visible: Vec<_> = if checked {
-            self.rows.iter().map(|issue| issue.id.as_str()).collect()
+    pub(super) fn move_cursor(&self, issues: &[LocalIssue], down: bool) -> Option<String> {
+        let cursor = self.cursor.as_ref()?;
+        let mut visible = issues.iter().filter(|issue| !issue.hidden);
+        let next = if down {
+            visible.find(|issue| &issue.id == cursor)?;
+            visible.next()
         } else {
-            issues
-                .iter()
-                .filter(|issue| !issue.hidden)
-                .map(|issue| issue.id.as_str())
-                .collect()
+            visible.rfind(|issue| &issue.id == cursor)?;
+            visible.next_back()
         };
-        let at = visible
-            .iter()
-            .position(|id| Some(*id) == self.cursor.as_deref());
-        let next = match (down, at) {
-            (true, Some(at)) => at + 1,
-            (false, Some(at)) => at.checked_sub(1)?,
-            (true, None) => 0,
-            (false, None) => visible.len().checked_sub(1)?,
-        };
-        visible.get(next).map(|id| (*id).to_owned())
+        next.map(|issue| issue.id.clone())
     }
 
     pub(super) fn toggle_cursor(&self, selection: &mut Selection) {
@@ -351,7 +332,7 @@ pub(crate) fn SheetKeys(
         event.stop_propagation();
         match action {
             KeyAction::Next | KeyAction::Previous => {
-                let next = list.move_cursor(&issues, &selection.peek(), action == KeyAction::Next);
+                let next = list.move_cursor(&issues, action == KeyAction::Next);
                 if let Some(next) = next {
                     cursor.set(Some(next));
                 }

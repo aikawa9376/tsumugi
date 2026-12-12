@@ -81,9 +81,8 @@ the row of the session the focused window shows
 [Agents](agents-panel.md)).
 
 With a local issue at the cursor, Space toggles its checkbox. In the Local
-Issues sheet, focus the issue list and move its cursor with `j` and `k`.
-While issues are checked, these keys move within the checked group. In either
-list, `*` selects the visible issues in the checked group, or the
+Issues sheet, focus the issue list and move its cursor with `j` and `k`. In
+either list, `*` selects the visible issues in the checked group, or the
 cursor's group when the selection is empty. Escape clears the selection first,
 and F2 opens its actions. The action choices and confirmation use the
 dialog's own controls. Dismissing the actions returns the keys to the list.
