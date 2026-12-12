@@ -647,27 +647,24 @@ impl ResumeBarrier {
     fn request(&mut self) -> Request {
         self.asked += 1;
         self.pending = Some(self.asked);
-        // Ping is answered only on the notification stream. An empty Compose
-        // is read-only and returns a numbered patch on this window's stream,
-        // ordered with the sight change and the other work patches.
-        Request::Compose {
+        // Version 51 queues this read-only reply along with the display's patches.
+        // Ping belongs to the notification stream and carries no request number.
+        Request::Ask {
             asked: self.asked,
-            agent: Agent::Claude,
-            text: String::new(),
-            images: Vec::new(),
+            ask: Box::new(Ask::MutationEpoch),
         }
     }
 
     fn confirm(&mut self, shown: &Shown, event: &Event) -> bool {
-        let (Some(wanted), Event::Patch(patch)) = (self.pending, event) else {
-            return false;
-        };
-        if shown.syncing || patch.seq != shown.work.seq.next() {
+        if shown.syncing {
             return false;
         }
-        if patch.changes.iter().any(|change| {
-            matches!(change, Change::Prompt(PromptChange::Composed { composed }) if composed.asked == wanted)
-        }) {
+        if let Event::Answer {
+            asked,
+            answer: Answer::MutationEpoch { .. },
+        } = event
+            && self.pending == Some(*asked)
+        {
             self.pending = None;
             return true;
         }
@@ -820,6 +817,9 @@ async fn watch_patches(
                 barrier.pending = None;
                 probe = phase.foreground;
                 if phase.foreground {
+                    if work.version < tsumugi_protocol::DISPLAY_WATCH_BARRIER {
+                        return LinkError::Lost("the work host needs a fresh display watch".into());
+                    }
                     shown.session = selection.borrow_and_update().clone();
                     shown.usage = *usage.borrow_and_update();
                     shown.session_usage = *session_usage.borrow_and_update();
@@ -873,10 +873,8 @@ async fn watch_patches(
                 shown.show_issue_pulls(issues)
             }
             event = read_until(deadline, work.next()) => match event {
-                Ok(event) => {
-                    barrier.confirm(&shown, &event);
-                    shown.take(event)
-                }
+                Ok(event) if barrier.confirm(&shown, &event) => Next::Tell,
+                Ok(event) => shown.take(event),
                 Err(error) => return error,
             }
         };

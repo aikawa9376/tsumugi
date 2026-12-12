@@ -348,6 +348,14 @@ impl Served {
                             continue;
                         }
                         Ask::MutationEpoch => {
+                            // Display clients use this numbered reply to catch up
+                            // with the work already queued on their connection.
+                            let ordered = (negotiated
+                                >= Some(tsumugi_protocol::DISPLAY_WATCH_BARRIER))
+                            .then(|| active.lock());
+                            if ordered.is_some() && *out.failed.borrow() {
+                                break;
+                            }
                             let _ = out.send(encode(&Event::Answer {
                                 asked,
                                 answer: Answer::MutationEpoch {

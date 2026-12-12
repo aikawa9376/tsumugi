@@ -1,7 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-/// A version of the work protocol, raised only when what is sent changes
-/// shape.
+/// A version of the work protocol, including what is sent and in which order.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct Version(pub u32);
@@ -123,6 +122,9 @@ pub const BOT_HOME_CHAT: Version = Version(49);
 /// The first work protocol that checks the baseline of a bot edit.
 pub const BOT_EDIT_CHECKED: Version = Version(50);
 
+/// The first work protocol with an ordered display watch acknowledgment.
+pub const DISPLAY_WATCH_BARRIER: Version = Version(51);
+
 /// The first work protocol with asks to read and change the default Obsidian Vault.
 pub const OBSIDIAN_VAULT: Version = Version(53);
 
@@ -159,6 +161,7 @@ pub const SPOKEN: &[Version] = &[
     BOT_CONNECTORS,
     BOT_HOME_CHAT,
     BOT_EDIT_CHECKED,
+    DISPLAY_WATCH_BARRIER,
     OBSIDIAN_VAULT,
 ];
 
@@ -478,7 +481,7 @@ fn readiness_and_worktree_pins_extend_the_consumption_protocol() {
     assert!(
         SPOKEN
             .windows(supported.len())
-            .any(|pair| pair == supported)
+            .any(|versions| versions == supported)
     );
     let consumption = &[BOT_SCHEDULE, SESSION_USAGE];
     assert_eq!(agree(SPOKEN, consumption), Some(SESSION_USAGE));
@@ -499,6 +502,16 @@ fn readiness_and_worktree_pins_extend_the_consumption_protocol() {
     assert_eq!(agree(SPOKEN, &[BOT_HOME_CHAT]), Some(BOT_HOME_CHAT));
     assert_eq!(BOT_EDIT_CHECKED, Version(50));
     assert_eq!(agree(SPOKEN, &[BOT_EDIT_CHECKED]), Some(BOT_EDIT_CHECKED));
+}
+
+#[cfg(test)]
+#[test]
+fn an_ordered_display_watch_barrier_requires_version_51() {
+    assert_eq!(DISPLAY_WATCH_BARRIER, Version(51));
+    assert_eq!(
+        agree(SPOKEN, &[BOT_EDIT_CHECKED, DISPLAY_WATCH_BARRIER]),
+        Some(DISPLAY_WATCH_BARRIER)
+    );
 }
 
 #[cfg(test)]
