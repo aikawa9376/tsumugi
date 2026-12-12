@@ -78,6 +78,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import io.github.aikawa9376.tsumugi.core.BotAddress
 import io.github.aikawa9376.tsumugi.core.BotChoices
@@ -444,6 +445,10 @@ internal fun BotChooser(
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
+        // The rows carry project, role, agent and model: use the screen's width
+        // rather than the platform's narrow dialog.
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+        properties = DialogProperties(usePlatformDefaultWidth = false),
         icon = { IconTile(R.drawable.ic_bot, size = 48.dp) },
         title = { Text("Bots", Modifier.semantics { heading() }) },
         text = {
