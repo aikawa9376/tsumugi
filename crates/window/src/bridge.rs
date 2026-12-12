@@ -472,6 +472,10 @@ impl AppCtx {
         self.links.peek().of(environment).clone()
     }
 
+    pub(crate) fn exact_link(&self, environment: &EnvironmentId) -> Option<Rc<Link>> {
+        self.links.peek().get(environment).cloned()
+    }
+
     fn own_link(&self) -> Rc<Link> {
         self.links.peek().own().clone()
     }
@@ -728,6 +732,9 @@ impl AppCtx {
     /// Bring the Settings window forward on the work settings of
     /// `environment`, opening it when it is not open on them.
     pub(crate) fn open_settings(&self, environment: &EnvironmentId) {
+        let Some(link) = self.exact_link(environment) else {
+            return;
+        };
         let mut edited = self.settings_environment;
         edited.set(environment.clone());
         self.publish();
@@ -742,11 +749,10 @@ impl AppCtx {
         } else {
             self.environment_name(environment)
         };
-        let link = (*self.link_of(environment)).clone();
         crate::settings_window::open(
             self.agents_of(environment),
             self.hosts,
-            link,
+            (*link).clone(),
             crate::settings_window::Edited {
                 environment: environment.clone(),
                 name,

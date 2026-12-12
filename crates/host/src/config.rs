@@ -18,11 +18,20 @@ pub(crate) fn write(path: &Path, text: &str) -> std::io::Result<()> {
         Ok(metadata) if metadata.is_symlink() => tsumugi_sys::fs::canonicalize(path)?,
         _ => path.to_path_buf(),
     };
-    if let Some(dir) = kept.parent() {
+    let mode = std::fs::metadata(&kept).map_or(0o644, |metadata| metadata.mode() & 0o7777);
+    replace(&kept, text, mode)
+}
+
+/// Replace a record the work host owns, including any link at that path.
+pub(crate) fn write_owned(path: &Path, text: &str) -> std::io::Result<()> {
+    replace(path, text, 0o600)
+}
+
+fn replace(path: &Path, text: &str, mode: u32) -> std::io::Result<()> {
+    if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir)?;
     }
-    let mode = std::fs::metadata(&kept).map_or(0o644, |metadata| metadata.mode() & 0o7777);
-    tsumugi_sys::fs::replace(&kept, text, mode)
+    tsumugi_sys::fs::replace(path, text, mode)
 }
 
 /// What `path` holds now.

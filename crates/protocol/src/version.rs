@@ -123,6 +123,9 @@ pub const BOT_HOME_CHAT: Version = Version(49);
 /// The first work protocol that checks the baseline of a bot edit.
 pub const BOT_EDIT_CHECKED: Version = Version(50);
 
+/// The first work protocol with asks to read and change the default Obsidian Vault.
+pub const OBSIDIAN_VAULT: Version = Version(53);
+
 /// The versions this build speaks, oldest first.
 pub const SPOKEN: &[Version] = &[
     Version(20),
@@ -156,6 +159,7 @@ pub const SPOKEN: &[Version] = &[
     BOT_CONNECTORS,
     BOT_HOME_CHAT,
     BOT_EDIT_CHECKED,
+    OBSIDIAN_VAULT,
 ];
 
 /// The version two peers work in: the newest both speak, or none.
@@ -460,7 +464,7 @@ fn peers_without_consumption_can_still_speak_to_the_work_host() {
 fn readiness_and_worktree_pins_extend_the_consumption_protocol() {
     assert_eq!(READINESS, Version(44));
     assert_eq!(WORKTREE_PIN, Version(45));
-    assert!(SPOKEN.ends_with(&[
+    let supported = [
         BOT_SCHEDULE,
         SESSION_USAGE,
         READINESS,
@@ -470,7 +474,12 @@ fn readiness_and_worktree_pins_extend_the_consumption_protocol() {
         BOT_CONNECTORS,
         BOT_HOME_CHAT,
         BOT_EDIT_CHECKED,
-    ]));
+    ];
+    assert!(
+        SPOKEN
+            .windows(supported.len())
+            .any(|pair| pair == supported)
+    );
     let consumption = &[BOT_SCHEDULE, SESSION_USAGE];
     assert_eq!(agree(SPOKEN, consumption), Some(SESSION_USAGE));
     assert_eq!(agree(consumption, SPOKEN), Some(SESSION_USAGE));
@@ -489,5 +498,16 @@ fn readiness_and_worktree_pins_extend_the_consumption_protocol() {
     assert_eq!(agree(SPOKEN, &[BOT_CONNECTORS]), Some(BOT_CONNECTORS));
     assert_eq!(agree(SPOKEN, &[BOT_HOME_CHAT]), Some(BOT_HOME_CHAT));
     assert_eq!(BOT_EDIT_CHECKED, Version(50));
-    assert_eq!(agree(SPOKEN, SPOKEN), Some(BOT_EDIT_CHECKED));
+    assert_eq!(agree(SPOKEN, &[BOT_EDIT_CHECKED]), Some(BOT_EDIT_CHECKED));
+}
+
+#[cfg(test)]
+#[test]
+fn obsidian_vault_asks_extend_the_protocol_without_displacing_older_peers() {
+    assert_eq!(OBSIDIAN_VAULT, Version(53));
+    assert_eq!(agree(SPOKEN, &[BOT_EDIT_CHECKED]), Some(BOT_EDIT_CHECKED));
+    assert_eq!(
+        agree(SPOKEN, &[BOT_EDIT_CHECKED, OBSIDIAN_VAULT]),
+        Some(OBSIDIAN_VAULT)
+    );
 }

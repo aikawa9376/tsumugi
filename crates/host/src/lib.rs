@@ -51,6 +51,7 @@ mod making;
 mod mutation;
 mod neovim;
 mod notices;
+mod obsidian_vault;
 pub mod pasted;
 pub mod paths;
 mod permissions;

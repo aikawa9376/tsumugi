@@ -35,6 +35,36 @@ impl From<&tsumugi_model::bot::Bot> for BotBasics {
     }
 }
 
+/// Replace or clear the default Obsidian Vault on the addressed work host.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "action", rename_all = "snake_case")]
+pub enum ObsidianVaultEdit {
+    Select { path: PathBuf },
+    Clear,
+}
+
+/// The host's current assessment of the configured vault directory.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ObsidianVaultStatus {
+    Unset,
+    Ready,
+    Missing,
+    Unmounted,
+    PermissionDenied,
+    ReadOnly,
+    WriteDenied,
+    Unavailable,
+    Unsupported,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ObsidianVault {
+    /// The path as selected, including when it cannot currently be resolved.
+    pub path: Option<PathBuf>,
+    pub status: ObsidianVaultStatus,
+}
+
 /// What is asked of the work host.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
@@ -337,6 +367,10 @@ pub enum Ask {
     SyncTask {
         id: String,
         on: bool,
+    },
+    ReadObsidianVault,
+    SetObsidianVault {
+        edit: ObsidianVaultEdit,
     },
     PathEntries {
         root: Option<HostPath>,
@@ -995,6 +1029,9 @@ pub enum Answer {
     },
     DraftConsumed {
         cleared: bool,
+    },
+    ObsidianVault {
+        vault: ObsidianVault,
     },
     PathEntries {
         entries: Vec<crate::PathEntry>,

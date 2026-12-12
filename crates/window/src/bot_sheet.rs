@@ -24,6 +24,46 @@ pub(crate) fn BotSheet() -> Element {
 }
 
 #[component]
+fn DefaultVaultRow(environment: EnvironmentId) -> Element {
+    use crate::settings_window::obsidian::{read, status_text};
+
+    let app = use_context::<AppCtx>();
+    let mut loaded = use_resource({
+        let environment = environment.clone();
+        move || {
+            let link = app.exact_link(&environment);
+            async move {
+                let link = link.ok_or("The Bot's work host is unavailable")?;
+                read(link.ask(Ask::ReadObsidianVault).await)
+            }
+        }
+    });
+    let current = loaded.read();
+    let (path, status) = match current.as_ref() {
+        Some(Ok(vault)) => (
+            vault.path.as_ref().map(|path| path.display().to_string()),
+            status_text(vault.status),
+        ),
+        Some(Err(text)) => (None, text.as_str()),
+        None => (None, "Checking availability…"),
+    };
+    rsx! {
+        div { class: "local-issue-form",
+            label { "Default Obsidian Vault" }
+            if let Some(path) = path {
+                code { style: "overflow-wrap: anywhere; user-select: text;", "{path}" }
+            }
+            p { class: "adding-note", role: "status", "{status}" }
+            p { class: "adding-note", "Change the default in the work machine's Settings → General." }
+            div { class: "local-issue-actions",
+                Button { onclick: move |_| app.open_settings(&environment), "Open Settings" }
+                Button { onclick: move |_| loaded.restart(), "Refresh" }
+            }
+        }
+    }
+}
+
+#[component]
 fn Sheet(asked: tsumugi_core::overlay::BotSheet) -> Element {
     let app = use_context::<AppCtx>();
     let ui = use_context::<Ui>();
@@ -36,6 +76,8 @@ fn Sheet(asked: tsumugi_core::overlay::BotSheet) -> Element {
     });
     let hosts = app.hosts.read();
     let work = hosts.work(&environment);
+    let vault_supported =
+        crate::settings_window::obsidian::supported(hosts.get(&environment).map(|host| &host.link));
     let kept: Option<Bot> = tsumugi_core::tree::listed_bot(work, &asked.project, &id()).cloned();
     let project_name = tsumugi_core::tree::listed_projects(work)
         .iter()
@@ -381,6 +423,9 @@ fn Sheet(asked: tsumugi_core::overlay::BotSheet) -> Element {
                             Button { onclick: move |_| offer.set(false), "Later" }
                         }
                     }
+                }
+                if made && vault_supported {
+                    DefaultVaultRow { environment: environment.clone() }
                 }
                 if made {
                     div { class: "local-issue-form",

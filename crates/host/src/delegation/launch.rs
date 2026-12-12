@@ -273,6 +273,8 @@ When they point at such material loosely, as in \"check the conf link\" or \"see
 Keep a reference there with `add_resource` only when the user asks you to. \
 A resource listed as a `memo` is a Markdown note of the project the user writes; read it from its `target` path, and edit it only when the user asks you to. \
 \n\n\
+If the user explicitly asks to save to or read from Obsidian, call `obsidian_vault` with the requested intent each time unless the user specifies a different Vault or a self-contained destination such as an absolute path. Use that Vault or destination directly. Relative paths, folder names, and note titles inside Obsidian use the default Vault. Use the returned path with your existing filesystem permissions and follow the vault's naming and layout. If the lookup cannot resolve the vault, report its status and stop or ask the user for a vault. \
+\n\n\
 Where the user set a gate command for the repository, do not run the full check yourself: commit, then call `request_gate`, which runs it once at a time on the work host and answers with whether your commit passes. \
 \n\n\
 When the task you were given is done, or you have handed what is left of it to another session, do not just stop and wait: give the user a summary of where things stand — what was done, what is left and where it went — then ask the user whether to close this session, with your own tool for asking the user a question if you have one, otherwise in plain words at the end of your answer. \
@@ -327,6 +329,29 @@ mod tests {
         );
         assert!(told.contains("sudo"), "{told}");
         assert!(told.contains("`exit`"), "{told}");
+    }
+
+    #[test]
+    fn obsidian_vault_lookup_uses_the_default_for_explicit_requests_with_vault_relative_targets() {
+        for scratch in [false, true] {
+            let told = instructions(Path::new("/bin/tsumugi"), scratch, false);
+            assert!(
+                told.contains("explicitly asks to save to or read from Obsidian"),
+                "{told}"
+            );
+            assert!(
+                told.contains("Relative paths, folder names, and note titles inside Obsidian use the default Vault"),
+                "{told}"
+            );
+            assert!(
+                told.contains("unless the user specifies a different Vault or a self-contained destination such as an absolute path"),
+                "{told}"
+            );
+            assert!(
+                told.contains("call `obsidian_vault` with the requested intent each time"),
+                "{told}"
+            );
+        }
     }
 
     #[test]
