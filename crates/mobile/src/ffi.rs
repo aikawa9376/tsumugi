@@ -3,10 +3,11 @@
 
 use std::collections::BTreeSet;
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, Weak};
 use std::time::Duration;
 
 use tokio::sync::watch;
+use tokio::time::Instant;
 use tsumugi_model::Agent;
 use tsumugi_model::github::PullKey;
 use tsumugi_net::{AndroidUpdate, Fingerprint, Identity, Remote};
@@ -1342,7 +1343,14 @@ impl Phone {
             if let Some(version) = installed_version {
                 tokio::join!(
                     work,
-                    watch_updates(routes, update_phase, version, update_listener.as_ref())
+                    watch_updates(
+                        routes,
+                        update_phase,
+                        version,
+                        |revision, offer| update_listener
+                            .update_available(revision, offer.map(Into::into)),
+                        async |remote| remote.android_update().await.ok().flatten(),
+                    )
                 );
             } else {
                 work.await;
@@ -2178,33 +2186,50 @@ async fn watch_updates(
     mut routes: watch::Receiver<Option<Arc<UpdateRoute>>>,
     mut phase: watch::Receiver<DisplayPhase>,
     installed_version: u64,
-    listener: &dyn WorkListener,
+    tell: impl Fn(u64, Option<AndroidUpdate>),
+    check: impl AsyncFn(&Remote) -> Option<AndroidUpdate>,
 ) {
+    let mut previous: Option<Weak<UpdateRoute>> = None;
+    let mut offered = None;
+    let mut next_poll = Instant::now();
+    let mut published_revision = None;
     loop {
         let Ok(revision) = phase.wait_for(|p| p.foreground).await.map(|p| p.revision) else {
             return;
         };
         let route = routes.borrow_and_update().clone();
-        listener.update_available(revision, None);
-        let mut offered = None;
+        let changed_route = match (&previous, &route) {
+            (Some(previous), Some(route)) => !std::ptr::eq(previous.as_ptr(), Arc::as_ptr(route)),
+            _ => previous.is_some() != route.is_some(),
+        };
+        if changed_route {
+            previous = route.as_ref().map(Arc::downgrade);
+            offered = None;
+            next_poll = Instant::now();
+        }
+        if changed_route || published_revision != Some(revision) {
+            tell(revision, offered);
+            published_revision = Some(revision);
+        }
         let next = tokio::select! {
             biased;
             changed = phase.changed() => changed,
             changed = routes.changed() => changed,
-            _ = async {
-                if let Some(route) = route {
-                    loop {
-                        let offer = route.remote.android_update().await.ok().flatten()
-                            .filter(|offer| u64::from(offer.version_code) > installed_version);
-                        if offer != offered {
-                            offered = offer;
-                            listener.update_available(revision, offer.map(Into::into));
-                        }
-                        tokio::time::sleep(UPDATE_INTERVAL).await;
-                    }
+            () = async {
+                let Some(route) = route else {
+                    return std::future::pending().await;
+                };
+                tokio::time::sleep_until(next_poll).await;
+                // Suspension can cancel a poll after it has dialed.
+                next_poll = Instant::now() + UPDATE_INTERVAL;
+                let offer = check(&route.remote).await
+                    .filter(|offer| u64::from(offer.version_code) > installed_version);
+                next_poll = Instant::now() + UPDATE_INTERVAL;
+                if offer != offered {
+                    offered = offer;
+                    tell(revision, offered);
                 }
-                std::future::pending::<()>().await;
-            } => unreachable!("updates stay watched until the route or display changes"),
+            } => Ok(()),
         };
         if next.is_err() {
             return;
@@ -2343,6 +2368,83 @@ mod tests {
             None::<()>,
         );
         assert_eq!(while_foreground(&mut phase, 2, async { 2 }).await, Some(2));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn update_polling_keeps_the_offer_and_deadline_when_the_same_route_resumes() {
+        use tokio::sync::mpsc;
+        use tokio::time::{Instant, advance};
+
+        let identity = Identity::generate().unwrap();
+        let route = |address| {
+            Arc::new(UpdateRoute {
+                remote: Remote::new(identity.clone(), Fingerprint::of(b"test"), address),
+                bridge: None,
+            })
+        };
+        let (routes, candidates) = watch::channel(Some(route("saved")));
+        let (display, phase) = watch::channel(DisplayPhase::default());
+        let (tell, mut told) = mpsc::unbounded_channel();
+        let (poll, mut polled) = mpsc::unbounded_channel();
+        let offer = AndroidUpdate {
+            version_code: 2,
+            size: 10,
+            sha256: [42; 32],
+        };
+        let watch = tokio::spawn(watch_updates(
+            candidates,
+            phase,
+            1,
+            move |revision, offer| tell.send((revision, offer)).unwrap(),
+            async move |remote: &Remote| {
+                poll.send((remote.address().to_owned(), Instant::now()))
+                    .unwrap();
+                Some(offer)
+            },
+        ));
+
+        let start = Instant::now();
+        assert_eq!(told.recv().await, Some((0, None)));
+        assert_eq!(polled.recv().await, Some(("saved".into(), start)));
+        assert_eq!(told.recv().await, Some((0, Some(offer))));
+
+        advance(Duration::from_secs(5)).await;
+        display.send_replace(DisplayPhase {
+            revision: 1,
+            foreground: false,
+        });
+        advance(Duration::from_secs(5)).await;
+        display.send_replace(DisplayPhase {
+            revision: 2,
+            foreground: true,
+        });
+        assert_eq!(told.recv().await, Some((2, Some(offer))));
+        assert_eq!(
+            polled.recv().await,
+            Some(("saved".into(), start + UPDATE_INTERVAL))
+        );
+
+        display.send_replace(DisplayPhase {
+            revision: 3,
+            foreground: false,
+        });
+        advance(UPDATE_INTERVAL + Duration::from_secs(1)).await;
+        assert!(polled.try_recv().is_err());
+        let resumed = Instant::now();
+        display.send_replace(DisplayPhase {
+            revision: 4,
+            foreground: true,
+        });
+        assert_eq!(told.recv().await, Some((4, Some(offer))));
+        assert_eq!(polled.recv().await, Some(("saved".into(), resumed)));
+
+        let changed = Instant::now();
+        routes.send_replace(Some(route("discovered")));
+        assert_eq!(told.recv().await, Some((4, None)));
+        assert_eq!(polled.recv().await, Some(("discovered".into(), changed)));
+        assert_eq!(told.recv().await, Some((4, Some(offer))));
+        drop(display);
+        watch.await.unwrap();
     }
 
     #[test]

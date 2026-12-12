@@ -603,6 +603,8 @@ code. A failed publication leaves the current update available.
 
 While the app is open, it checks the selected machine's paired gateway for
 a newer version, even when the gateway cannot relay the work protocol.
+Update checks pause in the background. When the same connection is retained,
+the app restores its last offer and continues checking on its regular schedule.
 The gateway accepts update requests only from paired clients. The app
 downloads an update over that connection when you choose **Download update**.
 If the transfer fails or the app leaves the foreground, you can retry from
@@ -678,6 +680,7 @@ using the same signing key to begin receiving updates.
 - a sequence gap, even at the end of the stream, requests a snapshot
 - a retained stream that fails to acknowledge the resume in time falls back to reconnecting
 - an older work host starts a fresh watch before actions become available again
+- update polling keeps the offer and deadline when the same route resumes
 
 - a new sign-in uses the work host generation across display revisions
 - a completed sign-in clears the challenge and stops polling the attempt
