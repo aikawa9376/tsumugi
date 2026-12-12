@@ -17,7 +17,10 @@ pub(crate) mod pulls;
 
 pub(crate) async fn create(watched: &Watched, issue: NewLocalIssue) -> Result<Answer, String> {
     let issue = prepare(issue).await?;
-    edit(watched, move |store| store.add_local_issue(issue)).await
+    edit(watched, IssueEditReply::Published, move |store| {
+        store.add_local_issue(issue)
+    })
+    .await
 }
 
 pub(crate) async fn start_task(
@@ -317,7 +320,10 @@ pub(crate) async fn queue(watched: &Watched, issue: NewLocalIssue) -> Result<Ans
 }
 
 pub(crate) async fn start_saved(watched: &Watched, id: String) -> Result<Answer, String> {
-    edit(watched, move |store| store.start_local_issue(&id)).await
+    edit(watched, IssueEditReply::Published, move |store| {
+        store.start_local_issue(&id)
+    })
+    .await
 }
 
 pub(crate) async fn start_saved_as(
@@ -344,7 +350,7 @@ pub(crate) async fn start_saved_as(
 }
 
 pub(crate) async fn change(watched: &Watched, id: String, retry: bool) -> Result<Answer, String> {
-    edit(watched, move |store| {
+    edit(watched, IssueEditReply::Published, move |store| {
         if retry {
             store.retry_local_issue(&id)
         } else {
@@ -355,23 +361,43 @@ pub(crate) async fn change(watched: &Watched, id: String, retry: bool) -> Result
 }
 
 pub(crate) async fn close(watched: &Watched, id: String) -> Result<Answer, String> {
-    edit(watched, move |store| store.close_local_issue(&id)).await
+    edit(watched, IssueEditReply::Saved, move |store| {
+        store.close_local_issue(&id)
+    })
+    .await
 }
 
 pub(crate) async fn done(watched: &Watched, id: String) -> Result<Answer, String> {
-    edit(watched, move |store| store.done_local_issue(&id)).await
+    edit(watched, IssueEditReply::Saved, move |store| {
+        store.done_local_issue(&id)
+    })
+    .await
 }
 
 pub(crate) async fn reopen(watched: &Watched, id: String) -> Result<Answer, String> {
-    edit(watched, move |store| store.reopen_local_issue(&id)).await
+    edit(watched, IssueEditReply::Published, move |store| {
+        store.reopen_local_issue(&id)
+    })
+    .await
 }
 
 pub(crate) async fn hide(watched: &Watched, id: String, hidden: bool) -> Result<Answer, String> {
-    edit(watched, move |store| store.hide_local_issue(&id, hidden)).await
+    let reply = if hidden {
+        IssueEditReply::Saved
+    } else {
+        IssueEditReply::Published
+    };
+    edit(watched, reply, move |store| {
+        store.hide_local_issue(&id, hidden)
+    })
+    .await
 }
 
 pub(crate) async fn delete(watched: &Watched, id: String) -> Result<Answer, String> {
-    let answer = edit(watched, move |store| store.delete_local_issue(&id)).await?;
+    let answer = edit(watched, IssueEditReply::Published, move |store| {
+        store.delete_local_issue(&id)
+    })
+    .await?;
     // A deleted task's folder goes once nothing in it would be lost.
     crate::cleanup::folders::soon();
     Ok(answer)
@@ -383,7 +409,7 @@ pub(crate) async fn edit_saved(
     title: Option<String>,
     body: Option<String>,
 ) -> Result<Answer, String> {
-    edit(watched, move |store| {
+    edit(watched, IssueEditReply::Published, move |store| {
         store.edit_local_issue(&id, title, body).map(|_| ())
     })
     .await
@@ -395,12 +421,21 @@ pub(crate) async fn order_saved(
     priority: Option<tsumugi_model::Priority>,
     after: Option<Vec<String>>,
 ) -> Result<Answer, String> {
-    edit(watched, move |store| {
-        store
-            .set_local_issue_order(&id, priority, after)
-            .map(|_| ())
-    })
-    .await
+    if priority.is_some() && after.is_none() {
+        edit(watched, IssueEditReply::Saved, move |store| {
+            store
+                .apply_local_issue_order(&id, priority, after)
+                .map(|_| ())
+        })
+        .await
+    } else {
+        edit(watched, IssueEditReply::Published, move |store| {
+            store
+                .set_local_issue_order(&id, priority, after)
+                .map(|_| ())
+        })
+        .await
+    }
 }
 
 pub(crate) async fn edit_named(
@@ -509,8 +544,14 @@ pub(crate) fn tried_as_word(tried: &TryAs) -> String {
     }
 }
 
+enum IssueEditReply {
+    Saved,
+    Published,
+}
+
 async fn edit(
     watched: &Watched,
+    reply: IssueEditReply,
     change: impl FnOnce(&mut crate::delegation::store::Store) -> crate::delegation::Result<()>
     + Send
     + 'static,
@@ -518,7 +559,14 @@ async fn edit(
     with_store(&root(), change)
         .await
         .map_err(|e| e.to_string())?;
-    publish(watched).await?;
+    if let Err(error) = publish(watched).await {
+        match reply {
+            IssueEditReply::Saved => {
+                tracing::warn!(%error, "cannot publish the issue list after saving a change")
+            }
+            IssueEditReply::Published => return Err(error),
+        }
+    }
     watched.relist();
     Ok(Answer::Done)
 }
@@ -752,6 +800,87 @@ pub(crate) async fn try_as(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn bulk_issues_changes_are_confirmed_even_when_the_list_cannot_be_published() {
+        use crate::environment::{Environment, run};
+        use std::sync::{Arc, Mutex};
+        use tsumugi_model::{LocalIssueState, Priority};
+
+        let isolated = tempfile::tempdir().unwrap();
+        let environment = Environment::at("bulk-issues", isolated.path()).unwrap();
+        let issue_dir = isolated.path().to_owned();
+        run(Some(environment), async {
+            let watched = Watched::new(
+                Arc::new(Mutex::new(crate::work::Host::default())),
+                Arc::new(|_, _| {}),
+            );
+            let relists = watched.host().relist();
+            let before = *relists.borrow();
+            let [priority, hidden, closed, completed, ordinary] = with_store(&root(), move |store| {
+                let mut save = |title: &str, after: Vec<String>| {
+                    let id = SessionId::new().to_string();
+                    store.add_local_issue(NewLocalIssue {
+                        id: id.clone(),
+                        dir: issue_dir.clone(),
+                        title: title.into(),
+                        body: String::new(),
+                        project: None,
+                        priority: Priority::Normal,
+                        after,
+                        bot: None,
+                    })?;
+                    Ok::<_, Error>(id)
+                };
+                let completed = save("Done", Vec::new())?;
+                Ok([
+                    save("Priority", vec![completed.clone()])?,
+                    save("Hide", Vec::new())?,
+                    save("Close", Vec::new())?,
+                    completed,
+                    save("Ordinary start", Vec::new())?,
+                ])
+            })
+            .await
+            .unwrap();
+            let database = rusqlite::Connection::open(crate::delegation::app::database(&root()))
+                .unwrap();
+            database
+                .execute(
+                    "INSERT INTO linked_pulls
+                     VALUES (?1, 'example/repo', 1, '/task', 'topic', 'commit', 'PR', 'url', 'invalid stage', 0)",
+                    [&priority],
+                )
+                .unwrap();
+            drop(database);
+            assert!(publish(&watched).await.is_err());
+
+            assert_eq!(
+                order_saved(&watched, priority.clone(), Some(Priority::High), None).await,
+                Ok(Answer::Done)
+            );
+            assert_eq!(hide(&watched, hidden.clone(), true).await, Ok(Answer::Done));
+            assert_eq!(close(&watched, closed.clone()).await, Ok(Answer::Done));
+            assert_eq!(done(&watched, completed.clone()).await, Ok(Answer::Done));
+            assert!(done(&watched, completed.clone()).await.is_err());
+            assert!(start_saved(&watched, ordinary.clone()).await.is_err());
+            assert_eq!(*relists.borrow(), before + 4);
+
+            with_store(&root(), move |store| {
+                let ordered = store.local_issue_named(&priority)?.1;
+                assert_eq!(ordered.priority, Priority::High);
+                assert_eq!(ordered.after.as_slice(), std::slice::from_ref(&completed));
+                assert!(store.local_issue_named(&hidden)?.1.hidden);
+                assert_eq!(store.local_issue_named(&ordinary)?.1.state, LocalIssueState::Queued);
+                assert_eq!(store.local_issue_named(&closed)?.1.state, LocalIssueState::Closed);
+                assert_eq!(store.local_issue_named(&completed)?.1.state, LocalIssueState::Done);
+                Ok(())
+            })
+            .await
+            .unwrap();
+        })
+        .await;
+    }
 
     #[test]
     fn the_leader_of_a_task_a_session_queued_is_named_its_requester_and_no_other_session() {

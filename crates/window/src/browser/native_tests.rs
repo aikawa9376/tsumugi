@@ -659,3 +659,142 @@ fn an_agent_waits_for_a_page_reads_what_it_logged_and_photographs_it_though_it_i
         window.destroy();
     }
 }
+
+#[test]
+#[ignore = "requires a GTK display and WebKitGTK"]
+fn bulk_issues_click_and_dismiss_return_to_the_list_keys() {
+    gtk::init().unwrap();
+    let data = tempfile::tempdir().unwrap();
+    let mut context = WebContext::new(Some(data.path().to_path_buf()));
+    let window = gtk::OffscreenWindow::new();
+    window.set_default_size(400, 300);
+    let host = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    window.add(&host);
+    let ready = Rc::new(Cell::new(false));
+    let loaded = ready.clone();
+    let html = format!(
+        "<!doctype html>
+         <textarea id='tsumugi-keys' data-takes-text='no'></textarea>
+         <input type='checkbox' id='tree-check' tabindex='-1' data-tree-issue-checkbox>
+         <div class='dialog' id='sheet'>
+           <button id='local-issue-list-keys'>Issue list</button>
+           <input id='local-issue-title'>
+         </div>
+         <div class='dialog bulk-issue-dialog' id='actions' tabindex='-1'>Issue actions</div>
+         <script>
+          window.received = [];
+          window.dioxus = {{send: message => received.push(message)}};
+          window.key = (key, code) => document.activeElement.dispatchEvent(
+            new KeyboardEvent('keydown', {{key, code, bubbles: true, cancelable: true}}));
+         </script><script>{}</script>",
+        include_str!("../../assets/js/input.js")
+    );
+    let view = WebViewBuilder::new_with_web_context(&mut context)
+        .with_html(html)
+        .with_on_page_load_handler(move |event, _| {
+            if matches!(event, dioxus::desktop::wry::PageLoadEvent::Finished) {
+                loaded.set(true);
+            }
+        })
+        .build_gtk(&host)
+        .unwrap();
+    window.show_all();
+    let start = Instant::now();
+    while !ready.get() {
+        pump();
+        assert!(start.elapsed() < Duration::from_secs(15), "no load");
+    }
+    assert_eq!(
+        value(
+            &view,
+            r#"
+            document.getElementById('tree-check').focus();
+            document.getElementById('tree-check').click();
+            const focused = document.activeElement.id;
+            key('j', 'KeyJ');
+            key(' ', 'Space');
+            key('*', 'Digit8');
+            key('F2', 'F2');
+            key('Escape', 'Escape');
+            [focused, document.getElementById('tree-check').checked,
+             received.filter(m => m.kind === 'text' || m.kind === 'key').map(m => m.text ?? m.key)]
+        "#
+        ),
+        serde_json::json!(["tsumugi-keys", true, ["j", " ", "*", "F2", "Escape"]])
+    );
+    assert_eq!(
+        value(
+            &view,
+            r#"
+            received.length = 0;
+            document.getElementById('local-issue-title').focus();
+            const native = key('j', 'KeyJ') && key(' ', 'Space');
+            [native, document.activeElement.id,
+             received.filter(m => m.kind === 'text' || m.kind === 'key').length]
+        "#
+        ),
+        serde_json::json!([true, "local-issue-title", 0])
+    );
+    use crate::bulk_issues::ListFocus;
+    use tsumugi_core::{overlay::LocalIssues, tree::Place};
+
+    let place = Place::at(&EnvironmentId::new("work"), "/work");
+    let sheet = LocalIssues {
+        place: place.clone(),
+        selected: None,
+        leader: false,
+        attached: Vec::new(),
+        editing: None,
+        edit_attached: Vec::new(),
+    };
+    let sheet_focus = ListFocus::Sheet(place);
+    assert!(sheet_focus.script(false, None).is_none());
+    assert!(ListFocus::Tree.script(false, Some(&sheet)).is_none());
+    for (script, expected) in [
+        (
+            ListFocus::Tree.script(true, None).unwrap(),
+            serde_json::json!(["tsumugi-keys", ["j"]]),
+        ),
+        (
+            sheet_focus.script(false, Some(&sheet)).unwrap(),
+            serde_json::json!(["local-issue-list-keys", []]),
+        ),
+    ] {
+        assert_eq!(
+            value(
+                &view,
+                &format!(
+                    r#"
+                (() => {{
+                    const actions = document.getElementById('actions');
+                    actions.focus();
+                    actions.remove();
+                    {script}
+                    received.length = 0;
+                    key('j', 'KeyJ');
+                    const focus = document.activeElement.id;
+                    document.body.appendChild(actions);
+                    return [focus, received.filter(m => m.kind === 'text').map(m => m.text)];
+                }})()
+            "#
+                )
+            ),
+            expected
+        );
+    }
+    assert_eq!(
+        value(
+            &view,
+            &format!(
+                "document.getElementById('local-issue-list-keys').remove(); {} document.activeElement.id",
+                sheet_focus.script(false, Some(&sheet)).unwrap()
+            )
+        ),
+        "local-issue-title"
+    );
+    drop(view);
+    // SAFETY: this test owns the GTK window and every child on this thread.
+    unsafe {
+        window.destroy();
+    }
+}

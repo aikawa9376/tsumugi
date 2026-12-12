@@ -98,6 +98,7 @@ fn App() -> Element {
             super::cleanup::CleanupDialog {}
             crate::resources::ResourceSheet {}
             ConfirmDialog {}
+            crate::bulk_issues::BulkIssueDialog {}
             super::floating::FloatingTerminal {}
             super::lightbox::Lightbox {}
             crate::annotation::Annotation {}

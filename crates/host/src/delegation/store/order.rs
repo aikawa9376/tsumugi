@@ -18,6 +18,17 @@ impl Store {
         priority: Option<Priority>,
         after: Option<Vec<String>>,
     ) -> Result<(u64, LocalIssue)> {
+        let (number, id) = self.apply_local_issue_order(selector, priority, after)?;
+        Ok((number, self.local_issue_named(&id)?.1))
+    }
+
+    /// Save the order for callers that only need to know whether it was written.
+    pub(crate) fn apply_local_issue_order(
+        &mut self,
+        selector: &str,
+        priority: Option<Priority>,
+        after: Option<Vec<String>>,
+    ) -> Result<(u64, String)> {
         let (number, issue) = self.local_issue_named(selector)?;
         if priority.is_none() && after.is_none() {
             return Err(Error::new(
@@ -29,11 +40,24 @@ impl Store {
             .map(|selectors| self.followed_ids(Some(&issue.id), &selectors))
             .transpose()?;
         let transaction = self.connection.transaction()?;
-        if let Some(priority) = priority {
-            transaction.execute(
-                "UPDATE local_issues SET priority = ?2 WHERE id = ?1",
-                params![issue.id, priority.rank()],
-            )?;
+        let exists = match priority {
+            Some(priority) => {
+                transaction.execute(
+                    "UPDATE local_issues SET priority = ?2 WHERE id = ?1",
+                    params![issue.id, priority.rank()],
+                )? == 1
+            }
+            None => transaction.query_row(
+                "SELECT EXISTS(SELECT 1 FROM local_issues WHERE id = ?1)",
+                [&issue.id],
+                |row| row.get(0),
+            )?,
+        };
+        if !exists {
+            return Err(Error::new(
+                Code::NotFound,
+                format!("No local issue is named {selector}"),
+            ));
         }
         if let Some(after) = &after {
             transaction.execute("DELETE FROM issue_after WHERE issue = ?1", [&issue.id])?;
@@ -45,7 +69,7 @@ impl Store {
             }
         }
         transaction.commit()?;
-        Ok((number, self.local_issue_named(&issue.id)?.1))
+        Ok((number, issue.id))
     }
 
     /// The ids of the issues `selectors` name, for `issue` to follow: each

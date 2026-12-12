@@ -171,6 +171,8 @@ fn IssueSheet(
     let mut busy = use_signal(|| false);
     let mut error = use_signal(|| None::<String>);
     let environment = place.environment.clone();
+    let cursor = use_signal(|| None::<String>);
+    let selection = use_signal(crate::bulk_issues::Selection::default);
     let mut issues = app
         .hosts
         .read()
@@ -179,6 +181,39 @@ fn IssueSheet(
         .unwrap_or_default();
     // Higher priorities first; the sort keeps the order of saving within one.
     issues.sort_by_key(|issue| issue.priority);
+    let list = crate::bulk_issues::SheetList::new(
+        &environment,
+        cursor.read().clone(),
+        &issues,
+        selection.read().group(),
+    );
+    let selection_rows = use_memo(move || {
+        let hosts = app.hosts.read();
+        let sheet = app.overlays.read();
+        sheet.local_issues.as_ref().map(|sheet| {
+            let mut issues =
+                tsumugi_core::tree::listed_issues(hosts.work(&sheet.place.environment)).to_vec();
+            issues.sort_by_key(|issue| issue.priority);
+            crate::bulk_issues::SheetList::new(
+                &sheet.place.environment,
+                cursor.read().clone(),
+                &issues,
+                selection.read().group(),
+            )
+        })
+    });
+    use_effect(move || {
+        if let Some(list) = &*selection_rows.read() {
+            list.reconcile(selection);
+        }
+    });
+    use_effect(move || {
+        if cursor.read().is_some() {
+            document::eval(
+                "requestAnimationFrame(() => document.querySelector('[data-issue-cursor]')?.scrollIntoView({block: 'nearest'}));",
+            );
+        }
+    });
     let titles_of = |issue: &LocalIssue| -> Vec<String> {
         issue
             .waiting_on(&issues)
@@ -194,6 +229,7 @@ fn IssueSheet(
         .unwrap_or_default();
     let name = app.environment_name(&environment);
     let selected_id = selected.clone();
+    let mutate_environment = environment.clone();
     let mutate = EventHandler::new(move |ask: Ask| {
         if busy() {
             return;
@@ -204,7 +240,7 @@ fn IssueSheet(
         let deleting_selected = matches!(&ask,
             Ask::DeleteLocalIssue { id } | Ask::HideLocalIssue { id, hidden: true }
                 if selected_id.as_ref() == Some(id));
-        let answer = app.ask_in(&environment, ask);
+        let answer = app.ask_in(&mutate_environment, ask);
         spawn(async move {
             match answer.await {
                 Answer::Done => {
@@ -236,10 +272,23 @@ fn IssueSheet(
             }
         };
     }
+    let clear_or_close = move || {
+        let mut selection = selection;
+        if selection.peek().is_empty() {
+            close();
+        } else {
+            selection.write().clear();
+        }
+    };
+    let has_list = selected.is_none() && issues.iter().any(|issue| !issue.hidden);
     let field_key = move |event: Event<KeyboardData>| {
         event.stop_propagation();
         match crate::keys::of_field(&event) {
-            Some(key) if key.key == "Escape" => close(),
+            Some(key) if key.key == "Escape" => clear_or_close(),
+            Some(key) if has_list && key == tsumugi_model::Key::new("F2") => {
+                event.prevent_default();
+                crate::bulk_issues::focus_sheet_list();
+            }
             Some(key) if crate::attach::opens_menu(app, &key) => {
                 event.prevent_default();
                 crate::attach::open_menu(app, Input::LocalIssue);
@@ -248,10 +297,13 @@ fn IssueSheet(
         }
     };
     rsx! {
-        Dialog { kind: "local-issues-dialog", title: "Local Issues · {name}", escapes: true, onclose: move |_| close(),
+        Dialog { kind: "local-issues-dialog", title: "Local Issues · {name}", escapes: true, onclose: move |_| clear_or_close(),
             div { class: "local-issues-body",
                 if selected.is_none() {
                     p { class: "adding-note", "Save issues for later, then choose an agent and model to start, or try one several ways, each in a worktree of its own. One issue runs at a time in each working directory." }
+                }
+                if has_list {
+                    crate::bulk_issues::SheetKeys { environment: environment.clone(), issues: issues.clone(), cursor, selection }
                 }
                 div { class: "local-issues-list",
                     if selected.is_none() && issues.iter().all(|issue| issue.hidden) {
@@ -259,7 +311,16 @@ fn IssueSheet(
                     }
                     for issue in issues.clone() {
                         if selected.as_ref().map_or(!issue.hidden, |id| *id == issue.id) {
-                            IssueRow { key: "{issue.id}", environment: place.environment.clone(), waiting: titles_of(&issue), issue, busy: busy(), mutate }
+                            if selected.is_none() {
+                                div {
+                                    key: "{issue.id}", class: "bulk-issue-sheet-row",
+                                    "data-issue-cursor": (list.cursor.as_ref() == Some(&issue.id)).then_some("true"),
+                                    {crate::bulk_issues::sheet_checkbox(&environment, &issue, cursor, selection)}
+                                    IssueRow { environment: environment.clone(), waiting: titles_of(&issue), issue: issue.clone(), busy: busy(), mutate }
+                                }
+                            } else {
+                                IssueRow { key: "{issue.id}", environment: environment.clone(), waiting: titles_of(&issue), issue, busy: busy(), mutate }
+                            }
                         }
                     }
                 }

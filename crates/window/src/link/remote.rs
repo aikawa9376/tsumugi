@@ -2,7 +2,7 @@
 
 mod changes;
 
-use super::{Events, Link, Sending, Shown, Waiting, lock};
+use super::{ConnectionEpoch, Events, Link, NOT_SENT, Sending, Shown, Waiting, lock};
 use changes::Command;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -56,6 +56,7 @@ impl Status {
 
 struct Shared {
     ready: AtomicBool,
+    epoch: Arc<ConnectionEpoch>,
     /// Open only between a snapshot and the loss of its connection, so keys
     /// typed before a disconnect are not delivered after a reconnect.
     input: tsumugi_term::InputPermission,
@@ -74,6 +75,7 @@ impl Shared {
     fn new(host: String, told: mpsc::Sender<Event>, retryable: bool) -> Arc<Self> {
         Arc::new(Self {
             ready: AtomicBool::new(false),
+            epoch: Arc::default(),
             input: tsumugi_term::InputPermission::closed(),
             status: std::sync::Mutex::new(Status {
                 host,
@@ -134,9 +136,15 @@ impl Sender {
         lock(&self.shared.ports).clone()?.work_port(local)
     }
     pub fn send(&self, request: Request, waiting: &Waiting) {
-        self.send_prompt(request, None, waiting);
+        self.send_prompt(request, None, None, waiting);
     }
-    pub fn send_prompt(&self, request: Request, prompt: Option<PromptContext>, waiting: &Waiting) {
+    pub fn send_prompt(
+        &self,
+        request: Request,
+        prompt: Option<PromptContext>,
+        epoch: Option<u64>,
+        waiting: &Waiting,
+    ) {
         if matches!(request, Request::Hello { .. }) {
             return;
         }
@@ -158,7 +166,9 @@ impl Sender {
                 | Request::Call { .. }
         );
         let unsupported = matches!(&request, Request::Ask { ask, .. } if matches!(ask.as_ref(), Ask::Apply { .. } | Ask::RestartTerminalHost | Ask::OpenLogin { .. } | Ask::KeepImageFile { .. } | Ask::KeepAttachmentFile { .. }));
-        let reason = if unsupported {
+        let reason = if epoch.is_some_and(|bound| Some(bound) != self.shared.epoch.current()) {
+            Some(NOT_SENT)
+        } else if unsupported {
             Some("This operation is unavailable from a remote window")
         } else if changes::needs_prompt(&request) && prompt.is_none() {
             Some("Remote prompt sends require retained draft context; the request was not sent")
@@ -185,6 +195,7 @@ impl Sender {
         if let Err(error) = self.queue.try_send(Command::Work {
             request: Box::new(request),
             prompt: prompt.map(Box::new),
+            epoch,
         }) {
             let Command::Work { request, .. } = error.into_inner() else {
                 unreachable!()
@@ -218,7 +229,7 @@ impl Sender {
         if let Request::Ask { asked, .. } = request
             && let Some(answer) = lock(waiting).remove(&asked)
         {
-            let _ = answer.send(Answer::Failed { text: text.into() });
+            let _ = answer.reply.send(Answer::Failed { text: text.into() });
         }
         let _ = self
             .shared
@@ -268,6 +279,7 @@ pub(super) fn open(
         }),
         asked: Arc::default(),
         waiting: waiting.clone(),
+        epoch: shared.epoch.clone(),
         daemon,
         called: Arc::default(),
     };
@@ -336,7 +348,7 @@ struct Keep {
 
 impl Keep {
     fn offline(&self, command: Command, shown: &mut Shown) {
-        let Command::Work { request, .. } = command else {
+        let Command::Work { request, epoch, .. } = command else {
             self.shared.control(command);
             return;
         };
@@ -344,8 +356,13 @@ impl Keep {
         if let Request::Ask { asked, .. } = *request
             && let Some(waiting) = lock(&self.waiting).remove(&asked)
         {
-            let _ = waiting.send(Answer::Failed {
-                text: "The remote host disconnected before the request was sent".into(),
+            let _ = waiting.reply.send(Answer::Failed {
+                text: if epoch.is_some() {
+                    NOT_SENT
+                } else {
+                    "The remote host disconnected before the request was sent"
+                }
+                .into(),
             });
         }
     }
@@ -498,13 +515,14 @@ impl Keep {
                 event = events.next() => match event {
                     Ok(Some(Event::Answer { asked, answer })) => {
                         pending.remove(&asked);
-                        if let Some(waiting) = lock(&self.waiting).remove(&asked) { let _ = waiting.send(answer); }
+                        if let Some(waiting) = lock(&self.waiting).remove(&asked) { let _ = waiting.reply.send(answer); }
                     },
                     Ok(Some(event)) => {
                         if matches!(event, Event::Snapshot(_)) {
                             received = true;
                             greeting = None;
                             self.shared.ready.store(true, Ordering::Release);
+                            self.shared.epoch.set_connected(true);
                             self.shared.input.set(true);
                             self.phase(Phase::Connected, None);
                             self.shared.refresh_changes();
@@ -523,14 +541,18 @@ impl Keep {
                 },
                 request = self.requests.recv() => match request {
                     Some(command) => {
-                        let Command::Work { request, prompt } = command else { self.shared.control(command); continue; };
+                        let Command::Work { request, prompt, epoch } = command else { self.shared.control(command); continue; };
+                        if epoch.is_some_and(|bound| Some(bound) != self.shared.epoch.current()) {
+                            self.offline(Command::Work { request, prompt, epoch }, shown);
+                            continue;
+                        }
                         let (request, prompt) = (*request, prompt.map(|p| *p));
                         if !review_guides && let Request::Ask { asked, ask } = &request
                             && matches!(ask.as_ref(), Ask::ReviewGuide { .. } | Ask::GenerateReviewGuide { .. }
                                 | Ask::KeepReviewGuide { .. } | Ask::DeleteReviewGuide { .. })
                         {
                             if let Some(waiting) = lock(&self.waiting).remove(asked) {
-                                let _ = waiting.send(Answer::Failed { text: "The work host does not support review guides".into() });
+                                let _ = waiting.reply.send(Answer::Failed { text: "The work host does not support review guides".into() });
                             }
                             continue;
                         }
@@ -539,12 +561,12 @@ impl Keep {
                         if let Request::Ask { asked, ask } = &request {
                             if matches!(ask.as_ref(), tsumugi_protocol::Ask::Readiness { .. }) && !reads_readiness {
                                 if let Some(waiting) = lock(&self.waiting).remove(asked) {
-                                    let _ = waiting.send(Answer::Failed { text: "The work host cannot read readiness".into() });
+                                    let _ = waiting.reply.send(Answer::Failed { text: "The work host cannot read readiness".into() });
                                 }
                                 continue;
                             }
                             if pending.len() >= 32 {
-                                if let Some(waiting) = lock(&self.waiting).remove(asked) { let _ = waiting.send(Answer::Failed { text: "Too many remote reads are pending".into() }); }
+                                if let Some(waiting) = lock(&self.waiting).remove(asked) { let _ = waiting.reply.send(Answer::Failed { text: "Too many remote reads are pending".into() }); }
                                 continue;
                             }
                             pending.insert(*asked, Instant::now() + Duration::from_secs(30));
@@ -557,13 +579,14 @@ impl Keep {
                     if greeting.is_some_and(|deadline| Instant::now() >= deadline) { break false; }
                     pending.retain(|asked, deadline| {
                         if Instant::now() < *deadline { return true; }
-                        if let Some(waiting) = lock(&self.waiting).remove(asked) { let _ = waiting.send(Answer::Failed { text: "The remote read timed out".into() }); }
+                        if let Some(waiting) = lock(&self.waiting).remove(asked) { let _ = waiting.reply.send(Answer::Failed { text: "The remote read timed out".into() }); }
                         false
                     });
                 },
                 _ = self.shared.retry.notified() => break false,
             }
         };
+        self.shared.epoch.set_connected(false);
         self.shared.input.set(false);
         self.shared.ready.store(false, Ordering::Release);
         *lock(&self.shared.work) = None;
@@ -571,7 +594,7 @@ impl Keep {
         self.phase(Phase::Reconnecting, None);
         for asked in pending.keys() {
             if let Some(waiting) = lock(&self.waiting).remove(asked) {
-                let _ = waiting.send(Answer::Failed {
+                let _ = waiting.reply.send(Answer::Failed {
                     text: "The remote host disconnected before answering".into(),
                 });
             }
@@ -686,7 +709,13 @@ mod tests {
         let typed = shared.input.ticket();
         assert!(typed.is_some(), "console input opens with the snapshot");
         let (reply, answered) = tokio::sync::oneshot::channel();
-        lock(&waiting).insert(1, reply);
+        lock(&waiting).insert(
+            1,
+            super::super::Waiter {
+                reply,
+                local_bound: false,
+            },
+        );
         sender.send(
             Request::Ask {
                 asked: 1,
@@ -696,7 +725,13 @@ mod tests {
         );
         assert!(matches!(answered.await.unwrap(), Answer::Failed { .. }));
         let (reply, answered) = tokio::sync::oneshot::channel();
-        lock(&waiting).insert(2, reply);
+        lock(&waiting).insert(
+            2,
+            super::super::Waiter {
+                reply,
+                local_bound: false,
+            },
+        );
         sender.send(
             Request::Ask {
                 asked: 2,
@@ -726,7 +761,13 @@ mod tests {
             "keys queued before the disconnect never reach the program"
         );
         let (reply, answered) = tokio::sync::oneshot::channel();
-        lock(&waiting).insert(3, reply);
+        lock(&waiting).insert(
+            3,
+            super::super::Waiter {
+                reply,
+                local_bound: false,
+            },
+        );
         sender.send(
             Request::Ask {
                 asked: 3,
