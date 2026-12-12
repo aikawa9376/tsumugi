@@ -39,6 +39,7 @@ pub mod perform;
 pub mod picker;
 pub mod profiles;
 pub mod prompt;
+pub mod question;
 pub mod pull_change;
 pub mod reference;
 mod resources;
