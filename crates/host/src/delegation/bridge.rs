@@ -148,7 +148,7 @@ fn tools() -> Vec<Value> {
         ),
         tool(
             "obsidian_vault",
-            "Resolve the current default Obsidian Vault on the work machine. Call only when the user explicitly asks to save to or read from Obsidian without specifying a vault or destination. Use the matching intent. If the result has no path, report the status to the user and stop or ask them for a vault. This tool only resolves a folder reference.",
+            "Resolve the current default Obsidian Vault on the work machine. Call only when the user explicitly asks to save to or read from Obsidian and the request uses the default Vault. Resolve it afresh for each request with the matching intent. Relative paths, folder names, and note titles inside Obsidian use the default Vault. Use a different Vault or a self-contained destination such as an absolute path directly when the user specifies it. If the result has no path, report the status to the user and stop or ask them for a vault. This tool only resolves a folder reference.",
             schemars::schema_for!(super::protocol::ObsidianVault),
         ),
         tool(

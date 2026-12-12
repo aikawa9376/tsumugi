@@ -11,12 +11,13 @@ Use absolute paths in the work machine's path syntax. A Windows work host
 requires a local volume whose identity it can verify. Network shares,
 including those mapped to a drive letter, are outside that scope.
 
-For an explicit Obsidian save or read request, a Bot can ask its host to
-resolve the default when the user gives no vault or destination. This applies
-to requests sent from either Desktop or Android, including after a restart,
-a resume or a new Home Chat. An unset, missing, unmounted or inaccessible
-default is reported to the user. A read-only vault can still be resolved
-for reading.
+For each explicit Obsidian save or read request, a Bot resolves the default
+Vault on its work host unless the user specifies a different Vault or a
+self-contained destination such as an absolute path. Relative paths, folder
+names, and note titles inside Obsidian use the default Vault. This applies to
+requests sent from either Desktop or Android, including after a restart, a
+resume or a new Home Chat. An unset, missing, unmounted or inaccessible default
+is reported to the user. A read-only vault can still be resolved for reading.
 
 The setting and lookup handle the folder reference only. They perform no
 note operations and grant no additional filesystem access. The Bot uses
