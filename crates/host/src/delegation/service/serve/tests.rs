@@ -243,6 +243,178 @@ async fn obsidian_vault_dispatch_checks_session_credentials_and_reads_the_curren
     .await;
 }
 
+#[cfg(any(target_os = "linux", target_os = "macos", windows))]
+#[tokio::test]
+async fn obsidian_vault_settings_selection_reaches_the_home_chat_from_desktop_and_android() {
+    use crate::delegation::{app, bridge, store::NewSession};
+    use crate::environment::{Environment, run};
+    use serde_json::{Value, json};
+    use tokio::io::{AsyncBufReadExt, AsyncWriteExt};
+    use tsumugi_model::profile::ProfileId;
+    use tsumugi_protocol::{
+        Answer, Ask, ObsidianVault, ObsidianVaultEdit, ObsidianVaultStatus, TerminalHostStanding,
+        TreeChange, testing::listed,
+    };
+
+    #[derive(Clone)]
+    struct InProcess(Context, String);
+
+    impl bridge::Daemon for InProcess {
+        async fn ask(&self, command: Command, thread: Option<String>) -> Result<Value> {
+            let mut request = request(&self.1, command);
+            request.thread = thread;
+            dispatch(&self.0, request).await
+        }
+    }
+
+    let (dir, mut context, _, _) = super::super::fixtures::conversation_watch("bot");
+    let vault = tempfile::tempdir_in(dir.path()).unwrap();
+    let expected = tsumugi_sys::fs::canonicalize(vault.path()).unwrap();
+    let environment = Environment::at("work", dir.path()).unwrap();
+    run(Some(environment), async {
+        let root = app::root();
+        assert!(root.starts_with(dir.path()));
+        std::fs::create_dir_all(&root).unwrap();
+        context.store = Arc::new(std::sync::Mutex::new(
+            Store::open(&app::database(&root)).unwrap(),
+        ));
+        let terminal_id = crate::sessions::hex(12);
+        let (running, token) = context
+            .call(|store| {
+                store.create_project("project-id", "API", "")?;
+                store.create_bot("bot-id", "project-id", "Reviewer", "", None, None)?;
+                let home = tsumugi_model::bot::home(
+                    &crate::projects::projects_root(),
+                    "project-id",
+                    "bot-id",
+                );
+                let (id, token) = store.register(NewSession {
+                    parent: None,
+                    agent: Agent::Codex,
+                    profile: ProfileId::builtin(Agent::Codex),
+                    home: None,
+                    name: "Reviewer".into(),
+                    cwd: home,
+                    launch: Settings::default(),
+                    model: None,
+                    permissions: Default::default(),
+                    started_ms: 1,
+                    name_given: false,
+                    code: None,
+                })?;
+                store.attach(id, 12, None)?;
+                Ok((id, token))
+            })
+            .await
+            .unwrap();
+        let mut session = tsumugi_model::testing::session(&terminal_id)
+            .agent(Agent::Codex)
+            .build();
+        session.home_chat = Some("bot-id".into());
+        context.watched.record([TreeChange::Listed {
+            listed: Box::new(listed().session(session).build()),
+        }]);
+
+        let judged = Arc::new(tokio::sync::watch::Sender::new(Some(Ok(
+            TerminalHostStanding::Works,
+        ))));
+        let asks = crate::asks::asks(context.watched.clone(), judged);
+        assert_eq!(
+            asks(Ask::SetObsidianVault {
+                edit: ObsidianVaultEdit::Select {
+                    path: vault.path().into()
+                },
+            })
+            .await,
+            Answer::ObsidianVault {
+                vault: ObsidianVault {
+                    path: Some(vault.path().into()),
+                    status: ObsidianVaultStatus::Ready,
+                },
+            }
+        );
+
+        assert_eq!(
+            asks(Ask::OpenBotChat {
+                id: "bot-id".into(),
+                fresh: false,
+                force: false
+            })
+            .await,
+            Answer::Done
+        );
+        let desktop = crate::bots::open_chat(&context.watched, "bot-id".into(), false, None)
+            .await
+            .unwrap();
+        assert_eq!(desktop.session.id, running);
+        assert_eq!(desktop.session.terminal, Some(12));
+
+        let (client, server) = tokio::io::duplex(4096);
+        let (input, output) = tokio::io::split(server);
+        let (read, mut write) = tokio::io::split(client);
+        let mut read = BufReader::new(read);
+        let bridge = crate::environment::spawn(bridge::run(
+            BufReader::new(input),
+            output,
+            InProcess(context, token),
+            false,
+        ));
+        let initialize = json!({
+            "jsonrpc": "2.0", "id": 0, "method": "initialize",
+            "params": { "protocolVersion": "2025-11-25" }
+        });
+        protocol::write_frame(&mut write, &initialize)
+            .await
+            .unwrap();
+        let ready: Value =
+            serde_json::from_slice(&protocol::read_frame(&mut read).await.unwrap()).unwrap();
+        assert_eq!(ready["result"]["protocolVersion"], "2025-11-25");
+
+        for (id, intent) in [(1, "read"), (2, "save")] {
+            if intent == "save" {
+                let phone = crate::environment::asked_remotely(
+                    true,
+                    asks(Ask::EnterBotChat {
+                        project: "project-id".into(),
+                        bot: "bot-id".into(),
+                    }),
+                )
+                .await;
+                assert_eq!(
+                    phone,
+                    Answer::BotChat {
+                        session: terminal_id.clone()
+                    }
+                );
+            }
+            let call = json!({
+                "jsonrpc": "2.0", "id": id, "method": "tools/call",
+                "params": { "name": "obsidian_vault", "arguments": { "intent": intent } }
+            });
+            protocol::write_frame(&mut write, &call).await.unwrap();
+            let bytes = tokio::time::timeout(
+                std::time::Duration::from_secs(5),
+                protocol::read_frame(&mut read),
+            )
+            .await
+            .unwrap()
+            .unwrap();
+            let response: Value = serde_json::from_slice(&bytes).unwrap();
+            assert_eq!(response["id"], id);
+            assert_eq!(response["result"]["isError"], false, "{response}");
+            let resolved: Value =
+                serde_json::from_str(response["result"]["content"][0]["text"].as_str().unwrap())
+                    .unwrap();
+            assert_eq!(resolved, json!({ "path": expected, "status": "ready" }));
+        }
+        write.shutdown().await.unwrap();
+        bridge.await.unwrap().unwrap();
+        assert!(read.fill_buf().await.unwrap().is_empty());
+        assert!(vault.path().read_dir().unwrap().next().is_none());
+    })
+    .await;
+}
+
 #[tokio::test]
 async fn a_session_is_known_to_reach_mcp_by_a_command_that_is_no_hooks() {
     use crate::delegation::reach::{NoMcp, lacking};

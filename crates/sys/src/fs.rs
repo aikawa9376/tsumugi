@@ -1,6 +1,9 @@
 //! Modes, owners and open flags of files, as `std::os::unix::fs` and libc
 //! give them on Unix.
 
+#[cfg(windows)]
+pub mod volume;
+
 #[cfg(unix)]
 pub use libc::{ELOOP, O_NOFOLLOW, O_NONBLOCK};
 #[cfg(unix)]
@@ -152,6 +155,24 @@ pub fn sync_dir(_: impl AsRef<std::path::Path>) -> std::io::Result<()> {
 #[cfg(unix)]
 pub fn canonicalize(path: impl AsRef<std::path::Path>) -> std::io::Result<std::path::PathBuf> {
     std::fs::canonicalize(path)
+}
+
+/// Open a regular file without following a Windows reparse point.
+#[cfg(windows)]
+pub fn open_regular_no_follow(path: &std::path::Path) -> std::io::Result<std::fs::File> {
+    use std::os::windows::fs::{MetadataExt, OpenOptionsExt as WindowsOpenOptionsExt};
+    use windows_sys::Win32::Storage::FileSystem::{
+        FILE_ATTRIBUTE_REPARSE_POINT, FILE_FLAG_OPEN_REPARSE_POINT,
+    };
+
+    let mut options = std::fs::OpenOptions::new();
+    WindowsOpenOptionsExt::custom_flags(&mut options, FILE_FLAG_OPEN_REPARSE_POINT);
+    let file = options.read(true).open(path)?;
+    let metadata = file.metadata()?;
+    if !metadata.is_file() || metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
+        return Err(std::io::Error::other("the record is not a regular file"));
+    }
+    Ok(file)
 }
 
 /// The absolute path `path` names, with every link resolved, written as

@@ -7,6 +7,7 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 use tokio::sync::Semaphore;
 use tsumugi_protocol::{ObsidianVault, ObsidianVaultEdit as Edit, ObsidianVaultStatus as Status};
+#[cfg(unix)]
 use tsumugi_sys::fs::{O_NOFOLLOW, O_NONBLOCK, OpenOptionsExt};
 
 use crate::delegation::protocol::VaultIntent as Intent;
@@ -111,10 +112,13 @@ fn load(file: &Path) -> Result<Option<Selection>, String> {
 }
 
 fn read_record(path: &Path) -> io::Result<Vec<u8>> {
+    #[cfg(unix)]
     let file = std::fs::OpenOptions::new()
         .read(true)
         .custom_flags(O_NOFOLLOW | O_NONBLOCK)
         .open(path)?;
+    #[cfg(windows)]
+    let file = tsumugi_sys::fs::open_regular_no_follow(path)?;
     if !file.metadata()?.is_file() {
         return Err(io::Error::other("the record is not a regular file"));
     }

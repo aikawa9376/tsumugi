@@ -65,6 +65,7 @@ fn mounted(path: &Path) -> Result<Mount, Status> {
     let active = mount_id(&path)?;
     let table = std::fs::read("/proc/self/mountinfo").map_err(|_| Status::Unavailable)?;
     let mut mount = linux_mount(&table, active).ok_or(Status::Unmounted)?;
+    // statx's mount ID selects the live row and can change on remount.
     mount.id = Some(statvfs(&path)?.f_fsid.to_string());
     if mount_id(&path)? != active {
         return Err(Status::Unmounted);
@@ -207,12 +208,53 @@ fn volume_id(point: &std::ffi::CStr) -> Option<String> {
         .then(|| u128::from_be_bytes(volume.uuid).to_string())
 }
 
-#[cfg(not(any(target_os = "linux", target_os = "macos")))]
+#[cfg(windows)]
+fn mounted(path: &Path) -> Result<Mount, Status> {
+    let volume = tsumugi_sys::fs::volume::containing(path).map_err(windows_mount_status)?;
+    Ok(Mount {
+        point: volume.root,
+        source: Vec::new(),
+        root: Vec::new(),
+        kind: Vec::new(),
+        id: Some(volume.id),
+    })
+}
+
+#[cfg(windows)]
+fn windows_mount_status(error: std::io::Error) -> Status {
+    if error.kind() == std::io::ErrorKind::Unsupported {
+        Status::Unsupported
+    } else {
+        super::status_of(error)
+    }
+}
+
+#[cfg(windows)]
+fn access(path: &Path, intent: Intent) -> Result<(), Status> {
+    use std::io::ErrorKind;
+    use tsumugi_sys::fs::volume;
+
+    let save = matches!(intent, Intent::Save);
+    if save
+        && volume::containing(path)
+            .map_err(windows_mount_status)?
+            .read_only
+    {
+        return Err(Status::ReadOnly);
+    }
+    volume::check_directory(path, save).map_err(|error| match (intent, error.kind()) {
+        (Intent::Save, ErrorKind::ReadOnlyFilesystem) => Status::ReadOnly,
+        (Intent::Save, ErrorKind::PermissionDenied) => Status::WriteDenied,
+        _ => super::status_of(error),
+    })
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
 fn mounted(_: &Path) -> Result<Mount, Status> {
     Err(Status::Unsupported)
 }
 
-#[cfg(not(any(target_os = "linux", target_os = "macos")))]
+#[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
 fn access(_: &Path, _: Intent) -> Result<(), Status> {
     Err(Status::Unsupported)
 }
@@ -233,4 +275,16 @@ fn obsidian_vault_mountinfo_keeps_the_active_mount_and_bind_root() {
     assert_eq!(first.source, b"/dev/a");
     assert_eq!(overlaid.kind, b"tmpfs");
     assert!(linux_mount(table, 33).is_none());
+}
+
+#[cfg(all(test, target_os = "linux"))]
+#[test]
+fn obsidian_vault_mountinfo_identity_survives_a_new_kernel_mount_id() {
+    let table = br"31 30 8:1 /vault /mnt/vault rw - ext4 /dev/a rw
+58 40 8:1 /vault /mnt/vault rw - ext4 /dev/a rw
+";
+    assert_eq!(
+        linux_mount(table, 31).unwrap(),
+        linux_mount(table, 58).unwrap()
+    );
 }

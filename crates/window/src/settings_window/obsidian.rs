@@ -3,7 +3,7 @@ use std::path::PathBuf;
 use dioxus::prelude::*;
 use tsumugi_core::host::Link as HostLink;
 use tsumugi_protocol::{
-    Answer, Ask, OBSIDIAN_VAULT, ObsidianVault, ObsidianVaultEdit, ObsidianVaultStatus,
+    Answer, Ask, HostPath, OBSIDIAN_VAULT, ObsidianVault, ObsidianVaultEdit, ObsidianVaultStatus,
 };
 
 use crate::components::{Button, SettingGroup, SettingRow, SettingsError};
@@ -35,13 +35,85 @@ pub(crate) fn status_text(status: ObsidianVaultStatus) -> &'static str {
     }
 }
 
+#[derive(Clone, Copy)]
+enum FolderStyle {
+    Unix,
+    Windows,
+}
+
+impl FolderStyle {
+    fn from_host_home(home: &str) -> Self {
+        if home.as_bytes().get(1) == Some(&b':') || home.starts_with(r"\\") {
+            Self::Windows
+        } else {
+            Self::Unix
+        }
+    }
+
+    fn separator(self, c: char) -> bool {
+        c == '/' || matches!(self, Self::Windows) && c == '\\'
+    }
+
+    fn root_len(self, path: &str) -> Option<usize> {
+        if matches!(self, Self::Unix) {
+            return path.starts_with('/').then_some(1);
+        }
+        let verbatim = path.strip_prefix(r"\\?\");
+        let tail = verbatim.unwrap_or(path);
+        let prefix = path.len() - tail.len();
+        if matches!(tail.as_bytes(), [letter, b':', b'/' | b'\\', ..] if letter.is_ascii_alphabetic())
+        {
+            return Some(prefix + 3);
+        }
+        if verbatim.is_some() && tail.starts_with("Volume{") {
+            return tail.find('\\').map(|end| prefix + end + 1);
+        }
+        let share_path = if verbatim.is_some() {
+            let (kind, share) = tail.split_once('\\')?;
+            kind.eq_ignore_ascii_case("UNC").then_some(share)?
+        } else {
+            path.strip_prefix(r"\\")
+                .or_else(|| path.strip_prefix("//"))?
+        };
+        let (server, rest) = share_path.split_once(|c| self.separator(c))?;
+        if server.is_empty() || rest.is_empty() || rest.starts_with(|c| self.separator(c)) {
+            return None;
+        }
+        let share_len = rest
+            .find(|c| self.separator(c))
+            .map_or(rest.len(), |end| end + 1);
+        Some(path.len() - rest.len() + share_len)
+    }
+
+    fn parent(self, path: &str) -> Option<&str> {
+        let root = self.root_len(path)?;
+        let rest = path[root..].trim_end_matches(|c| self.separator(c));
+        if rest.is_empty() {
+            return None;
+        }
+        let end = rest.rfind(|c| self.separator(c)).unwrap_or(0);
+        Some(&path[..root + end])
+    }
+
+    fn child(self, directory: &str, name: &str) -> String {
+        let separator = if directory.ends_with(|c| self.separator(c)) {
+            ""
+        } else if matches!(self, Self::Windows) {
+            "\\"
+        } else {
+            "/"
+        };
+        format!("{directory}{separator}{name}")
+    }
+}
+
 #[component]
 pub(super) fn VaultEditor(home: PathBuf) -> Element {
     let link = use_context::<Link>();
     let mut configured = use_signal(|| None::<Result<ObsidianVault, String>>);
     let mut error = use_signal(|| None::<String>);
     let mut typed = use_signal(String::new);
-    let mut folders = use_signal(|| None::<Vec<String>>);
+    let mut folders = use_signal(|| None::<Vec<(String, String)>>);
     let mut busy = use_signal(|| true);
     let apply = use_callback({
         let link = link.clone();
@@ -69,10 +141,11 @@ pub(super) fn VaultEditor(home: PathBuf) -> Element {
         }
     });
     use_effect(move || apply.call(Ask::ReadObsidianVault));
-    let browse = use_callback(move |directory: String| {
+    let browse = use_callback(move |(directory, style): (String, FolderStyle)| {
+        // The work host interprets the directory using its own path syntax.
         let answer = link.ask(Ask::PathEntries {
-            root: None,
-            typed: format!("{}/", directory.trim_end_matches('/')),
+            root: Some(HostPath::local(directory.clone())),
+            typed: String::new(),
         });
         busy.set(true);
         error.set(None);
@@ -80,12 +153,16 @@ pub(super) fn VaultEditor(home: PathBuf) -> Element {
         spawn(async move {
             match answer.await {
                 Answer::PathEntries { entries } => {
-                    typed.set(directory);
+                    typed.set(directory.clone());
                     folders.set(Some(
                         entries
                             .into_iter()
                             .filter(|entry| entry.directory)
-                            .map(|entry| entry.path.trim_end_matches('/').to_owned())
+                            .map(|entry| {
+                                let name = entry.path.trim_end_matches('/').to_owned();
+                                let path = style.child(&directory, &name);
+                                (name, path)
+                            })
                             .collect(),
                     ));
                 }
@@ -116,6 +193,12 @@ pub(super) fn VaultEditor(home: PathBuf) -> Element {
         typed()
     };
     let selected = typed();
+    let style = FolderStyle::from_host_home(
+        home.to_str()
+            .filter(|home| !home.is_empty())
+            .unwrap_or(&browse_from),
+    );
+    let parent = style.parent(&selected).map(str::to_owned);
     let available = folders.read();
     rsx! {
         SettingGroup { title: "Obsidian Vault",
@@ -137,7 +220,7 @@ pub(super) fn VaultEditor(home: PathBuf) -> Element {
                     class: "settings-command",
                     r#type: "text",
                     aria_label: "Vault folder on the work machine",
-                    placeholder: "/path/to/vault",
+                    placeholder: "Absolute folder path",
                     disabled: busy(),
                     value: "{selected}",
                     oninput: move |e| {
@@ -147,25 +230,20 @@ pub(super) fn VaultEditor(home: PathBuf) -> Element {
                 }
             }
             SettingRow { label: "Folder actions", hint: "",
-                if available.is_some() && selected != "/" {
+                if let (Some(_), Some(parent)) = (available.as_ref(), parent) {
                     Button {
                         disabled: busy(),
-                        onclick: {
-                            let parent = selected.trim_end_matches('/').rsplit_once('/')
-                                .map_or("/", |(parent, _)| if parent.is_empty() { "/" } else { parent })
-                                .to_owned();
-                            move |_| browse.call(parent.clone())
-                        },
+                        onclick: move |_| browse.call((parent.clone(), style)),
                         "Up"
                     }
                 }
                 Button {
-                    disabled: busy() || !browse_from.starts_with('/'),
-                    onclick: move |_| browse.call(browse_from.clone()),
+                    disabled: busy() || style.root_len(&browse_from).is_none(),
+                    onclick: move |_| browse.call((browse_from.clone(), style)),
                     "Browse"
                 }
                 Button {
-                    disabled: busy() || !selected.starts_with('/'),
+                    disabled: busy() || selected.is_empty(),
                     onclick: move |_| apply.call(Ask::SetObsidianVault {
                         edit: ObsidianVaultEdit::Select { path: selected.clone().into() }
                     }),
@@ -183,14 +261,14 @@ pub(super) fn VaultEditor(home: PathBuf) -> Element {
                             onchange: move |e| {
                                 let chosen = e.value();
                                 typed.set(chosen.clone());
-                                browse.call(chosen);
+                                browse.call((chosen, style));
                             },
                             option { value: "", disabled: true, selected: true, "Choose a subfolder" }
-                            for folder in choices {
+                            for (name, folder) in choices {
                                 option {
                                     key: "{folder}",
                                     value: "{folder}",
-                                    "{folder.rsplit('/').next().unwrap_or(folder)}"
+                                    "{name}"
                                 }
                             }
                         }
@@ -230,5 +308,50 @@ mod tests {
         assert_ne!(status_text(Missing), status_text(Unmounted));
         assert_ne!(status_text(PermissionDenied), status_text(WriteDenied));
         assert_ne!(status_text(Ready), status_text(ReadOnly));
+    }
+
+    #[test]
+    fn obsidian_vault_windows_navigation_keeps_drive_and_share_roots() {
+        let style = FolderStyle::from_host_home(r"C:\Users\work");
+        assert_eq!(style.root_len(r"C:\"), Some(3));
+        assert_eq!(style.root_len(r"C:Vault"), None);
+        assert_eq!(style.root_len(r"\Vault"), None);
+        for (path, parent) in [
+            (r"C:\", None),
+            (r"C:\Vault", Some(r"C:\")),
+            (r"C:\Vault\notes\", Some(r"C:\Vault")),
+            ("D:/Vault", Some("D:/")),
+            (r"\\server\share", None),
+            (r"\\server\share\", None),
+            (r"\\server\share\Vault", Some(r"\\server\share\")),
+            (r"\\?\C:\Vault", Some(r"\\?\C:\")),
+            (
+                r"\\?\UNC\server\share\Vault",
+                Some(r"\\?\UNC\server\share\"),
+            ),
+        ] {
+            assert_eq!(style.parent(path), parent, "{path}");
+        }
+        assert_eq!(style.child(r"C:\", "Vault"), r"C:\Vault");
+        assert_eq!(style.child("D:/", "Vault"), "D:/Vault");
+        assert_eq!(
+            style.child(r"\\server\share", "Vault"),
+            r"\\server\share\Vault"
+        );
+    }
+
+    #[test]
+    fn obsidian_vault_unix_navigation_preserves_backslashes_in_folder_names() {
+        let style = FolderStyle::from_host_home("/home/work");
+        assert_eq!(style.parent("/"), None);
+        assert_eq!(style.parent("/vault"), Some("/"));
+        assert_eq!(
+            style.parent(r"/vault\archive/notes/"),
+            Some(r"/vault\archive")
+        );
+        assert_eq!(
+            style.child(r"/vault\archive", "notes"),
+            r"/vault\archive/notes"
+        );
     }
 }

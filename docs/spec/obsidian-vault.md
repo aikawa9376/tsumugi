@@ -7,6 +7,10 @@ refreshed. Change or clear the setting there, even if the old folder is
 unavailable. A failed change keeps the previous choice. Bot Edit shows the
 default for the Bot's work machine and where to change it.
 
+Use absolute paths in the work machine's path syntax. A Windows work host
+requires a local volume whose identity it can verify. Network shares,
+including those mapped to a drive letter, are outside that scope.
+
 For an explicit Obsidian save or read request, a Bot can ask its host to
 resolve the default when the user gives no vault or destination. This applies
 to requests sent from either Desktop or Android, including after a restart,
