@@ -940,6 +940,81 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_display_watch_barrier_follows_the_patch_from_its_sight_change() {
+        use tsumugi_protocol::{BOT_EDIT_CHECKED, DISPLAY_WATCH_BARRIER, DetailsChange, Sight};
+
+        let served = served();
+        let watched = served.watched();
+        let (_dir, socket) = serving(served).await;
+        let mut peer = Peer::to(&socket).await;
+        peer.ask(&Request::Hello {
+            versions: vec![DISPLAY_WATCH_BARRIER],
+        })
+        .await;
+        assert_eq!(
+            peer.told().await,
+            Event::Welcome {
+                version: DISPLAY_WATCH_BARRIER
+            }
+        );
+        assert!(matches!(peer.told().await, Event::Snapshot(_)));
+        peer.ask(&Request::Watch(Box::new(Sight {
+            session: Some("a".into()),
+            ..Sight::default()
+        })))
+        .await;
+        let mut older = Peer::to(&socket).await;
+        older
+            .ask(&Request::Hello {
+                versions: vec![BOT_EDIT_CHECKED],
+            })
+            .await;
+        assert_eq!(
+            older.told().await,
+            Event::Welcome {
+                version: BOT_EDIT_CHECKED
+            }
+        );
+        assert!(matches!(older.told().await, Event::Snapshot(s) if s.seq == Seq(0)));
+        let barrier = |asked| Request::WatchBarrier { asked };
+        older.ask(&barrier(30)).await;
+        older.ask(&Request::Snapshot).await;
+        assert!(matches!(older.told().await, Event::Snapshot(s) if s.seq == Seq(0)));
+
+        peer.ask(&barrier(31)).await;
+        assert_eq!(
+            peer.told().await,
+            Event::WatchBarrierAck {
+                asked: 31,
+                seq: Seq(0),
+            }
+        );
+
+        watched.record([DetailsChange::Links {
+            session: "a".into(),
+            links: Default::default(),
+        }]);
+        peer.ask(&Request::Watch(Box::default())).await;
+        peer.ask(&barrier(32)).await;
+        assert!(matches!(peer.told().await, Event::Patch(p) if p.seq == Seq(1)));
+        assert_eq!(
+            peer.told().await,
+            patch(2)
+                .change(DetailsChange::SessionLeft {
+                    session: "a".into()
+                })
+                .into()
+        );
+        assert_eq!(
+            peer.told().await,
+            Event::WatchBarrierAck {
+                asked: 32,
+                seq: Seq(2),
+            }
+        );
+    }
+
+    #[tokio::test]
     async fn an_ask_is_answered_by_its_number_to_the_one_that_asked_alone() {
         let served = Served::new(crate::work::Host::default(), |_| {
             std::sync::Arc::new(|ask| {

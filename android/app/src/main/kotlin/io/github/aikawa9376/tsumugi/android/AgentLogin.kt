@@ -30,7 +30,7 @@ import io.github.aikawa9376.tsumugi.core.AgentLoginProgress
 
 data class LoginAttempt(
     val machine: String,
-    val generation: String,
+    val workGeneration: String,
     val profile: String,
     val name: String,
     val key: String,
@@ -38,8 +38,8 @@ data class LoginAttempt(
     val inFlight: Boolean = false,
     val problem: String? = null,
 ) {
-    fun uses(machine: String?, generation: String?) =
-        this.machine == machine && this.generation == generation
+    fun uses(machine: String?, workGeneration: String?) =
+        this.machine == machine && this.workGeneration == workGeneration
 
     fun receive(expected: LoginAttempt, next: AgentLoginProgress): LoginAttempt =
         if (this != expected) this else copy(

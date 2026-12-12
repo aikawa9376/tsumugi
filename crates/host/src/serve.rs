@@ -421,6 +421,8 @@ impl Served {
                         }
                     }
                 }
+                Request::WatchBarrier { .. }
+                    if negotiated < Some(tsumugi_protocol::DISPLAY_WATCH_BARRIER) => {}
                 request => {
                     if remote && request.mutates() {
                         let _ = out.send(encode(&Event::Told(tsumugi_protocol::Told::Failure {

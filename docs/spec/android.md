@@ -565,13 +565,23 @@ host's summary. The phone reads the feedback itself when you open the view.
 
 ## Connection
 
-The app reads the selected session while it is in front. Each time it comes
-to the front, or after losing the connection, it takes the whole work again
-and resumes reading the selected session. The app
-also reconnects when Android changes the default network. While disconnected,
-it shows the work it last received and how long ago that was.
+The app reads the selected session and open views while it is in front. For a
+short absence of up to one minute, the display can keep its common work stream
+on the same machine and Android default network. It pauses foreground reads
+while away and restores the views on return. On a healthy retained stream, the
+app catches up through patches and confirms it has the host's current
+sequence using a [display watch barrier](work-protocol.md#the-work-as-a-window-shows-it).
+A sequence gap, including a missing final patch, requires a fresh snapshot.
+An expired or lost connection, a changed machine or network, or a stream
+that cannot confirm it has caught up requires a fresh watch. The display also
+reconnects on return if the host does not advertise the display watch barrier
+or the agreed protocol is older than 51. While disconnected,
+the app shows the work it last received and how long ago that was. Sending
+is available once the foreground view is current.
 
-The app prefers the local address and discovery before falling back to Tailcat.
+The display waits for a network and for the app to be in front before dialing
+or retrying. It can reconnect over the last verified route for this machine
+and network. It falls back to the saved local address, discovery and Tailcat.
 Messages use the active connection route and are never retried on another route.
 If the saved address fails, the app looks for the paired key on the local
 network and can follow the machine to a new address after verifying its key.
@@ -594,6 +604,8 @@ code. A failed publication leaves the current update available.
 
 While the app is open, it checks the selected machine's paired gateway for
 a newer version, even when the gateway cannot relay the work protocol.
+Update checks pause in the background. When the same connection is retained,
+the app restores its last offer and continues checking on its regular schedule.
 The gateway accepts update requests only from paired clients. The app
 downloads an update over that connection when you choose **Download update**.
 If the transfer fails or the app leaves the foreground, you can retry from
@@ -661,7 +673,17 @@ using the same signing key to begin receiving updates.
 - three option buttons leave the alert tap to open the app for an answer in your own words
 - the notification watch leaves conversation and usage reads to the foreground client
 - availability is lost only when the current default network is lost
+- the seeded default network's first announcement leaves the display watch alone
+- a short absence keeps the watch and a stale timeout cannot close it after return
+- time spent asleep counts toward expiry and loss or a machine change discards the watch
+- a suspended display drops heavy sight and restores the requested views
+- the retained stream confirms its ordered patches before sending is allowed
+- a sequence gap, even at the end of the stream, requests a snapshot
+- a retained stream that fails to acknowledge the resume in time falls back to reconnecting
+- an older work host starts a fresh watch before actions become available again
+- update polling keeps the offer and deadline when the same route resumes
 
+- a new sign-in uses the work host generation across display revisions
 - a completed sign-in clears the challenge and stops polling the attempt
 - a sign-in for a previous machine or a previous attempt cannot update the current dialog
 - the same attempt can be checked after the app returns from the browser

@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use serde::{Deserialize, Serialize};
 use tsumugi_model::{Agent, Process, Rest, Session, State, TerminalSession};
 
-use crate::{Answer, Ask, QuestionRead, Sight, Typing, Version, WorkPatch, WorkSnapshot};
+use crate::{Answer, Ask, QuestionRead, Seq, Sight, Typing, Version, WorkPatch, WorkSnapshot};
 
 /// What the window asks of the work host.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -21,6 +21,8 @@ pub enum Request {
     Snapshot,
     /// Keep read what the window now shows, in place of what it showed.
     Watch(Box<Sight>),
+    /// Report the sequence of this window's work after preceding patches.
+    WatchBarrier { asked: u64 },
     /// Read again now what the window shows, as after the window changed it.
     ReadAgain,
     /// List the sessions again now, asking git afresh of every directory
@@ -179,6 +181,8 @@ pub enum Event {
     Snapshot(Box<WorkSnapshot>),
     /// A change to the work, in the order the host made it.
     Patch(WorkPatch),
+    /// The sequence this window should hold by the time it reads this reply.
+    WatchBarrierAck { asked: u64, seq: Seq },
     /// How a request the host carried out went, for the user.
     Told(Told),
     /// Type this into the session `session`'s program, which the window

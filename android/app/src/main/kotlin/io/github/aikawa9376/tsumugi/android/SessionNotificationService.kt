@@ -19,16 +19,13 @@ import android.os.IBinder
 import android.os.Looper
 import android.util.Log
 import java.util.UUID
-import io.github.aikawa9376.tsumugi.core.BotProject
 import io.github.aikawa9376.tsumugi.core.PullRequest
 import io.github.aikawa9376.tsumugi.core.MachineEntry
 import io.github.aikawa9376.tsumugi.core.PhoneException
-import io.github.aikawa9376.tsumugi.core.SessionDetail
-import io.github.aikawa9376.tsumugi.core.SessionEntry
 import io.github.aikawa9376.tsumugi.core.Standing
-import io.github.aikawa9376.tsumugi.core.SystemResource
 import io.github.aikawa9376.tsumugi.core.UpdateOffer
 import io.github.aikawa9376.tsumugi.core.WorkListener
+import io.github.aikawa9376.tsumugi.core.WorkView as NativeWorkView
 import io.github.aikawa9376.tsumugi.core.WorkWatch
 
 internal fun Context.canUseLocalNetwork(): Boolean =
@@ -265,8 +262,8 @@ class SessionNotificationService : Service() {
             stop()
             val current = token
             val listener = object : WorkListener {
-                override fun standing(standing: Standing) = Unit
-                override fun updateAvailable(offer: UpdateOffer?) = Unit
+                override fun standing(revision: ULong, standing: Standing) = Unit
+                override fun updateAvailable(revision: ULong, offer: UpdateOffer?) = Unit
 
                 override fun newPullFeedback(pulls: List<PullRequest>) {
                     handler.post {
@@ -279,14 +276,7 @@ class SessionNotificationService : Service() {
                     }
                 }
 
-                override fun work(
-                    generation: String,
-                    workGeneration: String,
-                    sessions: List<SessionEntry>,
-                    projects: List<BotProject>,
-                    detail: SessionDetail?,
-                    systemResources: List<SystemResource>?,
-                ) {
+                override fun work(view: NativeWorkView) {
                     handler.post {
                         if (current != token) return@post
                         if (!canPostNotifications()) {
@@ -294,10 +284,10 @@ class SessionNotificationService : Service() {
                             return@post
                         }
                         for (alert in transitions.take(
-                            workGeneration, sessions, work.visibleSession,
+                            view.workGeneration, view.sessions, work.visibleSession,
                             BackgroundNotifications.kinds(this@SessionNotificationService),
                         )) {
-                            postAlert(alert, machine?.name.orEmpty(), generation)
+                            postAlert(alert, machine?.name.orEmpty(), view.generation)
                         }
                     }
                 }

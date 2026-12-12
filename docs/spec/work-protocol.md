@@ -43,6 +43,14 @@ the last change it holds, so a window applies each patch on top of the one
 before it. A window that finds a number missing asks for the whole work
 again, and takes what follows the new snapshot.
 
+When the work host advertises version 51 and the agreed version is 51 or
+later, a client watching patches can send `{"type":"watch_barrier","asked":1}`.
+The host processes earlier watch requests and then queues
+`{"type":"watch_barrier_ack","asked":1,"seq":4}`
+after the patches it has produced for that window. The reply carries the
+same request number and the current sequence of the window's work. Comparing
+the sequence also detects a missing patch when no later patch arrives.
+
 A window is never sent what its version cannot read: a work host leaves out
 of the work what a window that speaks an older version does not know, so that
 a window one version behind still shows the rest. A window that is sent work

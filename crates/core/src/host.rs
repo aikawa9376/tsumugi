@@ -402,6 +402,7 @@ fn receive(environment: &EnvironmentId, host: &mut Host, event: Event) -> Vec<Ef
         | Event::Browser(_)
         | Event::SessionStates { .. }
         | Event::PullRequestCommentStates { .. }
+        | Event::WatchBarrierAck { .. }
         | Event::Pong => {}
     }
     Vec::new()

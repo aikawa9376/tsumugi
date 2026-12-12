@@ -515,6 +515,13 @@ impl Host {
                 vec![(window, Event::Snapshot(Box::new(snapshot)))]
             }
             Request::Watch(sight) => self.watch(window, *sight),
+            Request::WatchBarrier { asked } => vec![(
+                window,
+                Event::WatchBarrierAck {
+                    asked,
+                    seq: self.shown(window).work.0.seq,
+                },
+            )],
             Request::ReadAgain => {
                 self.ask_again();
                 Vec::new()
