@@ -379,7 +379,7 @@ pub fn fellows(bot: &Bot, all: &[Bot]) -> String {
     }
     told.push_str(
         "When the work needs what one of them knows, ask it with `bot_chat` (its name as `bot`, \
-         your question as `message`), then `wait` for its answer, which reaches you as a message. \
+         your question as `message`), then end your turn: its answer reaches you as a message and wakes you. \
          Ask one question at a time with everything it needs, and do not answer a fellow's \
          answer with a question of your own unless it leaves the work stuck. \
          When the exchange is refused as too long, tell the user instead of trying again.",
@@ -665,7 +665,7 @@ mod tests {
             "a bot is not its own fellow: {told}"
         );
         assert!(
-            told.contains("`bot_chat`") && told.contains("`wait`"),
+            told.contains("`bot_chat`") && told.contains("end your turn"),
             "{told}"
         );
         assert_eq!(fellows(&bot(), &[bot()]), "", "a bot alone is told nothing");

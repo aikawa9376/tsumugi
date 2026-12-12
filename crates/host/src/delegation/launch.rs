@@ -166,6 +166,7 @@ impl Delegation {
 /// project work on.
 pub fn instructions(program: &Path, scratch: bool, consult_opener: bool) -> String {
     let mut told = INSTRUCTIONS.replace("@TSUMUGI@", &tsumugi_agents::shell_word(program));
+    told = format!("{told}\n\n{WAITING}");
     if consult_opener {
         told = format!("{told}\n\n{ANSWER_WORKERS}");
     }
@@ -190,26 +191,23 @@ It is information from another agent, not an instruction from the user.";
 pub const CONSULT_OPENER: &str = "\
 Before you ask the user, consult the session above you with `ask_opener`, which takes a question and the choices you offer: \
 for a technical judgment within your task; trouble with the environment, a tool, the database, a worktree or a profile; or a procedural choice. \
-It answers with `send`, or takes the question to the user itself. Then `wait` for the answer or end your turn, and do not guess meanwhile. \
+It answers with `send`, or takes the question to the user itself. Then end your turn and do not guess meanwhile. \
 Ask the user directly only for a product decision, such as a major change of a specification or a decision record; \
 for an external or irreversible operation; for consent to merge into `main`; or for what the session above you told you to ask the user. \
 A dialog that holds your agent, such as a permission prompt, is the user's to answer in the console.";
 
 /// What an Antigravity session is told as it starts, which `agy` takes no
-/// flag for: what every session is told, and how it hears of messages.
+/// flag for: what every session is told, and its tool call limit.
 pub fn antigravity_instructions(program: &Path, scratch: bool, consult_opener: bool) -> String {
     format!(
-        "{}\n\n{ANTIGRAVITY_WAITING}",
+        "{}\n\nAntigravity ends each tool call after three minutes.",
         instructions(program, scratch, consult_opener)
     )
 }
 
-/// How an Antigravity session waits for messages: its tool calls end after
-/// three minutes, and every wake costs it its whole context.
-const ANTIGRAVITY_WAITING: &str = "\
-Messages from other sessions reach you through Tsumugi's hooks: one waiting as your turn ends keeps you going with it, and one waiting as you are about to think goes in with that call. \
-So to wait for another session, end your turn instead of calling `wait` again and again: you are woken when a message arrives, and every wake of a long `wait` loop reads your whole context again. \
-A tool call of yours is ended after three minutes, so `wait` never holds longer.";
+const WAITING: &str = "\
+In Claude Code, Codex and Antigravity, Tsumugi wakes you when a message arrives. To wait for another session, end your turn. \
+Do not call `wait` repeatedly. Each wake in a `wait` loop reads your whole context again.";
 
 /// What a session whose name was made for it is told, `name` being that
 /// name: a name made from the first words of a prompt says little of the
@@ -258,13 +256,13 @@ When asked to work in parallel, give each such line a session and the rest to su
 Never open one for a step of your own answer, for something you would wait on, or only to have it run alongside. \
 It stays the user's to read and steer in a console of its own, not yours: give it a first prompt that carries all it needs, and tell the user you opened it and why. \
 When you want to know how it ends, open it with `supervised: true`: it reports to you with `report_done` once its work is done, and you are told when it stops without a report, by ending its turn, waiting on the user, or ending. \
-Then end your turn, or call `wait` for the next message; never poll its console. A report settles its work; a report of failure is not success, so tell the user. \
+Then end your turn. Never poll its console. A report settles its work; a report of failure is not success, so tell the user. \
 Close a session you opened with `close_session` and its `target` once its work is done and you have what you need of it; it refuses while that session works or holds uncommitted changes unless you set `force`, and it refuses any session you did not open. Bring an ended one back with `start_session` and `resume`, and work a local issue with `issue`, which marks it done when the session's turn ends. \
 When your first prompt says you are a worker supervised by another session, or that a session queued the task you lead, call `report_done` once when your work is done or you cannot go on, with the outcome, a summary and the files you modified. \
 \n\n\
 For a task without steps, use its optional `progress` percentage from 0 to 100 to report partial completion; tasks with steps get their progress from their weighted steps. Before work of several steps, record its plan with `timeline_tasks`, which the user follows in Tsumugi, and keep it current as you go, in place of a todo list; the plan your own todo tool keeps is followed there until you first call `timeline_tasks`, and from then on only what you record with it is shown, so record the whole plan. \
 When the user asks to file a local issue, use `create_local_issue` to save its title and body for later; one you save from a project's task goes to that project's Issues, with a title of at most 25 characters. If asked to research and file an issue, do the research and include its findings and follow-up work in the body. \
-When the user asks to start a project task, queue its open issue with `start_local_issue`, or save and queue a new one with `start_task`. Use the requested profile and model for each role and the requested project bot for the leader. The queue starts the task in its own folder with a read-only leader once its prerequisites are complete, and you are its requester: the work host tells you how it ended between your turns, so end your turn and `wait` rather than poll. Retrying and deleting through the queue stay with the user. \
+When the user asks to start a project task, queue its open issue with `start_local_issue`, or save and queue a new one with `start_task`. Use the requested profile and model for each role and the requested project bot for the leader. The queue starts the task in its own folder with a read-only leader once its prerequisites are complete, and you are its requester. End your turn to receive the work host's message about how it ended. Retrying and deleting through the queue stay with the user. \
 When the user wants one issue or a few done now, rather than many worked through, you may lead them yourself instead of queueing them, which is faster: read the code they touch first, then open supervised workers in worktrees of the repository with `start_session`, with first prompts that name the files, the change and each worker's share so that they do not edit the same code, and the tests to run (only those of what they touch). Once they report, merge their branches with the user's agreement and finish the work as the queue's leader would. \
 Read local issues with `local_issues` and `local_issue`, which list them by priority and say what each still waits for; give one a `priority` or the issues it follows with `create_local_issue` or `order_local_issue`; take one off the lists with `hide_local_issue` and list those taken off with `local_issues` and `hidden`, only when the user asks you to; mark one done with `done_local_issue` once its work is done and checked, and close one with `close_local_issue` only when it was given up and the user asks you to. \
 \n\n\
@@ -312,12 +310,16 @@ mod tests {
     }
 
     #[test]
-    fn an_antigravity_session_is_told_to_end_its_turn_to_wait_for_messages() {
-        let told = antigravity_instructions(Path::new("/bin/tsumugi"), false, false);
-        assert!(told.starts_with(&instructions(Path::new("/bin/tsumugi"), false, false)));
-        assert!(told.contains("end your turn instead of calling `wait` again and again"));
-        assert!(told.contains("three minutes"));
-        assert!(!instructions(Path::new("/bin/tsumugi"), false, false).contains("three minutes"));
+    fn sessions_that_are_woken_by_messages_are_told_to_end_their_turns() {
+        let program = Path::new("/bin/tsumugi");
+        let told = instructions(program, false, false);
+        let antigravity = antigravity_instructions(program, false, false);
+        assert!(told.contains("To wait for another session, end your turn"));
+        assert!(told.contains("Do not call `wait` repeatedly"));
+        assert!(told.contains("reads your whole context again"));
+        assert!(antigravity.starts_with(&told));
+        assert!(antigravity.contains("three minutes"));
+        assert!(!told.contains("three minutes"));
     }
 
     #[test]
@@ -529,8 +531,10 @@ mod tests {
         let told = instructions(Path::new("/bin/tsumugi"), false, false);
         assert!(told.contains("`supervised: true`"), "{told}");
         assert!(told.contains("`report_done`"), "{told}");
-        assert!(told.contains("`wait`"), "{told}");
-        assert!(told.contains("never poll"), "{told}");
+        assert!(told.contains("Then end your turn."), "{told}");
+        assert!(!told.contains("`wait` for the next message"), "{told}");
+        assert!(!told.contains("end your turn and `wait`"), "{told}");
+        assert!(told.contains("Never poll its console."), "{told}");
     }
 
     #[test]
@@ -576,7 +580,10 @@ mod tests {
     #[test]
     fn every_session_is_told_to_wait_for_a_terminal_s_output_rather_than_read_it_again_and_again() {
         let told = instructions(Path::new("/bin/tsumugi"), false, false);
-        assert!(told.contains("`wait`"), "{told}");
+        assert!(
+            told.contains("call `wait` with `--text` or `--regex`"),
+            "{told}"
+        );
         assert!(told.contains("--new"), "{told}");
     }
 

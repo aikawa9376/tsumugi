@@ -894,37 +894,34 @@ pub(super) async fn ask_opener(
 /// How long a session waits when it says nothing, and the longest it may.
 const WAITING: Duration = Duration::from_secs(300);
 const WAITING_AT_MOST: Duration = Duration::from_secs(3600);
-/// How often what waits for a waiting session is looked for.
-/// How long a wait for an Antigravity caller lasts at most: Antigravity ends
-/// every MCP tool call after three minutes, and a wait that outlives it
-/// takes a message it can no longer hand over.
-const WAITING_FOR_ANTIGRAVITY: Duration = Duration::from_secs(170);
 
-/// How long a wait of `agent`'s lasts, given the `asked` seconds, if any.
-fn waiting_limit(agent: Agent, asked: Option<u64>) -> Duration {
-    let limit = asked
+fn waiting_limit(asked: Option<u64>) -> Duration {
+    asked
         .map_or(WAITING, Duration::from_secs)
-        .min(WAITING_AT_MOST);
-    match agent {
-        Agent::Antigravity => limit.min(WAITING_FOR_ANTIGRAVITY),
-        _ => limit,
-    }
+        .min(WAITING_AT_MOST)
 }
 
 const LOOKING: Duration = Duration::from_millis(200);
 
-/// Take the oldest message waiting for the caller, waiting for one to arrive
-/// for as long as asked. What it takes is not handed to the agent again
-/// between its turns.
+/// Take the oldest message waiting for the caller. Only hold the call open
+/// for callers that use it to receive messages during a turn.
 pub(super) async fn wait(
     context: &Context,
     caller: &Session,
     asked: protocol::Wait,
 ) -> Result<Value> {
-    let limit = waiting_limit(caller.agent, asked.timeout_seconds);
+    let wakes = matches!(
+        caller.agent,
+        Agent::Claude | Agent::Codex | Agent::Antigravity
+    );
+    let limit = if wakes {
+        Duration::ZERO
+    } else {
+        waiting_limit(asked.timeout_seconds)
+    };
     let until = tokio::time::Instant::now() + limit;
     let id = caller.id;
-    let _held = crate::delegation::awaiting::hold(caller.terminal);
+    let _held = (!wakes).then(|| crate::delegation::awaiting::hold(caller.terminal));
     loop {
         let taken = context.call(move |store| store.take_next(id)).await?;
         if let Some((message, sender)) = taken {
@@ -938,10 +935,16 @@ pub(super) async fn wait(
             });
         }
         if tokio::time::Instant::now() >= until {
-            return answer(protocol::Waited {
+            let mut empty = answer(protocol::Waited {
                 message: None,
                 timed_out: true,
-            });
+            })?;
+            if wakes {
+                empty["hint"] = Value::String(
+                    "No message yet. End your turn: Tsumugi wakes you when one arrives.".into(),
+                );
+            }
+            return Ok(empty);
         }
         tokio::time::sleep(LOOKING.min(until - tokio::time::Instant::now())).await;
     }

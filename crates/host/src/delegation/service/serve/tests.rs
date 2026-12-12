@@ -3,8 +3,37 @@ use crate::settings::Settings;
 use crate::testing::{message, record};
 
 #[tokio::test]
+async fn wait_returns_immediately_when_a_session_can_be_woken_by_messages() {
+    use std::time::Duration;
+
+    for agent in [Agent::Claude, Agent::Codex, Agent::Antigravity] {
+        let (_dir, context, caller, _) = super::super::fixtures::watching(agent, None, Vec::new());
+        let empty = tokio::time::timeout(
+            Duration::from_secs(2),
+            wait(
+                &context,
+                &caller,
+                protocol::Wait {
+                    timeout_seconds: Some(60),
+                },
+            ),
+        )
+        .await
+        .expect("wait must answer without waiting for a message")
+        .unwrap();
+
+        assert_eq!(empty["message"], Value::Null, "{agent:?}");
+        assert_eq!(empty["timed_out"], true, "{agent:?}");
+        assert_eq!(
+            empty["hint"], "No message yet. End your turn: Tsumugi wakes you when one arrives.",
+            "{agent:?}"
+        );
+    }
+}
+
+#[tokio::test]
 async fn a_disconnected_wait_leaves_later_messages_for_the_next_wait() {
-    let (_dir, context, caller, _) = super::super::fixtures::conversation_watch("lead");
+    let (_dir, context, caller, _) = super::super::fixtures::watching(Agent::Pi, None, Vec::new());
     let (client, server) = tokio::io::duplex(64);
     let (mut read, _write) = tokio::io::split(server);
     let (ctx, session) = (context.clone(), caller.clone());
@@ -23,10 +52,11 @@ async fn a_disconnected_wait_leaves_later_messages_for_the_next_wait() {
     });
     tokio::time::sleep(std::time::Duration::from_millis(300)).await;
     drop(client);
-    tokio::time::timeout(std::time::Duration::from_secs(2), waiting)
+    let disconnected = tokio::time::timeout(std::time::Duration::from_secs(2), waiting)
         .await
         .unwrap()
         .unwrap();
+    assert!(disconnected.is_none());
     let id = caller.id;
     context
         .call(move |store| {

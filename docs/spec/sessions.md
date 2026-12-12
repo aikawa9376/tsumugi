@@ -163,8 +163,7 @@ user's, and removes only the `tsumugi` entry an earlier Tsumugi wrote into the
 global `mcp_config.json`, so the server loads once; a file that is not JSON is
 left as it is. Antigravity runs outside Tsumugi load the plugin too, where the
 server offers no tools and the hooks do nothing. The session is told
-Tsumugi's instructions as it starts, and that it is woken by messages, so it
-ends its turn rather than looping on `wait`.
+Tsumugi's instructions as it starts.
 
 ### Command agents
 

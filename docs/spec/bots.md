@@ -131,10 +131,10 @@ the bot's alone rather than installed for every session
 ## Fellow bots
 
 A session of a bot is told the other bots of its project, each with its name
-and what it is for, and how to consult one: `bot_chat` with a message, then
-`wait` for the answer. A consulted bot reads who asks and is told to answer
-that session with a message, so the answer returns to the asker, and both
-Home Chats show what was said.
+and what it is for. It consults a fellow with `bot_chat` and a message. A
+consulted bot reads who asks and answers that session with a
+[message](opening-sessions.md#messages).
+Both Home Chats show what was said.
 
 An exchange that began with a consult is bounded: when two sessions have sent
 each other twelve messages within an hour, a further message between them is
@@ -291,8 +291,7 @@ project, only a bot's whole id names it.
   switches it to a new one ([switching](#switching-a-home-chat)), and answers
   with its session's id and code, or that the switch is reserved, or is refused
   because the Home Chat waits for the user. A message given with it is sent to
-  the Home Chat from the caller, as `send` sends one, so the caller can `wait`
-  for an answer.
+  the Home Chat from the caller, as `send` sends one.
 - A bot asked to address feedback on a pull request can use
   [`pull_request_comments`](opening-sessions.md#reading-pull-request-comments)
   to read it and open a session in the pull request's worktree.
