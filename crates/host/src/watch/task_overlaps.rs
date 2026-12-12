@@ -23,22 +23,20 @@ type ByFolder = BTreeMap<PathBuf, Vec<TaskOverlap>>;
 
 pub(super) async fn watch(watched: Watched) {
     let state = Arc::new(Mutex::new(State::default()));
+    let mut scanner = Scanner::default();
     loop {
         match with_store(&root(), |store| store.local_issue_records()).await {
             Ok(issues) => {
-                let observation = scan(&issues).await;
-                let (shown, fresh) = {
+                let observation = scan_with(&issues, &mut scanner, PATCHES_PER_SCAN).await;
+                let (shown, pending) = {
                     let mut state = super::lock(&state);
                     state.observe(observation);
-                    (
-                        state.shown(&issues),
-                        state.entries.values().any(|entry| entry.fresh),
-                    )
+                    (state.shown(&issues), state.needs_delivery(&issues))
                 };
                 watched.host().task_overlaps = shown;
 
                 let state = state.clone();
-                if fresh
+                if pending
                     && let Err(error) = with_store(&root(), move |store| {
                         let issues = store.local_issue_records()?;
                         super::lock(&state).notify(store, &issues)
@@ -110,17 +108,28 @@ struct Reading {
     inventory: Inventory,
 }
 
+type Location = (PathBuf, String);
 type TasksAtPath<'a> = BTreeMap<&'a str, Vec<usize>>;
-type Candidates<'a> = BTreeMap<(PathBuf, String), TasksAtPath<'a>>;
+type Candidates<'a> = BTreeMap<Location, TasksAtPath<'a>>;
 
-async fn scan(issues: &[LocalIssue]) -> Observation {
+#[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
+struct PatchKey {
+    location: Location,
+    worktree: PathBuf,
+}
+
+#[derive(Default)]
+struct Scanner {
+    after: Option<PatchKey>,
+    edits: BTreeMap<PatchKey, TextEdit>,
+}
+
+async fn scan_with(issues: &[LocalIssue], scanner: &mut Scanner, budget: usize) -> Observation {
     let mut observed = Observation::default();
-    let active: BTreeMap<_, _> = issues
-        .iter()
-        .filter(|issue| active(issue))
-        .map(|issue| (issue.id.as_str(), issue))
-        .collect();
+    let active = active_issues(issues);
     if active.len() < 2 {
+        scanner.after = None;
+        scanner.edits.clear();
         observed.tasks = active
             .keys()
             .map(|id| (id.to_string(), TaskRead::default()))
@@ -201,18 +210,22 @@ async fn scan(issues: &[LocalIssue]) -> Observation {
         }
     }
 
-    let mut patches = Patches {
-        readings: &readings,
-        left: PATCHES_PER_SCAN,
-        deadline: tokio::time::Instant::now() + Duration::from_secs(4),
-    };
-    for ((repository, path), tasks) in candidates {
+    scanner.refresh(&readings, &candidates, budget).await;
+    for (location, tasks) in candidates {
+        let (repository, path) = &location;
         let mut edits = BTreeMap::new();
+        for &i in tasks.values().flatten() {
+            let reading = &readings[i];
+            let key = reading.patch_key(&location);
+            if let Some(edit) = scanner.edits.get(&key)
+                && reading.inventory.still_matches(path, edit)
+            {
+                edits.insert(i, edit);
+            }
+        }
         for (index, (&left, left_trees)) in tasks.iter().enumerate() {
             for (&right, right_trees) in tasks.iter().skip(index + 1) {
-                let (reason, [a, b]) = patches
-                    .compare(&path, [left_trees, right_trees], &mut edits)
-                    .await;
+                let (reason, [a, b]) = compare(path, [left_trees, right_trees], &readings, &edits);
                 let warning = TaskOverlap {
                     path: path.clone(),
                     level: if reason == TaskOverlapReason::TouchingLines {
@@ -222,8 +235,8 @@ async fn scan(issues: &[LocalIssue]) -> Observation {
                     },
                     reason,
                     sides: [
-                        a.side(active[left].number, &path),
-                        b.side(active[right].number, &path),
+                        a.side(active[left].number, path),
+                        b.side(active[right].number, path),
                     ],
                 };
                 observed.warnings.insert(
@@ -240,7 +253,75 @@ async fn scan(issues: &[LocalIssue]) -> Observation {
     observed
 }
 
+impl Scanner {
+    /// Keep successful edits while their worktree and base still match.
+    /// Each beat resumes after the last attempt, so slow or unreadable
+    /// patches cannot keep the same later paths waiting.
+    async fn refresh(&mut self, readings: &[Reading], candidates: &Candidates<'_>, budget: usize) {
+        let mut jobs = BTreeMap::new();
+        for (location, tasks) in candidates.iter().filter(|(_, tasks)| tasks.len() > 1) {
+            let mut common = BTreeMap::<_, Vec<_>>::new();
+            for (&task, trees) in tasks {
+                for &i in trees {
+                    let inventory = &readings[i].inventory;
+                    if let (Some(base), Some(preimage)) =
+                        (inventory.base(), inventory.preimage(&location.1))
+                    {
+                        common.entry((base, preimage)).or_default().push((task, i));
+                    }
+                }
+            }
+            for group in common.into_values() {
+                if group.iter().any(|(task, _)| *task != group[0].0) {
+                    jobs.extend(
+                        group
+                            .into_iter()
+                            .map(|(_, i)| (readings[i].patch_key(location), i)),
+                    );
+                }
+            }
+        }
+        self.edits.retain(|key, edit| {
+            jobs.get(key)
+                .is_some_and(|&i| readings[i].inventory.still_matches(&key.location.1, edit))
+        });
+        let jobs: Vec<_> = jobs.iter().collect();
+        let start = self
+            .after
+            .as_ref()
+            .map_or(0, |after| jobs.partition_point(|(key, _)| *key <= after));
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(4);
+        let mut left = budget;
+        for (key, &i) in jobs[start..].iter().chain(&jobs[..start]).copied() {
+            if left == 0 || tokio::time::Instant::now() >= deadline {
+                break;
+            }
+            if self.edits.contains_key(key) {
+                continue;
+            }
+            left -= 1;
+            self.after = Some(key.clone());
+            // An attempt gets the same allowance even at the end of a beat.
+            if let Ok(Some(edit)) = tokio::time::timeout(
+                Duration::from_secs(3),
+                readings[i].inventory.text_edit(&key.location.1),
+            )
+            .await
+            {
+                self.edits.insert(key.clone(), edit);
+            }
+        }
+    }
+}
+
 impl Reading {
+    fn patch_key(&self, location: &Location) -> PatchKey {
+        PatchKey {
+            location: location.clone(),
+            worktree: self.worktree.clone(),
+        }
+    }
+
     fn side(&self, number: u64, path: &str) -> TaskOverlapSide {
         TaskOverlapSide {
             number,
@@ -251,79 +332,32 @@ impl Reading {
     }
 }
 
-struct Patches<'a> {
+fn compare<'a>(
+    path: &str,
+    [left, right]: [&[usize]; 2],
     readings: &'a [Reading],
-    left: usize,
-    deadline: tokio::time::Instant,
-}
-
-impl<'a> Patches<'a> {
-    async fn compare(
-        &mut self,
-        path: &str,
-        [left, right]: [&[usize]; 2],
-        edits: &mut BTreeMap<usize, Option<TextEdit>>,
-    ) -> (TaskOverlapReason, [&'a Reading; 2]) {
-        let sides = [&self.readings[left[0]], &self.readings[right[0]]];
-        let mut best = (file_reason(path, sides), sides);
-        if self.left == 0 && edits.is_empty() {
-            return best;
-        }
-        for &a in left {
-            for &b in right {
-                let (first, second) = (&self.readings[a], &self.readings[b]);
-                if file_reason(path, [first, second]) != TaskOverlapReason::NoTextPatch
-                    || !self.patch(a, path, edits).await
-                    || !self.patch(b, path, edits).await
-                {
-                    continue;
-                }
-                let (Some(x), Some(y)) = (&edits[&a], &edits[&b]) else {
-                    continue;
-                };
-                if !first.inventory.still_matches(path, x)
-                    || !second.inventory.still_matches(path, y)
-                {
-                    continue;
-                }
-                if x.touches(y) {
-                    return (TaskOverlapReason::TouchingLines, [first, second]);
-                }
-                if left.len() == 1 && right.len() == 1 {
-                    best = (TaskOverlapReason::SeparateLines, [first, second]);
-                }
+    edits: &BTreeMap<usize, &TextEdit>,
+) -> (TaskOverlapReason, [&'a Reading; 2]) {
+    let sides = [&readings[left[0]], &readings[right[0]]];
+    let mut best = (file_reason(path, sides), sides);
+    for &a in left {
+        for &b in right {
+            let (Some(x), Some(y)) = (edits.get(&a), edits.get(&b)) else {
+                continue;
+            };
+            let sides = [&readings[a], &readings[b]];
+            if file_reason(path, sides) != TaskOverlapReason::NoTextPatch {
+                continue;
+            }
+            if x.touches(y) {
+                return (TaskOverlapReason::TouchingLines, sides);
+            }
+            if left.len() == 1 && right.len() == 1 {
+                best = (TaskOverlapReason::SeparateLines, sides);
             }
         }
-        best
     }
-
-    async fn patch(
-        &mut self,
-        i: usize,
-        path: &str,
-        edits: &mut BTreeMap<usize, Option<TextEdit>>,
-    ) -> bool {
-        use std::collections::btree_map::Entry;
-        let edit = match edits.entry(i) {
-            Entry::Occupied(kept) => kept.into_mut(),
-            Entry::Vacant(slot) => {
-                if self.left == 0 || tokio::time::Instant::now() >= self.deadline {
-                    return false;
-                }
-                self.left -= 1;
-                slot.insert(
-                    tokio::time::timeout_at(
-                        self.deadline,
-                        self.readings[i].inventory.text_edit(path),
-                    )
-                    .await
-                    .ok()
-                    .flatten(),
-                )
-            }
-        };
-        edit.is_some()
-    }
+    best
 }
 
 fn file_reason(path: &str, [first, second]: [&Reading; 2]) -> TaskOverlapReason {
@@ -418,82 +452,131 @@ impl State {
         shown
     }
 
+    fn needs_delivery(&mut self, issues: &[LocalIssue]) -> bool {
+        if self.entries.is_empty() {
+            return false;
+        }
+        let tasks = active_issues(issues);
+        self.entries.iter_mut().any(|(key, entry)| {
+            let Some(issues) = entry.fresh_tasks(&key.tasks, &tasks) else {
+                return false;
+            };
+            recipients(issues)
+                .into_iter()
+                .any(|(holder, logical)| entry.needs_notice(holder, &logical))
+        })
+    }
+
     fn notify(
         &mut self,
         store: &mut Store,
         issues: &[LocalIssue],
     ) -> crate::delegation::Result<()> {
-        let tasks: BTreeMap<_, _> = issues
-            .iter()
-            .filter(|issue| active(issue))
-            .map(|issue| (&issue.id, issue))
-            .collect();
+        let tasks = active_issues(issues);
         let mut failed = None;
         for (key, entry) in &mut self.entries {
-            if !entry.fresh {
-                continue;
-            }
-            let [Some(left), Some(right)] = key.tasks.each_ref().map(|id| tasks.get(id).copied())
-            else {
+            let Some([left, right]) = entry.fresh_tasks(&key.tasks, &tasks) else {
                 continue;
             };
             let level = entry.warning.level;
-            let mut recipients = BTreeMap::<SessionId, BTreeSet<Recipient>>::new();
-            for issue in [left, right] {
-                if let Some(leader) = issue.record {
-                    recipients
-                        .entry(leader)
-                        .or_default()
-                        .insert(Recipient::Session(leader));
+            for (holder, logical) in recipients([left, right]) {
+                if !entry.needs_notice(holder, &logical) {
+                    continue;
                 }
-                if let Some(requester) = &issue.requester
-                    && let Some(holder) = requester.holder
-                {
-                    let logical = match &requester.bot {
-                        Some(id) => Recipient::Bot(id.clone()),
-                        None => Recipient::Session(requester.session),
-                    };
-                    recipients.entry(holder).or_default().insert(logical);
-                }
-            }
-            for (holder, logical) in recipients {
-                let actual = Recipient::Session(holder);
-                let told = |recipient| entry.told.get(recipient).is_some_and(|&old| old >= level);
-                if !told(&actual) {
-                    if logical.iter().all(told) {
-                        continue;
+                let body = format!(
+                    "task_overlap\nTasks #{} and #{} change {:?} in {:?}. {}",
+                    left.number,
+                    right.number,
+                    key.path,
+                    key.repository,
+                    if level == TaskOverlapLevel::Lines {
+                        "The changed lines overlap or touch."
+                    } else {
+                        "Both tasks change the same path."
                     }
-                    let body = format!(
-                        "task_overlap\nTasks #{} and #{} change {:?} in {:?}. {}",
-                        left.number,
-                        right.number,
-                        key.path,
-                        key.repository,
-                        if level == TaskOverlapLevel::Lines {
-                            "The changed lines overlap or touch."
-                        } else {
-                            "Both tasks change the same path."
-                        }
-                    );
-                    if let Err(error) = store.notice(holder, &body) {
-                        failed = Some(error);
-                        continue;
-                    }
+                );
+                if let Err(error) = store.notice(holder, &body) {
+                    failed = Some(error);
+                    continue;
                 }
-                for recipient in logical.into_iter().chain([actual]) {
-                    entry
-                        .told
-                        .entry(recipient)
-                        .and_modify(|old| *old = (*old).max(level))
-                        .or_insert(level);
-                }
+                entry.remember(holder, &logical);
             }
         }
         failed.map_or(Ok(()), Err)
     }
 }
 
-#[derive(PartialEq, Eq, PartialOrd, Ord)]
+type ActiveIssues<'a> = BTreeMap<&'a str, &'a LocalIssue>;
+
+fn active_issues(issues: &[LocalIssue]) -> ActiveIssues<'_> {
+    issues
+        .iter()
+        .filter(|issue| active(issue))
+        .map(|issue| (issue.id.as_str(), issue))
+        .collect()
+}
+
+fn recipients(issues: [&LocalIssue; 2]) -> BTreeMap<SessionId, BTreeSet<Recipient>> {
+    let mut recipients = BTreeMap::<SessionId, BTreeSet<Recipient>>::new();
+    for issue in issues {
+        if let Some(leader) = issue.record {
+            recipients
+                .entry(leader)
+                .or_default()
+                .insert(Recipient::Session(leader));
+        }
+        if let Some(requester) = &issue.requester
+            && let Some(holder) = requester.holder
+        {
+            let logical = match &requester.bot {
+                Some(id) => Recipient::Bot(id.clone()),
+                None => Recipient::Session(requester.session),
+            };
+            recipients.entry(holder).or_default().insert(logical);
+        }
+    }
+    recipients
+}
+
+impl Observed {
+    fn fresh_tasks<'a>(
+        &self,
+        ids: &[String; 2],
+        tasks: &ActiveIssues<'a>,
+    ) -> Option<[&'a LocalIssue; 2]> {
+        if !self.fresh {
+            return None;
+        }
+        let [left, right] = ids;
+        Some([*tasks.get(left.as_str())?, *tasks.get(right.as_str())?])
+    }
+
+    fn needs_notice(&mut self, holder: SessionId, logical: &BTreeSet<Recipient>) -> bool {
+        let told = |recipient: &Recipient| {
+            self.told
+                .get(recipient)
+                .is_some_and(|&old| old >= self.warning.level)
+        };
+        if told(&Recipient::Session(holder)) {
+            // A holder may gain another role without needing a new notice.
+            self.remember(holder, logical);
+            return false;
+        }
+        !logical.iter().all(told)
+    }
+
+    fn remember(&mut self, holder: SessionId, logical: &BTreeSet<Recipient>) {
+        let level = self.warning.level;
+        for recipient in logical.iter().cloned().chain([Recipient::Session(holder)]) {
+            self.told
+                .entry(recipient)
+                .and_modify(|old| *old = (*old).max(level))
+                .or_insert(level);
+        }
+    }
+}
+
+#[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
 enum Recipient {
     Session(SessionId),
     Bot(String),

@@ -5,6 +5,7 @@ use std::fs::{self, Metadata};
 use std::io::{self, Read};
 use std::path::{Component, Path, PathBuf};
 use std::process::Stdio;
+use std::sync::Arc;
 use std::time::Duration;
 
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt};
@@ -20,7 +21,7 @@ const INVENTORY_BYTES: usize = 16 << 20;
 
 pub struct Inventory {
     root: PathBuf,
-    stamp: RepositoryStamp,
+    stamp: Arc<RepositoryStamp>,
     base: String,
     trusted_base: bool,
     pub complete: bool,
@@ -30,6 +31,10 @@ pub struct Inventory {
 pub struct TextEdit {
     ranges: Vec<OldRange>,
     metadata: Metadata,
+    stamp: Arc<RepositoryStamp>,
+    base: String,
+    preimage: String,
+    config: Vec<Option<Metadata>>,
 }
 
 impl TextEdit {
@@ -76,7 +81,7 @@ impl Inventory {
     }
 
     fn still_current(&self) -> bool {
-        repository_stamp(&self.root).as_ref() == Some(&self.stamp)
+        repository_stamp(&self.root).as_ref() == Some(self.stamp.as_ref())
     }
 
     /// Whether this edit is a candidate for a plain patch against the base.
@@ -92,6 +97,7 @@ impl Inventory {
         if !self.still_current() {
             return None;
         }
+        let config = self.patch_config(path)?;
         let (root, name) = (self.root.clone(), path.to_owned());
         let (bytes, metadata) = tokio::task::spawn_blocking(move || sample(&root, &name))
             .await
@@ -134,20 +140,61 @@ impl Inventory {
         let after = confined_metadata(&self.root, path).filter(Metadata::is_file)?;
         // Both the working file sample and Git's patch must describe the same
         // bytes. Filters, concurrent edits and structural changes can disagree.
-        if !same_file(&metadata, &after) || !self.still_current() {
+        if !same_file(&metadata, &after)
+            || !self.config_matches(path, &config)
+            || !self.still_current()
+        {
             return None;
         }
         Some(TextEdit {
             ranges: patch_ranges(&patch, old, new, &file.old_mode)?,
             metadata,
+            stamp: self.stamp.clone(),
+            base: self.base.clone(),
+            preimage: old.into(),
+            config,
         })
     }
 
     pub fn still_matches(&self, path: &str, edit: &TextEdit) -> bool {
-        confined_metadata(&self.root, path)
-            .filter(Metadata::is_file)
-            .is_some_and(|now| same_file(&edit.metadata, &now))
+        self.base() == Some(&edit.base)
+            && self.preimage(path) == Some(&edit.preimage)
+            && self.stamp == edit.stamp
+            && confined_metadata(&self.root, path)
+                .filter(Metadata::is_file)
+                .is_some_and(|now| same_file(&edit.metadata, &now))
+            && self.config_matches(path, &edit.config)
             && self.still_current()
+    }
+
+    fn patch_config(&self, path: &str) -> Option<Vec<Option<Metadata>>> {
+        // An edit of .gitattributes can change whether Git reads a file as
+        // text without touching the file itself, HEAD or the index.
+        let file = self.root.join(path);
+        file.parent()?
+            .ancestors()
+            .take_while(|dir| dir.starts_with(&self.root))
+            .map(|dir| dir.join(".gitattributes"))
+            .chain(self.stamp.patch_config_files())
+            .map(|file| match fs::metadata(file) {
+                Ok(meta) => Some(Some(meta)),
+                Err(error) if error.kind() == io::ErrorKind::NotFound => Some(None),
+                Err(_) => None,
+            })
+            .collect()
+    }
+
+    fn config_matches(&self, path: &str, original: &[Option<Metadata>]) -> bool {
+        self.patch_config(path).is_some_and(|current| {
+            original.len() == current.len()
+                && original.iter().zip(current.iter()).all(|(before, after)| {
+                    match (before, after) {
+                        (Some(before), Some(after)) => same_file(before, after),
+                        (None, None) => true,
+                        _ => false,
+                    }
+                })
+        })
     }
 }
 
@@ -228,7 +275,7 @@ pub async fn inventory(
     let (tracked, untracked) = (tracked?, untracked?);
     let mut result = Inventory {
         root: root.into(),
-        stamp,
+        stamp: Arc::new(stamp),
         base,
         trusted_base,
         complete: trusted_base || known.is_none(),

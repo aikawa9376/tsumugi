@@ -169,6 +169,14 @@ impl RepositoryStamp {
     pub(crate) fn is_in(&self, repository: &Path) -> bool {
         tsumugi_sys::fs::canonicalize(&self.common_dir).is_ok_and(|common| common == repository)
     }
+
+    pub(crate) fn patch_config_files(&self) -> [PathBuf; 3] {
+        [
+            self.common_dir.join("info/attributes"),
+            self.common_dir.join("config"),
+            self.git_dir.join("config.worktree"),
+        ]
+    }
 }
 
 pub fn repository_stamp(dir: &Path) -> Option<RepositoryStamp> {

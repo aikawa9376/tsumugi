@@ -6,6 +6,10 @@ use tsumugi_protocol::TaskOverlapLevel::{File, Lines};
 
 use super::*;
 
+async fn scan(issues: &[LocalIssue]) -> Observation {
+    scan_with(issues, &mut Scanner::default(), PATCHES_PER_SCAN).await
+}
+
 fn git(dir: &Path, args: &[&str]) -> String {
     let result = Command::new("git")
         .current_dir(dir)
@@ -439,4 +443,140 @@ async fn task_overlap_readiness_reads_the_watcher_snapshot_across_connections() 
     ended[1].state = LocalIssueState::Done;
     watch.record([TreeChange::LocalIssues { issues: ended }]);
     assert!(watch.task_overlaps(&tasks[0].dir).is_empty());
+}
+
+#[tokio::test]
+async fn task_overlap_patch_budget_reaches_later_paths_and_keeps_verified_results() {
+    let root = tempfile::tempdir().unwrap();
+    let repo = repo(root.path());
+    let names = ["first.txt", "middle.txt", "last.txt"];
+    for name in names {
+        std::fs::write(repo.join(name), contents(None)).unwrap();
+    }
+    git(&repo, &["add", "."]);
+    git(&repo, &["commit", "-qm", "more files"]);
+    let left = task(&repo, &root.path().join("left"), "left", 1);
+    let right = task(&repo, &root.path().join("right"), "right", 2);
+    let tasks = [left, right];
+    for name in names {
+        std::fs::write(file(&tasks[0], name), contents(Some((10, "left")))).unwrap();
+        std::fs::write(file(&tasks[1], name), contents(Some((11, "right")))).unwrap();
+    }
+
+    let mut scanner = Scanner::default();
+    let first = scan_with(&tasks, &mut scanner, 2).await;
+    assert_eq!(first.warnings.len(), 3);
+    assert_eq!(
+        first
+            .warnings
+            .values()
+            .filter(|warning| warning.level == Lines)
+            .count(),
+        1
+    );
+
+    let second = scan_with(&tasks, &mut scanner, 2).await;
+    assert_eq!(
+        second
+            .warnings
+            .values()
+            .filter(|warning| warning.level == Lines)
+            .count(),
+        2
+    );
+
+    let third = scan_with(&tasks, &mut scanner, 2).await;
+    assert!(
+        third
+            .warnings
+            .values()
+            .all(|warning| warning.level == Lines)
+    );
+
+    // A newer working file cannot borrow the earlier comparison.
+    std::fs::write(file(&tasks[1], "middle.txt"), contents(Some((19, "moved")))).unwrap();
+    let fourth = scan_with(&tasks, &mut scanner, 1).await;
+    assert_eq!(
+        fourth
+            .warnings
+            .values()
+            .find(|warning| warning.path == "middle.txt")
+            .unwrap()
+            .level,
+        File
+    );
+    assert_eq!(
+        fourth
+            .warnings
+            .values()
+            .filter(|warning| warning.level == Lines)
+            .count(),
+        2
+    );
+    std::fs::write(file(&tasks[0], "first.txt"), b"\0binary").unwrap();
+    std::fs::write(
+        file(&tasks[0], "last.txt"),
+        contents(Some((10, "another edit"))),
+    )
+    .unwrap();
+    let fifth = scan_with(&tasks, &mut scanner, 1).await;
+    let sixth = scan_with(&tasks, &mut scanner, 1).await;
+    let level = |observation: &Observation, path| {
+        observation
+            .warnings
+            .values()
+            .find(|warning| warning.path == path)
+            .unwrap()
+            .level
+    };
+    assert_eq!(level(&fifth, "last.txt"), File);
+    assert_eq!(level(&sixth, "last.txt"), Lines);
+    assert_eq!(level(&sixth, "first.txt"), File);
+}
+
+#[tokio::test]
+async fn task_overlap_reads_recipients_again_only_when_a_notice_can_be_sent() {
+    let root = tempfile::tempdir().unwrap();
+    let repo = repo(root.path());
+    let left = task(&repo, &root.path().join("left"), "left", 1);
+    let right = task(&repo, &root.path().join("right"), "right", 2);
+    let mut tasks = [left, right];
+    let mut store = Store::open(&root.path().join("state.sqlite3")).unwrap();
+    let leader = session(&mut store, "Leader", &tasks[0].dir);
+    let mut state = State::default();
+    assert!(!state.needs_delivery(&tasks));
+    std::fs::write(file(&tasks[0], SOURCE), contents(Some((10, "left")))).unwrap();
+    std::fs::write(file(&tasks[1], SOURCE), contents(Some((20, "right")))).unwrap();
+    state.observe(scan(&tasks).await);
+    assert!(!state.needs_delivery(&tasks));
+
+    tasks[0].record = Some(leader);
+    assert!(state.needs_delivery(&tasks));
+    state.notify(&mut store, &tasks).unwrap();
+    assert!(!state.needs_delivery(&tasks));
+
+    std::fs::write(file(&tasks[1], SOURCE), contents(Some((11, "right")))).unwrap();
+    state.observe(scan(&tasks).await);
+    assert!(state.needs_delivery(&tasks));
+    state.notify(&mut store, &tasks).unwrap();
+    assert!(!state.needs_delivery(&tasks));
+    assert_eq!(store.messages_of(leader).unwrap().len(), 2);
+}
+
+#[tokio::test]
+async fn task_overlap_cached_lines_follow_worktree_attributes() {
+    let root = tempfile::tempdir().unwrap();
+    let repo = repo(root.path());
+    let left = task(&repo, &root.path().join("left"), "left", 1);
+    let right = task(&repo, &root.path().join("right"), "right", 2);
+    let tasks = [left, right];
+    std::fs::write(file(&tasks[0], SOURCE), contents(Some((10, "left")))).unwrap();
+    std::fs::write(file(&tasks[1], SOURCE), contents(Some((11, "right")))).unwrap();
+    let mut scanner = Scanner::default();
+    let before = scan_with(&tasks, &mut scanner, 2).await;
+    assert_eq!(before.warnings.values().next().unwrap().level, Lines);
+
+    std::fs::write(file(&tasks[1], ".gitattributes"), "*.txt -diff\n").unwrap();
+    let after = scan_with(&tasks, &mut scanner, 0).await;
+    assert_eq!(after.warnings.values().next().unwrap().level, File);
 }
