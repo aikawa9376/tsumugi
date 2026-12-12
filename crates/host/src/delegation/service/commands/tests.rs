@@ -1417,7 +1417,7 @@ async fn waiting_answers_with_the_oldest_message_and_takes_it_for_good() {
         &context,
         &supervisor,
         protocol::Wait {
-            timeout_seconds: Some(0),
+            timeout_seconds: Some(60),
         },
     )
     .await
@@ -1446,7 +1446,8 @@ async fn waiting_answers_with_the_oldest_message_and_takes_it_for_good() {
 
 #[tokio::test]
 async fn a_session_waiting_is_woken_by_a_report_made_meanwhile() {
-    let (_dir, context, supervisor, _) = conversation_watch("lead");
+    let (_dir, context, supervisor, _) =
+        super::super::fixtures::watching(Agent::Pi, None, Vec::new());
     let worker = worker_of(&context, &supervisor).await;
     let waiting = {
         let (context, supervisor) = (context.clone(), supervisor.clone());
@@ -1502,6 +1503,7 @@ fn a_worker_is_told_what_to_ask_its_supervisor_and_what_the_user_only_while_cons
 
     assert!(on.contains("`ask_opener`"), "{on}");
     assert!(on.contains("technical judgment"), "{on}");
+    assert!(on.contains("Then end your turn"), "{on}");
     assert!(on.contains("product decision"), "{on}");
     assert!(on.contains("consent to merge into `main`"), "{on}");
     assert!(!off.contains("ask_opener"), "{off}");
@@ -3075,16 +3077,12 @@ fn a_worker_s_explicit_agent_profile_model_or_tier_win_over_the_task_s_worker_la
 }
 
 #[test]
-fn a_wait_is_as_long_as_asked_up_to_an_hour_and_for_antigravity_short_of_its_tool_deadline() {
+fn a_blocking_wait_is_as_long_as_asked_up_to_an_hour() {
     use std::time::Duration;
     let seconds = Duration::from_secs;
-    assert_eq!(waiting_limit(Agent::Claude, None), seconds(300));
-    assert_eq!(waiting_limit(Agent::Claude, Some(150)), seconds(150));
-    assert_eq!(waiting_limit(Agent::Claude, Some(100_000)), seconds(3600));
-    assert_eq!(waiting_limit(Agent::Antigravity, None), seconds(170));
-    assert_eq!(waiting_limit(Agent::Antigravity, Some(60)), seconds(60));
-    assert_eq!(waiting_limit(Agent::Antigravity, Some(3600)), seconds(170));
-    assert!(waiting_limit(Agent::Antigravity, Some(3600)) < seconds(180));
+    assert_eq!(waiting_limit(None), seconds(300));
+    assert_eq!(waiting_limit(Some(150)), seconds(150));
+    assert_eq!(waiting_limit(Some(100_000)), seconds(3600));
 }
 
 #[tokio::test]

@@ -103,11 +103,12 @@ cannot act as another.
   turned off ([settings](#settings)), when nobody supervises the caller or
   queued its task, or when that opener or requester has ended with no running
   Home Chat, telling the caller to ask you directly.
-- **`wait`** takes the oldest message waiting for the caller, waiting up to a
-  time it is given for one to arrive, and answers with none when the time is
-  up. A message it takes is not handed to the agent again between turns. For
-  Antigravity, which ends every tool call after three minutes, it never waits
-  longer than that.
+- **`wait`** takes the oldest message waiting for the caller. A message it
+  takes is not handed to the agent again between turns. For Claude Code,
+  Codex and Antigravity, the tool ignores `timeout_seconds` and answers at
+  once. If no message is pending, it tells the caller to end its turn so that
+  Tsumugi can wake it when a message arrives. For other agents, the tool can
+  hold for a message up to the time it is given.
 - **`request_gate`** has the work host run the repository's gate on the
   caller's latest commit and answers how the commit stands
   ([the central gate](gate.md)); **`cleanup_worktrees`** lists the worktrees
@@ -124,8 +125,8 @@ cannot act as another.
   reply: it asked them something in words. It takes nothing and is called in
   that turn; a later turn is judged on its own. It is refused while workers
   the caller supervises are still at work (starting or working, not waiting on
-  the user), whose reports the caller waits for
-  with `wait` instead, and a refused call does not mark the turn as waiting
+  the user). Their reports reach the caller as [messages](#messages). A
+  refused call does not mark the turn as waiting
   ([how a session stands](sessions.md#how-a-session-stands)).
 - **`rename_session`** names the caller's own session anew
   ([renaming](sessions.md#renaming-a-session)), and returns the name it
@@ -307,10 +308,10 @@ its hooks have told where that is. That address survives a work host restart.
 An idle session whose hooks have not told it yet, as a conversation just
 resumed, has the message typed at its input instead, and the turn that starts
 tells its hooks the address.
-An Antigravity agent so waits for messages by ending its turn, not by looping
-on `wait`. For Claude Code, Codex and Antigravity alike, a message that is
-waiting as a turn ends keeps that turn going: the agent is handed the message,
-headed as below, in place of stopping, a few times in a row at most. A turn you
+Claude Code, Codex and Antigravity wait for messages by ending their turns.
+Tsumugi wakes them when a message arrives. A message waiting as a turn ends
+keeps that turn going: the agent is handed the message, headed as below, in
+place of stopping, a few times in a row at most. A turn you
 interrupt, one that failed and a session with no hook that runs as its turn
 ends are not held, and a hook that cannot reach the work host holds nothing.
 A message for an OpenCode conversation not yet made, as one is before its
@@ -376,9 +377,8 @@ let be. A worker that is held for its report is not also held for its timeline
 in the same stop, and one that has reported is not held for it at all; reporting
 settles the timeline. Another session is never held for its timeline. A stop
 that the user interrupted or that failed, a turn already kept going by a hook
-and one with work running behind it are not held for it either. The message reaches the supervisor
-through its agent's way of hearing from outside, so a supervisor can end its
-turn and be woken by its workers, or `wait` for them within a turn.
+and one with work running behind it are not held for it either. The message
+reaches the supervisor the same way as other [messages](#messages).
 
 While `ask_opener` is on ([settings](#settings)), a supervised worker — and the
 leader of a task a session queued — is told to consult its opener with
@@ -411,8 +411,8 @@ What differs is that the work host also tells the requester how the task
 ended, so a leader that forgot, failed or was stopped is not silent, and that
 the requester is not told of each turn the leader ends, which the leader
 spends waiting for the user. A requester that has ended is replaced by its
-bot's current Home Chat, and by nobody when it is no bot's. The requester
-ends its turn and is woken, or `wait`s, as for a worker.
+bot's current Home Chat, and by nobody when it is no bot's. The notice reaches
+the requester the same way as other [messages](#messages).
 
 ## Usage limits
 
@@ -468,8 +468,8 @@ that session a first prompt that carries what it needs. Asked to work in
 parallel, it gives each such line a session and the rest to subagents. It
 does not open one for a step of its own work or only to have something run
 alongside. It opens one as supervised when it wants to know how it ends, then
-ends its turn or waits, and never polls the worker's console. While
-`ask_opener` is on, a supervised worker or a task leader with a requester is
+ends its turn to receive the report. It leaves the worker's console alone.
+While `ask_opener` is on, a supervised worker or a task leader with a requester is
 told to consult its opener with `ask_opener` before asking you, and an opener
 that receives a worker's question is told to answer with `send` or ask you —
 naming who asked and what it asked — and `send` your answer back. Before touching something it shares with other sessions in the

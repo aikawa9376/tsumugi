@@ -224,9 +224,8 @@ async fn dispatch(context: &Context, request: Request) -> Result<Value> {
             {
                 return Err(Error::new(
                     Code::Refused,
-                    "your supervised workers are still at work, so this turn waits on them, \
-                     not on the user: call `wait` for their reports instead. Call await_reply \
-                     only when you asked the user something in words",
+                    "Your supervised workers are still at work. End your turn to receive their \
+                     reports. Call await_reply only when you asked the user something in words.",
                 ));
             }
             Ok(Value::String(

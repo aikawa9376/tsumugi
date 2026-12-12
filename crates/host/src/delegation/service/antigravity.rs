@@ -437,7 +437,11 @@ mod tests {
         assert!(told.contains("You run in Tsumugi"), "{told}");
         assert!(told.contains("/tsumugi terminal start"), "{told}");
         assert!(
-            told.contains("end your turn instead of calling `wait`"),
+            told.contains("To wait for another session, end your turn"),
+            "{told}"
+        );
+        assert!(
+            told.contains("Antigravity ends each tool call after three minutes"),
             "{told}"
         );
     }

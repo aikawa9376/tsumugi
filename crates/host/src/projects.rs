@@ -472,7 +472,7 @@ pub(crate) fn leader_prompt(
          on a branch of this task's own, and answers with its path. Call it again whenever the work turns out to need another repository; \
          one asked for twice is handed back as it is.\n\
          3. Have each change made in those worktrees only: start a supervised worker with `start_session`, `dir` set to the worktree's path, \
-         and `wait` for its report. A worker may be given several worktrees when one change spans them.\n\
+         and end your turn to receive its report. A worker may be given several worktrees when one change spans them.\n\
          Each of those worktrees is the task's own branch of its repository, not one of the user's worktrees. A worker that needs a worktree \
          of its own for a line of work in parallel asks `start_session` with `worktree` set from inside it: it is made in this task's folder, \
          on a branch of the task's, from the worker's commit. That worker merges its branch back into the task's branch, in the task's worktree, \
@@ -727,6 +727,7 @@ mod tests {
             "`add_task_repository`",
             "/data/projects/p1/tasks/t1",
             "`start_session`",
+            "end your turn to receive its report",
             "`merge_worktree`",
             "on a branch of the task's",
             "The task ends when this session does",

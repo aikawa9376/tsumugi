@@ -657,7 +657,7 @@ pub struct Start {
     /// Keep it out of the user's sight: it is only listed, and no tab opens for it. Otherwise it opens in a tab, with the keys while the user is looking at you.
     #[serde(default)]
     pub background: bool,
-    /// Supervise it as a worker: it reports to you with `report_done` once its work is done, and you are told when it stops without one, so you can `wait` for it instead of polling. The user still sees and steers it.
+    /// Supervise it as a worker: it reports to you with `report_done` once its work is done, and you are told when it stops without one. The user still sees and steers it.
     #[serde(default)]
     pub supervised: bool,
     /// Override the usage limits of a new supervised session. Omitted fields inherit the configured defaults.
@@ -715,7 +715,7 @@ pub struct AskOpener {
 #[derive(Debug, Clone, Default, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Wait {
-    /// How long to wait at most; 300 when omitted, and no more than 3600 (170 in Antigravity, which ends a tool call after three minutes).
+    /// How long to wait at most, in seconds. Claude Code, Codex and Antigravity ignore this. For other agents, 300 when omitted and no more than 3600.
     #[serde(default)]
     pub timeout_seconds: Option<u64>,
 }
