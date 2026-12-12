@@ -468,6 +468,7 @@ disk, the rest it reads again, and the sessions run on in the terminal host.
 - a file of exactly the limit is kept, and its ask fits the size a change is admitted at
 - a file kept for a prompt is removed after a week, and one kept to outlast it is not
 - a host speaking a version before 35 is not sent the ask
+- the ask for a bot's Home Chat standing reads back as sent, is no mutation, and work protocol 49 follows 48
 
 ## Bot connector sign-in
 
@@ -479,3 +480,13 @@ shell script that signs the bot in on the work machine, to be run in a
 terminal there ([connectors](bots.md#signing-in)). The answer never carries
 a secret or a token. A client negotiating an earlier version does not offer
 the sign-in.
+
+## Bot Home Chat standing
+
+Work protocol 49 adds `Ask::ReadBotChat { id }`, which answers
+`Answer::BotHomeChat { exists }`: whether the Home Chat of the bot of `id`
+runs or would be resumed when its row is opened, by the work host's own rule
+([switching](bots.md#switching-a-home-chat)). A Home Chat a switch set aside,
+and a bot that has held no conversation, are `false`. A client negotiating an
+earlier version does not send the ask; the bot sheet then offers a switch
+only where the tree shows a Home Chat running.

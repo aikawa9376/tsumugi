@@ -197,6 +197,16 @@ There are three ways to a switch, and each says what became of it:
   anyway, and the tool refuses and says so; neither can be made to end it. A
   message given to the tool with `new` is sent only once a new Home Chat is
   open, not when the switch is reserved or refused.
+
+  A Home Chat keeps the Agent and Model it started with, and a resumed
+  conversation keeps them too, so a change saved in the sheet reaches only a
+  new one. When the sheet has saved a changed Agent or Model and a Home Chat
+  of the bot runs or would be resumed, it offers to switch now or later.
+  Switching now is New Home Chat, with its answers for a chat in a turn or
+  waiting for the user, and a switch that fails says why and that New Home
+  Chat can be asked again. Later keeps the settings and the Home Chat as they
+  are. Nothing is offered when a bot is made, when only its name, description
+  or role changed, when the save failed, or when the bot has no Home Chat.
 - **By the bot.** A Home Chat reserves a switch with
   `reset_home_chat_after_turn` ([from an agent](#from-an-agent)), once it has
   written what the conversation taught it into its `MEMORY.md`. Tsumugi ships
@@ -618,6 +628,9 @@ claiming a review or lost confirmation, check its Home Chat and the
 - a request for a new home chat ends what stands still and reserves what works
 - a request for a new home chat leaves what waits for the user unless forced
 - a new home chat that waits for the user is asked about and ended only on yes
+- a saved change of a bot's agent or model offers a new home chat only where one runs or would be resumed
+- a bot's home chat that runs or would be resumed is told apart from one that was set aside or never held a conversation
+- a failed switch to a new home chat says why and that it can be asked again
 - reserving a switch takes nothing and does not act for the caller
 - bot reset is shipped as a stub and tells the steps in their order
 - clients without the new chat switch can still speak to the work host
