@@ -1627,42 +1627,36 @@ mod tests {
         assert_eq!(shown.set_paused(false), Next::Ask(foreground));
     }
 
-    fn composed(seq: u64, asked: u64) -> Event {
-        patch(seq)
-            .change(PromptChange::Composed {
-                composed: tsumugi_protocol::Composed {
-                    asked,
-                    shell: false,
-                    image_missing: false,
-                    typing: Vec::new(),
-                },
-            })
-            .into()
+    fn epoch_reply(asked: u64) -> Event {
+        Event::Answer {
+            asked,
+            answer: Answer::MutationEpoch { epoch: 1 },
+        }
     }
 
     #[test]
-    fn resume_requires_its_own_contiguous_reply_after_a_gap() {
+    fn resume_requires_its_own_ordered_reply_after_a_gap() {
         let mut shown = Shown::default();
         shown.take(snapshot().seq(5).into());
         let mut barrier = ResumeBarrier::default();
-        let Request::Compose { asked: first, .. } = barrier.request() else {
-            panic!()
+        let Request::Ask { asked: first, ask } = barrier.request() else {
+            panic!("expected the display epoch check")
         };
-        assert!(!barrier.confirm(&shown, &composed(6, first + 1)));
-        assert!(!barrier.confirm(&shown, &composed(7, first)));
+        assert_eq!(*ask, Ask::MutationEpoch);
+        assert!(!barrier.confirm(&shown, &epoch_reply(first + 1)));
         assert_eq!(
-            shown.take(composed(7, first)),
+            shown.take(patch(7).into()),
             Next::Ask(Box::new(Request::Snapshot))
         );
-        assert!(!barrier.confirm(&shown, &composed(6, first)));
+        assert!(!barrier.confirm(&shown, &epoch_reply(first)));
 
-        let Request::Compose { asked: second, .. } = barrier.request() else {
+        let Request::Ask { asked: second, .. } = barrier.request() else {
             panic!()
         };
         shown.take(snapshot().seq(8).into());
-        assert!(!barrier.confirm(&shown, &composed(9, first)));
-        assert!(barrier.confirm(&shown, &composed(9, second)));
-        assert!(!barrier.confirm(&shown, &composed(9, second)));
+        assert!(!barrier.confirm(&shown, &epoch_reply(first)));
+        assert!(barrier.confirm(&shown, &epoch_reply(second)));
+        assert!(!barrier.confirm(&shown, &epoch_reply(second)));
     }
 
     #[tokio::test]
@@ -1671,7 +1665,10 @@ mod tests {
         use tsumugi_protocol::Seq;
 
         // Older hosts fall back to a fresh watch when they cannot acknowledge a resume.
-        for version in [SPOKEN[0], *SPOKEN.last().unwrap()] {
+        for version in [
+            tsumugi_protocol::BOT_EDIT_CHECKED,
+            tsumugi_protocol::DISPLAY_WATCH_BARRIER,
+        ] {
             let (app, host) = tokio::io::duplex(16_384);
             let (read, requests) = tokio::io::split(app);
             let mut work = Work {
@@ -1735,7 +1732,7 @@ mod tests {
                     foreground: true,
                     revision: 2,
                 });
-                if version == SPOKEN[0] {
+                if version < tsumugi_protocol::DISPLAY_WATCH_BARRIER {
                     assert!(
                         requests.next().await.unwrap().is_none(),
                         "an older host gets a fresh stream"
@@ -1744,12 +1741,18 @@ mod tests {
                     return;
                 }
                 assert_eq!(take(requests.next().await.unwrap()), initial);
-                let Request::Compose { asked, .. } = take(requests.next().await.unwrap()) else {
+                let Request::Ask { asked, ask } = take(requests.next().await.unwrap()) else {
                     panic!("expected a barrier on the existing stream");
                 };
+                assert_eq!(*ask, Ask::MutationEpoch);
                 assert!(told.try_recv().is_err());
+                let catch_up: Event = patch(7).into();
                 events
-                    .write_all(encode(&composed(7, asked)).as_bytes())
+                    .write_all(encode(&catch_up).as_bytes())
+                    .await
+                    .unwrap();
+                events
+                    .write_all(encode(&epoch_reply(asked)).as_bytes())
                     .await
                     .unwrap();
                 assert_eq!(told.recv().await, Some((2, Some(Seq(7)))));
