@@ -43,6 +43,12 @@ before roles have none and work as they did.
 Changing a bot's role changes only the label kept with it, never its
 `SOUL.md`. The role is shown wherever bots are listed.
 
+## Editing a bot
+
+Editing a bot can change its name, description, role, Agent and Model. The
+Agent and Model can each be restored to Default. An edit to the role leaves
+the bot's soul and memory files intact.
+
 ## What a bot is told
 
 Every session started as a bot is told first its soul, then the first lines
@@ -564,6 +570,9 @@ claiming a review or lost confirmation, check its Home Chat and the
 `pending` output before deciding whether to prompt the bot again.
 
 ## Tests
+
+- a checked edit keeps the bot intact when its project was archived, the bot was removed or its basics changed while the editor was open
+- a checked edit leaves an unchanged profile or role in place even if it is no longer offered
 
 - a bot chat tick is delivered once and names the schedule and its journal
 - a bot task schedule queues only one unfinished bot led project task
