@@ -571,7 +571,8 @@ on the same machine and Android default network. It pauses foreground reads
 while away and restores the views on return. On a healthy retained stream, the
 app catches up through patches. An expired or lost connection, a changed
 machine or network, or a stream that cannot confirm it has caught up requires
-fresh work. While disconnected, the app shows the work it last received and
+fresh work. On older work hosts, the display reconnects on return to confirm
+the latest work with a fresh snapshot. While disconnected, the app shows the work it last received and
 how long ago that was. Sending is available once the foreground view is
 current.
 
@@ -673,6 +674,7 @@ using the same signing key to begin receiving updates.
 - a suspended display drops heavy sight and restores the requested views
 - the retained stream confirms its ordered patches before sending is allowed
 - a sequence gap requests a snapshot and a silent stream falls back to reconnecting
+- an older work host starts a fresh watch before actions become available again
 
 - a completed sign-in clears the challenge and stops polling the attempt
 - a sign-in for a previous machine or a previous attempt cannot update the current dialog
