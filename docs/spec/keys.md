@@ -80,6 +80,13 @@ the row of the session the focused window shows
 ([the tree](tree.md#going-to-a-session-or-starting-one),
 [Agents](agents-panel.md)).
 
+With a local issue at the cursor, Space toggles its checkbox. In the Local
+Issues sheet, focus the issue list and move its cursor with `j` and `k`. In
+either list, `*` selects the visible issues in the current group,
+Escape clears the selection first, and F2 opens its actions. The action
+choices and confirmation use the dialog's own controls. F2 in the new-issue
+form focuses the issue list.
+
 Keys go where the mode chip at the bottom left says, whatever in the window a
 click or macOS left focused, but for a text field being typed in that is
 shown: the filter, a name being typed, the picker's query. When the window is

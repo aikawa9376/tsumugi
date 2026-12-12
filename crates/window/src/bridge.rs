@@ -122,6 +122,8 @@ pub(crate) struct AppCtx {
     pub(crate) readings: Signal<Readings>,
     pub(crate) content: Signal<ContentView>,
     pub(crate) tree: Signal<TreeView>,
+    pub(crate) bulk_tree: Signal<crate::bulk_issues::Selection>,
+    pub(crate) bulk_issues: Signal<Option<crate::bulk_issues::DialogState>>,
     pub(crate) sidebar: Signal<tsumugi_core::sidebar::Sidebar>,
     pub(crate) board: Signal<tsumugi_core::board::BoardView>,
     pub(crate) ai: Signal<tsumugi_core::ai::AiView>,
@@ -281,6 +283,8 @@ pub(crate) fn use_app() -> AppCtx {
             readings: Signal::new(view.hosts.readings()),
             content: Signal::new(view.content.clone()),
             tree: Signal::new(view.tree.clone()),
+            bulk_tree: Signal::new(Default::default()),
+            bulk_issues: Signal::new(None),
             sidebar: Signal::new(view.sidebar.clone()),
             board: Signal::new(view.board.clone()),
             ai: Signal::new(view.ai.clone()),
@@ -472,6 +476,7 @@ impl AppCtx {
         self.links.peek().of(environment).clone()
     }
 
+    /// A scoped operation must reach the host named by its environment.
     pub(crate) fn exact_link(&self, environment: &EnvironmentId) -> Option<Rc<Link>> {
         self.links.peek().get(environment).cloned()
     }
@@ -700,6 +705,17 @@ impl AppCtx {
         set_changed(self.config, &view.config);
         crate::feed::publish(&self.settings_config(&view));
         self.publish_hosts(&view.hosts);
+        if !self.bulk_tree.peek().is_empty() {
+            let before =
+                tsumugi_core::content::shown_environment_of(&self.content.peek(), &view.hosts);
+            let now = tsumugi_core::content::shown_environment_of(&view.content, &view.hosts);
+            let mut selection = self.bulk_tree;
+            if before != now || view.overlays.local_issues.is_some() {
+                selection.write().clear();
+            } else if *self.tree.peek() != view.tree {
+                crate::bulk_issues::tree_rows(&view.tree, &view.hosts).reconcile(selection);
+            }
+        }
         set_changed(self.content, &view.content);
         set_changed(self.tree, &view.tree);
         set_changed(self.sidebar, &view.sidebar);

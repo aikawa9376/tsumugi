@@ -106,9 +106,9 @@ const optionIsAlt = () => {
 // to choose from, shown. A field hidden, gone or read-only would hold the keys
 // without using them; taking focus from a list closes it as it opens.
 const typesIn = (a) => (a instanceof HTMLInputElement || a instanceof HTMLTextAreaElement || a instanceof HTMLSelectElement)
-  && a !== t && a.isConnected && !a.readOnly && !a.disabled && a.getClientRects().length > 0;
+  && a !== t && !a.hasAttribute('data-tree-issue-checkbox') && a.isConnected && !a.readOnly && !a.disabled && a.getClientRects().length > 0;
 const panelControl = (a) => a instanceof Element && a.tagName === 'BUTTON' && a.isConnected
-  && !a.disabled && a.getClientRects().length > 0 && a.closest('.turn-snapshots');
+  && !a.disabled && a.getClientRects().length > 0 && a.closest('.turn-snapshots, .issue-selection-bar');
 const take = () => {
   if (!current()) return;
   const a = document.activeElement;

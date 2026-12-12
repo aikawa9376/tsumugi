@@ -91,6 +91,9 @@ impl Ui {
         {
             return;
         }
+        if app.bulk_issues.peek().is_some() {
+            return;
+        }
         // What is drawn over the window holds the keys while it is.
         if let Some(holder) = app.held().first().copied() {
             keys::trace(|| format!("to the {holder:?}"));
@@ -102,6 +105,9 @@ impl Ui {
             return;
         }
         let area = app.focus();
+        if area == Area::Sidebar && crate::bulk_issues::tree_key(app, &key) {
+            return;
+        }
         let probe = self.probe();
         keys::trace(|| format!("area={area:?} {probe:?}"));
         app.dispatch(Msg::Key {

@@ -20,9 +20,13 @@ pub(crate) fn TreePanel(
     waiting_keys: (Option<String>, Option<String>),
 ) -> Element {
     let app = use_context::<AppCtx>();
-    let (rows, waiting) = {
+    let (rows, waiting, bulk) = {
         let view = app.tree.read();
-        (view.rows().to_vec(), view.narrowed_waiting().to_vec())
+        (
+            view.rows().to_vec(),
+            view.narrowed_waiting().to_vec(),
+            crate::bulk_issues::tree_rows(&view, &app.hosts.read()),
+        )
     };
     // A new entry's name is typed first among the entries of its directory.
     let naming = app.overlays.read().naming.clone().map(|naming| {
@@ -39,12 +43,15 @@ pub(crate) fn TreePanel(
     let (waiting_prev, waiting_next) = waiting_keys;
     rsx! {
         div { class: "sidebar-tree-body",
+            if let Some(group) = bulk.group && !bulk.rows.is_empty() {
+                crate::bulk_issues::ActionsBar { group, rows: bulk.rows, selection: app.bulk_tree }
+            }
             div { class: "list-rows", style: "flex:1",
                 if empty {
                     ListRow { kind: "dim", "No sessions yet" }
                 }
                 for item in rows.into_iter().filter(|i| !matches!(i, Item::Waiting(_, _))) {
-                    TreeRow { key: "{item:?}", item: item.clone(), context, on }
+                    TreeRow { key: "{item:?}", bulk: bulk.items.get(&item).cloned(), item: item.clone(), context, on }
                     if let Some((under, naming, depth)) = naming.clone().filter(|(under, ..)| *under == item) {
                         NamingField { key: "naming-{under:?}", naming, depth }
                     }

@@ -72,3 +72,24 @@
 /* Starting an issue and taking it off the list show while the pointer is on the row or it is selected. */
 .list-row .local-issue-action { display: none; }
 .list-row:hover .local-issue-action, .list-row.selected .local-issue-action { display: inline-flex; }
+
+.issue-selection-bar, .issue-list-controls, .bulk-issue-options {
+    display: flex; align-items: center; flex-wrap: wrap; gap: 6px;
+}
+.issue-selection-bar { padding: 4px 8px; font-size: var(--ui-font-small); color: var(--text-2); }
+.issue-selection-bar .button, .issue-list-focus { min-height: 0; padding: 2px 6px; }
+.issue-selection-checkbox { flex: none; margin: 0 3px 0 0; accent-color: var(--focus-line); }
+.issue-list-controls { position: sticky; top: 0; z-index: 1; background: var(--panel); }
+.bulk-issue-sheet-row { display: flex; align-items: flex-start; gap: 5px; border-radius: 4px; }
+.bulk-issue-sheet-row > .local-issue { flex: 1; min-width: 0; }
+.bulk-issue-sheet-row > .issue-selection-checkbox { margin: 11px 0 0 5px; }
+.bulk-issue-sheet-row[data-issue-cursor] { outline: 1px solid var(--line-strong); outline-offset: -1px; }
+.issue-list-controls:focus-within ~ .local-issues-list .bulk-issue-sheet-row[data-issue-cursor] {
+    outline-color: var(--focus-line);
+}
+.bulk-issue-dialog { width: min(460px, calc(100vw - 32px)); }
+.bulk-issue-body { display: grid; gap: 10px; padding: 12px; max-height: 65vh; overflow: auto; }
+.bulk-issue-body:focus { outline: none; }
+.bulk-issue-body p, .bulk-issue-results { margin: 0; }
+.bulk-issue-results { padding-left: 20px; }
+.bulk-issue-bots .bulk-issue-options { margin-top: 4px; }

@@ -271,6 +271,12 @@ pub fn update(state: &mut ViewState, msg: Msg) -> Vec<Effect> {
             Vec::new()
         }
         Msg::RowClicked(item) => content::click_row(state, item),
+        Msg::TreeCursor(item) => {
+            if state.tree.rows().contains(&item) {
+                state.tree.selected = Some(item);
+            }
+            Vec::new()
+        }
         Msg::Window(action) if crate::floating::is_own(&action) => {
             crate::floating::act(state, action)
         }

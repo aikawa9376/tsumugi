@@ -254,6 +254,8 @@ pub enum Msg {
     },
     /// A row was clicked: it opens as `cursor.go` opens it.
     RowClicked(Item),
+    /// Move the tree cursor to a visible row without opening it.
+    TreeCursor(Item),
     /// A key or a menu asked the content to do this.
     Window(Action),
     /// A web link pressed in a conversation, a pull request, an issue or a

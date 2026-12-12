@@ -115,6 +115,25 @@ from its `+`, a pasted image or dropped files, and saving names them below
 the edited description the same way; what is attached is not kept once the
 edit ends.
 
+## Selecting several issues on desktop
+
+The tree and Local Issues sheet let you check visible local issues in one
+project or directory group at a time. The selection follows the issues as
+they move in the list and drops rows that leave the view. Opening a reference
+shows only that issue's details.
+
+**Ask a bot** opens a Home Chat and appends an editable request to its draft.
+A project offers its own bots, and a directory offers the work machine's
+project bots. **Copy numbers** copies the selected numbers in list order.
+
+**Hide**, **Priority**, **Done** and **Close** show what can change and why
+before confirmation. Hiding takes issues off the desktop and phone lists.
+Done records completion, and Close records abandonment. Both satisfy the
+prerequisite for issues that follow them. A batch reports each issue's
+outcome, including issues skipped and changes the work host could not
+confirm. Tsumugi sends each change at most once and stops the batch if the
+connection is lost.
+
 ## Trying an issue several ways
 
 An issue can be started as several attempts at once, to compare what
@@ -324,6 +343,11 @@ ends, but is itself never made to wait for a request already at work there.
   issues stay as text.
 - The window opens a reference with that issue selected, including an issue
   taken off the lists.
+- Desktop selection follows stable issue ids within one group and work
+  machine, drops filtered rows and excludes GitHub issues.
+- Copy and Home Chat drafts use the selected numbers once each in list order.
+- A batch uses the single-issue state rules, reports each outcome and leaves
+  unresolved changes for the user to check.
 - A priority is read back from its word, and sorts high first.
 - A task queued by an agent remembers the session that queued it, and its
   bot when that session is a bot's Home Chat.

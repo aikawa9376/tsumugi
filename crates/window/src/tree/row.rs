@@ -393,7 +393,12 @@ fn start_menu(app: AppCtx, item: Item) -> EventHandler<MouseEvent> {
 }
 
 #[component]
-pub(crate) fn TreeRow(item: Item, context: RowContext, on: RowEvents) -> Element {
+pub(crate) fn TreeRow(
+    item: Item,
+    context: RowContext,
+    on: RowEvents,
+    bulk: Option<(crate::bulk_issues::Group, crate::bulk_issues::Issue)>,
+) -> Element {
     let app = use_context::<AppCtx>();
     let focus = use_row_focus(app.tree, item.clone());
     let focus = focus.read();
@@ -1084,6 +1089,9 @@ pub(crate) fn TreeRow(item: Item, context: RowContext, on: RowEvents) -> Element
             title: row_title,
             onclick: move |_| on.onopen.call(here.clone()),
             oncontextmenu: menu_opener(app, target),
+            if let Some((group, issue)) = bulk {
+                {crate::bulk_issues::tree_checkbox(app, task_row.clone(), group, issue)}
+            }
             if let Some((g, icon, tip)) = glyph_class {
                 StateGlyph { class: g, icon, size: 13, title: tip }
             }

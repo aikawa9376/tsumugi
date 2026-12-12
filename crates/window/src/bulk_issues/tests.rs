@@ -1,0 +1,382 @@
+use std::cell::RefCell;
+
+use tsumugi_core::tree::nav::Item;
+use tsumugi_model::{EnvironmentId, Key, LocalIssueState as State, Priority};
+use tsumugi_protocol::{Answer, Ask};
+
+use crate::bulk_issues::{
+    Action, Group, Issue, KeyAction, Outcome, Plan, Scope, Selection, issue_item, key_action,
+    numbers,
+};
+
+fn environment(name: &str) -> EnvironmentId {
+    EnvironmentId::new(name)
+}
+
+fn project(machine: &str, id: &str) -> Group {
+    Group {
+        environment: environment(machine),
+        scope: Scope::Project(id.into()),
+    }
+}
+
+fn issue(number: u64, state: State) -> Issue {
+    Issue {
+        id: format!("id-{number}"),
+        number,
+        state,
+    }
+}
+
+#[test]
+fn selecting_all_then_toggling_one_keeps_two_in_visible_order() {
+    let rows = [
+        issue(206, State::Open),
+        issue(207, State::Open),
+        issue(211, State::Open),
+    ];
+    let group = project("work", "project");
+    let mut selection = Selection::default();
+    selection.select_all(&group, &rows);
+    selection.toggle(&group, &rows[1].id);
+    assert_eq!(numbers(&selection.ordered(&group, &rows)), "#206、#211");
+    selection.clear();
+    assert!(selection.ordered(&group, &rows).is_empty());
+}
+
+#[test]
+fn filtering_drops_the_row_and_reordering_or_relisting_preserves_the_remaining_ids() {
+    let a = issue(206, State::Open);
+    let b = issue(207, State::Open);
+    let c = issue(211, State::Open);
+    let group = project("work", "project");
+    let mut selection = Selection::default();
+    selection.select_all(&group, &[a.clone(), b.clone(), c.clone()]);
+    selection.reconcile(Some(&group), &[c.clone(), a.clone(), c.clone()]);
+    assert_eq!(
+        numbers(&selection.ordered(&group, &[c.clone(), a.clone(), b.clone(), c.clone()])),
+        "#211、#206"
+    );
+    assert_eq!(
+        numbers(&selection.ordered(&group, &[a, b, c])),
+        "#206、#211"
+    );
+}
+
+#[test]
+fn selecting_another_group_or_machine_replaces_the_old_group_even_with_the_same_id() {
+    let rows = [issue(206, State::Open), issue(207, State::Open)];
+    let group = project("work", "project");
+    let other = project("work", "another");
+    let remote = project("elsewhere", "another");
+    let mut selection = Selection::default();
+    selection.select_all(&group, &rows);
+    selection.toggle(&other, &rows[0].id);
+    assert!(selection.ordered(&group, &rows).is_empty());
+    assert_eq!(numbers(&selection.ordered(&other, &rows)), "#206");
+    selection.reconcile(Some(&remote), &rows);
+    assert!(selection.ordered(&remote, &rows).is_empty());
+    assert!(selection.ordered(&other, &rows).is_empty());
+}
+
+#[test]
+fn github_issues_with_the_same_number_offer_no_bulk_selection() {
+    use tsumugi_model::github::Listing;
+    let work = environment("work");
+    assert_eq!(
+        issue_item(&Item::GitHubItem(
+            work.clone(),
+            "/repo".into(),
+            Listing::Issues,
+            206
+        )),
+        None
+    );
+    assert_eq!(
+        issue_item(&Item::LocalIssue(
+            work.clone(),
+            "/repo".into(),
+            "stable".into()
+        )),
+        Some("stable")
+    );
+    assert_eq!(
+        issue_item(&Item::Task(work, "stable".into())),
+        Some("stable")
+    );
+}
+
+#[test]
+fn selection_keys_leave_tree_movement_editing_and_empty_escape_to_their_normal_routes() {
+    let key =
+        |name, list, group, row, selected| key_action(&Key::new(name), list, group, row, selected);
+    assert_eq!(key("j", false, true, true, true), None);
+    assert_eq!(key("j", true, true, true, true), Some(KeyAction::Next));
+    assert_eq!(key(" ", false, true, false, true), None);
+    assert_eq!(key(" ", false, true, true, false), Some(KeyAction::Toggle));
+    assert_eq!(key("*", false, true, false, false), Some(KeyAction::All));
+    assert_eq!(key("Escape", false, true, true, false), None);
+    assert_eq!(
+        key("Escape", true, true, true, true),
+        Some(KeyAction::Clear)
+    );
+    assert_eq!(key("F2", false, true, true, true), Some(KeyAction::Menu));
+    assert_eq!(key("F2", false, true, true, false), None);
+    assert_eq!(key("Enter", false, true, true, true), None);
+    let mut modified = Key::new(" ");
+    modified.ctrl = true;
+    assert_eq!(key_action(&modified, false, true, true, true), None);
+}
+
+#[test]
+fn a_preview_uses_the_state_rules_of_each_single_operation() {
+    let rows: Vec<_> = State::ALL
+        .into_iter()
+        .enumerate()
+        .map(|(n, state)| issue(n as u64 + 1, state))
+        .collect();
+    let eligible = |action| Plan::new(action, rows.clone()).eligible();
+    assert_eq!(eligible(Action::Hide), 6);
+    assert_eq!(eligible(Action::Done), 4);
+    assert_eq!(eligible(Action::Close), 4);
+    assert_eq!(eligible(Action::Priority(Priority::High)), 9);
+    assert!(matches!(
+        Action::Priority(Priority::High).ask("stable".into()),
+        Ask::OrderLocalIssue { id, priority: Some(Priority::High), after: None } if id == "stable"
+    ));
+}
+
+#[tokio::test]
+async fn a_batch_reports_state_changes_and_partial_success_then_stops_after_unknown() {
+    let rows = [
+        issue(1, State::Open),
+        issue(2, State::Running),
+        issue(3, State::Queued),
+        issue(4, State::Failed),
+        issue(5, State::Cancelled),
+    ];
+    let sent = RefCell::new(Vec::new());
+    let results = Plan::new(Action::Done, rows.to_vec())
+        .run(|ask| {
+            let Ask::DoneLocalIssue { id } = ask else {
+                panic!("{ask:?}")
+            };
+            let answer = match id.as_str() {
+                "id-1" => Answer::Done,
+                "id-3" => Answer::Failed {
+                    text: "Now running".into(),
+                },
+                "id-4" => Answer::Unconfirmed {
+                    text: "Connection lost".into(),
+                },
+                _ => panic!("unexpected send"),
+            };
+            sent.borrow_mut().push(id);
+            std::future::ready(Some(answer))
+        })
+        .await;
+    assert_eq!(sent.into_inner(), ["id-1", "id-3", "id-4"]);
+    assert!(matches!(results[0].1, Outcome::Succeeded));
+    assert!(matches!(results[1].1, Outcome::Skipped(_)));
+    assert!(matches!(&results[2].1, Outcome::Failed(text) if text == "Now running"));
+    assert!(matches!(results[3].1, Outcome::Unknown(_)));
+    assert!(matches!(results[4].1, Outcome::Skipped(_)));
+}
+
+#[tokio::test]
+async fn disconnect_before_send_skips_the_remaining_rows_without_an_unknown_outcome() {
+    let rows = [issue(1, State::Open), issue(2, State::Open)];
+    let mut calls = 0;
+    let results = Plan::new(Action::Close, rows.to_vec())
+        .run(|_| {
+            calls += 1;
+            std::future::ready(None)
+        })
+        .await;
+    assert_eq!(calls, 1);
+    assert!(
+        results
+            .iter()
+            .all(|(_, result)| matches!(result, Outcome::Skipped(_)))
+    );
+}
+
+fn local(number: u64, state: State, project: Option<&str>, dir: &str) -> tsumugi_model::LocalIssue {
+    tsumugi_model::LocalIssue {
+        id: format!("id-{number}"),
+        number,
+        dir: dir.into(),
+        title: format!("Issue {number}"),
+        body: String::new(),
+        state,
+        record: None,
+        session: None,
+        error: None,
+        schedule: None,
+        attempts: Vec::new(),
+        project: project.map(str::to_owned),
+        members: Vec::new(),
+        priority: Priority::Normal,
+        after: Vec::new(),
+        bot: None,
+        hidden: false,
+        requester: None,
+    }
+}
+
+#[test]
+fn the_sheet_groups_project_tasks_and_directory_issues_even_when_the_list_interleaves_them() {
+    use crate::bulk_issues::SheetList;
+
+    let machine = environment("work");
+    let issues = [
+        local(1, State::Open, Some("project"), "/repo"),
+        local(2, State::Open, None, "/repo"),
+        local(3, State::Open, Some("project"), "/else"),
+        local(4, State::Open, None, "/repo/sub"),
+        local(5, State::Open, None, "/repo"),
+    ];
+    let mut issues = issues;
+    let mut selection = Selection::default();
+    let project = SheetList::new(&machine, None, &issues);
+    let project_group = project.group.unwrap();
+    selection.select_all(&project_group, &project.rows);
+    assert_eq!(
+        numbers(&selection.ordered(&project_group, &project.rows)),
+        "#1、#3"
+    );
+
+    let directory = SheetList::new(&machine, Some("id-2".into()), &issues);
+    let group = directory.group.unwrap();
+    selection.reconcile(Some(&group), &directory.rows);
+    assert!(selection.is_empty());
+    selection.select_all(&group, &directory.rows);
+    assert_eq!(
+        numbers(&selection.ordered(&group, &directory.rows)),
+        "#2、#5"
+    );
+
+    issues[4].hidden = true;
+    let hidden = SheetList::new(&machine, Some("id-2".into()), &issues);
+    selection.reconcile(hidden.group.as_ref(), &hidden.rows);
+    issues[4].hidden = false;
+    let relisted = SheetList::new(&machine, Some("id-2".into()), &issues);
+    assert_eq!(numbers(&selection.ordered(&group, &relisted.rows)), "#2");
+}
+
+#[test]
+fn the_preview_reads_current_states_and_leaves_hidden_and_removed_issues_out() {
+    let mut plan = Plan::new(
+        Action::Hide,
+        (1..=4).map(|n| issue(n, State::Open)).collect(),
+    );
+    let mut hidden = local(3, State::Open, None, "/repo");
+    hidden.hidden = true;
+    plan.refresh(&[
+        local(1, State::Running, None, "/repo"),
+        local(2, State::Done, None, "/repo"),
+        hidden,
+    ]);
+    assert_eq!(plan.eligible(), 1);
+    assert_eq!(plan.rows[0].0.state, State::Running);
+    assert!(plan.rows[0].1.as_ref().unwrap().contains("running"));
+    assert!(plan.rows[2].1.as_ref().unwrap().contains("hidden"));
+    assert!(plan.rows[3].1.as_ref().unwrap().contains("no longer"));
+}
+
+#[test]
+fn project_bot_choices_stay_in_the_project_and_directory_choices_span_the_machine() {
+    use tsumugi_model::testing::project as build_project;
+
+    let available = [
+        build_project("api", "API")
+            .bot("a", "API Bot", "/a")
+            .build(),
+        build_project("web", "Web")
+            .bot("w", "Web Bot", "/w")
+            .build(),
+        build_project("old", "Old")
+            .bot("o", "Old Bot", "/o")
+            .archived()
+            .build(),
+        build_project("empty", "Empty").build(),
+    ];
+    let ids = |group: Group| {
+        super::dialog::projects(&group, &available)
+            .map(|project| project.id.as_str())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(ids(project("work", "api")), ["api"]);
+    assert_eq!(
+        ids(Group {
+            environment: environment("work"),
+            scope: Scope::Directory("/repo".into())
+        }),
+        ["api", "web"]
+    );
+}
+
+#[test]
+fn a_home_chat_draft_uses_the_daemon_session_and_keeps_its_text_and_attachments_when_unfocused() {
+    use tsumugi_core::{
+        content::Tab,
+        prompt::{drafts::Drafts, images::Attachments},
+    };
+    use tsumugi_model::testing::{project, session, tree};
+
+    let machine = environment("work");
+    let bot = project("api", "API")
+        .bot("a", "API Bot", "/bot")
+        .build()
+        .bots
+        .remove(0);
+    let tree = tree()
+        .session(
+            session("terminal-id")
+                .cwd("/bot")
+                .session_id("conversation-id"),
+        )
+        .session(session("unrelated").cwd("/else"))
+        .build();
+    let chat = super::dialog::home_tab(&machine, &tree, &bot, "terminal-id");
+    assert_eq!(
+        chat,
+        Some(Tab::Session(machine.clone(), "terminal-id".into()))
+    );
+    assert_eq!(
+        super::dialog::home_tab(&machine, &tree, &bot, "conversation-id"),
+        None
+    );
+    assert_eq!(
+        super::dialog::home_tab(&machine, &tree, &bot, "unrelated"),
+        None
+    );
+
+    let other = Some(Tab::Session(environment("elsewhere"), "terminal-id".into()));
+    let mut drafts = Drafts::default();
+    let mut images = Attachments::default();
+    drafts.show(chat.clone(), String::new());
+    images.show(chat.clone());
+    images.add(vec!["existing.png".into()]);
+    drafts.show(other.clone(), "Existing chat draft".into());
+    images.show(other.clone());
+    assert!(!drafts.add(
+        &chat,
+        &[super::draft_text(&[
+            issue(206, State::Open),
+            issue(207, State::Open),
+            issue(206, State::Open),
+            issue(211, State::Open),
+        ])]
+    ));
+    assert_eq!(
+        drafts.show(chat.clone(), "Other draft".into()).as_deref(),
+        Some("Existing chat draft\n#206、#207、#211 を進めてください。")
+    );
+    images.show(chat);
+    assert_eq!(images.current(), [std::path::PathBuf::from("existing.png")]);
+    assert_eq!(
+        drafts.show(other, String::new()).as_deref(),
+        Some("Other draft")
+    );
+}

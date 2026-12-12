@@ -547,6 +547,21 @@ pub fn with_making(
     out
 }
 
+/// The workspace with the nearest checkout containing a local issue.
+pub fn issue_workspace<'a>(tree: &'a Tree, dir: &Path) -> Option<&'a Path> {
+    tree.workspaces
+        .iter()
+        .flat_map(|workspace| {
+            workspace
+                .worktrees
+                .iter()
+                .map(move |w| (&workspace.root, &w.worktree.path))
+        })
+        .filter(|(_, path)| dir.starts_with(path))
+        .max_by_key(|(_, path)| path.components().count())
+        .map(|(root, _)| root.as_path())
+}
+
 /// Local issues belong to the workspace with the nearest containing checkout.
 pub fn issues_in<'a>(
     tree: &Tree,
@@ -556,19 +571,7 @@ pub fn issues_in<'a>(
     let mut here: Vec<_> = issues
         .iter()
         .filter(|issue| !issue.hidden)
-        .filter(|issue| {
-            tree.workspaces
-                .iter()
-                .flat_map(|workspace| {
-                    workspace
-                        .worktrees
-                        .iter()
-                        .map(move |w| (&workspace.root, &w.worktree.path))
-                })
-                .filter(|(_, path)| issue.dir.starts_with(path))
-                .max_by_key(|(_, path)| path.components().count())
-                .is_some_and(|(owner, _)| owner == root)
-        })
+        .filter(|issue| issue_workspace(tree, &issue.dir) == Some(root))
         .collect();
     // Higher priorities first; the sort keeps the order of saving within one.
     here.sort_by_key(|issue| issue.priority);
