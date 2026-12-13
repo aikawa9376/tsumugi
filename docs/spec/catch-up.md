@@ -26,3 +26,38 @@ discarded unacknowledged history, if any. An empty snapshot is a successful
 read. Read and acknowledgment failures are reported to the client. Catch Up
 uses the facts the host already observes and consults no external service to
 read a snapshot.
+
+Open Catch Up from the desktop Session menu or from Overview on Android. The
+view names the selected work machine and dates the snapshot, its coverage
+period and any missing history. It keeps the last fetched snapshot while the
+connection is down. Refresh to review current activity after reconnecting.
+Acknowledgment is available for a current snapshot and covers all projects
+on the selected host.
+
+Questions open the existing conversation. Issues and project tasks open
+their details even when hidden from the lists. Pull requests use the link the
+host observed. A standalone failure stays visible if its session has ended.
+Acknowledgment leaves notices, session and issue read state, and current
+questions in place.
+
+See [keyboard shortcuts](reference/keys.md) for the desktop controls.
+
+## Tests
+
+- `catch_up_dates_the_review_period_without_rewriting_it_for_an_older_acknowledgment`
+- `catch_up_migrates_an_existing_checkpoint_without_inventing_its_confirmation_time`
+- `catch_up_checks_the_ask_connections_exact_capability_before_journaling`
+- `catch_up_reads_only_on_the_supported_connection_it_started_on`
+- `catch_up_checks_the_actual_asks_welcome_and_exact_capability`
+- `catch_up_preserves_the_selected_host_and_opens_the_live_session_by_id`
+- `catch_up_opens_a_hidden_done_task_by_id_from_the_keyboard`
+- `catch_up_initial_unsupported_empty_and_failed_reads_have_distinct_states`
+- `catch_up_acknowledges_only_the_displayed_boundary_and_retains_questions`
+- `catch_up_keeps_its_cache_and_rejects_an_ack_from_a_lost_connection`
+- `catch_up_reopens_offline_with_the_cached_snapshot_for_the_same_environment`
+- `catch_up_rejects_a_confirmation_from_an_older_rendered_snapshot`
+- `confirmationUsesOnlyTheDisplayedBoundaryAndPreservesQuestions`
+- `disconnectionRetainsTheSnapshotAndRequiresRefreshBeforeAnotherAcknowledgment`
+- `anEarlierRenderedBoundaryCannotConfirmANewerSnapshot`
+- `unsupportedEmptyAndFailedReadsStayDistinct`
+- `routesAnIssueByIdAndAQuestionToTheConversationPage`

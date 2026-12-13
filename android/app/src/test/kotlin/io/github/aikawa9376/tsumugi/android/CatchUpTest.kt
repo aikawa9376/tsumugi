@@ -1,0 +1,75 @@
+package io.github.aikawa9376.tsumugi.android
+
+import io.github.aikawa9376.tsumugi.core.CatchUpEvent
+import io.github.aikawa9376.tsumugi.core.CatchUpEventKind
+import io.github.aikawa9376.tsumugi.core.CatchUpGroup
+import io.github.aikawa9376.tsumugi.core.CatchUpQuestion
+import io.github.aikawa9376.tsumugi.core.CatchUpSnapshot
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Test
+
+class CatchUpTest {
+    private val source = CatchUpSource("machine", 1, "connection")
+    private val event = CatchUpEvent(
+        7uL, 20uL, CatchUpEventKind.TASK_FAILED, "#206 Catch Up", "failed", "done",
+        "hidden-issue", null, null, null,
+    )
+    private val question = CatchUpQuestion("session-id", "Question", "waiting for input")
+    private val snapshot = CatchUpSnapshot(
+        2uL, 7uL, 1uL, 2uL, 20uL, null, null,
+        listOf(CatchUpGroup(null, "Other work", listOf(question), listOf(event))),
+    )
+    private val ready = CatchUpState().beginRead(source).read(snapshot, 100)
+
+    @Test fun confirmationUsesOnlyTheDisplayedBoundaryAndPreservesQuestions() {
+        val pending = ready.beginAck(source, 7uL)
+        assertEquals(7uL, pending.ackBoundary(source))
+        val finished = pending.acknowledged(7uL, 8uL)
+        assertEquals(CatchUpStatus.Confirmed(more = true), finished.status)
+        val group = requireNotNull(finished.snapshot).groups.single()
+        assertEquals(emptyList<CatchUpEvent>(), group.events)
+        assertEquals(listOf(question), group.questions)
+    }
+
+    @Test fun disconnectionRetainsTheSnapshotAndRequiresRefreshBeforeAnotherAcknowledgment() {
+        val pending = ready.beginAck(source, 7uL)
+        val disconnected = pending.connection(null)
+        assertEquals(snapshot, disconnected.snapshot)
+        assertEquals(100L, disconnected.lastFetchMs)
+        assertEquals(CatchUpStatus.Failed("The connection changed before acknowledgment was confirmed."), disconnected.status)
+        assertNull(disconnected.ackBoundary(source))
+        assertEquals(disconnected, disconnected.acknowledged(7uL, 7uL))
+        assertNull(disconnected.ackBoundary(source.copy(generation = "replacement")))
+        assertNull(pending.ackBoundary(source.copy(machine = "other machine")))
+    }
+
+    @Test fun anEarlierRenderedBoundaryCannotConfirmANewerSnapshot() {
+        val refreshed = ready.beginRead(source).read(snapshot.copy(through = 8uL), 200)
+        assertNull(refreshed.beginAck(source, 7uL).ackBoundary(source))
+        assertEquals(8uL, refreshed.beginAck(source, 8uL).ackBoundary(source))
+    }
+
+    @Test fun unsupportedEmptyAndFailedReadsStayDistinct() {
+        assertEquals(CatchUpStatus.Initial, CatchUpState().status)
+        val asking = CatchUpState().beginRead(source)
+        assertEquals(CatchUpStatus.Loading, asking.status)
+        assertEquals(CatchUpStatus.Unsupported, asking.read(null, 100).status)
+        val empty = asking.read(snapshot.copy(through = 2uL, groups = emptyList()), 100)
+        assertEquals(CatchUpStatus.Ready, empty.status)
+        assertNull(empty.confirmation(source))
+        val failed = empty.beginRead(source).failed("Read failed")
+        assertEquals(CatchUpStatus.Failed("Read failed"), failed.status)
+        assertEquals(100L, failed.lastFetchMs)
+    }
+
+    @Test fun routesAnIssueByIdAndAQuestionToTheConversationPage() {
+        assertEquals(CatchUpDestination.Issue("hidden-issue"), event.destination(emptyList()))
+        val destination = question.destination(source.machine)
+        assertEquals(SessionKey("machine", "session-id"), destination.session)
+        assertEquals(DetailPage.Conversation, destination.page)
+        assertEquals(CatchUpDestination.Pull("https://example.org/pull/2"), event.copy(
+            issue = null, url = "https://example.org/pull/2",
+        ).destination(emptyList()))
+    }
+}

@@ -67,6 +67,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.selected
@@ -131,6 +132,7 @@ internal fun WorkScreen(
     botEditorActions: BotEditorActions,
     feedbackActions: PullFeedbackActions,
     usageActions: UsageActions,
+    catchUpActions: CatchUpActions,
     issueActions: IssueActions,
     onDraft: (SessionKey, String) -> Unit,
     onPickImage: (SessionKey, ImageSource) -> Unit,
@@ -167,6 +169,8 @@ internal fun WorkScreen(
     }
     var view by rememberSaveable(machine.key) { mutableStateOf(WorkView.Sessions) }
     var asking by remember(machine.key) { mutableStateOf<Pair<IssueGroup, IssueEntry>?>(null) }
+    var catchUpQuestion by remember(machine.key) { mutableStateOf<CatchUpDestination.Question?>(null) }
+    val uri = LocalUriHandler.current
     val paneState = rememberSaveableStateHolder()
     val focus = LocalFocusManager.current
     val open = { session: SessionKey? ->
@@ -199,7 +203,9 @@ internal fun WorkScreen(
         }
     }
     BackHandler(enabled = drawer.isOpen) { scope.launch { drawer.close() } }
-    BackHandler(enabled = view != WorkView.Sessions && !drawer.isOpen) { view = WorkView.Sessions }
+    BackHandler(enabled = view != WorkView.Sessions && !drawer.isOpen) {
+        view = if (view == WorkView.CatchUp) WorkView.Overview else WorkView.Sessions
+    }
     BackHandler(enabled = selection != null && view == WorkView.Sessions && !drawer.isOpen) { open(null) }
     if (editBot == null && (choosingBot || asking != null)) {
         val about = asking
@@ -259,7 +265,27 @@ internal fun WorkScreen(
                             view = WorkView.Sessions
                             open(SessionKey(machine.key, session))
                         },
-                        usageActions, issueNavigation,
+                        usageActions, issueNavigation, catchUpActions,
+                        onCatchUp = { view = WorkView.CatchUp },
+                        onCatchUpDestination = { destination ->
+                            when (destination) {
+                                is CatchUpDestination.Question -> {
+                                    catchUpQuestion = destination
+                                    view = WorkView.Sessions
+                                    open(destination.session)
+                                }
+                                is CatchUpDestination.Session -> {
+                                    view = WorkView.Sessions
+                                    open(SessionKey(machine.key, destination.id))
+                                }
+                                is CatchUpDestination.Issue -> issueNavigation.show(destination.id)
+                                is CatchUpDestination.Pull -> {
+                                    runCatching { uri.openUri(destination.url) }
+                                }
+                            }
+                        },
+                        requestedPage = catchUpQuestion?.takeIf { it.session == selection }?.page,
+                        onPageOpened = { catchUpQuestion = null },
                         onOpenDrawer = { scope.launch { drawer.open() } },
                         onEdit, onBots = { choosingBot = true },
                         onDraft, onPickImage, onRemoveImage, onReplaceImage, onSend, onAllowAnotherSend, onChoose,
@@ -294,6 +320,11 @@ private fun WorkContent(
     onOpenSessionFromOverview: (String) -> Unit,
     usageActions: UsageActions,
     issueNavigation: IssueNavigator,
+    catchUpActions: CatchUpActions,
+    onCatchUp: () -> Unit,
+    onCatchUpDestination: (CatchUpDestination) -> Unit,
+    requestedPage: DetailPage?,
+    onPageOpened: () -> Unit,
     onOpenDrawer: () -> Unit,
     onEdit: (MachineEntry) -> Unit,
     onBots: () -> Unit,
@@ -348,7 +379,8 @@ private fun WorkContent(
                 UpdateLine(screen, onDownloadUpdate, onInstallUpdate)
                 if (screen.openingBot) LinearProgressIndicator(Modifier.fillMaxWidth())
                 when (view) {
-                    WorkView.Overview -> OverviewScreen(screen, usageActions, onOpenSessionFromOverview, Modifier.weight(1f).fillMaxWidth())
+                    WorkView.Overview -> OverviewScreen(screen, usageActions, onOpenSessionFromOverview, onCatchUp, Modifier.weight(1f).fillMaxWidth())
+                    WorkView.CatchUp -> CatchUpScreen(screen, machine, catchUpActions, onCatchUpDestination, Modifier.weight(1f).fillMaxWidth())
                     WorkView.Issues -> IssuesScreen(screen, issueNavigation, Modifier.weight(1f).fillMaxWidth())
                     WorkView.Sessions -> Row(Modifier.weight(1f).fillMaxWidth()) {
                         if (!detailsOnly) {
@@ -377,6 +409,8 @@ private fun WorkContent(
                                             screen = screen,
                                             session = selected,
                                             selection = selection,
+                                            requestedPage = requestedPage,
+                                            onPageOpened = onPageOpened,
                                             showTitle = split,
                                             modifier = Modifier.fillMaxSize(),
                                             onDraft = onDraft,

@@ -103,6 +103,7 @@ data class Screen(
     val botProjects: List<BotProject> = emptyList(),
     /** The issues, tasks and overview of the work last received. */
     val board: Board? = null,
+    val catchUp: Map<String, CatchUpState> = emptyMap(),
     /** What was written for issues not yet saved, by group. */
     val issueDrafts: IssueDrafts = IssueDrafts(),
     val agentLoginProfiles: List<AgentLoginProfile>? = null,
@@ -343,6 +344,7 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun Screen.disconnectDisplay() = copy(
+        catchUp = catchUp.mapValues { (_, review) -> review.connection(null) },
         standing = null,
         generation = null,
         reviewSupported = false,
@@ -484,6 +486,48 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
             it.showMachine(target.machine).copy(notificationOpen = navigation, pullComments = target.pull)
         }
         if (before.machine != target.machine) restartWatch()
+    }
+
+    internal val catchUpActions = CatchUpActions(::refreshCatchUp, ::acknowledgeCatchUp)
+
+    private fun refreshCatchUp(machine: String) {
+        val source = state.value.catchUpSource(machine) ?: return
+        requestCatchUp(source, displayedThrough = null)
+    }
+
+    private fun acknowledgeCatchUp(source: CatchUpSource, through: ULong) = requestCatchUp(source, through)
+
+    private fun requestCatchUp(source: CatchUpSource, displayedThrough: ULong?) {
+        val before = state.value
+        val machine = source.machine
+        if (before.catchUpSource(machine) != source) return
+        val watch = watching ?: return
+        val review = (before.catchUp[machine] ?: CatchUpState()).connection(source)
+        if (!review.canRefresh()) return
+        val pending = if (displayedThrough == null) review.beginRead(source) else review.beginAck(source, displayedThrough)
+        if (displayedThrough != null && pending.ackBoundary(source) != displayedThrough) return
+        state.update { it.copy(catchUp = it.catchUp + (machine to pending)) }
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    if (displayedThrough == null) {
+                        pending.read(phone.readCatchUp(watch, source.generation), System.currentTimeMillis())
+                    } else {
+                        val confirmed = phone.acknowledgeCatchUp(watch, source.generation, displayedThrough)
+                        if (confirmed == null) pending.copy(status = CatchUpStatus.Unsupported)
+                        else pending.acknowledged(confirmed.checkpoint, confirmed.through)
+                    }
+                }
+            }
+            state.update { current ->
+                if (watching !== watch || current.catchUpSource(machine) != source || current.catchUp[machine] !== pending) {
+                    current
+                } else {
+                    val finished = result.getOrElse { pending.failed(it.message ?: "Catch Up failed.") }
+                    current.copy(catchUp = current.catchUp + (machine to finished))
+                }
+            }
+        }
     }
 
     internal suspend fun readPullFeedback(pull: PullRequest): Result<PullFeedback> {
@@ -678,6 +722,7 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
                     val connectionChanged = (it.standing == Standing.Live) != live
                     it.copy(
                         standing = standing,
+                        catchUp = if (live) it.catchUp else it.catchUp.mapValues { (_, review) -> review.connection(null) },
                         generation = it.generation.takeIf { live },
                         machines = currentMachines ?: it.machines,
                         promptPickerRevision = if (connectionChanged) it.promptPickerRevision + 1 else it.promptPickerRevision,
