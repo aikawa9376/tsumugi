@@ -25,4 +25,3 @@ user reviewed.
 
 - A later review on another client starts from the shared checkpoint.
 - Work that arrives after the snapshot remains for a later review.
-
