@@ -1,8 +1,10 @@
 use std::collections::BTreeMap;
 use std::path::Path;
+use std::time::Instant;
 
-use rusqlite::params;
+use rusqlite::{Transaction, TransactionBehavior, params};
 use tsumugi_model::github::{LinkedPull, PullKey};
+use tsumugi_model::time::now_ms;
 
 use super::{Error, Result, Store};
 
@@ -34,7 +36,8 @@ impl Store {
     ) -> Result<()> {
         let number = i64::try_from(link.key.number).map_err(Error::storage)?;
         let stage = serde_json::to_string(&link.stage).map_err(Error::storage)?;
-        self.connection.execute(
+        let tx = Transaction::new_unchecked(&self.connection, TransactionBehavior::Immediate)?;
+        tx.execute(
             "INSERT INTO linked_pulls
              (issue, repository, number, primary_path, branch, head_commit, title, url, stage, stale)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
@@ -43,6 +46,10 @@ impl Store {
                title = excluded.title, url = excluded.url, stage = excluded.stage, stale = excluded.stale",
             params![issue, link.key.repository, number, primary.to_string_lossy(), branch, commit, link.title, link.url, stage, link.stale],
         )?;
+        if !link.stale && link.stage.is_some() {
+            super::catch_up::observe_pull(&tx, &link.key, Some(link), Instant::now(), now_ms())?;
+        }
+        tx.commit()?;
         Ok(())
     }
 
@@ -85,30 +92,27 @@ impl Store {
             .collect::<std::result::Result<_, _>>()?)
     }
 
-    pub(crate) fn refresh_linked_pull(
+    pub(crate) fn observe_linked_pull(
         &self,
         key: &PullKey,
         read: Option<&LinkedPull>,
+        started: Instant,
+        finished_ms: u64,
     ) -> Result<bool> {
-        let number = i64::try_from(key.number).map_err(Error::storage)?;
-        let changed = match read {
-            Some(link) => {
-                let stage = serde_json::to_string(&link.stage).map_err(Error::storage)?;
-                self.connection.execute(
-                    "UPDATE linked_pulls SET title = ?3, url = ?4, stage = ?5, stale = 0
-                     WHERE repository = ?1 COLLATE NOCASE AND number = ?2
-                       AND (title IS NOT ?3 OR url IS NOT ?4 OR stage IS NOT ?5 OR stale != 0)",
-                    params![key.repository, number, link.title, link.url, stage],
-                )?
-            }
-            None => {
-                self.connection.execute(
-                    "UPDATE linked_pulls SET stale = 1 WHERE repository = ?1 COLLATE NOCASE AND number = ?2 AND stale = 0",
-                    params![key.repository, number],
-                )?
-            }
-        };
-        Ok(changed > 0)
+        self.observe_linked_pulls([(key, read, started, finished_ms)])
+    }
+
+    pub(crate) fn observe_linked_pulls<'a>(
+        &self,
+        reads: impl IntoIterator<Item = (&'a PullKey, Option<&'a LinkedPull>, Instant, u64)>,
+    ) -> Result<bool> {
+        let tx = Transaction::new_unchecked(&self.connection, TransactionBehavior::Immediate)?;
+        let mut changed = false;
+        for (key, read, started, finished_ms) in reads {
+            changed |= super::catch_up::observe_pull(&tx, key, read, started, finished_ms)?;
+        }
+        tx.commit()?;
+        Ok(changed)
     }
 }
 
@@ -164,12 +168,16 @@ mod tests {
                 .unwrap(),
             ["abc"]
         );
-        store.refresh_linked_pull(&link.key, None).unwrap();
+        store
+            .observe_linked_pull(&link.key, None, Instant::now(), now_ms())
+            .unwrap();
         link.stale = true;
         assert_eq!(store.linked_pulls().unwrap()[&id], [link.clone()]);
         link.stage = Some(PullStage::Merged);
         link.stale = false;
-        store.refresh_linked_pull(&link.key, Some(&link)).unwrap();
+        store
+            .observe_linked_pull(&link.key, Some(&link), Instant::now(), now_ms())
+            .unwrap();
         assert_eq!(store.linked_pulls().unwrap()[&id], [link]);
         assert_eq!(
             store.local_issues().unwrap()[0].state,

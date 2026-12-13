@@ -1119,6 +1119,74 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn catch_up_requires_both_peers_to_advertise_54_even_after_agreeing_on_57() {
+        use tsumugi_protocol::{CATCH_UP, TASK_OVERLAPS};
+
+        for (host_has_it, client_has_it) in [(false, true), (true, false), (true, true)] {
+            let dir = short_dir();
+            let socket = dir.path().join("catch-up.sock");
+            let listener = bind_private(&socket).unwrap();
+            let server = tokio::spawn(async move {
+                let stream = listener.accept().await.unwrap();
+                let (stop, _) = tokio::sync::mpsc::channel(1);
+                let versions = if host_has_it {
+                    vec![CATCH_UP.0, TASK_OVERLAPS.0]
+                } else {
+                    vec![TASK_OVERLAPS.0]
+                };
+                served()
+                    .connection(stream, &hello_of("test", &versions), stop)
+                    .await;
+            });
+            let (mut peer, hello) = Peer::connect(&socket).await;
+            let versions = if client_has_it {
+                vec![CATCH_UP, TASK_OVERLAPS]
+            } else {
+                vec![TASK_OVERLAPS]
+            };
+            peer.ask(&Request::Hello { versions }).await;
+            assert_eq!(
+                peer.told().await,
+                Event::Welcome {
+                    version: TASK_OVERLAPS
+                }
+            );
+            assert!(matches!(peer.told().await, Event::Snapshot(_)));
+            assert_eq!(hello.supports_catch_up(TASK_OVERLAPS), host_has_it);
+
+            // An old client keeps using its normal asks after greeting.
+            peer.ask(&Request::Ask {
+                asked: 1,
+                ask: Box::new(Ask::TerminalHost),
+            })
+            .await;
+            assert_eq!(
+                peer.told().await,
+                Event::Answer {
+                    asked: 1,
+                    answer: Answer::Done
+                }
+            );
+
+            peer.ask(&Request::Ask {
+                asked: 2,
+                ask: Box::new(Ask::ReadCatchUp),
+            })
+            .await;
+            let Event::Answer { asked: 2, answer } = peer.told().await else {
+                panic!("no answer to Catch Up");
+            };
+            if host_has_it && client_has_it {
+                assert_eq!(answer, Answer::Done);
+            } else {
+                assert!(matches!(answer, Answer::Failed { text } if text.contains("Catch Up")));
+            }
+            drop(peer);
+            server.await.unwrap();
+        }
+    }
+
+    #[tokio::test]
     async fn phone_login_requires_a_greeted_paired_connection_speaking_the_login_version() {
         use tsumugi_protocol::{PHONE_LOGIN, PhoneLoginAsk, PhoneLoginProgress};
 

@@ -61,7 +61,7 @@ pub(super) fn insert_issue(
             Store::keep_requester(connection, &new.id, asker)?;
         }
     }
-    Ok(())
+    super::catch_up::issue_created(connection, &new.id)
 }
 
 impl Store {

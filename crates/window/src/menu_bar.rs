@@ -89,6 +89,7 @@ pub fn sections() -> Vec<Section> {
                 Run(Action::SessionResume),
                 Run(Action::SessionBringBack),
                 Run(Action::NoticesOpen),
+                Run(Action::CatchUpOpen),
                 Separator,
                 Run(Action::PromptSend),
                 Run(Action::PromptImages),

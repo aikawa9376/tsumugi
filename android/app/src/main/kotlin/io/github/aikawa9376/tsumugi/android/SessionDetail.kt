@@ -105,6 +105,8 @@ internal fun SessionPane(
     onChoose: (SessionKey, ULong, List<QuestionChoice>) -> Unit,
     onOpenSession: (String) -> Unit,
     onClose: () -> Unit,
+    requestedPage: DetailPage? = null,
+    onPageOpened: () -> Unit = {},
 ) {
     val detail = screen.detail?.takeIf { it.session == selection.session }
     val tree = remember(screen.sessions) { SessionTree(screen.sessions) }
@@ -124,9 +126,14 @@ internal fun SessionPane(
     }
     val canReview = changedFiles != null
     val pageCount = DetailPage.pages(canReview).size
-    val pager = rememberPagerState { pageCount }
-    LaunchedEffect(pageCount) {
-        if (pager.currentPage >= pageCount) pager.scrollToPage(pageCount - 1)
+    val pager = rememberPagerState(initialPage = requestedPage?.ordinal ?: 0) { pageCount }
+    LaunchedEffect(requestedPage, pageCount) {
+        if (requestedPage != null && requestedPage.ordinal < pageCount) {
+            pager.scrollToPage(requestedPage.ordinal)
+            onPageOpened()
+        } else if (pager.currentPage >= pageCount) {
+            pager.scrollToPage(pageCount - 1)
+        }
     }
     val scope = rememberCoroutineScope()
     val page = DetailPage.at(pager.currentPage, canReview)

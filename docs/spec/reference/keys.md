@@ -82,6 +82,7 @@ changes them ([keys](../keys.md)).
 | `session.new` | New Session | start a session, with the prompt ready to write its first message: in the selected row's worktree or directory from the tree, in the one the focused window shows from elsewhere | `global`: `Mod+t`<br>`tree`: `n`<br>`agents`: `n` |
 | `session.scratch` | New Scratch Session | start a scratch session, with the prompt ready: one that runs in the scratch folder, for talking about something no project holds ([details](../tree.md#scratch-sessions)) |  |
 | `session.resume` | Resume Conversation… | list the conversations Claude Code and Codex kept, to resume one in a new session ([details](../sessions.md#resuming-a-past-conversation)) | `global`: `Mod+o`<br>`tree`: `O` |
+| `catch_up.open` | Catch Up… | review current questions and activity since the last confirmation on the selected work machine ([details](../catch-up.md)) | `global`: `Ctrl+q u` |
 | `notices.open` | Notices… | open the list of what needed you, the sessions that began waiting on you, failed or finished a turn, to go through them, mark them read or unread and go to their sessions ([details](../notices.md)) | `global`: `Ctrl+q i` |
 | `session.bring_back` | Bring Back Sessions… | list what the terminal host took with it when it went, to bring a session or a shell back ([details](../sessions.md#when-the-terminal-host-goes)) |  |
 | `session.restart` |  | start a session whose program exited again: the same agent in the same directory, continuing its conversation; the session keeps its row and its tabs ([details](../sessions.md#when-a-program-exits)) | `tree`: `Ctrl+r`<br>`agents`: `Ctrl+r`<br>`console`: `Ctrl+r` |
@@ -337,6 +338,7 @@ changes them ([keys](../keys.md)).
 "Ctrl+q s" = "window.split"
 "Ctrl+q n" = "window.new"
 "Ctrl+q i" = "notices.open"
+"Ctrl+q u" = "catch_up.open"
 "Ctrl+q a" = "board.open"
 "Ctrl+q c" = "window.quit"
 "Ctrl+q o" = "window.only"

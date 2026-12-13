@@ -1670,6 +1670,37 @@ impl AppCtx {
                     tracing::warn!(%error, "cannot keep how the tree is arranged");
                 }
             }
+            Effect::CatchUpAsk {
+                view,
+                environment,
+                epoch,
+                operation,
+            } => {
+                let link = self.exact_link(&environment);
+                let app = *self;
+                self.keep(async move {
+                    let Some(link) = link else {
+                        app.dispatch(Msg::CatchUpConnection {
+                            view,
+                            connection: None,
+                        });
+                        return;
+                    };
+                    let answer = link.ask_catch_up_on(epoch, operation).await;
+                    let connection = app
+                        .exact_link(&environment)
+                        .filter(|current| Rc::ptr_eq(current, &link))
+                        .and_then(|link| link.catch_up_connection());
+                    app.dispatch(Msg::CatchUpConnection { view, connection });
+                    app.dispatch(Msg::CatchUpResult {
+                        view,
+                        epoch,
+                        operation,
+                        answer,
+                        at_ms: tsumugi_model::time::now_ms(),
+                    });
+                });
+            }
             Effect::OpenSettings(environment) => self.open_settings(&environment),
             Effect::EnvironmentClosed(environment) => {
                 let mut links = self.links;

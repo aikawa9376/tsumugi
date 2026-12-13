@@ -190,6 +190,7 @@ impl Served {
             hello.mutation_epoch = Some(self.mutations.epoch());
         }
         let mut negotiated = None;
+        let mut catch_up = false;
         let _ = out.send(encode(&hello));
         let mut writer = crate::environment::spawn(async move {
             while let Some((line, _room)) = outgoing.recv().await {
@@ -317,6 +318,16 @@ impl Served {
                         }));
                         continue;
                     }
+                    if catch_up_refused(&ask, negotiated, catch_up) {
+                        let _ = out.send(encode(&Event::Answer {
+                            asked,
+                            answer: Answer::Failed {
+                                text: "The negotiated work protocol does not support Catch Up"
+                                    .into(),
+                            },
+                        }));
+                        continue;
+                    }
                     if obsidian_vault_refused(&ask, negotiated) {
                         let _ = out.send(encode(&Event::Answer {
                             asked,
@@ -435,6 +446,12 @@ impl Served {
                     // welcomed is sent each change after its snapshot and
                     // none before it.
                     let host = &mut *active.lock();
+                    let advertised = match &request {
+                        Request::Hello { versions } | Request::HelloSessionStates { versions } => {
+                            versions.contains(&tsumugi_protocol::CATCH_UP)
+                        }
+                        _ => false,
+                    };
                     let sent = host.handle(window, request);
                     let welcomed = sent.iter().find_map(|(to, event)| match event {
                         Event::Welcome { version } if *to == window => Some(*version),
@@ -449,6 +466,7 @@ impl Served {
                         }
                     }
                     if let Some(version) = welcomed {
+                        catch_up = advertised && hello.supports_catch_up(version);
                         negotiated = Some(version);
                         windows.insert(window, out.clone());
                     }
@@ -545,6 +563,24 @@ fn answer_for_peer(mut answer: Answer, version: Option<tsumugi_protocol::Version
         read.task_overlaps.clear();
     }
     answer
+}
+
+fn catch_up_refused(
+    ask: &Ask,
+    negotiated: Option<tsumugi_protocol::Version>,
+    advertised: bool,
+) -> bool {
+    if advertised && negotiated >= Some(tsumugi_protocol::CATCH_UP) {
+        return false;
+    }
+    match ask {
+        Ask::ReadCatchUp | Ask::AcknowledgeCatchUp { .. } => true,
+        Ask::Apply { request, .. } => match &**request {
+            Request::Ask { ask, .. } => catch_up_refused(ask, negotiated, advertised),
+            _ => false,
+        },
+        _ => false,
+    }
 }
 
 fn obsidian_vault_refused(ask: &Ask, negotiated: Option<tsumugi_protocol::Version>) -> bool {
@@ -693,4 +729,41 @@ fn task_overlap_readiness_preserves_existing_facts_for_older_peers() {
             version == Some(OBSIDIAN_VAULT)
         );
     }
+}
+
+#[cfg(test)]
+#[test]
+fn catch_up_rejects_old_peers_and_checks_every_stamped_ask() {
+    use tsumugi_protocol::{CATCH_UP, MutationStamp, OBSIDIAN_VAULT, TASK_OVERLAPS};
+
+    let stamp = MutationStamp {
+        instance: "test".into(),
+        work: "test".into(),
+        terminal: "test".into(),
+        epoch: 0,
+        id: "test".into(),
+    };
+    let wrap = |ask| Ask::Apply {
+        stamp: stamp.clone(),
+        request: Box::new(Request::Ask {
+            asked: 1,
+            ask: Box::new(ask),
+        }),
+    };
+    for ask in [
+        Ask::ReadCatchUp,
+        Ask::AcknowledgeCatchUp { through: 2 },
+        wrap(wrap(Ask::AcknowledgeCatchUp { through: 2 })),
+    ] {
+        assert!(catch_up_refused(&ask, None, false));
+        assert!(catch_up_refused(&ask, Some(OBSIDIAN_VAULT), true));
+        assert!(catch_up_refused(&ask, Some(TASK_OVERLAPS), false));
+        assert!(!catch_up_refused(&ask, Some(TASK_OVERLAPS), true));
+        assert!(!catch_up_refused(&ask, Some(CATCH_UP), true));
+    }
+    assert!(!catch_up_refused(
+        &Ask::TerminalHost,
+        Some(TASK_OVERLAPS),
+        false
+    ));
 }

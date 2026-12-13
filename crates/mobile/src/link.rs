@@ -25,6 +25,7 @@ use tsumugi_protocol::{
     SESSION_STATES, SPOKEN, Seq, SessionState, Sight, Version, WorkSnapshot, agree, decode, encode,
 };
 
+pub(crate) mod catch_up;
 mod issues;
 pub(crate) mod review;
 
@@ -1541,11 +1542,17 @@ async fn open_mutation(remote: &Remote, identity: &RemoteInfo) -> Result<(Work, 
     if !same_hosts(&hello, identity) {
         return Err(not_sent("the work or terminal host changed"));
     }
-    let Answer::MutationEpoch { epoch } = work.ask(Ask::MutationEpoch).await.map_err(not_sent)?
-    else {
-        return Err(not_sent("the work machine takes no replies from a phone"));
-    };
+    let epoch = mutation_epoch(&mut work).await.map_err(not_sent)?;
     Ok((work, epoch))
+}
+
+async fn mutation_epoch(work: &mut Work) -> Result<u64, LinkError> {
+    match work.ask(Ask::MutationEpoch).await? {
+        Answer::MutationEpoch { epoch } => Ok(epoch),
+        _ => Err(LinkError::Lost(
+            "the work machine takes no replies from a phone".into(),
+        )),
+    }
 }
 
 fn stamp(identity: &RemoteInfo, epoch: u64) -> MutationStamp {
@@ -2829,5 +2836,25 @@ mod tests {
                 "{version:?}"
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod catch_up_tests {
+    #[test]
+    fn catch_up_checks_the_actual_asks_welcome_and_exact_capability() {
+        use tsumugi_protocol::{CATCH_UP, Hello, TASK_OVERLAPS, Version};
+
+        let mut hello = Hello {
+            speaks: vec![TASK_OVERLAPS],
+            build: "test".into(),
+            endpoint: None,
+            terminal: None,
+            mutation_epoch: None,
+        };
+        assert!(!super::catch_up::supported(&hello, TASK_OVERLAPS));
+        hello.speaks.push(CATCH_UP);
+        assert!(!super::catch_up::supported(&hello, Version(CATCH_UP.0 - 1)));
+        assert!(super::catch_up::supported(&hello, TASK_OVERLAPS));
     }
 }

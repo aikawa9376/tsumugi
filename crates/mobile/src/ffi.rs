@@ -16,6 +16,7 @@ use tsumugi_protocol::{Answer, Ask, CommandsSight, PhoneLoginAsk, RemoteInfo};
 use crate::bots::{
     self, BotAction, BotAddress, BotChoices, BotConnectorState, BotEditOutcome, BotTidyState,
 };
+use crate::catch_up::{CatchUpAcknowledgment, CatchUpSnapshot};
 use crate::issues::{self, Board, IssueChange, NewIssue, PullRequest};
 use crate::link::{self, DisplayPhase, LinkError};
 use crate::machines::{self, Machine, Machines};
@@ -681,7 +682,7 @@ impl WorkWatch {
         .then(|| (live.route.clone(), state.history_revision, context.clone()))
     }
 
-    fn route_for_login(&self, generation: &str) -> Option<Arc<SelectedRoute>> {
+    fn live_route(&self, generation: &str) -> Option<Arc<SelectedRoute>> {
         let state = self.state.lock().unwrap();
         let live = state.live.as_ref()?;
         (live.route.generation == generation).then(|| live.route.clone())
@@ -1373,6 +1374,61 @@ impl Phone {
 
 #[uniffi::export]
 impl Phone {
+    pub fn read_catch_up(
+        &self,
+        watch: Arc<WorkWatch>,
+        generation: String,
+    ) -> Result<Option<CatchUpSnapshot>, PhoneError> {
+        let route = watch
+            .live_route(&generation)
+            .ok_or_else(|| failed("The work machine is disconnected"))?;
+        let result = self
+            .runtime
+            .block_on(link::catch_up::read(&route.remote, &route.identity))
+            .map_err(failed)?;
+        if !watch
+            .live_route(&generation)
+            .is_some_and(|live| Arc::ptr_eq(&live, &route))
+        {
+            return Err(failed("The connection changed during the Catch Up read"));
+        }
+        Ok(result.map(CatchUpSnapshot::from))
+    }
+
+    pub fn acknowledge_catch_up(
+        &self,
+        watch: Arc<WorkWatch>,
+        generation: String,
+        through: u64,
+    ) -> Result<Option<CatchUpAcknowledgment>, PhoneError> {
+        let route = watch
+            .live_route(&generation)
+            .ok_or_else(|| failed("The work machine is disconnected"))?;
+        let current = || {
+            watch
+                .live_route(&generation)
+                .is_some_and(|live| Arc::ptr_eq(&live, &route))
+        };
+        let result = self
+            .runtime
+            .block_on(link::catch_up::acknowledge(
+                &route.remote,
+                &route.identity,
+                through,
+                current,
+            ))
+            .map_err(failed)?;
+        if !current() {
+            return Err(failed(
+                "The connection changed before acknowledgment was confirmed",
+            ));
+        }
+        Ok(result.map(|ack| CatchUpAcknowledgment {
+            checkpoint: ack.checkpoint,
+            through: ack.through,
+        }))
+    }
+
     pub fn read_pull_feedback(
         &self,
         watch: Arc<WorkWatch>,
@@ -1627,12 +1683,12 @@ impl Phone {
         generation: String,
     ) -> Result<Option<Vec<UsageProfileEntry>>, PhoneError> {
         let route = watch
-            .route_for_login(&generation)
+            .live_route(&generation)
             .ok_or_else(|| failed("The connection changed before listing the profiles"))?;
         self.runtime
             .block_on(link::usage_profiles(&route.remote, &route.identity, || {
                 watch
-                    .route_for_login(&generation)
+                    .live_route(&generation)
                     .is_some_and(|live| Arc::ptr_eq(&live, &route))
             }))
             .map(|profiles| profiles.map(|p| p.into_iter().map(Into::into).collect()))
@@ -1653,7 +1709,7 @@ impl Phone {
         whole: bool,
     ) -> Result<Option<Vec<u8>>, PhoneError> {
         let route = watch
-            .route_for_login(&generation)
+            .live_route(&generation)
             .ok_or_else(|| failed("The connection changed before the picture was read"))?;
         self.runtime
             .block_on(link::picture(
@@ -1663,7 +1719,7 @@ impl Phone {
                 whole,
                 || {
                     watch
-                        .route_for_login(&generation)
+                        .live_route(&generation)
                         .is_some_and(|live| Arc::ptr_eq(&live, &route))
                 },
             ))
@@ -2150,7 +2206,7 @@ impl Phone {
         request: PhoneLoginAsk,
     ) -> Result<Option<Answer>, PhoneError> {
         let route = watch
-            .route_for_login(generation)
+            .live_route(generation)
             .ok_or_else(|| failed("The connection changed before contacting the login program"))?;
         self.runtime
             .block_on(link::phone_login(
@@ -2159,7 +2215,7 @@ impl Phone {
                 request,
                 || {
                     watch
-                        .route_for_login(generation)
+                        .live_route(generation)
                         .is_some_and(|live| Arc::ptr_eq(&live, &route))
                 },
             ))

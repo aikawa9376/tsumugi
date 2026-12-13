@@ -257,10 +257,12 @@ impl Slot {
             }
             status.hinted = false;
         }
+        let started = Instant::now();
         let result = watched
             .pull_request_comments()
             .github_feedback(key, false)
             .await;
+        let finished_ms = tsumugi_model::time::now_ms();
         let result = match result {
             Ok(read) => {
                 let mut next = state.clone();
@@ -282,13 +284,14 @@ impl Slot {
                         status.error = None;
                         status.closed = closed;
                     }
-                    if lock(&self.status).source_stage != link.stage {
-                        publish_stage(watched, link).await;
-                    }
                 }
+                publish_stage(watched, key, Some(link), started, finished_ms).await;
                 saved
             }
-            Err(error) => Err(error),
+            Err(error) => {
+                publish_stage(watched, key, None, started, finished_ms).await;
+                Err(error)
+            }
         };
         if let Err(error) = &result {
             lock(&self.status).failed(error.clone());
@@ -337,10 +340,17 @@ fn links(watched: &Watched) -> BTreeMap<PullKey, LinkedPull> {
         .collect()
 }
 
-async fn publish_stage(watched: &Watched, link: LinkedPull) {
+async fn publish_stage(
+    watched: &Watched,
+    key: &PullKey,
+    link: Option<LinkedPull>,
+    started: Instant,
+    finished_ms: u64,
+) {
     let root = root();
+    let key = key.clone();
     let result = with_store(&root, move |store| {
-        store.refresh_linked_pull(&link.key, Some(&link))
+        store.observe_linked_pull(&key, link.as_ref(), started, finished_ms)
     })
     .await;
     let result = match result {

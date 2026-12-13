@@ -129,6 +129,7 @@ internal fun App(
                     model::sendPullFeedback, model::askPullFeedbackBot,
                 ),
                 usageActions = UsageActions(model::showUsage, model::refreshUsageProfiles),
+                catchUpActions = model.catchUpActions,
                 issueActions = IssueActions(
                     open = model::openIssueDraft,
                     edit = model::editIssue,

@@ -4,6 +4,7 @@
 
 mod agent_login;
 mod bots;
+mod catch_up;
 pub mod consumption;
 pub mod conversation;
 mod ffi;

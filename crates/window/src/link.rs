@@ -12,7 +12,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use tokio::sync::{mpsc, oneshot};
+use tokio::sync::{mpsc, oneshot, watch};
 use tsumugi_protocol::client::{Connection, ask_stop, hello};
 use tsumugi_protocol::{Answer, Ask, Event, Request, SPOKEN, Told, WorkHost, judge};
 
@@ -42,22 +42,33 @@ struct Outgoing {
     epoch: Option<u64>,
 }
 
-/// An odd value marks a connection that has provided its first snapshot.
-#[derive(Default)]
-struct ConnectionEpoch(AtomicU64);
+/// Each epoch describes the actual connection taking requests on this link.
+struct ConnectionEpoch(watch::Sender<(u64, Option<bool>)>);
+
+impl Default for ConnectionEpoch {
+    fn default() -> Self {
+        Self(watch::channel((0, None)).0)
+    }
+}
 
 impl ConnectionEpoch {
     fn current(&self) -> Option<u64> {
-        let epoch = self.0.load(Ordering::Acquire);
-        (epoch % 2 == 1).then_some(epoch)
+        self.catch_up().map(|link| link.epoch)
     }
 
-    fn set_connected(&self, connected: bool) {
-        let _ = self
-            .0
-            .try_update(Ordering::AcqRel, Ordering::Acquire, |epoch| {
-                ((epoch % 2 == 1) != connected).then_some(epoch + 1)
-            });
+    fn catch_up(&self) -> Option<tsumugi_core::catch_up::Connection> {
+        let (epoch, support) = *self.0.borrow();
+        support.map(|supported| tsumugi_core::catch_up::Connection { epoch, supported })
+    }
+
+    fn set_connected(&self, support: Option<bool>) {
+        self.0.send_if_modified(|state| {
+            if state.1 == support {
+                return false;
+            }
+            *state = (state.0 + 1, support);
+            true
+        });
     }
 }
 
@@ -280,6 +291,51 @@ impl Link {
         self.ask_with_prompt(ask, None)
     }
 
+    pub(crate) fn catch_up_connection(&self) -> Option<tsumugi_core::catch_up::Connection> {
+        self.epoch.catch_up()
+    }
+
+    pub(crate) fn watch_connection(&self) -> watch::Receiver<(u64, Option<bool>)> {
+        self.epoch.0.subscribe()
+    }
+
+    pub(crate) async fn ask_catch_up_on(
+        &self,
+        epoch: u64,
+        operation: tsumugi_core::catch_up::Operation,
+    ) -> Answer {
+        use tsumugi_core::catch_up::{Connection, Operation};
+        if self.catch_up_connection()
+            != Some(Connection {
+                epoch,
+                supported: true,
+            })
+        {
+            return Answer::Failed {
+                text: NOT_SENT.into(),
+            };
+        }
+        if matches!(operation, Operation::Acknowledge(_)) && self.writable_epoch() != Some(epoch) {
+            return Answer::Failed {
+                text: "Changes are unavailable on this connection".into(),
+            };
+        }
+        match tokio::time::timeout(
+            Duration::from_secs(35),
+            self.ask_through(operation.ask(), None, Some(epoch)),
+        )
+        .await
+        {
+            Ok(answer) => answer,
+            Err(_) if matches!(operation, Operation::Acknowledge(_)) => Answer::Unconfirmed {
+                text: "The work host did not confirm acknowledgment in time".into(),
+            },
+            Err(_) => Answer::Failed {
+                text: "The Catch Up read timed out".into(),
+            },
+        }
+    }
+
     /// A batch may only keep sending on the connection it began on.
     pub(crate) fn writable_epoch(&self) -> Option<u64> {
         if self.remote_status().is_some_and(|status| !status.writable) {
@@ -450,8 +506,10 @@ impl Keep {
         let Connection {
             mut events,
             mut requests,
+            hello,
             ..
         } = connection;
+        let mut catch_up = false;
         let mut in_flight = HashSet::new();
         let greeting = Request::Hello {
             versions: SPOKEN.to_vec(),
@@ -464,7 +522,12 @@ impl Keep {
         let gone = loop {
             tokio::select! {
                 event = events.next() => match event {
-                    Ok(Some(event)) => self.take(event, &mut in_flight),
+                    Ok(Some(event)) => {
+                        if let Event::Welcome { version } = event {
+                            catch_up = hello.supports_catch_up(version);
+                        }
+                        self.take(event, &mut in_flight, catch_up);
+                    },
                     _ => break Served::Gone,
                 },
                 request = self.asked.recv() => match request {
@@ -495,7 +558,7 @@ impl Keep {
             }
         };
         let mut waiting = lock(&self.waiting);
-        self.epoch.set_connected(false);
+        self.epoch.set_connected(None);
         for (asked, waiter) in
             waiting.extract_if(|asked, waiter| waiter.local_bound || in_flight.contains(asked))
         {
@@ -515,7 +578,7 @@ impl Keep {
 
     /// `event`, told by the host: an answer to whoever asked, anything else
     /// to the window.
-    fn take(&mut self, event: Event, in_flight: &mut HashSet<u64>) {
+    fn take(&mut self, event: Event, in_flight: &mut HashSet<u64>, catch_up: bool) {
         match event {
             Event::Answer { asked, answer } => {
                 in_flight.remove(&asked);
@@ -526,7 +589,7 @@ impl Keep {
             event => {
                 let snapshot = matches!(event, Event::Snapshot(_));
                 if snapshot {
-                    self.epoch.set_connected(true);
+                    self.epoch.set_connected(Some(catch_up));
                 }
                 // A window that stopped listening has closed.
                 let _ = self.told.send(event);
@@ -622,6 +685,76 @@ mod tests {
         );
     }
 
+    #[tokio::test]
+    async fn catch_up_reads_only_on_the_supported_connection_it_started_on() {
+        use tsumugi_core::catch_up::Operation;
+        use tsumugi_protocol::TASK_OVERLAPS;
+
+        let dir = short_dir();
+        let socket = dir.path().join("h.sock");
+        let listener = tsumugi_sys::local::Listener::bind(&socket).unwrap();
+        let (link, mut events, _) = Link::open(to(&socket), dir.path().join("felis.sock"), None);
+        let mut old = Accepted::with_versions(&listener, &[TASK_OVERLAPS]).await;
+        assert!(matches!(old.asked().await, Request::Hello { .. }));
+        old.tell(&Event::Welcome {
+            version: TASK_OVERLAPS,
+        })
+        .await;
+        old.tell(&snapshot().into()).await;
+        told(&mut events).await;
+        told(&mut events).await;
+        let old_connection = link.catch_up_connection().unwrap();
+        assert!(!old_connection.supported);
+        assert!(matches!(
+            link.ask_catch_up_on(old_connection.epoch, Operation::Read)
+                .await,
+            Answer::Failed { .. }
+        ));
+        drop(old);
+
+        let mut current = Accepted::from(&listener).await;
+        assert!(matches!(current.asked().await, Request::Hello { .. }));
+        current
+            .tell(&Event::Welcome {
+                version: TASK_OVERLAPS,
+            })
+            .await;
+        current.tell(&snapshot().into()).await;
+        told(&mut events).await;
+        told(&mut events).await;
+        let connection = link.catch_up_connection().unwrap();
+        assert!(connection.supported);
+        assert_ne!(connection.epoch, old_connection.epoch);
+        assert!(matches!(
+            link.ask_catch_up_on(old_connection.epoch, Operation::Read)
+                .await,
+            Answer::Failed { .. }
+        ));
+
+        let read = link.ask_catch_up_on(connection.epoch, Operation::Read);
+        let host = async {
+            let Request::Ask { asked, ask } = current.asked().await else {
+                panic!("expected a read")
+            };
+            assert_eq!(*ask, Ask::ReadCatchUp);
+            current
+                .tell(&Event::Answer {
+                    asked,
+                    answer: Answer::Failed {
+                        text: "read reached this connection".into(),
+                    },
+                })
+                .await;
+        };
+        let (result, ()) = tokio::join!(read, host);
+        assert_eq!(
+            result,
+            Answer::Failed {
+                text: "read reached this connection".into()
+            }
+        );
+    }
+
     /// A folder for a socket, whose path has to be short.
     fn short_dir() -> tempfile::TempDir {
         let dir = tempfile::Builder::new()
@@ -654,11 +787,18 @@ mod tests {
     impl Accepted {
         /// The next connection that is not a look at the hello alone.
         async fn from(listener: &tsumugi_sys::local::Listener) -> Self {
+            Self::with_versions(listener, SPOKEN).await
+        }
+
+        async fn with_versions(
+            listener: &tsumugi_sys::local::Listener,
+            versions: &[tsumugi_protocol::Version],
+        ) -> Self {
             loop {
                 let stream = listener.accept().await.unwrap();
                 let (read, mut write) = tokio::io::split(stream);
                 let hello = Hello {
-                    speaks: SPOKEN.to_vec(),
+                    speaks: versions.to_vec(),
                     build: BUILD.into(),
                     endpoint: None,
                     terminal: None,

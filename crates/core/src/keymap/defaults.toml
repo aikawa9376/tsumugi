@@ -16,6 +16,7 @@
 "Ctrl+q s" = "window.split"
 "Ctrl+q n" = "window.new"
 "Ctrl+q i" = "notices.open"
+"Ctrl+q u" = "catch_up.open"
 "Ctrl+q a" = "board.open"
 "Ctrl+q c" = "window.quit"
 "Ctrl+q o" = "window.only"

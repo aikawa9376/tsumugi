@@ -6,7 +6,7 @@ use std::sync::Arc;
 use std::time::Duration;
 use tsumugi_protocol::client::Connection;
 use tsumugi_protocol::{
-    Answer, Ask, Event, MutationStamp, MutationState, RemoteInfo, Request, SPOKEN, agree,
+    Answer, Ask, Event, MutationStamp, MutationState, RemoteInfo, Request, SPOKEN, Version, agree,
 };
 
 const REPLY: Duration = Duration::from_secs(30);
@@ -50,7 +50,7 @@ impl Work {
         &self.journal
     }
 
-    async fn connection(&self) -> Result<Connection, String> {
+    async fn connection(&self) -> Result<(Connection, Version), String> {
         tokio::time::timeout(Duration::from_secs(5), async {
             let mut link = Connection::open_in(&self.socket, self.scope.as_deref())
                 .await
@@ -69,7 +69,7 @@ impl Work {
                 .map_err(|e| e.to_string())?;
             loop {
                 match link.events.next().await.map_err(|e| e.to_string())? {
-                    Some(Event::Welcome { .. }) => return Ok(link),
+                    Some(Event::Welcome { version }) => return Ok((link, version)),
                     Some(Event::Refused { .. }) | None => {
                         return Err("remote work host refused the connection".into());
                     }
@@ -110,7 +110,11 @@ impl Work {
             .pending
             .try_acquire()
             .map_err(|_| "too many remote requests are pending".to_string())?;
-        Self::ask(&mut self.connection().await?, ask).await
+        let (mut link, version) = self.connection().await?;
+        if matches!(ask, Ask::ReadCatchUp) && !link.hello.supports_catch_up(version) {
+            return Err("The work host does not support Catch Up".into());
+        }
+        Self::ask(&mut link, ask).await
     }
 
     /// Errors before admission are returned as errors; after persistence, a
@@ -143,7 +147,12 @@ impl Work {
             .pending
             .try_acquire()
             .map_err(|_| "too many remote changes are pending".to_string())?;
-        let mut link = self.connection().await?;
+        let (mut link, version) = self.connection().await?;
+        if matches!(&request, Request::Ask { ask, .. } if matches!(ask.as_ref(), Ask::AcknowledgeCatchUp { .. }))
+            && !link.hello.supports_catch_up(version)
+        {
+            return Err("The work host does not support Catch Up".into());
+        }
         let epoch = match Self::ask(&mut link, Ask::MutationEpoch).await? {
             Answer::MutationEpoch { epoch } => epoch,
             _ => return Err("remote work host supplied no mutation epoch".into()),
@@ -213,7 +222,7 @@ impl Work {
             .pending
             .try_acquire()
             .map_err(|_| "too many remote requests are pending".to_string())?;
-        let mut link = self.connection().await?;
+        let (mut link, _) = self.connection().await?;
         let state = match Self::ask(&mut link, record.intent.query()).await? {
             Answer::Mutation { status } => status,
             _ => return Err("remote work host supplied no mutation outcome".into()),
@@ -324,6 +333,72 @@ mod tests {
             asked,
             serde_json::json!({"op": "environment", "id": "scope-b"})
         );
+    }
+
+    #[tokio::test]
+    async fn catch_up_checks_the_ask_connections_exact_capability_before_journaling() {
+        let dir = tempfile::Builder::new()
+            .prefix("tsumugi-w-")
+            .tempdir_in(tsumugi_sys::local::temp_dir())
+            .unwrap();
+        let socket = dir.path().join("work.sock");
+        let listener = tsumugi_sys::local::Listener::bind(&socket).unwrap();
+        let info = info();
+        let server_info = info.clone();
+        let server = tokio::spawn(async move {
+            let mut stream = listener.accept().await.unwrap();
+            use tsumugi_protocol::TASK_OVERLAPS;
+            stream
+                .write_all(
+                    encode(&Hello {
+                        speaks: vec![TASK_OVERLAPS],
+                        build: "old".into(),
+                        endpoint: Some(server_info.work),
+                        terminal: Some(server_info.terminal),
+                        mutation_epoch: Some(1),
+                    })
+                    .as_bytes(),
+                )
+                .await
+                .unwrap();
+            let (read, mut write) = tokio::io::split(stream);
+            let mut read = BufReader::new(read);
+            assert!(
+                tsumugi_protocol::client::read_line(&mut read)
+                    .await
+                    .unwrap()
+                    .is_some()
+            );
+            write
+                .write_all(
+                    encode(&Event::Welcome {
+                        version: TASK_OVERLAPS,
+                    })
+                    .as_bytes(),
+                )
+                .await
+                .unwrap();
+            assert!(
+                tsumugi_protocol::client::read_line(&mut read)
+                    .await
+                    .unwrap()
+                    .is_none()
+            );
+        });
+        let journal = Arc::new(Journal::open(&dir.path().join("journal"), &info.instance).unwrap());
+        let client = Work::new(socket, info, journal.clone(), None).unwrap();
+        let result = client
+            .mutate(Request::Ask {
+                asked: 1,
+                ask: Box::new(Ask::AcknowledgeCatchUp { through: 4 }),
+            })
+            .await;
+        assert_eq!(
+            result.err().as_deref(),
+            Some("The work host does not support Catch Up")
+        );
+        assert!(journal.records().unwrap().is_empty());
+        server.await.unwrap();
     }
 
     #[tokio::test]

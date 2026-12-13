@@ -56,6 +56,7 @@ internal fun OverviewScreen(
     screen: Screen,
     usage: UsageActions,
     onOpenSession: (String) -> Unit,
+    onCatchUp: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val overview = screen.board?.overview
@@ -83,6 +84,7 @@ internal fun OverviewScreen(
             "Overview", Modifier.padding(start = 16.dp, end = 16.dp, top = 18.dp, bottom = 8.dp).semantics { heading() },
             style = MaterialTheme.typography.headlineMedium,
         )
+        TextButton(onClick = onCatchUp, modifier = Modifier.padding(horizontal = 16.dp)) { Text("Catch Up") }
         if (overview == null) {
             Box(Modifier.fillMaxSize().padding(top = 24.dp), contentAlignment = Alignment.TopCenter) {
                 WorkspaceEmpty(

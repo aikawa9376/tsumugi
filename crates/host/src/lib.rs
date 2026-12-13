@@ -15,6 +15,7 @@ mod bot_connector_cli;
 mod bots;
 mod browser;
 mod browser_cli;
+mod catch_up;
 mod checkpoints;
 pub mod cleanup;
 pub mod cli;

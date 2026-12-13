@@ -5,6 +5,9 @@ you, fails, or finishes its turn, so you can go through what needed you
 afterwards, in the order that suits you, without opening every conversation.
 A state mark says how a session stands now; a notice says what happened.
 
+[Catch Up](catch-up.md) shows current questions and recent work on one host
+using a shared acknowledgment.
+
 ## What is noticed
 
 A notice records the session and its workspace as they were called, when it

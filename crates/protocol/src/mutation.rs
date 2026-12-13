@@ -32,6 +32,7 @@ impl Ask {
                 | Self::TerminalHost
                 | Self::PathEntries { .. }
                 | Self::ReadObsidianVault
+                | Self::ReadCatchUp
                 | Self::PastPreview { .. }
                 | Self::ReadBotTidy { .. }
                 | Self::ReadBotConnectors { .. }
@@ -95,4 +96,56 @@ fn obsidian_vault_selection_and_clear_are_mutations_but_reading_is_not() {
         assert_eq!(crate::decode::<Ask>(&crate::encode(&ask)).unwrap(), ask);
     }
     assert!(crate::decode::<Ask>(r#"{"type":"set_obsidian_vault"}"#).is_err());
+}
+
+#[cfg(test)]
+#[test]
+fn catch_up_wire_carries_the_read_boundary_and_acknowledgment_result() {
+    use tsumugi_model::Wait;
+    use tsumugi_model::catch_up::{
+        Acknowledged, Boundary, Group, Question, QuestionKind, Snapshot,
+    };
+
+    let read = Ask::ReadCatchUp;
+    let acknowledge = Ask::AcknowledgeCatchUp { through: 12 };
+    assert!(!read.mutates());
+    assert!(acknowledge.mutates());
+    for ask in [read, acknowledge] {
+        assert_eq!(crate::decode::<Ask>(&crate::encode(&ask)).unwrap(), ask);
+    }
+    let answers = [
+        Answer::CatchUp(Snapshot {
+            checkpoint: 8,
+            through: 12,
+            coverage_started_at_ms: 100,
+            acknowledged_at_ms: Some(101),
+            snapshot_at_ms: Some(120),
+            lost_through: Some(Boundary {
+                sequence: 9,
+                at_ms: 110,
+            }),
+            projects: vec![Group {
+                project: None,
+                questions: vec![Question {
+                    session: "session".into(),
+                    name: "Waiting session".into(),
+                    kind: QuestionKind::Dialog { wait: Wait::Input },
+                }],
+                events: vec![],
+            }],
+        }),
+        Answer::CatchUpAcknowledged(Acknowledged {
+            checkpoint: 12,
+            through: 13,
+        }),
+        Answer::Failed {
+            text: "cannot read".into(),
+        },
+    ];
+    for answer in answers {
+        assert_eq!(
+            crate::decode::<Answer>(&crate::encode(&answer)).unwrap(),
+            answer
+        );
+    }
 }

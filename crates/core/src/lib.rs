@@ -12,6 +12,7 @@ pub mod attention;
 pub mod board;
 pub mod browser;
 pub mod capture;
+pub mod catch_up;
 pub mod chrome;
 pub mod complete;
 pub mod completion;

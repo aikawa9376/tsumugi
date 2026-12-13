@@ -357,6 +357,7 @@ pub(crate) fn perform(
             effects
         }
         Action::SessionResume => step(state, Msg::ResumeOpen),
+        Action::CatchUpOpen => step(state, Msg::CatchUpOpen),
         Action::NoticesOpen => step(state, Msg::NoticesOpen),
         Action::SessionBringBack => {
             let environment = content::focused_environment(state);

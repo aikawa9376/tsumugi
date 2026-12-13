@@ -425,6 +425,12 @@ pub enum Effect {
     /// Tell the user, outside the window, of these sessions that failed or
     /// finished, each by its name and what happened.
     NotifyNotices(Vec<(String, String)>),
+    CatchUpAsk {
+        view: u64,
+        environment: EnvironmentId,
+        epoch: u64,
+        operation: crate::catch_up::Operation,
+    },
     /// Keep what the window has read of the notices, for when it opens
     /// again.
     KeepReads(crate::notices::Reads),

@@ -1,0 +1,278 @@
+package io.github.aikawa9376.tsumugi.android
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import io.github.aikawa9376.tsumugi.core.CatchUpEvent
+import io.github.aikawa9376.tsumugi.core.CatchUpEventKind
+import io.github.aikawa9376.tsumugi.core.CatchUpGroup
+import io.github.aikawa9376.tsumugi.core.CatchUpPullFreshness
+import io.github.aikawa9376.tsumugi.core.CatchUpQuestion
+import io.github.aikawa9376.tsumugi.core.CatchUpSnapshot
+import io.github.aikawa9376.tsumugi.core.MachineEntry
+import io.github.aikawa9376.tsumugi.core.Prompt
+import io.github.aikawa9376.tsumugi.core.SessionEntry
+import io.github.aikawa9376.tsumugi.core.Standing
+import java.text.DateFormat
+import java.util.Date
+
+data class CatchUpSource(val machine: String, val watchId: Long, val generation: String)
+
+sealed interface CatchUpStatus {
+    data object Initial : CatchUpStatus
+    data object Loading : CatchUpStatus
+    data object Ready : CatchUpStatus
+    data object Unsupported : CatchUpStatus
+    data object Stale : CatchUpStatus
+    data object Confirming : CatchUpStatus
+    data class Failed(val message: String) : CatchUpStatus
+    data class Confirmed(val more: Boolean) : CatchUpStatus
+}
+
+data class CatchUpState(
+    val snapshot: CatchUpSnapshot? = null,
+    val lastFetchMs: Long? = null,
+    val status: CatchUpStatus = CatchUpStatus.Initial,
+    private val source: CatchUpSource? = null,
+) {
+    fun connection(current: CatchUpSource?): CatchUpState {
+        if (source == current || source == null) return this
+        val next = when (status) {
+            CatchUpStatus.Confirming -> CatchUpStatus.Failed("The connection changed before acknowledgment was confirmed.")
+            is CatchUpStatus.Failed -> status
+            else -> CatchUpStatus.Stale
+        }
+        return copy(status = next, source = null)
+    }
+
+    fun beginRead(current: CatchUpSource): CatchUpState = copy(status = CatchUpStatus.Loading, source = current)
+
+    fun read(snapshot: CatchUpSnapshot?, at: Long): CatchUpState {
+        if (status != CatchUpStatus.Loading) return this
+        return if (snapshot != null) copy(snapshot = snapshot, lastFetchMs = at, status = CatchUpStatus.Ready)
+        else copy(status = CatchUpStatus.Unsupported)
+    }
+
+    fun canRefresh(): Boolean = status != CatchUpStatus.Loading && status != CatchUpStatus.Confirming
+
+    fun confirmation(current: CatchUpSource): ULong? =
+        through(current).takeIf { status == CatchUpStatus.Ready }
+
+    private fun through(current: CatchUpSource): ULong? =
+        snapshot?.takeIf { source == current && it.through > it.checkpoint }?.through
+
+    fun beginAck(current: CatchUpSource, shown: ULong): CatchUpState =
+        if (confirmation(current) == shown) copy(status = CatchUpStatus.Confirming) else this
+
+    fun ackBoundary(current: CatchUpSource): ULong? =
+        if (status == CatchUpStatus.Confirming) through(current) else null
+
+    fun acknowledged(checkpoint: ULong, through: ULong): CatchUpState {
+        val shown = snapshot ?: return this
+        if (status != CatchUpStatus.Confirming) return this
+        if (checkpoint < shown.through) return failed("The work host returned an unexpected acknowledgment.")
+        return copy(
+            snapshot = shown.copy(
+                lostThrough = null, lostAtMs = null,
+                groups = shown.groups.map { group -> group.copy(events = group.events.filter { it.sequence > checkpoint }) },
+            ),
+            status = CatchUpStatus.Confirmed(more = through > checkpoint),
+        )
+    }
+
+    fun failed(why: String): CatchUpState = copy(status = CatchUpStatus.Failed(why))
+}
+
+internal fun Screen.catchUpSource(machine: String): CatchUpSource? =
+    generation?.takeIf { this.machine == machine && standing == Standing.Live }?.let {
+        CatchUpSource(machine, watchId, it)
+    }
+
+internal sealed interface CatchUpDestination {
+    data class Question(val session: SessionKey, val page: DetailPage = DetailPage.Conversation) : CatchUpDestination
+    data class Session(val id: String) : CatchUpDestination
+    data class Issue(val id: String) : CatchUpDestination
+    data class Pull(val url: String) : CatchUpDestination
+}
+
+internal fun CatchUpQuestion.destination(machine: String) =
+    CatchUpDestination.Question(SessionKey(machine, session))
+
+internal fun CatchUpEvent.destination(sessions: List<SessionEntry>): CatchUpDestination? =
+    issue?.let { CatchUpDestination.Issue(it) }
+        ?: session?.takeIf { id -> sessions.any { it.session == id } }?.let { CatchUpDestination.Session(it) }
+        ?: url?.let { CatchUpDestination.Pull(it) }
+
+internal class CatchUpActions(val refresh: (String) -> Unit, val acknowledge: (CatchUpSource, ULong) -> Unit)
+
+private fun CatchUpGroup.withLiveQuestions(sessions: Map<String, SessionEntry>): CatchUpGroup = copy(
+    questions = questions.mapNotNull { question ->
+        val session = sessions[question.session] ?: return@mapNotNull null
+        val reason = when (val prompt = session.prompt) {
+            is Prompt.Permission -> "Permission prompt"
+            is Prompt.Question -> "Waiting for input"
+            is Prompt.Reply -> "Awaiting a reply"
+            is Prompt.AtWindow -> prompt.asks
+            else -> return@mapNotNull null
+        }
+        question.copy(name = session.name, reason = reason)
+    },
+)
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun CatchUpScreen(
+    screen: Screen,
+    machine: MachineEntry,
+    actions: CatchUpActions,
+    onOpen: (CatchUpDestination) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val source = screen.catchUpSource(machine.key)
+    val review = (screen.catchUp[machine.key] ?: CatchUpState()).connection(source)
+    LaunchedEffect(source) {
+        if (source != null && review.status == CatchUpStatus.Initial) actions.refresh(machine.key)
+    }
+    val snapshot = review.snapshot
+    val sessions = screen.sessions.associateBy { it.session }
+    val groups = snapshot?.groups.orEmpty().map { group ->
+        if (source == null) group else group.withLiveQuestions(sessions)
+    }.filter { it.questions.isNotEmpty() || it.events.isNotEmpty() }
+    val events = groups.flatMap { it.events }.groupingBy { it.kind }.eachCount()
+    val questions = groups.sumOf { it.questions.size }
+    LazyColumn(
+        modifier.fillMaxWidth(),
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        item("summary") {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("Catch Up", Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineMedium)
+                Text("${machine.name} · ${machine.address}", style = MaterialTheme.typography.titleMedium)
+                when {
+                    screen.standing == Standing.Connecting -> Text("Connecting")
+                    source == null -> Text("Offline")
+                }
+                review.lastFetchMs?.let { Text("Last fetched ${catchUpTime(it)}") }
+                val status = when (val status = review.status) {
+                    CatchUpStatus.Initial -> "Waiting for a connection"
+                    CatchUpStatus.Loading -> "Loading Catch Up…"
+                    CatchUpStatus.Unsupported -> "This work machine does not support Catch Up."
+                    CatchUpStatus.Stale -> "Snapshot is stale. Refresh to review current activity."
+                    CatchUpStatus.Confirming -> "Confirming acknowledgment…"
+                    is CatchUpStatus.Confirmed -> if (status.more) {
+                        "Acknowledged. Newer activity is pending. Refresh to review it."
+                    } else "Activity acknowledged."
+                    is CatchUpStatus.Failed -> status.message
+                    CatchUpStatus.Ready -> if (groups.isEmpty() && snapshot?.lostThrough == null) {
+                        "No current questions or activity in this period."
+                    } else null
+                }
+                status?.let { Text(it) }
+                if (snapshot != null) {
+                    val acknowledgedAt = snapshot.acknowledgedAtMs
+                    val start = when {
+                        snapshot.checkpoint == 0uL -> "Coverage began ${catchUpTime(snapshot.coverageStartedAtMs.toLong())}"
+                        acknowledgedAt != null -> "Since last confirmation ${catchUpTime(acknowledgedAt.toLong())}"
+                        else -> "Since confirmation #${snapshot.checkpoint} (time unavailable)"
+                    }
+                    val end = snapshot.snapshotAtMs?.toLong() ?: review.lastFetchMs
+                    Text(if (end == null) start else "$start through ${catchUpTime(end)}")
+                    snapshot.lostThrough?.let { lost ->
+                        val date = snapshot.lostAtMs?.let { " through ${catchUpTime(it.toLong())}" }.orEmpty()
+                        Text("Missing activity #${snapshot.checkpoint + 1uL}–#$lost$date")
+                    }
+                    Text(
+                        "$questions questions · ${events[CatchUpEventKind.ISSUE_CREATED] ?: 0} new issues · " +
+                            "${events[CatchUpEventKind.TASK_CREATED] ?: 0} new tasks · " +
+                            "${events[CatchUpEventKind.TASK_COMPLETED] ?: 0} completed tasks · " +
+                            "${events[CatchUpEventKind.TASK_FAILED] ?: 0} failed tasks · " +
+                            "${events[CatchUpEventKind.SESSION_FAILED] ?: 0} failed sessions · " +
+                            "${events[CatchUpEventKind.PULL_READY] ?: 0} pulls ready",
+                    )
+                }
+                val confirmation = source?.let(review::confirmation)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(
+                        enabled = source != null && review.canRefresh(),
+                        onClick = { actions.refresh(machine.key) },
+                    ) { Text(if (review.status is CatchUpStatus.Failed) "Retry refresh" else "Refresh") }
+                    FilledTonalButton(
+                        enabled = confirmation != null,
+                        onClick = {
+                            if (source != null && confirmation != null) actions.acknowledge(source, confirmation)
+                        },
+                    ) { Text("Acknowledge all projects") }
+                }
+            }
+        }
+        for (group in groups) {
+            item("project/${group.project}") {
+                Column {
+                    HorizontalDivider()
+                    Text(group.name, Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium)
+                }
+            }
+            items(group.questions, key = { "question/${it.session}" }) { question ->
+                val target = question.destination(machine.key)
+                val modifier = if (sessions.containsKey(question.session)) Modifier.clickable { onOpen(target) } else Modifier
+                ListItem(
+                    modifier = modifier,
+                    supportingContent = { Text(question.reason) },
+                ) { Text(question.name) }
+            }
+            items(group.events, key = { "event/${it.sequence}" }) { event ->
+                val target = event.destination(screen.sessions)
+                val modifier = if (target != null) Modifier.clickable { onOpen(target) } else Modifier
+                val endedSinceFetch = event.session != null && source != null && target == null && event.currentState != "ended"
+                ListItem(
+                    modifier = modifier,
+                    supportingContent = {
+                        Text(
+                            "${event.kind.label()} · ${catchUpTime(event.atMs.toLong())}\n" +
+                                "Then ${event.stateAtEvent} · At fetch ${event.currentState}" +
+                                (if (endedSinceFetch) " · Session ended" else "") +
+                                (event.freshness?.let { "\n${it.label()}" } ?: ""),
+                        )
+                    },
+                ) { Text(event.title) }
+            }
+        }
+    }
+}
+
+private fun catchUpTime(at: Long): String = DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(at))
+
+private fun CatchUpEventKind.label(): String = when (this) {
+    CatchUpEventKind.ISSUE_CREATED -> "Issue created"
+    CatchUpEventKind.TASK_CREATED -> "Task created"
+    CatchUpEventKind.TASK_COMPLETED -> "Task completed"
+    CatchUpEventKind.TASK_FAILED -> "Task failed"
+    CatchUpEventKind.SESSION_FAILED -> "Session failed"
+    CatchUpEventKind.PULL_READY -> "Pull ready for review"
+}
+
+private fun CatchUpPullFreshness.label(): String = when (this) {
+    is CatchUpPullFreshness.Observed -> "Last observed ${catchUpTime(atMs.toLong())}"
+    is CatchUpPullFreshness.Failed -> "Observation failed ${catchUpTime(atMs.toLong())}" +
+        (lastSuccessAtMs?.let { " · Last observed ${catchUpTime(it.toLong())}" } ?: "")
+    CatchUpPullFreshness.Unobserved -> "Observation time unavailable"
+}

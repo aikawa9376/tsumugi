@@ -9,6 +9,7 @@ use tsumugi_core::picker::Picking;
 use crate::bridge::AppCtx;
 use crate::components::{InlineField, KeyHint};
 
+mod catch_up;
 mod commands;
 mod go;
 mod interrupted;
@@ -33,6 +34,7 @@ pub(crate) fn Picker() -> Element {
                 Picking::Interrupted(list) => rsx! { interrupted::Interrupted { list } },
                 Picking::Commands(list) => rsx! { commands::Commands { list } },
                 Picking::Notices(list) => rsx! { notices::Notices { list } },
+                Picking::CatchUp(list) => rsx! { catch_up::CatchUp { key: "{list.view}", list } },
             }
         }
     }
