@@ -58,6 +58,8 @@ pub struct PickerView {
     /// The home directory, which the paths drawn write as `~`.
     pub home: PathBuf,
     pub open: Option<Picking>,
+    pub(crate) catch_up_view: u64,
+    pub(crate) catch_up_cache: std::collections::BTreeMap<EnvironmentId, crate::catch_up::Cached>,
 }
 
 /// The picker open.
@@ -73,6 +75,7 @@ pub enum Picking {
     Commands(Commands),
     /// Go through what needed the user.
     Notices(crate::notices::Listing),
+    CatchUp(crate::catch_up::Listing),
 }
 
 impl Picking {
@@ -84,6 +87,7 @@ impl Picking {
             Picking::Interrupted(w) => &w.list,
             Picking::Commands(c) => &c.list,
             Picking::Notices(n) => &n.list,
+            Picking::CatchUp(c) => &c.list,
         }
     }
 
@@ -94,6 +98,7 @@ impl Picking {
             Picking::Interrupted(w) => &mut w.list,
             Picking::Commands(c) => &mut c.list,
             Picking::Notices(n) => &mut n.list,
+            Picking::CatchUp(c) => &mut c.list,
         }
     }
 
@@ -585,6 +590,9 @@ pub(crate) fn press(state: &mut ViewState, key: &Key) -> Vec<Effect> {
             r.cycle_group();
             return Vec::new();
         }
+        Picking::CatchUp(_) if ctrl && key.key == "r" => {
+            return crate::catch_up::requested(state, None);
+        }
         Picking::Notices(_) if ctrl && key.key == "u" => return crate::notices::toggle(state),
         Picking::Notices(_) if ctrl && key.key == "a" => return crate::notices::read_all(state),
         _ => {}
@@ -618,6 +626,9 @@ fn rows_len(
         }
         Some(Picking::Interrupted(w)) => interrupted::rows(w, &view.home, hosts).len(),
         Some(Picking::Commands(c)) => commands::rows(c, hosts).len(),
+        Some(Picking::CatchUp(view)) => {
+            crate::catch_up::rows_len(view, hosts.work(&view.environment))
+        }
         Some(Picking::Notices(n)) => crate::notices::rows(notices, hosts, &n.list.query).len(),
         None => 0,
     }
@@ -664,6 +675,7 @@ pub(crate) fn choose(state: &mut ViewState, at: usize) -> Vec<Effect> {
         Some(Picking::Resume(_)) => return resume::choose(state, at),
         Some(Picking::Interrupted(_)) => return interrupted::choose(state, at),
         Some(Picking::Commands(_)) => return commands::choose(state, at),
+        Some(Picking::CatchUp(_)) => return crate::catch_up::choose(state, at),
         Some(Picking::Notices(_)) => return crate::notices::choose(state, at),
         None => None,
     };
@@ -1146,7 +1158,11 @@ pub(crate) fn take_offers(view: &mut PickerView, hosts: &Hosts) {
 /// at its place; on the first row once that row is gone. Moving it, or
 /// typing, puts it where that says.
 pub(crate) fn keep_cursor(view: &mut PickerView, hosts: &Hosts, tree: &TreeView) {
-    let PickerView { home, open } = view;
+    let PickerView { home, open, .. } = view;
+    if let Some(Picking::CatchUp(catch_up)) = open {
+        crate::catch_up::keep_cursor(catch_up, hosts.work(&catch_up.environment));
+        return;
+    }
     let Some(Picking::Go(picker)) = open else {
         return;
     };

@@ -402,6 +402,21 @@ pub enum Msg {
     InterruptedOpen(EnvironmentId),
     /// Open the list of what needed the user.
     NoticesOpen,
+    CatchUpOpen,
+    CatchUpConnection {
+        view: u64,
+        connection: Option<crate::catch_up::Connection>,
+    },
+    CatchUpRefresh,
+    CatchUpAcknowledge(crate::catch_up::Confirmation),
+    CatchUpResult {
+        view: u64,
+        epoch: u64,
+        operation: crate::catch_up::Operation,
+        answer: tsumugi_protocol::Answer,
+        at_ms: u64,
+    },
+    CatchUpOpenDestination(crate::catch_up::Destination),
     /// What the window read of the notices when it last closed.
     ReadsRestored(crate::notices::Reads),
     /// What the window silenced when it last closed.

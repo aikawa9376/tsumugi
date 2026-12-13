@@ -484,6 +484,24 @@ pub fn update(state: &mut ViewState, msg: Msg) -> Vec<Effect> {
         Msg::PickerAddOpen => picker::open(state, picker::Purpose::Add),
         Msg::ResumeOpen => picker::open_resume(state),
         Msg::InterruptedOpen(environment) => picker::open_interrupted(state, environment),
+        Msg::CatchUpOpen => crate::catch_up::open(state),
+        Msg::CatchUpConnection { view, connection } => {
+            crate::catch_up::connected(state, view, connection)
+        }
+        Msg::CatchUpRefresh => crate::catch_up::requested(state, None),
+        Msg::CatchUpAcknowledge(confirmation) => {
+            crate::catch_up::requested(state, Some(confirmation))
+        }
+        Msg::CatchUpResult {
+            view,
+            epoch,
+            operation,
+            answer,
+            at_ms,
+        } => crate::catch_up::completed(state, view, epoch, operation, answer, at_ms),
+        Msg::CatchUpOpenDestination(destination) => {
+            crate::catch_up::open_destination(state, destination)
+        }
         Msg::NoticesOpen => crate::notices::open(state),
         Msg::ReadsRestored(reads) => crate::notices::restore(state, reads),
         Msg::MutesRestored(mutes) => crate::notices::mute::restore(state, mutes),

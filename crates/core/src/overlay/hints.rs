@@ -173,6 +173,13 @@ pub fn picker(keymap: &Keymap, open: &Picking) -> Vec<Hint> {
             bound(keymap, &over, &Action::OverlayChoose, "bring back"),
             close(),
         ],
+        Picking::CatchUp(_) => vec![
+            moving(keymap, "move"),
+            bound(keymap, &over, &Action::OverlayChoose, "open"),
+            Some(Hint::new("Ctrl+r", "refresh")),
+            Some(Hint::new("Ctrl+a", "acknowledge all projects")),
+            close(),
+        ],
         Picking::Notices(_) => vec![
             moving(keymap, "move"),
             bound(keymap, &over, &Action::OverlayChoose, "go to"),

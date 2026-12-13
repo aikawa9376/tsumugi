@@ -35,3 +35,10 @@
 .dialog.cleanup-dialog .list-row-meta { white-space: normal; text-align: right; max-width: 55%; }
 .cleanup-pin { flex: none; min-width: 4.5em; padding: 2px 8px; font-size: var(--ui-font-small); }
 .cleanup-size-warning, .cleanup-size-warning .list-row-meta { color: var(--wait); }
+
+.dialog.catch-up { width: min(740px, calc(100% - 48px)); height: min(680px, calc(100% - 48px)); }
+.catch-up-body { display: flex; flex-direction: column; flex: 1; min-height: 0; gap: 8px; outline: none; }
+.catch-up-summary { padding: 0 8px; color: var(--text-2); }
+.catch-up-error { color: var(--text); }
+.catch-up .list-rows h3 { margin: 8px 10px 4px; font-size: var(--ui-font-small); }
+.catch-up-detail { display: block; color: var(--text-3); font-size: var(--ui-font-small); }

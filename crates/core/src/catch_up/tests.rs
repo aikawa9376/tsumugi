@@ -1,0 +1,295 @@
+use super::*;
+use crate::scenario::Scenario;
+use crate::testing::{here, listing, session, shows_there, there};
+use tsumugi_model::State;
+use tsumugi_model::catch_up::{Acknowledged, Event, EventKind, Group, Question, QuestionKind};
+
+fn snapshot() -> Snapshot {
+    Snapshot {
+        checkpoint: 2,
+        through: 7,
+        coverage_started_at_ms: 1,
+        acknowledged_at_ms: Some(2),
+        snapshot_at_ms: Some(3),
+        lost_through: None,
+        projects: vec![Group {
+            project: None,
+            questions: vec![Question {
+                session: "question".into(),
+                name: "Question".into(),
+                kind: QuestionKind::Reply,
+            }],
+            events: vec![Event {
+                sequence: 7,
+                at_ms: 3,
+                kind: EventKind::SessionFailed,
+                issue: None,
+                pull: None,
+                session: Some(tsumugi_model::catch_up::Session {
+                    id: "ended".into(),
+                    name: "Ended".into(),
+                    current_state: None,
+                }),
+            }],
+        }],
+    }
+}
+
+const SHOWN: Confirmation = Confirmation {
+    view: 1,
+    epoch: 1,
+    through: 7,
+};
+
+const LIVE: Connection = Connection {
+    epoch: 1,
+    supported: true,
+};
+
+fn displayed() -> Listing {
+    let mut view = Listing::new(there(), 1);
+    assert_eq!(view.connected(Some(LIVE)), Some(Operation::Read));
+    view.complete(1, Operation::Read, Answer::CatchUp(snapshot()), 100);
+    view
+}
+
+#[test]
+fn catch_up_acknowledges_only_the_displayed_boundary_and_retains_questions() {
+    let mut view = displayed();
+    let ack = Operation::Acknowledge(7);
+    assert_eq!(view.acknowledge(SHOWN), Some(ack));
+    view.complete(
+        1,
+        ack,
+        Answer::CatchUpAcknowledged(Acknowledged {
+            checkpoint: 7,
+            through: 8,
+        }),
+        200,
+    );
+    let read = view.snapshot.unwrap();
+    assert!(read.projects[0].events.is_empty());
+    assert_eq!(read.projects[0].questions[0].session, "question");
+    assert_eq!(view.status, Status::Acknowledged { more: true });
+}
+
+#[test]
+fn catch_up_keeps_its_cache_and_rejects_an_ack_from_a_lost_connection() {
+    let mut view = displayed();
+    let ack = view.acknowledge(SHOWN).unwrap();
+    assert_eq!(view.connected(None), None);
+    view.complete(
+        1,
+        ack,
+        Answer::CatchUpAcknowledged(Acknowledged {
+            checkpoint: 7,
+            through: 7,
+        }),
+        200,
+    );
+    assert_eq!(view.last_fetch_ms, Some(100));
+    assert_eq!(view.snapshot.as_ref(), Some(&snapshot()));
+    assert_eq!(view.acknowledge(SHOWN), None);
+    assert_eq!(view.connected(Some(Connection { epoch: 3, ..LIVE })), None);
+    assert!(matches!(view.status, Status::Failed(_)));
+    assert_eq!(view.acknowledge(SHOWN), None);
+    assert_eq!(view.refresh(), Some(Operation::Read));
+}
+
+#[test]
+fn catch_up_preserves_the_selected_host_and_opens_the_live_session_by_id() {
+    let run = Scenario::new().event(listing([session("question")]));
+    let mut run = shows_there(
+        run,
+        [session("question").state(State::Waiting(tsumugi_model::Wait::Input))],
+    );
+    run = run
+        .send(Msg::Show {
+            thing: crate::content::Tab::Session(there(), "question".into()),
+            place: None,
+            how: Some(crate::content::Opening::Existing),
+        })
+        .send(Msg::CatchUpOpen);
+    let read = run.send(Msg::CatchUpConnection {
+        view: 1,
+        connection: Some(LIVE),
+    });
+    assert!(read.effects().iter().any(|effect| matches!(effect,
+        Effect::CatchUpAsk { environment, operation: Operation::Read, .. } if *environment == there()
+    )));
+    let rendered = read
+        .send(crate::testing::show(crate::testing::session_tab(
+            "question",
+        )))
+        .send(Msg::CatchUpResult {
+            view: 1,
+            epoch: 1,
+            operation: Operation::Read,
+            answer: Answer::CatchUp(snapshot()),
+            at_ms: 100,
+        })
+        .send(Msg::CatchUpAcknowledge(SHOWN));
+    assert!(rendered.last_effects().iter().any(|effect| matches!(effect,
+        Effect::CatchUpAsk { environment, operation: Operation::Acknowledge(7), .. } if *environment == there()
+    )));
+    let chosen = rendered.send(Msg::CatchUpOpenDestination(Destination::Question(
+        "question".into(),
+    )));
+    assert_eq!(
+        chosen.state().content.active(),
+        Some(&crate::content::Tab::Session(there(), "question".into()))
+    );
+    assert_ne!(here(), there());
+}
+
+#[test]
+fn catch_up_opens_a_hidden_done_task_by_id_from_the_keyboard() {
+    use tsumugi_model::catch_up::Issue;
+    use tsumugi_model::{Key, LocalIssueState};
+
+    let task = tsumugi_model::LocalIssue {
+        id: "hidden-task".into(),
+        number: 206,
+        dir: "/task".into(),
+        title: "Catch Up".into(),
+        body: "Task body".into(),
+        state: LocalIssueState::Done,
+        record: None,
+        session: None,
+        error: None,
+        schedule: None,
+        attempts: Vec::new(),
+        project: Some("p".into()),
+        members: Vec::new(),
+        priority: Default::default(),
+        after: Vec::new(),
+        bot: None,
+        hidden: true,
+        requester: None,
+    };
+    let mut snapshot = snapshot();
+    let group = &mut snapshot.projects[0];
+    group.questions.clear();
+    group.events[0] = Event {
+        sequence: 7,
+        at_ms: 3,
+        kind: EventKind::TaskCompleted,
+        issue: Some(Issue {
+            id: task.id.clone(),
+            number: task.number,
+            title: task.title.clone(),
+            project_task: true,
+            state_at_event: LocalIssueState::Done,
+            current_state: Some(LocalIssueState::Done),
+        }),
+        session: None,
+        pull: None,
+    };
+    let run = Scenario::new()
+        .event(crate::testing::snapshot().with(|work| work.tree.local_issues = vec![task]))
+        .send(Msg::CatchUpOpen)
+        .send(Msg::CatchUpConnection {
+            view: 1,
+            connection: Some(LIVE),
+        })
+        .send(Msg::CatchUpResult {
+            view: 1,
+            epoch: 1,
+            operation: Operation::Read,
+            answer: Answer::CatchUp(snapshot),
+            at_ms: 100,
+        })
+        .send(Msg::PickerKey(Key::new("Enter")));
+    let sheet = run.state().overlays.local_issues.as_ref().unwrap();
+    assert_eq!(sheet.selected.as_deref(), Some("hidden-task"));
+    assert_eq!(sheet.place.environment, here());
+}
+
+#[test]
+fn catch_up_initial_unsupported_empty_and_failed_reads_have_distinct_states() {
+    let mut view = Listing::new(here(), 1);
+    assert_eq!(view.status, Status::Initial);
+    assert_eq!(
+        view.connected(Some(Connection {
+            epoch: 1,
+            supported: false
+        })),
+        None
+    );
+    assert_eq!(view.status, Status::Unsupported);
+    assert_eq!(view.refresh(), None);
+    assert_eq!(
+        view.connected(Some(Connection { epoch: 3, ..LIVE })),
+        Some(Operation::Read)
+    );
+    assert_eq!(view.status, Status::Loading);
+    view.complete(
+        3,
+        Operation::Read,
+        Answer::CatchUp(Snapshot {
+            projects: vec![],
+            through: 2,
+            ..snapshot()
+        }),
+        200,
+    );
+    assert_eq!(view.status, Status::Ready);
+    assert!(view.groups(None).is_empty());
+    assert_eq!(view.acknowledge(SHOWN), None);
+    assert_eq!(view.refresh(), Some(Operation::Read));
+    view.complete(
+        3,
+        Operation::Read,
+        Answer::Failed {
+            text: "read failed".into(),
+        },
+        300,
+    );
+    assert_eq!(view.status, Status::Failed("read failed".into()));
+    assert_eq!(view.last_fetch_ms, Some(200));
+}
+
+#[test]
+fn catch_up_reopens_offline_with_the_cached_snapshot_for_the_same_environment() {
+    let shown = Scenario::new()
+        .send(Msg::CatchUpOpen)
+        .send(Msg::CatchUpConnection {
+            view: 1,
+            connection: Some(LIVE),
+        })
+        .send(Msg::CatchUpResult {
+            view: 1,
+            epoch: 1,
+            operation: Operation::Read,
+            answer: Answer::CatchUp(snapshot()),
+            at_ms: 100,
+        })
+        .send(Msg::PickerClose)
+        .send(Msg::CatchUpOpen);
+    let Some(Picking::CatchUp(view)) = &shown.state().picker.open else {
+        panic!("Catch Up is closed")
+    };
+    assert_eq!(view.last_fetch_ms, Some(100));
+    assert_eq!(view.snapshot.as_ref(), Some(&snapshot()));
+    assert_eq!(view.status, Status::Stale);
+    assert_eq!(view.confirmation(), None);
+}
+
+#[test]
+fn catch_up_rejects_a_confirmation_from_an_older_rendered_snapshot() {
+    let mut view = displayed();
+    let earlier = view.confirmation().unwrap();
+    assert_eq!(view.refresh(), Some(Operation::Read));
+    view.complete(
+        1,
+        Operation::Read,
+        Answer::CatchUp(Snapshot {
+            through: 8,
+            ..snapshot()
+        }),
+        200,
+    );
+    assert_eq!(view.acknowledge(earlier), None);
+    let current = view.confirmation().unwrap();
+    assert_eq!(view.acknowledge(current), Some(Operation::Acknowledge(8)));
+}

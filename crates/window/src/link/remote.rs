@@ -508,6 +508,7 @@ impl Keep {
         }
         let mut pending = HashMap::new();
         let mut received = false;
+        let mut catch_up = false;
         let mut tick = tokio::time::interval(Duration::from_millis(250));
         let mut greeting = Some(Instant::now() + Duration::from_secs(5));
         let closed = loop {
@@ -518,11 +519,14 @@ impl Keep {
                         if let Some(waiting) = lock(&self.waiting).remove(&asked) { let _ = waiting.reply.send(answer); }
                     },
                     Ok(Some(event)) => {
+                        if let Event::Welcome { version } = event {
+                            catch_up = hello.supports_catch_up(version);
+                        }
                         if matches!(event, Event::Snapshot(_)) {
                             received = true;
                             greeting = None;
                             self.shared.ready.store(true, Ordering::Release);
-                            self.shared.epoch.set_connected(true);
+                            self.shared.epoch.set_connected(Some(catch_up));
                             self.shared.input.set(true);
                             self.phase(Phase::Connected, None);
                             self.shared.refresh_changes();
@@ -586,7 +590,7 @@ impl Keep {
                 _ = self.shared.retry.notified() => break false,
             }
         };
-        self.shared.epoch.set_connected(false);
+        self.shared.epoch.set_connected(None);
         self.shared.input.set(false);
         self.shared.ready.store(false, Ordering::Release);
         *lock(&self.shared.work) = None;
