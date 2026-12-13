@@ -41,6 +41,18 @@ fn unsigned(value: i64) -> Result<u64> {
     u64::try_from(value).map_err(Error::storage)
 }
 
+pub(super) fn migrate_confirmation_time(db: &Connection) -> Result<()> {
+    let exists = db.query_row(
+        "SELECT EXISTS(SELECT 1 FROM pragma_table_info('catch_up_checkpoint') WHERE name = 'acknowledged_at_ms')",
+        [],
+        |row| row.get::<_, bool>(0),
+    )?;
+    if !exists {
+        db.execute_batch("ALTER TABLE catch_up_checkpoint ADD COLUMN acknowledged_at_ms INTEGER;")?;
+    }
+    Ok(())
+}
+
 pub(super) fn migrate(db: &Connection) -> Result<()> {
     db.execute_batch(&format!(
         "
@@ -249,9 +261,11 @@ impl Store {
             ));
         }
         let checkpoint: i64 = tx.query_row(
-            "UPDATE catch_up_checkpoint SET acknowledged = max(acknowledged, ?1)
+            "UPDATE catch_up_checkpoint
+             SET acknowledged_at_ms = CASE WHEN ?1 > acknowledged THEN ?2 ELSE acknowledged_at_ms END,
+                 acknowledged = max(acknowledged, ?1)
              WHERE singleton = 1 RETURNING acknowledged",
-            [integer(through)?],
+            params![integer(through)?, integer(now_ms())?],
             |row| row.get(0),
         )?;
         tx.commit()?;
@@ -275,14 +289,15 @@ impl Store {
             ));
         }
         let tx = self.connection.transaction()?;
-        let (checkpoint, through, coverage_started_at_ms, lost_sequence, lost_at_ms): (
+        let (checkpoint, through, coverage_started_at_ms, lost_sequence, lost_at_ms, acknowledged_at_ms): (
             i64,
             i64,
             i64,
             i64,
             i64,
+            Option<i64>,
         ) = tx.query_row(
-            "SELECT acknowledged, through, coverage_ms, lost_through, lost_at_ms
+            "SELECT acknowledged, through, coverage_ms, lost_through, lost_at_ms, acknowledged_at_ms
              FROM catch_up_checkpoint WHERE singleton = 1",
             [],
             |row| {
@@ -292,6 +307,7 @@ impl Store {
                     row.get(2)?,
                     row.get(3)?,
                     row.get(4)?,
+                    row.get(5)?,
                 ))
             },
         )?;
@@ -336,6 +352,8 @@ impl Store {
             checkpoint: unsigned(checkpoint)?,
             through: unsigned(through)?,
             coverage_started_at_ms: unsigned(coverage_started_at_ms)?,
+            acknowledged_at_ms: acknowledged_at_ms.map(unsigned).transpose()?,
+            snapshot_at_ms: Some(now_ms()),
             lost_through: (lost_sequence > checkpoint).then_some(Boundary {
                 sequence: unsigned(lost_sequence)?,
                 at_ms: unsigned(lost_at_ms)?,

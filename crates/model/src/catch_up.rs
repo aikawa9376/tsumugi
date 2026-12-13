@@ -13,6 +13,12 @@ pub struct Snapshot {
     pub through: u64,
     /// The host began recording this history at this time.
     pub coverage_started_at_ms: u64,
+    /// When the shared checkpoint last advanced, when the host recorded it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub acknowledged_at_ms: Option<u64>,
+    /// The time of this read on the host.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub snapshot_at_ms: Option<u64>,
     /// The last discarded event, when some history since the checkpoint is missing.
     pub lost_through: Option<Boundary>,
     pub projects: Vec<Group>,

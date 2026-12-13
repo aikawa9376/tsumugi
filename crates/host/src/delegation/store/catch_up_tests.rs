@@ -420,3 +420,42 @@ fn catch_up_journal_and_source_changes_roll_back_together() {
     assert_eq!(store.linked_pulls().unwrap()[&issue], [draft]);
     assert_eq!(store.read_catch_up(&work()).unwrap().through, 1);
 }
+
+#[test]
+fn catch_up_dates_the_review_period_without_rewriting_it_for_an_older_acknowledgment() {
+    let (_dir, mut store) = store();
+    add(&mut store, "first", None, false);
+    let first = store.read_catch_up(&work()).unwrap();
+    assert_eq!(first.acknowledged_at_ms, None);
+    assert!(first.snapshot_at_ms.unwrap() >= first.coverage_started_at_ms);
+    store.ack_catch_up(first.through).unwrap();
+    store
+        .connection
+        .execute("UPDATE catch_up_checkpoint SET acknowledged_at_ms = 5", [])
+        .unwrap();
+    store.ack_catch_up(first.through - 1).unwrap();
+    let after = store.read_catch_up(&work()).unwrap();
+    assert_eq!(after.acknowledged_at_ms, Some(5));
+    assert!(after.snapshot_at_ms.unwrap() >= first.snapshot_at_ms.unwrap());
+}
+
+#[test]
+fn catch_up_migrates_an_existing_checkpoint_without_inventing_its_confirmation_time() {
+    let (dir, mut store) = store();
+    add(&mut store, "First", None, false);
+    store.ack_catch_up(1).unwrap();
+    store
+        .connection
+        .execute_batch(
+            "ALTER TABLE catch_up_checkpoint DROP COLUMN acknowledged_at_ms;
+         PRAGMA user_version = 40;",
+        )
+        .unwrap();
+    drop(store);
+    let restored = Store::open(&dir.path().join("delegation/state.sqlite3"))
+        .unwrap()
+        .read_catch_up(&work())
+        .unwrap();
+    assert_eq!(restored.checkpoint, 1);
+    assert_eq!(restored.acknowledged_at_ms, None);
+}

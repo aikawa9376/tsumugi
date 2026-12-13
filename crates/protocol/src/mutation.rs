@@ -118,6 +118,8 @@ fn catch_up_wire_carries_the_read_boundary_and_acknowledgment_result() {
             checkpoint: 8,
             through: 12,
             coverage_started_at_ms: 100,
+            acknowledged_at_ms: Some(101),
+            snapshot_at_ms: Some(120),
             lost_through: Some(Boundary {
                 sequence: 9,
                 at_ms: 110,
