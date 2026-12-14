@@ -53,6 +53,9 @@ Tsumugi's to promise; reading it is left to the code and the tests.
 3. When review leads to a fix, do not touch the spec unless the behaviour a
    user sees changes.
 
+Do not copy the level of detail of neighbouring specs; they may be too
+detailed themselves.
+
 Before committing, ask both questions of every line once more.
 
 A spec is rewritten in place, in the same change as the behaviour it
