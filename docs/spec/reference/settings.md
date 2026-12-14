@@ -231,7 +231,7 @@ What the leader decides itself and what it asks the user first.
 | --- | --- | --- | --- |
 | `leader.discretion.close_issues` |  | `"decide"` | Closing an issue whose work is merged. |
 | `leader.discretion.delete_unmerged_branches` |  | `"ask"` | Deleting a branch that is not merged. |
-| `leader.discretion.design_choices` |  | `"ask"` | Settling a design question Orca does not settle. Where Orca does, the leader follows it without asking either way. |
+| `leader.discretion.design_choices` |  | `"ask"` | Settling a design question the repository's own direction and specs leave open. Where they settle it, the leader follows them without asking either way. |
 | `leader.discretion.force` |  | `"ask"` | Operations that discard work or rewrite history: forced pushes, hard resets, discarded changes, ending a session by force. |
 | `leader.discretion.manage_sessions` |  | `"decide"` | Starting, resuming and, once their work is done, closing the worker sessions it supervises. |
 | `leader.discretion.merge_over_changes` |  | `"ask"` | Merging into `main` while its checkout has uncommitted changes. |

@@ -37,8 +37,9 @@ their work is done, closing its workers, merging a finished branch into
 `main` while the main checkout is clean, deleting a finished worktree and
 closing an issue. It asks before merging over uncommitted changes in `main`,
 pushing, forcing anything, deleting an unmerged branch, starting an issue that
-is only to be researched, and settling a design question Orca does not settle.
-Where Orca settles a design question the leader follows it without asking.
+is only to be researched, and settling a design question the repository's own
+direction and specs leave open. Where they settle it the leader follows them
+without asking.
 
 The leader is told its discretion in full, and that whatever is not listed is
 asked too.

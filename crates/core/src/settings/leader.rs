@@ -125,8 +125,9 @@ pub struct DiscretionSettings {
     pub delete_unmerged_branches: Discretion,
     /// Starting an issue that is only to be researched.
     pub research_issues: Discretion,
-    /// Settling a design question Orca does not settle. Where Orca does, the
-    /// leader follows it without asking either way.
+    /// Settling a design question the repository's own direction and specs
+    /// leave open. Where they settle it, the leader follows them without
+    /// asking either way.
     pub design_choices: Discretion,
 }
 
@@ -196,7 +197,7 @@ impl Act {
             Act::DeleteUnmergedBranches => "delete a branch that is not merged",
             Act::ResearchIssues => "start an issue that is only to be researched",
             Act::DesignChoices => {
-                "settle a design question that Orca does not settle (where Orca settles it, follow Orca without asking)"
+                "settle a design question the repository's own direction and specs leave open (where they settle it, follow them without asking)"
             }
         }
     }
@@ -213,7 +214,7 @@ impl Act {
             Act::Force => "Force operations",
             Act::DeleteUnmergedBranches => "Delete unmerged branches",
             Act::ResearchIssues => "Start research-only issues",
-            Act::DesignChoices => "Settle design questions Orca does not",
+            Act::DesignChoices => "Settle design questions the repository leaves open",
         }
     }
 }
@@ -452,7 +453,7 @@ mod tests {
             "force anything",
             "not merged",
             "only to be researched",
-            "Orca does not settle",
+            "specs leave open",
         ] {
             assert!(asked.contains(outside), "{outside}: {told}");
             assert!(!decided.contains(outside), "{outside}: {told}");
