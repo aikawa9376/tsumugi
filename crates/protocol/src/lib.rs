@@ -25,6 +25,7 @@ mod prompt;
 mod pull_request_comments;
 mod remote;
 mod review_mobile;
+mod secret;
 #[cfg(any(test, feature = "testing"))]
 pub mod testing;
 mod tree;
@@ -53,6 +54,7 @@ pub use prompt::*;
 pub use pull_request_comments::*;
 pub use remote::*;
 pub use review_mobile::*;
+pub use secret::*;
 pub use tree::*;
 pub use version::*;
 pub use work::*;

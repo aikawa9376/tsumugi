@@ -322,6 +322,39 @@ pub enum Ask {
         connector: String,
         on: bool,
     },
+    /// Keep the OAuth client the user registered for `connector` of the bot
+    /// `bot` of the project `project`, replacing the one kept and the tokens
+    /// it was given. Not a mutation: it is not journaled, as the secret
+    /// would be kept in the journal. A host that speaks
+    /// [`crate::BOT_CONNECTOR_LOGIN`] is asked.
+    SetBotConnectorClient {
+        project: String,
+        bot: String,
+        connector: String,
+        client_id: String,
+        client_secret: crate::Secret,
+    },
+    /// Begin a login to `connector` of a bot with the client kept, answered
+    /// with the address to open and the one the service redirects to.
+    StartBotConnectorLogin {
+        project: String,
+        bot: String,
+        connector: String,
+    },
+    /// Finish the login begun, from the address the browser was redirected
+    /// to, exchanging its code for tokens that are kept.
+    FinishBotConnectorLogin {
+        project: String,
+        bot: String,
+        connector: String,
+        redirected: String,
+    },
+    /// Forget the tokens of `connector` of a bot, keeping its client.
+    SignOutBotConnector {
+        project: String,
+        bot: String,
+        connector: String,
+    },
     /// Tidy the memory of the bot of `id` now, in a session of its own.
     TidyBot {
         id: String,
@@ -1075,6 +1108,12 @@ pub enum Answer {
     /// The connectors of a bot, in the order of the catalog.
     BotConnectors {
         connectors: Vec<BotConnector>,
+    },
+    /// A login to a bot's connector begun: where to send the user, and the
+    /// address the service redirects to, which the login's state is read from.
+    BotConnectorLogin {
+        authorize_url: String,
+        redirect_uri: String,
     },
     /// Whether a bot's Home Chat runs or would be resumed.
     BotHomeChat {

@@ -144,6 +144,11 @@ pub const TASK_OVERLAPS: Version = Version(57);
 /// since version 57 shipped before version 58 was implemented.
 pub const MOBILE_READINESS: Version = Version(58);
 
+/// Signing in to a bot's connectors from the window, by asks that keep the
+/// client, begin the login and finish it, must also be advertised explicitly,
+/// since version 58 shipped before version 59 was implemented.
+pub const BOT_CONNECTOR_LOGIN: Version = Version(59);
+
 /// The versions this build speaks, oldest first.
 pub const SPOKEN: &[Version] = &[
     Version(20),
@@ -183,6 +188,7 @@ pub const SPOKEN: &[Version] = &[
     MOBILE_SETTINGS,
     TASK_OVERLAPS,
     MOBILE_READINESS,
+    BOT_CONNECTOR_LOGIN,
 ];
 
 /// The version two peers work in: the newest both speak, or none.
@@ -216,6 +222,10 @@ impl Hello {
 
     pub fn supports_mobile_readiness(&self, negotiated: Version) -> bool {
         negotiated >= MOBILE_READINESS && self.speaks.contains(&MOBILE_READINESS)
+    }
+
+    pub fn supports_bot_connector_login(&self, negotiated: Version) -> bool {
+        negotiated >= BOT_CONNECTOR_LOGIN && self.speaks.contains(&BOT_CONNECTOR_LOGIN)
     }
 }
 
@@ -621,7 +631,31 @@ fn mobile_readiness_requires_an_exact_advertisement_even_if_both_peers_speak_57(
         speaks: SPOKEN.to_vec(),
         ..old
     };
-    assert_eq!(agree(SPOKEN, &new.speaks), Some(MOBILE_READINESS));
+    assert_eq!(agree(SPOKEN, &new.speaks), SPOKEN.last().copied());
     assert!(new.supports_mobile_readiness(MOBILE_READINESS));
     assert!(!new.supports_mobile_readiness(TASK_OVERLAPS));
+}
+
+#[cfg(test)]
+#[test]
+fn bot_connector_login_requires_an_exact_advertisement_even_if_both_peers_speak_58() {
+    let old = Hello {
+        speaks: vec![CATCH_UP, MOBILE_SETTINGS, TASK_OVERLAPS, MOBILE_READINESS],
+        build: "old".into(),
+        endpoint: None,
+        terminal: None,
+        mutation_epoch: None,
+    };
+    assert_eq!(BOT_CONNECTOR_LOGIN, Version(59));
+    assert!(SPOKEN.contains(&BOT_CONNECTOR_LOGIN));
+    assert_eq!(agree(SPOKEN, &old.speaks), Some(MOBILE_READINESS));
+    assert!(!old.supports_bot_connector_login(MOBILE_READINESS));
+    assert!(!old.supports_bot_connector_login(BOT_CONNECTOR_LOGIN));
+    let new = Hello {
+        speaks: SPOKEN.to_vec(),
+        ..old
+    };
+    assert_eq!(agree(SPOKEN, &new.speaks), Some(BOT_CONNECTOR_LOGIN));
+    assert!(new.supports_bot_connector_login(BOT_CONNECTOR_LOGIN));
+    assert!(!new.supports_bot_connector_login(MOBILE_READINESS));
 }

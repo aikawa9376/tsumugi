@@ -38,6 +38,10 @@ impl Ask {
                 | Self::PastPreview { .. }
                 | Self::ReadBotTidy { .. }
                 | Self::ReadBotConnectors { .. }
+                | Self::SetBotConnectorClient { .. }
+                | Self::StartBotConnectorLogin { .. }
+                | Self::FinishBotConnectorLogin { .. }
+                | Self::SignOutBotConnector { .. }
                 | Self::ReadBotChat { .. }
                 | Self::Drafts
                 | Self::Review { .. }
