@@ -34,6 +34,7 @@ impl Ask {
                 | Self::ReadObsidianVault
                 | Self::ReadCatchUp
                 | Self::ReadMobileSettings
+                | Self::ReadMobileReadiness { .. }
                 | Self::PastPreview { .. }
                 | Self::ReadBotTidy { .. }
                 | Self::ReadBotConnectors { .. }

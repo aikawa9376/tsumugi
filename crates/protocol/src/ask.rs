@@ -580,6 +580,11 @@ pub enum Ask {
         args: Vec<String>,
         template: String,
     },
+    /// Read the merge readiness of a worktree or a task folder, as the
+    /// window judges it. Needs version 58 advertised.
+    ReadMobileReadiness {
+        path: PathBuf,
+    },
     /// Read the selected session's branch review at the requested level.
     ReadMobileReview {
         session: String,
@@ -1025,6 +1030,8 @@ pub enum Answer {
     CatchUp(tsumugi_model::catch_up::Snapshot),
     CatchUpAcknowledged(tsumugi_model::catch_up::Acknowledged),
     MobileSettings(Box<crate::MobileSettingsSnapshot>),
+    /// The merge readiness of a path.
+    MobileReadiness(Box<crate::MobileReadiness>),
     MobileSettingsSaved(Box<crate::MobileSettingsSnapshot>),
     MobileSettingsConflict {
         message: String,
