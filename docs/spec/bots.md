@@ -408,31 +408,62 @@ the call, the agent or the session ends.
 
 Slack and Google take only an OAuth client the user registered with them, so
 each connector asks for one. The user creates it in their own Slack app or
-Google Cloud project, registers Tsumugi's redirect address with it, and
-gives the work host its client id and secret:
+Google Cloud project, registers Tsumugi's redirect address with it, and gives
+the work host its client id and secret.
+
+The bot sheet does all of this in the window. Each connector's row shows
+whether it is signed in, has no client yet or is not signed in, and its
+**Sign in…** button (**Sign in again…** once signed in) opens a guide in the
+sheet:
+
+- the page to register the client at, and the redirect address
+  `http://localhost:47293/callback` with a **Copy** button;
+- a hint for the service. Google: the client must be allowed to "Use this
+  client for an AI-powered agent" and the MCP and product APIs enabled in its
+  Cloud project, or its servers answer `401 invalid_token`. Slack: the app's
+  manifest must register `http://localhost` as a redirect;
+- the client. A client already kept is reused unless the user chooses to
+  replace it with a Client ID and a Client Secret; the secret field shows
+  dots and the secret goes to the work host and nowhere else.
+
+**Sign in with browser** has the work host begin the login, opens the address
+it made in the user's browser and listens on `localhost:47293`, on the
+loopback addresses only, for the page the service redirects to. A redirect
+that carries the login's own state finishes the sign-in: the work host
+exchanges the code for tokens and the row shows **Signed in**. A redirect with
+another state is ignored, so a stray request on that port does not end the
+login. The user can instead paste the whole address the browser ended on into
+a field, which works where the browser is on another machine than the window.
+The field also takes over when the port is busy.
+
+A refusal by the service, the user cancelling, an error or ten minutes
+without a redirect end the login with the reason shown and **Sign in with
+browser** again, and the port is released however it ended. **Sign out** forgets the
+tokens and keeps the client.
+
+The client's secret, the login's PKCE verifier and the tokens stay on the work
+host: the window holds the secret only while the user types it and sends it
+on, and the work host's answers to the sheet never carry it. A work host that
+does not speak this sign-in keeps the shell script in a terminal tab on the
+work machine, which asks for the same things, prints the address to open and
+takes the redirected address pasted back.
+
+The command line does the same:
 
 ```
 tsumugi bot connector client <bot> <connector> --project <project> --client-id <id> < secret.txt
 tsumugi bot connector login  <bot> <connector> --project <project>
 tsumugi bot connector login  <bot> <connector> --project <project> --finish
+tsumugi bot connector logout <bot> <connector> --project <project>
 ```
 
-The bot sheet makes the same sign-in without typing these: each connector
-shows whether it is signed in, has no client yet or is not signed in, and its
-**Sign in…** button (**Sign in again…** once signed in) opens a terminal tab
-on the work machine that asks for the client id and secret, prints the
-address to open, takes the redirected address pasted back and says how it
-ended. A client already kept can be reused. The secret is read without being
-shown and reaches the work host only on standard input, never as an
-argument. The sheet's **Refresh** shows the states again after a sign-in.
-
-`login` prints the address to open in any browser. The browser ends on a
-page that does not load, since nothing listens at the redirect address; the
-user copies that page's whole address and gives it to `login --finish` on
-standard input, so it works from a machine without a browser, in a terminal
-tab on the work machine. The tokens are kept, and the work host renews the
-access token itself from then on. `logout` forgets the tokens and keeps the
-client.
+`login` prints the address to open in any browser. Nothing listens at the
+redirect address on the work machine, so the browser ends on a page that does
+not load; the user copies that page's whole address and gives it to
+`login --finish` on standard input, so it works from a machine without a
+browser, in a terminal tab on the work machine. The tokens are kept, and the
+work host renews the access token itself from then on. `logout` forgets the
+tokens and keeps the client.
 
 The client's secret and the tokens live in a private file of the work
 host's data, readable by its user alone, one for each bot and connector. They
@@ -743,6 +774,14 @@ claiming a review or lost confirmation, check its Home Chat and the
 - credentials are kept in a file only their user can read
 - a login address carries a challenge and a state and no secret
 - a pasted redirect address with another state is refused
+- a redirect address with another state does not spend the login
+- a redirect address that carries an error reports the service's refusal
+- a client is kept from the sheet and the sheet's read of it shows it kept, without the secret
+- a login begun from the sheet answers an address with the client id and a state and never the secret
+- a login finished with the right state keeps its tokens
+- signing out forgets the tokens and keeps the client
+- an ask that carries a client secret does not show it in debug output and is not journaled
+- a work host that does not speak the sign-in refuses its asks
 - a code is exchanged for tokens and kept without the secret being listed
 - an access token near its end is renewed before it is given
 - the headers command answers with a bearer token and never prints the secret
@@ -755,6 +794,12 @@ claiming a review or lost confirmation, check its Home Chat and the
 - a kept client is reused unless the user declines it
 - the sign-in script ends at the step that failed and goes no further
 - a connector's row in the bot sheet says how far its sign-in is, and its button signs in again once it is made
+- the redirect on the loopback port is read for its code and state
+- a redirect with another state is ignored and the listener goes on waiting
+- a redirect that carries an error ends the login with it
+- cancelling the login releases the port
+- a busy port leaves the paste field to finish the login
+- a work host that does not speak the sign-in is signed in to with the terminal script
 - a task queued from a bot's Home Chat is led by that bot when none is named
 - a task queued from a Home Chat names another bot, or none with `none`, as asked
 - a task of another project than the bot's is led by no bot unless one is named
