@@ -122,8 +122,11 @@ machine too old to say who opened a session shows every session as one the
 user started.
 
 Tapping the app's name opens a drawer from the left that covers most of the
-screen. It lists the work machines to choose among, pairing another, and the
-Bots. The top bar's menu holds Agent sign-in and editing the work machine.
+screen. It lists the screens, the Bots, **Settings**, the work machines to
+choose among, and pairing another. **Settings** stays available while
+disconnected. The top bar's menu keeps quick shortcuts to Agent sign-in,
+editing the selected work machine and notification settings using the same
+state as Settings.
 
 The session list stays beside the open session when there is room for both.
 On a narrow window, opening a session shows its detail and Back returns to
@@ -563,6 +566,49 @@ The private alert identifies the pull request and opens its **Review
 comments** view on that machine. The background connection receives the
 host's summary. The phone reads the feedback itself when you open the view.
 
+## Settings
+
+Open **Settings** from the drawer to view and change work machine settings and
+device-local settings without losing your open session, draft or scroll
+position when you return.
+
+Settings separates **Work machine** (for the selected machine) from **This
+phone**. Changes under **Work machine** write to the work machine's settings
+and apply to PC and other connected devices; changes under **This phone** stay
+local to the phone and remain usable while disconnected.
+
+Under **Work machine**, Settings covers the work host's categories:
+
+- **Prompt suggestions** switches suggestions on or off and toggles AI-generated
+  follow-ups with their profile and model, noting that AI generation incurs
+  extra model usage.
+- **Agents** lists the machine's profiles, switches the default profile for new
+  sessions, edits per-agent options and usage polling, and leads to
+  [Agent sign-in](#agent-sign-in). Changes apply only to new sessions; running
+  sessions keep theirs.
+- **Leader** edits the leader's language, profile and model, maximum concurrent
+  workers, opener consultation, worker tiers and discretion. Relaxing a
+  confirmation setting shows what the leader will be allowed to do without
+  asking first.
+- **General** edits work-host preferences such as keeping the machine awake,
+  auto-naming sessions, scratch folder, picker directories and details panel
+  limits.
+- **Programs** is separated as an advanced category for Neovim's shell launch
+  setting while keeping raw execution commands and environment variables on the
+  work machine.
+
+Desktop-only preferences (window appearance, themes, key bindings and terminal
+display rendering) and profile lifecycle or raw launch commands remain on PC.
+Only changed fields are patched on the work host under the same conflict check
+and validation as desktop Settings, so hidden fields are never reset and stale
+edits are rejected with the user's draft preserved for review and reload. A
+work host that does not advertise protocol version 55 is not sent settings asks
+and never reports a false save.
+
+Under **This phone**, **Notifications** switches background notifications and
+each notification type (sharing state with the top bar menu), and **Saved work
+machines** lists, edits and adds paired machines.
+
 ## Connection
 
 The app reads the selected session and open views while it is in front. For a
@@ -900,3 +946,10 @@ using the same signing key to begin receiving updates.
 - the paths of uploaded files are added to the end of a message or a request, one to a line
 - a failed upload sends and saves nothing and keeps the draft with its files
 - a work host before version 35 is not sent a file, and the app says it needs updating
+- the drawer lists Settings below Bots and above Work machines, always enabled even while disconnected
+- Settings separates Work machine categories from This phone settings and preserves the previous screen when returning
+- work machine settings send only changed fields, preserve unedited and hidden fields, and never transmit raw commands, environment variables or login paths
+- a concurrent PC edit rejects a stale Android save, preserves the user's draft and offers reloading the latest host settings
+- a lost save response or mid-save disconnect preserves the draft and never falsely reports saved
+- a work host that does not explicitly advertise protocol version 55 receives no settings asks and cannot falsely save
+- invalid host settings or invalid field values are rejected without overwriting settings.toml

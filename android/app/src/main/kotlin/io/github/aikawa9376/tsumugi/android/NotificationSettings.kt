@@ -29,6 +29,36 @@ private val kindRows = listOf(
     KindRow(NotificationLevel.Workers, "Workers' reports", "A worker finished its turn or failed. Its questions always count as questions."),
 )
 
+/** Reusable switches for each notification category, shared by Settings and the top bar menu. */
+@Composable
+internal fun NotificationKindsContent(
+    kinds: NotificationKinds,
+    onChoose: (NotificationKinds) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        for (row in kindRows) {
+            val on = kinds.allows(row.level)
+            Row(
+                Modifier.fillMaxWidth()
+                    .heightIn(min = 56.dp)
+                    .toggleable(value = on, role = Role.Switch) { onChoose(kinds.with(row.level, it)) },
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f).padding(vertical = 6.dp)) {
+                    Text(row.title, style = MaterialTheme.typography.bodyLarge)
+                    Text(
+                        row.about, style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Switch(checked = on, onCheckedChange = null)
+            }
+        }
+    }
+}
+
 /** What to be notified about, each kind switched on its own. */
 @Composable
 internal fun NotificationSettingsDialog(
@@ -39,29 +69,7 @@ internal fun NotificationSettingsDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Notification settings", Modifier.semantics { heading() }) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                for (row in kindRows) {
-                    val on = kinds.allows(row.level)
-                    Row(
-                        Modifier.fillMaxWidth()
-                            .heightIn(min = 56.dp)
-                            .toggleable(value = on, role = Role.Switch) { onChoose(kinds.with(row.level, it)) },
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column(Modifier.weight(1f).padding(vertical = 6.dp)) {
-                            Text(row.title, style = MaterialTheme.typography.bodyLarge)
-                            Text(
-                                row.about, style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                        Switch(checked = on, onCheckedChange = null)
-                    }
-                }
-            }
-        },
+        text = { NotificationKindsContent(kinds, onChoose) },
         confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } },
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
     )

@@ -28,6 +28,7 @@ use tsumugi_protocol::{
 pub(crate) mod catch_up;
 mod issues;
 pub(crate) mod review;
+pub(crate) mod settings;
 
 pub use issues::{create_issue, edit_issue, hide_issue, move_issue};
 
@@ -1857,6 +1858,8 @@ mod tests {
     mod issues;
     #[cfg(unix)]
     mod review_gateway;
+    #[cfg(unix)]
+    mod settings_gateway;
     use tsumugi_model::State;
     use tsumugi_model::testing::session;
     use tsumugi_protocol::testing::{listed, patch, snapshot};

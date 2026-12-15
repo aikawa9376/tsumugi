@@ -11,7 +11,7 @@ import io.github.aikawa9376.tsumugi.core.SessionCounts
 import io.github.aikawa9376.tsumugi.core.issueMoves
 
 /** What the work area shows besides the drawer and the top bar. */
-internal enum class WorkView { Sessions, Overview, Issues, CatchUp }
+internal enum class WorkView { Sessions, Overview, Issues, CatchUp, Settings }
 
 /** What the Overview asks of the model for the usage it lists. */
 internal class UsageActions(

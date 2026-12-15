@@ -36,6 +36,8 @@ import io.github.aikawa9376.tsumugi.core.IssueMove
 import io.github.aikawa9376.tsumugi.core.IssueOutcome
 import io.github.aikawa9376.tsumugi.core.IssueTarget
 import io.github.aikawa9376.tsumugi.core.MachineEntry
+import io.github.aikawa9376.tsumugi.core.MachineSettings
+import io.github.aikawa9376.tsumugi.core.MachineSettingsOutcome
 import io.github.aikawa9376.tsumugi.core.NewIssue
 import io.github.aikawa9376.tsumugi.core.OutgoingChoice
 import io.github.aikawa9376.tsumugi.core.OutgoingPermission
@@ -104,6 +106,8 @@ data class Screen(
     /** The issues, tasks and overview of the work last received. */
     val board: Board? = null,
     val catchUp: Map<String, CatchUpState> = emptyMap(),
+    val machineSettings: Map<String, MachineSettingsState> = emptyMap(),
+    val configRevision: ULong = 0uL,
     /** What was written for issues not yet saved, by group. */
     val issueDrafts: IssueDrafts = IssueDrafts(),
     val agentLoginProfiles: List<AgentLoginProfile>? = null,
@@ -345,6 +349,7 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
 
     private fun Screen.disconnectDisplay() = copy(
         catchUp = catchUp.mapValues { (_, review) -> review.connection(null) },
+        machineSettings = machineSettings.mapValues { (_, settings) -> settings.connection(null) },
         standing = null,
         generation = null,
         reviewSupported = false,
@@ -400,7 +405,7 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
         return copy(
             machine = key, session = null, sessions = emptyList(), botProjects = emptyList(), board = null, detail = null,
             pullComments = null,
-            standing = null, asOfMs = null, watchId = watchId + 1, generation = null,
+            standing = null, asOfMs = null, watchId = watchId + 1, generation = null, configRevision = 0uL,
             agentLoginProfiles = null, workGeneration = null, usage = emptyList(), usageProfiles = UsageProfiles.Asking,
             sessionAccount = null, systemResources = null,
         )
@@ -489,6 +494,103 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
     }
 
     internal val catchUpActions = CatchUpActions(::refreshCatchUp, ::acknowledgeCatchUp)
+
+    internal val machineSettingsActions = MachineSettingsActions(
+        refresh = ::refreshMachineSettings,
+        edit = ::editMachineSettings,
+        save = ::saveMachineSettings,
+        applyConflictLatest = ::applyMachineSettingsConflictLatest,
+        discard = ::discardMachineSettings,
+    )
+
+    private fun refreshMachineSettings(machine: String, replaceDraft: Boolean) {
+        val before = state.value
+        val source = before.settingsSource(machine) ?: return
+        val watch = watching ?: return
+        val current = (before.machineSettings[machine] ?: MachineSettingsState()).connection(source)
+        if (current.status == MachineSettingsStatus.Loading || current.status == MachineSettingsStatus.Saving) return
+        val configRev = before.configRevision
+        val pending = current.beginRead(source, configRev)
+        state.update { it.copy(machineSettings = it.machineSettings + (machine to pending)) }
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching { phone.readMachineSettings(watch, source.generation) }
+            }
+            state.update { screen ->
+                if (watching !== watch || screen.settingsSource(machine) != source ||
+                    screen.machineSettings[machine] !== pending
+                ) {
+                    screen
+                } else {
+                    val finished = result.fold(
+                        onSuccess = { pending.loaded(it, source, screen.configRevision, replaceDraft) },
+                        onFailure = { pending.readFailed(it.message ?: "Could not load work machine settings.", source) },
+                    )
+                    screen.copy(machineSettings = screen.machineSettings + (machine to finished))
+                }
+            }
+        }
+    }
+
+    private fun editMachineSettings(machine: String, transform: (MachineSettings) -> MachineSettings) {
+        state.update { screen ->
+            val current = screen.machineSettings[machine] ?: return@update screen
+            val updated = current.edit(transform)
+            if (updated === current) screen else screen.copy(machineSettings = screen.machineSettings + (machine to updated))
+        }
+    }
+
+    private fun saveMachineSettings(machine: String) {
+        val before = state.value
+        val source = before.settingsSource(machine) ?: return
+        val watch = watching ?: return
+        val current = (before.machineSettings[machine] ?: return).connection(source)
+        val snapshot = current.snapshot ?: return
+        val draft = current.draft ?: return
+        if (!current.editable || !current.hasChanges) return
+        val invalid = validateDraft(draft)
+        if (invalid != null) {
+            state.update {
+                it.copy(machineSettings = it.machineSettings + (machine to current.copy(status = MachineSettingsStatus.Failed(invalid))))
+            }
+            return
+        }
+        val pending = current.beginSave(source)
+        state.update { it.copy(machineSettings = it.machineSettings + (machine to pending)) }
+        viewModelScope.launch {
+            val outcome = withContext(Dispatchers.IO) {
+                runCatching {
+                    phone.saveMachineSettings(watch, source.generation, snapshot.revision, snapshot.settings, draft)
+                }.getOrElse {
+                    MachineSettingsOutcome.Unknown(it.message ?: "The work machine did not confirm saving settings.")
+                }
+            }
+            state.update { screen ->
+                if (watching !== watch || screen.settingsSource(machine) != source ||
+                    screen.machineSettings[machine] !== pending
+                ) {
+                    screen
+                } else {
+                    val finished = pending.saveResult(outcome, source)
+                    screen.copy(machineSettings = screen.machineSettings + (machine to finished))
+                }
+            }
+        }
+    }
+
+    private fun applyMachineSettingsConflictLatest(machine: String) {
+        state.update { screen ->
+            val current = screen.machineSettings[machine] ?: return@update screen
+            screen.copy(machineSettings = screen.machineSettings + (machine to current.applyLatestFromConflict()))
+        }
+    }
+
+    private fun discardMachineSettings(machine: String) {
+        state.update { screen ->
+            val current = screen.machineSettings[machine] ?: return@update screen
+            screen.copy(machineSettings = screen.machineSettings + (machine to current.discardChanges()))
+        }
+    }
 
     private fun refreshCatchUp(machine: String) {
         val source = state.value.catchUpSource(machine) ?: return
@@ -723,6 +825,7 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
                     it.copy(
                         standing = standing,
                         catchUp = if (live) it.catchUp else it.catchUp.mapValues { (_, review) -> review.connection(null) },
+                        machineSettings = if (live) it.machineSettings else it.machineSettings.mapValues { (_, settings) -> settings.connection(null) },
                         generation = it.generation.takeIf { live },
                         machines = currentMachines ?: it.machines,
                         promptPickerRevision = if (connectionChanged) it.promptPickerRevision + 1 else it.promptPickerRevision,
@@ -733,9 +836,10 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
 
         override fun work(view: NativeWorkView) {
             main.post {
-                val (revision, generation, workGeneration, sessions, projects, detail, systemResources) = view
+                val (revision, generation, workGeneration, sessions, projects, detail, systemResources, configRevision) = view
                 val watch = current(revision) ?: return@post
                 if (watch.liveGeneration() != generation) return@post
+                var autoRefreshMachine: String? = null
                 state.update { screen ->
                     val selected = screen.session
                     val currentDetail = when {
@@ -749,6 +853,14 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
                             progress = AgentLoginProgress.Expired, inFlight = false, problem = null,
                         ))
                     } else screen.loginAttempts
+                    val updatedSettings = screen.machine?.let { machineKey ->
+                        screen.machineSettings[machineKey]?.let { existing ->
+                            val (nextState, shouldRefresh) = existing.noteHostConfigRevision(configRevision)
+                            if (shouldRefresh) autoRefreshMachine = machineKey
+                            if (nextState === existing) screen.machineSettings
+                            else screen.machineSettings + (machineKey to nextState)
+                        }
+                    } ?: screen.machineSettings
                     screen.copy(
                         sessions = sessions, botProjects = projects, detail = currentDetail,
                         asOfMs = System.currentTimeMillis(), generation = generation, loginAttempts = attempts,
@@ -757,6 +869,8 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
                         usage = watch.usage() ?: screen.usage,
                         sessionAccount = watch.sessionAccount(),
                         systemResources = systemResources,
+                        configRevision = configRevision,
+                        machineSettings = updatedSettings,
                         choices = screen.choices.takeIf { screen.workGeneration == workGeneration }.orEmpty(),
                         workGeneration = workGeneration,
                         usageProfiles = screen.usageProfiles.takeIf { screen.workGeneration == workGeneration }
@@ -764,6 +878,7 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
                         agentLoginProfiles = screen.agentLoginProfiles.takeIf { screen.workGeneration == workGeneration },
                     )
                 }
+                autoRefreshMachine?.let { refreshMachineSettings(it, replaceDraft = true) }
             }
         }
     }

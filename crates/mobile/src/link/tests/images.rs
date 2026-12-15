@@ -57,6 +57,18 @@ where
     through_gateway_asks(version, expected_asks, false, act).await
 }
 
+pub(super) async fn through_gateway_mutations_at<F, Fut, T>(
+    version: Version,
+    expected_asks: Vec<(Ask, Answer)>,
+    act: F,
+) -> T
+where
+    F: FnOnce(Remote, RemoteInfo) -> Fut,
+    Fut: std::future::Future<Output = T>,
+{
+    through_gateway_asks(version, expected_asks, true, act).await
+}
+
 async fn through_gateway_asks<F, Fut, T>(
     version: Version,
     expected_asks: Vec<(Ask, Answer)>,
