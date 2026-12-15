@@ -73,7 +73,7 @@ fn tools() -> Vec<Value> {
     vec![
         tool(
             "start_session",
-            "Open a session beside you for a line of work the user will want to steer themselves — one that needs their decisions or review, lands as a change of its own, or lives in another repository — even when it came out of your own work, or when the user asks you to. What comes back to you to fold into your answer belongs to your own subagents instead. It stays the user's to read and steer, in a console of its own; give it a first prompt that carries what it needs. Set `supervised` to learn how it ends: it reports to you with `report_done` and Tsumugi tells you if it stops without a report. Set `issue` to work a local issue, which is marked as worked on and finished when the session's turn ends; set `resume` to bring an ended session back with its conversation. Set `tier` (`light`, `standard` or `heavy`) to start it by the size of its work: the user's settings say which profile and model each tier is, and a tier they did not define fails instead of starting something else. Set `worktree` to work in a new worktree of `dir`; asked from inside a project task's folder or worktrees it is made in that task's folder, on a branch of the task's, from your commit (or `base`), and goes when the task ends: merge its branch back into the task's branch, not into the main checkout. Set `bot` to start it as a bot of your project (see `bots`): from the bot's soul, memory, profile and model, to hand it a part of your work that fits its purpose.",
+            "Open a session beside you, in a console of its own the user reads and steers, with a first prompt that carries what it needs. Set `supervised` to learn how it ends: it reports to you with `report_done` and Tsumugi tells you if it stops without a report. Set `issue` to work a local issue, which is marked as worked on and finished when the session's turn ends; set `resume` to bring an ended session back with its conversation. Set `tier` (`light`, `standard` or `heavy`) to start it by the size of its work: the user's settings say which profile and model each tier is, and a tier they did not define fails instead of starting something else. Set `worktree` to work in a new worktree of `dir`; asked from inside a project task's folder or worktrees it is made in that task's folder, on a branch of the task's, from your commit (or `base`), and goes when the task ends: merge its branch back into the task's branch, not into the main checkout. Set `bot` to start it as a bot of your project (see `bots`): from the bot's soul, memory, profile and model, to hand it a part of your work that fits its purpose.",
             schemars::schema_for!(Start),
         ),
         tool(
@@ -143,7 +143,7 @@ fn tools() -> Vec<Value> {
         ),
         tool(
             "resources",
-            "List the paths and addresses the user keeps in this project as its resources: the configuration, documents and sites they linked for the work. Only references are kept, never copies; read a path with your own tools and fetch an address as you would any. Call it, with the words the user used as `query`, when they point at something loosely — \"check the conf link\", \"see the docs I linked\" — or when you need material about the project that code does not hold. Call it without `query` to see them all. One listed as a `memo` is a Markdown note the user writes in the project: read it at its `target`.",
+            "List the paths and addresses the user keeps in this project as its resources: the configuration, documents and sites they linked for the work. Only references are kept, never copies; read a path with your own tools and fetch an address as you would any. Call it, with the words the user used as `query`, when they point at something loosely — \"check the conf link\", \"see the docs I linked\" — or when you need material about the project that code does not hold. Call it without `query` to see them all. One listed as a `memo` is a Markdown note the user writes in the project: read it at its `target`, and edit it only when the user asks you to.",
             schemars::schema_for!(super::protocol::Resources),
         ),
         tool(
@@ -2121,6 +2121,38 @@ mod tests {
         ] {
             assert!(command("obsidian_vault", args).is_err());
         }
+    }
+
+    #[test]
+    fn the_rules_of_the_obsidian_and_resource_tools_are_told_in_their_own_descriptions() {
+        let described = |name: &str| {
+            tools()
+                .into_iter()
+                .find(|tool| tool["name"] == name)
+                .unwrap()["description"]
+                .as_str()
+                .unwrap()
+                .to_owned()
+        };
+        let obsidian = described("obsidian_vault");
+        for rule in [
+            "explicitly asks to save to or read from Obsidian",
+            "Relative paths, folder names, and note titles inside Obsidian use the default Vault",
+            "a self-contained destination such as an absolute path",
+            "afresh for each request",
+        ] {
+            assert!(obsidian.contains(rule), "{rule}: {obsidian}");
+        }
+        let resources = described("resources");
+        for rule in [
+            "`query`",
+            "loosely",
+            "`memo`",
+            "edit it only when the user asks",
+        ] {
+            assert!(resources.contains(rule), "{rule}: {resources}");
+        }
+        assert!(described("add_resource").contains("never on your own"));
     }
 
     #[tokio::test]

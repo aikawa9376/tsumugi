@@ -469,14 +469,10 @@ pub(crate) fn leader_prompt(
         "\nWork through the task this way:\n\
          1. Read the request and the repositories, and decide which repositories the change needs.\n\
          2. For each one, call `add_task_repository` with its alias. The work host makes a worktree of it in this task's folder ({}), \
-         on a branch of this task's own, and answers with its path. Call it again whenever the work turns out to need another repository; \
-         one asked for twice is handed back as it is.\n\
+         on a branch of this task's own, and answers with its path; call it again whenever the work needs another repository.\n\
          3. Have each change made in those worktrees only: start a supervised worker with `start_session`, `dir` set to the worktree's path, \
          and end your turn to receive its report. A worker may be given several worktrees when one change spans them.\n\
-         Each of those worktrees is the task's own branch of its repository, not one of the user's worktrees. A worker that needs a worktree \
-         of its own for a line of work in parallel asks `start_session` with `worktree` set from inside it: it is made in this task's folder, \
-         on a branch of the task's, from the worker's commit. That worker merges its branch back into the task's branch, in the task's worktree, \
-         and never into the main checkout.\n\
+         A worker's own `worktree` from inside one is made on a branch of the task's and merges back into the task's branch, never into the main checkout.\n\
          If the user chose a Worker profile or model for this task, the host uses that choice for these starts.\n\
          4. Read what the workers did, have the repositories' gates run where they have one, and tell the user, repository by repository, \
          what changed, on which branch, how it was tested and what is left.\n\
@@ -492,9 +488,8 @@ pub(crate) fn leader_prompt(
     if pull_requests {
         told.push_str(
             "   For `pull_request`, commit the change and get a pass from `request_gate` where configured. Call `open_pull_request` \
-             with the worktree's `dir`, a title and a body. The repository's opt-in authorizes this push and draft. A worker \
-             can hand it off from that worktree too. Report the link and gate result. The user decides when to post comments, \
-             mark it ready and request reviewers in the pull request tab. Keep the task open until every required draft is handed off.\n",
+             with the worktree's `dir`, a title and a body; the repository's opt-in authorizes this push and draft. \
+             The user decides when to mark it ready and request reviewers. Keep the task open until every required draft is handed off.\n",
         );
     }
     told.push_str(

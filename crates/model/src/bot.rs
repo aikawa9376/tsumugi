@@ -284,10 +284,8 @@ pub fn instructions(bot: &Bot, soul: &str, memory: &str, writable: bool) -> Stri
 pub fn home_chat_told(new: bool) -> String {
     let mut told = String::from(
         "This is your Home Chat. When the user asks you to tidy up and start over, or this \
-         conversation has grown long: first write what it taught you into your MEMORY.md, \
-         merging and dropping as you keep it; then call the `reset_home_chat_after_turn` tool \
-         and end your turn, and Tsumugi switches you to a new Home Chat once the turn has ended. \
-         Say in your last message that you did.",
+         conversation has grown long: write what it taught you into your MEMORY.md, then call \
+         `reset_home_chat_after_turn` and end your turn.",
     );
     if new {
         told.push_str(

@@ -64,7 +64,7 @@ under the worktree shown. Any other address is left to the system to open.
 
 ## What agents do with them
 
-Every session is told to look the resources up when you point at material
+The `resources` tool tells every session to look the resources up when you point at material
 loosely, as in "check the conf link", instead of guessing where it is. Two
 tools of the `tsumugi` MCP server ([sessions](opening-sessions.md#what-a-session-can-do))
 serve that:

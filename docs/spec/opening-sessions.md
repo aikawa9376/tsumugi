@@ -457,7 +457,9 @@ any other is refused and nothing starts.
 
 ## What sessions are told
 
-Tsumugi gives every session it starts the same instructions about these tools.
+Tsumugi gives every session it starts the same instructions about these tools:
+the principles below, while how each tool is used and what it refuses is told
+in that tool's own description.
 A session does its work itself, with its agent's own subagents for what comes
 back to it to fold into its answer, and carries on what it already knows
 itself rather than handing it on. It opens a session for a line of work you
