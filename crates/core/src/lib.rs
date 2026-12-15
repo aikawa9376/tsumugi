@@ -54,6 +54,7 @@ pub mod state;
 pub mod status;
 #[cfg(test)]
 pub mod testing;
+pub mod tone;
 pub mod tree;
 mod unread;
 pub mod update;

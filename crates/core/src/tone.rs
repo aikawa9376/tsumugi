@@ -1,0 +1,414 @@
+//! The tone each state is drawn in, for everything but a session, which
+//! [`crate::standing`] judges: a local issue, a pull request, a check, a task,
+//! a schedule, a connector. One rule for every window, the phone's to follow:
+//! see "State tones" in `docs/spec/sessions.md`. A state's word is lowercase
+//! wherever it is said, and its class is [`Tone::class`].
+
+use tsumugi_model::github::{Outcome, PullStage, Review, Standing as ChecksStanding};
+use tsumugi_model::timeline::Status;
+use tsumugi_model::timeline::rollup::Standing as Node;
+use tsumugi_model::{LocalIssue, LocalIssueState, Priority, RunOutcome, WorktreeStatus};
+
+use crate::details::CheckTone;
+use crate::standing::Tone;
+
+/// A local issue's state, or an attempt's.
+pub fn local_issue_state(state: LocalIssueState) -> Tone {
+    match state {
+        LocalIssueState::Queued | LocalIssueState::Starting | LocalIssueState::Running => {
+            Tone::Working
+        }
+        LocalIssueState::Waiting => Tone::Attention,
+        LocalIssueState::Done => Tone::Done,
+        LocalIssueState::Failed => Tone::Error,
+        LocalIssueState::Open | LocalIssueState::Closed | LocalIssueState::Cancelled => Tone::Idle,
+    }
+}
+
+/// How a local issue stands as [`LocalIssue::standing`] words it: its state's
+/// tone, except that work left unmerged, or a worktree left behind, calls for
+/// a look where the issue ended well or was given up. A failure stays red.
+pub fn local_issue(issue: &LocalIssue) -> Tone {
+    match local_issue_state(issue.state) {
+        tone @ (Tone::Error | Tone::Working) => tone,
+        _ if issue.is_orphan() => Tone::Attention,
+        tone => tone,
+    }
+}
+
+/// A local issue's priority: high calls for a look, as in the tree, and the
+/// rest rests.
+pub fn priority(priority: Priority) -> Tone {
+    match priority {
+        Priority::High => Tone::Attention,
+        Priority::Normal | Priority::Low => Tone::Idle,
+    }
+}
+
+/// A pull request's stage.
+pub fn pull_stage(stage: PullStage) -> Tone {
+    match stage {
+        PullStage::Open => Tone::Working,
+        PullStage::ReviewRequested => Tone::Attention,
+        PullStage::ChangesRequested => Tone::Error,
+        PullStage::Approved | PullStage::Merged => Tone::Done,
+        PullStage::Draft | PullStage::Closed => Tone::Idle,
+    }
+}
+
+/// A pull request's review decision, with the word it is said in.
+pub fn review(review: Option<Review>) -> (&'static str, Tone) {
+    match review {
+        Some(Review::Approved) => ("approved", Tone::Done),
+        Some(Review::ChangesRequested) => ("changes requested", Tone::Error),
+        Some(Review::Required) => ("review required", Tone::Attention),
+        None => ("awaiting review", Tone::Idle),
+    }
+}
+
+/// How one check ended, or that it has not.
+pub fn check(outcome: Outcome) -> Tone {
+    match outcome {
+        Outcome::Pending => Tone::Working,
+        Outcome::Passed => Tone::Done,
+        Outcome::Failed => Tone::Error,
+        Outcome::Skipped => Tone::Idle,
+    }
+}
+
+/// How a pull request's checks stand as a whole.
+pub fn checks(standing: ChecksStanding) -> Tone {
+    match standing {
+        ChecksStanding::Pending => Tone::Working,
+        ChecksStanding::Passed => Tone::Done,
+        ChecksStanding::Failed => Tone::Error,
+    }
+}
+
+/// A row of a readiness checklist: a blocker is red, a warning amber and
+/// what is clear green.
+pub fn readiness(tone: CheckTone) -> Tone {
+    match tone {
+        CheckTone::Blocker => Tone::Error,
+        CheckTone::Warning => Tone::Attention,
+        CheckTone::Okay => Tone::Done,
+    }
+}
+
+/// A task of an agent's own, as its timeline shows it.
+pub fn task_status(status: Status) -> Tone {
+    match status {
+        Status::Pending => Tone::Idle,
+        Status::InProgress => Tone::Working,
+        Status::Completed => Tone::Done,
+        Status::Blocked => Tone::Error,
+    }
+}
+
+/// Where the work of a worktree stands, as its row's chip says.
+pub fn worktree_status(status: WorktreeStatus) -> Tone {
+    match status {
+        WorktreeStatus::Todo => Tone::Idle,
+        WorktreeStatus::InProgress => Tone::Working,
+        WorktreeStatus::InReview => Tone::Attention,
+        WorktreeStatus::Completed => Tone::Done,
+    }
+}
+
+/// What a worktree's status is called in a chip or a badge.
+pub fn worktree_status_word(status: WorktreeStatus) -> &'static str {
+    match status {
+        WorktreeStatus::Todo => "to do",
+        WorktreeStatus::InProgress => "in progress",
+        WorktreeStatus::InReview => "in review",
+        WorktreeStatus::Completed => "completed",
+    }
+}
+
+/// A node of a session's rollup. One not started rests, so it is not the
+/// amber of a session waiting on the user.
+pub fn rollup(standing: Node) -> Tone {
+    match standing {
+        Node::Running => Tone::Working,
+        Node::AwaitingUser => Tone::Attention,
+        Node::Blocked | Node::Failed => Tone::Error,
+        Node::Waiting => Tone::Idle,
+        Node::Done => Tone::Done,
+    }
+}
+
+/// Whether a schedule is allowed, in a word with its tone.
+pub fn schedule(enabled: bool) -> (&'static str, Tone) {
+    if enabled {
+        ("enabled", Tone::Working)
+    } else {
+        ("paused", Tone::Idle)
+    }
+}
+
+/// How a time at which a schedule was due ended. Skipping a time that went
+/// by unrun is a warning; skipping one for a request still going is not.
+pub fn run_outcome(outcome: RunOutcome) -> Tone {
+    match outcome {
+        RunOutcome::Queued => Tone::Working,
+        RunOutcome::Delivered => Tone::Done,
+        RunOutcome::SkippedBusy => Tone::Idle,
+        RunOutcome::SkippedMissed => Tone::Attention,
+        RunOutcome::Failed => Tone::Error,
+    }
+}
+
+/// How a bot's connector is signed in, in a word with its tone: signed in is
+/// done, a client kept that has no sign-in yet is for the user to finish, and
+/// no client rests.
+pub fn connector(client: bool, signed_in: bool) -> (&'static str, Tone) {
+    match (signed_in, client) {
+        (true, _) => ("signed in", Tone::Done),
+        (false, true) => ("not signed in", Tone::Attention),
+        (false, false) => ("no client", Tone::Idle),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use tsumugi_model::project::TaskMember;
+
+    use super::*;
+
+    /// Every row of `table` drawn in the class it names.
+    fn drawn<T: Copy + std::fmt::Debug>(table: &[(T, &str)], tone: impl Fn(T) -> Tone) {
+        for (what, class) in table {
+            assert_eq!(tone(*what).class(), *class, "{what:?}");
+        }
+    }
+
+    #[test]
+    fn the_tones_are_named_for_the_classes_the_stylesheet_colours() {
+        drawn(
+            &[
+                (Tone::Working, "run"),
+                (Tone::Attention, "wait"),
+                (Tone::Done, "done"),
+                (Tone::Error, "fail"),
+                (Tone::Idle, "idle"),
+            ],
+            |tone| tone,
+        );
+    }
+
+    #[test]
+    fn a_local_issue_state_is_drawn_in_the_tone_of_what_it_comes_to() {
+        use LocalIssueState::*;
+        drawn(
+            &[
+                (Open, "idle"),
+                (Queued, "run"),
+                (Starting, "run"),
+                (Running, "run"),
+                (Waiting, "wait"),
+                (Done, "done"),
+                (Closed, "idle"),
+                (Failed, "fail"),
+                (Cancelled, "idle"),
+            ],
+            local_issue_state,
+        );
+        assert_eq!(LocalIssueState::ALL.len(), 9);
+    }
+
+    fn task(state: LocalIssueState, kept: Option<&str>) -> LocalIssue {
+        LocalIssue {
+            hidden: false,
+            id: "t".into(),
+            number: 0,
+            dir: "/tasks/t".into(),
+            title: "t".into(),
+            body: String::new(),
+            state,
+            record: None,
+            session: None,
+            error: None,
+            schedule: None,
+            attempts: Vec::new(),
+            project: Some("p".into()),
+            priority: Priority::Normal,
+            after: Vec::new(),
+            members: vec![TaskMember {
+                alias: "r".into(),
+                path: "/tasks/t/r".into(),
+                branch: "tsumugi/r".into(),
+                base: String::new(),
+                ready: true,
+                error: None,
+                kept: kept.map(Into::into),
+            }],
+            bot: None,
+            requester: None,
+        }
+    }
+
+    #[test]
+    fn a_task_that_ended_with_work_left_calls_for_a_look_unless_it_failed() {
+        use LocalIssueState::*;
+        let tone = |state, kept| local_issue(&task(state, kept)).class();
+        let unmerged = Some("2 commits not in the main checkout");
+        for state in [Done, Closed, Cancelled] {
+            assert_eq!(tone(state, unmerged), "wait", "{state:?}");
+            assert_eq!(tone(state, Some("2 changed files")), "wait", "{state:?}");
+        }
+        assert_eq!(tone(Failed, unmerged), "fail");
+        assert_eq!(tone(Done, None), "done");
+        assert_eq!(tone(Closed, None), "idle");
+        assert_eq!(tone(Running, Some("2 changed files")), "run");
+        assert_eq!(tone(Waiting, Some("2 changed files")), "wait");
+    }
+
+    #[test]
+    fn a_priority_that_is_high_is_amber_as_in_the_tree_and_never_red() {
+        assert_eq!(priority(Priority::High).class(), "wait");
+        assert_eq!(priority(Priority::Normal).class(), "idle");
+        assert_eq!(priority(Priority::Low).class(), "idle");
+    }
+
+    #[test]
+    fn a_pull_request_stage_is_drawn_in_the_tone_of_how_far_it_got() {
+        use PullStage::*;
+        drawn(
+            &[
+                (Open, "run"),
+                (Draft, "idle"),
+                (ReviewRequested, "wait"),
+                (ChangesRequested, "fail"),
+                (Approved, "done"),
+                (Merged, "done"),
+                (Closed, "idle"),
+            ],
+            pull_stage,
+        );
+    }
+
+    #[test]
+    fn a_review_decision_is_said_in_lowercase_with_the_tone_of_a_stage() {
+        assert_eq!(review(Some(Review::Approved)), ("approved", Tone::Done));
+        assert_eq!(
+            review(Some(Review::ChangesRequested)),
+            ("changes requested", Tone::Error)
+        );
+        assert_eq!(
+            review(Some(Review::Required)),
+            ("review required", Tone::Attention)
+        );
+        assert_eq!(review(None), ("awaiting review", Tone::Idle));
+    }
+
+    #[test]
+    fn a_check_is_blue_while_pending_green_passed_red_failed_and_idle_skipped() {
+        drawn(
+            &[
+                (Outcome::Pending, "run"),
+                (Outcome::Passed, "done"),
+                (Outcome::Failed, "fail"),
+                (Outcome::Skipped, "idle"),
+            ],
+            check,
+        );
+        drawn(
+            &[
+                (ChecksStanding::Pending, "run"),
+                (ChecksStanding::Passed, "done"),
+                (ChecksStanding::Failed, "fail"),
+            ],
+            checks,
+        );
+    }
+
+    #[test]
+    fn a_readiness_row_is_red_for_a_blocker_amber_for_a_warning_and_green_when_clear() {
+        drawn(
+            &[
+                (CheckTone::Blocker, "fail"),
+                (CheckTone::Warning, "wait"),
+                (CheckTone::Okay, "done"),
+            ],
+            readiness,
+        );
+    }
+
+    #[test]
+    fn a_task_status_is_drawn_in_the_tone_of_how_far_the_work_got() {
+        drawn(
+            &[
+                (Status::Pending, "idle"),
+                (Status::InProgress, "run"),
+                (Status::Completed, "done"),
+                (Status::Blocked, "fail"),
+            ],
+            task_status,
+        );
+    }
+
+    #[test]
+    fn a_worktree_status_is_drawn_and_said_in_lowercase_as_the_task_status_is() {
+        drawn(
+            &[
+                (WorktreeStatus::Todo, "idle"),
+                (WorktreeStatus::InProgress, "run"),
+                (WorktreeStatus::InReview, "wait"),
+                (WorktreeStatus::Completed, "done"),
+            ],
+            worktree_status,
+        );
+        let words: Vec<_> = WorktreeStatus::ALL
+            .into_iter()
+            .map(worktree_status_word)
+            .collect();
+        assert_eq!(words, ["to do", "in progress", "in review", "completed"]);
+    }
+
+    #[test]
+    fn a_node_not_started_rests_and_is_not_the_wait_of_a_session_waiting_on_you() {
+        drawn(
+            &[
+                (Node::Running, "run"),
+                (Node::AwaitingUser, "wait"),
+                (Node::Blocked, "fail"),
+                (Node::Waiting, "idle"),
+                (Node::Done, "done"),
+                (Node::Failed, "fail"),
+            ],
+            rollup,
+        );
+        assert_eq!(Node::Waiting.word(), "not started");
+        for node in Node::ALL {
+            assert_eq!(node.word(), node.word().to_lowercase());
+        }
+    }
+
+    #[test]
+    fn a_schedule_enabled_is_blue_and_one_paused_rests() {
+        assert_eq!(schedule(true), ("enabled", Tone::Working));
+        assert_eq!(schedule(false), ("paused", Tone::Idle));
+    }
+
+    #[test]
+    fn a_time_that_was_due_is_toned_by_how_it_ended() {
+        drawn(
+            &[
+                (RunOutcome::Queued, "run"),
+                (RunOutcome::Delivered, "done"),
+                (RunOutcome::SkippedBusy, "idle"),
+                (RunOutcome::SkippedMissed, "wait"),
+                (RunOutcome::Failed, "fail"),
+            ],
+            run_outcome,
+        );
+        assert_eq!(RunOutcome::ALL.len(), 5);
+    }
+
+    #[test]
+    fn a_connector_is_done_signed_in_amber_while_it_awaits_the_sign_in_and_idle_without_a_client() {
+        assert_eq!(connector(true, true), ("signed in", Tone::Done));
+        assert_eq!(connector(true, false), ("not signed in", Tone::Attention));
+        assert_eq!(connector(false, false), ("no client", Tone::Idle));
+    }
+}

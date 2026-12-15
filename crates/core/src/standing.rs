@@ -82,6 +82,20 @@ impl Standing {
     }
 }
 
+impl Tone {
+    /// The class that colours it, in the stylesheet: `run`, `wait`, `done`,
+    /// `fail` or `idle`.
+    pub fn class(self) -> &'static str {
+        match self {
+            Tone::Working => "run",
+            Tone::Attention => "wait",
+            Tone::Done => "done",
+            Tone::Error => "fail",
+            Tone::Idle => "idle",
+        }
+    }
+}
+
 /// What a dialog's wait is worded as in a tip.
 fn waiting_for(wait: &Wait) -> String {
     match wait {
