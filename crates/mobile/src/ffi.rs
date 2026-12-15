@@ -714,6 +714,13 @@ impl WorkWatch {
             .then(|| live.route.clone())
     }
 
+    fn route_for_order(&self, generation: &str, id: &str) -> Option<Arc<SelectedRoute>> {
+        let state = self.state.lock().unwrap();
+        let live = state.live.as_ref()?;
+        (live.route.generation == generation && live.board.orderable(id).is_some())
+            .then(|| live.route.clone())
+    }
+
     fn route_for_move(
         &self,
         generation: &str,
@@ -2131,6 +2138,36 @@ impl Phone {
             || {
                 watch
                     .route_for_hide(&generation, &id)
+                    .is_some_and(|live| Arc::ptr_eq(&live, &route))
+            },
+        ));
+        mark_bridge(&mut outcome, &route);
+        outcome.into()
+    }
+
+    /// Give an issue the board lists a priority, in any state, through the
+    /// view the user acted on. What it follows is left as it is. Called off the
+    /// main thread.
+    pub fn order_issue(
+        &self,
+        watch: Arc<WorkWatch>,
+        generation: String,
+        id: String,
+        priority: crate::issues::IssuePriority,
+    ) -> IssueOutcome {
+        let Some(route) = watch.route_for_order(&generation, &id) else {
+            return IssueOutcome::NotSaved {
+                why: "the issue is no longer listed, or the connection changed".into(),
+            };
+        };
+        let mut outcome = self.runtime.block_on(link::order_issue(
+            &route.remote,
+            &route.identity,
+            &id,
+            priority,
+            || {
+                watch
+                    .route_for_order(&generation, &id)
                     .is_some_and(|live| Arc::ptr_eq(&live, &route))
             },
         ));

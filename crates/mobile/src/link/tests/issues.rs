@@ -6,7 +6,7 @@ use tsumugi_protocol::{ISSUE_DONE, ISSUE_HIDE};
 use super::images::through_gateway_with;
 use super::*;
 use crate::PromptImage;
-use crate::issues::IssueMove;
+use crate::issues::{IssueMove, IssuePriority};
 
 fn photo(mime: &str, bytes: &[u8]) -> PromptImage {
     PromptImage {
@@ -283,4 +283,57 @@ async fn moving_an_issue_the_work_machine_refuses_says_why() {
     })
     .await;
     assert_eq!(outcome, Outcome::Refused { why });
+}
+
+#[tokio::test]
+async fn an_issue_is_given_a_priority_without_touching_what_it_follows() {
+    for (priority, expected) in [
+        (IssuePriority::High, Priority::High),
+        (IssuePriority::Normal, Priority::Normal),
+        (IssuePriority::Low, Priority::Low),
+    ] {
+        let asks = vec![(
+            Ask::OrderLocalIssue {
+                id: "an-id".into(),
+                priority: Some(expected),
+                after: None,
+            },
+            Answer::Done,
+        )];
+        // The oldest work host the phone speaks to already knows the ask.
+        let outcome = through_gateway_with(asks, |remote, identity| async move {
+            order_issue(&remote, &identity, "an-id", priority, || true).await
+        })
+        .await;
+        assert_eq!(outcome, Outcome::Sent, "{priority:?}");
+    }
+}
+
+#[tokio::test]
+async fn a_priority_the_work_machine_refuses_says_why() {
+    use super::images::through_gateway_at;
+    let why = "No such issue".to_string();
+    let asks = vec![(
+        Ask::OrderLocalIssue {
+            id: "an-id".into(),
+            priority: Some(Priority::Low),
+            after: None,
+        },
+        Answer::Failed { text: why.clone() },
+    )];
+    let outcome = through_gateway_at(QUEUE_NOW, asks, |remote, identity| async move {
+        order_issue(&remote, &identity, "an-id", IssuePriority::Low, || true).await
+    })
+    .await;
+    assert_eq!(outcome, Outcome::Refused { why });
+}
+
+#[tokio::test]
+async fn a_priority_is_not_asked_once_the_view_it_was_chosen_in_has_changed() {
+    use super::images::through_gateway_at;
+    let outcome = through_gateway_at(QUEUE_NOW, Vec::new(), |remote, identity| async move {
+        order_issue(&remote, &identity, "an-id", IssuePriority::High, || false).await
+    })
+    .await;
+    assert!(matches!(outcome, Outcome::NotSent { .. }), "{outcome:?}");
 }
