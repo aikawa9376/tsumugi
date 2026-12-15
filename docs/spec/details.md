@@ -142,6 +142,11 @@ window or such a row is described.
   - A task folder counts the worktrees in it with commits ahead of their
     bases. They are a warning. The row opens Cleanup for the repository of
     the first worktree with commits to merge.
+  - The phone's Android app shows the same readiness
+    ([mobile readiness](work-protocol.md#mobile-readiness)). The rows, texts,
+    tones and summary come from the one judgement the window uses, and a
+    check that cannot be read, or has no source (no gate, no open pull
+    request), is not drawn here and is never drawn as passed there.
 - **changes** — where the branch stands, then the first line of the HEAD
   commit's message in Git, which unfolds to the whole message, and the files
   the worktree changes, each with what is staged of it and what is not
@@ -221,6 +226,8 @@ unfolds them; one alone in its tab lists them without it.
 - unresolved comments and unmerged task worktrees warn
 - an idle worktree that belongs to the task counts even when hidden from the tree
 - GitHub review counts appear only for a complete list of threads
+- the report the phone is sent judges the same facts into the same rows, texts, tones and summary as the window
+- a check without a source is not a row in the window and carries no tone and no count in the report
 
 ## Changes
 

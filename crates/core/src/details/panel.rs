@@ -748,160 +748,55 @@ impl Readiness {
     }
 
     pub fn summary_with_warnings(&self, additional: usize) -> Option<(CheckTone, String)> {
-        use CheckTone::{Blocker, Okay, Warning};
-        if self.rows.is_empty() && additional == 0 {
-            return None;
-        }
-        let blockers = self.rows.iter().filter(|row| row.tone == Blocker).count();
-        let warnings = additional + self.rows.iter().filter(|row| row.tone == Warning).count();
-        match (blockers, warnings) {
-            (0, 0) => Some((Okay, "Ready to merge".into())),
-            (0, w) => Some((Warning, quantity(w, "warning"))),
-            (b, 0) => Some((Blocker, quantity(b, "blocker"))),
-            (b, w) => Some((
-                Blocker,
-                format!("{}, {}", quantity(b, "blocker"), quantity(w, "warning")),
-            )),
-        }
+        let blockers = self
+            .rows
+            .iter()
+            .filter(|row| row.tone == CheckTone::Blocker)
+            .count();
+        let warnings = additional
+            + self
+                .rows
+                .iter()
+                .filter(|row| row.tone == CheckTone::Warning)
+                .count();
+        super::readiness::summarize(!self.rows.is_empty() || additional > 0, blockers, warnings)
     }
 
+    /// The rows of the checks that were read, judged by the one function the
+    /// phone's report is judged by.
     fn from_facts(facts: ReadinessFacts<'_>) -> Self {
-        use CheckTone::{Blocker, Okay, Warning};
-        use ReadinessAction::{Changes, Cleanup, GithubChecks, GithubReview, LocalReview};
-        let mut rows = Vec::new();
-        let mut push = |label, text, tone, action| {
-            rows.push(ReadinessRow {
-                label,
-                text,
-                tone,
-                action,
-            })
-        };
-        let conflicts = facts
-            .files
-            .map(|files| files.iter().filter(|file| file.is_conflicted()).count());
-        if let Some(files) = facts.files {
-            let untracked = files.iter().filter(|file| file.status == "??").count();
-            let changed = files.len() - untracked - conflicts.unwrap_or_default();
-            let (text, tone) = match (changed + untracked, conflicts) {
-                (0, Some(0)) => ("Clean".into(), Okay),
-                (0, _) => ("No other changes".into(), Okay),
-                _ => (format!("{changed} changed, {untracked} untracked"), Warning),
-            };
-            push("Working copy", text, tone, Some(Changes));
+        let report = super::readiness::readiness_report(facts.into());
+        Self {
+            rows: report
+                .checks
+                .into_iter()
+                .filter_map(|check| {
+                    Some(ReadinessRow {
+                        label: check.label,
+                        text: check.text,
+                        tone: check.tone?,
+                        action: check.action,
+                    })
+                })
+                .collect(),
         }
-        let operation = facts.branch.and_then(|branch| branch.operation);
-        match (operation, conflicts) {
-            (Some(op), Some(n)) if n > 0 => push(
-                "Conflicts",
-                format!(
-                    "{} in progress, {}",
-                    op.name(),
-                    quantity(n, "conflicting file")
-                ),
-                Blocker,
-                Some(Changes),
-            ),
-            (Some(op), _) => push(
-                "Conflicts",
-                format!("{} in progress", op.name()),
-                Blocker,
-                Some(Changes),
-            ),
-            (_, Some(n)) if n > 0 => push(
-                "Conflicts",
-                quantity(n, "conflicting file"),
-                Blocker,
-                Some(Changes),
-            ),
-            (None, Some(0)) if facts.branch.is_some() => {
-                push("Conflicts", "None".into(), Okay, Some(Changes))
-            }
-            _ => {}
-        }
-        if let Some(branch) = facts
-            .branch
-            .filter(|branch| branch.comparison.status == tsumugi_model::repository::Compared::Ready)
-        {
-            let behind = branch.comparison.behind;
-            push(
-                "Base",
-                format!("{} behind", quantity(behind, "commit")),
-                attention(behind),
-                Some(Changes),
-            );
-        }
-        if let Some(gate) = facts.gate {
-            let (text, tone, action) = match gate {
-                GateStatus::NeverRun => ("Never run on HEAD", Warning, None),
-                GateStatus::Queued => ("Queued", Warning, None),
-                GateStatus::Running => ("Running", Warning, None),
-                GateStatus::Passed => ("Passed", Okay, None),
-                GateStatus::Failed { terminal } => {
-                    ("Failed", Blocker, terminal.map(ReadinessAction::Gate))
-                }
-            };
-            push("Gate", text.into(), tone, action);
-        }
-        if let Some((checks, standing)) = facts
-            .github_checks
-            .and_then(|checks| checks.standing().map(|standing| (checks, standing)))
-        {
-            use tsumugi_model::github::Standing;
-            let (text, tone) = match standing {
-                Standing::Failed => (format!("{} failed", checks.failed), Blocker),
-                Standing::Pending => (format!("{} pending", checks.pending), Warning),
-                Standing::Passed => (format!("{} passed", checks.passed), Okay),
-            };
-            push(
-                "GitHub checks",
-                text,
-                tone,
-                Some(GithubChecks(checks.failing.clone())),
-            );
-        }
-        if let Some(n) = facts.local_comments {
-            push(
-                "Local review",
-                format!("{} open", quantity(n, "comment")),
-                attention(n),
-                Some(LocalReview),
-            );
-        }
-        if let Some(n) = facts.github_threads {
-            push(
-                "GitHub review",
-                format!("{} unresolved", quantity(n, "thread")),
-                attention(n),
-                Some(GithubReview),
-            );
-        }
-        match facts.task {
-            Some([]) => push("Task worktrees", "None unmerged".into(), Okay, None),
-            Some(worktrees) => push(
-                "Task worktrees",
-                format!("{} unmerged", quantity(worktrees.len(), "worktree")),
-                Warning,
-                worktrees
-                    .iter()
-                    .min_by_key(|worktree| &worktree.path)
-                    .map(|worktree| Cleanup(worktree.repository.clone())),
-            ),
-            None => {}
-        }
-        Self { rows }
     }
 }
 
-fn quantity(n: usize, noun: &str) -> String {
-    format!("{n} {noun}{}", if n == 1 { "" } else { "s" })
-}
-
-fn attention(n: usize) -> CheckTone {
-    if n == 0 {
-        CheckTone::Okay
-    } else {
-        CheckTone::Warning
+impl<'a> From<ReadinessFacts<'a>> for super::readiness::ReadinessInput<'a> {
+    /// A fact the window has not read yet is unread, as it never was a row.
+    fn from(facts: ReadinessFacts<'a>) -> Self {
+        use super::readiness::Reading;
+        Self {
+            files: Reading::from_option(facts.files),
+            branch: Reading::from_option(facts.branch),
+            gate: Reading::from_option(facts.gate),
+            github_checks: Reading::from_option(facts.github_checks),
+            local_comments: Reading::from_option(facts.local_comments),
+            github_threads: Reading::from_option(facts.github_threads),
+            task: Reading::from_option(facts.task),
+            overlaps: &[],
+        }
     }
 }
 

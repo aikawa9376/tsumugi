@@ -204,6 +204,7 @@ private fun SessionDetailsSheet(
                 Text(session.name, Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.titleLarge)
             }
             onEditBot?.let { TextButton(onClick = it) { Text("Edit Bot") } }
+            ReadinessEntryRow(sessionReadinessPlace(session), beforeOpen = onClose)
             SelectionContainer {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     for ((label, value) in sessionFacts(session, liveModel)) {

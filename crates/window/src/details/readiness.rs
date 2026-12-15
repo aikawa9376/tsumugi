@@ -13,7 +13,7 @@ use tsumugi_model::EnvironmentId;
 use tsumugi_model::github::{Listing, Outcome, Thread};
 use tsumugi_model::repository::{Rev, Spot};
 use tsumugi_protocol::{
-    Answer, Ask, ReadinessRead, TaskOverlap, TaskOverlapLevel, TaskOverlapReason, TaskOverlapSide,
+    Answer, Ask, ReadinessRead, TaskOverlap, TaskOverlapLevel, TaskOverlapSide,
 };
 
 use crate::bridge::AppCtx;
@@ -263,18 +263,12 @@ fn draw(
 #[component]
 fn OverlapWarning(environment: EnvironmentId, overlap: TaskOverlap) -> Element {
     let app = use_context::<AppCtx>();
-    let (level, class) = match overlap.level {
-        TaskOverlapLevel::File => ("Shared file", ""),
-        TaskOverlapLevel::Lines => ("Shared lines", "readiness-overlap-lines"),
+    let level = tsumugi_core::details::overlap_label(overlap.level);
+    let class = match overlap.level {
+        TaskOverlapLevel::File => "",
+        TaskOverlapLevel::Lines => "readiness-overlap-lines",
     };
-    let reason = match overlap.reason {
-        TaskOverlapReason::Path => "The changes include a file operation or a conflict",
-        TaskOverlapReason::NoCommonBase => "A common starting point could not be verified",
-        TaskOverlapReason::NoTextPatch => "A complete text comparison was unavailable",
-        TaskOverlapReason::SeparateLines => "The changed lines are separate",
-        TaskOverlapReason::TouchingLines => "The changed lines overlap or touch",
-        TaskOverlapReason::Unread => "Previously shared. The current changes could not be read.",
-    };
+    let reason = tsumugi_core::details::overlap_reason(overlap.reason);
     rsx! {
         div { class: "readiness-overlap {class}",
             div { class: "readiness-row",

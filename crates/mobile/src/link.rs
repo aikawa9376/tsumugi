@@ -27,6 +27,7 @@ use tsumugi_protocol::{
 
 pub(crate) mod catch_up;
 mod issues;
+pub(crate) mod readiness;
 pub(crate) mod review;
 pub(crate) mod settings;
 
@@ -1857,9 +1858,9 @@ mod tests {
     #[cfg(unix)]
     mod images;
     mod issues;
+    mod readiness_gateway;
     #[cfg(unix)]
     mod review_gateway;
-    #[cfg(unix)]
     mod settings_gateway;
     use tsumugi_model::State;
     use tsumugi_model::testing::session;

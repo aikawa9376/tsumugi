@@ -247,7 +247,11 @@ fn verdict(result: &Result<Report, String>) -> GateStatus {
     }
 }
 
-fn keep_status(root: &Path, key: &Key, result: &Result<Report, String>) -> Result<(), String> {
+pub(crate) fn keep_status(
+    root: &Path,
+    key: &Key,
+    result: &Result<Report, String>,
+) -> Result<(), String> {
     let path = status_path(root, key);
     std::fs::create_dir_all(path.parent().expect("gate verdict directory"))
         .map_err(|error| error.to_string())?;
@@ -255,22 +259,61 @@ fn keep_status(root: &Path, key: &Key, result: &Result<Report, String>) -> Resul
     tsumugi_sys::fs::replace(path, bytes, 0o600).map_err(|error| error.to_string())
 }
 
+/// What the central gate says of a commit of a repository.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Lookup {
+    /// The repository has no gate.
+    NotConfigured,
+    Read(GateRead),
+    /// The gate is set and its status could not be read, for this reason.
+    Unreadable(String),
+}
+
+/// What the gate says of `head` of the repository `dir` is a checkout of, or
+/// of the commit `dir` is at when the caller has not read it.
+pub(crate) async fn lookup(dir: &Path, settings: &Settings, head: Option<&str>) -> Lookup {
+    lookup_in(&folder(), dir, settings, head).await
+}
+
+/// As [`lookup`], reading the verdicts kept under `root`.
+pub(crate) async fn lookup_in(
+    root: &Path,
+    dir: &Path,
+    settings: &Settings,
+    head: Option<&str>,
+) -> Lookup {
+    if settings.gate.repositories.is_empty() {
+        return Lookup::NotConfigured;
+    }
+    let Ok(primary) = tsumugi_vcs::worktree::primary(dir).await else {
+        return Lookup::Unreadable("The repository could not be found".into());
+    };
+    if settings.gate.of(&primary).is_none() {
+        return Lookup::NotConfigured;
+    }
+    let commit = match head {
+        Some(head) => head.to_string(),
+        None => match tsumugi_vcs::worktree::head(dir).await {
+            Ok(commit) => commit,
+            Err(_) => return Lookup::Unreadable("HEAD could not be read".into()),
+        },
+    };
+    let key = Key { primary, commit };
+    match self::gate().status(root, &key) {
+        Ok(status) => Lookup::Read(GateRead {
+            commit: key.commit,
+            status,
+        }),
+        Err(error) => Lookup::Unreadable(format!("The gate's status could not be read: {error}")),
+    }
+}
+
 /// Read the current commit's central gate status for a configured repository.
 pub(crate) async fn status(dir: &Path, settings: &Settings) -> Option<GateRead> {
-    if settings.gate.repositories.is_empty() {
-        return None;
+    match lookup(dir, settings, None).await {
+        Lookup::Read(read) => Some(read),
+        Lookup::NotConfigured | Lookup::Unreadable(_) => None,
     }
-    let primary = tsumugi_vcs::worktree::primary(dir).await.ok()?;
-    settings.gate.of(&primary)?;
-    let key = Key {
-        primary,
-        commit: tsumugi_vcs::worktree::head(dir).await.ok()?,
-    };
-    let status = self::gate().status(&folder(), &key).ok()?;
-    Some(GateRead {
-        commit: key.commit,
-        status,
-    })
 }
 
 /// What the gate command is run through: one line that keeps the output and

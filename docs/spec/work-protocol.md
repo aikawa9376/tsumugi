@@ -538,3 +538,60 @@ answers `Answer::MobileSettingsSaved` with the updated snapshot.
 - mobile settings require explicit version 55 advertisement even when both peers speak version 57
 - reading mobile settings omits raw commands, environment variables and login paths
 - patching mobile settings applies only changed fields, preserves hidden and desktop-only settings, and rejects stale revisions and invalid values
+
+## Mobile readiness
+
+Work protocol 58 adds `Ask::ReadMobileReadiness { path }`, which answers
+`Answer::MobileReadiness` with the merge readiness the
+[Details readiness component](details.md) shows, for a worktree or for a task
+folder. Because protocol 57 shipped before 58 was implemented, peers must
+explicitly advertise version 58 in `Hello.speaks` in addition to negotiating
+it or newer before using the ask; a host that does not refuse it with a
+failure. The ask reads, never mutates, and the host reads only when asked: no
+background polling is added for it.
+
+The judgement is the window's, not a second one. The work host feeds the
+facts it read to the same function the window uses, so the rows, texts, tones
+and the summary agree with the desktop, and a client never decides a
+threshold. The answer carries:
+
+- `path`, its `target` (`worktree` or `task_folder`), the `head` commit the
+  facts were judged for (none when it could not be read), `read_at_ms` (the
+  host's time of reading), the `counts` of `blockers` and `warnings`, and the
+  `summary` the window would say ("Ready to merge", "1 blocker, 2 warnings").
+- `checks`, in the window's order. Each has a stable `kind` (`working_copy`,
+  `conflicts`, `base`, `gate`, `github_checks`, `local_review`,
+  `github_review`, `task_worktrees`, `overlap`), its `label` and `text`, its
+  `tone` (`blocker`, `warning` or `okay`), its `source` and its `links`.
+- the `source` of a check, which says what the host could read: `read`,
+  `not_configured` (the repository has no gate), `not_applicable` (no open pull
+  request for the branch, or a task check on a worktree) or `unavailable` with
+  a short `reason` (a read that failed). Only a `read` check has a `tone` and
+  counts; the others have none, so a failed read is never shown as passed. The
+  window keeps drawing only `read` checks.
+- `links`, which open what the check is about: the pull request, a failed
+  GitHub check's details or log address, the unresolved review threads' pull
+  request, the local review's first change to open in the phone's Review, and
+  a task's worktree. An address the host did not have is not made up. A check
+  whose links could not be read says why in `links_unreadable`; one with
+  neither has no link to give. A failed gate has no link: the run's output is
+  kept in a terminal of the desktop, which `log_on_desktop` says.
+- for a task folder, `worktrees`: every managed worktree of the task, with its
+  repository's name and root, branch and commits ahead, and whether it is
+  unmerged, so that the phone can ask for each one's readiness; and the
+  `overlaps` already shown to the window, each also a warning among the
+  `checks`. The checks that cannot apply to the path, as a task's worktrees
+  to a worktree and a working copy to a task folder, are `not_applicable`.
+
+The gate belongs to the commit the answer is judged for: a verdict recorded for
+another commit is never shown as the current one, and a head that could not
+be read leaves the gate `unavailable`.
+
+### Tests
+
+- readiness through the shared report reads as the window's rows for failed and pending checks, each gate state, a gate of an older head, open comments and threads, an operation, conflicts and commits behind, and a task with several worktrees
+- a repository with no gate is `not_configured`, a branch without an open pull request is `not_applicable`, and a failed GitHub read is `unavailable`, never okay
+- the ask and every answer field, tone, source and link round-trip, and a tag never collides with a field name
+- mobile readiness requires explicit version 58 advertisement even when both peers speak 57, and an old peer's ask is refused with a failure
+- the host reads a worktree's working copy, branch, head and gate once, and drops a gate verdict for another commit
+- a task folder lists all its worktrees, ahead or not, and its overlaps

@@ -140,6 +140,10 @@ pub const MOBILE_SETTINGS: Version = Version(55);
 /// The first work protocol with concurrent task warnings in readiness.
 pub const TASK_OVERLAPS: Version = Version(57);
 
+/// Merge readiness for the Android app must also be advertised explicitly,
+/// since version 57 shipped before version 58 was implemented.
+pub const MOBILE_READINESS: Version = Version(58);
+
 /// The versions this build speaks, oldest first.
 pub const SPOKEN: &[Version] = &[
     Version(20),
@@ -178,6 +182,7 @@ pub const SPOKEN: &[Version] = &[
     CATCH_UP,
     MOBILE_SETTINGS,
     TASK_OVERLAPS,
+    MOBILE_READINESS,
 ];
 
 /// The version two peers work in: the newest both speak, or none.
@@ -207,6 +212,10 @@ impl Hello {
 
     pub fn supports_mobile_settings(&self, negotiated: Version) -> bool {
         negotiated >= MOBILE_SETTINGS && self.speaks.contains(&MOBILE_SETTINGS)
+    }
+
+    pub fn supports_mobile_readiness(&self, negotiated: Version) -> bool {
+        negotiated >= MOBILE_READINESS && self.speaks.contains(&MOBILE_READINESS)
     }
 }
 
@@ -591,4 +600,28 @@ fn mobile_settings_requires_an_exact_advertisement_even_if_both_peers_speak_57()
     assert!(new.supports_mobile_settings(TASK_OVERLAPS));
     assert!(new.supports_mobile_settings(MOBILE_SETTINGS));
     assert!(!new.supports_mobile_settings(CATCH_UP));
+}
+
+#[cfg(test)]
+#[test]
+fn mobile_readiness_requires_an_exact_advertisement_even_if_both_peers_speak_57() {
+    let old = Hello {
+        speaks: vec![CATCH_UP, MOBILE_SETTINGS, TASK_OVERLAPS],
+        build: "old".into(),
+        endpoint: None,
+        terminal: None,
+        mutation_epoch: None,
+    };
+    assert_eq!(MOBILE_READINESS, Version(58));
+    assert!(SPOKEN.contains(&MOBILE_READINESS));
+    assert_eq!(agree(SPOKEN, &old.speaks), Some(TASK_OVERLAPS));
+    assert!(!old.supports_mobile_readiness(TASK_OVERLAPS));
+    assert!(!old.supports_mobile_readiness(MOBILE_READINESS));
+    let new = Hello {
+        speaks: SPOKEN.to_vec(),
+        ..old
+    };
+    assert_eq!(agree(SPOKEN, &new.speaks), Some(MOBILE_READINESS));
+    assert!(new.supports_mobile_readiness(MOBILE_READINESS));
+    assert!(!new.supports_mobile_readiness(TASK_OVERLAPS));
 }
