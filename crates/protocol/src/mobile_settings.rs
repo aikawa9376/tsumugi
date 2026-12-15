@@ -83,7 +83,9 @@ pub struct MobileAgentProfile {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "agent", rename_all = "snake_case")]
+/// Tagged apart from its content: OpenCode's options carry a field of their
+/// own named `agent`, which an internal tag would collide with.
+#[serde(tag = "agent", content = "options", rename_all = "snake_case")]
 pub enum MobileAgentOptions {
     Claude(SessionOptions),
     Codex(CodexOptions),
@@ -321,6 +323,23 @@ fn is_keep<T>(set: &Set<T>) -> bool {
 mod tests {
     use super::*;
     use crate::{Answer, Ask};
+
+    #[test]
+    fn every_agent_s_options_cross_the_wire_including_opencode_s_own_agent() {
+        let opencode = MobileAgentOptions::OpenCode(OpenCodeOptions {
+            agent: "build".into(),
+            ..OpenCodeOptions::default()
+        });
+        for options in [
+            MobileAgentOptions::Claude(SessionOptions::default()),
+            MobileAgentOptions::Codex(CodexOptions::default()),
+            opencode,
+        ] {
+            let line = serde_json::to_string(&options).unwrap();
+            let back: MobileAgentOptions = serde_json::from_str(&line).unwrap();
+            assert_eq!(back, options, "{line}");
+        }
+    }
 
     fn sample_snapshot() -> MobileSettingsSnapshot {
         MobileSettingsSnapshot {

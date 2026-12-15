@@ -243,7 +243,8 @@ impl<R: AsyncRead + Unpin, W: AsyncWrite + Unpin> Work<R, W> {
 
 /// The event `line` tells, or none for one of a kind this app does not know,
 /// which a newer host may send. The work itself is not skippable: an app that
-/// cannot read a snapshot or a patch would wait for work that never comes.
+/// cannot read a snapshot or a patch would wait for work that never comes, and
+/// one that cannot read an answer would wait for it while the work flows on.
 fn read(line: &str) -> Result<Option<Event>, LinkError> {
     if let Ok(event) = decode(line) {
         return Ok(Some(event));
@@ -254,7 +255,7 @@ fn read(line: &str) -> Result<Option<Event>, LinkError> {
             value
                 .get("type")?
                 .as_str()
-                .map(|t| matches!(t, "snapshot" | "patch"))
+                .map(|t| matches!(t, "snapshot" | "patch" | "answer"))
         })
         .unwrap_or(false);
     if carries_work {
@@ -1877,12 +1878,13 @@ mod tests {
     }
 
     #[test]
-    fn a_snapshot_or_patch_that_cannot_be_read_is_told_as_an_app_too_old_for_the_host() {
+    fn a_snapshot_patch_or_answer_that_cannot_be_read_is_told_as_an_app_too_old_for_the_host() {
         let work = encode(&Event::Snapshot(Box::new(work_with(&[("a", 1)]))));
         assert!(matches!(read(&work), Ok(Some(Event::Snapshot(_)))));
         for line in [
             r#"{"type":"snapshot","seq":"nonsense"}"#,
             r#"{"type":"patch","seq":1,"changes":[{"tree":{"kind":"no_such_change"}}]}"#,
+            r#"{"type":"answer","asked":1,"answer":{"kind":"no_such_answer"}}"#,
         ] {
             assert_eq!(read(line).unwrap_err(), LinkError::AppTooOld, "{line}");
         }
