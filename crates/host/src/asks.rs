@@ -280,6 +280,10 @@ async fn answer(watched: &Watched, judged: &watch::Sender<Judged>, ask: Ask) -> 
                 ),
             })
             .map_err(|error| error.message),
+        ask @ (Ask::SetBotConnectorClient { .. }
+        | Ask::StartBotConnectorLogin { .. }
+        | Ask::FinishBotConnectorLogin { .. }
+        | Ask::SignOutBotConnector { .. }) => crate::connector_login::answer(ask).await,
         Ask::ReadBotTidy { id } => crate::bots::tidy_state(id)
             .await
             .map(|tidy| Answer::BotTidy { tidy })
