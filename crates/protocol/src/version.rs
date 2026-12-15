@@ -133,6 +133,10 @@ pub const OBSIDIAN_VAULT: Version = Version(53);
 /// shipped before the reserved version 54 was implemented.
 pub const CATCH_UP: Version = Version(54);
 
+/// Curated work-machine settings for Android must also be advertised explicitly,
+/// since version 57 shipped before the reserved version 55 was implemented.
+pub const MOBILE_SETTINGS: Version = Version(55);
+
 /// The first work protocol with concurrent task warnings in readiness.
 pub const TASK_OVERLAPS: Version = Version(57);
 
@@ -172,6 +176,7 @@ pub const SPOKEN: &[Version] = &[
     DISPLAY_WATCH_BARRIER,
     OBSIDIAN_VAULT,
     CATCH_UP,
+    MOBILE_SETTINGS,
     TASK_OVERLAPS,
 ];
 
@@ -198,6 +203,10 @@ pub struct Hello {
 impl Hello {
     pub fn supports_catch_up(&self, negotiated: Version) -> bool {
         negotiated >= CATCH_UP && self.speaks.contains(&CATCH_UP)
+    }
+
+    pub fn supports_mobile_settings(&self, negotiated: Version) -> bool {
+        negotiated >= MOBILE_SETTINGS && self.speaks.contains(&MOBILE_SETTINGS)
     }
 }
 
@@ -560,4 +569,26 @@ fn catch_up_requires_an_exact_advertisement_even_if_both_peers_speak_57() {
     assert!(new.supports_catch_up(TASK_OVERLAPS));
     assert!(new.supports_catch_up(CATCH_UP));
     assert!(!new.supports_catch_up(OBSIDIAN_VAULT));
+}
+
+#[cfg(test)]
+#[test]
+fn mobile_settings_requires_an_exact_advertisement_even_if_both_peers_speak_57() {
+    let old = Hello {
+        speaks: vec![CATCH_UP, TASK_OVERLAPS],
+        build: "old".into(),
+        endpoint: None,
+        terminal: None,
+        mutation_epoch: None,
+    };
+    assert_eq!(agree(SPOKEN, &old.speaks), Some(TASK_OVERLAPS));
+    assert!(!old.supports_mobile_settings(TASK_OVERLAPS));
+    let new = Hello {
+        speaks: SPOKEN.to_vec(),
+        ..old
+    };
+    assert_eq!(MOBILE_SETTINGS, Version(55));
+    assert!(new.supports_mobile_settings(TASK_OVERLAPS));
+    assert!(new.supports_mobile_settings(MOBILE_SETTINGS));
+    assert!(!new.supports_mobile_settings(CATCH_UP));
 }

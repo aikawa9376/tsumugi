@@ -1,0 +1,446 @@
+//! Curated work-machine settings for the Android app: read and patched by
+//! changed fields without transmitting raw `settings.toml`, environment
+//! variables, raw launch commands, login paths, or desktop-only preferences.
+
+use serde::{Deserialize, Serialize};
+use tsumugi_model::config::{
+    AntigravityOptions, CodexOptions, CursorOptions, GenericOptions, OpenCodeOptions, PiOptions,
+    SessionOptions,
+};
+use tsumugi_model::profile::{AgentOptions, ProfileId};
+use tsumugi_model::usage::ShownLimits;
+use tsumugi_model::{Agent, Set};
+
+/// Snapshot of the work-machine settings safe to share with Android, paired
+/// with an opaque revision fingerprint for conflict-checked saving.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MobileSettingsSnapshot {
+    /// Opaque fingerprint of `settings.toml` (`missing`, `sha256:...`, or `unreadable:...`).
+    pub revision: String,
+    /// Present when `settings.toml` is invalid or unreadable on the work machine;
+    /// saving is refused until fixed there.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub settings_error: Option<String>,
+    pub settings: MobileMachineSettings,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub profile_models: Vec<MobileProfileModels>,
+}
+
+/// Discovered models for one startable profile, without exposing its login folder path.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MobileProfileModels {
+    pub profile: ProfileId,
+    pub label: String,
+    pub agent: Agent,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub models: Vec<MobileModelChoice>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MobileModelChoice {
+    pub id: String,
+    pub name: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MobileMachineSettings {
+    pub suggestions: MobileSuggestionsSettings,
+    pub default_profile: ProfileId,
+    pub profiles: Vec<MobileAgentProfile>,
+    pub leader: MobileLeaderSettings,
+    pub general: MobileGeneralSettings,
+    pub programs: MobileProgramsSettings,
+}
+
+/// A profile and model pair used for prompt suggestions, the leader, and worker tiers.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MobileModelTarget {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub profile: Option<ProfileId>,
+    #[serde(default)]
+    pub model: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MobileSuggestionsSettings {
+    pub enabled: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub generator: Option<MobileModelTarget>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MobileAgentProfile {
+    pub id: ProfileId,
+    pub name: String,
+    pub agent: Agent,
+    /// True when the profile keeps a login folder of its own; false for the terminal's login.
+    pub own_login: bool,
+    pub poll_usage: bool,
+    /// Whether this profile's agent reports account usage limits.
+    pub reports_usage: bool,
+    pub usage_limits: ShownLimits,
+    pub options: MobileAgentOptions,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "agent", rename_all = "snake_case")]
+pub enum MobileAgentOptions {
+    Claude(SessionOptions),
+    Codex(CodexOptions),
+    Pi(PiOptions),
+    OpenCode(OpenCodeOptions),
+    Cursor(CursorOptions),
+    Antigravity(AntigravityOptions),
+    Generic(GenericOptions),
+}
+
+impl MobileAgentOptions {
+    pub fn agent(&self) -> Agent {
+        match self {
+            Self::Claude(_) => Agent::Claude,
+            Self::Codex(_) => Agent::Codex,
+            Self::Pi(_) => Agent::Pi,
+            Self::OpenCode(_) => Agent::OpenCode,
+            Self::Cursor(_) => Agent::Cursor,
+            Self::Antigravity(_) => Agent::Antigravity,
+            Self::Generic(_) => Agent::Generic,
+        }
+    }
+}
+
+impl From<&AgentOptions> for MobileAgentOptions {
+    fn from(options: &AgentOptions) -> Self {
+        match options {
+            AgentOptions::Claude(o) => Self::Claude(o.clone()),
+            AgentOptions::Codex(o) => Self::Codex(o.clone()),
+            AgentOptions::Pi(o) => Self::Pi(o.clone()),
+            AgentOptions::OpenCode(o) => Self::OpenCode(o.clone()),
+            AgentOptions::Cursor(o) => Self::Cursor(o.clone()),
+            AgentOptions::Antigravity(o) => Self::Antigravity(o.clone()),
+            AgentOptions::Generic(o) => Self::Generic(o.clone()),
+        }
+    }
+}
+
+impl From<MobileAgentOptions> for AgentOptions {
+    fn from(options: MobileAgentOptions) -> Self {
+        match options {
+            MobileAgentOptions::Claude(o) => Self::Claude(o),
+            MobileAgentOptions::Codex(o) => Self::Codex(o),
+            MobileAgentOptions::Pi(o) => Self::Pi(o),
+            MobileAgentOptions::OpenCode(o) => Self::OpenCode(o),
+            MobileAgentOptions::Cursor(o) => Self::Cursor(o),
+            MobileAgentOptions::Antigravity(o) => Self::Antigravity(o),
+            MobileAgentOptions::Generic(o) => Self::Generic(o),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MobileLeaderSettings {
+    pub language: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub profile: Option<ProfileId>,
+    pub model: String,
+    pub max_workers: u32,
+    pub ask_opener: bool,
+    pub tiers: MobileWorkerTiers,
+    pub discretion: MobileDiscretionSettings,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MobileWorkerTiers {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub light: Option<MobileModelTarget>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub standard: Option<MobileModelTarget>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub heavy: Option<MobileModelTarget>,
+}
+
+/// Each flag is true when the leader decides itself (`decide`) and false when it asks first (`ask`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MobileDiscretionSettings {
+    pub manage_sessions: bool,
+    pub merge_to_main: bool,
+    pub merge_over_changes: bool,
+    pub remove_worktrees: bool,
+    pub close_issues: bool,
+    pub push: bool,
+    pub force: bool,
+    pub delete_unmerged_branches: bool,
+    pub research_issues: bool,
+    pub design_choices: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MobileGeneralSettings {
+    pub keep_awake: bool,
+    pub close_successful_commands: bool,
+    pub scratch_dir: String,
+    pub rename_sessions: bool,
+    pub picker_ghq: bool,
+    pub picker_roots: Vec<String>,
+    pub log_commits: u32,
+    pub diff_lines: u32,
+    pub links_shown: u32,
+    pub links_kept: u32,
+}
+
+/// Summary of shell and Neovim launch configuration without exposing raw
+/// commands or environment variables.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MobileProgramsSettings {
+    pub shell_custom_command: bool,
+    pub shell_env_count: u32,
+    pub neovim_custom_command: bool,
+    pub neovim_via_shell: bool,
+    pub neovim_env_count: u32,
+}
+
+/// Partial update to work-machine settings. Only present fields are applied;
+/// omitted and unexposed settings remain untouched.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MobileSettingsPatch {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub suggestions: Option<MobileSuggestionsPatch>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub default_profile: Option<ProfileId>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub profiles: Vec<MobileAgentProfilePatch>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub leader: Option<MobileLeaderPatch>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub general: Option<MobileGeneralPatch>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub programs: Option<MobileProgramsPatch>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MobileSuggestionsPatch {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub enabled: Option<bool>,
+    #[serde(default, skip_serializing_if = "is_keep")]
+    pub generator: Set<MobileModelTarget>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MobileAgentProfilePatch {
+    pub id: ProfileId,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub poll_usage: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub usage_limits: Option<ShownLimits>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub options: Option<MobileAgentOptions>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MobileLeaderPatch {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub language: Option<String>,
+    #[serde(default, skip_serializing_if = "is_keep")]
+    pub profile: Set<ProfileId>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_workers: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ask_opener: Option<bool>,
+    #[serde(default, skip_serializing_if = "is_keep")]
+    pub light: Set<MobileModelTarget>,
+    #[serde(default, skip_serializing_if = "is_keep")]
+    pub standard: Set<MobileModelTarget>,
+    #[serde(default, skip_serializing_if = "is_keep")]
+    pub heavy: Set<MobileModelTarget>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub discretion: Option<MobileDiscretionPatch>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MobileDiscretionPatch {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub manage_sessions: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub merge_to_main: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub merge_over_changes: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub remove_worktrees: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub close_issues: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub push: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub force: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub delete_unmerged_branches: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub research_issues: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub design_choices: Option<bool>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MobileGeneralPatch {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub keep_awake: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub close_successful_commands: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scratch_dir: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rename_sessions: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub picker_ghq: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub picker_roots: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub log_commits: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub diff_lines: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub links_shown: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub links_kept: Option<u32>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MobileProgramsPatch {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub neovim_via_shell: Option<bool>,
+}
+
+fn is_keep<T>(set: &Set<T>) -> bool {
+    matches!(set, Set::Keep)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{Answer, Ask};
+
+    fn sample_snapshot() -> MobileSettingsSnapshot {
+        MobileSettingsSnapshot {
+            revision: "sha256:abc".into(),
+            settings_error: None,
+            settings: MobileMachineSettings {
+                suggestions: MobileSuggestionsSettings {
+                    enabled: true,
+                    generator: Some(MobileModelTarget {
+                        profile: Some("claude".parse().unwrap()),
+                        model: "haiku".into(),
+                    }),
+                },
+                default_profile: "claude".parse().unwrap(),
+                profiles: vec![MobileAgentProfile {
+                    id: "claude".parse().unwrap(),
+                    name: "Claude".into(),
+                    agent: Agent::Claude,
+                    own_login: false,
+                    poll_usage: true,
+                    reports_usage: true,
+                    usage_limits: ShownLimits::ALL,
+                    options: MobileAgentOptions::Claude(SessionOptions::default()),
+                }],
+                leader: MobileLeaderSettings {
+                    language: "ja".into(),
+                    profile: None,
+                    model: String::new(),
+                    max_workers: 3,
+                    ask_opener: true,
+                    tiers: MobileWorkerTiers::default(),
+                    discretion: MobileDiscretionSettings {
+                        manage_sessions: true,
+                        merge_to_main: true,
+                        merge_over_changes: false,
+                        remove_worktrees: true,
+                        close_issues: true,
+                        push: false,
+                        force: false,
+                        delete_unmerged_branches: false,
+                        research_issues: false,
+                        design_choices: false,
+                    },
+                },
+                general: MobileGeneralSettings {
+                    keep_awake: true,
+                    close_successful_commands: true,
+                    scratch_dir: String::new(),
+                    rename_sessions: true,
+                    picker_ghq: true,
+                    picker_roots: vec!["~/src".into()],
+                    log_commits: 50,
+                    diff_lines: 2000,
+                    links_shown: 5,
+                    links_kept: 100,
+                },
+                programs: MobileProgramsSettings {
+                    shell_custom_command: false,
+                    shell_env_count: 1,
+                    neovim_custom_command: false,
+                    neovim_via_shell: true,
+                    neovim_env_count: 0,
+                },
+            },
+            profile_models: vec![MobileProfileModels {
+                profile: "claude".parse().unwrap(),
+                label: "Claude Code".into(),
+                agent: Agent::Claude,
+                models: vec![MobileModelChoice {
+                    id: "haiku".into(),
+                    name: "Claude Haiku".into(),
+                }],
+            }],
+        }
+    }
+
+    #[test]
+    fn mobile_settings_asks_and_answers_round_trip_and_classify_mutations() {
+        let read = Ask::ReadMobileSettings;
+        let patch = Ask::PatchMobileSettings {
+            expected_revision: "sha256:abc".into(),
+            patch: Box::new(MobileSettingsPatch {
+                suggestions: Some(MobileSuggestionsPatch {
+                    enabled: Some(false),
+                    generator: Set::Clear,
+                }),
+                ..MobileSettingsPatch::default()
+            }),
+        };
+        assert!(!read.mutates());
+        assert!(patch.mutates());
+        for ask in [read, patch] {
+            assert_eq!(crate::decode::<Ask>(&crate::encode(&ask)).unwrap(), ask);
+        }
+
+        let snapshot = sample_snapshot();
+        for answer in [
+            Answer::MobileSettings(Box::new(snapshot.clone())),
+            Answer::MobileSettingsSaved(Box::new(snapshot.clone())),
+            Answer::MobileSettingsConflict {
+                message: "Settings changed elsewhere; reload before saving".into(),
+                current: Box::new(snapshot),
+            },
+        ] {
+            assert_eq!(
+                crate::decode::<Answer>(&crate::encode(&answer)).unwrap(),
+                answer
+            );
+        }
+    }
+
+    #[test]
+    fn empty_patch_serializes_with_no_fields_and_snapshot_omits_raw_secrets() {
+        assert_eq!(
+            serde_json::to_string(&MobileSettingsPatch::default()).unwrap(),
+            "{}"
+        );
+        let json = serde_json::to_string(&sample_snapshot()).unwrap();
+        assert!(!json.contains("\"env\""));
+        assert!(!json.contains("\"home\""));
+        assert!(!json.contains("\"command\""));
+    }
+}

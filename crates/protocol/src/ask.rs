@@ -75,6 +75,13 @@ pub enum Ask {
     AcknowledgeCatchUp {
         through: u64,
     },
+    /// Read curated work-machine settings and their revision fingerprint for Android.
+    ReadMobileSettings,
+    /// Apply a partial patch to work-machine settings if `expected_revision` still matches.
+    PatchMobileSettings {
+        expected_revision: String,
+        patch: Box<crate::MobileSettingsPatch>,
+    },
     ReadPullRequestComments {
         pull: PullKey,
     },
@@ -1017,6 +1024,12 @@ fn is_yes(on: &bool) -> bool {
 pub enum Answer {
     CatchUp(tsumugi_model::catch_up::Snapshot),
     CatchUpAcknowledged(tsumugi_model::catch_up::Acknowledged),
+    MobileSettings(Box<crate::MobileSettingsSnapshot>),
+    MobileSettingsSaved(Box<crate::MobileSettingsSnapshot>),
+    MobileSettingsConflict {
+        message: String,
+        current: Box<crate::MobileSettingsSnapshot>,
+    },
     PullRequestComments {
         pending: Vec<crate::PullRequestComment>,
         draft: Option<crate::PullRequestCommentsDraft>,
