@@ -26,6 +26,7 @@ use crate::{compose, daemon, held, pasted, programs, sessions, settings};
 
 mod clone;
 mod logins;
+mod mobile_readiness;
 mod permission;
 mod question;
 mod readiness;
@@ -76,6 +77,7 @@ async fn answer(watched: &Watched, judged: &watch::Sender<Judged>, ask: Ask) -> 
         Ask::ReadCatchUp => crate::catch_up::read(watched).await,
         Ask::AcknowledgeCatchUp { through } => crate::catch_up::acknowledge(through).await,
         Ask::ReadMobileSettings => crate::mobile_settings::read(watched),
+        Ask::ReadMobileReadiness { path } => mobile_readiness::read(watched, path).await,
         Ask::PatchMobileSettings {
             expected_revision,
             patch,

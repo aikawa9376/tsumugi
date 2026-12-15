@@ -192,6 +192,7 @@ impl Served {
         let mut negotiated = None;
         let mut catch_up = false;
         let mut mobile_settings = false;
+        let mut mobile_readiness = false;
         let _ = out.send(encode(&hello));
         let mut writer = crate::environment::spawn(async move {
             while let Some((line, _room)) = outgoing.recv().await {
@@ -340,6 +341,17 @@ impl Served {
                         }));
                         continue;
                     }
+                    if mobile_readiness_refused(&ask, negotiated, mobile_readiness) {
+                        let _ = out.send(encode(&Event::Answer {
+                            asked,
+                            answer: Answer::Failed {
+                                text:
+                                    "The negotiated work protocol does not support mobile readiness"
+                                        .into(),
+                            },
+                        }));
+                        continue;
+                    }
                     if obsidian_vault_refused(&ask, negotiated) {
                         let _ = out.send(encode(&Event::Answer {
                             asked,
@@ -458,13 +470,16 @@ impl Served {
                     // welcomed is sent each change after its snapshot and
                     // none before it.
                     let host = &mut *active.lock();
-                    let (advertised_catch_up, advertised_mobile_settings) = match &request {
-                        Request::Hello { versions } | Request::HelloSessionStates { versions } => (
-                            versions.contains(&tsumugi_protocol::CATCH_UP),
-                            versions.contains(&tsumugi_protocol::MOBILE_SETTINGS),
-                        ),
-                        _ => (false, false),
-                    };
+                    let (advertised_catch_up, advertised_mobile_settings, advertised_readiness) =
+                        match &request {
+                            Request::Hello { versions }
+                            | Request::HelloSessionStates { versions } => (
+                                versions.contains(&tsumugi_protocol::CATCH_UP),
+                                versions.contains(&tsumugi_protocol::MOBILE_SETTINGS),
+                                versions.contains(&tsumugi_protocol::MOBILE_READINESS),
+                            ),
+                            _ => (false, false, false),
+                        };
                     let sent = host.handle(window, request);
                     let welcomed = sent.iter().find_map(|(to, event)| match event {
                         Event::Welcome { version } if *to == window => Some(*version),
@@ -482,6 +497,8 @@ impl Served {
                         catch_up = advertised_catch_up && hello.supports_catch_up(version);
                         mobile_settings =
                             advertised_mobile_settings && hello.supports_mobile_settings(version);
+                        mobile_readiness =
+                            advertised_readiness && hello.supports_mobile_readiness(version);
                         negotiated = Some(version);
                         windows.insert(window, out.clone());
                     }
@@ -610,6 +627,24 @@ fn mobile_settings_refused(
         Ask::ReadMobileSettings | Ask::PatchMobileSettings { .. } => true,
         Ask::Apply { request, .. } => match &**request {
             Request::Ask { ask, .. } => mobile_settings_refused(ask, negotiated, advertised),
+            _ => false,
+        },
+        _ => false,
+    }
+}
+
+fn mobile_readiness_refused(
+    ask: &Ask,
+    negotiated: Option<tsumugi_protocol::Version>,
+    advertised: bool,
+) -> bool {
+    if advertised && negotiated >= Some(tsumugi_protocol::MOBILE_READINESS) {
+        return false;
+    }
+    match ask {
+        Ask::ReadMobileReadiness { .. } => true,
+        Ask::Apply { request, .. } => match &**request {
+            Request::Ask { ask, .. } => mobile_readiness_refused(ask, negotiated, advertised),
             _ => false,
         },
         _ => false,
@@ -835,6 +870,54 @@ fn mobile_settings_rejects_old_peers_and_checks_every_stamped_ask() {
     }
     assert!(!mobile_settings_refused(
         &Ask::TerminalHost,
+        Some(TASK_OVERLAPS),
+        false
+    ));
+}
+
+#[cfg(test)]
+#[test]
+fn mobile_readiness_rejects_old_peers_and_checks_every_stamped_ask() {
+    use tsumugi_protocol::{
+        CATCH_UP, MOBILE_READINESS, MOBILE_SETTINGS, MutationStamp, TASK_OVERLAPS,
+    };
+
+    let stamp = MutationStamp {
+        instance: "test".into(),
+        work: "test".into(),
+        terminal: "test".into(),
+        epoch: 0,
+        id: "test".into(),
+    };
+    let wrap = |ask| Ask::Apply {
+        stamp: stamp.clone(),
+        request: Box::new(Request::Ask {
+            asked: 1,
+            ask: Box::new(ask),
+        }),
+    };
+    let ask = Ask::ReadMobileReadiness {
+        path: "/repo/topic".into(),
+    };
+    for ask in [ask.clone(), wrap(wrap(ask))] {
+        assert!(mobile_readiness_refused(&ask, None, false));
+        assert!(mobile_readiness_refused(&ask, Some(CATCH_UP), true));
+        assert!(mobile_readiness_refused(&ask, Some(MOBILE_SETTINGS), true));
+        // Both peers speaking 57 is not enough without the advertisement.
+        assert!(mobile_readiness_refused(&ask, Some(TASK_OVERLAPS), false));
+        assert!(mobile_readiness_refused(
+            &ask,
+            Some(MOBILE_READINESS),
+            false
+        ));
+        assert!(!mobile_readiness_refused(
+            &ask,
+            Some(MOBILE_READINESS),
+            true
+        ));
+    }
+    assert!(!mobile_readiness_refused(
+        &Ask::ReadMobileSettings,
         Some(TASK_OVERLAPS),
         false
     ));

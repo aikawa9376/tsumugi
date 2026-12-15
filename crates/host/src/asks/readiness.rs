@@ -28,14 +28,7 @@ pub(super) async fn read(watched: &Watched, path: PathBuf) -> ReadinessRead {
         crate::gate::status(&path, &settings),
         super::blocking(move || crate::review_comments::load(&dir, &kept)),
     );
-    let local_review = comments.ok().map(|comments| {
-        let mut open = comments.into_iter().filter(|comment| comment.is_carried());
-        let first = open.next().map(|comment| comment.rev);
-        LocalReview {
-            open: usize::from(first.is_some()) + open.count(),
-            first,
-        }
-    });
+    let local_review = comments.ok().map(local_review);
     ReadinessRead {
         gate,
         local_review,
@@ -43,11 +36,45 @@ pub(super) async fn read(watched: &Watched, path: PathBuf) -> ReadinessRead {
     }
 }
 
+/// The open comments of a worktree's local review, and the first one's change.
+pub(super) fn local_review(comments: Vec<tsumugi_model::review::Comment>) -> LocalReview {
+    let mut open = comments.into_iter().filter(|comment| comment.is_carried());
+    let first = open.next().map(|comment| comment.rev);
+    LocalReview {
+        open: usize::from(first.is_some()) + open.count(),
+        first,
+    }
+}
+
+/// A worktree a task manages, whether or not it has commits to merge.
+pub(super) struct TaskWorktree {
+    pub path: PathBuf,
+    pub repository: PathBuf,
+    pub branch: Option<String>,
+    /// None when it could not be compared with its base.
+    pub ahead: Option<usize>,
+}
+
 /// The task's managed worktrees are direct children of its folder, including
 /// the worktrees workers leave behind when the tree is showing running work.
 async fn task_worktrees(folder: &Path) -> Option<Vec<UnmergedWorktree>> {
+    let (all, unread) = task_worktree_list(folder).await?;
+    let unmerged: Vec<_> = all
+        .into_iter()
+        .filter(|worktree| worktree.ahead.is_some_and(|ahead| ahead > 0))
+        .map(|worktree| UnmergedWorktree {
+            path: worktree.path,
+            repository: worktree.repository,
+        })
+        .collect();
+    (!unmerged.is_empty() || !unread).then_some(unmerged)
+}
+
+/// Every managed worktree of the task, and whether one could not be read at
+/// all; none when the folder cannot be listed.
+pub(super) async fn task_worktree_list(folder: &Path) -> Option<(Vec<TaskWorktree>, bool)> {
     let paths = crate::projects::task_worktree_paths(folder).await.ok()?;
-    let mut unmerged = Vec::new();
+    let mut all = Vec::new();
     let mut unread = false;
     for path in paths {
         let Some(tree) = tsumugi_vcs::inspect(&path).await else {
@@ -57,19 +84,32 @@ async fn task_worktrees(folder: &Path) -> Option<Vec<UnmergedWorktree>> {
         if tree.is_main() {
             continue;
         }
-        match tsumugi_vcs::branch::branch(&path).await {
-            Ok(branch) if branch.comparison.status == Compared::Ready => {
-                if branch.comparison.ahead > 0 {
-                    unmerged.push(UnmergedWorktree {
-                        path: tree.path,
-                        repository: tree.repo,
-                    });
+        let (branch, ahead) = match tsumugi_vcs::branch::branch(&path).await {
+            Ok(branch) => {
+                let name = match &branch.head {
+                    tsumugi_model::repository::Head::Branch(name) => Some(name.clone()),
+                    tsumugi_model::repository::Head::Detached(_) => None,
+                };
+                if branch.comparison.status == Compared::Ready {
+                    (name, Some(branch.comparison.ahead))
+                } else {
+                    unread = true;
+                    (name, None)
                 }
             }
-            _ => unread = true,
-        }
+            Err(_) => {
+                unread = true;
+                (tree.branch.clone(), None)
+            }
+        };
+        all.push(TaskWorktree {
+            path: tree.path,
+            repository: tree.repo,
+            branch,
+            ahead,
+        });
     }
-    (!unmerged.is_empty() || !unread).then_some(unmerged)
+    Some((all, unread))
 }
 
 #[cfg(test)]
