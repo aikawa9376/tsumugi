@@ -515,6 +515,7 @@ private fun IssueDetailSheet(
                 style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             IssueFacts(issue)
+            ReadinessEntryRow(taskReadinessPlace(issue), beforeOpen = onClose)
             for (pull in issue.pullRequests) PullRequestRow(pull, showTitle = false, beforeReview = onClose)
             issue.consumption?.let { ConsumptionFacts(it) }
             issue.error?.let {

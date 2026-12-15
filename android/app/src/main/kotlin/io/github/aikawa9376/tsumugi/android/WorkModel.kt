@@ -53,6 +53,8 @@ import io.github.aikawa9376.tsumugi.core.PullFeedback
 import io.github.aikawa9376.tsumugi.core.PullFeedbackDelivery
 import io.github.aikawa9376.tsumugi.core.PullFeedbackSelection
 import io.github.aikawa9376.tsumugi.core.PullRequest
+import io.github.aikawa9376.tsumugi.core.ReadinessModel
+import io.github.aikawa9376.tsumugi.core.ReadinessOutcome
 import io.github.aikawa9376.tsumugi.core.ReviewAction
 import io.github.aikawa9376.tsumugi.core.ReviewTarget
 import io.github.aikawa9376.tsumugi.core.ReplyOutcome
@@ -1106,6 +1108,18 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
         val result = withContext(Dispatchers.IO) { runCatching { read(watch) } }
         return if (watching === watch && state.value.showsReview(source)) result
         else Result.failure(IllegalStateException("Review connection changed"))
+    }
+
+    /** What was last read of merge readiness, kept for as long as the app runs. */
+    internal val readiness = ReadinessHub(
+        scope = viewModelScope,
+        read = ::readReadiness,
+        create = { path -> NativeReadiness(ReadinessModel(path)) },
+    )
+
+    private suspend fun readReadiness(generation: String, path: String): ReadinessOutcome {
+        val watch = watching ?: return ReadinessOutcome.Failed("The work machine is disconnected")
+        return withContext(Dispatchers.IO) { phone.readReadiness(watch, generation, path) }
     }
 
     internal val reviewActions = ReviewActions(

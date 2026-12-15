@@ -130,6 +130,7 @@ internal fun App(
                 ),
                 usageActions = UsageActions(model::showUsage, model::refreshUsageProfiles),
                 catchUpActions = model.catchUpActions,
+                readiness = model.readiness,
                 settingsActions = model.machineSettingsActions,
                 issueActions = IssueActions(
                     open = model::openIssueDraft,

@@ -55,6 +55,7 @@ import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.key
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -133,6 +134,7 @@ internal fun WorkScreen(
     feedbackActions: PullFeedbackActions,
     usageActions: UsageActions,
     catchUpActions: CatchUpActions,
+    readiness: ReadinessHub,
     settingsActions: MachineSettingsActions,
     issueActions: IssueActions,
     onDraft: (SessionKey, String) -> Unit,
@@ -173,6 +175,17 @@ internal fun WorkScreen(
     var settingsRoute by remember(machine.key) { mutableStateOf<SettingsRoute>(SettingsRoute.Home) }
     var asking by remember(machine.key) { mutableStateOf<BotRequest?>(null) }
     var catchUpQuestion by remember(machine.key) { mutableStateOf<CatchUpDestination.Question?>(null) }
+    // The places whose merge readiness is open, the last on top; Back leaves one at a time.
+    var readinessStack by rememberSaveable(machine.key) { mutableStateOf(arrayListOf<String>()) }
+    val readinessPlaces = readinessStack.mapNotNull(ReadinessPlace::decoded)
+    var reviewRequest by remember(machine.key) { mutableStateOf<SessionKey?>(null) }
+    LaunchedEffect(reviewRequest) {
+        // The Review page is there only once the session is known to have changes; a request not met soon is dropped.
+        if (reviewRequest != null) {
+            delay(4_000)
+            reviewRequest = null
+        }
+    }
     val uri = LocalUriHandler.current
     val paneState = rememberSaveableStateHolder()
     val focus = LocalFocusManager.current
@@ -218,6 +231,9 @@ internal fun WorkScreen(
         } else {
             view = returnView
         }
+    }
+    val openReadiness = { place: ReadinessPlace ->
+        readinessStack = ArrayList(readinessOpened(readinessPlaces, place).map(ReadinessPlace::encoded))
     }
     BackHandler(enabled = drawer.isOpen) { scope.launch { drawer.close() } }
     BackHandler(enabled = view == WorkView.Settings && !drawer.isOpen) { stepBackSettings() }
@@ -285,8 +301,10 @@ internal fun WorkScreen(
             CompositionLocalProvider(
                 LocalPullFeedbackLinks provides screen.board?.pullFeedback?.let { PullFeedbackLinks(it, feedbackActions.open) },
                 LocalEditBot provides openBotEditor.takeIf { screen.standing == Standing.Live },
+                LocalReadinessEntries provides ReadinessEntries(readiness, screen.machine, screen.liveGeneration(), openReadiness),
             ) {
                 WithIssueSheets(screen, issueActions, onAskBot = { asking = it }) { issueNavigation ->
+                  Box(Modifier.fillMaxSize()) {
                     WorkContent(
                         screen, machine, view, settingsRoute,
                         onSettingsRoute = { settingsRoute = it },
@@ -316,13 +334,45 @@ internal fun WorkScreen(
                                 }
                             }
                         },
-                        requestedPage = catchUpQuestion?.takeIf { it.session == selection }?.page,
-                        onPageOpened = { catchUpQuestion = null },
+                        requestedPage = catchUpQuestion?.takeIf { it.session == selection }?.page
+                            ?: DetailPage.Review.takeIf { reviewRequest == selection },
+                        onPageOpened = {
+                            catchUpQuestion = null
+                            reviewRequest = null
+                        },
                         onOpenDrawer = { scope.launch { drawer.open() } },
                         onAdd, onEdit, onBots = { choosingBot = true },
                         onDraft, onPickImage, onRemoveImage, onReplaceImage, onSend, onAllowAnotherSend, onChoose,
                         onDownloadUpdate, onInstallUpdate, onAgentLogin, notifications,
                     )
+                    readinessPlaces.lastOrNull()?.let { place ->
+                        key(place.path) {
+                            // Leaving the last place shows again the task it was opened from.
+                            val leave = {
+                                val (rest, details) = readinessClosed(readinessPlaces)
+                                readinessStack = ArrayList(rest.map(ReadinessPlace::encoded))
+                                details?.let(issueNavigation.show)
+                                Unit
+                            }
+                            BackHandler(onBack = leave)
+                            ReadinessScreen(
+                                screen = screen,
+                                hub = readiness,
+                                place = place,
+                                onBack = leave,
+                                onOpenPlace = openReadiness,
+                                onOpenReview = { session ->
+                                    readinessStack = arrayListOf()
+                                    view = WorkView.Sessions
+                                    val key = SessionKey(machine.key, session)
+                                    reviewRequest = key
+                                    open(key)
+                                },
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                        }
+                    }
+                  }
                 }
             }
         }
