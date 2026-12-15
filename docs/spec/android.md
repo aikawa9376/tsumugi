@@ -547,6 +547,14 @@ with the same readings and notes as the desktop details panel. The phone
 requests readings while the Overview is open. It keeps the last readings from
 that machine while disconnected and indicates when readings are unavailable.
 
+## Merge readiness
+
+The phone reads a worktree's or a task folder's merge readiness from the work
+host with `Ask::ReadMobileReadiness`, judged by the same function as the
+desktop Details readiness and shown as its rows, summary, sources and links
+([mobile readiness](work-protocol.md#mobile-readiness)). The screens that show
+it are written with the phone's part of this feature.
+
 ## Pull request comments
 
 The Overview and Issues offer **Review comments** beside their pull
