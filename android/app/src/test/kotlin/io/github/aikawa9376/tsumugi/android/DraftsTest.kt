@@ -20,6 +20,40 @@ class DraftsTest {
     }
 
     @Test
+    fun a_request_for_several_issues_fills_an_empty_draft() {
+        val drafts = Drafts().requested(session, "#206、#207 を進めてください。")
+        assertEquals("#206、#207 を進めてください。", drafts[session].text)
+        assertEquals("#1 を進めてください。", Drafts().edit(session, "  \n").requested(session, "#1 を進めてください。")[session].text)
+    }
+
+    @Test
+    fun a_request_for_several_issues_is_added_below_what_is_already_written() {
+        val drafts = Drafts().edit(session, "half a thought").requested(session, "#206 を進めてください。")
+        assertEquals("half a thought\n\n#206 を進めてください。", drafts[session].text)
+    }
+
+    @Test
+    fun a_request_for_several_issues_keeps_attachments_with_or_without_words() {
+        val file = DraftFile("notes.txt", byteArrayOf(1))
+        val image = DraftImage("image/png", byteArrayOf(2))
+        val bare = Drafts().attachFile(session, file).attach(session, image).requested(session, "#1 を進めてください。")
+        assertEquals("#1 を進めてください。", bare[session].text)
+        assertEquals(listOf(file), bare[session].files)
+        assertEquals(listOf(image), bare[session].images)
+        val written = Drafts().edit(session, "see").attachFile(session, file).requested(session, "#1 を進めてください。")
+        assertEquals("see\n\n#1 を進めてください。", written[session].text)
+        assertEquals(listOf(file), written[session].files)
+    }
+
+    @Test
+    fun a_request_for_several_issues_waits_below_a_message_on_its_way() {
+        val drafts = Drafts().edit(session, "first").sending(message).requested(session, "#1 を進めてください。")
+        assertEquals("first", drafts[session].text)
+        assertEquals("#1 を進めてください。", drafts[session].followingText)
+        assertEquals("#1 を進めてください。", drafts.settled(message, Delivery.Sent)[session].text)
+    }
+
+    @Test
     fun an_in_flight_reply_blocks_another_send_even_if_the_session_moves_on() {
         val drafts = Drafts().edit(session, "go on").sending(wait)
 

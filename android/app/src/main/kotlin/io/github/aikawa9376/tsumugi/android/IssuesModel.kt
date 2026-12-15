@@ -8,6 +8,7 @@ import io.github.aikawa9376.tsumugi.core.IssueGroup
 import io.github.aikawa9376.tsumugi.core.IssueMove
 import io.github.aikawa9376.tsumugi.core.IssueOutcome
 import io.github.aikawa9376.tsumugi.core.SessionCounts
+import io.github.aikawa9376.tsumugi.core.issueCanHide
 import io.github.aikawa9376.tsumugi.core.issueMoves
 
 /** What the work area shows besides the drawer and the top bar. */
@@ -127,7 +128,7 @@ internal fun moveNote(outcome: IssueOutcome): String? = when (outcome) {
 }
 
 /** Only an issue not at work can be taken off the list; the work host refuses the rest. */
-internal fun IssueEntry.hideable(): Boolean = state !in setOf("starting", "running", "waiting")
+internal fun IssueEntry.hideable(): Boolean = issueCanHide(state)
 
 /** What is said when the work machine did not take the issue off the list, or may not have; nothing when it did. */
 internal fun hideNote(outcome: IssueOutcome): String? = when (outcome) {

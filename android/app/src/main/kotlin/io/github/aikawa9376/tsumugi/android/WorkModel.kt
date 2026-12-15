@@ -666,7 +666,7 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
     internal fun askPullFeedbackBot(pull: PullRequest, project: String, bot: String, opened: () -> Unit) {
         val screen = state.value
         if (screen.pullComments == pull && screen.board?.pullFeedback != null) {
-            openBot(project, bot, pullFeedbackPrompt(pull), pull, opened)
+            openBot(project, bot, pullFeedbackPrompt(pull), pull, opened = opened)
         }
     }
 
@@ -756,11 +756,19 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
     /** Open a bot's Home Chat, with `prefill` as its draft when the draft has no words yet. */
     fun openBot(project: String, bot: String, prefill: String? = null) = openBot(project, bot, prefill, null) {}
 
+    /** Open a bot's Home Chat for `request`, which is told once the chat is open and never when it is not. */
+    internal fun openBotFor(project: String, bot: String, request: BotRequest?) {
+        if (request == null) openBot(project, bot) else {
+            openBot(project, bot, request.text, null, request.several, request.opened)
+        }
+    }
+
     private fun openBot(
         project: String,
         bot: String,
         prefill: String?,
         pull: PullRequest?,
+        several: Boolean = false,
         opened: () -> Unit,
     ) {
         val watch = watching ?: return
@@ -786,7 +794,8 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
                         val machine = it.machine
                         if (prefill == null || machine == null) shown else {
                             val key = SessionKey(machine, session)
-                            if (pull == null) shown.copy(drafts = shown.drafts.prefilled(key, prefill))
+                            if (several) shown.copy(drafts = shown.drafts.requested(key, prefill))
+                            else if (pull == null) shown.copy(drafts = shown.drafts.prefilled(key, prefill))
                             else shown.copy(pullComments = null, drafts = shown.drafts.append(key, prefill))
                         }
                     }
@@ -1423,6 +1432,53 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
                 }
             }
             done(outcome)
+        }
+    }
+
+    /**
+     * Ask `action` of each of `targets` in turn, on the connection it began on and each at most once,
+     * and tell `done` how every one came out. `progress` counts the issues dealt with.
+     */
+    internal fun bulkIssues(
+        action: BulkAction,
+        targets: List<BulkTarget>,
+        progress: (Int) -> Unit,
+        done: (List<BulkReport>) -> Unit,
+    ) {
+        val watch = watching
+        val screen = state.value
+        val generation = screen.generation?.takeIf { screen.standing == Standing.Live }
+        if (watch == null || generation == null) {
+            done(targets.map { BulkReport(it, BulkResult.Skipped("the connection was lost")) })
+            return
+        }
+        val machine = screen.machine
+        val connected = {
+            val now = state.value
+            watching === watch && now.machine == machine && now.standing == Standing.Live && now.generation == generation
+        }
+        val live = { id: String ->
+            state.value.board?.groups?.firstNotNullOfOrNull { group -> group.issues.firstOrNull { it.id == id } }
+        }
+        val send = { asked: BulkAction, issue: IssueEntry ->
+            try {
+                when (asked) {
+                    BulkAction.Hide -> phone.hideIssue(watch, generation, issue.id)
+                    is BulkAction.Priority -> phone.orderIssue(watch, generation, issue.id, asked.priority)
+                    BulkAction.Done -> phone.moveIssue(watch, generation, issue.id, IssueMove.DONE)
+                    BulkAction.Close -> phone.moveIssue(watch, generation, issue.id, IssueMove.CLOSE)
+                }
+            } catch (_: IllegalStateException) {
+                IssueOutcome.NotSaved("The connection closed before it was sent")
+            }
+        }
+        viewModelScope.launch {
+            val reports = withContext(Dispatchers.IO) {
+                runBulk(action, targets, live, IssueRules.native, connected, send) { count ->
+                    main.post { progress(count) }
+                }
+            }
+            done(reports)
         }
     }
 

@@ -128,7 +128,7 @@ internal fun WorkScreen(
     onAdd: () -> Unit,
     onEdit: (MachineEntry) -> Unit,
     onOpen: (SessionKey?) -> Unit,
-    onOpenBot: (String, String, String?) -> Unit,
+    onOpenBot: (String, String, BotRequest?) -> Unit,
     botEditorActions: BotEditorActions,
     feedbackActions: PullFeedbackActions,
     usageActions: UsageActions,
@@ -171,7 +171,7 @@ internal fun WorkScreen(
     var view by rememberSaveable(machine.key) { mutableStateOf(WorkView.Sessions) }
     var returnView by rememberSaveable(machine.key) { mutableStateOf(WorkView.Sessions) }
     var settingsRoute by remember(machine.key) { mutableStateOf<SettingsRoute>(SettingsRoute.Home) }
-    var asking by remember(machine.key) { mutableStateOf<Pair<IssueGroup, IssueEntry>?>(null) }
+    var asking by remember(machine.key) { mutableStateOf<BotRequest?>(null) }
     var catchUpQuestion by remember(machine.key) { mutableStateOf<CatchUpDestination.Question?>(null) }
     val uri = LocalUriHandler.current
     val paneState = rememberSaveableStateHolder()
@@ -228,7 +228,7 @@ internal fun WorkScreen(
     if (editBot == null && (choosingBot || asking != null)) {
         val about = asking
         BotChooser(
-            projects = if (about == null) screen.botProjects else botsFor(about.first, screen.botProjects),
+            projects = if (about == null) screen.botProjects else botsFor(about.group, screen.botProjects),
             connected = screen.standing == Standing.Live,
             listState = if (about == null) botListState else null,
             choices = if (about == null) botListChoices else null,
@@ -242,7 +242,7 @@ internal fun WorkScreen(
                 asking = null
                 focus.clearFocus()
                 if (about != null) view = WorkView.Sessions
-                onOpenBot(project, bot, about?.let { askBotText(it.second) })
+                onOpenBot(project, bot, about)
             },
         )
     }
@@ -286,7 +286,7 @@ internal fun WorkScreen(
                 LocalPullFeedbackLinks provides screen.board?.pullFeedback?.let { PullFeedbackLinks(it, feedbackActions.open) },
                 LocalEditBot provides openBotEditor.takeIf { screen.standing == Standing.Live },
             ) {
-                WithIssueSheets(screen, issueActions, onAskBot = { group, issue -> asking = group to issue }) { issueNavigation ->
+                WithIssueSheets(screen, issueActions, onAskBot = { asking = it }) { issueNavigation ->
                     WorkContent(
                         screen, machine, view, settingsRoute,
                         onSettingsRoute = { settingsRoute = it },

@@ -122,7 +122,7 @@ internal fun App(
                 onAdd = { adding = true },
                 onEdit = { editing = it },
                 onOpen = model::openSession,
-                onOpenBot = model::openBot,
+                onOpenBot = model::openBotFor,
                 botEditorActions = model.botEditorActions,
                 feedbackActions = PullFeedbackActions(
                     model::openPullFeedback, model::closePullFeedback, model::readPullFeedback,
@@ -148,6 +148,7 @@ internal fun App(
                     },
                     showTaskUsage = model::showTaskUsage,
                     showIssuePulls = model::showIssuePulls,
+                    bulk = model::bulkIssues,
                 ),
                 onDraft = model::edit,
                 onPickImage = { session, source -> pickImage(ImageTarget.Prompt(session), source) },

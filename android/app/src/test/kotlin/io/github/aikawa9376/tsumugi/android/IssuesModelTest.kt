@@ -144,16 +144,6 @@ class IssuesModelTest {
     }
 
     @Test
-    fun only_an_issue_at_work_cannot_be_taken_off_the_list() {
-        for (state in listOf("open", "queued", "done", "closed", "failed", "cancelled")) {
-            assertTrue(state, entry(1u, state).hideable())
-        }
-        for (state in listOf("starting", "running", "waiting")) {
-            assertFalse(state, entry(2u, state).hideable())
-        }
-    }
-
-    @Test
     fun an_issue_not_taken_off_says_why_and_one_taken_off_says_nothing() {
         assertNull(hideNote(IssueOutcome.Saved))
         assertEquals("Not taken off the list. gone", hideNote(IssueOutcome.NotSaved("gone")))
