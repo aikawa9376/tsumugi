@@ -7,7 +7,9 @@
 use tsumugi_model::github::{Outcome, PullStage, Review, Standing as ChecksStanding};
 use tsumugi_model::timeline::Status;
 use tsumugi_model::timeline::rollup::Standing as Node;
-use tsumugi_model::{LocalIssue, LocalIssueState, Priority, RunOutcome, WorktreeStatus};
+use tsumugi_model::{
+    LocalIssue, LocalIssueState, NoticeKind, Priority, RunOutcome, WorktreeStatus,
+};
 
 use crate::details::CheckTone;
 use crate::standing::Tone;
@@ -42,6 +44,16 @@ pub fn priority(priority: Priority) -> Tone {
     match priority {
         Priority::High => Tone::Attention,
         Priority::Normal | Priority::Low => Tone::Idle,
+    }
+}
+
+/// What a session needed the user for, as the list of what needed them tells
+/// it.
+pub fn notice_kind(kind: NoticeKind) -> Tone {
+    match kind {
+        NoticeKind::Waiting => Tone::Attention,
+        NoticeKind::Failed => Tone::Error,
+        NoticeKind::Done => Tone::Done,
     }
 }
 
@@ -261,6 +273,18 @@ mod tests {
         assert_eq!(tone(Closed, None), "idle");
         assert_eq!(tone(Running, Some("2 changed files")), "run");
         assert_eq!(tone(Waiting, Some("2 changed files")), "wait");
+    }
+
+    #[test]
+    fn a_notice_is_drawn_in_the_tone_of_what_it_needed_you_for() {
+        drawn(
+            &[
+                (NoticeKind::Waiting, "wait"),
+                (NoticeKind::Failed, "fail"),
+                (NoticeKind::Done, "done"),
+            ],
+            notice_kind,
+        );
     }
 
     #[test]

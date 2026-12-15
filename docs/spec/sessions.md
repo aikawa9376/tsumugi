@@ -571,6 +571,7 @@ drawn.
 - a node of a session's rollup is working when running, attention when awaiting the user, error when blocked or failed, done when done and idle when not started
 - a schedule is working while enabled and idle while paused, and a time that was due is working when queued, done when delivered, attention when missed and error when failed
 - a pull request's stage, a review decision, a worktree's status and a node not started are said in lowercase, and a node not started is not said as waiting
+- a notice is attention when a session began waiting on you, error when it failed and done when it finished a turn
 - a connector is done when signed in, attention when it has a client and no sign-in and idle when it has no client
 
 ## Unread sessions

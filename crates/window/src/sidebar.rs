@@ -200,6 +200,8 @@ fn AgentRow(row: Row, parent_name: Option<String>) -> Element {
     let key = row.key.clone();
     let selected = use_memo(move || app.sidebar.read().selected.as_ref() == Some(&key));
     let name = row_name(&row);
+    let state_word = row.standing.as_ref().map_or("idle", |s| s.word);
+    let state_tone = row.standing.as_ref().map_or("idle", |s| s.tone.class());
     let title = row
         .session
         .as_ref()
@@ -207,7 +209,7 @@ fn AgentRow(row: Row, parent_name: Option<String>) -> Element {
             format!(
                 "{} · {}\n{}\n{}",
                 s.name,
-                s.state.word(),
+                state_word,
                 s.cwd.display(),
                 s.status_message.as_deref().unwrap_or_default()
             )
@@ -256,7 +258,7 @@ fn AgentRow(row: Row, parent_name: Option<String>) -> Element {
                     span { class: "agent-name",
                         SessionName { environment: row.key.environment.clone(), id: session.id.clone(), name: name.clone(), place: RenamePlace::Sidebar, sidebar_panel: Panel::Agents }
                     }
-                    span { class: "agent-state", "{row.standing.as_ref().map_or(\"idle\", |s| s.word)}" }
+                    span { class: "agent-state {state_tone}", "{state_word}" }
                 } else {
                     IconView { icon: Icon::Link, size: 13 }
                     span { class: "agent-name", "{name}" }

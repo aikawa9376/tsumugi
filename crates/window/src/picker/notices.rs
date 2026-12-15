@@ -8,7 +8,7 @@ use tsumugi_model::{NoticeKind, Standing};
 
 use super::{PickerKeys, QueryField};
 use crate::bridge::AppCtx;
-use crate::components::{Dialog, ListRow, PlaceMark};
+use crate::components::{Dialog, ListRow, StateGlyph, glyph_class};
 use crate::icons::Icon;
 
 #[component]
@@ -51,16 +51,20 @@ fn NoticeRow(row: Row, selected: bool, at: usize, now: u64) -> Element {
         Standing::Past => "past",
         Standing::Ended => "ended",
     };
+    let tone = tsumugi_core::tone::notice_kind(row.notice.kind).class();
     let mark = if row.read { "" } else { "● " };
     rsx! {
         ListRow {
             selected,
             kind: if row.read { "dim" } else { "" },
             onclick: move |_| app.dispatch(Msg::PickerChoose(at)),
-            PlaceMark { icon }
+            StateGlyph { class: glyph_class(tsumugi_core::tone::notice_kind(row.notice.kind)), icon, size: 14 }
             span { class: "list-row-name",
                 "{mark}{row.notice.name}"
-                span { class: "picker-place", "{row.notice.workspace} · {row.notice.kind.word()} · {row.notice.reason}" }
+                span { class: "picker-place", "{row.notice.workspace} · "
+                    span { class: "tone-text {tone}", "{row.notice.kind.word()}" }
+                    " · {row.notice.reason}"
+                }
             }
             span { class: "list-row-meta",
                 "{standing} · {ago(now.saturating_sub(row.notice.at_ms))}"

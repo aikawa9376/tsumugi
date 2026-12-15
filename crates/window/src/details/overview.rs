@@ -56,6 +56,7 @@ pub(super) fn SessionHead(live_input_ms: Option<u64>, now_ms: u64) -> Element {
         &stats,
         s.last_input_ms.max(live_input_ms),
         now_ms,
+        tsumugi_core::tree::replies(work.map(|w| w.work())),
         &place,
     );
     rsx! {
