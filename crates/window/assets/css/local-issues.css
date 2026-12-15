@@ -1,5 +1,6 @@
 .local-issues-dialog { width: min(720px, calc(100vw - 32px)); }
-.local-issues-body { display: flex; flex-direction: column; gap: 16px; max-height: calc(100vh - 160px); overflow-y: auto; }
+/* The scrollbar keeps its own lane, off the fields' right edge. */
+.local-issues-body { display: flex; flex-direction: column; gap: 16px; max-height: calc(100vh - 160px); overflow-y: auto; scrollbar-gutter: stable; padding-right: 12px; }
 .local-issues-list { display: flex; flex-direction: column; gap: 8px; max-height: 34vh; overflow-y: auto; }
 .local-issue { padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; }
 .local-issue summary { cursor: pointer; }
