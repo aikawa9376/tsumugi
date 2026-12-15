@@ -555,10 +555,10 @@ facts it read to the same function the window uses, so the rows, texts, tones
 and the summary agree with the desktop, and a client never decides a
 threshold. The answer carries:
 
-- `path`, the `head` commit the facts were judged for (none when it could not
-  be read), `read_at` (the host's time of reading, in unix milliseconds), the
-  counts of `blockers` and `warnings`, and the `summary` the window would say
-  ("Ready to merge", "1 blocker, 2 warnings").
+- `path`, its `target` (`worktree` or `task_folder`), the `head` commit the
+  facts were judged for (none when it could not be read), `read_at_ms` (the
+  host's time of reading), the `counts` of `blockers` and `warnings`, and the
+  `summary` the window would say ("Ready to merge", "1 blocker, 2 warnings").
 - `checks`, in the window's order. Each has a stable `kind` (`working_copy`,
   `conflicts`, `base`, `gate`, `github_checks`, `local_review`,
   `github_review`, `task_worktrees`, `overlap`), its `label` and `text`, its
@@ -579,7 +579,9 @@ threshold. The answer carries:
 - for a task folder, `worktrees`: every managed worktree of the task, with its
   repository's name and root, branch and commits ahead, and whether it is
   unmerged, so that the phone can ask for each one's readiness; and the
-  `overlaps` already shown to the window.
+  `overlaps` already shown to the window, each also a warning among the
+  `checks`. The checks that cannot apply to the path, as a task's worktrees
+  to a worktree and a working copy to a task folder, are `not_applicable`.
 
 The gate belongs to the commit the answer is judged for: a verdict recorded for
 another commit is never shown as the current one, and a head that could not
