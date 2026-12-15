@@ -2090,7 +2090,8 @@ impl AppCtx {
                 force,
             },
         );
-        spawn(async move {
+        // The bot sheet that asks closes at once: the answer outlives it.
+        dioxus::core::spawn_forever(async move {
             match asked.await {
                 Answer::Done => {}
                 Answer::BotChatReserved => app.notice(new_chat_reserved(&name)),
