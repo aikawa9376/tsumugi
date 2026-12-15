@@ -132,6 +132,10 @@ class Drafts(private val bySession: Map<SessionKey, Draft> = emptyMap()) {
         if (it.sending || it.text.isNotBlank()) it else it.copy(text = text)
     }
 
+    /** A request for several issues: it fills a draft with no words, and goes below words and attachments already there. */
+    fun requested(session: SessionKey, text: String) =
+        if (get(session).let { it.sending || it.text.isNotBlank() }) append(session, text) else prefilled(session, text)
+
     internal fun append(session: SessionKey, text: String) = change(session) {
         if (it.sending) it.copy(followingText = joined(it.followingText, text))
         else it.copy(text = joined(it.text, text))

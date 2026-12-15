@@ -30,7 +30,7 @@ mod issues;
 pub(crate) mod review;
 pub(crate) mod settings;
 
-pub use issues::{create_issue, edit_issue, hide_issue, move_issue};
+pub use issues::{create_issue, edit_issue, hide_issue, move_issue, order_issue};
 
 use tsumugi_model::references::with_references;
 

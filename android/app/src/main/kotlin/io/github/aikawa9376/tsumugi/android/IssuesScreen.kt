@@ -1,6 +1,8 @@
 package io.github.aikawa9376.tsumugi.android
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,6 +23,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -53,6 +56,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
@@ -83,6 +91,7 @@ internal class IssueActions(
     val replaceImage: (IssueSlot, DraftImage, DraftImage) -> Unit,
     val showTaskUsage: (String?) -> Unit,
     val showIssuePulls: (List<String>) -> Unit,
+    val bulk: (BulkAction, List<BulkTarget>, (Int) -> Unit, (List<BulkReport>) -> Unit) -> Unit,
 )
 
 internal class IssueNavigator(
@@ -91,6 +100,7 @@ internal class IssueNavigator(
     val hide: (IssueEntry) -> Unit,
     val hideFailure: String?,
     val visiblePullRows: (List<String>) -> Unit,
+    val bulk: IssueBulk,
 )
 
 internal fun issuePathAfterOpening(path: ArrayList<String>, id: String): ArrayList<String> =
@@ -104,7 +114,7 @@ private data class IssueDetails(val group: IssueGroup, val issue: IssueEntry, va
 internal fun WithIssueSheets(
     screen: Screen,
     actions: IssueActions,
-    onAskBot: (IssueGroup, IssueEntry) -> Unit,
+    onAskBot: (BotRequest) -> Unit,
     content: @Composable (IssueNavigator) -> Unit,
 ) {
     val machine = screen.machine ?: return
@@ -113,6 +123,10 @@ internal fun WithIssueSheets(
     var composing by rememberSaveable(machine) { mutableStateOf<String?>(null) }
     var viewing by rememberSaveable(machine) { mutableStateOf(arrayListOf<String>()) }
     var hideFailure by remember(machine) { mutableStateOf<String?>(null) }
+    var selection by rememberSaveable(machine, stateSaver = SelectionSaver) { mutableStateOf(IssueSelection()) }
+    var notice by remember(machine) { mutableStateOf<String?>(null) }
+    var bulkDialog by remember(machine) { mutableStateOf<BulkDialog?>(null) }
+    val context = LocalContext.current
     val details = remember(board) {
         buildMap {
             for (group in board?.groups.orEmpty()) {
@@ -147,6 +161,39 @@ internal fun WithIssueSheets(
         }
     }
     val links = IssueLinks(numbers.keys) { number -> numbers[number]?.let(show) }
+    // Whatever left the board, or was taken off the lists elsewhere, is no longer chosen.
+    LaunchedEffect(board) { selection = selection.kept(board?.groups.orEmpty()) }
+    val bulk = IssueBulk(
+        selection = selection,
+        change = { update ->
+            notice = null
+            selection = update(selection)
+        },
+        askBot = onAskBot,
+        copy = { issues ->
+            val copy = copyNumbers(issues)
+            notice = if (copy.text.isEmpty()) "None of the selected issues has a number to copy." else {
+                copyToClipboard(context, copy.text)
+                "Copied ${copy.text}." + if (copy.withoutNumber > 0) {
+                    " ${copy.withoutNumber} without a number left out."
+                } else ""
+            }
+        },
+        confirm = { action, issues -> bulkDialog = BulkDialog.Confirm(action, bulkTargets(issues)) },
+        notice = notice,
+    )
+    val runBulk = { action: BulkAction, targets: List<BulkTarget> ->
+        bulkDialog = BulkDialog.Running(action, targets, 0)
+        actions.bulk(
+            action, targets,
+            { count -> (bulkDialog as? BulkDialog.Running)?.let { bulkDialog = it.copy(done = count) } },
+            { reports ->
+                // What was changed leaves the selection; the rest stays to be tried again.
+                selection = selection.without(reports.succeeded())
+                bulkDialog = BulkDialog.Results(action, reports)
+            },
+        )
+    }
     var visiblePullRows by remember(machine) { mutableStateOf(emptyList<String>()) }
     val written = board?.let { slotWritten(machine, it, composing) }
     val shown = path.lastOrNull()?.let(details::get)
@@ -158,7 +205,15 @@ internal fun WithIssueSheets(
         onDispose { actions.showIssuePulls(emptyList()) }
     }
     CompositionLocalProvider(LocalIssueLinks provides links) {
-        content(IssueNavigator(compose, show, hide, hideFailure) { visiblePullRows = it })
+        content(IssueNavigator(compose, show, hide, hideFailure, { visiblePullRows = it }, bulk))
+        bulkDialog?.let { dialog ->
+            BulkDialogs(
+                dialog, board, live, IssueRules.native,
+                onConfirm = runBulk,
+                onRetry = { action, targets -> bulkDialog = BulkDialog.Confirm(action, targets) },
+                onDismiss = { bulkDialog = null },
+            )
+        }
         if (written != null) {
             ComposeSheet(
                 slot = written,
@@ -179,7 +234,7 @@ internal fun WithIssueSheets(
                     shown.group, shown.issue, live, shown.hidden, hideFailure,
                     onAskBot = { group, issue ->
                         viewing = arrayListOf()
-                        onAskBot(group, issue)
+                        onAskBot(BotRequest(group, askBotText(issue)))
                     },
                     onHide = { hide(shown.issue) },
                     onEdit = {
@@ -212,12 +267,31 @@ internal fun IssuesScreen(
     DisposableEffect(Unit) {
         onDispose { navigation.visiblePullRows(emptyList()) }
     }
+    val bulk = navigation.bulk
+    val selection = bulk.selection
+    // What the switch at the top leaves out is not chosen either.
+    LaunchedEffect(groups) { bulk.change { it.kept(groups) } }
+    BackHandler(enabled = selection.active) { bulk.change { it.cancelled() } }
+    val haptics = LocalHapticFeedback.current
 
     Column(modifier.fillMaxSize()) {
-        Text(
-            "Issues", Modifier.padding(start = 16.dp, end = 16.dp, top = 18.dp, bottom = 8.dp).semantics { heading() },
-            style = MaterialTheme.typography.headlineMedium,
-        )
+        if (selection.active) {
+            SelectionBar(selection, groups, bulk)
+        } else {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    "Issues",
+                    Modifier.weight(1f).padding(start = 16.dp, end = 8.dp, top = 18.dp, bottom = 8.dp)
+                        .semantics { heading() },
+                    style = MaterialTheme.typography.headlineMedium,
+                )
+                TextButton(
+                    onClick = { bulk.change { it.start() } },
+                    enabled = groups.any { it.issues.isNotEmpty() },
+                    modifier = Modifier.padding(end = 8.dp),
+                ) { Text("Select") }
+            }
+        }
         SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
             IssueFilter.entries.forEachIndexed { index, option ->
                 SegmentedButton(
@@ -265,11 +339,22 @@ internal fun IssuesScreen(
                         }
                     }
                     items(group.issues, key = { issueRowKey(group, it) }) { issue ->
-                        IssueRow(issue, live, onHide = { navigation.hide(issue) }) { navigation.show(issue.id) }
+                        IssueRow(
+                            issue, live,
+                            selecting = selection.active,
+                            checked = selection.contains(group, issue.id),
+                            onHide = { navigation.hide(issue) },
+                            onToggle = { bulk.change { it.toggle(group, issue) } },
+                            onSelect = {
+                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                bulk.change { it.toggle(group, issue) }
+                            },
+                        ) { navigation.show(issue.id) }
                     }
                 }
             }
         }
+        if (selection.active) SelectionActions(selection, groups, live, bulk)
     }
 }
 
@@ -324,28 +409,45 @@ private fun GroupHeader(group: IssueGroup, enabled: Boolean, modifier: Modifier,
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun IssueRow(issue: IssueEntry, connected: Boolean, onHide: () -> Unit, onOpen: () -> Unit) {
+private fun IssueRow(
+    issue: IssueEntry,
+    connected: Boolean,
+    selecting: Boolean,
+    checked: Boolean,
+    onHide: () -> Unit,
+    onToggle: () -> Unit,
+    onSelect: () -> Unit,
+    onOpen: () -> Unit,
+) {
     val colors = MaterialTheme.colorScheme
     Surface(
-        onClick = onOpen,
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth().combinedClickable(
+            onClickLabel = if (selecting) "Check or uncheck" else null,
+            onLongClickLabel = if (selecting) null else "Select",
+            onClick = if (selecting) onToggle else onOpen,
+            onLongClick = if (selecting) null else onSelect,
+        ).semantics { role = if (selecting) Role.Checkbox else Role.Button },
         shape = MaterialTheme.shapes.medium,
-        color = colors.surface,
-        border = BorderStroke(1.dp, colors.outlineVariant),
+        color = if (checked) colors.secondaryContainer else colors.surface,
+        border = BorderStroke(if (checked) 2.dp else 1.dp, if (checked) colors.primary else colors.outlineVariant),
     ) {
         Row(
             Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.Top,
         ) {
+            if (selecting) Checkbox(checked = checked, onCheckedChange = null)
             IssueNumber(issue, Modifier.widthIn(min = 48.dp))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(issue.title, style = MaterialTheme.typography.titleSmall, maxLines = 3, overflow = TextOverflow.Ellipsis)
                 IssueFacts(issue)
                 for (pull in issue.pullRequests) PullRequestRow(pull, showTitle = false)
             }
-            IconButton(onClick = onHide, enabled = connected && issue.hideable(), modifier = Modifier.size(32.dp)) {
-                WorkspaceIcon(R.drawable.ic_x, Modifier.size(18.dp), description = "Take ${issueTag(issue) ?: issue.title} off the list")
+            // Nothing is taken off by a tap meant to check a row.
+            if (!selecting) {
+                IconButton(onClick = onHide, enabled = connected && issue.hideable(), modifier = Modifier.size(32.dp)) {
+                    WorkspaceIcon(R.drawable.ic_x, Modifier.size(18.dp), description = "Take ${issueTag(issue) ?: issue.title} off the list")
+                }
             }
         }
     }

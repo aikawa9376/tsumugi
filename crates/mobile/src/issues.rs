@@ -248,6 +248,31 @@ pub fn issue_moves(state: String) -> Vec<IssueMove> {
     }
 }
 
+/// The priority an issue is given, in the work host's own three.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum IssuePriority {
+    High,
+    Normal,
+    Low,
+}
+
+impl From<IssuePriority> for Priority {
+    fn from(priority: IssuePriority) -> Self {
+        match priority {
+            IssuePriority::High => Self::High,
+            IssuePriority::Normal => Self::Normal,
+            IssuePriority::Low => Self::Low,
+        }
+    }
+}
+
+/// Whether an issue in `state`, one of its words, can be taken off the lists:
+/// any but one at work. An unknown word cannot.
+#[uniffi::export]
+pub fn issue_can_hide(state: String) -> bool {
+    LocalIssueState::parse(&state).is_some_and(LocalIssueState::can_hide)
+}
+
 /// The most characters a project's task title takes.
 #[uniffi::export]
 pub fn max_task_title_chars() -> u32 {
@@ -338,10 +363,16 @@ impl Board {
         self.groups
             .iter()
             .flat_map(|group| group.issues.iter())
-            .find(|issue| {
-                issue.id == id
-                    && !matches!(issue.state.as_str(), "starting" | "running" | "waiting")
-            })
+            .find(|issue| issue.id == id && issue_can_hide(issue.state.clone()))
+    }
+
+    /// The issue `id`, while it is listed, which is when its priority can be
+    /// changed in any state.
+    pub(crate) fn orderable(&self, id: &str) -> Option<&IssueEntry> {
+        self.groups
+            .iter()
+            .flat_map(|group| group.issues.iter())
+            .find(|issue| issue.id == id)
     }
 
     /// The issue `id`, while it is listed and its state offers `to`.
@@ -923,6 +954,52 @@ mod tests {
         assert!(board.movable("o", IssueMove::Reopen).is_none());
         assert!(board.movable("r", IssueMove::Close).is_none());
         assert!(board.movable("missing", IssueMove::Close).is_none());
+    }
+
+    #[test]
+    fn an_issue_can_be_taken_off_in_every_state_but_one_at_work() {
+        for state in LocalIssueState::ALL {
+            assert_eq!(
+                issue_can_hide(state.word().into()),
+                state.can_hide(),
+                "{state:?}"
+            );
+        }
+        assert!(!issue_can_hide("unheard-of".into()));
+    }
+
+    #[test]
+    fn a_priority_is_the_models_and_is_ordered_while_the_issue_is_listed_in_any_state() {
+        assert_eq!(Priority::from(IssuePriority::High), Priority::High);
+        assert_eq!(Priority::from(IssuePriority::Normal), Priority::Normal);
+        assert_eq!(Priority::from(IssuePriority::Low), Priority::Low);
+        let mut off = issue(
+            "off",
+            "/code/a",
+            None,
+            LocalIssueState::Open,
+            Priority::Normal,
+        );
+        off.hidden = true;
+        let work = work(
+            vec![
+                issue(
+                    "r",
+                    "/code/a",
+                    None,
+                    LocalIssueState::Running,
+                    Priority::Normal,
+                ),
+                issue("d", "/code/a", None, LocalIssueState::Done, Priority::Low),
+                off,
+            ],
+            &[("r", 1), ("d", 2), ("off", 3)],
+        );
+        let board = board(&work);
+        assert!(board.orderable("r").is_some());
+        assert!(board.orderable("d").is_some());
+        assert!(board.orderable("off").is_none(), "hidden");
+        assert!(board.orderable("missing").is_none());
     }
 
     #[test]

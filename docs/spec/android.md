@@ -445,6 +445,60 @@ can be put back from the command line.
 The app does not start, queue or delete an issue. To have one worked, ask a
 project's bot.
 
+### Several issues at once
+
+**Select** above the list, or a long press on a row, starts selecting. A tap on
+a row then checks or unchecks it; outside selecting, a tap opens the details as
+before. While selecting, the top says how many are selected and has a button to
+leave and one to select every issue of the group, and the bottom offers **Ask a
+bot**, **Copy numbers** and **More**. The rows have no **✕** then, so nothing
+is taken off by accident. Back leaves selecting and returns to the same place
+in the list.
+
+A selection holds issues of one group on one machine, as the window's does
+([selecting several issues](local-issues.md#selecting-several-issues-on-desktop)):
+checking an issue of another group starts a selection there. It holds the
+issues themselves, not their places, so a refresh or a new order never changes
+what is selected. An issue that leaves the list, is taken off the lists
+elsewhere or is left out by the switch at the top drops out of it, and
+changing the machine clears it. An issue taken off the lists cannot be
+selected.
+
+**Copy numbers** puts the selected numbers on the clipboard, once each in list
+order, as "#206、#207、#211", and works without a connection. An issue the work
+host gave no number is left out, and the app says so. **Ask a bot** offers the
+bots as it does for one issue, a project's tasks only to that project's bots,
+and without editing them. The bot's Home Chat opens with "#206、#207、#211 を進めてください。"
+in its input field, an issue without a number named by its title instead.
+Words or attachments already in the field stay, and the request is added below
+them. Nothing is sent. The selection is cleared once the Home Chat has opened,
+and kept when it did not.
+
+**More** offers **Hide**, **Change priority**, **Mark done** and **Close**; no
+issue is deleted. Each first says how many issues are selected, which will
+change and which are skipped with the reason, the same rules as for one issue:
+an issue at work is not taken off the lists, and only an open, failed or
+cancelled issue is marked done or closed. Hide also takes the issues off the
+window's lists. Done says the work was finished and Close that it was given
+up; for both, the issues waiting for them may proceed once everything else
+they wait for has settled. A priority change leaves what an issue waits for as
+it is. Nothing changes before the choice is confirmed, and the rules are
+checked again at the confirmation and just before each issue is sent, as an
+issue may have started or ended meanwhile.
+
+The changes are asked of the work host one issue at a time, each at most once,
+and need a live connection. Afterwards the app lists each issue as changed,
+not changed with the reason, possibly changed because the answer was lost, or
+skipped. When the connection is lost, or an answer is lost, the rest are
+skipped and nothing waits for a reconnect. **Retry failed** offers the issues
+that were definitely not changed, after a new confirmation; an issue that was
+changed, or may have been, is never sent again by the app. Issues that were
+changed leave the selection, the others stay selected.
+
+The window has the same batch actions ([selecting several issues](local-issues.md#selecting-several-issues-on-desktop)),
+and these follow its rules. Giving several issues a common prerequisite,
+replacing their prerequisites and deleting several issues are not offered.
+
 ## Overview
 
 Open **Overview** from the drawer to see how the machine stands: how many
@@ -806,6 +860,21 @@ using the same signing key to begin receiving updates.
 - what was changed in an issue stays with it until it is saved
 - an issue is offered to a bot as "issue #12 を進めて", and a task only to its project's bots
 - a bot chosen for an issue opens with the text in its draft, unless the draft holds words already
+- a long press on a row, or Select, starts selecting; a tap then checks or unchecks, and Back leaves selecting
+- a selection keeps its issue ids when the board refreshes or sorts, and checking another group starts a new selection
+- selecting all takes only the issues of the selection's group, and an issue that leaves the list or the filter drops out of it
+- changing the machine clears the selection, and an issue taken off the lists cannot be selected
+- Copy numbers lists the selected numbers once each in list order, leaves out an issue without a number, and needs no connection
+- Ask a bot for several issues offers the same bots as for one issue, without editing, and drafts only the selected numbers
+- a draft that holds words or attachments keeps them and gets the several-issue request below, also while a message is being sent
+- the selection is cleared after the Home Chat opens and kept when opening it failed
+- a bulk plan names each selected issue as eligible or skipped with the reason under the rules of the single-issue actions
+- a bulk run re-checks every issue against the live board just before sending it, and skips one that is no longer listed or no longer eligible
+- a bulk run sends one ask per eligible issue in list order and never sends one twice
+- a bulk run stops when the connection is lost, skips the rest, and does not wait for a reconnect
+- a lost answer is reported as unknown, stops the run and is never retried; Retry failed offers only the issues definitely not changed
+- a bulk run reports succeeded, failed, unknown and skipped for each issue, and the issues that succeeded leave the selection
+- Hide, Mark done, Close and Change priority ask the work host through hide, move and order of the issue, and need a live connection
 - the overview rows leave out what is zero and name what waits on the user
 - only a conversation with a reply target moves its waiting status into the input field
 - the rollup on the timeline page shows a summary, then a card for each session and task below

@@ -2,8 +2,8 @@
 
 use std::path::PathBuf;
 
-use tsumugi_model::NewLocalIssue;
 use tsumugi_model::references::with_references;
+use tsumugi_model::{NewLocalIssue, Priority};
 use tsumugi_net::Remote;
 use tsumugi_protocol::{Ask, ISSUE_DONE, ISSUE_HIDE, RemoteInfo, Request};
 
@@ -11,7 +11,7 @@ use super::{
     apply, check_current, check_files, keep_files, keep_image, not_sent, open_mutation, stamp,
     unknown,
 };
-use crate::issues::IssueMove;
+use crate::issues::{IssueMove, IssuePriority};
 use crate::reply::{Outcome, settled};
 use crate::{PromptFile, PromptImage};
 
@@ -154,6 +154,39 @@ pub async fn move_issue(
         let request = Request::Ask {
             asked: 1,
             ask: Box::new(ask),
+        };
+        check_current(still_current)?;
+        apply(&mut work, stamp(identity, epoch), request)
+            .await
+            .map_err(unknown)
+    }
+    .await;
+    match applied {
+        Ok(status) => settled(status),
+        Err(outcome) => outcome,
+    }
+}
+
+/// Give the issue `id` the priority `priority` names, leaving what it follows
+/// as it is: `after` is none, which the work host reads as no change. Every
+/// work host that takes issues from the phone knows the ask, and setting the
+/// same priority twice leaves it as once does, so asking again is safe.
+pub async fn order_issue(
+    remote: &Remote,
+    identity: &RemoteInfo,
+    id: &str,
+    priority: IssuePriority,
+    still_current: impl FnOnce() -> bool,
+) -> Outcome {
+    let applied = async {
+        let (mut work, epoch) = open_mutation(remote, identity).await?;
+        let request = Request::Ask {
+            asked: 1,
+            ask: Box::new(Ask::OrderLocalIssue {
+                id: id.into(),
+                priority: Some(Priority::from(priority)),
+                after: None,
+            }),
         };
         check_current(still_current)?;
         apply(&mut work, stamp(identity, epoch), request)
