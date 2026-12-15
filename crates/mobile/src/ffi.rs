@@ -27,6 +27,9 @@ use crate::review::{ReviewAction, ReviewPatch, ReviewSnapshot, ReviewTarget};
 use crate::sessions::{
     self, BotProject, PendingQuestion, QuestionChoice, SessionDetail, SessionEntry,
 };
+use crate::settings::{
+    MachineSettings, MachineSettingsOutcome, MachineSettingsSnapshot, diff_machine_settings,
+};
 use crate::usage::{self, AccountUsage, SessionAccount, SystemResource, UsageProfileEntry};
 use crate::{AgentLoginAction, AgentLoginProfile, AgentLoginProgress};
 
@@ -240,6 +243,7 @@ struct WatchState {
     stopped: bool,
     phase: DisplayPhase,
     history_revision: u64,
+    config_revision: u64,
 }
 
 impl WatchState {
@@ -433,6 +437,7 @@ pub struct WorkView {
     pub projects: Vec<BotProject>,
     pub detail: Option<SessionDetail>,
     pub system_resources: Option<Vec<SystemResource>>,
+    pub config_revision: u64,
 }
 
 #[uniffi::export(with_foreign)]
@@ -1191,6 +1196,7 @@ impl Phone {
                                                 projects: Vec::new(),
                                                 detail: None,
                                                 system_resources: None,
+                                                config_revision: 0,
                                             });
                                             live = true;
                                         }
@@ -1222,7 +1228,7 @@ impl Phone {
                                     let history = shown.selected_session().map(|session| {
                                         (session.id.clone(), sessions::command_sight(session))
                                     });
-                                    {
+                                    let config_revision = {
                                         let mut state = current.lock().unwrap();
                                         if !state.can_publish(revision) {
                                             return;
@@ -1235,6 +1241,14 @@ impl Phone {
                                         {
                                             state.history_revision += 1;
                                         }
+                                        if state.live.as_ref().is_none_or(|live| {
+                                            live.config.settings != shown.work().config.settings
+                                                || live.profile_models
+                                                    != shown.work().profile_models
+                                        }) {
+                                            state.config_revision += 1;
+                                        }
+                                        let config_revision = state.config_revision;
                                         if let Some(hint) = &hint {
                                             *hint.tailcat.lock().unwrap() =
                                                 via_tailcat.then_some(key);
@@ -1252,7 +1266,8 @@ impl Phone {
                                             history,
                                             session_account,
                                         });
-                                    }
+                                        config_revision
+                                    };
                                     verified = true;
                                     listener.work(WorkView {
                                         revision,
@@ -1262,6 +1277,7 @@ impl Phone {
                                         projects,
                                         detail: shown.take_detail().flatten(),
                                         system_resources: usage::system_resources(shown.work()),
+                                        config_revision,
                                     });
                                     if !live {
                                         live = true;
@@ -1374,6 +1390,60 @@ impl Phone {
 
 #[uniffi::export]
 impl Phone {
+    pub fn read_machine_settings(
+        &self,
+        watch: Arc<WorkWatch>,
+        generation: String,
+    ) -> Result<Option<MachineSettingsSnapshot>, PhoneError> {
+        let route = watch
+            .live_route(&generation)
+            .ok_or_else(|| failed("The work machine is disconnected"))?;
+        let result = self
+            .runtime
+            .block_on(link::settings::read(&route.remote, &route.identity))
+            .map_err(failed)?;
+        if !watch
+            .live_route(&generation)
+            .is_some_and(|live| Arc::ptr_eq(&live, &route))
+        {
+            return Err(failed(
+                "The connection changed while reading work machine settings",
+            ));
+        }
+        Ok(result)
+    }
+
+    pub fn save_machine_settings(
+        &self,
+        watch: Arc<WorkWatch>,
+        generation: String,
+        expected_revision: String,
+        was: MachineSettings,
+        next: MachineSettings,
+    ) -> MachineSettingsOutcome {
+        let Some(route) = watch.live_route(&generation) else {
+            return MachineSettingsOutcome::Failed {
+                why: "The work machine is disconnected".into(),
+            };
+        };
+        let patch = match diff_machine_settings(&was, &next) {
+            Ok(patch) => patch,
+            Err(why) => return MachineSettingsOutcome::Failed { why },
+        };
+        let current = || {
+            watch
+                .live_route(&generation)
+                .is_some_and(|live| Arc::ptr_eq(&live, &route))
+        };
+        self.runtime.block_on(link::settings::patch(
+            &route.remote,
+            &route.identity,
+            expected_revision,
+            patch,
+            current,
+        ))
+    }
+
     pub fn read_catch_up(
         &self,
         watch: Arc<WorkWatch>,

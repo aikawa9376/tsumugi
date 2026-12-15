@@ -75,6 +75,11 @@ async fn answer(watched: &Watched, judged: &watch::Sender<Judged>, ask: Ask) -> 
     let answered = match ask {
         Ask::ReadCatchUp => crate::catch_up::read(watched).await,
         Ask::AcknowledgeCatchUp { through } => crate::catch_up::acknowledge(through).await,
+        Ask::ReadMobileSettings => crate::mobile_settings::read(watched),
+        Ask::PatchMobileSettings {
+            expected_revision,
+            patch,
+        } => crate::mobile_settings::patch(watched, expected_revision, *patch),
         Ask::BrowserResult { call, result } => {
             watched.browsed(call, result);
             Ok(Answer::Done)

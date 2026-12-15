@@ -1,0 +1,774 @@
+//! Curated work-machine settings for Android and minimal diffing into a
+//! protocol v55 patch.
+
+use tsumugi_model::Set;
+use tsumugi_model::config::{
+    AntigravityOptions, CodexOptions, CursorOptions, GenericOptions, OpenCodeOptions, PiOptions,
+    PromptDelivery, SessionOptions, format_rules, parse_rules,
+};
+use tsumugi_model::profile::ProfileId;
+use tsumugi_model::usage::ShownLimits;
+use tsumugi_protocol::{
+    MobileAgentOptions, MobileAgentProfile, MobileAgentProfilePatch, MobileDiscretionPatch,
+    MobileDiscretionSettings, MobileGeneralPatch, MobileGeneralSettings, MobileLeaderPatch,
+    MobileLeaderSettings, MobileMachineSettings, MobileModelTarget, MobileProfileModels,
+    MobileProgramsPatch, MobileProgramsSettings, MobileSettingsPatch, MobileSettingsSnapshot,
+    MobileSuggestionsPatch, MobileSuggestionsSettings,
+};
+
+use crate::bots::{EditorChoice, EditorProfile};
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct MachineSettingsSnapshot {
+    pub revision: String,
+    pub settings_error: Option<String>,
+    pub settings: MachineSettings,
+    /// Startable profiles and their discovered models, shared with Bot editing.
+    pub profile_choices: Vec<EditorProfile>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct MachineSettings {
+    pub suggestions: MachineSuggestions,
+    pub default_profile: String,
+    pub profiles: Vec<MachineAgentProfile>,
+    pub leader: MachineLeader,
+    pub general: MachineGeneral,
+    pub programs: MachinePrograms,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct MachineModelTarget {
+    pub profile: Option<String>,
+    pub model: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct MachineSuggestions {
+    pub enabled: bool,
+    pub generator: Option<MachineModelTarget>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct MachineUsageLimits {
+    pub session: bool,
+    pub week: bool,
+    pub models: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct MachineAgentProfile {
+    pub id: String,
+    pub name: String,
+    pub agent_key: String,
+    pub agent_label: String,
+    pub own_login: bool,
+    pub poll_usage: bool,
+    pub reports_usage: bool,
+    pub usage_limits: MachineUsageLimits,
+    pub options: MachineAgentOptions,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
+pub enum MachineAgentOptions {
+    Claude {
+        model: String,
+        permission_mode: String,
+        disallowed_tools: Vec<String>,
+        confirm_channel_warning: bool,
+    },
+    Codex {
+        model: String,
+        reasoning_effort: String,
+        approval_policy: String,
+        sandbox_mode: String,
+    },
+    Pi {
+        model: String,
+        thinking: String,
+        tools: Vec<String>,
+    },
+    OpenCode {
+        model: String,
+        agent: String,
+        permission_rules: String,
+        auto: bool,
+    },
+    Cursor {
+        model: String,
+        mode: String,
+        sandbox: String,
+    },
+    Antigravity {
+        model: String,
+        effort: String,
+        mode: String,
+        sandbox: bool,
+    },
+    Generic {
+        prompt_delivery: String,
+        prompt_flag: String,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct MachineDiscretion {
+    pub manage_sessions: bool,
+    pub merge_to_main: bool,
+    pub merge_over_changes: bool,
+    pub remove_worktrees: bool,
+    pub close_issues: bool,
+    pub push: bool,
+    pub force: bool,
+    pub delete_unmerged_branches: bool,
+    pub research_issues: bool,
+    pub design_choices: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct MachineLeader {
+    pub language: String,
+    pub profile: Option<String>,
+    pub model: String,
+    pub max_workers: u32,
+    pub ask_opener: bool,
+    pub light_tier: Option<MachineModelTarget>,
+    pub standard_tier: Option<MachineModelTarget>,
+    pub heavy_tier: Option<MachineModelTarget>,
+    pub discretion: MachineDiscretion,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct MachineGeneral {
+    pub keep_awake: bool,
+    pub close_successful_commands: bool,
+    pub scratch_dir: String,
+    pub rename_sessions: bool,
+    pub picker_ghq: bool,
+    pub picker_roots: Vec<String>,
+    pub log_commits: u32,
+    pub diff_lines: u32,
+    pub links_shown: u32,
+    pub links_kept: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct MachinePrograms {
+    pub shell_custom_command: bool,
+    pub shell_env_count: u32,
+    pub neovim_custom_command: bool,
+    pub neovim_via_shell: bool,
+    pub neovim_env_count: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
+pub enum MachineSettingsOutcome {
+    Saved {
+        snapshot: MachineSettingsSnapshot,
+    },
+    Conflict {
+        why: String,
+        current: MachineSettingsSnapshot,
+    },
+    Unsupported,
+    Failed {
+        why: String,
+    },
+    Unknown {
+        why: String,
+    },
+}
+
+pub(crate) fn editor_profiles_from_mobile(catalog: Vec<MobileProfileModels>) -> Vec<EditorProfile> {
+    catalog
+        .into_iter()
+        .map(|entry| EditorProfile {
+            id: entry.profile.to_string(),
+            label: entry.label,
+            models: entry
+                .models
+                .into_iter()
+                .map(|m| EditorChoice {
+                    id: m.id,
+                    label: m.name,
+                })
+                .collect(),
+        })
+        .collect()
+}
+
+impl From<MobileSettingsSnapshot> for MachineSettingsSnapshot {
+    fn from(snapshot: MobileSettingsSnapshot) -> Self {
+        Self {
+            revision: snapshot.revision,
+            settings_error: snapshot.settings_error,
+            settings: snapshot.settings.into(),
+            profile_choices: editor_profiles_from_mobile(snapshot.profile_models),
+        }
+    }
+}
+
+impl From<MobileMachineSettings> for MachineSettings {
+    fn from(settings: MobileMachineSettings) -> Self {
+        Self {
+            suggestions: settings.suggestions.into(),
+            default_profile: settings.default_profile.to_string(),
+            profiles: settings.profiles.into_iter().map(Into::into).collect(),
+            leader: settings.leader.into(),
+            general: settings.general.into(),
+            programs: settings.programs.into(),
+        }
+    }
+}
+
+impl From<MobileModelTarget> for MachineModelTarget {
+    fn from(target: MobileModelTarget) -> Self {
+        Self {
+            profile: target.profile.map(|p| p.to_string()),
+            model: target.model,
+        }
+    }
+}
+
+impl From<MobileSuggestionsSettings> for MachineSuggestions {
+    fn from(s: MobileSuggestionsSettings) -> Self {
+        Self {
+            enabled: s.enabled,
+            generator: s.generator.map(Into::into),
+        }
+    }
+}
+
+impl From<MobileAgentProfile> for MachineAgentProfile {
+    fn from(p: MobileAgentProfile) -> Self {
+        Self {
+            id: p.id.to_string(),
+            name: p.name,
+            agent_key: p.agent.key().to_string(),
+            agent_label: p.agent.label().to_string(),
+            own_login: p.own_login,
+            poll_usage: p.poll_usage,
+            reports_usage: p.reports_usage,
+            usage_limits: MachineUsageLimits {
+                session: p.usage_limits.session,
+                week: p.usage_limits.week,
+                models: p.usage_limits.models,
+            },
+            options: p.options.into(),
+        }
+    }
+}
+
+impl From<MobileAgentOptions> for MachineAgentOptions {
+    fn from(opts: MobileAgentOptions) -> Self {
+        match opts {
+            MobileAgentOptions::Claude(o) => Self::Claude {
+                model: o.model,
+                permission_mode: o.permission_mode,
+                disallowed_tools: o.disallowed_tools,
+                confirm_channel_warning: o.confirm_channel_warning,
+            },
+            MobileAgentOptions::Codex(o) => Self::Codex {
+                model: o.model,
+                reasoning_effort: o.reasoning_effort,
+                approval_policy: o.approval_policy,
+                sandbox_mode: o.sandbox_mode,
+            },
+            MobileAgentOptions::Pi(o) => Self::Pi {
+                model: o.model,
+                thinking: o.thinking,
+                tools: o.tools,
+            },
+            MobileAgentOptions::OpenCode(o) => Self::OpenCode {
+                model: o.model,
+                agent: o.agent,
+                permission_rules: format_rules(&o.permissions),
+                auto: o.auto,
+            },
+            MobileAgentOptions::Cursor(o) => Self::Cursor {
+                model: o.model,
+                mode: o.mode,
+                sandbox: o.sandbox,
+            },
+            MobileAgentOptions::Antigravity(o) => Self::Antigravity {
+                model: o.model,
+                effort: o.effort,
+                mode: o.mode,
+                sandbox: o.sandbox,
+            },
+            MobileAgentOptions::Generic(o) => Self::Generic {
+                prompt_delivery: match o.prompt {
+                    PromptDelivery::Argv => "argv",
+                    PromptDelivery::Separated => "separated",
+                    PromptDelivery::Flag => "flag",
+                    PromptDelivery::Typed => "typed",
+                }
+                .into(),
+                prompt_flag: o.prompt_flag,
+            },
+        }
+    }
+}
+
+impl From<MobileDiscretionSettings> for MachineDiscretion {
+    fn from(d: MobileDiscretionSettings) -> Self {
+        Self {
+            manage_sessions: d.manage_sessions,
+            merge_to_main: d.merge_to_main,
+            merge_over_changes: d.merge_over_changes,
+            remove_worktrees: d.remove_worktrees,
+            close_issues: d.close_issues,
+            push: d.push,
+            force: d.force,
+            delete_unmerged_branches: d.delete_unmerged_branches,
+            research_issues: d.research_issues,
+            design_choices: d.design_choices,
+        }
+    }
+}
+
+impl From<MobileLeaderSettings> for MachineLeader {
+    fn from(l: MobileLeaderSettings) -> Self {
+        Self {
+            language: l.language,
+            profile: l.profile.map(|p| p.to_string()),
+            model: l.model,
+            max_workers: l.max_workers,
+            ask_opener: l.ask_opener,
+            light_tier: l.tiers.light.map(Into::into),
+            standard_tier: l.tiers.standard.map(Into::into),
+            heavy_tier: l.tiers.heavy.map(Into::into),
+            discretion: l.discretion.into(),
+        }
+    }
+}
+
+impl From<MobileGeneralSettings> for MachineGeneral {
+    fn from(g: MobileGeneralSettings) -> Self {
+        Self {
+            keep_awake: g.keep_awake,
+            close_successful_commands: g.close_successful_commands,
+            scratch_dir: g.scratch_dir,
+            rename_sessions: g.rename_sessions,
+            picker_ghq: g.picker_ghq,
+            picker_roots: g.picker_roots,
+            log_commits: g.log_commits,
+            diff_lines: g.diff_lines,
+            links_shown: g.links_shown,
+            links_kept: g.links_kept,
+        }
+    }
+}
+
+impl From<MobileProgramsSettings> for MachinePrograms {
+    fn from(p: MobileProgramsSettings) -> Self {
+        Self {
+            shell_custom_command: p.shell_custom_command,
+            shell_env_count: p.shell_env_count,
+            neovim_custom_command: p.neovim_custom_command,
+            neovim_via_shell: p.neovim_via_shell,
+            neovim_env_count: p.neovim_env_count,
+        }
+    }
+}
+
+fn parse_profile_id(value: &str) -> Result<ProfileId, String> {
+    value.parse::<ProfileId>().map_err(|e| e.to_string())
+}
+
+fn parse_target(target: &MachineModelTarget) -> Result<MobileModelTarget, String> {
+    let profile = match target
+        .profile
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        Some(id) => Some(parse_profile_id(id)?),
+        None => None,
+    };
+    Ok(MobileModelTarget {
+        profile,
+        model: target.model.trim().to_string(),
+    })
+}
+
+fn to_mobile_options(options: &MachineAgentOptions) -> Result<MobileAgentOptions, String> {
+    Ok(match options {
+        MachineAgentOptions::Claude {
+            model,
+            permission_mode,
+            disallowed_tools,
+            confirm_channel_warning,
+        } => MobileAgentOptions::Claude(SessionOptions {
+            model: model.clone(),
+            permission_mode: permission_mode.clone(),
+            disallowed_tools: disallowed_tools.clone(),
+            read_only: None,
+            writable: Vec::new(),
+            confirm_channel_warning: *confirm_channel_warning,
+        }),
+        MachineAgentOptions::Codex {
+            model,
+            reasoning_effort,
+            approval_policy,
+            sandbox_mode,
+        } => MobileAgentOptions::Codex(CodexOptions {
+            model: model.clone(),
+            reasoning_effort: reasoning_effort.clone(),
+            approval_policy: approval_policy.clone(),
+            sandbox_mode: sandbox_mode.clone(),
+        }),
+        MachineAgentOptions::Pi {
+            model,
+            thinking,
+            tools,
+        } => MobileAgentOptions::Pi(PiOptions {
+            model: model.clone(),
+            thinking: thinking.clone(),
+            tools: tools.clone(),
+        }),
+        MachineAgentOptions::OpenCode {
+            model,
+            agent,
+            permission_rules,
+            auto,
+        } => MobileAgentOptions::OpenCode(OpenCodeOptions {
+            model: model.clone(),
+            agent: agent.clone(),
+            permissions: parse_rules(permission_rules),
+            auto: *auto,
+        }),
+        MachineAgentOptions::Cursor {
+            model,
+            mode,
+            sandbox,
+        } => MobileAgentOptions::Cursor(CursorOptions {
+            model: model.clone(),
+            mode: mode.clone(),
+            sandbox: sandbox.clone(),
+        }),
+        MachineAgentOptions::Antigravity {
+            model,
+            effort,
+            mode,
+            sandbox,
+        } => MobileAgentOptions::Antigravity(AntigravityOptions {
+            model: model.clone(),
+            effort: effort.clone(),
+            mode: mode.clone(),
+            sandbox: *sandbox,
+        }),
+        MachineAgentOptions::Generic {
+            prompt_delivery,
+            prompt_flag,
+        } => {
+            let prompt = match prompt_delivery.as_str() {
+                "argv" => PromptDelivery::Argv,
+                "separated" => PromptDelivery::Separated,
+                "flag" => PromptDelivery::Flag,
+                "typed" => PromptDelivery::Typed,
+                other => return Err(format!("invalid prompt delivery `{other}`")),
+            };
+            MobileAgentOptions::Generic(GenericOptions {
+                prompt,
+                prompt_flag: prompt_flag.clone(),
+                model: String::new(),
+            })
+        }
+    })
+}
+
+fn diff_target(
+    was: &Option<MachineModelTarget>,
+    next: &Option<MachineModelTarget>,
+) -> Result<Set<MobileModelTarget>, String> {
+    if was == next {
+        return Ok(Set::Keep);
+    }
+    match next {
+        None => Ok(Set::Clear),
+        Some(target) => Ok(Set::To(parse_target(target)?)),
+    }
+}
+
+/// Compute the minimal protocol patch carrying only fields that changed from `was` to `next`.
+pub(crate) fn diff_machine_settings(
+    was: &MachineSettings,
+    next: &MachineSettings,
+) -> Result<MobileSettingsPatch, String> {
+    let mut patch = MobileSettingsPatch::default();
+
+    if was.suggestions != next.suggestions {
+        let mut s = MobileSuggestionsPatch::default();
+        if was.suggestions.enabled != next.suggestions.enabled {
+            s.enabled = Some(next.suggestions.enabled);
+        }
+        s.generator = diff_target(&was.suggestions.generator, &next.suggestions.generator)?;
+        if s != MobileSuggestionsPatch::default() {
+            patch.suggestions = Some(s);
+        }
+    }
+
+    if was.default_profile != next.default_profile {
+        patch.default_profile = Some(parse_profile_id(&next.default_profile)?);
+    }
+
+    for next_profile in &next.profiles {
+        let Some(was_profile) = was.profiles.iter().find(|p| p.id == next_profile.id) else {
+            continue;
+        };
+        if was_profile == next_profile {
+            continue;
+        }
+        let mut p = MobileAgentProfilePatch {
+            id: parse_profile_id(&next_profile.id)?,
+            name: None,
+            poll_usage: None,
+            usage_limits: None,
+            options: None,
+        };
+        if was_profile.name != next_profile.name {
+            p.name = Some(next_profile.name.clone());
+        }
+        if was_profile.poll_usage != next_profile.poll_usage {
+            p.poll_usage = Some(next_profile.poll_usage);
+        }
+        if was_profile.usage_limits != next_profile.usage_limits {
+            p.usage_limits = Some(ShownLimits {
+                session: next_profile.usage_limits.session,
+                week: next_profile.usage_limits.week,
+                models: next_profile.usage_limits.models,
+            });
+        }
+        if was_profile.options != next_profile.options {
+            p.options = Some(to_mobile_options(&next_profile.options)?);
+        }
+        if p.name.is_some()
+            || p.poll_usage.is_some()
+            || p.usage_limits.is_some()
+            || p.options.is_some()
+        {
+            patch.profiles.push(p);
+        }
+    }
+
+    if was.leader != next.leader {
+        let mut l = MobileLeaderPatch::default();
+        if was.leader.language != next.leader.language {
+            l.language = Some(next.leader.language.clone());
+        }
+        if was.leader.profile != next.leader.profile {
+            l.profile = match next
+                .leader
+                .profile
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+            {
+                Some(id) => Set::To(parse_profile_id(id)?),
+                None => Set::Clear,
+            };
+        }
+        if was.leader.model != next.leader.model {
+            l.model = Some(next.leader.model.clone());
+        }
+        if was.leader.max_workers != next.leader.max_workers {
+            l.max_workers = Some(next.leader.max_workers);
+        }
+        if was.leader.ask_opener != next.leader.ask_opener {
+            l.ask_opener = Some(next.leader.ask_opener);
+        }
+        l.light = diff_target(&was.leader.light_tier, &next.leader.light_tier)?;
+        l.standard = diff_target(&was.leader.standard_tier, &next.leader.standard_tier)?;
+        l.heavy = diff_target(&was.leader.heavy_tier, &next.leader.heavy_tier)?;
+        if was.leader.discretion != next.leader.discretion {
+            let wd = &was.leader.discretion;
+            let nd = &next.leader.discretion;
+            let mut dp = MobileDiscretionPatch::default();
+            if wd.manage_sessions != nd.manage_sessions {
+                dp.manage_sessions = Some(nd.manage_sessions);
+            }
+            if wd.merge_to_main != nd.merge_to_main {
+                dp.merge_to_main = Some(nd.merge_to_main);
+            }
+            if wd.merge_over_changes != nd.merge_over_changes {
+                dp.merge_over_changes = Some(nd.merge_over_changes);
+            }
+            if wd.remove_worktrees != nd.remove_worktrees {
+                dp.remove_worktrees = Some(nd.remove_worktrees);
+            }
+            if wd.close_issues != nd.close_issues {
+                dp.close_issues = Some(nd.close_issues);
+            }
+            if wd.push != nd.push {
+                dp.push = Some(nd.push);
+            }
+            if wd.force != nd.force {
+                dp.force = Some(nd.force);
+            }
+            if wd.delete_unmerged_branches != nd.delete_unmerged_branches {
+                dp.delete_unmerged_branches = Some(nd.delete_unmerged_branches);
+            }
+            if wd.research_issues != nd.research_issues {
+                dp.research_issues = Some(nd.research_issues);
+            }
+            if wd.design_choices != nd.design_choices {
+                dp.design_choices = Some(nd.design_choices);
+            }
+            if dp != MobileDiscretionPatch::default() {
+                l.discretion = Some(dp);
+            }
+        }
+        if l != MobileLeaderPatch::default() {
+            patch.leader = Some(l);
+        }
+    }
+
+    if was.general != next.general {
+        let mut g = MobileGeneralPatch::default();
+        if was.general.keep_awake != next.general.keep_awake {
+            g.keep_awake = Some(next.general.keep_awake);
+        }
+        if was.general.close_successful_commands != next.general.close_successful_commands {
+            g.close_successful_commands = Some(next.general.close_successful_commands);
+        }
+        if was.general.scratch_dir != next.general.scratch_dir {
+            g.scratch_dir = Some(next.general.scratch_dir.clone());
+        }
+        if was.general.rename_sessions != next.general.rename_sessions {
+            g.rename_sessions = Some(next.general.rename_sessions);
+        }
+        if was.general.picker_ghq != next.general.picker_ghq {
+            g.picker_ghq = Some(next.general.picker_ghq);
+        }
+        if was.general.picker_roots != next.general.picker_roots {
+            g.picker_roots = Some(next.general.picker_roots.clone());
+        }
+        if was.general.log_commits != next.general.log_commits {
+            g.log_commits = Some(next.general.log_commits);
+        }
+        if was.general.diff_lines != next.general.diff_lines {
+            g.diff_lines = Some(next.general.diff_lines);
+        }
+        if was.general.links_shown != next.general.links_shown {
+            g.links_shown = Some(next.general.links_shown);
+        }
+        if was.general.links_kept != next.general.links_kept {
+            g.links_kept = Some(next.general.links_kept);
+        }
+        if g != MobileGeneralPatch::default() {
+            patch.general = Some(g);
+        }
+    }
+
+    if was.programs.neovim_via_shell != next.programs.neovim_via_shell {
+        patch.programs = Some(MobileProgramsPatch {
+            neovim_via_shell: Some(next.programs.neovim_via_shell),
+        });
+    }
+
+    Ok(patch)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sample() -> MachineSettings {
+        MachineSettings {
+            suggestions: MachineSuggestions {
+                enabled: true,
+                generator: None,
+            },
+            default_profile: "claude".into(),
+            profiles: vec![MachineAgentProfile {
+                id: "claude".into(),
+                name: "Claude".into(),
+                agent_key: "claude".into(),
+                agent_label: "Claude Code".into(),
+                own_login: false,
+                poll_usage: true,
+                reports_usage: true,
+                usage_limits: MachineUsageLimits {
+                    session: true,
+                    week: true,
+                    models: true,
+                },
+                options: MachineAgentOptions::Claude {
+                    model: String::new(),
+                    permission_mode: String::new(),
+                    disallowed_tools: Vec::new(),
+                    confirm_channel_warning: true,
+                },
+            }],
+            leader: MachineLeader {
+                language: String::new(),
+                profile: None,
+                model: String::new(),
+                max_workers: 2,
+                ask_opener: true,
+                light_tier: None,
+                standard_tier: None,
+                heavy_tier: None,
+                discretion: MachineDiscretion {
+                    manage_sessions: true,
+                    merge_to_main: true,
+                    merge_over_changes: false,
+                    remove_worktrees: true,
+                    close_issues: true,
+                    push: false,
+                    force: false,
+                    delete_unmerged_branches: false,
+                    research_issues: false,
+                    design_choices: false,
+                },
+            },
+            general: MachineGeneral {
+                keep_awake: true,
+                close_successful_commands: true,
+                scratch_dir: String::new(),
+                rename_sessions: true,
+                picker_ghq: true,
+                picker_roots: Vec::new(),
+                log_commits: 50,
+                diff_lines: 2000,
+                links_shown: 5,
+                links_kept: 100,
+            },
+            programs: MachinePrograms {
+                shell_custom_command: false,
+                shell_env_count: 0,
+                neovim_custom_command: false,
+                neovim_via_shell: false,
+                neovim_env_count: 0,
+            },
+        }
+    }
+
+    #[test]
+    fn diff_emits_only_the_single_changed_field() {
+        let was = sample();
+        let mut next = was.clone();
+        next.leader.discretion.push = true;
+        let patch = diff_machine_settings(&was, &next).unwrap();
+        assert_eq!(patch.suggestions, None);
+        assert_eq!(patch.default_profile, None);
+        assert!(patch.profiles.is_empty());
+        assert_eq!(patch.general, None);
+        assert_eq!(patch.programs, None);
+        let leader = patch.leader.unwrap();
+        assert_eq!(leader.max_workers, None);
+        let discretion = leader.discretion.unwrap();
+        assert_eq!(discretion.push, Some(true));
+        assert_eq!(discretion.force, None);
+    }
+
+    #[test]
+    fn diff_of_identical_settings_is_empty() {
+        let was = sample();
+        assert_eq!(
+            diff_machine_settings(&was, &was).unwrap(),
+            MobileSettingsPatch::default()
+        );
+    }
+}

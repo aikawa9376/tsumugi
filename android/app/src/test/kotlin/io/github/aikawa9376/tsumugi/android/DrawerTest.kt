@@ -16,7 +16,13 @@ class DrawerTest {
 
         assertEquals(listOf(null, "Work machines"), sections.map { it.title })
         assertEquals(
-            listOf(DrawerDestination.Sessions, DrawerDestination.Overview, DrawerDestination.Issues, DrawerDestination.Bots),
+            listOf(
+                DrawerDestination.Sessions,
+                DrawerDestination.Overview,
+                DrawerDestination.Issues,
+                DrawerDestination.Bots,
+                DrawerDestination.Settings,
+            ),
             sections[0].items.map { it.destination },
         )
         val rows = sections[1].items
@@ -35,16 +41,20 @@ class DrawerTest {
             drawerSections(machines, "a", true, "Connected", view, waiting)[0].items
         }
         assertEquals(
-            listOf(true, false, false, false),
+            listOf(true, false, false, false, false),
             items(WorkView.Sessions, 0).map { it.selected },
         )
         assertEquals(
-            listOf(false, true, false, false),
+            listOf(false, true, false, false, false),
             items(WorkView.Overview, 0).map { it.selected },
         )
         assertEquals(
-            listOf(false, false, true, false),
+            listOf(false, false, true, false, false),
             items(WorkView.Issues, 0).map { it.selected },
+        )
+        assertEquals(
+            listOf(false, false, false, false, true),
+            items(WorkView.Settings, 0).map { it.selected },
         )
         assertNull(items(WorkView.Sessions, 0).first { it.destination == DrawerDestination.Overview }.detail)
         assertEquals(
@@ -64,6 +74,19 @@ class DrawerTest {
         }
         assertTrue(bots(true).enabled)
         assertEquals(false, bots(false).enabled)
+    }
+
+    @Test
+    fun settings_is_always_available_below_bots_and_above_work_machines_even_offline() {
+        val sections = drawerSections(machines, "a", connected = false, connectedDetail = "Offline")
+        val firstSection = sections[0].items
+        assertEquals(DrawerDestination.Bots, firstSection[firstSection.lastIndex - 1].destination)
+        val settings = firstSection.last()
+        assertEquals(DrawerDestination.Settings, settings.destination)
+        assertEquals("Settings", settings.label)
+        assertEquals(R.drawable.ic_settings, settings.icon)
+        assertTrue(settings.enabled)
+        assertEquals("Work machines", sections[1].title)
     }
 
     @Test

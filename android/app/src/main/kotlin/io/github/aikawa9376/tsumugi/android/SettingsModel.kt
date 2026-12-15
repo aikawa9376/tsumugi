@@ -1,0 +1,348 @@
+package io.github.aikawa9376.tsumugi.android
+
+import io.github.aikawa9376.tsumugi.core.MachineAgentProfile
+import io.github.aikawa9376.tsumugi.core.MachineDiscretion
+import io.github.aikawa9376.tsumugi.core.MachineModelTarget
+import io.github.aikawa9376.tsumugi.core.MachineSettings
+import io.github.aikawa9376.tsumugi.core.MachineSettingsOutcome
+import io.github.aikawa9376.tsumugi.core.MachineSettingsSnapshot
+import io.github.aikawa9376.tsumugi.core.Standing
+
+internal sealed interface SettingsRoute {
+    data object Home : SettingsRoute
+    data object Suggestions : SettingsRoute
+    data object Agents : SettingsRoute
+    data class AgentProfile(val id: String) : SettingsRoute
+    data object Leader : SettingsRoute
+    data object General : SettingsRoute
+    data object Programs : SettingsRoute
+    data object Notifications : SettingsRoute
+    data object Machines : SettingsRoute
+}
+
+internal fun settingsBack(route: SettingsRoute): SettingsRoute? = when (route) {
+    SettingsRoute.Home -> null
+    is SettingsRoute.AgentProfile -> SettingsRoute.Agents
+    SettingsRoute.Suggestions,
+    SettingsRoute.Agents,
+    SettingsRoute.Leader,
+    SettingsRoute.General,
+    SettingsRoute.Programs,
+    SettingsRoute.Notifications,
+    SettingsRoute.Machines,
+    -> SettingsRoute.Home
+}
+
+internal fun isWorkMachineRoute(route: SettingsRoute): Boolean = when (route) {
+    SettingsRoute.Suggestions,
+    SettingsRoute.Agents,
+    is SettingsRoute.AgentProfile,
+    SettingsRoute.Leader,
+    SettingsRoute.General,
+    SettingsRoute.Programs,
+    -> true
+    SettingsRoute.Home,
+    SettingsRoute.Notifications,
+    SettingsRoute.Machines,
+    -> false
+}
+
+internal fun settingsTitle(route: SettingsRoute, profiles: List<MachineAgentProfile>): String = when (route) {
+    SettingsRoute.Home -> "Settings"
+    SettingsRoute.Suggestions -> "Prompt suggestions"
+    SettingsRoute.Agents -> "Agents"
+    is SettingsRoute.AgentProfile -> profiles.firstOrNull { it.id == route.id }?.let {
+        it.name.trim().ifEmpty { it.id }
+    } ?: "Agent profile"
+    SettingsRoute.Leader -> "Leader"
+    SettingsRoute.General -> "General"
+    SettingsRoute.Programs -> "Programs"
+    SettingsRoute.Notifications -> "Notifications"
+    SettingsRoute.Machines -> "Saved work machines"
+}
+
+data class SettingsSource(val machine: String, val watchId: Long, val generation: String)
+
+internal fun Screen.settingsSource(machine: String): SettingsSource? =
+    generation?.takeIf { this.machine == machine && standing == Standing.Live }?.let {
+        SettingsSource(machine, watchId, it)
+    }
+
+sealed interface MachineSettingsStatus {
+    data object Initial : MachineSettingsStatus
+    data object Loading : MachineSettingsStatus
+    data object Ready : MachineSettingsStatus
+    data object Unsupported : MachineSettingsStatus
+    data object Saving : MachineSettingsStatus
+    data object Saved : MachineSettingsStatus
+    data class Conflict(val why: String, val latest: MachineSettingsSnapshot) : MachineSettingsStatus
+    data class Unknown(val why: String) : MachineSettingsStatus
+    data class Failed(val why: String) : MachineSettingsStatus
+}
+
+data class MachineSettingsState(
+    val snapshot: MachineSettingsSnapshot? = null,
+    val draft: MachineSettings? = null,
+    val status: MachineSettingsStatus = MachineSettingsStatus.Initial,
+    val source: SettingsSource? = null,
+    val configRevision: ULong = 0uL,
+    val hostUpdatedWhileEditing: Boolean = false,
+) {
+    val hasChanges: Boolean
+        get() = snapshot != null && draft != null && draft != snapshot.settings
+
+    val editable: Boolean
+        get() = source != null &&
+            snapshot != null &&
+            snapshot.settingsError == null &&
+            status != MachineSettingsStatus.Loading &&
+            status != MachineSettingsStatus.Saving &&
+            status != MachineSettingsStatus.Unsupported
+
+    fun connection(current: SettingsSource?): MachineSettingsState {
+        if (source == current) return this
+        val nextStatus = when {
+            status == MachineSettingsStatus.Saving -> MachineSettingsStatus.Unknown(
+                "The connection changed before the save was confirmed. Reload once reconnected to check.",
+            )
+            status == MachineSettingsStatus.Loading -> if (snapshot != null) MachineSettingsStatus.Ready else MachineSettingsStatus.Initial
+            else -> status
+        }
+        return copy(source = current, status = nextStatus)
+    }
+
+    fun beginRead(current: SettingsSource, configRev: ULong): MachineSettingsState =
+        copy(source = current, status = MachineSettingsStatus.Loading, configRevision = configRev)
+
+    fun loaded(
+        loaded: MachineSettingsSnapshot?,
+        current: SettingsSource,
+        configRev: ULong,
+        replaceDraft: Boolean = false,
+    ): MachineSettingsState {
+        if (source != current) return this
+        if (loaded == null) {
+            return copy(
+                snapshot = null,
+                draft = null,
+                status = MachineSettingsStatus.Unsupported,
+                configRevision = configRev,
+                hostUpdatedWhileEditing = false,
+            )
+        }
+        val keepDraft = !replaceDraft && hasChanges && draft != null
+        return copy(
+            snapshot = loaded,
+            draft = if (keepDraft) draft else loaded.settings,
+            status = MachineSettingsStatus.Ready,
+            configRevision = configRev,
+            hostUpdatedWhileEditing = keepDraft && loaded.revision != snapshot?.revision,
+        )
+    }
+
+    fun readFailed(why: String, current: SettingsSource): MachineSettingsState =
+        if (source != current) this else copy(status = MachineSettingsStatus.Failed(why))
+
+    fun edit(transform: (MachineSettings) -> MachineSettings): MachineSettingsState {
+        val current = draft ?: return this
+        val next = transform(current)
+        if (next == current) return this
+        val nextStatus = if (status == MachineSettingsStatus.Saved) MachineSettingsStatus.Ready else status
+        return copy(draft = next, status = nextStatus)
+    }
+
+    fun beginSave(current: SettingsSource): MachineSettingsState =
+        if (source != current || snapshot == null || draft == null) this
+        else copy(status = MachineSettingsStatus.Saving)
+
+    fun saveResult(outcome: MachineSettingsOutcome, current: SettingsSource): MachineSettingsState {
+        if (source != current) return this
+        return when (outcome) {
+            is MachineSettingsOutcome.Saved -> copy(
+                snapshot = outcome.snapshot,
+                draft = outcome.snapshot.settings,
+                status = MachineSettingsStatus.Saved,
+                hostUpdatedWhileEditing = false,
+            )
+            is MachineSettingsOutcome.Conflict -> copy(
+                status = MachineSettingsStatus.Conflict(outcome.why, outcome.current),
+            )
+            MachineSettingsOutcome.Unsupported -> copy(
+                status = MachineSettingsStatus.Unsupported,
+            )
+            is MachineSettingsOutcome.Failed -> copy(
+                status = MachineSettingsStatus.Failed(outcome.why),
+            )
+            is MachineSettingsOutcome.Unknown -> copy(
+                status = MachineSettingsStatus.Unknown(outcome.why),
+            )
+        }
+    }
+
+    fun applyLatestFromConflict(): MachineSettingsState {
+        val conflict = status as? MachineSettingsStatus.Conflict ?: return this
+        return copy(
+            snapshot = conflict.latest,
+            draft = conflict.latest.settings,
+            status = MachineSettingsStatus.Ready,
+            hostUpdatedWhileEditing = false,
+        )
+    }
+
+    fun discardChanges(): MachineSettingsState = copy(
+        draft = snapshot?.settings,
+        status = if (snapshot != null) MachineSettingsStatus.Ready else status,
+        hostUpdatedWhileEditing = false,
+    )
+
+    fun noteHostConfigRevision(nextConfigRev: ULong): Pair<MachineSettingsState, Boolean> {
+        if (nextConfigRev == 0uL || nextConfigRev == configRevision) return this to false
+        if (status == MachineSettingsStatus.Loading || status == MachineSettingsStatus.Saving || status == MachineSettingsStatus.Unsupported) {
+            return this to false
+        }
+        return if (hasChanges) {
+            copy(configRevision = nextConfigRev, hostUpdatedWhileEditing = true) to false
+        } else {
+            this to true
+        }
+    }
+}
+
+internal class MachineSettingsActions(
+    val refresh: (String, Boolean) -> Unit,
+    val edit: (String, (MachineSettings) -> MachineSettings) -> Unit,
+    val save: (String) -> Unit,
+    val applyConflictLatest: (String) -> Unit,
+    val discard: (String) -> Unit,
+)
+
+/** Matches desktop SuggestionsPane `cheap`: first Claude profile + `haiku`, else default profile & model. */
+internal fun cheapSuggestionGenerator(profiles: List<MachineAgentProfile>): MachineModelTarget {
+    val claude = profiles.firstOrNull { it.agentKey == "claude" }
+    return if (claude != null) MachineModelTarget(claude.id, "haiku") else MachineModelTarget(null, "")
+}
+
+/** Matches desktop LeaderPane `edited_tier`: a tier with neither a profile nor a model is undefined. */
+internal fun normalizeWorkerTier(profile: String?, model: String): MachineModelTarget? {
+    val cleanProfile = profile?.trim()?.takeIf { it.isNotEmpty() }
+    val cleanModel = model.trim()
+    return if (cleanProfile == null && cleanModel.isEmpty()) null else MachineModelTarget(cleanProfile, cleanModel)
+}
+
+internal fun parseCommaList(text: String): List<String> =
+    text.split(',').map { it.trim() }.filter { it.isNotEmpty() }
+
+internal fun formatCommaList(items: List<String>): String = items.joinToString(", ")
+
+internal fun parseLines(text: String): List<String> =
+    text.lines().map { it.trim() }.filter { it.isNotEmpty() }
+
+internal fun formatLines(items: List<String>): String = items.joinToString("\n")
+
+internal fun validateIntRange(text: String, min: Int, max: Int): UInt? {
+    val parsed = text.trim().toIntOrNull() ?: return null
+    return if (parsed in min..max) parsed.toUInt() else null
+}
+
+internal fun validateDraft(draft: MachineSettings): String? {
+    if (draft.profiles.any { it.name.trim().isEmpty() }) {
+        return "A profile needs a name."
+    }
+    if (draft.leader.maxWorkers < 1u || draft.leader.maxWorkers > 32u) {
+        return "Workers at once must be between 1 and 32."
+    }
+    if (draft.general.logCommits < 1u || draft.general.logCommits > 1000u) {
+        return "Changes in Log must be between 1 and 1000."
+    }
+    if (draft.general.diffLines < 1u || draft.general.diffLines > 100_000u) {
+        return "Lines of a diff must be between 1 and 100000."
+    }
+    if (draft.general.linksShown < 1u || draft.general.linksShown > 1000u) {
+        return "Links shown must be between 1 and 1000."
+    }
+    if (draft.general.linksKept < 1u || draft.general.linksKept > 1000u) {
+        return "Links kept must be between 1 and 1000."
+    }
+    return null
+}
+
+internal data class DiscretionEntry(
+    val key: String,
+    val label: String,
+    val what: String,
+    val read: (MachineDiscretion) -> Boolean,
+    val write: (MachineDiscretion, Boolean) -> MachineDiscretion,
+)
+
+internal val discretionEntries: List<DiscretionEntry> = listOf(
+    DiscretionEntry(
+        key = "manage_sessions",
+        label = "Run worker sessions",
+        what = "Start, resume, and once their work is done, close the worker sessions it supervises.",
+        read = { it.manageSessions },
+        write = { d, on -> d.copy(manageSessions = on) },
+    ),
+    DiscretionEntry(
+        key = "merge_to_main",
+        label = "Merge into main",
+        what = "Merge a finished branch into main while the main checkout is clean.",
+        read = { it.mergeToMain },
+        write = { d, on -> d.copy(mergeToMain = on) },
+    ),
+    DiscretionEntry(
+        key = "merge_over_changes",
+        label = "Merge over uncommitted changes in main",
+        what = "Merge into main even while its checkout has uncommitted changes.",
+        read = { it.mergeOverChanges },
+        write = { d, on -> d.copy(mergeOverChanges = on) },
+    ),
+    DiscretionEntry(
+        key = "remove_worktrees",
+        label = "Delete finished worktrees",
+        what = "Delete the worktree of a finished branch.",
+        read = { it.removeWorktrees },
+        write = { d, on -> d.copy(removeWorktrees = on) },
+    ),
+    DiscretionEntry(
+        key = "close_issues",
+        label = "Close finished issues",
+        what = "Close an issue whose work is merged.",
+        read = { it.closeIssues },
+        write = { d, on -> d.copy(closeIssues = on) },
+    ),
+    DiscretionEntry(
+        key = "push",
+        label = "Push",
+        what = "Push branches and commits to a remote repository without asking first.",
+        read = { it.push },
+        write = { d, on -> d.copy(push = on) },
+    ),
+    DiscretionEntry(
+        key = "force",
+        label = "Force operations",
+        what = "Run destructive operations: forced pushes, hard resets, discarding changes, or ending a session by force.",
+        read = { it.force },
+        write = { d, on -> d.copy(force = on) },
+    ),
+    DiscretionEntry(
+        key = "delete_unmerged_branches",
+        label = "Delete unmerged branches",
+        what = "Delete a Git branch whose commits have not been merged.",
+        read = { it.deleteUnmergedBranches },
+        write = { d, on -> d.copy(deleteUnmergedBranches = on) },
+    ),
+    DiscretionEntry(
+        key = "research_issues",
+        label = "Start research-only issues",
+        what = "Start an issue that is only to be researched.",
+        read = { it.researchIssues },
+        write = { d, on -> d.copy(researchIssues = on) },
+    ),
+    DiscretionEntry(
+        key = "design_choices",
+        label = "Settle design questions Orca does not",
+        what = "Decide open design questions that Orca does not already settle without asking you.",
+        read = { it.designChoices },
+        write = { d, on -> d.copy(designChoices = on) },
+    ),
+)

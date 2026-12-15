@@ -1,0 +1,1841 @@
+package io.github.aikawa9376.tsumugi.android
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import io.github.aikawa9376.tsumugi.core.AgentLoginProfile
+import io.github.aikawa9376.tsumugi.core.EditorChoice
+import io.github.aikawa9376.tsumugi.core.EditorProfile
+import io.github.aikawa9376.tsumugi.core.MachineAgentOptions
+import io.github.aikawa9376.tsumugi.core.MachineAgentProfile
+import io.github.aikawa9376.tsumugi.core.MachineEntry
+import io.github.aikawa9376.tsumugi.core.MachineModelTarget
+import io.github.aikawa9376.tsumugi.core.MachineSettings
+import io.github.aikawa9376.tsumugi.core.Standing
+
+@Composable
+internal fun SettingsScreen(
+    screen: Screen,
+    machine: MachineEntry,
+    route: SettingsRoute,
+    onNavigate: (SettingsRoute) -> Unit,
+    settingsActions: MachineSettingsActions,
+    notifications: NotificationMenu,
+    onAgentLogin: () -> Unit,
+    onEditMachine: (MachineEntry) -> Unit,
+    onAddMachine: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val source = screen.settingsSource(machine.key)
+    val state = (screen.machineSettings[machine.key] ?: MachineSettingsState()).connection(source)
+
+    LaunchedEffect(source) {
+        if (source != null && state.snapshot == null && state.status != MachineSettingsStatus.Loading &&
+            state.status != MachineSettingsStatus.Unsupported
+        ) {
+            settingsActions.refresh(machine.key, false)
+        }
+    }
+
+    val draft = state.draft
+    val catalog = state.snapshot?.profileChoices.orEmpty()
+    val editable = state.editable
+
+    Column(modifier.fillMaxSize()) {
+        if (isWorkMachineRoute(route)) {
+            WorkMachineStatusStrip(
+                machine = machine,
+                connected = source != null,
+                state = state,
+                onRefresh = { settingsActions.refresh(machine.key, true) },
+                onSave = { settingsActions.save(machine.key) },
+                onApplyConflictLatest = { settingsActions.applyConflictLatest(machine.key) },
+                onDiscard = { settingsActions.discard(machine.key) },
+            )
+        }
+        when (route) {
+            SettingsRoute.Home -> SettingsHome(
+                screen = screen,
+                machine = machine,
+                source = source,
+                state = state,
+                notifications = notifications,
+                onNavigate = onNavigate,
+                onRefresh = { settingsActions.refresh(machine.key, false) },
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+            )
+            SettingsRoute.Suggestions -> SuggestionsSettingsPage(
+                draft = draft,
+                catalog = catalog,
+                editable = editable,
+                onEdit = { settingsActions.edit(machine.key, it) },
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+            )
+            SettingsRoute.Agents -> AgentsSettingsPage(
+                draft = draft,
+                loginProfiles = screen.agentLoginProfiles,
+                connected = source != null,
+                onOpenProfile = { onNavigate(SettingsRoute.AgentProfile(it)) },
+                onAgentLogin = onAgentLogin,
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+            )
+            is SettingsRoute.AgentProfile -> AgentProfileSettingsPage(
+                profileId = route.id,
+                draft = draft,
+                catalog = catalog,
+                loginProfiles = screen.agentLoginProfiles,
+                connected = source != null,
+                editable = editable,
+                onEdit = { settingsActions.edit(machine.key, it) },
+                onAgentLogin = onAgentLogin,
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+            )
+            SettingsRoute.Leader -> LeaderSettingsPage(
+                draft = draft,
+                catalog = catalog,
+                editable = editable,
+                onEdit = { settingsActions.edit(machine.key, it) },
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+            )
+            SettingsRoute.General -> GeneralSettingsPage(
+                draft = draft,
+                editable = editable,
+                onEdit = { settingsActions.edit(machine.key, it) },
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+            )
+            SettingsRoute.Programs -> ProgramsSettingsPage(
+                draft = draft,
+                editable = editable,
+                onEdit = { settingsActions.edit(machine.key, it) },
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+            )
+            SettingsRoute.Notifications -> PhoneNotificationsPage(
+                notifications = notifications,
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+            )
+            SettingsRoute.Machines -> PhoneMachinesPage(
+                machines = screen.machines,
+                currentKey = machine.key,
+                phoneKey = screen.phoneKey,
+                onEdit = onEditMachine,
+                onAdd = onAddMachine,
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+            )
+        }
+    }
+}
+
+@Composable
+private fun WorkMachineStatusStrip(
+    machine: MachineEntry,
+    connected: Boolean,
+    state: MachineSettingsState,
+    onRefresh: () -> Unit,
+    onSave: () -> Unit,
+    onApplyConflictLatest: () -> Unit,
+    onDiscard: () -> Unit,
+) {
+    val validationError = state.draft?.let(::validateDraft)
+    if (state.status == MachineSettingsStatus.Loading || state.status == MachineSettingsStatus.Saving) {
+        LinearProgressIndicator(Modifier.fillMaxWidth())
+    }
+    if (!connected) {
+        SettingsNoticeBanner(
+            text = "Offline — reconnect to ${machine.name} to edit its settings.",
+            isError = false,
+        )
+    }
+    state.snapshot?.settingsError?.let { error ->
+        SettingsNoticeBanner(
+            text = "Work machine settings file has an error: $error. Fix it on ${machine.name} before saving.",
+            isError = true,
+        )
+    }
+    when (val status = state.status) {
+        MachineSettingsStatus.Unsupported -> SettingsNoticeBanner(
+            text = "Update Tsumugi on ${machine.name} to edit work machine settings from Android.",
+            isError = false,
+        )
+        is MachineSettingsStatus.Conflict -> SettingsNoticeBanner(
+            text = "${status.why} Your edits are preserved below.",
+            isError = true,
+            actionLabel = "Reload latest",
+            onAction = onApplyConflictLatest,
+        )
+        is MachineSettingsStatus.Unknown -> SettingsNoticeBanner(
+            text = "${status.why} Your edits are preserved below.",
+            isError = true,
+            actionLabel = "Reload to check",
+            onAction = onRefresh,
+            actionEnabled = connected,
+        )
+        is MachineSettingsStatus.Failed -> SettingsNoticeBanner(
+            text = status.why,
+            isError = true,
+            actionLabel = if (state.snapshot == null && connected) "Retry" else null,
+            onAction = onRefresh,
+        )
+        MachineSettingsStatus.Saved -> SettingsNoticeBanner(
+            text = "Saved to ${machine.name}. Changes apply to PC and other connected devices.",
+            isError = false,
+        )
+        else -> Unit
+    }
+    if (state.hostUpdatedWhileEditing && state.status !is MachineSettingsStatus.Conflict) {
+        SettingsNoticeBanner(
+            text = "Settings changed on ${machine.name} while you were editing.",
+            isError = false,
+            actionLabel = "Reload",
+            onAction = onRefresh,
+            actionEnabled = connected,
+        )
+    }
+    validationError?.let {
+        SettingsNoticeBanner(text = it, isError = true)
+    }
+    if (state.hasChanges) {
+        Surface(color = MaterialTheme.colorScheme.surfaceContainerHigh, modifier = Modifier.fillMaxWidth()) {
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    "Unsaved changes for ${machine.name}",
+                    Modifier.weight(1f),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                TextButton(
+                    onClick = onDiscard,
+                    enabled = state.status != MachineSettingsStatus.Saving,
+                ) { Text("Discard") }
+                Button(
+                    onClick = onSave,
+                    enabled = state.editable && validationError == null,
+                ) { Text(if (state.status == MachineSettingsStatus.Saving) "Saving…" else "Save") }
+            }
+        }
+        HorizontalDivider()
+    }
+}
+
+@Composable
+private fun SettingsNoticeBanner(
+    text: String,
+    isError: Boolean,
+    actionLabel: String? = null,
+    onAction: (() -> Unit)? = null,
+    actionEnabled: Boolean = true,
+) {
+    val colors = MaterialTheme.colorScheme
+    Surface(
+        color = if (isError) colors.errorContainer else colors.surfaceContainerLow,
+        contentColor = if (isError) colors.onErrorContainer else colors.onSurfaceVariant,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(text, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+            if (actionLabel != null && onAction != null) {
+                TextButton(onClick = onAction, enabled = actionEnabled) { Text(actionLabel) }
+            }
+        }
+    }
+    HorizontalDivider()
+}
+
+@Composable
+private fun SettingsHome(
+    screen: Screen,
+    machine: MachineEntry,
+    source: SettingsSource?,
+    state: MachineSettingsState,
+    notifications: NotificationMenu,
+    onNavigate: (SettingsRoute) -> Unit,
+    onRefresh: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val connected = source != null
+    val settings = state.draft ?: state.snapshot?.settings
+    val workMachineAccessible = settings != null && state.status != MachineSettingsStatus.Unsupported
+    val signedOutCount = screen.agentLoginProfiles.orEmpty().count { it.loggedOut }
+
+    LazyColumn(
+        modifier = modifier,
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        item(key = "work-machine-heading") {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                SectionHeading("Work machine (${machine.name})")
+                Text(
+                    "Changes apply to ${machine.name}, including PC and other connected devices.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+        if (state.status == MachineSettingsStatus.Loading) {
+            item(key = "work-machine-loading") {
+                LinearProgressIndicator(Modifier.fillMaxWidth())
+            }
+        }
+        if (!connected) {
+            item(key = "work-machine-offline") {
+                InfoCard(
+                    "Offline — reconnect to ${machine.name} to view or edit its work machine settings. " +
+                        "This phone's settings below stay available.",
+                )
+            }
+        } else if (state.status == MachineSettingsStatus.Unsupported) {
+            item(key = "work-machine-unsupported") {
+                InfoCard("Update Tsumugi on ${machine.name} to view and edit work machine settings from Android.")
+            }
+        } else if (state.status is MachineSettingsStatus.Failed && settings == null) {
+            item(key = "work-machine-failed") {
+                InfoCard(
+                    text = state.status.why,
+                    isError = true,
+                    actionLabel = "Retry",
+                    onAction = onRefresh,
+                )
+            }
+        }
+        if (state.hasChanges) {
+            item(key = "work-machine-unsaved") {
+                InfoCard("You have unsaved work machine changes. Open a category to review and save them.")
+            }
+        }
+        state.snapshot?.settingsError?.let { error ->
+            item(key = "work-machine-invalid") {
+                InfoCard("Work machine settings.toml is invalid: $error", isError = true)
+            }
+        }
+
+        item(key = "cat-suggestions") {
+            val generator = settings?.suggestions?.generator
+            val summary = when {
+                settings == null -> if (connected) "Loading…" else "Unavailable offline"
+                !settings.suggestions.enabled -> "Off"
+                generator == null -> "On · Agent's own suggestion only"
+                else -> {
+                    val model = generator.model.ifBlank { "default model" }
+                    "On · AI generation ($model)"
+                }
+            }
+            SettingsCategoryCard(
+                icon = R.drawable.ic_message_question,
+                title = "Prompt suggestions",
+                summary = summary,
+                enabled = workMachineAccessible,
+                onClick = { onNavigate(SettingsRoute.Suggestions) },
+            )
+        }
+        item(key = "cat-agents") {
+            val summary = when {
+                settings == null -> if (connected) "Loading…" else "Unavailable offline"
+                else -> {
+                    val defaultLabel = settings.profiles.firstOrNull { it.id == settings.defaultProfile }?.name
+                        ?.ifBlank { settings.defaultProfile } ?: settings.defaultProfile
+                    buildList {
+                        add("Default: $defaultLabel")
+                        add("${settings.profiles.size} profiles")
+                        if (signedOutCount == 1) add("1 signed out")
+                        else if (signedOutCount > 1) add("$signedOutCount signed out")
+                    }.joinToString(" · ")
+                }
+            }
+            SettingsCategoryCard(
+                icon = R.drawable.ic_message,
+                title = "Agents",
+                summary = summary,
+                enabled = workMachineAccessible,
+                onClick = { onNavigate(SettingsRoute.Agents) },
+            )
+        }
+        item(key = "cat-leader") {
+            val summary = when {
+                settings == null -> if (connected) "Loading…" else "Unavailable offline"
+                else -> {
+                    val lang = settings.leader.language.ifBlank { "locale" }
+                    "${settings.leader.maxWorkers} workers · Language: $lang"
+                }
+            }
+            SettingsCategoryCard(
+                icon = R.drawable.ic_users_group,
+                title = "Leader",
+                summary = summary,
+                enabled = workMachineAccessible,
+                onClick = { onNavigate(SettingsRoute.Leader) },
+            )
+        }
+        item(key = "cat-general") {
+            val summary = when {
+                settings == null -> if (connected) "Loading…" else "Unavailable offline"
+                else -> buildList {
+                    add(if (settings.general.renameSessions) "Auto-name sessions" else "Manual session names")
+                    if (settings.general.keepAwake) add("Keep awake")
+                }.joinToString(" · ")
+            }
+            SettingsCategoryCard(
+                icon = R.drawable.ic_list_check,
+                title = "General",
+                summary = summary,
+                enabled = workMachineAccessible,
+                onClick = { onNavigate(SettingsRoute.General) },
+            )
+        }
+        item(key = "cat-programs") {
+            val summary = when {
+                settings == null -> if (connected) "Loading…" else "Unavailable offline"
+                else -> if (settings.programs.neovimViaShell) {
+                    "Advanced · Neovim through shell"
+                } else {
+                    "Advanced · Shell & Neovim launch"
+                }
+            }
+            SettingsCategoryCard(
+                icon = R.drawable.ic_terminal_2,
+                title = "Programs",
+                summary = summary,
+                enabled = workMachineAccessible,
+                onClick = { onNavigate(SettingsRoute.Programs) },
+            )
+        }
+        item(key = "pc-only-note") {
+            Text(
+                "Desktop-only settings (appearance, themes, key bindings, window layout, and kitty/VTE rendering) " +
+                    "stay on PC.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 2.dp),
+            )
+        }
+
+        item(key = "phone-divider") { HorizontalDivider(Modifier.padding(vertical = 6.dp)) }
+
+        item(key = "phone-heading") {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                SectionHeading("This phone")
+                Text(
+                    "Saved on this phone only. Available even while disconnected.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+        item(key = "cat-notifications") {
+            val enabledKinds = listOfNotNull(
+                "Questions".takeIf { notifications.kinds.asks },
+                "Turns".takeIf { notifications.kinds.turn },
+                "Failures".takeIf { notifications.kinds.failed },
+                "Workers".takeIf { notifications.kinds.workers },
+            )
+            val summary = buildList {
+                add(if (notifications.enabled) "Background on" else "Background off")
+                add(if (enabledKinds.isEmpty()) "All types off" else enabledKinds.joinToString(", "))
+            }.joinToString(" · ")
+            SettingsCategoryCard(
+                icon = R.drawable.ic_alert_triangle,
+                title = "Notifications",
+                summary = summary,
+                enabled = true,
+                onClick = { onNavigate(SettingsRoute.Notifications) },
+            )
+        }
+        item(key = "cat-machines") {
+            val count = screen.machines.size
+            val label = if (count == 1) "1 machine" else "$count machines"
+            SettingsCategoryCard(
+                icon = R.drawable.ic_device_desktop,
+                title = "Saved work machines",
+                summary = "$label · Selected: ${machine.name}",
+                enabled = true,
+                onClick = { onNavigate(SettingsRoute.Machines) },
+            )
+        }
+    }
+}
+
+@Composable
+private fun SuggestionsSettingsPage(
+    draft: MachineSettings?,
+    catalog: List<EditorProfile>,
+    editable: Boolean,
+    onEdit: ((MachineSettings) -> MachineSettings) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val current = draft ?: return
+    val suggestions = current.suggestions
+    val generator = suggestions.generator
+
+    LazyColumn(
+        modifier = modifier,
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        item {
+            SettingsToggleRow(
+                title = "Suggest prompts",
+                detail = "Show prompt suggestions above the Android input field. Off disables both agent and AI suggestions.",
+                checked = suggestions.enabled,
+                enabled = editable,
+                onCheckedChange = { on ->
+                    onEdit { it.copy(suggestions = it.suggestions.copy(enabled = on)) }
+                },
+            )
+        }
+        item { HorizontalDivider() }
+        item {
+            SettingsToggleRow(
+                title = "Ask a model for more",
+                detail = "After a turn ends in a session shown on Android or waiting on you, run a model once for follow-up prompts. " +
+                    "Uses extra model quota/cost. Off offers only the agent's own suggestion at no cost.",
+                checked = generator != null,
+                enabled = editable,
+                onCheckedChange = { on ->
+                    onEdit { s ->
+                        s.copy(
+                            suggestions = s.suggestions.copy(
+                                generator = if (on) cheapSuggestionGenerator(s.profiles) else null,
+                            ),
+                        )
+                    }
+                },
+            )
+        }
+        if (generator != null) {
+            item {
+                InfoCard(
+                    "Extra usage: the selected model runs once after each finished turn to generate follow-up prompts. " +
+                        "Pick a small, inexpensive model such as Haiku.",
+                )
+            }
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    ProfileModelPicker(
+                        profiles = catalog,
+                        defaultProfile = current.defaultProfile,
+                        profile = generator.profile,
+                        model = generator.model.takeIf { it.isNotEmpty() },
+                        enabled = editable,
+                        onProfile = { profile ->
+                            onEdit { s ->
+                                val g = s.suggestions.generator ?: return@onEdit s
+                                s.copy(
+                                    suggestions = s.suggestions.copy(
+                                        generator = g.copy(profile = profile, model = ""),
+                                    ),
+                                )
+                            }
+                        },
+                        onModel = { model ->
+                            onEdit { s ->
+                                val g = s.suggestions.generator ?: return@onEdit s
+                                s.copy(
+                                    suggestions = s.suggestions.copy(
+                                        generator = g.copy(model = model.orEmpty()),
+                                    ),
+                                )
+                            }
+                        },
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AgentsSettingsPage(
+    draft: MachineSettings?,
+    loginProfiles: List<AgentLoginProfile>?,
+    connected: Boolean,
+    onOpenProfile: (String) -> Unit,
+    onAgentLogin: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val current = draft ?: return
+    val signedOutIds = loginProfiles.orEmpty().filter { it.loggedOut }.map { it.id }.toSet()
+
+    LazyColumn(
+        modifier = modifier,
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        item(key = "agents-note") {
+            InfoCard("Changes apply to new sessions only. Running sessions keep the settings they started with.")
+        }
+        item(key = "agent-login-card") {
+            Surface(
+                shape = MaterialTheme.shapes.medium,
+                color = MaterialTheme.colorScheme.surface,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Row(
+                    Modifier.fillMaxWidth().padding(14.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text("Agent sign-in", style = MaterialTheme.typography.titleSmall)
+                        val detail = when {
+                            !connected -> "Reconnect to check or sign in to agent profiles."
+                            loginProfiles == null -> "Checking profile sign-in status…"
+                            signedOutIds.isEmpty() -> "No Claude Code or Codex profiles reported signed out."
+                            signedOutIds.size == 1 -> "1 profile reported signed out."
+                            else -> "${signedOutIds.size} profiles reported signed out."
+                        }
+                        Text(
+                            detail,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    FilledTonalButton(onClick = onAgentLogin, enabled = connected) {
+                        Text("Sign in")
+                    }
+                }
+            }
+        }
+        item(key = "profiles-heading") {
+            SectionHeading("Profiles", Modifier.padding(top = 6.dp))
+        }
+        items(current.profiles, key = { "profile/${it.id}" }) { profile ->
+            val isDefault = profile.id == current.defaultProfile
+            val isSignedOut = profile.id in signedOutIds
+            val details = buildList {
+                add(profile.agentLabel)
+                if (isDefault) add("Default")
+                add(if (profile.ownLogin) "Own login" else "Terminal login")
+                if (isSignedOut) add("Signed out")
+            }.joinToString(" · ")
+            SettingsCategoryCard(
+                icon = R.drawable.ic_message,
+                title = profile.name.ifBlank { profile.id },
+                summary = details,
+                enabled = true,
+                onClick = { onOpenProfile(profile.id) },
+            )
+        }
+        item(key = "agents-unsupported") {
+            Text(
+                "Creating, duplicating, or deleting profiles, changing a profile's agent or login folder, " +
+                    "and editing launch commands or environment variables stay on the work machine.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 4.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun AgentProfileSettingsPage(
+    profileId: String,
+    draft: MachineSettings?,
+    catalog: List<EditorProfile>,
+    loginProfiles: List<AgentLoginProfile>?,
+    connected: Boolean,
+    editable: Boolean,
+    onEdit: ((MachineSettings) -> MachineSettings) -> Unit,
+    onAgentLogin: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val current = draft ?: return
+    val profile = current.profiles.firstOrNull { it.id == profileId }
+    if (profile == null) {
+        Column(modifier.padding(16.dp)) {
+            InfoCard("This profile is no longer present on the work machine.")
+        }
+        return
+    }
+    val isDefault = current.defaultProfile == profile.id
+    val modelChoices = catalog.firstOrNull { it.id == profile.id }?.models.orEmpty()
+    val signedOut = loginProfiles.orEmpty().any { it.id == profile.id && it.loggedOut }
+    val supportsPhoneLogin = profile.agentKey == "claude" || profile.agentKey == "codex"
+
+    fun updateProfile(transform: (MachineAgentProfile) -> MachineAgentProfile) {
+        onEdit { s ->
+            s.copy(profiles = s.profiles.map { if (it.id == profile.id) transform(it) else it })
+        }
+    }
+
+    LazyColumn(
+        modifier = modifier,
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        item {
+            InfoCard("Starts ${profile.agentLabel}. Changes apply to new sessions only; running sessions keep theirs.")
+        }
+        item {
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (isDefault) {
+                    Text(
+                        "Used for new sessions",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                } else {
+                    FilledTonalButton(
+                        onClick = { onEdit { it.copy(defaultProfile = profile.id) } },
+                        enabled = editable,
+                    ) { Text("Use for new sessions") }
+                }
+            }
+        }
+        item {
+            OutlinedTextField(
+                value = profile.name,
+                onValueChange = { value -> updateProfile { it.copy(name = value) } },
+                label = { Text("Name") },
+                isError = profile.name.trim().isEmpty(),
+                supportingText = if (profile.name.trim().isEmpty()) {
+                    { Text("Profile name cannot be empty") }
+                } else null,
+                enabled = editable,
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+        item {
+            Surface(
+                shape = MaterialTheme.shapes.small,
+                color = MaterialTheme.colorScheme.surface,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Row(
+                    Modifier.fillMaxWidth().padding(14.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text("Login", style = MaterialTheme.typography.titleSmall)
+                        Text(
+                            buildList {
+                                add(if (profile.ownLogin) "This profile's own login" else "Terminal's login")
+                                if (signedOut) add("Signed out")
+                            }.joinToString(" · "),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    if (supportsPhoneLogin) {
+                        OutlinedButton(onClick = onAgentLogin, enabled = connected) {
+                            Text("Agent sign-in")
+                        }
+                    }
+                }
+            }
+        }
+        item {
+            SettingsToggleRow(
+                title = "Poll usage",
+                detail = "Ask the agent for this login's usage limits periodically; off skips usage queries.",
+                checked = profile.pollUsage,
+                enabled = editable,
+                onCheckedChange = { on -> updateProfile { it.copy(pollUsage = on) } },
+            )
+        }
+        if (profile.reportsUsage && profile.pollUsage) {
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("Usage limits shown", style = MaterialTheme.typography.titleSmall)
+                    SettingsCheckboxRow(
+                        label = "Session",
+                        checked = profile.usageLimits.session,
+                        enabled = editable,
+                        onCheckedChange = { on ->
+                            updateProfile { it.copy(usageLimits = it.usageLimits.copy(session = on)) }
+                        },
+                    )
+                    SettingsCheckboxRow(
+                        label = "Weekly",
+                        checked = profile.usageLimits.week,
+                        enabled = editable,
+                        onCheckedChange = { on ->
+                            updateProfile { it.copy(usageLimits = it.usageLimits.copy(week = on)) }
+                        },
+                    )
+                    SettingsCheckboxRow(
+                        label = "Per-model & other",
+                        checked = profile.usageLimits.models,
+                        enabled = editable,
+                        onCheckedChange = { on ->
+                            updateProfile { it.copy(usageLimits = it.usageLimits.copy(models = on)) }
+                        },
+                    )
+                }
+            }
+        }
+        item { HorizontalDivider() }
+        item { SectionHeading("New sessions") }
+        item {
+            AgentOptionsEditor(
+                options = profile.options,
+                modelChoices = modelChoices,
+                editable = editable,
+                onChange = { next -> updateProfile { it.copy(options = next) } },
+            )
+        }
+        item {
+            Text(
+                "Launch command, shell startup, environment variables, and login folder allocation are managed on the work machine.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+@Composable
+private fun AgentOptionsEditor(
+    options: MachineAgentOptions,
+    modelChoices: List<EditorChoice>,
+    editable: Boolean,
+    onChange: (MachineAgentOptions) -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        when (options) {
+            is MachineAgentOptions.Claude -> {
+                val choices = modelChoices.ifEmpty {
+                    listOf("opus", "sonnet", "haiku").map { EditorChoice(it, it) }
+                }
+                ModelSelectorWithCustom(
+                    label = "Model",
+                    placeholder = "Claude Code's own",
+                    value = options.model,
+                    choices = choices,
+                    enabled = editable,
+                    onValueChange = { onChange(options.copy(model = it)) },
+                )
+                EditorDropdown(
+                    label = "Permission mode",
+                    default = "Claude Code's own",
+                    value = options.permissionMode.takeIf { it.isNotEmpty() },
+                    choices = listOf(
+                        EditorChoice("default", "Ask before acting"),
+                        EditorChoice("acceptEdits", "Accept edits"),
+                        EditorChoice("plan", "Plan only"),
+                        EditorChoice("bypassPermissions", "Bypass permissions"),
+                    ),
+                    enabled = editable,
+                    onChoice = { onChange(options.copy(permissionMode = it.orEmpty())) },
+                )
+                var toolsText by remember { mutableStateOf(formatCommaList(options.disallowedTools)) }
+                LaunchedEffect(options.disallowedTools) {
+                    if (parseCommaList(toolsText) != options.disallowedTools) {
+                        toolsText = formatCommaList(options.disallowedTools)
+                    }
+                }
+                OutlinedTextField(
+                    value = toolsText,
+                    onValueChange = {
+                        toolsText = it
+                        onChange(options.copy(disallowedTools = parseCommaList(it)))
+                    },
+                    label = { Text("Tools denied") },
+                    placeholder = { Text("Edit, Write") },
+                    supportingText = { Text("Separated by commas.") },
+                    enabled = editable,
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                SettingsToggleRow(
+                    title = "Confirm Tsumugi's channel warning",
+                    detail = "Confirm Claude Code's development channel warning once per launch when it names Tsumugi's channel alone.",
+                    checked = options.confirmChannelWarning,
+                    enabled = editable,
+                    onCheckedChange = { onChange(options.copy(confirmChannelWarning = it)) },
+                )
+            }
+            is MachineAgentOptions.Codex -> {
+                ModelSelectorWithCustom(
+                    label = "Model",
+                    placeholder = "Codex's own",
+                    value = options.model,
+                    choices = modelChoices,
+                    enabled = editable,
+                    onValueChange = { onChange(options.copy(model = it)) },
+                )
+                OutlinedTextField(
+                    value = options.reasoningEffort,
+                    onValueChange = { onChange(options.copy(reasoningEffort = it)) },
+                    label = { Text("Reasoning effort") },
+                    placeholder = { Text("low, medium, high, xhigh, max") },
+                    supportingText = { Text("Empty for Codex's own.") },
+                    enabled = editable,
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                EditorDropdown(
+                    label = "Approval policy",
+                    default = "Codex's own",
+                    value = options.approvalPolicy.takeIf { it.isNotEmpty() },
+                    choices = listOf(
+                        EditorChoice("on-request", "Ask when needed"),
+                        EditorChoice("never", "Never ask"),
+                    ),
+                    enabled = editable,
+                    onChoice = { onChange(options.copy(approvalPolicy = it.orEmpty())) },
+                )
+                EditorDropdown(
+                    label = "Sandbox",
+                    default = "Codex's own",
+                    value = options.sandboxMode.takeIf { it.isNotEmpty() },
+                    choices = listOf(
+                        EditorChoice("read-only", "Read only"),
+                        EditorChoice("workspace-write", "Workspace write"),
+                        EditorChoice("danger-full-access", "Full access"),
+                    ),
+                    enabled = editable,
+                    onChoice = { onChange(options.copy(sandboxMode = it.orEmpty())) },
+                )
+            }
+            is MachineAgentOptions.Pi -> {
+                ModelSelectorWithCustom(
+                    label = "Model",
+                    placeholder = "provider/id",
+                    value = options.model,
+                    choices = modelChoices,
+                    enabled = editable,
+                    onValueChange = { onChange(options.copy(model = it)) },
+                )
+                OutlinedTextField(
+                    value = options.thinking,
+                    onValueChange = { onChange(options.copy(thinking = it)) },
+                    label = { Text("Thinking") },
+                    placeholder = { Text("off, minimal, low, medium, high, xhigh, max") },
+                    enabled = editable,
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                var toolsText by remember { mutableStateOf(formatCommaList(options.tools)) }
+                LaunchedEffect(options.tools) {
+                    if (parseCommaList(toolsText) != options.tools) {
+                        toolsText = formatCommaList(options.tools)
+                    }
+                }
+                OutlinedTextField(
+                    value = toolsText,
+                    onValueChange = {
+                        toolsText = it
+                        onChange(options.copy(tools = parseCommaList(it)))
+                    },
+                    label = { Text("Tools") },
+                    placeholder = { Text("read, bash, edit, write") },
+                    supportingText = { Text("Separated by commas; empty for Pi's own set.") },
+                    enabled = editable,
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+            is MachineAgentOptions.OpenCode -> {
+                ModelSelectorWithCustom(
+                    label = "Model",
+                    placeholder = "provider/model",
+                    value = options.model,
+                    choices = modelChoices,
+                    enabled = editable,
+                    onValueChange = { onChange(options.copy(model = it)) },
+                )
+                OutlinedTextField(
+                    value = options.agent,
+                    onValueChange = { onChange(options.copy(agent = it)) },
+                    label = { Text("Agent") },
+                    placeholder = { Text("build") },
+                    enabled = editable,
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                    value = options.permissionRules,
+                    onValueChange = { onChange(options.copy(permissionRules = it)) },
+                    label = { Text("Permission rules") },
+                    placeholder = { Text("ask shell *") },
+                    supportingText = { Text("One per line: allow/ask/deny <action> <resource>.") },
+                    enabled = editable,
+                    minLines = 3,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                SettingsToggleRow(
+                    title = "Approve on their own",
+                    detail = "Allow every tool call not denied by a rule without asking.",
+                    checked = options.auto,
+                    enabled = editable,
+                    onCheckedChange = { onChange(options.copy(auto = it)) },
+                )
+            }
+            is MachineAgentOptions.Cursor -> {
+                ModelSelectorWithCustom(
+                    label = "Model",
+                    placeholder = "Cursor's own",
+                    value = options.model,
+                    choices = modelChoices,
+                    enabled = editable,
+                    onValueChange = { onChange(options.copy(model = it)) },
+                )
+                OutlinedTextField(
+                    value = options.mode,
+                    onValueChange = { onChange(options.copy(mode = it)) },
+                    label = { Text("Mode") },
+                    placeholder = { Text("agent, plan, ask") },
+                    enabled = editable,
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                EditorDropdown(
+                    label = "Sandbox",
+                    default = "Cursor's own",
+                    value = options.sandbox.takeIf { it.isNotEmpty() },
+                    choices = listOf(
+                        EditorChoice("enabled", "Enabled"),
+                        EditorChoice("disabled", "Disabled"),
+                    ),
+                    enabled = editable,
+                    onChoice = { onChange(options.copy(sandbox = it.orEmpty())) },
+                )
+            }
+            is MachineAgentOptions.Antigravity -> {
+                ModelSelectorWithCustom(
+                    label = "Model",
+                    placeholder = "Antigravity's own",
+                    value = options.model,
+                    choices = modelChoices,
+                    enabled = editable,
+                    onValueChange = { onChange(options.copy(model = it)) },
+                )
+                OutlinedTextField(
+                    value = options.effort,
+                    onValueChange = { onChange(options.copy(effort = it)) },
+                    label = { Text("Reasoning effort") },
+                    placeholder = { Text("low, medium, high, xhigh, max") },
+                    enabled = editable,
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                    value = options.mode,
+                    onValueChange = { onChange(options.copy(mode = it)) },
+                    label = { Text("Mode") },
+                    placeholder = { Text("accept-edits, auto, plan") },
+                    enabled = editable,
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                SettingsToggleRow(
+                    title = "Sandbox",
+                    detail = "Run with terminal restrictions enabled (--sandbox).",
+                    checked = options.sandbox,
+                    enabled = editable,
+                    onCheckedChange = { onChange(options.copy(sandbox = it)) },
+                )
+            }
+            is MachineAgentOptions.Generic -> {
+                EditorDropdown(
+                    label = "First prompt",
+                    default = "Last argument",
+                    value = options.promptDelivery.takeIf { it != "argv" },
+                    choices = listOf(
+                        EditorChoice("separated", "After --"),
+                        EditorChoice("flag", "After a flag"),
+                        EditorChoice("typed", "Not sent"),
+                    ),
+                    enabled = editable,
+                    onChoice = { onChange(options.copy(promptDelivery = it ?: "argv")) },
+                )
+                if (options.promptDelivery == "flag") {
+                    OutlinedTextField(
+                        value = options.promptFlag,
+                        onValueChange = { onChange(options.copy(promptFlag = it)) },
+                        label = { Text("Prompt flag") },
+                        placeholder = { Text("-i") },
+                        enabled = editable,
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ModelSelectorWithCustom(
+    label: String,
+    placeholder: String,
+    value: String,
+    choices: List<EditorChoice>,
+    enabled: Boolean,
+    onValueChange: (String) -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (choices.isNotEmpty()) {
+            EditorDropdown(
+                label = label,
+                default = placeholder,
+                value = value.takeIf { it.isNotEmpty() },
+                choices = choices,
+                enabled = enabled,
+                onChoice = { onValueChange(it.orEmpty()) },
+            )
+        }
+        OutlinedTextField(
+            value = value,
+            onValueChange = onValueChange,
+            label = { Text(if (choices.isNotEmpty()) "Custom model ID (optional)" else label) },
+            placeholder = { Text(placeholder) },
+            enabled = enabled,
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+        )
+    }
+}
+
+@Composable
+private fun LeaderSettingsPage(
+    draft: MachineSettings?,
+    catalog: List<EditorProfile>,
+    editable: Boolean,
+    onEdit: ((MachineSettings) -> MachineSettings) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val current = draft ?: return
+    val leader = current.leader
+    var workersText by remember { mutableStateOf(leader.maxWorkers.toString()) }
+    var workersError by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(leader.maxWorkers) {
+        if (validateIntRange(workersText, 1, 32) != leader.maxWorkers) {
+            workersText = leader.maxWorkers.toString()
+            workersError = null
+        }
+    }
+    var pendingRelax by remember { mutableStateOf<DiscretionEntry?>(null) }
+
+    pendingRelax?.let { entry ->
+        AlertDialog(
+            onDismissRequest = { pendingRelax = null },
+            title = { Text("Allow leader to decide without asking?") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(entry.label, style = MaterialTheme.typography.titleSmall)
+                    Text(entry.what, style = MaterialTheme.typography.bodyMedium)
+                    Text(
+                        "When enabled, leaders will perform this action on their own without waiting for your confirmation.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        onEdit { s ->
+                            s.copy(leader = s.leader.copy(discretion = entry.write(s.leader.discretion, true)))
+                        }
+                        pendingRelax = null
+                    },
+                ) { Text("Allow") }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingRelax = null }) { Text("Keep asking") }
+            },
+        )
+    }
+
+    LazyColumn(
+        modifier = modifier,
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        item { SectionHeading("Language") }
+        item {
+            OutlinedTextField(
+                value = leader.language,
+                onValueChange = { value -> onEdit { it.copy(leader = it.leader.copy(language = value)) } },
+                label = { Text("Language") },
+                placeholder = { Text("environment's locale (e.g. ja, en)") },
+                supportingText = { Text("What a leader says to you; code and prompts to sessions stay English.") },
+                enabled = editable,
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+        item { HorizontalDivider() }
+        item { SectionHeading("Leader session") }
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                ProfileModelPicker(
+                    profiles = catalog,
+                    defaultProfile = current.defaultProfile,
+                    profile = leader.profile,
+                    model = leader.model.takeIf { it.isNotEmpty() },
+                    enabled = editable,
+                    onProfile = { profile ->
+                        onEdit { it.copy(leader = it.leader.copy(profile = profile, model = "")) }
+                    },
+                    onModel = { model ->
+                        onEdit { it.copy(leader = it.leader.copy(model = model.orEmpty())) }
+                    },
+                )
+            }
+        }
+        item {
+            OutlinedTextField(
+                value = workersText,
+                onValueChange = { text ->
+                    workersText = text
+                    val parsed = validateIntRange(text, 1, 32)
+                    if (parsed != null) {
+                        workersError = null
+                        onEdit { it.copy(leader = it.leader.copy(maxWorkers = parsed)) }
+                    } else {
+                        workersError = "Enter a number between 1 and 32"
+                    }
+                },
+                label = { Text("Workers at once") },
+                isError = workersError != null,
+                supportingText = { Text(workersError ?: "The most workers a leader keeps running at once (1–32).") },
+                enabled = editable,
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+        item {
+            SettingsToggleRow(
+                title = "Consult opener first",
+                detail = "Supervised workers and task leaders with a requester ask their opener before asking you.",
+                checked = leader.askOpener,
+                enabled = editable,
+                onCheckedChange = { on -> onEdit { it.copy(leader = it.leader.copy(askOpener = on)) } },
+            )
+        }
+        item { HorizontalDivider() }
+        item { SectionHeading("Worker tiers") }
+        item {
+            WorkerTierEditor(
+                title = "Light",
+                hint = "Small tasks.",
+                tier = leader.lightTier,
+                catalog = catalog,
+                defaultProfile = current.defaultProfile,
+                editable = editable,
+                onChange = { next -> onEdit { it.copy(leader = it.leader.copy(lightTier = next)) } },
+            )
+        }
+        item {
+            WorkerTierEditor(
+                title = "Standard",
+                hint = "Tasks of ordinary size.",
+                tier = leader.standardTier,
+                catalog = catalog,
+                defaultProfile = current.defaultProfile,
+                editable = editable,
+                onChange = { next -> onEdit { it.copy(leader = it.leader.copy(standardTier = next)) } },
+            )
+        }
+        item {
+            WorkerTierEditor(
+                title = "Heavy",
+                hint = "Large or hard tasks.",
+                tier = leader.heavyTier,
+                catalog = catalog,
+                defaultProfile = current.defaultProfile,
+                editable = editable,
+                onChange = { next -> onEdit { it.copy(leader = it.leader.copy(heavyTier = next)) } },
+            )
+        }
+        item { HorizontalDivider() }
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                SectionHeading("Discretion: what the leader decides itself")
+                Text(
+                    "Turn on to let a leader decide without asking you first. Off means it asks before acting.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+        items(discretionEntries, key = { "discretion/${it.key}" }) { entry ->
+            val decides = entry.read(leader.discretion)
+            val stateWord = if (decides) "Decides without asking" else "Asks you first"
+            SettingsToggleRow(
+                title = entry.label,
+                detail = "$stateWord · ${entry.what}",
+                checked = decides,
+                enabled = editable,
+                onCheckedChange = { on ->
+                    if (on && !decides) {
+                        pendingRelax = entry
+                    } else {
+                        onEdit { s ->
+                            s.copy(leader = s.leader.copy(discretion = entry.write(s.leader.discretion, on)))
+                        }
+                    }
+                },
+            )
+        }
+    }
+}
+
+@Composable
+private fun WorkerTierEditor(
+    title: String,
+    hint: String,
+    tier: MachineModelTarget?,
+    catalog: List<EditorProfile>,
+    defaultProfile: String,
+    editable: Boolean,
+    onChange: (MachineModelTarget?) -> Unit,
+) {
+    Surface(
+        shape = MaterialTheme.shapes.small,
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(title, style = MaterialTheme.typography.titleSmall)
+            Text(hint, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            ProfileModelPicker(
+                profiles = catalog,
+                defaultProfile = defaultProfile,
+                profile = tier?.profile,
+                model = tier?.model?.takeIf { it.isNotEmpty() },
+                enabled = editable,
+                onProfile = { profile -> onChange(normalizeWorkerTier(profile, "")) },
+                onModel = { model -> onChange(normalizeWorkerTier(tier?.profile, model.orEmpty())) },
+            )
+        }
+    }
+}
+
+@Composable
+private fun GeneralSettingsPage(
+    draft: MachineSettings?,
+    editable: Boolean,
+    onEdit: ((MachineSettings) -> MachineSettings) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val current = draft ?: return
+    val general = current.general
+    var rootsText by remember { mutableStateOf(formatLines(general.pickerRoots)) }
+    LaunchedEffect(general.pickerRoots) {
+        if (parseLines(rootsText) != general.pickerRoots) {
+            rootsText = formatLines(general.pickerRoots)
+        }
+    }
+
+    LazyColumn(
+        modifier = modifier,
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        item {
+            SettingsToggleRow(
+                title = "Keep the work machine awake",
+                detail = "Prevent idle sleep while a session or shell runs on the work machine.",
+                checked = general.keepAwake,
+                enabled = editable,
+                onCheckedChange = { on -> onEdit { it.copy(general = it.general.copy(keepAwake = on)) } },
+            )
+        }
+        item {
+            SettingsToggleRow(
+                title = "Close successful commands",
+                detail = "Close tabs and splits when a command finishes successfully; output stays in the tree.",
+                checked = general.closeSuccessfulCommands,
+                enabled = editable,
+                onCheckedChange = { on ->
+                    onEdit { it.copy(general = it.general.copy(closeSuccessfulCommands = on)) }
+                },
+            )
+        }
+        item { HorizontalDivider() }
+        item { SectionHeading("Starting sessions") }
+        item {
+            OutlinedTextField(
+                value = general.scratchDir,
+                onValueChange = { value -> onEdit { it.copy(general = it.general.copy(scratchDir = value)) } },
+                label = { Text("Scratch folder") },
+                placeholder = { Text("~/.local/share/tsumugi/scratch") },
+                supportingText = { Text("Where scratch sessions run; empty for Tsumugi's own.") },
+                enabled = editable,
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+        item {
+            SettingsToggleRow(
+                title = "Let agents name their sessions",
+                detail = "Rename sessions after the first reply and when work shifts; names you set are kept.",
+                checked = general.renameSessions,
+                enabled = editable,
+                onCheckedChange = { on -> onEdit { it.copy(general = it.general.copy(renameSessions = on)) } },
+            )
+        }
+        item {
+            SettingsToggleRow(
+                title = "Offer ghq's repositories",
+                detail = "List repositories ghq keeps in the picker and its file tree.",
+                checked = general.pickerGhq,
+                enabled = editable,
+                onCheckedChange = { on -> onEdit { it.copy(general = it.general.copy(pickerGhq = on)) } },
+            )
+        }
+        item {
+            OutlinedTextField(
+                value = rootsText,
+                onValueChange = { value ->
+                    rootsText = value
+                    onEdit { it.copy(general = it.general.copy(pickerRoots = parseLines(value))) }
+                },
+                label = { Text("Folders to offer") },
+                placeholder = { Text("~/src") },
+                supportingText = { Text("One folder per line for the session picker and file tree.") },
+                enabled = editable,
+                minLines = 3,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+        item { HorizontalDivider() }
+        item { SectionHeading("Details panel (desktop)") }
+        item {
+            RangeNumberField(
+                label = "Changes in Log",
+                hint = "How many commits the log lists (1–1000).",
+                value = general.logCommits,
+                min = 1,
+                max = 1000,
+                enabled = editable,
+                onValid = { n -> onEdit { it.copy(general = it.general.copy(logCommits = n)) } },
+            )
+        }
+        item {
+            RangeNumberField(
+                label = "Lines of a diff",
+                hint = "How many diff lines are shown before truncation (1–100000).",
+                value = general.diffLines,
+                min = 1,
+                max = 100_000,
+                enabled = editable,
+                onValid = { n -> onEdit { it.copy(general = it.general.copy(diffLines = n)) } },
+            )
+        }
+        item {
+            RangeNumberField(
+                label = "Links shown",
+                hint = "Rows shown per link list before expanding (1–1000).",
+                value = general.linksShown,
+                min = 1,
+                max = 1000,
+                enabled = editable,
+                onValid = { n -> onEdit { it.copy(general = it.general.copy(linksShown = n)) } },
+            )
+        }
+        item {
+            RangeNumberField(
+                label = "Links kept",
+                hint = "Newest links kept per kind (1–1000).",
+                value = general.linksKept,
+                min = 1,
+                max = 1000,
+                enabled = editable,
+                onValid = { n -> onEdit { it.copy(general = it.general.copy(linksKept = n)) } },
+            )
+        }
+        item {
+            Text(
+                "Obsidian Vault folder selection and custom picker scopes are configured on the work machine.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+@Composable
+private fun RangeNumberField(
+    label: String,
+    hint: String,
+    value: UInt,
+    min: Int,
+    max: Int,
+    enabled: Boolean,
+    onValid: (UInt) -> Unit,
+) {
+    var text by remember { mutableStateOf(value.toString()) }
+    var error by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(value) {
+        if (validateIntRange(text, min, max) != value) {
+            text = value.toString()
+            error = null
+        }
+    }
+    OutlinedTextField(
+        value = text,
+        onValueChange = { next ->
+            text = next
+            val parsed = validateIntRange(next, min, max)
+            if (parsed != null) {
+                error = null
+                onValid(parsed)
+            } else {
+                error = "Enter a number between $min and $max"
+            }
+        },
+        label = { Text(label) },
+        isError = error != null,
+        supportingText = { Text(error ?: hint) },
+        enabled = enabled,
+        singleLine = true,
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+        modifier = Modifier.fillMaxWidth(),
+    )
+}
+
+@Composable
+private fun ProgramsSettingsPage(
+    draft: MachineSettings?,
+    editable: Boolean,
+    onEdit: ((MachineSettings) -> MachineSettings) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val current = draft ?: return
+    val programs = current.programs
+
+    LazyColumn(
+        modifier = modifier,
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        item {
+            InfoCard(
+                "Advanced launch settings. Raw shell/Neovim execution commands and environment variables " +
+                    "are not sent to Android and stay preserved on the work machine.",
+            )
+        }
+        item { SectionHeading("Shell") }
+        item {
+            Surface(
+                shape = MaterialTheme.shapes.small,
+                color = MaterialTheme.colorScheme.surface,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        if (programs.shellCustomCommand) "Custom shell command configured" else "Default login shell",
+                        style = MaterialTheme.typography.bodyLarge,
+                    )
+                    Text(
+                        if (programs.shellEnvCount == 0u) {
+                            "No custom environment variables configured."
+                        } else {
+                            "${programs.shellEnvCount} custom environment variable(s) kept on the work machine."
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Text(
+                        "Edit shell command and environment variables in PC Settings.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+        item { HorizontalDivider() }
+        item { SectionHeading("Neovim") }
+        item {
+            SettingsToggleRow(
+                title = "Start Neovim through the shell",
+                detail = "Run Neovim via your interactive login shell so shell startup files take effect.",
+                checked = programs.neovimViaShell,
+                enabled = editable,
+                onCheckedChange = { on ->
+                    onEdit { it.copy(programs = it.programs.copy(neovimViaShell = on)) }
+                },
+            )
+        }
+        item {
+            Surface(
+                shape = MaterialTheme.shapes.small,
+                color = MaterialTheme.colorScheme.surface,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        if (programs.neovimCustomCommand) "Custom Neovim command configured" else "Default nvim command",
+                        style = MaterialTheme.typography.bodyLarge,
+                    )
+                    Text(
+                        if (programs.neovimEnvCount == 0u) {
+                            "No custom environment variables configured."
+                        } else {
+                            "${programs.neovimEnvCount} custom environment variable(s) kept on the work machine."
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Text(
+                        "Edit Neovim command and environment variables in PC Settings.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PhoneNotificationsPage(
+    notifications: NotificationMenu,
+    modifier: Modifier = Modifier,
+) {
+    LazyColumn(
+        modifier = modifier,
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        item {
+            InfoCard("Kept on this phone for all work machines. Changes do not affect PC or other devices.")
+        }
+        item {
+            SettingsToggleRow(
+                title = "Background notifications",
+                detail = "Keep listening to paired work machines while Tsumugi is closed and show an ongoing notification.",
+                checked = notifications.enabled,
+                enabled = true,
+                onCheckedChange = { notifications.toggle() },
+            )
+        }
+        item { HorizontalDivider() }
+        item { SectionHeading("Notification types") }
+        item {
+            NotificationKindsContent(
+                kinds = notifications.kinds,
+                onChoose = notifications.choose,
+            )
+        }
+    }
+}
+
+@Composable
+private fun PhoneMachinesPage(
+    machines: List<MachineEntry>,
+    currentKey: String,
+    phoneKey: String,
+    onEdit: (MachineEntry) -> Unit,
+    onAdd: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    LazyColumn(
+        modifier = modifier,
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        item {
+            InfoCard("Saved on this phone. Tap a machine to rename it, update its address or Tailcat route, or forget it.")
+        }
+        items(machines, key = { "machine/${it.key}" }) { entry ->
+            val selected = entry.key == currentKey
+            SettingsCategoryCard(
+                icon = R.drawable.ic_device_desktop,
+                title = entry.name,
+                summary = buildList {
+                    if (selected) add("Selected")
+                    add(entry.address)
+                }.joinToString(" · "),
+                enabled = true,
+                onClick = { onEdit(entry) },
+            )
+        }
+        item {
+            FilledTonalButton(onClick = onAdd, modifier = Modifier.fillMaxWidth()) {
+                Text("Pair another machine…")
+            }
+        }
+        item { HorizontalDivider(Modifier.padding(top = 6.dp)) }
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text("This phone's key", style = MaterialTheme.typography.labelMedium)
+                SelectionContainer {
+                    Text(phoneKey, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SettingsCategoryCard(
+    icon: Int,
+    title: String,
+    summary: String,
+    enabled: Boolean,
+    onClick: () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    Surface(
+        shape = MaterialTheme.shapes.medium,
+        color = colors.surface,
+        border = BorderStroke(1.dp, colors.outlineVariant),
+        modifier = Modifier.fillMaxWidth().clickable(enabled = enabled, role = Role.Button, onClick = onClick),
+    ) {
+        ListItem(
+            leadingContent = {
+                WorkspaceIcon(
+                    icon,
+                    Modifier.size(22.dp),
+                    tint = if (enabled) colors.onSurface else colors.onSurfaceVariant.copy(alpha = 0.5f),
+                )
+            },
+            supportingContent = {
+                Text(
+                    summary,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    color = colors.onSurfaceVariant,
+                )
+            },
+            trailingContent = {
+                if (enabled) {
+                    WorkspaceIcon(R.drawable.ic_chevron_right, Modifier.size(18.dp))
+                }
+            },
+            colors = ListItemDefaults.colors(containerColor = colors.surface),
+        ) {
+            Text(
+                title,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                color = if (enabled) colors.onSurface else colors.onSurfaceVariant.copy(alpha = 0.6f),
+            )
+        }
+    }
+}
+
+@Composable
+private fun SettingsToggleRow(
+    title: String,
+    detail: String,
+    checked: Boolean,
+    enabled: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+) {
+    Row(
+        Modifier.fillMaxWidth()
+            .heightIn(min = 56.dp)
+            .toggleable(value = checked, enabled = enabled, role = Role.Switch, onValueChange = onCheckedChange),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f).padding(vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(title, style = MaterialTheme.typography.bodyLarge)
+            Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Switch(checked = checked, onCheckedChange = null, enabled = enabled)
+    }
+}
+
+@Composable
+private fun SettingsCheckboxRow(
+    label: String,
+    checked: Boolean,
+    enabled: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+) {
+    Row(
+        Modifier.fillMaxWidth()
+            .heightIn(min = 44.dp)
+            .toggleable(value = checked, enabled = enabled, role = Role.Checkbox, onValueChange = onCheckedChange),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Checkbox(checked = checked, onCheckedChange = null, enabled = enabled)
+        Text(label, style = MaterialTheme.typography.bodyMedium)
+    }
+}
+
+@Composable
+private fun InfoCard(
+    text: String,
+    isError: Boolean = false,
+    actionLabel: String? = null,
+    onAction: (() -> Unit)? = null,
+) {
+    val colors = MaterialTheme.colorScheme
+    Surface(
+        shape = MaterialTheme.shapes.small,
+        color = if (isError) colors.errorContainer else colors.surfaceContainerLow,
+        contentColor = if (isError) colors.onErrorContainer else colors.onSurfaceVariant,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(text, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+            if (actionLabel != null && onAction != null) {
+                TextButton(onClick = onAction) { Text(actionLabel) }
+            }
+        }
+    }
+}

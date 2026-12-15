@@ -33,6 +33,7 @@ impl Ask {
                 | Self::PathEntries { .. }
                 | Self::ReadObsidianVault
                 | Self::ReadCatchUp
+                | Self::ReadMobileSettings
                 | Self::PastPreview { .. }
                 | Self::ReadBotTidy { .. }
                 | Self::ReadBotConnectors { .. }

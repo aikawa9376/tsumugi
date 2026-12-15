@@ -512,3 +512,29 @@ omits it keeps the earlier behaviour.
 
 - a checked edit and an edit without a baseline both round-trip
 - a checked edit compares and writes in one transaction and refuses an archived project
+
+## Mobile work-machine settings
+
+Work protocol 55 adds `Ask::ReadMobileSettings` and `Ask::PatchMobileSettings`.
+Because protocol 57 shipped before reserved version 55 was implemented, peers
+must explicitly advertise version 55 in `Hello.speaks` in addition to
+negotiating version 55 or newer before using either ask.
+
+`Ask::ReadMobileSettings` answers `Answer::MobileSettings` with curated
+work-machine settings, startable profiles with their discovered models, an
+optional configuration error, and an opaque revision fingerprint of
+`settings.toml`. Raw configuration text, environment variables, execution
+commands and login folder paths are omitted.
+
+`Ask::PatchMobileSettings` is a mutation carrying `expected_revision` and a
+partial patch of changed fields. Under the same settings file lock as
+`Ask::SaveSettingsChecked`, the host compares the current revision, refuses a
+stale write with `Answer::MobileSettingsConflict` carrying the latest snapshot,
+validates and applies only the provided fields onto the stored settings, and
+answers `Answer::MobileSettingsSaved` with the updated snapshot.
+
+### Tests
+
+- mobile settings require explicit version 55 advertisement even when both peers speak version 57
+- reading mobile settings omits raw commands, environment variables and login paths
+- patching mobile settings applies only changed fields, preserves hidden and desktop-only settings, and rejects stale revisions and invalid values

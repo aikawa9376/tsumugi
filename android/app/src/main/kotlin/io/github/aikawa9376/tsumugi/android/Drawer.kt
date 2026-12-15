@@ -28,6 +28,7 @@ internal sealed interface DrawerDestination {
     data object Overview : DrawerDestination
     data object Issues : DrawerDestination
     data object Bots : DrawerDestination
+    data object Settings : DrawerDestination
     data class Machine(val key: String) : DrawerDestination
     data object PairMachine : DrawerDestination
 }
@@ -74,6 +75,10 @@ internal fun drawerSections(
                 selected = view == WorkView.Issues,
             ),
             DrawerItem(DrawerDestination.Bots, "Bots", R.drawable.ic_bot, enabled = connected),
+            DrawerItem(
+                DrawerDestination.Settings, "Settings", R.drawable.ic_settings,
+                selected = view == WorkView.Settings,
+            ),
         ),
     ),
     DrawerSection(

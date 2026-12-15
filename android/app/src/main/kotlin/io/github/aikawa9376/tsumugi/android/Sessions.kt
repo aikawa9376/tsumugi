@@ -133,6 +133,7 @@ internal fun WorkScreen(
     feedbackActions: PullFeedbackActions,
     usageActions: UsageActions,
     catchUpActions: CatchUpActions,
+    settingsActions: MachineSettingsActions,
     issueActions: IssueActions,
     onDraft: (SessionKey, String) -> Unit,
     onPickImage: (SessionKey, ImageSource) -> Unit,
@@ -168,6 +169,8 @@ internal fun WorkScreen(
         editBot = BotEditorTarget(BotEditorKey(machine.key, address), project.name, bot.fields)
     }
     var view by rememberSaveable(machine.key) { mutableStateOf(WorkView.Sessions) }
+    var returnView by rememberSaveable(machine.key) { mutableStateOf(WorkView.Sessions) }
+    var settingsRoute by remember(machine.key) { mutableStateOf<SettingsRoute>(SettingsRoute.Home) }
     var asking by remember(machine.key) { mutableStateOf<Pair<IssueGroup, IssueEntry>?>(null) }
     var catchUpQuestion by remember(machine.key) { mutableStateOf<CatchUpDestination.Question?>(null) }
     val uri = LocalUriHandler.current
@@ -187,6 +190,7 @@ internal fun WorkScreen(
         if (screen.notificationOpen != null && screen.notificationOpen != handledNotification) {
             handledNotification = screen.notificationOpen
             view = if (screen.pullComments == null) WorkView.Sessions else WorkView.Overview
+            settingsRoute = SettingsRoute.Home
             choosingBot = false
             asking = null
             editBot = null
@@ -202,8 +206,22 @@ internal fun WorkScreen(
             if (app.visibleSession == viewing) app.visibleSession = null
         }
     }
+    val openSettings = {
+        if (view != WorkView.Settings) returnView = view
+        settingsRoute = SettingsRoute.Home
+        view = WorkView.Settings
+    }
+    val stepBackSettings = {
+        val parent = settingsBack(settingsRoute)
+        if (parent != null) {
+            settingsRoute = parent
+        } else {
+            view = returnView
+        }
+    }
     BackHandler(enabled = drawer.isOpen) { scope.launch { drawer.close() } }
-    BackHandler(enabled = view != WorkView.Sessions && !drawer.isOpen) {
+    BackHandler(enabled = view == WorkView.Settings && !drawer.isOpen) { stepBackSettings() }
+    BackHandler(enabled = view != WorkView.Sessions && view != WorkView.Settings && !drawer.isOpen) {
         view = if (view == WorkView.CatchUp) WorkView.Overview else WorkView.Sessions
     }
     BackHandler(enabled = selection != null && view == WorkView.Sessions && !drawer.isOpen) { open(null) }
@@ -243,10 +261,20 @@ internal fun WorkScreen(
                     DrawerContent(sections) { destination ->
                         scope.launch { drawer.close() }
                         when (destination) {
-                            DrawerDestination.Sessions -> view = WorkView.Sessions
-                            DrawerDestination.Overview -> view = WorkView.Overview
-                            DrawerDestination.Issues -> view = WorkView.Issues
+                            DrawerDestination.Sessions -> {
+                                settingsRoute = SettingsRoute.Home
+                                view = WorkView.Sessions
+                            }
+                            DrawerDestination.Overview -> {
+                                settingsRoute = SettingsRoute.Home
+                                view = WorkView.Overview
+                            }
+                            DrawerDestination.Issues -> {
+                                settingsRoute = SettingsRoute.Home
+                                view = WorkView.Issues
+                            }
                             DrawerDestination.Bots -> choosingBot = true
+                            DrawerDestination.Settings -> openSettings()
                             is DrawerDestination.Machine -> onSelect(destination.key)
                             DrawerDestination.PairMachine -> onAdd()
                         }
@@ -260,7 +288,11 @@ internal fun WorkScreen(
             ) {
                 WithIssueSheets(screen, issueActions, onAskBot = { group, issue -> asking = group to issue }) { issueNavigation ->
                     WorkContent(
-                        screen, machine, view, selection, selected, paneState, open,
+                        screen, machine, view, settingsRoute,
+                        onSettingsRoute = { settingsRoute = it },
+                        onSettingsBack = stepBackSettings,
+                        settingsActions = settingsActions,
+                        selection, selected, paneState, open,
                         onOpenSessionFromOverview = { session ->
                             view = WorkView.Sessions
                             open(SessionKey(machine.key, session))
@@ -287,7 +319,7 @@ internal fun WorkScreen(
                         requestedPage = catchUpQuestion?.takeIf { it.session == selection }?.page,
                         onPageOpened = { catchUpQuestion = null },
                         onOpenDrawer = { scope.launch { drawer.open() } },
-                        onEdit, onBots = { choosingBot = true },
+                        onAdd, onEdit, onBots = { choosingBot = true },
                         onDraft, onPickImage, onRemoveImage, onReplaceImage, onSend, onAllowAnotherSend, onChoose,
                         onDownloadUpdate, onInstallUpdate, onAgentLogin, notifications,
                     )
@@ -313,6 +345,10 @@ private fun WorkContent(
     screen: Screen,
     machine: MachineEntry,
     view: WorkView,
+    settingsRoute: SettingsRoute,
+    onSettingsRoute: (SettingsRoute) -> Unit,
+    onSettingsBack: () -> Unit,
+    settingsActions: MachineSettingsActions,
     selection: SessionKey?,
     selected: SessionEntry?,
     paneState: androidx.compose.runtime.saveable.SaveableStateHolder,
@@ -326,6 +362,7 @@ private fun WorkContent(
     requestedPage: DetailPage?,
     onPageOpened: () -> Unit,
     onOpenDrawer: () -> Unit,
+    onAdd: () -> Unit,
     onEdit: (MachineEntry) -> Unit,
     onBots: () -> Unit,
     onDraft: (SessionKey, String) -> Unit,
@@ -353,7 +390,45 @@ private fun WorkContent(
         Scaffold(
             containerColor = MaterialTheme.colorScheme.background,
             topBar = {
-                if (detailsOnly) {
+                if (view == WorkView.Settings) {
+                    val settingsProfiles = screen.machineSettings[machine.key]?.let {
+                        (it.draft ?: it.snapshot?.settings)?.profiles
+                    }.orEmpty()
+                    val subtitle = when {
+                        settingsRoute == SettingsRoute.Home -> null
+                        isWorkMachineRoute(settingsRoute) -> "Work machine · ${machine.name}"
+                        else -> "This phone"
+                    }
+                    TopAppBar(
+                        title = {
+                            Column {
+                                Text(
+                                    settingsTitle(settingsRoute, settingsProfiles),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                subtitle?.let {
+                                    Text(
+                                        it,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
+                        },
+                        navigationIcon = {
+                            IconButton(onClick = onSettingsBack) {
+                                WorkspaceIcon(
+                                    R.drawable.ic_arrow_back,
+                                    description = if (settingsRoute == SettingsRoute.Home) "Close settings" else "Back",
+                                )
+                            }
+                        },
+                        colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
+                    )
+                } else if (detailsOnly) {
                     TopAppBar(
                         title = { SessionTitle(selected, liveDetail?.model) },
                         actions = { selected?.let { SessionDetailsButton(it, liveDetail?.model, liveDetail?.consumption) } },
@@ -379,9 +454,33 @@ private fun WorkContent(
                 UpdateLine(screen, onDownloadUpdate, onInstallUpdate)
                 if (screen.openingBot) LinearProgressIndicator(Modifier.fillMaxWidth())
                 when (view) {
-                    WorkView.Overview -> OverviewScreen(screen, usageActions, onOpenSessionFromOverview, onCatchUp, Modifier.weight(1f).fillMaxWidth())
-                    WorkView.CatchUp -> CatchUpScreen(screen, machine, catchUpActions, onCatchUpDestination, Modifier.weight(1f).fillMaxWidth())
-                    WorkView.Issues -> IssuesScreen(screen, issueNavigation, Modifier.weight(1f).fillMaxWidth())
+                    WorkView.Settings -> SettingsScreen(
+                        screen = screen,
+                        machine = machine,
+                        route = settingsRoute,
+                        onNavigate = onSettingsRoute,
+                        settingsActions = settingsActions,
+                        notifications = notifications,
+                        onAgentLogin = onAgentLogin,
+                        onEditMachine = onEdit,
+                        onAddMachine = onAdd,
+                        modifier = Modifier.weight(1f).fillMaxWidth(),
+                    )
+                    WorkView.Overview -> Box(Modifier.weight(1f).fillMaxWidth()) {
+                        paneState.SaveableStateProvider("overview/${machine.key}") {
+                            OverviewScreen(screen, usageActions, onOpenSessionFromOverview, onCatchUp, Modifier.fillMaxSize())
+                        }
+                    }
+                    WorkView.CatchUp -> Box(Modifier.weight(1f).fillMaxWidth()) {
+                        paneState.SaveableStateProvider("catchup/${machine.key}") {
+                            CatchUpScreen(screen, machine, catchUpActions, onCatchUpDestination, Modifier.fillMaxSize())
+                        }
+                    }
+                    WorkView.Issues -> Box(Modifier.weight(1f).fillMaxWidth()) {
+                        paneState.SaveableStateProvider("issues/${machine.key}") {
+                            IssuesScreen(screen, issueNavigation, Modifier.fillMaxSize())
+                        }
+                    }
                     WorkView.Sessions -> Row(Modifier.weight(1f).fillMaxWidth()) {
                         if (!detailsOnly) {
                             val list = if (split) Modifier.width(352.dp) else Modifier.weight(1f)

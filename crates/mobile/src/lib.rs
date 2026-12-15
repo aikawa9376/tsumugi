@@ -19,10 +19,12 @@ pub mod reply;
 mod review;
 pub mod rollup;
 pub mod sessions;
+mod settings;
 pub mod usage;
 
 pub use agent_login::*;
 pub use bots::*;
 pub use ffi::*;
+pub use settings::*;
 
 uniffi::setup_scaffolding!();
