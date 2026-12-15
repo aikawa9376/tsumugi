@@ -555,6 +555,16 @@ desktop Details readiness and shown as its rows, summary, sources and links
 ([mobile readiness](work-protocol.md#mobile-readiness)). The screens that show
 it are written with the phone's part of this feature.
 
+The phone asks only a work host that advertises the ask, and tells an older one
+to be updated. It opens readiness for a session's working directory and for a
+project task's folder, and lists the worktrees of a task to open each one's.
+
+What it shows is the last reading and when it was read. Only a reading made
+over the live connection of the foreground view is shown as current; after
+a disconnect, a failed read or a reconnect it stays on screen marked as last
+known, and the phone says "Ready to merge" of none of those. A check the host
+could not read, or that does not apply, is never shown as passed.
+
 ## Pull request comments
 
 The Overview and Issues offer **Review comments** beside their pull
@@ -1030,3 +1040,12 @@ using the same signing key to begin receiving updates.
 - a lost save response or mid-save disconnect preserves the draft and never falsely reports saved
 - a work host that does not explicitly advertise protocol version 55 receives no settings asks and cannot falsely save
 - invalid host settings or invalid field values are rejected without overwriting settings.toml
+- merge readiness is asked only of a work host that explicitly advertises protocol version 58, and an older host is never sent the ask and is said to need an update
+- a refused readiness read says why, and a phone never judges a row itself
+- a readiness read through the paired gateway keeps every field of the host's answer
+- a session's working directory and a project task's folder are what the phone asks readiness for, and a task folder lists its worktrees to ask for each
+- readiness is shown as current only when it was read over the live connection of this foreground view
+- a disconnected, failed, refreshing or reconnected readiness keeps its last data marked as last known, with no verdict of Ready to merge
+- a read for another path, or an older read, never replaces what is shown, and a newer head replaces the older reading whole
+- a check that was not read, not configured or not applicable is never shown as passed
+- the counts line says Ready to merge only for current data with no blocker or warning and every check that applies read
