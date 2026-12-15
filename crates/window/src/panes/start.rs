@@ -22,6 +22,14 @@ use crate::shell::Ui;
 use tsumugi_model::EnvironmentId;
 use tsumugi_model::daemon as sessions;
 
+/// Run `fut` to its end whatever happens to the component that asked for it.
+/// A plain `spawn` belongs to the component whose handler is running, and
+/// goes with it: the bot sheet closes the moment its "Sign in" is pressed,
+/// which dropped the start of the terminal before the tab was shown.
+fn detached(fut: impl Future<Output = ()> + 'static) {
+    dioxus::core::spawn_forever(fut);
+}
+
 /// This program, as a session should call it to reach the window.
 pub(crate) fn tsumugi_program() -> PathBuf {
     tsumugi_sys::process::executable().unwrap_or_else(|_| "tsumugi".into())
@@ -182,7 +190,7 @@ impl Ui {
             rows: size.rows,
         };
         let hub = self.hub.clone();
-        spawn(async move {
+        detached(async move {
             let asked = app.ask_in(&environment, Ask::StartTerminal(Box::new(start)));
             let terminal = match asked.await {
                 Answer::Terminal { terminal } => terminal,
@@ -549,5 +557,68 @@ impl Ui {
                 Err(e) => app.status(Some(e)),
             }
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::Cell;
+    use std::rc::Rc;
+
+    use super::*;
+
+    #[derive(Clone)]
+    struct Probe {
+        shown: Rc<Cell<Option<Signal<bool>>>>,
+        gate: Rc<tokio::sync::Notify>,
+        detached: Rc<Cell<bool>>,
+        plain: Rc<Cell<bool>>,
+    }
+
+    #[component]
+    fn Parent() -> Element {
+        let probe = use_context::<Probe>();
+        let shown = use_signal(|| true);
+        probe.shown.set(Some(shown));
+        rsx! { if shown() { Child {} } }
+    }
+
+    #[component]
+    fn Child() -> Element {
+        let probe = use_context::<Probe>();
+        use_hook(|| {
+            let (gate, done) = (probe.gate.clone(), probe.detached.clone());
+            detached(async move {
+                gate.notified().await;
+                done.set(true);
+            });
+            let (gate, done) = (probe.gate.clone(), probe.plain.clone());
+            spawn(async move {
+                gate.notified().await;
+                done.set(true);
+            });
+        });
+        rsx! {}
+    }
+
+    #[tokio::test]
+    async fn a_detached_task_outlives_the_component_that_started_it() {
+        let probe = Probe {
+            shown: Rc::default(),
+            gate: Rc::default(),
+            detached: Rc::default(),
+            plain: Rc::default(),
+        };
+        let mut dom = VirtualDom::new(Parent).with_root_context(probe.clone());
+        dom.rebuild_in_place();
+        dom.in_runtime(|| probe.shown.get().unwrap().set(false));
+        dom.wait_for_work().await;
+        dom.render_immediate(&mut dioxus::core::NoOpMutations);
+        probe.gate.notify_waiters();
+        probe.gate.notify_one();
+        let _ =
+            tokio::time::timeout(std::time::Duration::from_millis(200), dom.wait_for_work()).await;
+        assert!(probe.detached.get(), "the detached task was dropped");
+        assert!(!probe.plain.get(), "a plain spawn outlived its component");
     }
 }
