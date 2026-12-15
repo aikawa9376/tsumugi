@@ -549,21 +549,53 @@ that machine while disconnected and indicates when readings are unavailable.
 
 ## Merge readiness
 
-The phone reads a worktree's or a task folder's merge readiness from the work
-host with `Ask::ReadMobileReadiness`, judged by the same function as the
-desktop Details readiness and shown as its rows, summary, sources and links
-([mobile readiness](work-protocol.md#mobile-readiness)). The screens that show
-it are written with the phone's part of this feature.
+**Merge readiness** shows what stands between a worktree, or a project task, and
+being merged, as the work host judges it: the same checks, wording and
+counts as the desktop [Details readiness](details.md#components), asked of the
+host with `Ask::ReadMobileReadiness` ([mobile readiness](work-protocol.md#mobile-readiness)).
+The phone never judges a check, and says "Ready to merge" only of a reading
+that is current.
 
-The phone asks only a work host that advertises the ask, and tells an older one
-to be updated. It opens readiness for a session's working directory and for a
-project task's folder, and lists the worktrees of a task to open each one's.
+It opens from **Merge readiness** in a session's details, for the session's
+working directory, and from a project task's details, for the task's folder.
+A session without a working directory and a task without a folder offer none.
+The row says the blocker and warning counts once the phone has read them. Back
+returns to where it was opened from, as other pages do.
 
-What it shows is the last reading and when it was read. Only a reading made
-over the live connection of the foreground view is shown as current; after
-a disconnect, a failed read or a reconnect it stays on screen marked as last
-known, and the phone says "Ready to merge" of none of those. A check the host
-could not read, or that does not apply, is never shown as passed.
+The top of the screen says what the reading comes to: its blockers and
+warnings in the tones the app uses for them, or "Ready to merge" in green, and
+the head commit it was judged for and when it was read. Below it, each check
+of the host's list, with its words and tone. A check the host could not read
+says so and why, one the repository does not use says it is not set up, and one
+that does not apply to the path is shown as not applicable. None of these is
+shown as passed.
+
+What is shown is one of:
+
+- **Current**: read over the live connection of this foreground view.
+- **Last known**: the last reading, marked with how long ago it was read and
+  why it may be old: the machine is disconnected, the app was left, the
+  connection was restored since, or the latest read failed. It is muted, shows
+  no check as passed, and says no verdict of being ready.
+- **Loading**, while the first reading is made.
+- **Update needed**, for a work machine that does not speak the ask.
+- **Failed**, with the reason, when there is nothing earlier to show.
+
+A check opens what it is about: the pull request, a failed GitHub check's log
+and the review threads on GitHub; the local review in the session's Review
+when the worktree has a session listed, and otherwise says it is opened at the
+desktop; and a task's worktree in readiness of its own. A check whose log is
+only in a terminal of the desktop, or whose links could not be read, says so.
+
+A task with several worktrees lists each one's repository, branch and commits
+ahead, whether it is unmerged, and opens each one's readiness; Back returns to
+the task.
+
+The phone reads while the screen is in sight: when it opens, when the app
+returns to the foreground, when it is refreshed by hand, when a connection is
+restored, and at a gentle interval while connected. It reads nothing while the
+screen is not shown, while disconnected, or from a work machine that said it
+needs an update, until asked again.
 
 ## Pull request comments
 
@@ -1048,4 +1080,15 @@ using the same signing key to begin receiving updates.
 - a disconnected, failed, refreshing or reconnected readiness keeps its last data marked as last known, with no verdict of Ready to merge
 - a read for another path, or an older read, never replaces what is shown, and a newer head replaces the older reading whole
 - a check that was not read, not configured or not applicable is never shown as passed
+- Merge readiness opens from a session's details for its working directory and from a project task's details for its folder, and is offered for neither when there is none
+- the readiness row says the counts once they are read, and says nothing of a verdict before
+- the headline is green only for a current reading with nothing to attend to, and a last known or unconfirmed one is muted with when it was read
+- a row shows a check not read, not set up or not applicable as such, never as passed, and an unconfirmed reading shows no passing tone
+- a failed GitHub check opens its log, a pull request and review threads open on GitHub, and an address that is not a web address is not opened
+- the local review opens the session's Review when one lists the worktree, and says it is opened at the desktop when none does
+- a check whose log is on the desktop or whose links could not be read says so
+- a task folder lists its worktrees with repository, branch, commits ahead and unmerged, each opening its own readiness, and Back returns to the task
+- readiness is read when the screen opens, on returning to the foreground, by hand, on reconnecting and at a gentle interval while connected, and never while hidden or disconnected
+- a read answering after the screen left or the connection changed settles its own attempt and never leaves the screen reading for ever
+- a work machine that needs an update is told so and is not read again by the interval
 - the counts line says Ready to merge only for current data with no blocker or warning and every check that applies read
