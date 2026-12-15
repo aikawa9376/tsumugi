@@ -533,6 +533,46 @@ that finished.
 The counts the windows keep of the sessions, in the header, the tree's
 headings, the Agents panel and the board, count them as they are marked.
 
+## State tones
+
+Whatever a window shows the state of, a session, a terminal, a task, a local
+issue, an attempt, a schedule, a pull request, a check or a task of an agent,
+it is drawn in one of five tones, and the same state is the same tone and the
+same word wherever it shows. The words of states are lowercase.
+
+- **working**, blue: it starts, works, is in the background, is queued, runs or
+  is in progress; a schedule that is enabled; a pull request that is open; a
+  check that is pending.
+- **attention**, amber: it waits on you for an answer, an approval or a reply,
+  is in review, has a warning or work not yet merged, or a pull request has a
+  review requested.
+- **done**, green: a terminal, task or issue that is done, a check that passed,
+  a pull request that is approved or merged. A session whose turn ended with a
+  report is not done: it is idle.
+- **error**, red: it failed, its program exited, it is blocked or a check is a
+  blocker, or a pull request has changes requested.
+- **idle**, muted: nothing to say or asleep: an issue that is open, a session
+  that is idle or hibernated, a task not started, an issue closed or
+  cancelled, a schedule paused, a pull request that is a draft or closed.
+
+A priority that is high is drawn in the attention tone, as the tree draws it,
+not in red. Other specs name the states they show and link here for how each is
+drawn.
+
+### State tones tests
+
+- the five tones are named for the classes the stylesheet colours: run, wait, done, fail and idle
+- a session in the details panel stands as it does in the tree: its word and tone are the tree's, and a turn waiting for your reply is attention while one that ended with a report is idle
+- a local issue is working while queued, starting or running, attention while waiting or once it ended with work not merged, error when failed, done when done and idle otherwise
+- a local issue's priority is attention when high and idle otherwise
+- a pull request's stage is working when open, attention when a review is requested, error when changes are requested, done when approved or merged, and idle as a draft or closed
+- a check is working while pending, done when passed, error when failed and idle when skipped
+- a task's status and a worktree's status are idle when not started, working in progress, attention in review, done when completed and error when blocked
+- a node of a session's rollup is working when running, attention when awaiting the user, error when blocked or failed, done when done and idle when not started
+- a schedule is working while enabled and idle while paused, and a time that was due is working when queued, done when delivered, attention when missed and error when failed
+- a pull request's stage, a review decision, a worktree's status and a node not started are said in lowercase, and a node not started is not said as waiting
+- a connector is done when signed in, attention when it has a client and no sign-in and idle when it has no client
+
 ## Unread sessions
 
 A session that needs you and that no window has shown since is **unread**, and
