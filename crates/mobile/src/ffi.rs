@@ -22,6 +22,7 @@ use crate::link::{self, DisplayPhase, LinkError};
 use crate::machines::{self, Machine, Machines};
 use crate::pairing::{self, Step};
 use crate::pull_comments::{PullFeedback, PullFeedbackDelivery, PullFeedbackSelection};
+use crate::readiness::ReadinessOutcome;
 use crate::reply::{Outcome, Replies, ReplyKey};
 use crate::review::{ReviewAction, ReviewPatch, ReviewSnapshot, ReviewTarget};
 use crate::sessions::{
@@ -1449,6 +1450,34 @@ impl Phone {
             patch,
             current,
         ))
+    }
+
+    /// The merge readiness of a session's working directory or of a project
+    /// task's folder, as the work host judges it. A work machine that does not
+    /// speak the ask answers `Unsupported`.
+    pub fn read_readiness(
+        &self,
+        watch: Arc<WorkWatch>,
+        generation: String,
+        path: String,
+    ) -> ReadinessOutcome {
+        let Some(route) = watch.live_route(&generation) else {
+            return ReadinessOutcome::Failed {
+                why: crate::readiness::DISCONNECTED.into(),
+            };
+        };
+        let outcome =
+            self.runtime
+                .block_on(link::readiness::read(&route.remote, &route.identity, &path));
+        if !watch
+            .live_route(&generation)
+            .is_some_and(|live| Arc::ptr_eq(&live, &route))
+        {
+            return ReadinessOutcome::Failed {
+                why: "The connection changed while reading merge readiness".into(),
+            };
+        }
+        outcome
     }
 
     pub fn read_catch_up(

@@ -15,6 +15,7 @@ pub mod machines;
 pub mod markdown;
 pub mod pairing;
 mod pull_comments;
+pub mod readiness;
 pub mod reply;
 mod review;
 pub mod rollup;
@@ -25,6 +26,7 @@ pub mod usage;
 pub use agent_login::*;
 pub use bots::*;
 pub use ffi::*;
+pub use readiness::*;
 pub use settings::*;
 
 uniffi::setup_scaffolding!();

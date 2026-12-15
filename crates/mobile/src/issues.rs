@@ -44,6 +44,9 @@ pub struct IssueEntry {
     pub requested_by: Option<String>,
     pub consumption: Option<crate::consumption::Consumption>,
     pub pull_requests: Vec<PullRequest>,
+    /// The folder of a project's task, which merge readiness is asked for;
+    /// none for an issue of a directory.
+    pub folder: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
@@ -452,6 +455,10 @@ fn entry(work: &WorkSnapshot, issue: &LocalIssue) -> IssueEntry {
             .flatten()
             .map(PullRequest::from)
             .collect(),
+        folder: issue
+            .project
+            .is_some()
+            .then(|| issue.dir.to_string_lossy().into_owned()),
     }
 }
 
@@ -762,6 +769,30 @@ mod tests {
         assert_eq!(seen.unpriced, 0);
         assert!(seen.tokens.is_none());
         assert!(seen.estimated_cost.is_none());
+    }
+
+    #[test]
+    fn a_project_task_names_its_folder_for_readiness_and_a_directory_issue_has_none() {
+        let work = WorkSnapshot::default();
+        let task = issue(
+            "t",
+            "/data/projects/api/tasks/t",
+            Some("api"),
+            LocalIssueState::Done,
+            Priority::Normal,
+        );
+        assert_eq!(
+            entry(&work, &task).folder.as_deref(),
+            Some("/data/projects/api/tasks/t")
+        );
+        let plain = issue(
+            "d",
+            "/code/api",
+            None,
+            LocalIssueState::Open,
+            Priority::Normal,
+        );
+        assert_eq!(entry(&work, &plain).folder, None);
     }
 
     fn workspace(root: &str, name: &str, scratch: bool) -> WorkspaceNode {
