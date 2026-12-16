@@ -9,7 +9,9 @@ use tsumugi_model::{EnvironmentId, SessionId};
 use tsumugi_protocol::{Answer, Ask, BOT_HOME_CHAT, BotConnector};
 
 use crate::bridge::AppCtx;
-use crate::components::{Button, Dialog};
+use crate::components::{
+    Button, Dialog, EffortSelect, ModelPicker, effort_choices, kept_effort, models_of,
+};
 use crate::shell::Ui;
 
 mod sign_in;
@@ -105,8 +107,13 @@ fn Sheet(asked: tsumugi_core::overlay::BotSheet) -> Element {
             .and_then(|b| b.model.clone())
             .unwrap_or_default()
     });
+    let mut effort = use_signal(|| {
+        kept.as_ref()
+            .and_then(|b| b.effort.clone())
+            .unwrap_or_default()
+    });
     let mut busy = use_signal(|| false);
-    // Whether the saved Agent or Model is offered a new Home Chat to take effect.
+    // Whether the saved Agent, Model or Effort is offered a new Home Chat to take effect.
     let mut offer = use_signal(|| false);
     let mut error = use_signal(|| None::<String>);
     let schedules: Vec<_> = work
@@ -195,16 +202,27 @@ fn Sheet(asked: tsumugi_core::overlay::BotSheet) -> Element {
         let environment = environment.clone();
         let kept = kept.clone();
         move |_| {
-            let typed = model().trim().to_owned();
-            let model = (!typed.is_empty()).then_some(typed);
+            let fields = Fields {
+                name: name(),
+                description: description(),
+                role: role(),
+                profile: profile(),
+                model: model(),
+                effort: effort(),
+            };
             offer.set(false);
             // What the bot had is read now: `kept` follows the tree, which the
             // save changes.
             let before = Launch::of(
                 kept.as_ref().and_then(|b| b.profile.as_deref()),
                 kept.as_ref().and_then(|b| b.model.as_deref()),
+                kept.as_ref().and_then(|b| b.effort.as_deref()),
             );
-            let after = Launch::of(profile().as_deref(), model.as_deref());
+            let after = Launch::of(
+                fields.profile.as_deref(),
+                Some(fields.model.as_str()),
+                Some(fields.effort.as_str()),
+            );
             let then: Option<Box<dyn FnOnce()>> = (made && before != after).then(|| {
                 let (environment, project, bot) = (environment.clone(), project.clone(), id());
                 Box::new(move || {
@@ -215,27 +233,7 @@ fn Sheet(asked: tsumugi_core::overlay::BotSheet) -> Element {
                     });
                 }) as Box<dyn FnOnce()>
             });
-            let asked = if made {
-                Ask::EditBot {
-                    was: None,
-                    id: id(),
-                    name: name(),
-                    description: description(),
-                    role: role(),
-                    profile: profile(),
-                    model,
-                }
-            } else {
-                Ask::CreateBot {
-                    id: id(),
-                    project: project.clone(),
-                    name: name(),
-                    description: description(),
-                    role: role(),
-                    profile: profile(),
-                    model,
-                }
-            };
+            let asked = bot_ask(made, id(), &project, fields);
             ask(asked, then);
         }
     };
@@ -381,13 +379,10 @@ fn Sheet(asked: tsumugi_core::overlay::BotSheet) -> Element {
         .iter()
         .find(|p| p.id.as_str() == chosen)
         .unwrap_or(&*default);
-    let offered = catalog
-        .iter()
-        .find(|p| p.profile == effective.id && p.agent == effective.agent())
-        .and_then(|p| p.models.as_deref())
-        .unwrap_or_default();
+    let offered = models_of(catalog, &effective.id, Some(effective.agent()));
     let chosen_model = model();
-    let models = model_choices(offered, &chosen_model);
+    let chosen_effort = effort();
+    let efforts = effort_choices(catalog, &effective.id, effective.agent(), &chosen_model);
     rsx! {
         Dialog { kind: "local-issues-dialog", title, escapes: true, onclose: move |_| close(),
             div { class: "local-issues-body",
@@ -424,6 +419,7 @@ fn Sheet(asked: tsumugi_core::overlay::BotSheet) -> Element {
                             let value = e.value();
                             profile.set((!value.is_empty()).then_some(value));
                             model.set(String::new());
+                            effort.set(String::new());
                         },
                         option { value: "", selected: chosen.is_empty(), "Default" }
                         for p in profiles.iter() {
@@ -431,11 +427,34 @@ fn Sheet(asked: tsumugi_core::overlay::BotSheet) -> Element {
                         }
                     }
                     label { r#for: "bot-model", "Model" }
-                    select { id: "bot-model", class: "adding-input", disabled: busy(), value: "{chosen_model}",
-                        onkeydown: field_key, onchange: move |e| model.set(e.value()),
-                        option { value: "", selected: chosen_model.is_empty(), "Default" }
-                        for (id, name) in models {
-                            option { key: "{id}", value: "{id}", selected: id == chosen_model, "{name}" }
+                    ModelPicker {
+                        id: "bot-model",
+                        class: "adding-input",
+                        aria_label: "Bot model",
+                        disabled: busy(),
+                        value: chosen_model.clone(),
+                        models: offered.to_vec(),
+                        onescape: move |_| close(),
+                        onchange: {
+                            let (catalog, id, agent) = (catalog.to_vec(), effective.id.clone(), effective.agent());
+                            move |next: String| {
+                                effort.set(kept_effort(&catalog, &id, agent, &next, &effort()));
+                                model.set(next);
+                            }
+                        },
+                    }
+                    if !efforts.is_empty() || !chosen_effort.is_empty() {
+                        label { r#for: "bot-effort", "Effort" }
+                        div { onkeydown: field_key,
+                            EffortSelect {
+                                id: "bot-effort",
+                                class: "adding-input",
+                                label: "Bot effort",
+                                disabled: busy(),
+                                value: chosen_effort.clone(),
+                                choices: efforts,
+                                onchange: move |next: String| effort.set(next),
+                            }
                         }
                     }
                     div { class: "local-issue-actions",
@@ -633,16 +652,17 @@ async fn has_home_chat(app: AppCtx, environment: &EnvironmentId, project: &str, 
     })
 }
 
-/// The Agent and Model a bot launches with, as the sheet compares them: one
-/// left empty is Default.
+/// The Agent, Model and Effort a bot launches with, as the sheet compares
+/// them: one left empty is Default.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Launch {
     profile: Option<String>,
     model: Option<String>,
+    effort: Option<String>,
 }
 
 impl Launch {
-    fn of(profile: Option<&str>, model: Option<&str>) -> Self {
+    fn of(profile: Option<&str>, model: Option<&str>, effort: Option<&str>) -> Self {
         let kept = |text: Option<&str>| {
             text.map(str::trim)
                 .filter(|text| !text.is_empty())
@@ -651,41 +671,89 @@ impl Launch {
         Self {
             profile: kept(profile),
             model: kept(model),
+            effort: kept(effort),
         }
     }
 }
 
-/// Whether a saved edit offers a switch to a new Home Chat: the Agent or the
-/// Model changed, to or from Default included, and the bot has a Home Chat
+/// Whether a saved edit offers a switch to a new Home Chat: the Agent, Model or
+/// Effort changed, to or from Default included, and the bot has a Home Chat
 /// that runs or would be resumed, which keeps the launch it began with.
 fn offers_switch(before: &Launch, after: &Launch, has_chat: bool) -> bool {
     has_chat && before != after
 }
 
-/// The models offered for a bot: the ones its agent profile lists, and the
-/// one it keeps when that list lacks it, so saving the sheet never drops a
-/// model named by `tsumugi bot` or a catalog that has not loaded yet.
-fn model_choices(offered: &[tsumugi_model::ProviderModel], kept: &str) -> Vec<(String, String)> {
-    let mut choices: Vec<(String, String)> = offered
-        .iter()
-        .map(|m| (m.id.clone(), m.name.clone()))
-        .collect();
-    if !kept.is_empty() && !offered.iter().any(|m| m.id == kept) {
-        choices.push((kept.to_owned(), kept.to_owned()));
+/// What the sheet holds of a bot to save, the model and effort as typed and
+/// chosen.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Fields {
+    name: String,
+    description: String,
+    role: Option<String>,
+    profile: Option<String>,
+    model: String,
+    effort: String,
+}
+
+/// The text of a model or effort for the host: none when it is empty, which
+/// is Default.
+fn named(text: String) -> Option<String> {
+    let text = text.trim();
+    (!text.is_empty()).then(|| text.to_owned())
+}
+
+/// What the host is asked to make or change a bot as: the effort goes with
+/// every edit, since an edit that names none clears it.
+fn bot_ask(made: bool, id: String, project: &str, fields: Fields) -> Ask {
+    let Fields {
+        name,
+        description,
+        role,
+        profile,
+        model,
+        effort,
+    } = fields;
+    let (model, effort) = (named(model), named(effort));
+    if made {
+        Ask::EditBot {
+            was: None,
+            id,
+            name,
+            description,
+            role,
+            profile,
+            model,
+            effort,
+        }
+    } else {
+        Ask::CreateBot {
+            id,
+            project: project.to_owned(),
+            name,
+            description,
+            role,
+            profile,
+            model,
+            effort,
+        }
     }
-    choices
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn offered(id: &str) -> tsumugi_model::ProviderModel {
-        tsumugi_model::ProviderModel {
-            id: id.into(),
-            name: format!("Model {id}"),
-            description: String::new(),
-            resolved: None,
+    impl Fields {
+        /// What `bot` has, which saving the sheet unchanged sends again.
+        fn of(bot: &Bot) -> Self {
+            Self {
+                name: bot.name.clone(),
+                description: bot.description.clone(),
+                role: bot.role.clone(),
+                profile: bot.profile.clone(),
+                model: bot.model.clone().unwrap_or_default(),
+                effort: bot.effort.clone().unwrap_or_default(),
+            }
         }
     }
 
@@ -751,7 +819,7 @@ mod tests {
     #[test]
     fn a_saved_change_of_agent_or_model_offers_a_new_home_chat_only_where_one_runs_or_would_be_resumed()
      {
-        let launch = Launch::of;
+        let launch = |profile, model| Launch::of(profile, model, None);
         let same = launch(Some("claude"), Some("opus"));
         assert!(!offers_switch(&same, &same, true), "only the name changed");
         assert!(offers_switch(&same, &launch(Some("codex"), None), true));
@@ -774,19 +842,39 @@ mod tests {
     }
 
     #[test]
-    fn a_bot_is_offered_its_profiles_models_and_keeps_its_own() {
-        let list = [offered("sonnet"), offered("opus")];
+    fn saving_the_sheet_sends_the_effort_the_bot_has_so_an_edit_does_not_clear_it() {
+        let mut bot: Bot = serde_json::from_str(
+            r#"{"id":"b","project":"p","name":"Ops","home":"/h","effort":"high"}"#,
+        )
+        .unwrap();
+        bot.model = Some("opus".into());
+        let renamed = Fields {
+            name: "Ops 2".into(),
+            ..Fields::of(&bot)
+        };
+        let Ask::EditBot { effort, model, .. } = bot_ask(true, "b".into(), "p", renamed.clone())
+        else {
+            panic!("an existing bot is edited");
+        };
         assert_eq!(
-            model_choices(&list, ""),
-            vec![
-                ("sonnet".into(), "Model sonnet".into()),
-                ("opus".into(), "Model opus".into()),
-            ],
+            (effort.as_deref(), model.as_deref()),
+            (Some("high"), Some("opus"))
         );
-        assert_eq!(model_choices(&list, "opus").len(), 2);
-        assert_eq!(
-            model_choices(&list, "haiku").last(),
-            Some(&("haiku".into(), "haiku".into())),
-        );
+        // Cleared in the sheet, it is cleared by the edit; a new bot has its own.
+        let cleared = Fields {
+            effort: " ".into(),
+            ..renamed.clone()
+        };
+        assert!(matches!(
+            bot_ask(true, "b".into(), "p", cleared),
+            Ask::EditBot { effort: None, .. }
+        ));
+        assert!(matches!(
+            bot_ask(false, "b".into(), "p", renamed),
+            Ask::CreateBot {
+                effort: Some(_),
+                ..
+            }
+        ));
     }
 }

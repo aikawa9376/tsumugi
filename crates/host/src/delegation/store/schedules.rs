@@ -1033,6 +1033,7 @@ fn queue_issue(
             let worker = TryAs {
                 profile: schedule.profile.clone(),
                 model: None,
+                effort: None,
             };
             super::issues::insert_issue(
                 transaction,

@@ -163,6 +163,7 @@ fn parse_listing(out: &str) -> Result<Vec<Running>, ParseError> {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Options {
     pub model: String,
+    pub effort: String,
     pub permission_mode: String,
     pub disallowed_tools: Vec<String>,
     pub read_only: Option<ReadOnly>,
@@ -182,6 +183,7 @@ impl Options {
         let mut out = Vec::new();
         for (flag, value) in [
             ("--model", self.model.clone()),
+            ("--effort", self.effort.clone()),
             ("--permission-mode", self.permission_mode.clone()),
             ("--disallowedTools", disallowed.join(",")),
             (
@@ -415,6 +417,16 @@ mod tests {
                 "b"
             ]
         );
+    }
+
+    #[test]
+    fn a_session_runs_at_the_effort_its_options_name() {
+        let options = Options {
+            effort: "xhigh".into(),
+            ..Options::default()
+        };
+        assert_eq!(options.args(), ["--effort", "xhigh"]);
+        assert!(Options::default().args().is_empty());
     }
 
     fn flag<'a>(args: &'a [String], name: &str) -> Option<&'a str> {

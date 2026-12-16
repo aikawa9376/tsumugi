@@ -5,10 +5,13 @@ use tsumugi_model::config::{
     AntigravityOptions, CodexOptions, CursorOptions, GenericOptions, OpenCodeOptions, PiOptions,
     PromptDelivery, SessionOptions, format_list, format_rules, parse_list, parse_rules,
 };
+use tsumugi_model::profile::ProfileId;
+use tsumugi_model::{Agent, ProfileModels};
 
 use super::Edits;
 use crate::components::{
-    Select, SettingGroup, SettingRow, TextArea, TextField, Toggle, choices_of,
+    EffortSelect, ModelPicker, Select, SettingGroup, SettingRow, TextArea, TextField, Toggle,
+    choices_of, effort_choices, kept_effort, models_of,
 };
 
 /// The permission modes Claude Code takes, as it names them, with what the
@@ -21,40 +24,99 @@ const MODES: [(&str, &str); 5] = [
     ("bypassPermissions", "Bypass permissions"),
 ];
 
-/// The models offered to choose from; another can be typed.
-const MODELS: [&str; 3] = ["opus", "sonnet", "haiku"];
+/// The Model row of an agent's group: the models its profile lists, typed
+/// in as `ModelPicker` takes them, any text being allowed since `--model`
+/// takes more than a provider lists.
+fn model_row(
+    hint: &str,
+    own: &str,
+    value: String,
+    models: Vec<tsumugi_model::ProviderModel>,
+    onchange: impl FnMut(String) + 'static,
+) -> Element {
+    rsx! {
+        SettingRow { label: "Model", hint: hint.to_string(),
+            ModelPicker {
+                class: "settings-command",
+                aria_label: "Model",
+                anything: true,
+                default_label: own.to_string(),
+                value,
+                models,
+                onchange,
+            }
+        }
+    }
+}
+
+/// The effort row of an agent's group, called `label` there by the agent;
+/// none for a model that takes no effort, with none chosen.
+fn effort_row(
+    label: &str,
+    hint: &str,
+    value: String,
+    choices: Vec<crate::components::Choice>,
+    onchange: impl FnMut(String) + 'static,
+) -> Element {
+    if choices.is_empty() && value.is_empty() {
+        return rsx! {};
+    }
+    rsx! {
+        SettingRow { label: label.to_string(), hint: hint.to_string(),
+            EffortSelect {
+                label: label.to_string(),
+                class: "settings-command",
+                value,
+                choices,
+                onchange,
+            }
+        }
+    }
+}
+
+/// The edit that sets an agent's model to what was chosen and clears the
+/// effort the model does not take, `model` and `effort` reaching those
+/// fields of the options.
+fn model_edit<T: 'static>(
+    catalog: Vec<ProfileModels>,
+    profile: ProfileId,
+    agent: Agent,
+    fields: fn(&mut T) -> (&mut String, &mut String),
+) -> impl Fn(&mut T, String) + 'static {
+    move |options, value: String| {
+        let (model, effort) = fields(options);
+        *model = value.trim().to_owned();
+        *effort = kept_effort(&catalog, &profile, agent, model, effort);
+    }
+}
 
 #[component]
 pub(super) fn CodexGroup(
     title: String,
     options: CodexOptions,
+    profile: ProfileId,
+    catalog: Vec<ProfileModels>,
     set: Callback<CodexOptions>,
 ) -> Element {
     let edits = Edits::new(&options, set);
+    let models = models_of(&catalog, &profile, Some(Agent::Codex)).to_vec();
+    let efforts = effort_choices(&catalog, &profile, Agent::Codex, &options.model);
     rsx! {
         SettingGroup { title: "{title}",
-            SettingRow { label: "Model", hint: "Empty to use Codex's own model.",
-                TextField {
-                    value: options.model,
-                    aria_label: "Model",
-                    placeholder: "Codex's own",
-                    onchange: edits.of(|o, value: String| o.model = value.trim().into()),
-                }
-            }
-            SettingRow { label: "Reasoning effort", hint: "Use a level supported by the selected model, or leave empty for Codex's own.",
-                TextField {
-                    list: "codex-efforts",
-                    aria_label: "Reasoning effort",
-                    value: options.reasoning_effort,
-                    placeholder: "Codex's own",
-                    onchange: edits.of(|o, value: String| o.reasoning_effort = value.trim().into()),
-                }
-                datalist { id: "codex-efforts",
-                    for value in ["low", "medium", "high", "xhigh", "max", "ultra"] {
-                        option { key: "{value}", value: value }
-                    }
-                }
-            }
+            {model_row(
+                "Empty to use Codex's own model.",
+                "Codex's own",
+                options.model.clone(),
+                models,
+                edits.of(model_edit(catalog, profile, Agent::Codex, |o: &mut CodexOptions| (&mut o.model, &mut o.reasoning_effort))),
+            )}
+            {effort_row(
+                "Reasoning effort",
+                "A level the selected model supports, or Default for Codex's own.",
+                options.reasoning_effort.clone(),
+                efforts,
+                edits.of(|o, value: String| o.reasoning_effort = value),
+            )}
             SettingRow { label: "Approval policy", hint: "When Codex asks before running a command. Never ask keeps sandbox restrictions in place.",
                 Select { label: "Approval policy", value: options.approval_policy,
                     choices: choices_of([("", "Codex's own"), ("on-request", "Ask when needed"), ("never", "Never ask")]),
@@ -74,32 +136,32 @@ pub(super) fn CodexGroup(
 /// How Pi sessions run: their model, thinking level and the tools they are
 /// given, which is all Pi has for permissions.
 #[component]
-pub(super) fn PiGroup(title: String, options: PiOptions, set: Callback<PiOptions>) -> Element {
+pub(super) fn PiGroup(
+    title: String,
+    options: PiOptions,
+    profile: ProfileId,
+    catalog: Vec<ProfileModels>,
+    set: Callback<PiOptions>,
+) -> Element {
     let edits = Edits::new(&options, set);
+    let models = models_of(&catalog, &profile, Some(Agent::Pi)).to_vec();
+    let efforts = effort_choices(&catalog, &profile, Agent::Pi, &options.model);
     rsx! {
         SettingGroup { title: "{title}",
-            SettingRow { label: "Model", hint: "As provider/id, the way Pi's --model takes it; empty for Pi's own.",
-                TextField {
-                    value: options.model,
-                    aria_label: "Model",
-                    placeholder: "Pi's own",
-                    onchange: edits.of(|o, value: String| o.model = value.trim().into()),
-                }
-            }
-            SettingRow { label: "Thinking", hint: "A level the selected model supports, or empty for Pi's own.",
-                TextField {
-                    list: "pi-thinking",
-                    aria_label: "Thinking",
-                    value: options.thinking,
-                    placeholder: "Pi's own",
-                    onchange: edits.of(|o, value: String| o.thinking = value.trim().into()),
-                }
-                datalist { id: "pi-thinking",
-                    for value in ["off", "minimal", "low", "medium", "high", "xhigh", "max"] {
-                        option { key: "{value}", value: value }
-                    }
-                }
-            }
+            {model_row(
+                "As provider/id, the way Pi's --model takes it; empty for Pi's own.",
+                "Pi's own",
+                options.model.clone(),
+                models,
+                edits.of(model_edit(catalog, profile, Agent::Pi, |o: &mut PiOptions| (&mut o.model, &mut o.thinking))),
+            )}
+            {effort_row(
+                "Thinking",
+                "A level the selected model supports, or Default for Pi's own.",
+                options.thinking.clone(),
+                efforts,
+                edits.of(|o, value: String| o.thinking = value),
+            )}
             SettingRow { label: "Tools", hint: "The tools they may use, separated by commas; empty for Pi's own set. Pi asks before no tool call and has no sandbox: a session given bash runs any command.",
                 TextField {
                     value: "{format_list(&options.tools)}",
@@ -118,19 +180,20 @@ pub(super) fn PiGroup(title: String, options: PiOptions, set: Callback<PiOptions
 pub(super) fn CursorGroup(
     title: String,
     options: CursorOptions,
+    profile: ProfileId,
+    catalog: Vec<ProfileModels>,
     set: Callback<CursorOptions>,
 ) -> Element {
     let edits = Edits::new(&options, set);
     rsx! {
         SettingGroup { title: "{title}",
-            SettingRow { label: "Model", hint: "As `agent models` lists it; empty for Cursor's own.",
-                TextField {
-                    value: options.model,
-                    aria_label: "Model",
-                    placeholder: "Cursor's own",
-                    onchange: edits.of(|o, value: String| o.model = value.trim().into()),
-                }
-            }
+            {model_row(
+                "As `agent models` lists it; empty for Cursor's own.",
+                "Cursor's own",
+                options.model.clone(),
+                models_of(&catalog, &profile, Some(Agent::Cursor)).to_vec(),
+                edits.of(|o, value: String| o.model = value.trim().into()),
+            )}
             SettingRow { label: "Mode", hint: "`plan` plans without editing, `ask` answers without editing; empty for Cursor's agent mode.",
                 TextField {
                     list: "cursor-modes",
@@ -169,33 +232,29 @@ pub(super) fn CursorGroup(
 pub(super) fn AntigravityGroup(
     title: String,
     options: AntigravityOptions,
+    profile: ProfileId,
+    catalog: Vec<ProfileModels>,
     set: Callback<AntigravityOptions>,
 ) -> Element {
     let edits = Edits::new(&options, set);
+    let models = models_of(&catalog, &profile, Some(Agent::Antigravity)).to_vec();
+    let efforts = effort_choices(&catalog, &profile, Agent::Antigravity, &options.model);
     rsx! {
         SettingGroup { title: "{title}",
-            SettingRow { label: "Model", hint: "As `agy models` lists it; empty for Antigravity's own.",
-                TextField {
-                    value: options.model,
-                    aria_label: "Model",
-                    placeholder: "Antigravity's own",
-                    onchange: edits.of(|o, value: String| o.model = value.trim().into()),
-                }
-            }
-            SettingRow { label: "Reasoning effort", hint: "`low`, `medium`, `high`, `xhigh` or `max`; empty for Antigravity's own.",
-                TextField {
-                    list: "antigravity-effort",
-                    aria_label: "Reasoning effort",
-                    value: options.effort,
-                    placeholder: "Antigravity's own",
-                    onchange: edits.of(|o, value: String| o.effort = value.trim().into()),
-                }
-                datalist { id: "antigravity-effort",
-                    for value in ["low", "medium", "high", "xhigh", "max"] {
-                        option { key: "{value}", value: value }
-                    }
-                }
-            }
+            {model_row(
+                "As `agy models` lists it; empty for Antigravity's own.",
+                "Antigravity's own",
+                options.model.clone(),
+                models,
+                edits.of(model_edit(catalog, profile, Agent::Antigravity, |o: &mut AntigravityOptions| (&mut o.model, &mut o.effort))),
+            )}
+            {effort_row(
+                "Reasoning effort",
+                "A level the selected model supports, or Default for Antigravity's own.",
+                options.effort.clone(),
+                efforts,
+                edits.of(|o, value: String| o.effort = value),
+            )}
             SettingRow { label: "Mode", hint: "`accept-edits`, `auto` or `plan`; empty for Antigravity's own.",
                 TextField {
                     list: "antigravity-modes",
@@ -271,19 +330,20 @@ pub(super) fn GenericGroup(
 pub(super) fn OpenCodeGroup(
     title: String,
     options: OpenCodeOptions,
+    profile: ProfileId,
+    catalog: Vec<ProfileModels>,
     set: Callback<OpenCodeOptions>,
 ) -> Element {
     let edits = Edits::new(&options, set);
     rsx! {
         SettingGroup { title: "{title}",
-            SettingRow { label: "Model", hint: "As provider/model, the way OpenCode lists its models; empty for OpenCode's own.",
-                TextField {
-                    value: options.model,
-                    aria_label: "Model",
-                    placeholder: "OpenCode's own",
-                    onchange: edits.of(|o, value: String| o.model = value.trim().into()),
-                }
-            }
+            {model_row(
+                "As provider/model, the way OpenCode lists its models; empty for OpenCode's own.",
+                "OpenCode's own",
+                options.model.clone(),
+                models_of(&catalog, &profile, Some(Agent::OpenCode)).to_vec(),
+                edits.of(|o, value: String| o.model = value.trim().into()),
+            )}
             SettingRow { label: "Agent", hint: "The primary agent they start as, one of OpenCode's or its login's own; empty for OpenCode's default.",
                 TextField {
                     list: "opencode-agents",
@@ -321,25 +381,29 @@ pub(super) fn OpenCodeGroup(
 pub(super) fn SessionGroup(
     title: String,
     options: SessionOptions,
+    profile: ProfileId,
+    catalog: Vec<ProfileModels>,
     set: Callback<SessionOptions>,
 ) -> Element {
     let edits = Edits::new(&options, set);
-    let list = format!("models-{}", title.replace(' ', "-"));
+    let models = models_of(&catalog, &profile, Some(Agent::Claude)).to_vec();
+    let efforts = effort_choices(&catalog, &profile, Agent::Claude, &options.model);
     rsx! {
         SettingGroup { title: "{title}",
-            SettingRow { label: "Model", hint: "The model they start with, as Claude Code's --model takes it; empty for Claude Code's own.",
-                TextField {
-                    list: "{list}",
-                    value: "{options.model}",
-                    placeholder: "Claude Code's own",
-                    onchange: edits.of(|o, value: String| o.model = value.trim().to_string()),
-                }
-                datalist { id: "{list}",
-                    for m in MODELS {
-                        option { key: "{m}", value: "{m}" }
-                    }
-                }
-            }
+            {model_row(
+                "The model they start with, as Claude Code's --model takes it; empty for Claude Code's own.",
+                "Claude Code's own",
+                options.model.clone(),
+                models,
+                edits.of(model_edit(catalog, profile, Agent::Claude, |o: &mut SessionOptions| (&mut o.model, &mut o.effort))),
+            )}
+            {effort_row(
+                "Reasoning effort",
+                "A level the selected model supports, or Default for Claude Code's own.",
+                options.effort.clone(),
+                efforts,
+                edits.of(|o, value: String| o.effort = value),
+            )}
             SettingRow { label: "Permission mode", hint: "How they ask before they act.",
                 Select { label: "Permission mode", value: options.permission_mode,
                     choices: choices_of(MODES),

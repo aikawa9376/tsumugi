@@ -168,6 +168,24 @@ row clicked is opened, but for one with rows under it, which a click folds or
 unfolds: a worktree too, which a key opens once it is unfolded. A file opened from the tree opens by its kind, in a
 viewer or in Neovim ([viewers](#viewers)).
 
+## Choosing a model and effort
+
+Wherever a session, a worker, a leader, a bot or an attempt is given a model
+(a draft and the empty window, a bot, a new task, a local issue and its
+attempts, and the Leader, worker tier, Suggestions and Agents pages of the
+settings), the model is chosen in a field that filters as it is typed. It
+matches the model's id, name and description, lists the models its profile's
+provider reports, and offers Default first, which leaves the choice to the
+agent. The arrow keys move through the list, Enter chooses and Escape closes
+it. Until the provider has answered, or for a model it does not list, the text
+typed is used as it is, and a model already chosen that the list lacks stays
+chosen. Changing the profile lists that profile's models.
+
+Beside it, a reasoning effort is chosen from the efforts the chosen model
+takes, with Default, which leaves the choice to the profile, first. An agent
+with no effort option of its own, such as OpenCode, Cursor or a command agent,
+shows none. Changing the model clears an effort it does not take.
+
 ## Closing
 
 Closing a window or a tab only hides what it shows: sessions and terminals run
@@ -549,6 +567,14 @@ by its key, its close button or a click outside it.
 
 ## Tests
 
+- a model is found by any part of its id, name or description, in any order of
+  the words typed
+- the model list always offers Default first, and offers text it does not list
+  as typed
+- the arrow keys stay inside the model list
+- an effort is offered only from the efforts of the profile's model, and
+  an agent without any offers none
+- changing the model clears an effort it does not take and keeps one it takes
 - the card shows while the host tells a question and goes when it clears it
 - a session shown in a console is sent its question but not its transcript
 - a question that takes one answer keeps the last option picked

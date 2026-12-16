@@ -733,6 +733,7 @@ async fn start(issue: &tsumugi_model::LocalIssue) -> Result<(), String> {
         agent: context.agent(),
         profile: Some(context.profile),
         model: launch.model,
+        effort: launch.effort,
         name,
         name_given: true,
         prompt,
@@ -769,6 +770,7 @@ fn led_as(launch: TryAs, bot: Option<&tsumugi_model::bot::Bot>) -> TryAs {
         Some(bot) if launch == TryAs::default() => TryAs {
             profile: bot.profile.clone(),
             model: bot.model.clone(),
+            effort: bot.effort.clone(),
         },
         _ => launch,
     }
@@ -1036,12 +1038,14 @@ mod tests {
             role: None,
             profile: Some("claude".into()),
             model: Some("opus".into()),
+            effort: None,
             connectors: Vec::new(),
             home: Default::default(),
         };
         let chosen = TryAs {
             profile: Some("codex".into()),
             model: None,
+            effort: None,
         };
         assert_eq!(
             led_as(TryAs::default(), Some(&bot)).model.as_deref(),

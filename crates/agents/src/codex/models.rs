@@ -1,7 +1,7 @@
 use serde_json::Value;
 use std::path::Path;
 use std::time::Duration;
-use tsumugi_model::ProviderModel;
+use tsumugi_model::{Agent, ProviderModel, agent_efforts};
 
 /// The models of one `model/list` page. A list that continues on another
 /// page is not the whole list, and checking against part of it would refuse
@@ -24,11 +24,32 @@ fn models(result: &Value) -> Option<Vec<ProviderModel>> {
                         .map(Into::into),
                     name: m["displayName"].as_str().unwrap_or(&id).to_string(),
                     description: text(&m["description"]),
+                    efforts: efforts(m),
+                    default_effort: m["defaultReasoningEffort"]
+                        .as_str()
+                        .filter(|e| !e.is_empty())
+                        .map(Into::into),
                     id,
                 })
             })
             .collect(),
     )
+}
+
+/// The reasoning efforts a listed model takes; what Codex accepts when the
+/// list does not say.
+fn efforts(model: &Value) -> Vec<String> {
+    let Some(listed) = model["supportedReasoningEfforts"].as_array() else {
+        return agent_efforts(Agent::Codex)
+            .iter()
+            .map(|e| e.to_string())
+            .collect();
+    };
+    listed
+        .iter()
+        .filter_map(|e| e["reasoningEffort"].as_str().filter(|e| !e.is_empty()))
+        .map(String::from)
+        .collect()
 }
 
 /// Ask the installed Codex which models it accepts without starting a thread or turn.
@@ -49,7 +70,9 @@ mod tests {
     #[test]
     fn each_listed_model_keeps_its_id_name_and_the_model_it_stands_for() {
         let got = models(&json!({"data": [
-            {"id": "gpt-6-sol", "model": "gpt-6-sol", "displayName": "GPT-6-Sol", "description": "Frontier"},
+            {"id": "gpt-6-sol", "model": "gpt-6-sol", "displayName": "GPT-6-Sol", "description": "Frontier",
+             "defaultReasoningEffort": "medium",
+             "supportedReasoningEfforts": [{"reasoningEffort": "low"}, {"reasoningEffort": "ultra"}]},
             {"id": "fast", "model": "gpt-6-luna"},
             {"id": "", "model": "nameless"},
         ], "nextCursor": null}))
@@ -62,12 +85,18 @@ mod tests {
                     resolved: None,
                     name: "GPT-6-Sol".into(),
                     description: "Frontier".into(),
+                    efforts: vec!["low".into(), "ultra".into()],
+                    default_effort: Some("medium".into()),
                 },
                 ProviderModel {
                     id: "fast".into(),
                     resolved: Some("gpt-6-luna".into()),
                     name: "fast".into(),
                     description: String::new(),
+                    efforts: ["low", "medium", "high", "xhigh"]
+                        .map(String::from)
+                        .to_vec(),
+                    default_effort: None,
                 },
             ]
         );

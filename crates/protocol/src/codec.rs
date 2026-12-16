@@ -884,6 +884,7 @@ mod tests {
             role: Some("reviewer".into()),
             profile: Some("claude".into()),
             model: None,
+            effort: Some("high".into()),
         });
         round_trips(Ask::EditBot {
             was: None,
@@ -893,6 +894,7 @@ mod tests {
             role: None,
             profile: None,
             model: None,
+            effort: None,
         });
         round_trips(Ask::SetBotConnector {
             id: "b1".into(),
@@ -1069,12 +1071,14 @@ mod tests {
             role: None,
             profile: None,
             model: None,
+            effort: None,
             was: Some(crate::BotBasics {
                 name: "Before".into(),
                 description: "Kept".into(),
                 role: Some("reviewer".into()),
                 profile: Some("old-profile".into()),
                 model: Some("old-model".into()),
+                effort: None,
             }),
         };
         round_trips(checked);

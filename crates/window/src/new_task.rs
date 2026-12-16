@@ -9,11 +9,13 @@ use tsumugi_core::overlay::NewTask;
 use tsumugi_core::profiles::{offered_as, startable};
 use tsumugi_model::profile::{AgentProfile, ProfileId};
 use tsumugi_model::project::{TASK_TITLE_CHARS, task_title};
-use tsumugi_model::{Agent, NewLocalIssue, ProfileModels, ProviderModel, SessionId, TryAs};
+use tsumugi_model::{Agent, NewLocalIssue, ProfileModels, SessionId, TryAs};
 use tsumugi_protocol::{Answer, Ask};
 
 use crate::bridge::AppCtx;
-use crate::components::{Button, Dialog};
+use crate::components::{
+    Button, Dialog, EffortSelect, ModelPicker, effort_choices, kept_effort, models_of,
+};
 
 #[component]
 pub(crate) fn NewTaskSheet() -> Element {
@@ -86,7 +88,7 @@ fn Sheet(asked: NewTask) -> Element {
             }),
         ),
         busy(),
-        field_key,
+        (field_key, close),
     );
     let (worker, worker_fields) = launch_fields(
         ("Worker", "new-task-worker"),
@@ -101,7 +103,7 @@ fn Sheet(asked: NewTask) -> Element {
             }),
         ),
         busy(),
-        field_key,
+        (field_key, close),
     );
     let attached = asked.attached.clone();
     let keep = {
@@ -236,8 +238,11 @@ pub(crate) fn bot_field(
 pub(crate) struct LaunchPick {
     profile: Option<ProfileId>,
     model: Option<(ProfileId, String)>,
+    effort: Option<String>,
 }
 
+/// The Agent, Model and Effort of a launch, chosen in a group of fields:
+/// `escape` is told an Escape that closes what the fields are in.
 pub(crate) fn launch_fields<'a>(
     (role, prefix): (&str, &str),
     profiles: impl Iterator<Item = &'a AgentProfile> + Clone,
@@ -245,50 +250,70 @@ pub(crate) fn launch_fields<'a>(
     catalog: &[ProfileModels],
     (picked, onpick): (LaunchPick, EventHandler<LaunchPick>),
     busy: bool,
-    field_key: impl Fn(Event<KeyboardData>) + Copy + 'static,
+    (field_key, escape): (
+        impl Fn(Event<KeyboardData>) + Copy + 'static,
+        impl Fn() + Copy + 'static,
+    ),
 ) -> (TryAs, Element) {
     let chosen = profiles
         .clone()
         .find(|p| Some(&p.id) == picked.profile.as_ref());
     let effective = chosen.unwrap_or(default);
-    let models = catalog
-        .iter()
-        .find(|p| p.profile == effective.id && p.agent == effective.agent())
-        .and_then(|p| p.models.as_deref())
-        .unwrap_or_default();
-    let launch = launch_selection(
-        chosen.map(|p| &p.id),
-        &effective.id,
-        picked.model.as_ref(),
-        models,
-    );
+    let models = models_of(catalog, &effective.id, Some(effective.agent()));
+    let launch = launch_selection(chosen.map(|p| &p.id), effective, &picked, models, catalog);
     let chosen_profile = chosen.map(|p| p.id.as_str()).unwrap_or_default();
     let chosen_model = launch.model.as_deref().unwrap_or_default();
-    let model_profile = effective.id.clone();
+    let chosen_effort = launch.effort.clone().unwrap_or_default();
+    let efforts = effort_choices(catalog, &effective.id, effective.agent(), chosen_model);
+    let (model_profile, agent) = (effective.id.clone(), effective.agent());
+    let (model_catalog, model_picked) = (catalog.to_vec(), picked.clone());
+    let effort_picked = picked.clone();
     let fields = rsx! {
         div { class: "launch-form new-task-launch", role: "group", aria_labelledby: "{prefix}",
             h3 { class: "new-task-role", id: "{prefix}", "{role}" }
             label { r#for: "{prefix}-agent", "Agent" }
             select { id: "{prefix}-agent", disabled: busy, onkeydown: field_key,
                 value: "{chosen_profile}",
-                onchange: move |e| onpick.call(LaunchPick { profile: e.value().parse().ok(), model: None }),
+                onchange: move |e| onpick.call(LaunchPick { profile: e.value().parse().ok(), ..Default::default() }),
                 option { value: "", selected: chosen_profile.is_empty(), "Default" }
                 for p in profiles {
                     option { key: "{p.id}", value: "{p.id}", selected: p.id.as_str() == chosen_profile, "{offered_as(p)}" }
                 }
             }
             label { r#for: "{prefix}-model", "Model" }
-            select { id: "{prefix}-model", disabled: busy, onkeydown: field_key,
-                value: "{chosen_model}",
-                onchange: move |e| {
-                    let value = e.value();
-                    let mut next = picked.clone();
-                    next.model = (!value.is_empty()).then(|| (model_profile.clone(), value));
+            ModelPicker {
+                id: "{prefix}-model",
+                aria_label: "{role} model",
+                disabled: busy,
+                value: chosen_model.to_owned(),
+                models: models.to_vec(),
+                onescape: move |_| escape(),
+                onchange: move |value: String| {
+                    let mut next = model_picked.clone();
+                    next.model = (!value.is_empty()).then(|| (model_profile.clone(), value.clone()));
+                    next.effort = next
+                        .effort
+                        .take()
+                        .map(|effort| kept_effort(&model_catalog, &model_profile, agent, &value, &effort))
+                        .filter(|effort| !effort.is_empty());
                     onpick.call(next);
                 },
-                option { value: "", selected: chosen_model.is_empty(), "Default" }
-                for m in models {
-                    option { key: "{m.id}", value: "{m.id}", selected: m.id == chosen_model, "{m.name}" }
+            }
+            if !efforts.is_empty() || !chosen_effort.is_empty() {
+                label { r#for: "{prefix}-effort", "Effort" }
+                div { onkeydown: field_key,
+                    EffortSelect {
+                        id: "{prefix}-effort",
+                        label: "{role} effort",
+                        disabled: busy,
+                        value: chosen_effort,
+                        choices: efforts,
+                        onchange: move |value: String| {
+                            let mut next = effort_picked.clone();
+                            next.effort = (!value.is_empty()).then_some(value);
+                            onpick.call(next);
+                        },
+                    }
                 }
             }
         }
@@ -296,53 +321,119 @@ pub(crate) fn launch_fields<'a>(
     (launch, fields)
 }
 
+/// What a group of fields starts: the model and effort chosen when they
+/// are still the ones of `effective`, the profile that has them listed, and
+/// the model one the profile lists, or any while its provider has listed
+/// none.
 fn launch_selection(
     chosen: Option<&ProfileId>,
-    effective: &ProfileId,
-    model: Option<&(ProfileId, String)>,
-    models: &[ProviderModel],
+    effective: &AgentProfile,
+    picked: &LaunchPick,
+    models: &[tsumugi_model::ProviderModel],
+    catalog: &[ProfileModels],
 ) -> TryAs {
-    let model = model
-        .filter(|(profile, id)| profile == effective && models.iter().any(|m| &m.id == id))
+    let model = picked
+        .model
+        .as_ref()
+        .filter(|(profile, id)| {
+            *profile == effective.id && (models.is_empty() || models.iter().any(|m| &m.id == id))
+        })
         .map(|(_, id)| id.clone());
+    let effort = picked
+        .effort
+        .as_deref()
+        .map(str::trim)
+        .filter(|effort| !effort.is_empty())
+        .filter(|effort| {
+            let model = model.as_deref().unwrap_or_default();
+            kept_effort(catalog, &effective.id, effective.agent(), model, effort) == *effort
+        })
+        .map(str::to_owned);
     TryAs {
         profile: chosen
-            .or(model.as_ref().map(|_| effective))
+            .or(model.as_ref().map(|_| &effective.id))
             .map(ToString::to_string),
         model,
+        effort,
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use tsumugi_model::ProviderModel;
+
+    fn pick(model: Option<(&str, &str)>, effort: Option<&str>) -> LaunchPick {
+        LaunchPick {
+            profile: None,
+            model: model.map(|(profile, id)| (profile.parse().unwrap(), id.to_owned())),
+            effort: effort.map(str::to_owned),
+        }
+    }
+
+    fn profile_of(id: &str, agent: Agent) -> AgentProfile {
+        AgentProfile {
+            id: id.parse().unwrap(),
+            ..AgentProfile::builtin(agent)
+        }
+    }
 
     #[test]
     fn choosing_a_model_with_default_agent_keeps_the_profile_that_offered_it() {
-        let profile = "review".parse().unwrap();
-        let picked = (profile, "shared".to_owned());
+        let profile = profile_of("review", Agent::Codex);
+        let picked = pick(Some(("review", "shared")), None);
         let models = [ProviderModel {
             id: "shared".into(),
             name: "Shared model".into(),
-            description: String::new(),
-            resolved: None,
+            ..Default::default()
         }];
         assert_eq!(
-            launch_selection(None, &picked.0, Some(&picked), &models),
+            launch_selection(None, &profile, &picked, &models, &[]),
             TryAs::parse("review:shared").unwrap(),
         );
-        let other = "other".parse().unwrap();
+        let other = profile_of("other", Agent::Codex);
         assert_eq!(
-            launch_selection(None, &other, Some(&picked), &models),
+            launch_selection(None, &other, &picked, &models, &[]),
             TryAs::default(),
         );
+        // A model the provider has not listed yet is the text typed.
         assert_eq!(
-            launch_selection(Some(&picked.0), &picked.0, Some(&picked), &[]),
-            TryAs::parse("review").unwrap(),
+            launch_selection(Some(&profile.id), &profile, &picked, &[], &[]),
+            TryAs::parse("review:shared").unwrap(),
         );
         assert_eq!(
-            launch_selection(None, &picked.0, None, &models),
+            launch_selection(None, &profile, &LaunchPick::default(), &models, &[]),
             TryAs::default(),
         );
+    }
+
+    #[test]
+    fn an_effort_goes_with_the_launch_only_while_the_model_takes_it() {
+        let profile = profile_of("claude", Agent::Claude);
+        let listed = |id: &str, efforts: &[&str]| ProviderModel {
+            id: id.into(),
+            name: id.into(),
+            efforts: efforts.iter().map(|e| e.to_string()).collect(),
+            ..Default::default()
+        };
+        let models = vec![listed("opus", &["high"]), listed("haiku", &[])];
+        let catalog = [ProfileModels {
+            profile: profile.id.clone(),
+            agent: Agent::Claude,
+            home: None,
+            default: true,
+            models: Some(models.clone()),
+        }];
+        let tried = |model: &str| {
+            launch_selection(
+                None,
+                &profile,
+                &pick(Some(("claude", model)), Some("high")),
+                &models,
+                &catalog,
+            )
+        };
+        assert_eq!(tried("opus").effort.as_deref(), Some("high"));
+        assert_eq!(tried("haiku").effort, None);
     }
 }

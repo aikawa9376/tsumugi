@@ -2270,6 +2270,7 @@ async fn a_tier_whose_model_its_profile_does_not_list_fails_rather_than_starting
                 resolved: None,
                 name: "Haiku".into(),
                 description: String::new(),
+                ..Default::default()
             }],
         );
     }
@@ -2327,6 +2328,28 @@ fn a_tier_is_started_by_the_profile_and_model_the_settings_give_it() {
     assert_eq!(heavy.model.as_deref(), Some("gpt-5"));
     let plain = with_tier(&settings, plain_start(Path::new("/r"))).unwrap();
     assert_eq!((plain.profile, plain.model), (None, None));
+}
+
+#[test]
+fn a_tier_starts_at_its_effort_unless_the_start_names_one() {
+    let settings = Settings::parse(
+        "[worker_tiers.light]\nmodel = 'haiku'\neffort = 'low'\n[worker_tiers.heavy]\nmodel = 'opus'\n",
+    )
+    .unwrap();
+    assert_eq!(
+        with_tier(&settings, tiered("light"))
+            .unwrap()
+            .effort
+            .as_deref(),
+        Some("low")
+    );
+    assert_eq!(with_tier(&settings, tiered("heavy")).unwrap().effort, None);
+    let mut named = tiered("light");
+    named.effort = Some("max".into());
+    assert_eq!(
+        with_tier(&settings, named).unwrap().effort.as_deref(),
+        Some("max")
+    );
 }
 
 #[test]
@@ -3053,6 +3076,20 @@ fn a_worker_naming_no_launch_gets_the_task_s_worker_launch() {
     assert_eq!(start.model.as_deref(), Some("opus"));
     assert_eq!(start.agent, None);
     assert!(start.tier.is_none());
+}
+
+#[test]
+fn a_worker_runs_at_the_task_s_worker_effort_unless_it_names_one() {
+    let worker = tsumugi_model::TryAs {
+        effort: Some("xhigh".into()),
+        ..tsumugi_model::TryAs::parse("claude:opus").unwrap()
+    };
+    let mut start = supervised_start(json!({}));
+    with_task_worker(&mut start, "/task".into(), &worker).unwrap();
+    assert_eq!(start.effort.as_deref(), Some("xhigh"));
+    let mut start = supervised_start(json!({"effort": "low"}));
+    with_task_worker(&mut start, "/task".into(), &worker).unwrap();
+    assert_eq!(start.effort.as_deref(), Some("low"));
 }
 
 #[test]

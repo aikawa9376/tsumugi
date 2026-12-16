@@ -3,7 +3,7 @@
 use std::path::Path;
 use std::time::Duration;
 
-use tsumugi_model::ProviderModel;
+use tsumugi_model::{Agent, ProviderModel, agent_efforts};
 
 /// Parse the lines `agy models` prints into provider models.
 /// `agy models` writes spinner updates terminated by `\r` before each real
@@ -28,6 +28,13 @@ pub(super) fn parse(out: &str) -> Vec<ProviderModel> {
             resolved: None,
             name: name.to_string(),
             description: String::new(),
+            // `agy models` says nothing of effort; `--effort` takes these for
+            // any model.
+            efforts: agent_efforts(Agent::Antigravity)
+                .iter()
+                .map(|e| e.to_string())
+                .collect(),
+            default_effort: None,
         });
     }
     models
@@ -76,28 +83,21 @@ mod tests {
     #[test]
     fn spinner_frames_are_stripped_and_model_ids_with_display_names_are_parsed() {
         let out = "\r⠋ Fetching available models...\r⠙ Fetching available models...\r                                        \rgemini-4-neon-high             Gemini 4 Neon (High)\nclaude-sonnet-5-5-high         Claude Sonnet 5.5 (High)\ngpt-oss-120b-medium            GPT-OSS 120B (Medium)\n";
+        let got = parse(out);
         assert_eq!(
-            parse(out),
-            vec![
-                ProviderModel {
-                    id: "gemini-4-neon-high".into(),
-                    resolved: None,
-                    name: "Gemini 4 Neon (High)".into(),
-                    description: String::new(),
-                },
-                ProviderModel {
-                    id: "claude-sonnet-5-5-high".into(),
-                    resolved: None,
-                    name: "Claude Sonnet 5.5 (High)".into(),
-                    description: String::new(),
-                },
-                ProviderModel {
-                    id: "gpt-oss-120b-medium".into(),
-                    resolved: None,
-                    name: "GPT-OSS 120B (Medium)".into(),
-                    description: String::new(),
-                },
+            got.iter()
+                .map(|m| (m.id.as_str(), m.name.as_str()))
+                .collect::<Vec<_>>(),
+            [
+                ("gemini-4-neon-high", "Gemini 4 Neon (High)"),
+                ("claude-sonnet-5-5-high", "Claude Sonnet 5.5 (High)"),
+                ("gpt-oss-120b-medium", "GPT-OSS 120B (Medium)"),
             ]
+        );
+        // `agy models` names no efforts, so each takes what `--effort` does.
+        assert_eq!(
+            got[0].efforts,
+            ["none", "low", "medium", "high", "xhigh", "max"]
         );
     }
 

@@ -89,7 +89,9 @@ settings say which profile and model each is. A tier that is not defined, names
 a profile that does not exist or a model its profile does not list fails the
 start, naming what is wrong; no other model is started instead. A tier replaces
 the agent, profile and model of a start, so naming both is refused. The leader's
-own session starts from `[leader]`'s profile and model.
+own session starts from `[leader]`'s profile and model. A tier may also say a
+reasoning effort, which a start's own `effort` replaces; the profile's own when
+neither does.
 
 ## Handing issues over
 
@@ -114,6 +116,8 @@ first, so a question is seen before work in hand.
 
 ## Tests
 
+- a tier's effort is given to the worker it starts, and an effort named beside
+  the tier wins
 - the leader's instructions choose a gated draft handoff for a repository
   opted in to pull requests and name the user actions that follow it
 - repositories that finish by merging still use the merge discretion

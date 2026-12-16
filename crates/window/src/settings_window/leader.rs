@@ -4,14 +4,17 @@
 use dioxus::prelude::*;
 use tsumugi_core::settings::{Act, Discretion, Tier, WorkerTier};
 use tsumugi_model::profile::{AgentProfile, ProfileId};
-use tsumugi_model::{ProfileModels, ProviderModel};
+use tsumugi_model::{Agent, ProfileModels, ProviderModel};
 
 use super::{Change, set_number};
-use crate::components::{NumberField, Select, SettingGroup, SettingRow, TextField, Toggle};
+use crate::components::{
+    EffortSelect, ModelPicker, NumberField, Select, SettingGroup, SettingRow, TextField, Toggle,
+    effort_choices, kept_effort, models_of,
+};
 use crate::settings::Settings;
 
 /// The tier as the settings hold it with `edit` made of it; a tier left with
-/// neither a profile nor a model is not defined.
+/// no profile, model or effort is not defined.
 fn edited_tier(
     tier: Option<&WorkerTier>,
     edit: impl FnOnce(&mut WorkerTier),
@@ -19,7 +22,8 @@ fn edited_tier(
     let mut next = tier.cloned().unwrap_or_default();
     edit(&mut next);
     next.model = next.model.trim().to_string();
-    (next.profile.is_some() || !next.model.is_empty()).then_some(next)
+    next.effort = next.effort.trim().to_string();
+    (next.profile.is_some() || !next.model.is_empty() || !next.effort.is_empty()).then_some(next)
 }
 
 fn tier_mut(settings: &mut Settings, tier: Tier) -> &mut Option<WorkerTier> {
@@ -45,16 +49,6 @@ pub(super) fn profile_choices(profiles: &[AgentProfile]) -> Vec<(String, String)
         .collect()
 }
 
-pub(super) fn model_choices(models: &[ProviderModel]) -> Vec<(String, String)> {
-    std::iter::once((String::new(), "Default".into()))
-        .chain(
-            models
-                .iter()
-                .map(|model| (model.id.clone(), model.name.clone())),
-        )
-        .collect()
-}
-
 pub(super) fn catalog_models<'a>(
     catalog: &'a [ProfileModels],
     profiles: &[AgentProfile],
@@ -64,11 +58,21 @@ pub(super) fn catalog_models<'a>(
         .iter()
         .find(|candidate| &candidate.id == profile)
         .map(AgentProfile::agent);
-    catalog
-        .iter()
-        .find(|entry| &entry.profile == profile && agent.is_none_or(|agent| entry.agent == agent))
-        .and_then(|entry| entry.models.as_deref())
-        .unwrap_or_default()
+    models_of(catalog, profile, agent)
+}
+
+/// The tier with the model `model`, which clears the effort the model does
+/// not take, the model being one of `profile`, the one it starts from.
+fn edited_tier_model(
+    tier: Option<&WorkerTier>,
+    catalog: &[ProfileModels],
+    (profile, agent): (&ProfileId, Agent),
+    model: String,
+) -> Option<WorkerTier> {
+    edited_tier(tier, |tier| {
+        tier.effort = kept_effort(catalog, profile, agent, &model, &tier.effort);
+        tier.model = model;
+    })
 }
 
 fn edited_tier_profile(
@@ -78,6 +82,7 @@ fn edited_tier_profile(
     edited_tier(tier, |tier| {
         tier.profile = profile;
         tier.model.clear();
+        tier.effort.clear();
     })
 }
 
@@ -125,12 +130,12 @@ pub(super) fn LeaderPane(
                 }
             }
             SettingRow { label: "Model", hint: "The model the leader's own session starts; empty for its agent's default.",
-                Select {
-                    label: "Leader model",
+                ModelPicker {
+                    class: "settings-command",
+                    aria_label: "Leader model",
                     value: "{now.leader.model}",
-                    choices: model_choices(leader_models),
-                    onchange: move |event| {
-                        let model = event;
+                    models: leader_models.to_vec(),
+                    onchange: move |model: String| {
                         change(Box::new(move |s: &mut Settings| s.leader.model = model));
                     },
                 }
@@ -201,6 +206,10 @@ fn WorkerTierRow(
         .unwrap_or_default();
     let effective_profile = current.profile.as_ref().unwrap_or(&default).clone();
     let models = catalog_models(&catalog, &profiles, &effective_profile);
+    let agent = profiles
+        .iter()
+        .find(|p| p.id == effective_profile)
+        .map_or(Agent::Generic, AgentProfile::agent);
     rsx! {
         SettingRow {
             label: tier.name().to_string(),
@@ -221,13 +230,29 @@ fn WorkerTierRow(
                     }));
                 }
             }
-            Select {
-                label: format!("{} model", tier.name()),
+            ModelPicker {
+                class: "settings-command",
+                aria_label: format!("{} model", tier.name()),
                 value: current.model.clone(),
-                choices: model_choices(models),
-                onchange: move |value| {
+                models: models.to_vec(),
+                onchange: {
+                    let (catalog, profile) = (catalog.clone(), effective_profile.clone());
+                    move |value: String| {
+                        let (catalog, profile) = (catalog.clone(), profile.clone());
+                        change(Box::new(move |s: &mut Settings| {
+                            let next = edited_tier_model(tier_mut(s, tier).as_ref(), &catalog, (&profile, agent), value);
+                            *tier_mut(s, tier) = next;
+                        }));
+                    }
+                },
+            }
+            EffortSelect {
+                label: format!("{} effort", tier.name()),
+                value: current.effort.clone(),
+                choices: effort_choices(&catalog, &effective_profile, agent, &current.model),
+                onchange: move |value: String| {
                     change(Box::new(move |s: &mut Settings| {
-                        let next = edited_tier(tier_mut(s, tier).as_ref(), |t| t.model = value);
+                        let next = edited_tier(tier_mut(s, tier).as_ref(), |t| t.effort = value);
                         *tier_mut(s, tier) = next;
                     }));
                 }
@@ -266,31 +291,59 @@ mod tests {
         let tier = WorkerTier {
             profile: Some(old),
             model: "custom-model".into(),
+            ..Default::default()
         };
         assert_eq!(
             edited_tier_profile(Some(&tier), Some(new)),
             Some(WorkerTier {
                 profile: Some("new".parse().unwrap()),
-                model: String::new()
+                ..Default::default()
             })
         );
     }
 
     #[test]
-    fn model_choices_start_with_default_and_use_catalog_names() {
-        let model = ProviderModel {
-            id: "sonnet".into(),
-            name: "Claude Sonnet".into(),
-            description: String::new(),
-            resolved: None,
+    fn changing_a_tier_model_clears_an_effort_the_model_does_not_take() {
+        let profile: ProfileId = "claude".parse().unwrap();
+        let listed = |id: &str, efforts: &[&str]| ProviderModel {
+            id: id.into(),
+            name: id.into(),
+            efforts: efforts.iter().map(|e| e.to_string()).collect(),
+            ..Default::default()
         };
+        let catalog = [ProfileModels {
+            profile: profile.clone(),
+            agent: tsumugi_model::Agent::Claude,
+            home: None,
+            default: true,
+            models: Some(vec![listed("opus", &["high"]), listed("haiku", &[])]),
+        }];
+        let tier = WorkerTier {
+            profile: Some(profile.clone()),
+            model: "opus".into(),
+            effort: "high".into(),
+        };
+        let kept = edited_tier_model(
+            Some(&tier),
+            &catalog,
+            (&profile, tsumugi_model::Agent::Claude),
+            "opus".into(),
+        )
+        .unwrap();
+        assert_eq!(kept.effort, "high");
+        let cleared = edited_tier_model(
+            Some(&tier),
+            &catalog,
+            (&profile, tsumugi_model::Agent::Claude),
+            "haiku".into(),
+        )
+        .unwrap();
         assert_eq!(
-            model_choices(&[model]),
-            [
-                (String::new(), "Default".into()),
-                ("sonnet".into(), "Claude Sonnet".into())
-            ]
+            (cleared.model.as_str(), cleared.effort.as_str()),
+            ("haiku", "")
         );
+        // An effort alone is a tier: the profile's default model at that effort.
+        assert!(edited_tier(None, |t| t.effort = "low".into()).is_some());
     }
 
     #[test]
@@ -306,6 +359,7 @@ mod tests {
                 name: "Stale".into(),
                 description: String::new(),
                 resolved: None,
+                ..Default::default()
             }]),
         };
         let current = ProfileModels {
@@ -318,6 +372,7 @@ mod tests {
                 name: "Current".into(),
                 description: String::new(),
                 resolved: None,
+                ..Default::default()
             }]),
         };
         let catalog = [stale, current];

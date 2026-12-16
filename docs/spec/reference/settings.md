@@ -361,6 +361,7 @@ Claude Code's model, permission mode and tools denied, for a `claude` profile; w
 | --- | --- | --- | --- |
 | `profiles.claude.confirm_channel_warning` | boolean | `true` | Whether Tsumugi confirms, once a launch, Claude Code's warning about loading development channels when it names Tsumugi's own channel and nothing else; every other dialog is left to you. It applies to sessions launched while it is on. |
 | `profiles.claude.disallowed_tools` | array of strings | `[]` | The tools denied it. |
+| `profiles.claude.effort` | string | `""` | Its reasoning effort, one the selected model supports (`low`, `medium`, `high`, `xhigh` or `max`); empty for Claude Code's own choice. |
 | `profiles.claude.model` | string | `""` | The model it starts with, as Claude Code's `--model` takes it. |
 | `profiles.claude.permission_mode` | string | `""` | Its permission mode, one of `default`, `acceptEdits`, `plan` and `bypassPermissions`. |
 
@@ -460,6 +461,7 @@ via_shell = false
 
 [profiles.claude]
 model = ""
+effort = ""
 permission_mode = ""
 disallowed_tools = []
 confirm_channel_warning = true
@@ -598,6 +600,7 @@ For large or hard tasks.
 
 | Setting | Type | Default | Description |
 | --- | --- | --- | --- |
+| `worker_tiers.heavy.effort` | string | `""` | The reasoning effort it starts at, one that model takes; its profile's own when empty. |
 | `worker_tiers.heavy.model` | string | `""` | The model it starts, one its profile lists; the agent's own default when empty. |
 | `worker_tiers.heavy.profile` | string |  | The profile it starts from, by id; the profile new sessions start from when left out. |
 
@@ -607,6 +610,7 @@ For small tasks.
 
 | Setting | Type | Default | Description |
 | --- | --- | --- | --- |
+| `worker_tiers.light.effort` | string | `""` | The reasoning effort it starts at, one that model takes; its profile's own when empty. |
 | `worker_tiers.light.model` | string | `""` | The model it starts, one its profile lists; the agent's own default when empty. |
 | `worker_tiers.light.profile` | string |  | The profile it starts from, by id; the profile new sessions start from when left out. |
 
@@ -616,6 +620,7 @@ For tasks of ordinary size.
 
 | Setting | Type | Default | Description |
 | --- | --- | --- | --- |
+| `worker_tiers.standard.effort` | string | `""` | The reasoning effort it starts at, one that model takes; its profile's own when empty. |
 | `worker_tiers.standard.model` | string | `""` | The model it starts, one its profile lists; the agent's own default when empty. |
 | `worker_tiers.standard.profile` | string |  | The profile it starts from, by id; the profile new sessions start from when left out. |
 

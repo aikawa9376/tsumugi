@@ -21,6 +21,8 @@ pub struct BotBasics {
     pub role: Option<String>,
     pub profile: Option<String>,
     pub model: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub effort: Option<String>,
 }
 
 impl From<&tsumugi_model::bot::Bot> for BotBasics {
@@ -31,6 +33,7 @@ impl From<&tsumugi_model::bot::Bot> for BotBasics {
             role: bot.role.clone(),
             profile: bot.profile.clone(),
             model: bot.model.clone(),
+            effort: bot.effort.clone(),
         }
     }
 }
@@ -304,6 +307,8 @@ pub enum Ask {
         profile: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         model: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        effort: Option<String>,
     },
     /// Name, describe and launch the bot of `id` anew; no profile or model
     /// is the default.
@@ -318,6 +323,8 @@ pub enum Ask {
         profile: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         model: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        effort: Option<String>,
         /// The fields as read when the editor opened.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         was: Option<BotBasics>,
@@ -1051,6 +1058,9 @@ pub struct SessionStart {
     /// Made from a draft, whose place may be the scratch folder.
     pub draft: bool,
     pub model: Option<String>,
+    /// The reasoning effort it starts at; its profile's own when none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub effort: Option<String>,
     pub permissions: AgentPermissions,
     pub prompt: String,
     pub images: Vec<PathBuf>,

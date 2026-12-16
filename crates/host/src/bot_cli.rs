@@ -11,7 +11,7 @@ use crate::delegation::Error;
 use crate::delegation::store::BotChange;
 use crate::watch::Watched;
 
-const USAGE: &str = "usage: tsumugi bot <list | roles | show <bot> | create --name <name> [--description <text>] [--role <role>] [--profile <profile>] [--model <model>] | edit <bot> [--name <name>] [--description <text>] [--role <role> | --no-role] [--profile <profile> | --default-profile] [--model <model> | --default-model] | delete <bot> | chat <bot> [--new] | tidy <bot> [--last | --on | --off | --new-chat | --keep-chat] | prompt <bot-id> [--slack-reply] | reply-draft <bot-id> --session <session-id> --reference <reference> [--slack-reply] | refresh-pull-request <bot-id> --url <pull-request-url> | connector …> --project <project> [--json] [--instance <name>]";
+const USAGE: &str = "usage: tsumugi bot <list | roles | show <bot> | create --name <name> [--description <text>] [--role <role>] [--profile <profile>] [--model <model>] [--effort <effort>] | edit <bot> [--name <name>] [--description <text>] [--role <role> | --no-role] [--profile <profile> | --default-profile] [--model <model> | --default-model] [--effort <effort> | --default-effort] | delete <bot> | chat <bot> [--new] | tidy <bot> [--last | --on | --off | --new-chat | --keep-chat] | prompt <bot-id> [--slack-reply] | reply-draft <bot-id> --session <session-id> --reference <reference> [--slack-reply] | refresh-pull-request <bot-id> --url <pull-request-url> | connector …> --project <project> [--json] [--instance <name>]";
 
 #[derive(Debug, PartialEq, Eq)]
 struct Asked {
@@ -31,6 +31,7 @@ enum What {
         role: Option<String>,
         profile: Option<String>,
         model: Option<String>,
+        effort: Option<String>,
     },
     Edit(String, BotChange),
     Delete(String),
@@ -83,6 +84,7 @@ fn parse(args: &[String]) -> Option<Asked> {
     let (mut name, mut description) = (None, None);
     let mut role: Option<Option<String>> = None;
     let (mut profile, mut model): (Option<Option<String>>, Option<Option<String>>) = (None, None);
+    let mut effort: Option<Option<String>> = None;
     let mut words: Vec<String> = Vec::new();
     while let Some((word, after)) = rest.split_first() {
         rest = after;
@@ -107,6 +109,8 @@ fn parse(args: &[String]) -> Option<Asked> {
                 profile = Some(Some(value()?));
             }
             ("create" | "edit", "--model") if model.is_none() => model = Some(Some(value()?)),
+            ("create" | "edit", "--effort") if effort.is_none() => effort = Some(Some(value()?)),
+            ("edit", "--default-effort") if effort.is_none() => effort = Some(None),
             ("edit", "--default-profile") if profile.is_none() => profile = Some(None),
             ("edit", "--default-model") if model.is_none() => model = Some(None),
             ("chat", "--new") if !fresh => fresh = true,
@@ -134,13 +138,15 @@ fn parse(args: &[String]) -> Option<Asked> {
             role: role.flatten(),
             profile: profile.flatten(),
             model: model.flatten(),
+            effort: effort.flatten(),
         },
         ("edit", [bot])
             if name.is_some()
                 || description.is_some()
                 || role.is_some()
                 || profile.is_some()
-                || model.is_some() =>
+                || model.is_some()
+                || effort.is_some() =>
         {
             What::Edit(
                 bot.clone(),
@@ -150,6 +156,7 @@ fn parse(args: &[String]) -> Option<Asked> {
                     role,
                     profile,
                     model,
+                    effort,
                 },
             )
         }
@@ -371,6 +378,7 @@ async fn carry_out(
             role,
             profile,
             model,
+            effort,
         } => Shown::One(
             bots::create(
                 watched,
@@ -381,6 +389,7 @@ async fn carry_out(
                 role,
                 profile,
                 model,
+                effort,
             )
             .await?,
         ),
@@ -654,7 +663,8 @@ mod tests {
                 description: None,
                 role: None,
                 profile: Some("claude".into()),
-                model: Some("opus".into())
+                model: Some("opus".into()),
+                effort: None
             })
         );
         assert_eq!(asked(&["create", "--project", "ec"]), None);
@@ -729,6 +739,48 @@ mod tests {
     }
 
     #[test]
+    fn a_bot_s_effort_is_set_or_returned_to_the_default_from_the_command_line() {
+        let create = asked(&[
+            "create",
+            "--project",
+            "ec",
+            "--name",
+            "R",
+            "--effort",
+            "high",
+        ]);
+        assert!(matches!(
+            create,
+            Some(What::Create { effort: Some(ref e), .. }) if e == "high"
+        ));
+        let change = |flag: &[&str]| {
+            let mut words = vec!["edit", "rev", "--project", "ec"];
+            words.extend(flag);
+            asked(&words)
+        };
+        assert_eq!(
+            change(&["--effort", "max"]),
+            Some(What::Edit(
+                "rev".into(),
+                BotChange {
+                    effort: Some(Some("max".into())),
+                    ..Default::default()
+                }
+            ))
+        );
+        assert_eq!(
+            change(&["--default-effort"]),
+            Some(What::Edit(
+                "rev".into(),
+                BotChange {
+                    effort: Some(None),
+                    ..Default::default()
+                }
+            ))
+        );
+    }
+
+    #[test]
     fn a_bot_is_made_and_changed_with_a_role_from_the_command_line() {
         assert_eq!(asked(&["roles", "--project", "ec"]), Some(What::Roles));
         assert_eq!(
@@ -747,6 +799,7 @@ mod tests {
                 role: Some("reviewer".into()),
                 profile: None,
                 model: None,
+                effort: None,
             })
         );
         assert_eq!(
@@ -790,6 +843,7 @@ mod tests {
             connectors: Vec::new(),
             profile: None,
             model: None,
+            effort: None,
             home: "/h".into(),
         };
         assert_eq!(
@@ -814,6 +868,7 @@ mod tests {
             role: None,
             profile: Some("claude".into()),
             model: Some("opus".into()),
+            effort: None,
             connectors: Vec::new(),
             home: "/data/projects/p1/bots/0123456789abcdef".into(),
         };
@@ -879,6 +934,7 @@ mod tests {
             description: String::new(),
             profile: None,
             model: None,
+            effort: None,
             role: None,
             connectors: Vec::new(),
             home: "/h".into(),
@@ -925,6 +981,7 @@ mod tests {
             description: String::new(),
             profile: None,
             model: None,
+            effort: None,
             role: None,
             connectors: Vec::new(),
             home: "/h".into(),

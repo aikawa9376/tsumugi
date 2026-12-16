@@ -136,6 +136,7 @@ async fn start_one(
         agent: context.agent(),
         profile: Some(context.profile),
         model: attempt.tried_as.model.clone(),
+        effort: attempt.tried_as.effort.clone(),
         name,
         name_given: true,
         prompt,

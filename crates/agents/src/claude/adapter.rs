@@ -291,6 +291,7 @@ impl ConversationReader for ClaudeConversation {
 fn options(sessions: &SessionOptions) -> super::Options {
     super::Options {
         model: sessions.model.trim().to_string(),
+        effort: sessions.effort.trim().to_string(),
         permission_mode: sessions.permission_mode.trim().to_string(),
         disallowed_tools: sessions
             .disallowed_tools

@@ -14,3 +14,13 @@ kbd { font-family: var(--mono); font-size: var(--ui-font-tiny); color: var(--kbd
 .settings-banner { flex: none; max-height: 30vh; overflow: auto; padding: 12px; white-space: pre-wrap; user-select: text; }
 .settings-banner.wait { color: var(--wait); }
 .settings-banner.fail { color: var(--fail); }
+/* The field that chooses a model by typing part of its name, and its list. */
+.model-picker { position: relative; min-width: 0; }
+.model-picker > input { width: 100%; }
+.model-picker-list { position: absolute; z-index: 20; left: 0; right: 0; top: calc(100% + 2px); max-height: 240px; overflow-y: auto;
+  padding: 3px; background: var(--raised); border: 1px solid var(--line-strong); border-radius: 6px; box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35); }
+.model-picker-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; padding: 4px 8px; border-radius: 4px; color: var(--text); cursor: default; }
+.model-picker-row.on { background: var(--select); }
+.model-picker-row[aria-selected=true] .model-picker-name { color: var(--run); }
+.model-picker-id { font-family: var(--mono); font-size: var(--ui-font-small); color: var(--text-3); }
+.model-picker-description { flex-basis: 100%; font-size: var(--ui-font-small); color: var(--text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

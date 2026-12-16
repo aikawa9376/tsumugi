@@ -614,6 +614,7 @@ fn StartForm(
     let default = settings.profile_of(settings.default_agent());
     let catalog = work.map_or(&[][..], |w| w.profile_models.as_slice());
     let project = issue.project.is_some();
+    let close = move || app.dispatch(Msg::LocalIssuesClose);
     let field_key = move |e: Event<KeyboardData>| {
         e.stop_propagation();
         if crate::keys::of_field(&e).is_some_and(|key| key.key == "Escape") {
@@ -635,7 +636,7 @@ fn StartForm(
             EventHandler::new(move |p| launch_pick.set(p)),
         ),
         busy,
-        field_key,
+        (field_key, close),
     );
     let (worker, worker_fields) = crate::new_task::launch_fields(
         ("Worker", &format!("issue-{}-worker", issue.id)),
@@ -647,7 +648,7 @@ fn StartForm(
             EventHandler::new(move |p| worker_pick.set(p)),
         ),
         busy,
-        field_key,
+        (field_key, close),
     );
     let retry = issue.state != LocalIssueState::Open;
     let bots = issue

@@ -95,6 +95,9 @@ pub(super) fn as_bot(start: &mut protocol::Start, bot: &Bot) -> Result<()> {
         .transpose()
         .map_err(|e| Error::new(Code::Invalid, e.to_string()))?;
     start.model = bot.model.clone();
+    if start.effort.is_none() {
+        start.effort = bot.effort.clone();
+    }
     Ok(())
 }
 
@@ -384,6 +387,7 @@ mod tests {
             role: None,
             profile: Some("codex".into()),
             model: Some("gpt-5".into()),
+            effort: Some("high".into()),
             connectors: Vec::new(),
             home: PathBuf::new(),
         };
@@ -392,6 +396,23 @@ mod tests {
             as_bot(&mut start, &bot).unwrap();
             (start.profile.map(|p| p.to_string()), start.model)
         };
+        let effort = |json: serde_json::Value| {
+            let mut start: protocol::Start = serde_json::from_value(json).unwrap();
+            as_bot(&mut start, &bot).unwrap();
+            start.effort
+        };
+        assert_eq!(
+            effort(serde_json::json!({"prompt": "go"})).as_deref(),
+            Some("high")
+        );
+        assert_eq!(
+            effort(serde_json::json!({"prompt": "go", "effort": "low"})).as_deref(),
+            Some("low")
+        );
+        assert_eq!(
+            effort(serde_json::json!({"prompt": "go", "model": "o3"})),
+            None
+        );
         assert_eq!(
             start(serde_json::json!({"prompt": "go", "bot": "Reviewer"})),
             (Some("codex".into()), Some("gpt-5".into()))
@@ -426,6 +447,7 @@ mod tests {
             role: None,
             profile: None,
             model: None,
+            effort: None,
             connectors: Vec::new(),
             home: "/data/projects/p1/bots/b1".into(),
         };

@@ -7,8 +7,8 @@ use tsumugi_model::profile::AgentProfile;
 use tsumugi_model::{Agent, ProfileModels};
 
 use super::Change;
-use super::leader::{catalog_models, model_choices, profile_choices};
-use crate::components::{Select, SettingGroup, SettingRow, Toggle};
+use super::leader::{catalog_models, profile_choices};
+use crate::components::{ModelPicker, Select, SettingGroup, SettingRow, Toggle};
 use crate::settings::Settings;
 
 /// What switching the model on starts from: the cheapest Claude model of the
@@ -85,10 +85,11 @@ pub(super) fn SuggestionsPane(
                     }
                 }
                 SettingRow { label: "Model", hint: "A small, cheap model: it is run once for each turn that ends.",
-                    Select {
-                        label: "Suggestion model",
+                    ModelPicker {
+                        class: "settings-command",
+                        aria_label: "Suggestion model",
                         value: held.model.clone(),
-                        choices: model_choices(models),
+                        models: models.to_vec(),
                         onchange: move |model: String| {
                             change(Box::new(move |s: &mut Settings| {
                                 if let Some(g) = &mut s.suggestions.generator {

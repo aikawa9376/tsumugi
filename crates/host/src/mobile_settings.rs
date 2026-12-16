@@ -308,7 +308,15 @@ fn apply_profile(settings: &mut Settings, patch: MobileAgentProfilePatch) -> Res
                 options.agent().label()
             ));
         }
+        let kept = profile.options.claude().map(|o| o.effort.clone());
         profile.options = validate_agent_options(options)?;
+        // The phone does not carry a Claude profile's effort, so saving its
+        // other options leaves the one set on the work host.
+        if let (Some(kept), Some(now)) = (kept, profile.options.claude_mut())
+            && now.effort.is_empty()
+        {
+            now.effort = kept;
+        }
     }
     Ok(())
 }
@@ -325,6 +333,7 @@ fn validate_agent_options(options: MobileAgentOptions) -> Result<AgentOptions, S
             }
             Ok(AgentOptions::Claude(SessionOptions {
                 model: o.model.trim().to_string(),
+                effort: o.effort.trim().to_string(),
                 permission_mode: mode,
                 disallowed_tools: clean_list(o.disallowed_tools),
                 read_only: None,
@@ -477,6 +486,7 @@ fn resolve_tier_patch(
                 Ok(Some(Some(WorkerTier {
                     profile: target.profile,
                     model,
+                    effort: String::new(),
                 })))
             }
         }
@@ -639,6 +649,7 @@ mod tests {
                 name: "Claude Haiku".into(),
                 description: String::new(),
                 resolved: None,
+                ..Default::default()
             }]),
         }];
         let snap = snapshot_from(&crate::config::file(&path), &catalog);
@@ -927,6 +938,48 @@ mod tests {
     }
 
     #[test]
+    fn saving_a_claude_profile_from_the_phone_keeps_its_effort() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.toml");
+        let mut s = Settings::default();
+        tsumugi_core::profiles::profile_mut(&mut s, &"claude".parse().unwrap())
+            .unwrap()
+            .options
+            .claude_mut()
+            .unwrap()
+            .effort = "max".into();
+        write_settings(&path, &s);
+        let rev = snapshot_from(&crate::config::file(&path), &[]).revision;
+
+        let patch = MobileSettingsPatch {
+            profiles: vec![MobileAgentProfilePatch {
+                id: "claude".parse().unwrap(),
+                name: None,
+                poll_usage: None,
+                usage_limits: None,
+                options: Some(MobileAgentOptions::Claude(SessionOptions {
+                    model: "opus".into(),
+                    ..Default::default()
+                })),
+            }],
+            ..Default::default()
+        };
+        patch_at(&path, &[], rev, patch, persist_to(&path)).unwrap();
+
+        let saved = settings::read(&crate::config::file(&path)).unwrap();
+        let claude = saved
+            .profiles
+            .iter()
+            .find(|p| p.id.as_str() == "claude")
+            .and_then(|p| p.options.claude().cloned())
+            .unwrap();
+        assert_eq!(
+            (claude.model.as_str(), claude.effort.as_str()),
+            ("opus", "max")
+        );
+    }
+
+    #[test]
     fn emptying_a_worker_tier_removes_its_definition() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("settings.toml");
@@ -934,6 +987,7 @@ mod tests {
         s.worker_tiers.light = Some(WorkerTier {
             profile: Some("claude".parse().unwrap()),
             model: "haiku".into(),
+            effort: String::new(),
         });
         write_settings(&path, &s);
         let rev = snapshot_from(&crate::config::file(&path), &[]).revision;

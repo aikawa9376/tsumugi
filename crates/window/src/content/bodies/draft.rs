@@ -16,7 +16,10 @@ use dioxus::prelude::*;
 use super::super::short;
 use crate::actions::Action;
 use crate::bridge::AppCtx;
-use crate::components::{Button, EmptyState, Keys, Legend, LegendRow};
+use crate::components::{
+    Button, EffortSelect, EmptyState, Keys, Legend, LegendRow, ModelPicker, effort_choices,
+    kept_effort, models_of,
+};
 use crate::content::DraftOptions;
 use crate::icons::{Icon, IconView};
 use crate::keymap::{Context, Keymap};
@@ -55,8 +58,8 @@ pub(crate) fn DraftForm(
                 div { class: "console-empty-path", "{short(&worktree)}" }
             }
             div { class: "launch-form",
-                ProfileChoices { environment, current: profile, profiles, keys: k_profile, onchoose: onprofile }
-                DraftLaunchOptions { options, onchange: onoptions }
+                ProfileChoices { environment: environment.clone(), current: profile.clone(), profiles: profiles.clone(), keys: k_profile, onchoose: onprofile }
+                DraftLaunchOptions { environment, profile, profiles, options, onchange: onoptions }
             }
             Legend {
                 if let Some(k) = k_send {
@@ -112,8 +115,8 @@ pub(crate) fn NothingOpen(
             div { class: "launch-form",
                 div { class: "launch-form-label", "Starts in" }
                 div { class: "launch-form-where", "A scratch session" }
-                ProfileChoices { environment, current: profile, profiles, keys: k_profile, onchoose: onprofile }
-                DraftLaunchOptions { options, onchange: onoptions }
+                ProfileChoices { environment: environment.clone(), current: profile.clone(), profiles: profiles.clone(), keys: k_profile, onchoose: onprofile }
+                DraftLaunchOptions { environment, profile, profiles, options, onchange: onoptions }
             }
             Legend {
                 div { class: "console-legend-head",
@@ -287,28 +290,71 @@ fn LoginNotice(environment: EnvironmentId, profile: ProfileId, agent: Agent) -> 
     }
 }
 
+/// The model, effort and permissions a draft starts with, the models and
+/// efforts being those `profile` is listed with in `environment`.
 #[component]
-fn DraftLaunchOptions(options: DraftOptions, onchange: EventHandler<DraftOptions>) -> Element {
-    let model_options = options.clone();
-    let permission_options = options.clone();
+fn DraftLaunchOptions(
+    environment: EnvironmentId,
+    profile: ProfileId,
+    profiles: Vec<ProfileChoice>,
+    options: DraftOptions,
+    onchange: EventHandler<DraftOptions>,
+) -> Element {
+    let app = use_context::<AppCtx>();
+    let hosts = app.hosts.read();
+    let catalog = hosts
+        .work(&environment)
+        .map_or(&[][..], |work| work.profile_models.as_slice());
+    let agent = profiles
+        .iter()
+        .find(|p| p.id == profile)
+        .map_or(Agent::Generic, |p| p.agent);
+    let models = models_of(catalog, &profile, Some(agent));
+    let model = options.model.clone().unwrap_or_default();
+    let effort = options.effort.clone().unwrap_or_default();
+    let efforts = effort_choices(catalog, &profile, agent, &model);
+    let (model_options, effort_options, permission_options) =
+        (options.clone(), options.clone(), options.clone());
+    let model_catalog = catalog.to_vec();
     rsx! {
         div {
             class: "launch-form-options",
             onmousedown: move |event| event.stop_propagation(),
             onkeydown: move |event| event.stop_propagation(),
             label { class: "launch-form-label", r#for: "launch-model", "Model" }
-            input {
+            ModelPicker {
                 id: "launch-model",
-                r#type: "text",
                 aria_label: "Session model",
-                placeholder: "Agent default",
-                value: options.model.clone().unwrap_or_default(),
-                oninput: move |event| {
-                    let mut next = model_options.clone();
-                    let value = event.value();
-                    next.model = (!value.trim().is_empty()).then(|| value.trim().to_string());
-                    onchange.call(next);
+                anything: true,
+                value: model.clone(),
+                models: models.to_vec(),
+                onchange: {
+                    let profile = profile.clone();
+                    move |value: String| {
+                        let mut next = model_options.clone();
+                        next.model = (!value.trim().is_empty()).then(|| value.trim().to_string());
+                        next.effort = next
+                            .effort
+                            .take()
+                            .map(|e| kept_effort(&model_catalog, &profile, agent, &value, &e))
+                            .filter(|e| !e.is_empty());
+                        onchange.call(next);
+                    }
                 },
+            }
+            if !efforts.is_empty() || !effort.is_empty() {
+                label { class: "launch-form-label", r#for: "launch-effort", "Effort" }
+                EffortSelect {
+                    id: "launch-effort",
+                    label: "Session effort",
+                    value: effort,
+                    choices: efforts,
+                    onchange: move |value: String| {
+                        let mut next = effort_options.clone();
+                        next.effort = (!value.is_empty()).then_some(value);
+                        onchange.call(next);
+                    },
+                }
             }
             label { class: "launch-form-label", r#for: "launch-permissions", "Permissions" }
             select {

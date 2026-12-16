@@ -22,9 +22,13 @@ fn tried_label(tried: &TryAs, settings: &Settings) -> String {
             Err(_) => id.clone(),
         },
     };
-    match &tried.model {
+    let named = match &tried.model {
         Some(model) => format!("{profile} · {model}"),
         None => profile,
+    };
+    match &tried.effort {
+        Some(effort) => format!("{named} · {effort}"),
+        None => named,
     }
 }
 
@@ -68,12 +72,15 @@ pub(super) fn TryForm(
                     }),
                 ),
                 busy,
-                move |e: Event<KeyboardData>| {
-                    e.stop_propagation();
-                    if crate::keys::of_field(&e).is_some_and(|key| key.key == "Escape") {
-                        app.dispatch(Msg::LocalIssuesClose);
-                    }
-                },
+                (
+                    move |e: Event<KeyboardData>| {
+                        e.stop_propagation();
+                        if crate::keys::of_field(&e).is_some_and(|key| key.key == "Escape") {
+                            app.dispatch(Msg::LocalIssuesClose);
+                        }
+                    },
+                    move || app.dispatch(Msg::LocalIssuesClose),
+                ),
             )
         })
         .collect();
@@ -248,5 +255,13 @@ mod tests {
         assert_eq!(tried("k3m9x2qa"), "Review");
         assert_eq!(tried("claude:opus"), "Claude Code · opus");
         assert_eq!(tried_label(&TryAs::default(), &settings), "default profile");
+        let with_effort = TryAs {
+            effort: Some("high".into()),
+            ..TryAs::parse("claude:opus").unwrap()
+        };
+        assert_eq!(
+            tried_label(&with_effort, &settings),
+            "Claude Code · opus · high"
+        );
     }
 }

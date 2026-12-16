@@ -73,7 +73,7 @@ fn tools() -> Vec<Value> {
     vec![
         tool(
             "start_session",
-            "Open a session beside you, in a console of its own the user reads and steers, with a first prompt that carries what it needs. Set `supervised` to learn how it ends: it reports to you with `report_done` and Tsumugi tells you if it stops without a report. Set `issue` to work a local issue, which is marked as worked on and finished when the session's turn ends; set `resume` to bring an ended session back with its conversation. Set `tier` (`light`, `standard` or `heavy`) to start it by the size of its work: the user's settings say which profile and model each tier is, and a tier they did not define fails instead of starting something else. Set `worktree` to work in a new worktree of `dir`; asked from inside a project task's folder or worktrees it is made in that task's folder, on a branch of the task's, from your commit (or `base`), and goes when the task ends: merge its branch back into the task's branch, not into the main checkout. Set `bot` to start it as a bot of your project (see `bots`): from the bot's soul, memory, profile and model, to hand it a part of your work that fits its purpose.",
+            "Open a session beside you, in a console of its own the user reads and steers, with a first prompt that carries what it needs. Set `supervised` to learn how it ends: it reports to you with `report_done` and Tsumugi tells you if it stops without a report. Set `issue` to work a local issue, which is marked as worked on and finished when the session's turn ends; set `resume` to bring an ended session back with its conversation. Set `tier` (`light`, `standard` or `heavy`) to start it by the size of its work: the user's settings say which profile and model each tier is, and a tier they did not define fails instead of starting something else. Set `effort` to run it at a reasoning effort its model lists in `models`. Set `worktree` to work in a new worktree of `dir`; asked from inside a project task's folder or worktrees it is made in that task's folder, on a branch of the task's, from your commit (or `base`), and goes when the task ends: merge its branch back into the task's branch, not into the main checkout. Set `bot` to start it as a bot of your project (see `bots`): from the bot's soul, memory, profile and model, to hand it a part of your work that fits its purpose.",
             schemars::schema_for!(Start),
         ),
         tool(
@@ -358,7 +358,7 @@ fn tools() -> Vec<Value> {
         }),
         json!({
             "name": "models",
-            "description": "List the profiles a session can start from, each with its agent, the folder of its own its login is kept in, if any, and the models it accepts, and which profile a session starts from by default.",
+            "description": "List the profiles a session can start from, each with its agent, the folder of its own its login is kept in, if any, and the models it accepts with the reasoning efforts each takes, and which profile a session starts from by default.",
             "inputSchema": {"type": "object", "properties": {}, "additionalProperties": false},
         }),
     ]

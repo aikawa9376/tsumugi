@@ -78,7 +78,7 @@ pub(super) fn models(out: &str) -> Vec<ProviderModel> {
             id: line.into(),
             resolved: None,
             name: line.into(),
-            description: String::new(),
+            ..ProviderModel::default()
         })
         .collect()
 }

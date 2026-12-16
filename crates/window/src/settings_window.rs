@@ -461,6 +461,7 @@ fn SettingsWindow(agents: AgentsWork, hosts: Signal<Hosts>) -> Element {
                                     .map(|w| w.agents.clone())
                                     .filter(|a| !a.agents.is_empty())
                                     .unwrap_or_else(|| agents.clone()),
+                                catalog: catalog.clone(),
                                 change,
                                 choose: move |to: AgentPage| chosen.set(Some(to)),
                                 left,

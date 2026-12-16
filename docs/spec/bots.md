@@ -15,8 +15,8 @@ are.
 
 `bot.add` ([keys](reference/keys.md#actions)) on a project's row, its Bots
 heading or a row under it opens the sheet making a bot: its name, a short
-description, and the agent profile and model its sessions start from, the
-default when none is chosen. Two bots of a project never share a name,
+description, and the agent profile, model and reasoning effort its sessions
+start from, the default when none is chosen. Two bots of a project never share a name,
 however it is written. `bot.edit` on a bot's row or its Home Chat opens the
 same sheet for that bot, which also opens its `SOUL.md` and `MEMORY.md` in
 Neovim.
@@ -45,8 +45,8 @@ Changing a bot's role changes only the label kept with it, never its
 
 ## Editing a bot
 
-Editing a bot can change its name, description, role, Agent and Model. The
-Agent and Model can each be restored to Default. An edit to the role leaves
+Editing a bot can change its name, description, role, Agent, Model and
+Effort. The Agent, Model and Effort can each be restored to Default. An edit to the role leaves
 the bot's soul and memory files intact.
 
 ## What a bot is told
@@ -326,10 +326,11 @@ project, only a bot's whole id names it.
 tsumugi bot list --project <project>
 tsumugi bot show <bot> --project <project>
 tsumugi bot create --project <project> --name <name> [--description <text>]
-    [--role <role>] [--profile <profile>] [--model <model>]
+    [--role <role>] [--profile <profile>] [--model <model>] [--effort <effort>]
 tsumugi bot edit <bot> --project <project> [--name <name>] [--description <text>]
     [--role <role> | --no-role]
     [--profile <profile> | --default-profile] [--model <model> | --default-model]
+    [--effort <effort> | --default-effort]
 tsumugi bot roles
 tsumugi bot delete <bot> --project <project>
 tsumugi bot chat <bot> --project <project> [--new [--force]]
@@ -603,6 +604,10 @@ claiming a review or lost confirmation, check its Home Chat and the
 
 - a checked edit keeps the bot intact when its project was archived, the bot was removed or its basics changed while the editor was open
 - a checked edit leaves an unchanged profile or role in place even if it is no longer offered
+- a bot's effort is kept with it, changed by an edit that names one, cleared by
+  one that names none, and left alone by one that does not mention it
+- the bot sheet saving a change of its name or model sends the effort the bot
+  has, so the edit does not clear it
 
 - a bot chat tick is delivered once and names the schedule and its journal
 - a bot task schedule queues only one unfinished bot led project task

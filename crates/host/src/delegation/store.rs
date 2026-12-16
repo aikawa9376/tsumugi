@@ -14,7 +14,7 @@ use tsumugi_model::{Agent, AgentPermissions, Exit, Rest, SessionCode, TerminalSe
 use super::{Code, Error, Message, MessageId, Readiness, Result, Session, SessionId};
 use crate::settings::Settings;
 
-const SCHEMA_VERSION: i64 = 41;
+const SCHEMA_VERSION: i64 = 42;
 
 use super::budget::{Budget, Limits};
 use reads::ReadCache;
@@ -1362,6 +1362,8 @@ fn migrate(connection: &mut Connection) -> Result<()> {
             catch_up::migrate(&transaction)?;
         } else if version == 40 {
             catch_up::migrate_confirmation_time(&transaction)?;
+        } else if version == 41 {
+            migrate_efforts(&transaction)?;
         } else if version == 32 {
             // Databases made at 31 before bots kept connectors skipped the
             // step that creates their table; make it for them.
@@ -1381,6 +1383,29 @@ fn migrate(connection: &mut Connection) -> Result<()> {
             return Ok(());
         }
     }
+}
+
+/// The reasoning effort a bot and a task's launches ask for. Each column is
+/// added only when missing, since a database brought back to an older version
+/// replays this step.
+fn migrate_efforts(db: &Connection) -> Result<()> {
+    for table in [
+        "bots",
+        "task_launches",
+        "task_worker_launches",
+        "issue_launches",
+        "issue_attempts",
+    ] {
+        let has_effort = db.query_row(
+            "SELECT EXISTS(SELECT 1 FROM pragma_table_info(?1) WHERE name = 'effort')",
+            [table],
+            |row| row.get::<_, bool>(0),
+        )?;
+        if !has_effort {
+            db.execute_batch(&format!("ALTER TABLE {table} ADD COLUMN effort TEXT;"))?;
+        }
+    }
+    Ok(())
 }
 
 /// An issue's priority is kept as its place in the order, 0 the first, so
@@ -2159,6 +2184,40 @@ mod tests {
                 .keep_turn_scope(session, git_dir, Path::new("/repo"))
                 .unwrap()
         );
+    }
+
+    #[test]
+    fn a_database_of_schema_41_gains_the_effort_columns_and_keeps_its_rows() {
+        let mut db = Connection::open_in_memory().unwrap();
+        db.pragma_update(None, "foreign_keys", true).unwrap();
+        migrate(&mut db).unwrap();
+        for table in [
+            "bots",
+            "task_launches",
+            "task_worker_launches",
+            "issue_launches",
+            "issue_attempts",
+        ] {
+            db.execute_batch(&format!("ALTER TABLE {table} DROP COLUMN effort;"))
+                .unwrap();
+        }
+        db.execute_batch(
+            "INSERT INTO projects (id, name) VALUES ('p', 'P');
+             INSERT INTO bots (id, project, name, model) VALUES ('b', 'p', 'Bot', 'opus');",
+        )
+        .unwrap();
+        db.pragma_update(None, "user_version", 41).unwrap();
+
+        migrate(&mut db).unwrap();
+
+        let kept: (String, Option<String>) = db
+            .query_row("SELECT model, effort FROM bots WHERE id = 'b'", [], |row| {
+                Ok((row.get(0)?, row.get(1)?))
+            })
+            .unwrap();
+        assert_eq!(kept, ("opus".into(), None));
+        assert!(db.prepare("SELECT effort FROM issue_attempts").is_ok());
+        assert_eq!(schema(&db).unwrap(), SCHEMA_VERSION);
     }
 
     #[test]

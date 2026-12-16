@@ -80,6 +80,7 @@ pub(crate) async fn create(
     role: Option<String>,
     profile: Option<String>,
     model: Option<String>,
+    effort: Option<String>,
 ) -> crate::delegation::Result<Bot> {
     if id.parse::<SessionId>().is_err() {
         return Err(Error::new(Code::Invalid, "A bot needs an id Tsumugi made"));
@@ -96,6 +97,7 @@ pub(crate) async fn create(
             role.as_deref(),
             profile.as_deref(),
             model.as_deref(),
+            effort.as_deref(),
         )
     })
     .await?;
@@ -187,6 +189,10 @@ pub(crate) async fn edit(
             .as_ref()
             .is_none_or(|b| b.model != after.model)
             .then_some(after.model),
+        effort: was
+            .as_ref()
+            .is_none_or(|b| b.effort != after.effort)
+            .then_some(after.effort),
     };
     if was.is_none() {
         return self::change(watched, id, change).await.map(|_| ());
@@ -540,6 +546,7 @@ pub(crate) async fn open_chat(
                 agent: context.agent(),
                 profile: Some(context.profile),
                 model: bot.model.clone(),
+                effort: bot.effort.clone(),
                 ..Default::default()
             }
         }
@@ -695,6 +702,7 @@ fn view_of(bot: &Bot) -> serde_json::Value {
         "role": bot.role,
         "profile": bot.profile,
         "model": bot.model,
+        "effort": bot.effort,
         "home": bot.home,
         "soul": bot.soul(),
         "memory": bot.memory(),
@@ -714,6 +722,7 @@ mod tests {
             role: None,
             profile: None,
             model: None,
+            effort: None,
             connectors: Vec::new(),
             home: home.to_path_buf(),
         }

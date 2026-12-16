@@ -423,6 +423,7 @@ impl Ui {
                 cwd: HostPath::local(worktree),
                 draft: true,
                 model: options.model,
+                effort: options.effort,
                 permissions: options.permissions,
                 prompt: text,
                 images: taken.pictures(),
