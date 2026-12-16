@@ -408,6 +408,16 @@ mod tests {
     }
 
     #[test]
+    fn a_tier_names_the_effort_its_workers_start_at() {
+        let settings =
+            Settings::parse("[worker_tiers.light]\nmodel = 'haiku'\neffort = 'low'\n").unwrap();
+        assert_eq!(
+            settings.worker_tiers.resolve(Tier::Light).unwrap().effort,
+            "low"
+        );
+    }
+
+    #[test]
     fn a_tier_that_is_not_defined_fails_naming_the_ones_that_are() {
         let settings = Settings::parse("[worker_tiers.light]\nmodel = 'haiku'\n").unwrap();
         let refused = settings.worker_tiers.resolve(Tier::Standard).unwrap_err();
@@ -425,7 +435,7 @@ mod tests {
     #[test]
     fn a_name_that_is_no_tier_or_a_key_that_is_no_setting_is_refused() {
         assert!(Settings::parse("[worker_tiers.huge]\nmodel = 'x'\n").is_err());
-        assert!(Settings::parse("[worker_tiers.light]\neffort = 'high'\n").is_err());
+        assert!(Settings::parse("[worker_tiers.light]\npower = 'high'\n").is_err());
         assert!(Settings::parse("[leader.discretion]\nmerge = 'decide'\n").is_err());
         assert!(Settings::parse("[leader.discretion]\npush = 'sometimes'\n").is_err());
     }
