@@ -201,6 +201,7 @@ fn offers(value: &str, choices: &[Choice], groups: &[(String, Vec<Choice>)]) -> 
 pub fn Select(
     #[props(default)] label: Option<String>,
     #[props(default)] class: Option<String>,
+    #[props(default)] id: Option<String>,
     #[props(default)] disabled: bool,
     value: String,
     #[props(default)] choices: Vec<Choice>,
@@ -210,6 +211,7 @@ pub fn Select(
     let held = !offers(&value, &choices, &groups);
     rsx! {
         select {
+            id,
             aria_label: label,
             class,
             disabled,

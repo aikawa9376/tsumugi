@@ -20,6 +20,8 @@ use crate::keys;
 pub fn InlineField(
     class: String,
     value: String,
+    #[props(default)] id: Option<String>,
+    #[props(default)] disabled: bool,
     #[props(default)] aria_label: Option<String>,
     #[props(default)] placeholder: Option<String>,
     #[props(default)] focus: bool,
@@ -40,8 +42,10 @@ pub fn InlineField(
     rsx! {
         input {
             r#type: "text",
+            id,
             class,
             value,
+            disabled,
             aria_label,
             placeholder,
             autocomplete: "off",
