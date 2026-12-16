@@ -1,0 +1,7 @@
+/* The sign-in panel under a connector's row in the bot sheet. */
+.connector-login { display: flex; flex-direction: column; gap: 8px; margin: 6px 0 10px 22px; padding: 10px 12px;
+  border: 1px solid var(--line); border-radius: 8px; background: var(--raised); }
+.connector-login .adding-note { font-size: var(--ui-font-small); }
+.connector-login-line { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.connector-login-line code { user-select: text; overflow-wrap: anywhere; }
+.connector-login-choice { display: flex; flex-direction: column; gap: 4px; }

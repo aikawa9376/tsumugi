@@ -16,6 +16,7 @@ use tsumugi_core::completion;
 mod complete;
 mod components;
 mod connection;
+mod connector_callback;
 mod console;
 mod console_read;
 mod content;
