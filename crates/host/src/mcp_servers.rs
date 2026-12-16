@@ -18,7 +18,9 @@ use tsumugi_protocol::{
     McpReviewEntry, McpReviewed, McpServerEdit, McpServerList, McpServerView, McpTarget,
 };
 
+pub(crate) mod discovery;
 pub(crate) mod launch;
+pub(crate) mod probe;
 pub(crate) mod registry;
 pub(crate) mod run;
 
@@ -579,12 +581,8 @@ fn enabled_in(
     out
 }
 
-/// The kept server `key` names, as a launch would be given it, or why it
-/// cannot be started.
-pub(crate) fn resolved(key: Key) -> Result<ResolvedServer, Unrunnable> {
-    resolved_in(&root(), key, &|name| std::env::var(name).ok())
-}
-
+/// The kept server `key` names of the folder `dir`, as a launch would be
+/// given it, or why it cannot be started.
 pub(crate) fn resolved_in(
     dir: &Path,
     key: Key,
@@ -638,6 +636,13 @@ pub(crate) async fn answer(ask: Ask) -> Result<Answer, String> {
                     cursor.as_deref(),
                     limit,
                 ))
+            }))
+            .await
+        }
+        Ask::ProbeMcpServer { id } => {
+            blocking(Box::new(move || {
+                let status = probe::probe(&id);
+                Ok(Answer::McpProbed { id, status })
             }))
             .await
         }

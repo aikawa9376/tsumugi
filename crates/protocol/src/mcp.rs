@@ -150,6 +150,111 @@ pub struct McpRefused {
     pub current: McpServerList,
 }
 
+/// What probing a kept server found. It holds no secret value and says
+/// nothing of what the tools do, only how many there are.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum McpProbeStatus {
+    /// The server answered an initialization and listed its tools.
+    Reachable {
+        /// What the server calls itself, as far as it said.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        server_name: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        server_version: Option<String>,
+        tools: u32,
+    },
+    /// A remote server refused the headers it was sent.
+    NeedsAuth {
+        /// The HTTP status: 401 or 403.
+        status: u16,
+        /// Whether the entry has a header that could carry a sign-in.
+        auth_header_set: bool,
+    },
+    Failed {
+        reason: McpProbeFailure,
+        /// A short text for the user, without any value of the entry.
+        detail: String,
+    },
+}
+
+/// Why a probe found no server.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum McpProbeFailure {
+    /// No server of the id is kept.
+    NotFound,
+    /// The entry is disabled: only an enabled one is started.
+    NotEnabled,
+    /// The entry is not confirmed as it is.
+    NotReviewed,
+    /// The entry is not valid.
+    Invalid,
+    /// A secret of the entry has no value.
+    MissingSecret,
+    /// A remote server could not be reached.
+    Unreachable,
+    /// It did not answer in time.
+    Timeout,
+    /// It answered, but not as an MCP server does.
+    ProtocolError,
+    /// The command could not be started, or ended before it answered.
+    StartFailed,
+    /// It answered more than a probe reads.
+    TooLarge,
+}
+
+/// Where a server found in another tool's files was found.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum McpSource {
+    /// The user's own servers in Claude Code's settings file.
+    ClaudeUser,
+    /// The servers Claude Code keeps for a project directory, in the same file.
+    ClaudeProject { project: String },
+    /// The `.mcp.json` of a repository.
+    ClaudeRepo { project: String },
+    /// A `[mcp_servers]` table of Codex's `config.toml`.
+    Codex,
+    /// Cursor's `mcp.json` of the user.
+    CursorUser,
+    /// The `.cursor/mcp.json` of a repository.
+    CursorRepo { project: String },
+    /// The `mcp` of OpenCode's configuration of the user.
+    OpenCodeUser,
+    /// The `mcp` of the `opencode.json` of a repository.
+    OpenCodeRepo { project: String },
+    /// Antigravity's global `mcp_config.json`.
+    Antigravity,
+}
+
+/// A server another tool has, which Tsumugi may be asked to keep. It holds
+/// names only: never the value of a header or an environment variable.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DiscoveredMcpServer {
+    pub name: String,
+    pub target: McpTarget,
+    /// The names of its headers or environment variables.
+    pub entries: Vec<String>,
+    pub source: McpSource,
+    /// The file it was found in.
+    pub path: String,
+    /// Whether the file says it is on; none when the file has no such thing.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub enabled: Option<bool>,
+    /// Whether Tsumugi keeps a server of this name.
+    pub kept: bool,
+}
+
+/// A file that was looked at and could not be read as a list of servers.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct McpDiscoveryProblem {
+    pub source: McpSource,
+    pub path: String,
+    /// What is wrong, without anything the file holds.
+    pub problem: String,
+}
+
 /// The fewest characters a registry search is made of.
 pub const MCP_SEARCH_MIN: u32 = 3;
 
@@ -432,6 +537,8 @@ mod tests {
                 cursor: Some("c".into()),
                 limit: Some(10),
             },
+            Ask::ProbeMcpServer { id: "a".into() },
+            Ask::DiscoverMcpServers,
         ];
         for ask in asks {
             assert!(
@@ -463,9 +570,97 @@ mod tests {
             Answer::McpRegistryFailed {
                 error: McpRegistryError::Offline,
             },
+            Answer::McpProbed {
+                id: "a".into(),
+                status: McpProbeStatus::Reachable {
+                    server_name: Some("files".into()),
+                    server_version: None,
+                    tools: 3,
+                },
+            },
+            Answer::McpDiscovered {
+                found: vec![discovered()],
+                problems: vec![McpDiscoveryProblem {
+                    source: McpSource::Codex,
+                    path: "/h/.codex/config.toml".into(),
+                    problem: "Not valid TOML".into(),
+                }],
+                truncated: true,
+            },
         ] {
             round(answer);
         }
+    }
+
+    fn discovered() -> DiscoveredMcpServer {
+        DiscoveredMcpServer {
+            name: "files".into(),
+            target: McpTarget::Stdio {
+                command_line: "npx -y pkg".into(),
+            },
+            entries: vec!["API_KEY".into()],
+            source: McpSource::ClaudeProject {
+                project: "/repo".into(),
+            },
+            path: "/h/.claude.json".into(),
+            enabled: Some(false),
+            kept: true,
+        }
+    }
+
+    #[test]
+    fn every_status_of_a_probe_and_every_source_of_a_find_round_trips() {
+        for status in [
+            McpProbeStatus::Reachable {
+                server_name: None,
+                server_version: None,
+                tools: 0,
+            },
+            McpProbeStatus::NeedsAuth {
+                status: 401,
+                auth_header_set: true,
+            },
+            McpProbeStatus::Failed {
+                reason: McpProbeFailure::Timeout,
+                detail: "No answer in 10 s".into(),
+            },
+        ] {
+            round(status);
+        }
+        for reason in [
+            McpProbeFailure::NotFound,
+            McpProbeFailure::NotEnabled,
+            McpProbeFailure::NotReviewed,
+            McpProbeFailure::Invalid,
+            McpProbeFailure::MissingSecret,
+            McpProbeFailure::Unreachable,
+            McpProbeFailure::Timeout,
+            McpProbeFailure::ProtocolError,
+            McpProbeFailure::StartFailed,
+            McpProbeFailure::TooLarge,
+        ] {
+            round(reason);
+        }
+        let project = || "/repo".to_owned();
+        for source in [
+            McpSource::ClaudeUser,
+            McpSource::ClaudeProject { project: project() },
+            McpSource::ClaudeRepo { project: project() },
+            McpSource::Codex,
+            McpSource::CursorUser,
+            McpSource::CursorRepo { project: project() },
+            McpSource::OpenCodeUser,
+            McpSource::OpenCodeRepo { project: project() },
+            McpSource::Antigravity,
+        ] {
+            round(source);
+        }
+        round(discovered());
+        let bare = DiscoveredMcpServer {
+            enabled: None,
+            ..discovered()
+        };
+        assert!(!crate::encode(&bare).contains("enabled"));
     }
 
     #[test]

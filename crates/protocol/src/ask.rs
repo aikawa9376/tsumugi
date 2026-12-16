@@ -411,6 +411,16 @@ pub enum Ask {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         limit: Option<u32>,
     },
+    /// Connect to the kept server of `id` as an agent would, list its tools
+    /// and say whether it answered; nothing else of it is told, and no value
+    /// of its entries. Only an enabled, confirmed server is started, and only
+    /// when this is asked: never on its own. Not a mutation.
+    ProbeMcpServer {
+        id: String,
+    },
+    /// List the MCP servers the user's other tools already have, in files
+    /// that are only read, with names and no values. Not a mutation.
+    DiscoverMcpServers,
     /// Read whether the Home Chat of the bot of `id` runs or would be
     /// resumed when its row is opened. A host that speaks
     /// [`crate::BOT_HOME_CHAT`] is asked.
@@ -1151,6 +1161,19 @@ pub enum Answer {
     /// The registry gave no page.
     McpRegistryFailed {
         error: crate::McpRegistryError,
+    },
+    /// What probing the kept server of `id` found.
+    McpProbed {
+        id: String,
+        status: crate::McpProbeStatus,
+    },
+    /// The servers other tools have. `problems` names the files that could
+    /// not be read, and `truncated` says that more directories were known
+    /// than were looked in.
+    McpDiscovered {
+        found: Vec<crate::DiscoveredMcpServer>,
+        problems: Vec<crate::McpDiscoveryProblem>,
+        truncated: bool,
     },
     /// A login to a bot's connector begun: where to send the user, and the
     /// address the service redirects to, which the login's state is read from.

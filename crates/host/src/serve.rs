@@ -712,7 +712,11 @@ fn mcp_servers_refused(
         return false;
     }
     match ask {
-        Ask::ReadMcpServers | Ask::SaveMcpServers { .. } | Ask::SearchMcpRegistry { .. } => true,
+        Ask::ReadMcpServers
+        | Ask::SaveMcpServers { .. }
+        | Ask::SearchMcpRegistry { .. }
+        | Ask::ProbeMcpServer { .. }
+        | Ask::DiscoverMcpServers => true,
         Ask::Apply { request, .. } => match &**request {
             Request::Ask { ask, .. } => mcp_servers_refused(ask, negotiated, advertised),
             _ => false,
@@ -1102,6 +1106,8 @@ fn mcp_servers_reject_old_peers_and_check_every_stamped_ask() {
             cursor: None,
             limit: None,
         },
+        Ask::ProbeMcpServer { id: "a".into() },
+        Ask::DiscoverMcpServers,
     ];
     for ask in asks {
         for ask in [ask.clone(), wrap(wrap(ask))] {
