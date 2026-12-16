@@ -1107,6 +1107,11 @@ using the same signing key to begin receiving updates.
 - a guide item shows only its referenced hunks, with whole files available separately
 - comment drafts stay with their change, file, side and line until saved
 - review sending keeps comments and marks only the unchanged versions that were delivered
+- the phone asks to resume a review only of a work host that advertised version 66, and reading the position, the changes since and the comment history writes nothing
+- a move is made by the core from the revision last read, one at a time; the latest navigation made meanwhile follows an accepted move, and a refused one adopts the other device's position and drops it
+- a navigation to a section or item the shown guide does not have is refused before it is sent
+- the core tells the position's state, the files the guide leaves out, the files whose history expired and the comments worth showing, so that the screen derives none of them
+- "Reviewed up to here" sends the token of the changes shown, and a refusal returns the changes as they stand
 - dictation appends the first usable result and preserves the existing draft
 - dictation respects existing whitespace and leaves a draft alone without a result
 - updates are served only to paired clients without consulting the work host
