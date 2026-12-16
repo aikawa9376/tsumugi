@@ -595,3 +595,26 @@ be read leaves the gate `unavailable`.
 - mobile readiness requires explicit version 58 advertisement even when both peers speak 57, and an old peer's ask is refused with a failure
 - the host reads a worktree's working copy, branch, head and gate once, and drops a gate verdict for another commit
 - a task folder lists all its worktrees, ahead or not, and its overlaps
+
+## Signing in to a bot's connectors
+
+Work protocol 59 adds the asks the bot sheet signs a bot in to a connector
+with, described in [bots](bots.md#signing-in): `SetBotConnectorClient` keeps
+the OAuth client, `StartBotConnectorLogin` begins a login and answers
+`Answer::BotConnectorLogin` with the address to open and the redirect
+address, `FinishBotConnectorLogin` takes the address the browser was
+redirected to, and `SignOutBotConnector` forgets the tokens. Because protocol
+58 shipped before 59 was implemented, peers must explicitly advertise version
+59 in `Hello.speaks` in addition to negotiating it or newer before using
+them; a host that does not refuses them with a failure, and the sheet falls
+back to the script `ReadBotConnectors` answers.
+
+The client's secret is a `Secret`: it is written plainly on the wire and
+never in debug output. None of these asks is a mutation, so none is journaled
+or kept for replay, which would keep the secret. The work host's answers
+hold no secret, verifier or token.
+
+### Tests
+
+- connector sign-in requires explicit version 59 advertisement even when both peers speak 58, and an old peer's ask is refused with a failure, also inside a stamped request
+- every sign-in ask and answer round-trips, none is a mutation, and the debug output of the client secret's ask does not show it

@@ -2135,3 +2135,74 @@ fn task_overlap_readiness_is_optional_and_round_trips_both_sides() {
         encode(&event)
     );
 }
+
+#[cfg(test)]
+#[test]
+fn connector_sign_in_asks_cross_the_wire_and_never_show_the_client_secret() {
+    use crate::{Answer, Ask, Request, Secret};
+    let (project, bot, connector) = (
+        String::from("p1"),
+        String::from("b1"),
+        String::from("slack"),
+    );
+    let set = Ask::SetBotConnectorClient {
+        project: project.clone(),
+        bot: bot.clone(),
+        connector: connector.clone(),
+        client_id: "the-client-id".into(),
+        client_secret: Secret::new("the-client-secret"),
+    };
+    let asks = [
+        set.clone(),
+        Ask::StartBotConnectorLogin {
+            project: project.clone(),
+            bot: bot.clone(),
+            connector: connector.clone(),
+        },
+        Ask::FinishBotConnectorLogin {
+            project: project.clone(),
+            bot: bot.clone(),
+            connector: connector.clone(),
+            redirected: "http://localhost:47293/callback?code=c&state=s".into(),
+        },
+        Ask::SignOutBotConnector {
+            project,
+            bot,
+            connector,
+        },
+    ];
+    for ask in asks {
+        // Neither the journal of a window nor the work host's replay of a
+        // change may keep a secret, and none of these is worth replaying.
+        assert!(!ask.mutates(), "{ask:?}");
+        assert_eq!(decode::<Ask>(encode(&ask)).unwrap(), ask);
+        let request = Request::Ask {
+            asked: 1,
+            ask: Box::new(ask),
+        };
+        assert_eq!(decode::<Request>(encode(&request)).unwrap(), request);
+    }
+    let wire = encode(&set);
+    assert!(
+        wire.contains("\"client_secret\":\"the-client-secret\""),
+        "{wire}"
+    );
+    for shown in [
+        format!("{set:?}"),
+        format!(
+            "{:#?}",
+            Request::Ask {
+                asked: 1,
+                ask: Box::new(set),
+            }
+        ),
+    ] {
+        assert!(!shown.contains("the-client-secret"), "{shown}");
+        assert!(shown.contains("the-client-id"), "{shown}");
+    }
+    let answer = Answer::BotConnectorLogin {
+        authorize_url: "https://slack.com/oauth/v2_user/authorize?state=s".into(),
+        redirect_uri: "http://localhost:47293/callback".into(),
+    };
+    assert_eq!(decode::<Answer>(encode(&answer)).unwrap(), answer);
+}

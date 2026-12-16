@@ -193,6 +193,7 @@ impl Served {
         let mut catch_up = false;
         let mut mobile_settings = false;
         let mut mobile_readiness = false;
+        let mut bot_connector_login = false;
         let _ = out.send(encode(&hello));
         let mut writer = crate::environment::spawn(async move {
             while let Some((line, _room)) = outgoing.recv().await {
@@ -352,6 +353,16 @@ impl Served {
                         }));
                         continue;
                     }
+                    if bot_connector_login_refused(&ask, negotiated, bot_connector_login) {
+                        let _ = out.send(encode(&Event::Answer {
+                            asked,
+                            answer: Answer::Failed {
+                                text: "The negotiated work protocol does not support signing in to connectors from the window"
+                                    .into(),
+                            },
+                        }));
+                        continue;
+                    }
                     if obsidian_vault_refused(&ask, negotiated) {
                         let _ = out.send(encode(&Event::Answer {
                             asked,
@@ -470,16 +481,20 @@ impl Served {
                     // welcomed is sent each change after its snapshot and
                     // none before it.
                     let host = &mut *active.lock();
-                    let (advertised_catch_up, advertised_mobile_settings, advertised_readiness) =
-                        match &request {
-                            Request::Hello { versions }
-                            | Request::HelloSessionStates { versions } => (
-                                versions.contains(&tsumugi_protocol::CATCH_UP),
-                                versions.contains(&tsumugi_protocol::MOBILE_SETTINGS),
-                                versions.contains(&tsumugi_protocol::MOBILE_READINESS),
-                            ),
-                            _ => (false, false, false),
-                        };
+                    let (
+                        advertised_catch_up,
+                        advertised_mobile_settings,
+                        advertised_readiness,
+                        advertised_connector_login,
+                    ) = match &request {
+                        Request::Hello { versions } | Request::HelloSessionStates { versions } => (
+                            versions.contains(&tsumugi_protocol::CATCH_UP),
+                            versions.contains(&tsumugi_protocol::MOBILE_SETTINGS),
+                            versions.contains(&tsumugi_protocol::MOBILE_READINESS),
+                            versions.contains(&tsumugi_protocol::BOT_CONNECTOR_LOGIN),
+                        ),
+                        _ => (false, false, false, false),
+                    };
                     let sent = host.handle(window, request);
                     let welcomed = sent.iter().find_map(|(to, event)| match event {
                         Event::Welcome { version } if *to == window => Some(*version),
@@ -499,6 +514,8 @@ impl Served {
                             advertised_mobile_settings && hello.supports_mobile_settings(version);
                         mobile_readiness =
                             advertised_readiness && hello.supports_mobile_readiness(version);
+                        bot_connector_login = advertised_connector_login
+                            && hello.supports_bot_connector_login(version);
                         negotiated = Some(version);
                         windows.insert(window, out.clone());
                     }
@@ -645,6 +662,27 @@ fn mobile_readiness_refused(
         Ask::ReadMobileReadiness { .. } => true,
         Ask::Apply { request, .. } => match &**request {
             Request::Ask { ask, .. } => mobile_readiness_refused(ask, negotiated, advertised),
+            _ => false,
+        },
+        _ => false,
+    }
+}
+
+fn bot_connector_login_refused(
+    ask: &Ask,
+    negotiated: Option<tsumugi_protocol::Version>,
+    advertised: bool,
+) -> bool {
+    if advertised && negotiated >= Some(tsumugi_protocol::BOT_CONNECTOR_LOGIN) {
+        return false;
+    }
+    match ask {
+        Ask::SetBotConnectorClient { .. }
+        | Ask::StartBotConnectorLogin { .. }
+        | Ask::FinishBotConnectorLogin { .. }
+        | Ask::SignOutBotConnector { .. } => true,
+        Ask::Apply { request, .. } => match &**request {
+            Request::Ask { ask, .. } => bot_connector_login_refused(ask, negotiated, advertised),
             _ => false,
         },
         _ => false,
@@ -921,4 +959,82 @@ fn mobile_readiness_rejects_old_peers_and_checks_every_stamped_ask() {
         Some(TASK_OVERLAPS),
         false
     ));
+}
+
+#[cfg(test)]
+#[test]
+fn connector_sign_in_rejects_old_peers_and_checks_every_stamped_ask() {
+    use tsumugi_protocol::{
+        BOT_CONNECTOR_LOGIN, MOBILE_READINESS, MutationStamp, Secret, TASK_OVERLAPS,
+    };
+
+    let stamp = MutationStamp {
+        instance: "test".into(),
+        work: "test".into(),
+        terminal: "test".into(),
+        epoch: 0,
+        id: "test".into(),
+    };
+    let wrap = |ask| Ask::Apply {
+        stamp: stamp.clone(),
+        request: Box::new(Request::Ask {
+            asked: 1,
+            ask: Box::new(ask),
+        }),
+    };
+    let (project, bot, connector) = (String::from("p"), String::from("b"), String::from("slack"));
+    let asks = [
+        Ask::SetBotConnectorClient {
+            project: project.clone(),
+            bot: bot.clone(),
+            connector: connector.clone(),
+            client_id: "id".into(),
+            client_secret: Secret::new("secret"),
+        },
+        Ask::StartBotConnectorLogin {
+            project: project.clone(),
+            bot: bot.clone(),
+            connector: connector.clone(),
+        },
+        Ask::FinishBotConnectorLogin {
+            project: project.clone(),
+            bot: bot.clone(),
+            connector: connector.clone(),
+            redirected: "x".into(),
+        },
+        Ask::SignOutBotConnector {
+            project,
+            bot,
+            connector,
+        },
+    ];
+    for ask in asks {
+        for ask in [ask.clone(), wrap(wrap(ask))] {
+            assert!(bot_connector_login_refused(&ask, None, false));
+            assert!(bot_connector_login_refused(&ask, Some(TASK_OVERLAPS), true));
+            assert!(bot_connector_login_refused(
+                &ask,
+                Some(MOBILE_READINESS),
+                true
+            ));
+            // Both peers speaking 58 is not enough without the advertisement.
+            assert!(bot_connector_login_refused(
+                &ask,
+                Some(BOT_CONNECTOR_LOGIN),
+                false
+            ));
+            assert!(!bot_connector_login_refused(
+                &ask,
+                Some(BOT_CONNECTOR_LOGIN),
+                true
+            ));
+        }
+    }
+    // The read the sheet already makes is not gated, so an older host keeps
+    // the script it answers with.
+    let read = Ask::ReadBotConnectors {
+        project: "p".into(),
+        bot: "b".into(),
+    };
+    assert!(!bot_connector_login_refused(&read, None, false));
 }

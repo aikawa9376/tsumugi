@@ -176,7 +176,7 @@ pub(crate) fn login_url(dir: &Path, bot: &str, found: &Connector) -> Result<Stri
         .filter(|_| kept.client_secret.is_some())
     else {
         return Err(format!(
-            "Give {} an OAuth client first: tsumugi bot connector client <bot> {} --client-id <id> < secret",
+            "Give {} an OAuth client first (in the bot sheet, or with `tsumugi bot connector client <bot> {} --client-id <id> < secret`)",
             found.label, found.id
         ));
     };
@@ -218,7 +218,7 @@ pub(crate) fn finish_login(
     let _lock = locked(dir, bot, found.id)?;
     let mut kept = load(dir, bot, found.id);
     let Some(pending) = kept.pending.take() else {
-        return Err("No login is under way: run login without --finish first".into());
+        return Err("No login is under way: start the sign-in first".into());
     };
     let query = redirected
         .trim()
@@ -234,7 +234,7 @@ pub(crate) fn finish_login(
         return Err(format!("The service refused the login: {error}"));
     }
     if param("state").as_deref() != Some(pending.state.as_str()) {
-        return Err("That address does not belong to this login: run login again".into());
+        return Err("That address does not belong to this login: start the sign-in again".into());
     }
     let code = param("code").ok_or("That address carries no code")?;
     let (client, secret) = (

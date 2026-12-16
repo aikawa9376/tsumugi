@@ -49,8 +49,9 @@ pub fn taken_by(agent: crate::Agent) -> bool {
     )
 }
 
-/// Where the sign-in's browser ends. Nothing listens there: the user copies
-/// the address the browser stopped at, so no browser is needed on the work
+/// Where the sign-in's browser ends. The work host listens nowhere: the
+/// window catches the redirect on its loopback port, or the user copies the
+/// address the browser stopped at, so no browser is needed on the work
 /// machine.
 pub const REDIRECT_URI: &str = "http://localhost:47293/callback";
 

@@ -12,6 +12,8 @@ use crate::bridge::AppCtx;
 use crate::components::{Button, Dialog};
 use crate::shell::Ui;
 
+mod sign_in;
+
 #[component]
 pub(crate) fn BotSheet() -> Element {
     let app = use_context::<AppCtx>();
@@ -137,6 +139,9 @@ fn Sheet(asked: tsumugi_core::overlay::BotSheet) -> Element {
     });
     let tidy = tidy.read().clone().flatten();
     let mut reload = use_signal(|| 0u32);
+    // The connector whose sign-in panel is open under its row.
+    let mut signing = use_signal(|| None::<String>);
+    let in_window = sign_in::speaks(hosts.get(&environment).map(|host| &host.link));
     let connectors = use_resource({
         let environment = environment.clone();
         let project = asked.project.clone();
@@ -267,7 +272,13 @@ fn Sheet(asked: tsumugi_core::overlay::BotSheet) -> Element {
             let (label, script) = (format!("Sign in {}", row.label), row.sign_in.clone());
             let (environment, home) = (environment.clone(), home.clone());
             let ui = ui.clone();
+            let id = row.id.clone();
             move |_| {
+                // A work host that speaks the sign-in has it done here.
+                if in_window {
+                    signing.set(Some(id.clone()));
+                    return;
+                }
                 if let Some(home) = home.clone().filter(|home| !home.as_os_str().is_empty()) {
                     // Behind nothing: the user types into it, so it is shown.
                     ui.run_saved_command(
@@ -278,6 +289,24 @@ fn Sheet(asked: tsumugi_core::overlay::BotSheet) -> Element {
                     );
                     app.dispatch(Msg::BotSheetClose);
                 }
+            }
+        }
+    };
+    let sign_out = {
+        let ask = ask.clone();
+        let project = asked.project.clone();
+        move |connector: String| {
+            let project = project.clone();
+            let mut ask = ask.clone();
+            move |_| {
+                ask(
+                    Ask::SignOutBotConnector {
+                        project: project.clone(),
+                        bot: id(),
+                        connector: connector.clone(),
+                    },
+                    Some(Box::new(move || reload += 1)),
+                );
             }
         }
     };
@@ -429,19 +458,37 @@ fn Sheet(asked: tsumugi_core::overlay::BotSheet) -> Element {
                 }
                 if made {
                     div { class: "local-issue-form",
-                        p { class: "adding-note", "Connectors give this bot's Claude Code, Codex and OpenCode sessions tools in other services. Each needs its own sign-in, made in a terminal on the work machine." }
+                        p { class: "adding-note", "Connectors give this bot's Claude Code, Codex and OpenCode sessions tools in other services. Each needs its own sign-in." }
                         for found in tsumugi_model::connector::CATALOG.iter() {
-                            div { class: "connector-row", key: "{found.id}",
-                                label { title: "{found.summary}",
-                                    input { r#type: "checkbox", disabled: busy(),
-                                        checked: kept.as_ref().is_some_and(|b| b.connectors.iter().any(|c| c == found.id)),
-                                        onchange: connector_toggle(found.id) }
-                                    " {found.label}"
+                            div { key: "{found.id}",
+                                div { class: "connector-row",
+                                    label { title: "{found.summary}",
+                                        input { r#type: "checkbox", disabled: busy(),
+                                            checked: kept.as_ref().is_some_and(|b| b.connectors.iter().any(|c| c == found.id)),
+                                            onchange: connector_toggle(found.id) }
+                                        " {found.label}"
+                                    }
+                                    if let Some(row) = connectors.iter().find(|row| row.id == found.id) {
+                                        span { class: "connector-state {sign_in_state(row).1}", "{sign_in_state(row).0}" }
+                                        Button { onclick: sign_in(row), disabled: busy(),
+                                            "{sign_in_label(row)}"
+                                        }
+                                        if in_window && row.signed_in {
+                                            Button { onclick: sign_out(row.id.clone()), disabled: busy(), "Sign out" }
+                                        }
+                                    }
                                 }
-                                if let Some(row) = connectors.iter().find(|row| row.id == found.id) {
-                                    span { class: "connector-state {sign_in_state(row).1}", "{sign_in_state(row).0}" }
-                                    Button { onclick: sign_in(row), disabled: busy(),
-                                        "{sign_in_label(row)}"
+                                if in_window && signing().as_deref() == Some(found.id)
+                                    && let Some(row) = connectors.iter().find(|row| row.id == found.id)
+                                {
+                                    sign_in::SignInPanel {
+                                        key: "{found.id}",
+                                        environment: environment.clone(),
+                                        project: asked.project.clone(),
+                                        bot: id(),
+                                        row: row.clone(),
+                                        onsigned: move |_| reload += 1,
+                                        onclose: move |_| signing.set(None),
                                     }
                                 }
                             }
