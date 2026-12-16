@@ -1,6 +1,7 @@
 package io.github.aikawa9376.tsumugi.android
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -14,7 +15,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.AlertDialog
@@ -34,11 +37,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -46,12 +51,16 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.aikawa9376.tsumugi.core.ReplyOutcome
 import io.github.aikawa9376.tsumugi.core.ReviewAction
+import io.github.aikawa9376.tsumugi.core.ReviewConfirmOutcome
 import io.github.aikawa9376.tsumugi.core.ReviewFile
 import io.github.aikawa9376.tsumugi.core.ReviewItem
+import io.github.aikawa9376.tsumugi.core.ReviewMoveOutcome
+import io.github.aikawa9376.tsumugi.core.ReviewNavigation
 import io.github.aikawa9376.tsumugi.core.ReviewSection
 import io.github.aikawa9376.tsumugi.core.ReviewSide
 import io.github.aikawa9376.tsumugi.core.ReviewSnapshot
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 @Composable
 internal fun ReviewPane(
@@ -67,11 +76,22 @@ internal fun ReviewPane(
     var problem by remember(source) { mutableStateOf<String?>(null) }
     var notice by remember(source) { mutableStateOf<String?>(null) }
     var refresh by remember(source) { mutableIntStateOf(0) }
-    var allFiles by rememberSaveable { mutableStateOf(false) }
+    var page by rememberSaveable { mutableStateOf(ReviewPage.GUIDE) }
+    var filePath by rememberSaveable { mutableStateOf<String?>(null) }
     var wrap by rememberSaveable { mutableStateOf(true) }
     var activeLine by remember(source) { mutableStateOf<ReviewDraftLine?>(null) }
     var preview by remember(source) { mutableStateOf<String?>(null) }
     var showRemarks by rememberSaveable { mutableStateOf(false) }
+    var resume by remember(source) { mutableStateOf(ResumeUi()) }
+    // Where the user last went on this screen. It is never read back from the host, so that opening or
+    // turning the screen cannot move the shared position.
+    var here by remember(source) { mutableStateOf<ReviewNavigation?>(null) }
+    var jump by remember(source) { mutableStateOf<Jump?>(null) }
+    var jumps by remember(source) { mutableIntStateOf(0) }
+    var sinceRefresh by remember(source) { mutableIntStateOf(0) }
+    var historyRefresh by remember(source) { mutableIntStateOf(0) }
+    var confirming by remember(source) { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
 
     LaunchedEffect(source, actions, active, connected, refresh) {
         if (!active || !connected) return@LaunchedEffect
@@ -83,9 +103,22 @@ internal fun ReviewPane(
             problem = null
             snapshot = next
             onFileCount(next.files.size.toUInt())
+            // The host's position is read after the overview, which tells the core the guide shown. Reading
+            // writes nothing.
+            if (resume.supported) actions.resume(source).onSuccess { resume = resume.read(it) }
             if (!next.generating) break
             delay(6_000)
         }
+    }
+
+    val shown = if (!resume.supported && page.needsResume) ReviewPage.GUIDE else page
+    LaunchedEffect(source, actions, active, connected, shown, sinceRefresh) {
+        if (!active || !connected || shown != ReviewPage.SINCE || !resume.supported) return@LaunchedEffect
+        actions.since(source).onSuccess { resume = resume.sinceRead(it) }
+    }
+    LaunchedEffect(source, actions, active, connected, shown, historyRefresh) {
+        if (!active || !connected || shown != ReviewPage.HISTORY || !resume.supported) return@LaunchedEffect
+        actions.history(source).onSuccess { resume = resume.historyRead(it) }
     }
 
     val review = snapshot
@@ -121,27 +154,93 @@ internal fun ReviewPane(
     val content = ReviewDiffContent(
         source, review, actions, drafts, activeLine, { activeLine = it }, change, wrap, canChange,
     )
+    val sections = remember(review.guide) { orderedGuideSections(review.guide?.sections.orEmpty()) }
+    // The user's own tap on a section or file: the only thing that writes the shared position. A refused
+    // move shows where the other device is; it is never sent again.
+    val navigate: (ReviewNavigation) -> Unit = { to ->
+        here = to
+        if (resume.canMove && review.guide != null) scope.launch {
+            actions.moveTo(source, review.target, to).onSuccess { outcome ->
+                resume = resume.moved(outcome)
+                if (outcome is ReviewMoveOutcome.Lost) actions.resume(source).onSuccess { resume = resume.read(it) }
+            }
+        }
+    }
+    // Showing a place takes the user there on this screen only.
+    val goTo: (ReviewNavigation) -> Unit = { to ->
+        here = to
+        page = ReviewPage.GUIDE
+        jump = Jump(to, ++jumps)
+    }
+    val controls = ResumeControls(
+        strip = resume.strip(sections, here),
+        jump = jump,
+        jumped = { jump = null },
+        navigate = navigate,
+        continueAt = { goTo(it.navigation()) },
+        goElsewhere = {
+            resume = resume.adopted()
+            goTo(it.navigation())
+        },
+        reviewFile = { path ->
+            when (val spot = fileSpot(sections, path)) {
+                is FileSpot.InGuide -> {
+                    goTo(spot.navigation)
+                    navigate(spot.navigation)
+                }
+                is FileSpot.OnlyListed -> {
+                    filePath = spot.path
+                    page = ReviewPage.FILES
+                }
+            }
+        },
+    )
 
     Column {
         Row(
             Modifier.fillMaxWidth().selectableGroup().padding(horizontal = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            ReviewChoice("ガイド", !allFiles) { allFiles = false }
-            ReviewChoice("全ファイル一覧", allFiles) { allFiles = true }
-            Box(Modifier.weight(1f))
+            Row(Modifier.weight(1f).horizontalScroll(rememberScrollState())) {
+                ReviewChoice("ガイド", shown == ReviewPage.GUIDE) { page = ReviewPage.GUIDE }
+                ReviewChoice("全ファイル一覧", shown == ReviewPage.FILES) { page = ReviewPage.FILES }
+                if (resume.supported) {
+                    ReviewChoice("前回以降", shown == ReviewPage.SINCE) { page = ReviewPage.SINCE }
+                    ReviewChoice("コメント履歴", shown == ReviewPage.HISTORY) { page = ReviewPage.HISTORY }
+                }
+            }
             TextButton(onClick = { wrap = !wrap }) { Text(if (wrap) "横スクロール" else "折り返す") }
         }
         HorizontalDivider()
         if (busy || review.generating) LinearProgressIndicator(Modifier.fillMaxWidth())
-        (notice ?: problem)?.let {
+        (notice ?: problem ?: resume.notice)?.let {
             Box(Modifier.padding(horizontal = 12.dp, vertical = 6.dp)) { ReviewError(it) }
         }
         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
             val wide = maxWidth >= 560.dp
-            key(review.target, allFiles, wide) {
-                if (allFiles) FileReview(content, wide)
-                else GuidedReview(content, wide, canChange && !review.generating, { refresh++ })
+            key(review.target, shown, wide) {
+                when (shown) {
+                    ReviewPage.FILES -> FileReview(content, wide, filePath) { filePath = it }
+                    ReviewPage.GUIDE ->
+                        GuidedReview(content, sections, wide, canChange && !review.generating, { refresh++ }, controls)
+                    ReviewPage.SINCE -> SincePage(
+                        resume,
+                        wrap,
+                        canConfirm = canChange && !confirming,
+                        reload = { sinceRefresh++ },
+                        confirm = { view ->
+                            confirming = true
+                            scope.launch {
+                                actions.confirm(source, review.target, view.token).onSuccess { outcome ->
+                                    resume = resume.confirmed(outcome)
+                                    if (outcome is ReviewConfirmOutcome.Lost) sinceRefresh++
+                                }
+                                confirming = false
+                            }
+                        },
+                    )
+                    ReviewPage.HISTORY -> HistoryPage(resume, wrap) { historyRefresh++ }
+                }
             }
         }
         if (review.remarks.isNotEmpty()) {
@@ -205,6 +304,14 @@ internal fun ReviewPane(
     }
 }
 
+/** What the review pane shows. The last two exist only on a work host that keeps review positions. */
+private enum class ReviewPage(val needsResume: Boolean) {
+    GUIDE(false),
+    FILES(false),
+    SINCE(true),
+    HISTORY(true),
+}
+
 @Composable
 private fun ReviewChoice(label: String, selected: Boolean, select: () -> Unit) {
     Surface(
@@ -217,41 +324,91 @@ private fun ReviewChoice(label: String, selected: Boolean, select: () -> Unit) {
 }
 
 @Composable
-private fun GuidedReview(content: ReviewDiffContent, wide: Boolean, generateEnabled: Boolean, refresh: () -> Unit) {
-    val review = content.review
-    val sections = remember(review.guide) { orderedReviewSections(review.guide?.sections.orEmpty()) }
+private fun GuidedReview(
+    content: ReviewDiffContent,
+    sections: List<GuideSection>,
+    wide: Boolean,
+    generateEnabled: Boolean,
+    refresh: () -> Unit,
+    resume: ResumeControls,
+) {
+    var focus by rememberSaveable { mutableStateOf<String?>(null) }
+    val jump = resume.jump
+    val strip: LazyListScope.() -> Unit = {
+        resume.strip?.let { strip -> item("resume") { ResumeStripView(strip, resume) } }
+    }
     if (wide && sections.isNotEmpty()) {
-        var selected by rememberSaveable(sections) { mutableIntStateOf(sections.indexOfFirst { it.initiallyOpen() }) }
+        var selected by rememberSaveable(sections) {
+            mutableIntStateOf(sections.indexOfFirst { it.section.initiallyOpen() })
+        }
+        LaunchedEffect(jump) {
+            if (jump == null) return@LaunchedEffect
+            sections.shownAt(jump.to.section.toInt()).takeIf { it >= 0 }?.let { selected = it }
+            focus = sections.focusPath(jump.to)
+            resume.jumped()
+        }
         ReviewSplit(
             list = {
                 items(sections.size) { index ->
-                    ReviewNav(sections[index].title, selected == index) { selected = index }
+                    ReviewNav(sections[index].section.title, selected == index) {
+                        selected = index
+                        resume.navigate(sectionNavigation(sections[index]))
+                    }
                 }
             },
             detail = {
+                strip()
                 item { ReviewSummary(content, generateEnabled, refresh) }
-                sections.getOrNull(selected)?.let { section ->
-                    item(selected) { SectionContent(section, content) }
+                sections.getOrNull(selected)?.let { guide ->
+                    item(selected) { SectionContent(guide, content, focus, resume.navigate) { focus = it } }
                 }
             },
         )
     } else {
-        LazyColumn(contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        // The sections the user folded or unfolded against how they start; a jump unfolds its section.
+        var toggled by rememberSaveable(sections.map { it.section.title to it.section.kind }) {
+            mutableStateOf(emptyList<Int>())
+        }
+        fun isOpen(guide: GuideSection) = guide.section.initiallyOpen() != (guide.index in toggled)
+        val list = rememberLazyListState()
+        val before = if (resume.strip != null) 2 else 1
+        LaunchedEffect(jump) {
+            if (jump == null) return@LaunchedEffect
+            val at = sections.shownAt(jump.to.section.toInt())
+            focus = sections.focusPath(jump.to)
+            if (at >= 0) {
+                if (!isOpen(sections[at])) toggled = toggled.toggled(sections[at].index)
+                list.animateScrollToItem(before + at)
+            }
+            resume.jumped()
+        }
+        LazyColumn(
+            Modifier.fillMaxWidth(),
+            list,
+            contentPadding = PaddingValues(12.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            strip()
             item { ReviewSummary(content, generateEnabled, refresh) }
             items(sections.size) { index ->
-                val section = sections[index]
-                var open by rememberSaveable(section.title, section.kind.name) { mutableStateOf(section.initiallyOpen()) }
+                val guide = sections[index]
+                val section = guide.section
+                val open = isOpen(guide)
                 Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainerLow) {
                     Column(Modifier.fillMaxWidth().padding(12.dp)) {
                         Row(
-                            Modifier.fillMaxWidth().clickable { open = !open }.padding(vertical = 6.dp),
+                            Modifier.fillMaxWidth().clickable {
+                                toggled = toggled.toggled(guide.index)
+                                // Unfolding is the user's going there; folding writes nothing.
+                                if (!open) resume.navigate(sectionNavigation(guide))
+                            }.padding(vertical = 6.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Text(section.title, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
                             Caption(if (open) "▾" else "▸")
                         }
                         Text(section.explanation, style = MaterialTheme.typography.bodyMedium)
-                        if (open) SectionDiffs(section, content)
+                        if (open) SectionDiffs(guide, content, focus, resume.navigate) { focus = it }
                     }
                 }
             }
@@ -300,20 +457,41 @@ private fun ReviewSummary(content: ReviewDiffContent, generateEnabled: Boolean, 
 }
 
 @Composable
-private fun SectionContent(section: ReviewSection, content: ReviewDiffContent) {
+private fun SectionContent(
+    guide: GuideSection,
+    content: ReviewDiffContent,
+    focus: String?,
+    navigate: (ReviewNavigation) -> Unit,
+    focused: (String?) -> Unit,
+) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(section.title, style = MaterialTheme.typography.titleMedium)
-        Text(section.explanation, style = MaterialTheme.typography.bodyMedium)
-        SectionDiffs(section, content)
+        Text(guide.section.title, style = MaterialTheme.typography.titleMedium)
+        Text(guide.section.explanation, style = MaterialTheme.typography.bodyMedium)
+        SectionDiffs(guide, content, focus, navigate, focused)
     }
 }
 
 @Composable
-private fun SectionDiffs(section: ReviewSection, content: ReviewDiffContent) {
+private fun SectionDiffs(
+    guide: GuideSection,
+    content: ReviewDiffContent,
+    focus: String?,
+    navigate: (ReviewNavigation) -> Unit,
+    focused: (String?) -> Unit,
+) {
     Column(Modifier.padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        for ((index, item) in section.items.withIndex()) key(item.path, index) {
+        for ((index, item) in guide.section.items.withIndex()) key(item.path, index) {
             val file = content.review.files.firstOrNull { it.path == item.path }
-            Text(item.path, style = MaterialTheme.typography.labelLarge)
+            // Tapping a file's name is going to it, which moves the shared position.
+            Text(
+                item.path,
+                Modifier.fillMaxWidth().clickable {
+                    focused(item.path)
+                    navigate(itemNavigation(guide, index))
+                },
+                color = if (item.path == focus) MaterialTheme.colorScheme.primary else Color.Unspecified,
+                style = MaterialTheme.typography.labelLarge,
+            )
             if (file == null) Caption("現在の差分にこのファイルはありません")
             else ReviewFileDiff(file, item, content)
         }
@@ -321,9 +499,8 @@ private fun SectionDiffs(section: ReviewSection, content: ReviewDiffContent) {
 }
 
 @Composable
-private fun FileReview(content: ReviewDiffContent, wide: Boolean) {
+private fun FileReview(content: ReviewDiffContent, wide: Boolean, selectedPath: String?, select: (String?) -> Unit) {
     val files = content.review.files
-    var selectedPath by rememberSaveable { mutableStateOf<String?>(null) }
     val selected = files.firstOrNull { it.path == selectedPath } ?: files.firstOrNull()?.takeIf { wide }
     if (files.isEmpty()) {
         Box(Modifier.padding(16.dp)) { Caption("差分はありません") }
@@ -331,14 +508,14 @@ private fun FileReview(content: ReviewDiffContent, wide: Boolean) {
         ReviewSplit(
             list = {
                 items(files, key = { it.path }) { file ->
-                    FileRow(file, selected == file, content) { selectedPath = file.path }
+                    FileRow(file, selected == file, content) { select(file.path) }
                 }
             },
             detail = { selected?.let { file -> item(file.path) { SelectedFile(file, content) } } },
         )
     } else if (selected != null) {
         Column {
-            TextButton(onClick = { selectedPath = null }) { Text("‹ ファイル一覧") }
+            TextButton(onClick = { select(null) }) { Text("‹ ファイル一覧") }
             LazyColumn(contentPadding = PaddingValues(12.dp)) {
                 item(selected.path) { SelectedFile(selected, content) }
             }
@@ -346,7 +523,7 @@ private fun FileReview(content: ReviewDiffContent, wide: Boolean) {
     } else {
         LazyColumn(contentPadding = PaddingValues(8.dp)) {
             items(files, key = { it.path }) { file ->
-                FileRow(file, false, content) { selectedPath = file.path }
+                FileRow(file, false, content) { select(file.path) }
             }
         }
     }

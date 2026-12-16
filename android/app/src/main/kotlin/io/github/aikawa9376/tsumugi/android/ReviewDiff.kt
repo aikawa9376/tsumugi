@@ -96,6 +96,52 @@ internal fun ReviewFileDiff(file: ReviewFile, item: ReviewItem, content: ReviewD
     }
 }
 
+/**
+ * A patch as read, with no comments or drafts: the changes since the last review and the lines around a
+ * comment. Drawn the way the diff is, so that opening one is only reading.
+ */
+@Composable
+internal fun ReadOnlyPatch(patch: ReviewPatch, wrap: Boolean) {
+    if (patch.hunks.all { it.lines.isEmpty() }) {
+        Caption("行の差分はありません")
+        return
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        for ((index, hunk) in patch.hunks.withIndex()) key(index, hunk.heading) {
+            Surface(shape = MaterialTheme.shapes.small, color = MaterialTheme.colorScheme.surfaceContainerLowest) {
+                Column(Modifier.fillMaxWidth()) {
+                    if (hunk.heading.isNotEmpty()) {
+                        Text(
+                            hunk.heading,
+                            Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                                .padding(horizontal = 8.dp, vertical = 7.dp),
+                            style = DiffTextStyle,
+                        )
+                    }
+                    val code = rememberDiffCode(remember(hunk.lines) { hunk.lines.map { it.code } })
+                    BoxWithConstraints(Modifier.fillMaxWidth()) {
+                        val width = maxWidth
+                        val scroll = if (wrap) Modifier.fillMaxWidth() else Modifier.horizontalScroll(rememberScrollState())
+                        Column(scroll) {
+                            hunk.lines.forEachIndexed { at, line ->
+                                ReviewCodeLine(
+                                    line,
+                                    code?.get(at) ?: AnnotatedString(line.code.displayText()),
+                                    wrap,
+                                    if (wrap) Modifier.fillMaxWidth() else Modifier.widthIn(min = width),
+                                    active = false,
+                                    drafted = false,
+                                    onTap = null,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
 private val DiffTextStyle = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 12.sp, lineHeight = 17.sp)
 
 @Composable
