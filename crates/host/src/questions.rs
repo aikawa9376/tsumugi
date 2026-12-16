@@ -50,7 +50,10 @@ fn find(agent: Agent, messages: &[Message], screen: &[String]) -> Option<Live> {
         .and_then(|message| message.tool.as_ref())
         .filter(|tool| !tool.failed && tool.output.is_none() && !tool.id.is_empty());
     match agent {
-        Agent::Claude => claude(tool?),
+        // Claude may call another tool beside its question in the same turn.
+        Agent::Claude => {
+            claude(tsumugi_model::conversation::asking_now(messages).filter(|t| !t.id.is_empty())?)
+        }
         Agent::Codex => codex::find(tool, screen),
         _ => None,
     }

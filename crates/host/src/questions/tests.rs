@@ -220,6 +220,14 @@ fn claude_confirms_the_structured_question_in_the_open_dialog() {
             "options":[{"label":"Fast","description":"Quickly"},{"label":"Slow","description":"Carefully"}]}]}),
         None,
     );
+    let beside = tsumugi_agents::links::call_message(
+        "toolu_beside",
+        "mcp__tsumugi__await_reply",
+        &json!({}),
+        None,
+    );
+    // A call made beside the question in the same turn hides it no longer.
+    assert!(find(Agent::Claude, &[call.clone(), beside], &[]).is_some());
     let live = find(Agent::Claude, &[call], &[]).unwrap();
     let separator = "─".repeat(45);
     let actual = format!(

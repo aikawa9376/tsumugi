@@ -106,6 +106,17 @@ impl Tool {
     }
 }
 
+/// The question still asked among the calls a conversation ends with: an
+/// agent may call other tools beside its question in the same turn, and
+/// those calls may come after it.
+pub fn asking_now(messages: &[Message]) -> Option<&Tool> {
+    messages
+        .iter()
+        .rev()
+        .map_while(|m| m.tool.as_ref())
+        .find(|t| t.asks_still())
+}
+
 /// The answers the user gave, each to its question, as Claude Code records
 /// them: `"question"="answer"`.
 pub fn answers(output: &str) -> Vec<(String, String)> {
@@ -179,6 +190,30 @@ mod tests {
         tool.output = None;
         tool.failed = true;
         assert!(!tool.asks_still());
+    }
+
+    #[test]
+    fn a_question_is_still_asked_with_other_calls_after_it_but_not_after_words() {
+        let call = |tool: Tool| Message {
+            role: Role::Assistant,
+            text: String::new(),
+            at_ms: None,
+            thinking: false,
+            tool: Some(tool),
+        };
+        let question = asking(r#"{"questions":[{"question":"?"}]}"#);
+        let mut other = asking("{}");
+        other.name = "await_reply".into();
+        let mut messages = vec![call(question.clone()), call(other)];
+        assert_eq!(asking_now(&messages), Some(&question));
+        messages.push(Message {
+            role: Role::Assistant,
+            text: "done".into(),
+            at_ms: None,
+            thinking: false,
+            tool: None,
+        });
+        assert_eq!(asking_now(&messages), None);
     }
 
     #[test]

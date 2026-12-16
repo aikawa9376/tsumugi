@@ -586,12 +586,7 @@ fn from_host_question(question: &ChoiceQuestion) -> PendingQuestion {
 /// The questions of the call the conversation ends with, still without an
 /// answer, when the options of each fit the numbers a dialog draws.
 fn pending_questions(read: &TranscriptRead) -> Option<Vec<PendingQuestion>> {
-    let tool = read
-        .messages
-        .last()?
-        .tool
-        .as_ref()
-        .filter(|t| t.asks_still())?;
+    let tool = tsumugi_model::conversation::asking_now(&read.messages)?;
     tool.questions()?
         .into_iter()
         .map(|question| {
