@@ -544,7 +544,7 @@ fn IssueRow(
             div { class: "local-issue-actions",
                 PrioritySelect { id: "issue-{issue.id}-priority", current: issue.priority, disabled: busy,
                     onkeydown: |e: Event<KeyboardData>| e.stop_propagation(),
-                    onpick: move |picked| mutate.call(Ask::OrderLocalIssue { id: priority_id.clone(), priority: Some(picked), after: None }) }
+                    onpick: move |picked| mutate.call(Ask::OrderLocalIssue { id: priority_id.clone(), priority: Some(picked), after: None, expected_after: None }) }
                 if issue.state == LocalIssueState::Open {
                     Button { disabled: busy, onclick: move |_| { edit_title.set(original_title.clone()); edit_body.set(original_body.clone()); app.dispatch(Msg::IssueEdit(Some(edit_id_open.clone()))); }, "Edit" }
                 }

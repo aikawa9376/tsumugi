@@ -297,6 +297,7 @@ async fn an_issue_is_given_a_priority_without_touching_what_it_follows() {
                 id: "an-id".into(),
                 priority: Some(expected),
                 after: None,
+                expected_after: None,
             },
             Answer::Done,
         )];
@@ -318,6 +319,7 @@ async fn a_priority_the_work_machine_refuses_says_why() {
             id: "an-id".into(),
             priority: Some(Priority::Low),
             after: None,
+            expected_after: None,
         },
         Answer::Failed { text: why.clone() },
     )];

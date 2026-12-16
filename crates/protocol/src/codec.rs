@@ -618,7 +618,36 @@ mod tests {
             id: new.id.clone(),
             priority: Some(tsumugi_model::Priority::High),
             after: Some(vec!["2".into()]),
+            expected_after: None,
         });
+        round_trips(Ask::OrderLocalIssue {
+            id: new.id.clone(),
+            priority: None,
+            after: Some(Vec::new()),
+            expected_after: Some(vec!["a".into(), "b".into()]),
+        });
+        // An ask written before the field existed still reads, and one
+        // without it is written as it was.
+        let old: Ask = serde_json::from_str(
+            r#"{"type":"order_local_issue","id":"x","priority":null,"after":["2"]}"#,
+        )
+        .unwrap();
+        assert!(matches!(
+            old,
+            Ask::OrderLocalIssue {
+                expected_after: None,
+                ..
+            }
+        ));
+        assert!(
+            !encode(&Ask::OrderLocalIssue {
+                id: "x".into(),
+                priority: None,
+                after: None,
+                expected_after: None,
+            })
+            .contains("expected_after")
+        );
         round_trips(Ask::StartLocalIssue { id: new.id.clone() });
         round_trips(Ask::StartLocalIssueAs {
             id: new.id.clone(),

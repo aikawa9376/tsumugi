@@ -186,6 +186,7 @@ pub async fn order_issue(
                 id: id.into(),
                 priority: Some(Priority::from(priority)),
                 after: None,
+                expected_after: None,
             }),
         };
         check_current(still_current)?;

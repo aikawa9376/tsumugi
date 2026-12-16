@@ -95,7 +95,8 @@ async fn answer(watched: &Watched, judged: &watch::Sender<Judged>, ask: Ask) -> 
             id,
             priority,
             after,
-        } => crate::local_issues::order_saved(watched, id, priority, after).await,
+            expected_after,
+        } => crate::local_issues::order_saved(watched, id, priority, after, expected_after).await,
         Ask::StartLeader {
             issues,
             max_workers,

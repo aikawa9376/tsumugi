@@ -149,6 +149,12 @@ pub const MOBILE_READINESS: Version = Version(58);
 /// since version 58 shipped before version 59 was implemented.
 pub const BOT_CONNECTOR_LOGIN: Version = Version(59);
 
+/// Editing the predecessors of an issue from the window and the phone, with
+/// the check that they were not changed elsewhere meanwhile, must also be
+/// advertised explicitly, since version 60 is held for another change and 61
+/// is spoken without it.
+pub const ISSUE_AFTER_EDIT: Version = Version(61);
+
 /// The versions this build speaks, oldest first.
 pub const SPOKEN: &[Version] = &[
     Version(20),
@@ -189,6 +195,7 @@ pub const SPOKEN: &[Version] = &[
     TASK_OVERLAPS,
     MOBILE_READINESS,
     BOT_CONNECTOR_LOGIN,
+    ISSUE_AFTER_EDIT,
 ];
 
 /// The version two peers work in: the newest both speak, or none.
@@ -222,6 +229,10 @@ impl Hello {
 
     pub fn supports_mobile_readiness(&self, negotiated: Version) -> bool {
         negotiated >= MOBILE_READINESS && self.speaks.contains(&MOBILE_READINESS)
+    }
+
+    pub fn supports_issue_after_edit(&self, negotiated: Version) -> bool {
+        negotiated >= ISSUE_AFTER_EDIT && self.speaks.contains(&ISSUE_AFTER_EDIT)
     }
 
     pub fn supports_bot_connector_login(&self, negotiated: Version) -> bool {
@@ -655,7 +666,36 @@ fn bot_connector_login_requires_an_exact_advertisement_even_if_both_peers_speak_
         speaks: SPOKEN.to_vec(),
         ..old
     };
-    assert_eq!(agree(SPOKEN, &new.speaks), Some(BOT_CONNECTOR_LOGIN));
+    assert_eq!(agree(SPOKEN, &new.speaks), SPOKEN.last().copied());
     assert!(new.supports_bot_connector_login(BOT_CONNECTOR_LOGIN));
     assert!(!new.supports_bot_connector_login(MOBILE_READINESS));
+}
+
+#[cfg(test)]
+#[test]
+fn editing_predecessors_requires_an_exact_advertisement_even_if_both_peers_speak_59() {
+    let old = Hello {
+        speaks: vec![
+            CATCH_UP,
+            MOBILE_SETTINGS,
+            TASK_OVERLAPS,
+            BOT_CONNECTOR_LOGIN,
+        ],
+        build: "old".into(),
+        endpoint: None,
+        terminal: None,
+        mutation_epoch: None,
+    };
+    assert_eq!(ISSUE_AFTER_EDIT, Version(61));
+    assert!(SPOKEN.contains(&ISSUE_AFTER_EDIT));
+    assert_eq!(agree(SPOKEN, &old.speaks), Some(BOT_CONNECTOR_LOGIN));
+    assert!(!old.supports_issue_after_edit(BOT_CONNECTOR_LOGIN));
+    assert!(!old.supports_issue_after_edit(ISSUE_AFTER_EDIT));
+    let new = Hello {
+        speaks: SPOKEN.to_vec(),
+        ..old
+    };
+    assert_eq!(agree(SPOKEN, &new.speaks), Some(ISSUE_AFTER_EDIT));
+    assert!(new.supports_issue_after_edit(ISSUE_AFTER_EDIT));
+    assert!(!new.supports_issue_after_edit(BOT_CONNECTOR_LOGIN));
 }

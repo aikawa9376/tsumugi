@@ -217,6 +217,7 @@ impl Action {
                 id,
                 priority: Some(priority),
                 after: None,
+                expected_after: None,
             },
             Self::Done => Ask::DoneLocalIssue { id },
             Self::Close => Ask::CloseLocalIssue { id },
