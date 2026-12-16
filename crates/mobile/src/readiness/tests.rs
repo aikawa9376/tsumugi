@@ -9,6 +9,7 @@ fn check(kind: MobileCheckKind, source: MobileSource, tone: Option<MobileTone>) 
         tone,
         source,
         links: Vec::new(),
+        pending: false,
         links_unreadable: None,
         log_on_desktop: false,
     }
@@ -36,7 +37,11 @@ fn read(path: &str, head: &str, at: u64, checks: Vec<MobileCheck>) -> MobileRead
         head: Some(head.into()),
         read_at_ms: at,
         counts,
-        summary: summary.map(|(tone, text)| MobileSummary { tone, text }),
+        summary: summary.map(|(tone, text)| MobileSummary {
+            tone,
+            pending: false,
+            text,
+        }),
         checks,
         worktrees: Vec::new(),
         overlaps: Vec::new(),
@@ -594,6 +599,7 @@ fn the_conversion_keeps_every_field() {
         },
         summary: Some(MobileSummary {
             tone: MobileTone::Blocker,
+            pending: false,
             text: "1 blocker, 2 warnings".into(),
         }),
         checks: vec![
@@ -652,6 +658,7 @@ fn the_conversion_keeps_every_field() {
             blockers: 1,
             warnings: 2,
             attention: Some("1 blocker, 2 warnings".into()),
+            attention_pending: false,
             checks: vec![
                 ReadinessCheck {
                     kind: ReadinessKind::Gate,
@@ -761,4 +768,52 @@ fn an_ahead_count_that_could_not_be_read_stays_unknown() {
     }
     .into();
     assert_eq!((worktree.ahead, worktree.branch), (None, None));
+}
+
+#[test]
+fn a_pending_check_and_a_pending_only_line_are_pending_not_warnings() {
+    let pending = MobileCheck {
+        pending: true,
+        ..check(
+            MobileCheckKind::Gate,
+            MobileSource::Read,
+            Some(MobileTone::Warning),
+        )
+    };
+    let mut wire = read("/w", "a", 10, vec![pending]);
+    wire.summary = Some(MobileSummary {
+        tone: MobileTone::Warning,
+        pending: true,
+        text: "1 pending".into(),
+    });
+    let snapshot: ReadinessSnapshot = wire.into();
+    assert_eq!(snapshot.checks[0].tone, Some(ReadinessTone::Pending));
+    let said = readiness_line(ReadinessView::Current {
+        snapshot: snapshot.clone(),
+        refreshing: false,
+    });
+    assert_eq!(
+        (said.text.as_str(), said.tone, said.confirmed),
+        ("1 pending", Some(ReadinessTone::Pending), true)
+    );
+    let said = readiness_line(ReadinessView::LastKnown {
+        snapshot,
+        read_at_ms: 10,
+        why: LastKnownWhy::Away,
+        refreshing: false,
+    });
+    assert_eq!(said.tone, Some(ReadinessTone::Pending));
+    // A plain warning stays amber.
+    let warned: ReadinessSnapshot = read(
+        "/w",
+        "a",
+        10,
+        vec![check(
+            MobileCheckKind::Base,
+            MobileSource::Read,
+            Some(MobileTone::Warning),
+        )],
+    )
+    .into();
+    assert_eq!(warned.checks[0].tone, Some(ReadinessTone::Warning));
 }

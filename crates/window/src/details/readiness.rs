@@ -312,6 +312,7 @@ fn glyph(tone: CheckTone) -> Element {
     let icon = match tone {
         CheckTone::Blocker => Icon::X,
         CheckTone::Warning => Icon::AlertTriangle,
+        CheckTone::Pending => Icon::Loader,
         CheckTone::Okay => Icon::Check,
     };
     let tone = tsumugi_core::tone::readiness(tone).class();

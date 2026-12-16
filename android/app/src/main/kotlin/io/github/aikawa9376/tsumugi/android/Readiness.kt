@@ -166,12 +166,13 @@ internal class ReadinessHub(
     }
 }
 
-internal enum class ReadinessMark { Blocker, Warning, Okay, Muted }
+internal enum class ReadinessMark { Blocker, Warning, Pending, Okay, Muted }
 
 /** What the headline is painted as: green only of a current reading, and muted whatever it says of one that is not. */
 internal fun readinessMark(tone: ReadinessTone?, confirmed: Boolean): ReadinessMark = when {
     tone == ReadinessTone.BLOCKER && confirmed -> ReadinessMark.Blocker
     tone == ReadinessTone.WARNING && confirmed -> ReadinessMark.Warning
+    tone == ReadinessTone.PENDING && confirmed -> ReadinessMark.Pending
     tone == ReadinessTone.OKAY && confirmed -> ReadinessMark.Okay
     else -> ReadinessMark.Muted
 }
@@ -180,6 +181,7 @@ internal fun readinessMark(tone: ReadinessTone?, confirmed: Boolean): ReadinessM
 internal fun rowMark(tone: ReadinessTone?, confirmed: Boolean): ReadinessMark = when (tone) {
     ReadinessTone.BLOCKER -> ReadinessMark.Blocker
     ReadinessTone.WARNING -> ReadinessMark.Warning
+    ReadinessTone.PENDING -> ReadinessMark.Pending
     ReadinessTone.OKAY -> if (confirmed) ReadinessMark.Okay else ReadinessMark.Muted
     null -> ReadinessMark.Muted
 }
@@ -320,6 +322,7 @@ internal fun readinessRows(
             val status = when (mark) {
                 ReadinessMark.Blocker -> if (confirmed) "Blocker" else "Blocker when last read"
                 ReadinessMark.Warning -> if (confirmed) "Warning" else "Warning when last read"
+                ReadinessMark.Pending -> if (confirmed) "Pending" else "Pending when last read"
                 ReadinessMark.Okay -> "OK"
                 ReadinessMark.Muted -> "Not confirmed"
             }

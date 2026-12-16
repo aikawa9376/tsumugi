@@ -42,7 +42,7 @@ class ReadinessTest {
         warnings: UInt = 0u,
         head: String? = "0123456789abcdef",
     ) = ReadinessSnapshot(
-        path, ReadinessTarget.WORKTREE, head, readAtMs, blockers, warnings, null, checks, worktrees,
+        path, ReadinessTarget.WORKTREE, head, readAtMs, blockers, warnings, null, false, checks, worktrees,
     )
 
     private fun line(text: String, tone: ReadinessTone?, confirmed: Boolean) = ReadinessLine(text, tone, confirmed)
@@ -147,6 +147,22 @@ class ReadinessTest {
             ReadinessMark.Warning,
             readinessHeader(current(read), line("2 warnings", ReadinessTone.WARNING, true), 2_000L).mark,
         )
+    }
+
+    @Test
+    fun a_pending_check_and_headline_are_working_blue_and_never_green_or_amber_when_not_current() {
+        val read = snapshot(warnings = 1u)
+        assertEquals(
+            ReadinessMark.Pending,
+            readinessHeader(current(read), line("1 pending", ReadinessTone.PENDING, true), 2_000L).mark,
+        )
+        assertEquals(ReadinessMark.Muted, readinessMark(ReadinessTone.PENDING, false))
+        val rows = readinessRows(snapshot(listOf(check(tone = ReadinessTone.PENDING))), true, emptyList(), true)
+        assertEquals(listOf(ReadinessMark.Pending), rows.map { it.mark })
+        assertEquals(listOf("Pending"), rows.map { it.status })
+        val old = readinessRows(snapshot(listOf(check(tone = ReadinessTone.PENDING))), false, emptyList(), true)
+        assertEquals(listOf(ReadinessMark.Pending), old.map { it.mark })
+        assertEquals(listOf("Pending when last read"), old.map { it.status })
     }
 
     @Test

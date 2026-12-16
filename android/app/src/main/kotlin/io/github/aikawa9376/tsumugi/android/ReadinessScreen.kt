@@ -69,6 +69,7 @@ private fun ReadinessMark.palette(): StatusPalette {
     return when (this) {
         ReadinessMark.Blocker -> colors.error
         ReadinessMark.Warning -> colors.attention
+        ReadinessMark.Pending -> colors.working
         ReadinessMark.Okay -> colors.done
         ReadinessMark.Muted -> colors.idle
     }

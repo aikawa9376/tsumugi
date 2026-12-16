@@ -83,6 +83,11 @@ pub struct MobileCheck {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tone: Option<MobileTone>,
     pub source: MobileSource,
+    /// The check is still running or queued, and `tone` is `Warning` so that
+    /// an app that does not know this field still reads it as not ready. An
+    /// app that does draws it as work in progress, not as a warning.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub pending: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub links: Vec<MobileLink>,
     /// Why the addresses of this check could not be read, when they could
@@ -100,12 +105,18 @@ pub struct MobileCheck {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MobileSummary {
     pub tone: MobileTone,
+    /// Only pending checks stand between the path and ready: `tone` is
+    /// `Warning` for an app that does not know this field.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub pending: bool,
     pub text: String,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MobileCounts {
     pub blockers: usize,
+    /// The warnings and the pending checks together, as every app has counted
+    /// what keeps a path from being ready.
     pub warnings: usize,
 }
 
@@ -159,6 +170,7 @@ mod tests {
             text: "text".into(),
             tone: None,
             source,
+            pending: false,
             links: Vec::new(),
             links_unreadable: None,
             log_on_desktop: false,
@@ -187,6 +199,7 @@ mod tests {
             },
             summary: Some(MobileSummary {
                 tone: MobileTone::Blocker,
+                pending: false,
                 text: "1 blocker, 2 warnings".into(),
             }),
             checks: vec![
@@ -244,6 +257,50 @@ mod tests {
                 sides: [side(1), side(2)],
             }],
         }
+    }
+
+    #[test]
+    fn a_check_and_a_summary_tell_pending_only_when_it_is_and_old_payloads_read_as_not() {
+        let pending = MobileCheck {
+            tone: Some(MobileTone::Warning),
+            pending: true,
+            ..check(MobileCheckKind::Gate, MobileSource::Read)
+        };
+        let wire = serde_json::to_value(&pending).unwrap();
+        assert_eq!(wire["pending"], true);
+        assert_eq!(wire["tone"], "warning");
+        assert_eq!(
+            serde_json::from_value::<MobileCheck>(wire).unwrap(),
+            pending
+        );
+
+        let settled = check(MobileCheckKind::Gate, MobileSource::Read);
+        let wire = serde_json::to_value(&settled).unwrap();
+        assert!(wire.get("pending").is_none());
+        assert!(!serde_json::from_value::<MobileCheck>(wire).unwrap().pending);
+
+        let old = serde_json::json!({
+            "kind": "gate", "label": "Gate", "text": "Running",
+            "tone": "warning", "source": "read",
+        });
+        assert!(!serde_json::from_value::<MobileCheck>(old).unwrap().pending);
+
+        let summary = MobileSummary {
+            tone: MobileTone::Warning,
+            pending: true,
+            text: "1 pending".into(),
+        };
+        let wire = serde_json::to_value(&summary).unwrap();
+        assert_eq!(
+            serde_json::from_value::<MobileSummary>(wire).unwrap(),
+            summary
+        );
+        let old = serde_json::json!({"tone": "warning", "text": "1 warning"});
+        assert!(
+            !serde_json::from_value::<MobileSummary>(old)
+                .unwrap()
+                .pending
+        );
     }
 
     #[test]

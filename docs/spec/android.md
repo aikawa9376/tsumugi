@@ -577,7 +577,8 @@ The row says the blocker and warning counts once the phone has read them. Back
 returns to where it was opened from, as other pages do.
 
 The top of the screen says what the reading comes to: its blockers and
-warnings in the tones the app uses for them, or "Ready to merge" in green, and
+warnings in the tones the app uses for them (checks still pending are counted as
+"pending" and drawn blue, as work in progress, never amber), or "Ready to merge" in green, and
 the head commit it was judged for and when it was read. Below it, each check
 of the host's list, with its words and tone. A check the host could not read
 says so and why, one the repository does not use says it is not set up, and one
@@ -1114,6 +1115,7 @@ using the same signing key to begin receiving updates.
 - the local review opens the session's Review when one lists the worktree, and says it is opened at the desktop when none does
 - a check whose log is on the desktop or whose links could not be read says so
 - a task folder lists its worktrees with repository, branch, commits ahead and unmerged, each opening its own readiness, and Back returns to the task
+- a pending check, and a summary of only pending checks, are drawn in the working tone and not the warning tone, from the host's `pending` and not from the text
 - readiness is read when the screen opens, on returning to the foreground, by hand, on reconnecting and at a gentle interval while connected, and never while hidden or disconnected
 - a read answering after the screen left or the connection changed settles its own attempt and never leaves the screen reading for ever
 - a work machine that needs an update is told so and is not read again by the interval
