@@ -41,6 +41,9 @@ pub struct WorkerTier {
     /// The model it starts, one its profile lists; the agent's own default when
     /// empty.
     pub model: String,
+    /// The reasoning effort it starts at, one that model takes; its profile's
+    /// own when empty.
+    pub effort: String,
 }
 
 /// The tiers workers are started by. A tier that is not written is not

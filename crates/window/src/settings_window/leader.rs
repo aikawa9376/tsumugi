@@ -266,12 +266,13 @@ mod tests {
         let tier = WorkerTier {
             profile: Some(old),
             model: "custom-model".into(),
+            ..Default::default()
         };
         assert_eq!(
             edited_tier_profile(Some(&tier), Some(new)),
             Some(WorkerTier {
                 profile: Some("new".parse().unwrap()),
-                model: String::new()
+                ..Default::default()
             })
         );
     }

@@ -1020,6 +1020,9 @@ fn with_task_worker(
         start.profile = crate::local_issues::profile_id(worker)
             .map_err(|error| Error::new(Code::Invalid, error))?;
         start.model = worker.model.clone();
+        if start.effort.is_none() {
+            start.effort = worker.effort.clone();
+        }
     }
     Ok(())
 }
@@ -1289,6 +1292,9 @@ pub(super) fn with_tier(
     }
     start.profile = named.profile.clone();
     start.model = Some(named.model.clone()).filter(|model| !model.is_empty());
+    if start.effort.is_none() {
+        start.effort = Some(named.effort.clone()).filter(|effort| !effort.is_empty());
+    }
     Ok(start)
 }
 
@@ -1443,11 +1449,12 @@ pub(super) async fn start(
     .map_err(|error| Error::new(Code::Invalid, tiered_error(tier, error)))?;
     let (agent, profile) = (chosen.agent(), chosen.profile);
     if resumed.is_none() {
-        context
-            .models
-            .lock()
-            .expect("the models' lock")
+        let models = context.models.lock().expect("the models' lock");
+        models
             .check(&profile, start.model.as_deref())
+            .and_then(|()| {
+                models.check_effort(&profile, start.model.as_deref(), start.effort.as_deref())
+            })
             .map_err(|error| Error::new(Code::Invalid, tiered_error(tier, error)))?;
     }
     let dir = match (&resumed, &start.dir, &worked) {
@@ -1562,6 +1569,7 @@ async fn start_attempts(
         ("agent", start.agent.is_some()),
         ("profile", start.profile.is_some()),
         ("model", start.model.is_some()),
+        ("effort", start.effort.is_some()),
         ("tier", start.tier.is_some()),
         ("resume", start.resume.is_some()),
     ]
@@ -1580,11 +1588,16 @@ async fn start_attempts(
     for tried in &start.attempts {
         let chosen = crate::attempts::context_of(settings, tried)
             .map_err(|error| Error::new(Code::Invalid, error))?;
-        context
-            .models
-            .lock()
-            .expect("the models' lock")
+        let models = context.models.lock().expect("the models' lock");
+        models
             .check(&chosen.profile, tried.model.as_deref())
+            .and_then(|()| {
+                models.check_effort(
+                    &chosen.profile,
+                    tried.model.as_deref(),
+                    tried.effort.as_deref(),
+                )
+            })
             .map_err(|error| Error::new(Code::Invalid, error))?;
     }
     let opener = crate::attempts::Opener {
@@ -1651,6 +1664,7 @@ async fn launch(
                 agent,
                 profile: Some(profile),
                 model: start.model.clone(),
+                effort: start.effort.clone(),
                 name: crate::starting::name_for(start.name.as_deref(), &prompt, &listed),
                 prompt: if start.supervised {
                     supervised_prompt(&prompt, caller, settings.delegation.ask_opener)

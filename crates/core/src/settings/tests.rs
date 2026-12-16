@@ -385,6 +385,7 @@ fn settings_written_read_back_the_same() {
                 },
                 options: AgentOptions::Claude(SessionOptions {
                     model: "opus".into(),
+                    effort: "high".into(),
                     ..SessionOptions::default()
                 }),
                 home: Some("/Users/me/claude-work".into()),
@@ -529,10 +530,12 @@ fn settings_written_read_back_the_same() {
             light: Some(WorkerTier {
                 profile: None,
                 model: "haiku".into(),
+                effort: "low".into(),
             }),
             heavy: Some(WorkerTier {
                 profile: Some("codex-review".parse().unwrap()),
                 model: String::new(),
+                effort: String::new(),
             }),
             ..Default::default()
         },

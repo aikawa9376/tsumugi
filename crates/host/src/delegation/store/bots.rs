@@ -17,6 +17,7 @@ pub struct BotChange {
     pub role: Option<Option<String>>,
     pub profile: Option<Option<String>>,
     pub model: Option<Option<String>>,
+    pub effort: Option<Option<String>>,
 }
 
 impl Store {
@@ -32,7 +33,7 @@ impl Store {
         profile: Option<&str>,
         model: Option<&str>,
     ) -> Result<Bot> {
-        self.create_bot_as(id, project, name, description, None, profile, model)
+        self.create_bot_as(id, project, name, description, None, profile, model, None)
     }
 
     /// [`Store::create_bot`] for a bot with a role, a known one.
@@ -46,6 +47,7 @@ impl Store {
         role: Option<&str>,
         profile: Option<&str>,
         model: Option<&str>,
+        effort: Option<&str>,
     ) -> Result<Bot> {
         let role = known_role(role)?;
         let name = bot::name(name).map_err(|why| Error::new(Code::Invalid, why))?;
@@ -73,8 +75,8 @@ impl Store {
         }
         refuse_taken(&transaction, project, name, None)?;
         transaction.execute(
-            "INSERT INTO bots (id, project, name, description, profile, model, role)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            "INSERT INTO bots (id, project, name, description, profile, model, role, effort)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
             params![
                 id,
                 project,
@@ -82,7 +84,8 @@ impl Store {
                 description.trim(),
                 said(profile),
                 said(model),
-                role
+                role,
+                said(effort)
             ],
         )?;
         transaction.commit()?;
@@ -92,7 +95,7 @@ impl Store {
     /// The bots of the project of `project`, in the order they were made.
     pub fn bots(&self, project: &str) -> Result<Vec<Bot>> {
         let mut query = self.connection.prepare(
-            "SELECT id, project, name, description, profile, model, role FROM bots
+            "SELECT id, project, name, description, profile, model, role, effort FROM bots
              WHERE project = ?1 ORDER BY seq",
         )?;
         let rows = query.query_map([project], read)?;
@@ -108,7 +111,7 @@ impl Store {
         let mut bot = self
             .connection
             .query_row(
-                "SELECT id, project, name, description, profile, model, role FROM bots WHERE id = ?1",
+                "SELECT id, project, name, description, profile, model, role, effort FROM bots WHERE id = ?1",
                 [id],
                 read,
             )
@@ -182,7 +185,7 @@ impl Store {
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
         let kept = transaction
             .query_row(
-                "SELECT id, project, name, description, profile, model, role FROM bots WHERE id = ?1",
+                "SELECT id, project, name, description, profile, model, role, effort FROM bots WHERE id = ?1",
                 [id],
                 read,
             )
@@ -230,8 +233,13 @@ impl Store {
             Some(model) => said(model.as_deref()),
             None => kept.model.clone(),
         };
+        let effort = match &change.effort {
+            Some(effort) => said(effort.as_deref()),
+            None => kept.effort.clone(),
+        };
         transaction.execute(
-            "UPDATE bots SET name = ?2, description = ?3, profile = ?4, model = ?5, role = ?6
+            "UPDATE bots SET name = ?2, description = ?3, profile = ?4, model = ?5, role = ?6,
+                 effort = ?7
              WHERE id = ?1",
             params![
                 id,
@@ -243,7 +251,8 @@ impl Store {
                     .unwrap_or(&kept.description),
                 profile,
                 model,
-                role
+                role,
+                effort
             ],
         )?;
         transaction.commit()?;
@@ -350,6 +359,7 @@ fn read(row: &rusqlite::Row<'_>) -> rusqlite::Result<Bot> {
         profile: row.get(4)?,
         model: row.get(5)?,
         role: row.get(6)?,
+        effort: row.get(7)?,
         connectors: Vec::new(),
         home: Default::default(),
     })
@@ -540,15 +550,44 @@ mod tests {
         let before = store.create_bot("b1", "p1", "Old", "", None, None).unwrap();
         assert_eq!(before.role, None);
         let made = store
-            .create_bot_as("b2", "p1", "Rev", "", Some(" Reviewer "), None, None)
+            .create_bot_as("b2", "p1", "Rev", "", Some(" Reviewer "), None, None, None)
             .unwrap();
         assert_eq!(made.role.as_deref(), Some("reviewer"));
         assert_eq!(store.bot("b2").unwrap().role.as_deref(), Some("reviewer"));
         let refused = store
-            .create_bot_as("b3", "p1", "Odd", "", Some("janitor"), None, None)
+            .create_bot_as("b3", "p1", "Odd", "", Some("janitor"), None, None, None)
             .unwrap_err();
         assert_eq!(refused.code, Code::Invalid);
         assert_eq!(store.bots("p1").unwrap().len(), 2);
+        let effortful = store
+            .create_bot_as("b4", "p1", "Deep", "", None, None, None, Some(" max "))
+            .unwrap();
+        assert_eq!(effortful.effort.as_deref(), Some("max"));
+        let kept = store
+            .change_bot(
+                "b4",
+                BotChange {
+                    name: Some("Deeper".into()),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+        assert_eq!(
+            kept.effort.as_deref(),
+            Some("max"),
+            "an omitted effort stays"
+        );
+        let cleared = store
+            .change_bot(
+                "b4",
+                BotChange {
+                    effort: Some(None),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+        assert_eq!(cleared.effort, None);
+        store.delete_bot("b4").unwrap();
         let changed = store
             .change_bot(
                 "b2",

@@ -49,16 +49,10 @@ pub fn efforts_for(models: &[ProfileModels], profile: &ProfileId, model: &str) -
     let Some(entry) = models.iter().find(|p| &p.profile == profile) else {
         return Vec::new();
     };
-    let listed = entry.models.as_deref().and_then(|list| {
-        let model = model.trim();
-        let base = match model.strip_suffix(']').and_then(|m| m.rsplit_once('[')) {
-            Some((base, _)) if !base.is_empty() => base,
-            _ => model,
-        };
-        let wanted = if base.is_empty() { "default" } else { base };
-        list.iter()
-            .find(|m| m.id == wanted || m.resolved.as_deref() == Some(wanted))
-    });
+    let listed = entry
+        .models
+        .as_deref()
+        .and_then(|list| find_model(list, model));
     match listed {
         Some(found) => found.efforts.clone(),
         None => agent_efforts(entry.agent)
@@ -66,6 +60,20 @@ pub fn efforts_for(models: &[ProfileModels], profile: &ProfileId, model: &str) -
             .map(|e| e.to_string())
             .collect(),
     }
+}
+
+/// The model of `list` a session asked to run as `model` runs as: a bracketed
+/// suffix, as in `opus[1m]`, selects a variant of the model before it, and no
+/// model is the one the provider lists as `default`.
+fn find_model<'a>(list: &'a [ProviderModel], model: &str) -> Option<&'a ProviderModel> {
+    let model = model.trim();
+    let base = match model.strip_suffix(']').and_then(|m| m.rsplit_once('[')) {
+        Some((base, _)) if !base.is_empty() => base,
+        _ => model,
+    };
+    let wanted = if base.is_empty() { "default" } else { base };
+    list.iter()
+        .find(|m| m.id == wanted || m.resolved.as_deref() == Some(wanted))
 }
 
 /// Whether `effort` is one a session of `profile` takes for `model`; no
@@ -205,6 +213,42 @@ impl ModelCatalog {
                 models: e.models.clone(),
             })
             .collect()
+    }
+
+    /// Whether `effort`, chosen for a session of `profile` running `model`, is
+    /// one the provider says that model takes. What the provider has not
+    /// said, a profile it has not answered for or a model it does not list,
+    /// is not refused.
+    pub fn check_effort(
+        &self,
+        profile: &ProfileId,
+        model: Option<&str>,
+        effort: Option<&str>,
+    ) -> Result<(), String> {
+        let Some(effort) = effort.map(str::trim).filter(|e| !e.is_empty()) else {
+            return Ok(());
+        };
+        let Some(entry) = self.entries.iter().find(|e| &e.asked.profile == profile) else {
+            return Ok(());
+        };
+        let Some(listed) = entry
+            .models
+            .as_deref()
+            .and_then(|list| find_model(list, model.unwrap_or_default()))
+        else {
+            return Ok(());
+        };
+        if listed.efforts.iter().any(|e| e == effort) {
+            return Ok(());
+        }
+        let takes = match listed.efforts.as_slice() {
+            [] => "it takes no effort".to_string(),
+            some => format!("choose one of: {}", some.join(", ")),
+        };
+        Err(format!(
+            "profile `{profile}` does not list the effort `{effort}` for the model `{}`; {takes}",
+            listed.id
+        ))
     }
 
     /// Whether `model`, chosen for a session of `profile`, is one its
@@ -493,6 +537,41 @@ mod tests {
         assert_eq!(of("codex", "gpt-6-sol"), ["low", "medium", "high", "xhigh"]);
         assert_eq!(of("claude", "unlisted").len(), 5);
         assert!(of("claude-work", "x").len() == 5);
+    }
+
+    #[test]
+    fn an_effort_the_provider_says_a_model_does_not_take_is_refused_naming_the_ones_it_does() {
+        let mut catalog = ModelCatalog::default();
+        catalog.configure(profiles(), id("claude"));
+        let claude = generation(&catalog, "claude");
+        catalog.learn(
+            claude,
+            vec![effortful("opus", &["low", "high"]), effortful("haiku", &[])],
+        );
+        let check = |model: &str, effort: &str| {
+            catalog.check_effort(&id("claude"), Some(model), Some(effort))
+        };
+        assert_eq!(check("opus", "high"), Ok(()));
+        let error = check("opus", "max").unwrap_err();
+        assert!(
+            error.contains("`max`") && error.contains("low, high"),
+            "{error}"
+        );
+        assert!(
+            check("haiku", "low")
+                .unwrap_err()
+                .contains("takes no effort")
+        );
+        // What the provider has not said is not refused, nor is no effort.
+        assert_eq!(check("unlisted", "max"), Ok(()));
+        assert_eq!(
+            catalog.check_effort(&id("codex"), None, Some("max")),
+            Ok(())
+        );
+        assert_eq!(
+            catalog.check_effort(&id("claude"), Some("haiku"), None),
+            Ok(())
+        );
     }
 
     #[test]

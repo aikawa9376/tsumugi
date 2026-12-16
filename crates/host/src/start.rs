@@ -26,6 +26,7 @@ struct Asked {
     agent: Option<tsumugi_model::Agent>,
     profile: Option<tsumugi_model::profile::ProfileId>,
     model: Option<String>,
+    effort: Option<String>,
     /// Only listed, never opened in a window.
     background: bool,
     /// Reports to the session the command runs in, which supervises it.
@@ -71,6 +72,13 @@ fn parse(args: &[String]) -> Option<Asked> {
                 }
                 asked.model = Some(model.into());
             }
+            "--effort" => {
+                let effort = rest.next()?.trim();
+                if effort.is_empty() {
+                    return None;
+                }
+                asked.effort = Some(effort.into());
+            }
             "--" => {
                 let words: Vec<&str> = rest.by_ref().map(String::as_str).collect();
                 asked.prompt = Some(words.join(" "));
@@ -100,6 +108,7 @@ async fn start(
         agent: chosen.agent(),
         profile: Some(chosen.profile),
         model: asked.model.clone(),
+        effort: asked.effort.clone(),
         name: starting::name_for(asked.name.as_deref(), prompt, listed),
         name_given: asked.name.is_some(),
         permissions: asked.permissions.clone(),
@@ -143,6 +152,7 @@ async fn start_as(
             agent: asked.agent,
             profile: asked.profile.clone(),
             model: asked.model.clone(),
+            effort: asked.effort.clone(),
             tier: None,
             permissions: Some(asked.permissions.clone()),
             name: asked.name.clone(),
@@ -433,6 +443,7 @@ mod tests {
                 agent: None,
                 profile: None,
                 model: None,
+                effort: None,
                 background: false,
                 supervised: false,
                 limits: Limits::default(),
@@ -574,6 +585,14 @@ mod tests {
                 .model
                 .is_none()
         );
+    }
+
+    #[test]
+    fn an_effort_is_specific_to_the_requested_launch() {
+        let asked = parse(&args(&["--effort", "high", "--", "review"])).unwrap();
+        assert_eq!(asked.effort.as_deref(), Some("high"));
+        assert_eq!(parse(&args(&["--effort"])), None);
+        assert_eq!(parse(&args(&["--effort", " "])), None);
     }
 
     #[test]

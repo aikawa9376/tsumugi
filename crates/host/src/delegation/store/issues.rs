@@ -48,12 +48,12 @@ pub(super) fn insert_issue(
     }
     if let Some((leader, worker)) = launches {
         connection.execute(
-            "INSERT INTO task_launches (issue, profile, model) VALUES (?1, ?2, ?3)",
-            params![new.id, leader.profile, leader.model],
+            "INSERT INTO task_launches (issue, profile, model, effort) VALUES (?1, ?2, ?3, ?4)",
+            params![new.id, leader.profile, leader.model, leader.effort],
         )?;
         connection.execute(
-            "INSERT INTO task_worker_launches (issue, profile, model) VALUES (?1, ?2, ?3)",
-            params![new.id, worker.profile, worker.model],
+            "INSERT INTO task_worker_launches (issue, profile, model, effort) VALUES (?1, ?2, ?3, ?4)",
+            params![new.id, worker.profile, worker.model, worker.effort],
         )?;
         // The task is queued by this commit, and the queue reads its
         // requester when it starts the leader, so both are made together.
@@ -188,7 +188,7 @@ impl Store {
             if let Some(launches) = &launches {
                 let kept = transaction
                     .query_row(
-                        "SELECT t.profile, t.model, w.profile, w.model FROM task_launches t
+                        "SELECT t.profile, t.model, t.effort, w.profile, w.model, w.effort FROM task_launches t
                          LEFT JOIN task_worker_launches w ON w.issue = t.issue WHERE t.issue = ?1",
                         [&new.id],
                         |row| {
@@ -196,10 +196,12 @@ impl Store {
                                 TryAs {
                                     profile: row.get(0)?,
                                     model: row.get(1)?,
+                                    effort: row.get(2)?,
                                 },
                                 TryAs {
-                                    profile: row.get(2)?,
-                                    model: row.get(3)?,
+                                    profile: row.get(3)?,
+                                    model: row.get(4)?,
+                                    effort: row.get(5)?,
                                 },
                             ))
                         },
@@ -226,7 +228,8 @@ impl Store {
             .connection
             .query_row(
                 "SELECT CASE WHEN g.issue IS NOT NULL THEN g.profile ELSE COALESCE(t.profile, s.profile) END,
-                        CASE WHEN g.issue IS NOT NULL THEN g.model ELSE t.model END FROM local_issues i
+                        CASE WHEN g.issue IS NOT NULL THEN g.model ELSE t.model END,
+                        CASE WHEN g.issue IS NOT NULL THEN g.effort ELSE t.effort END FROM local_issues i
                  LEFT JOIN issue_launches g ON g.issue = i.id
                  LEFT JOIN task_launches t ON t.issue = i.id
                  LEFT JOIN schedule_issues s ON s.issue = i.id WHERE i.id = ?1",
@@ -235,6 +238,7 @@ impl Store {
                     Ok(TryAs {
                         profile: row.get(0)?,
                         model: row.get(1)?,
+                        effort: row.get(2)?,
                     })
                 },
             )
@@ -247,7 +251,7 @@ impl Store {
         Ok(self
             .connection
             .query_row(
-                "SELECT i.dir, w.profile, w.model FROM task_worker_launches w
+                "SELECT i.dir, w.profile, w.model, w.effort FROM task_worker_launches w
                  JOIN local_issues i ON i.id = w.issue
                  WHERE i.session = ?1 AND w.profile IS NOT NULL",
                 [leader.to_string()],
@@ -257,6 +261,7 @@ impl Store {
                         TryAs {
                             profile: row.get(1)?,
                             model: row.get(2)?,
+                            effort: row.get(3)?,
                         },
                     ))
                 },
@@ -555,8 +560,8 @@ impl Store {
             .optional()?;
         if let Some(project) = project {
             super::bots::set_task_bot(&tx, id, &project, bot)?;
-            tx.execute("INSERT INTO task_launches (issue, profile, model) VALUES (?1, ?2, ?3) ON CONFLICT(issue) DO UPDATE SET profile = excluded.profile, model = excluded.model", params![id, launch.profile, launch.model])?;
-            tx.execute("INSERT INTO task_worker_launches (issue, profile, model) VALUES (?1, ?2, ?3) ON CONFLICT(issue) DO UPDATE SET profile = excluded.profile, model = excluded.model", params![id, worker.profile, worker.model])?;
+            tx.execute("INSERT INTO task_launches (issue, profile, model, effort) VALUES (?1, ?2, ?3, ?4) ON CONFLICT(issue) DO UPDATE SET profile = excluded.profile, model = excluded.model, effort = excluded.effort", params![id, launch.profile, launch.model, launch.effort])?;
+            tx.execute("INSERT INTO task_worker_launches (issue, profile, model, effort) VALUES (?1, ?2, ?3, ?4) ON CONFLICT(issue) DO UPDATE SET profile = excluded.profile, model = excluded.model, effort = excluded.effort", params![id, worker.profile, worker.model, worker.effort])?;
             // Whoever starts it now is its requester; the user, or a start
             // by a command, is none, and a task started again loses the
             // one it had.
@@ -565,7 +570,7 @@ impl Store {
                 None => Self::drop_requester(&tx, id)?,
             }
         } else {
-            tx.execute("INSERT INTO issue_launches (issue, profile, model) VALUES (?1, ?2, ?3) ON CONFLICT(issue) DO UPDATE SET profile = excluded.profile, model = excluded.model", params![id, launch.profile, launch.model])?;
+            tx.execute("INSERT INTO issue_launches (issue, profile, model, effort) VALUES (?1, ?2, ?3, ?4) ON CONFLICT(issue) DO UPDATE SET profile = excluded.profile, model = excluded.model, effort = excluded.effort", params![id, launch.profile, launch.model, launch.effort])?;
         }
         tx.commit()?;
         Ok(())
@@ -1221,6 +1226,39 @@ mod tests {
             )
             .unwrap();
         assert_eq!(kept, (worker.profile, worker.model));
+    }
+
+    #[test]
+    fn a_task_keeps_the_efforts_its_leader_and_worker_start_at() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("state.sqlite3");
+        let mut store = Store::open(&path).unwrap();
+        store.create_project("p1", "EC", "").unwrap();
+        let task = NewLocalIssue {
+            project: Some("p1".into()),
+            ..issue("/tasks/a", "Review")
+        };
+        let with = |word: &str, effort: &str| TryAs {
+            effort: Some(effort.into()),
+            ..TryAs::parse(word).unwrap()
+        };
+        let (leader, worker) = (with("review:opus", "max"), with("codex:gpt-5", "low"));
+        store
+            .add_project_task(task.clone(), leader.clone(), worker.clone(), None)
+            .unwrap();
+        drop(store);
+
+        let store = Store::open(&path).unwrap();
+        assert_eq!(store.local_issue_launch(&task.id).unwrap(), leader);
+        let worker_effort: Option<String> = store
+            .connection
+            .query_row(
+                "SELECT effort FROM task_worker_launches WHERE issue = ?1",
+                [&task.id],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(worker_effort, worker.effort);
     }
 
     #[test]

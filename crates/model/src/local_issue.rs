@@ -342,6 +342,10 @@ pub struct TryAs {
     /// A model the profile lists (see `models`); its default when omitted.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model: Option<String>,
+    /// A reasoning effort the model takes (see `models`); the profile's own
+    /// when omitted.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub effort: Option<String>,
 }
 
 impl TryAs {
@@ -357,6 +361,7 @@ impl TryAs {
         Some(Self {
             profile: Some(profile.into()),
             model: model.map(Into::into),
+            effort: None,
         })
     }
 }
@@ -824,6 +829,7 @@ mod tests {
         let named = |profile: &str, model: Option<&str>| TryAs {
             profile: Some(profile.into()),
             model: model.map(Into::into),
+            effort: None,
         };
         assert_eq!(TryAs::parse("codex"), Some(named("codex", None)));
         assert_eq!(

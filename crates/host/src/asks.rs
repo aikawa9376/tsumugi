@@ -214,6 +214,7 @@ async fn answer(watched: &Watched, judged: &watch::Sender<Judged>, ask: Ask) -> 
             role,
             profile,
             model,
+            effort,
         } => crate::bots::create(
             watched,
             id,
@@ -223,6 +224,7 @@ async fn answer(watched: &Watched, judged: &watch::Sender<Judged>, ask: Ask) -> 
             role,
             profile,
             model,
+            effort,
         )
         .await
         .map(|_| Answer::Done)
@@ -234,6 +236,7 @@ async fn answer(watched: &Watched, judged: &watch::Sender<Judged>, ask: Ask) -> 
             role,
             profile,
             model,
+            effort,
             was,
         } => crate::bots::edit(
             watched,
@@ -244,6 +247,7 @@ async fn answer(watched: &Watched, judged: &watch::Sender<Judged>, ask: Ask) -> 
                 role,
                 profile,
                 model,
+                effort,
             },
             was,
         )
@@ -1153,6 +1157,7 @@ async fn start_session_inner(
         name_given: start.name_given,
         cwd,
         model: start.model,
+        effort: start.effort,
         permissions: start.permissions,
         prompt: start.prompt,
         images: start.images,

@@ -224,6 +224,7 @@ fn Sheet(asked: tsumugi_core::overlay::BotSheet) -> Element {
                     role: role(),
                     profile: profile(),
                     model,
+                    effort: None,
                 }
             } else {
                 Ask::CreateBot {
@@ -234,6 +235,7 @@ fn Sheet(asked: tsumugi_core::overlay::BotSheet) -> Element {
                     role: role(),
                     profile: profile(),
                     model,
+                    effort: None,
                 }
             };
             ask(asked, then);

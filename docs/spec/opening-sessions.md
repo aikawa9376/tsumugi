@@ -57,6 +57,11 @@ cannot act as another.
   run on the work machine, or the worktree's setup failed, which keeps it
   ([worktree setup](worktree-setup.md)). A model must be one its profile lists
   (see `models`); any other is refused, naming the listed ones.
+  A start may also name a reasoning **effort**, one the model takes; the
+  profile's own when left out. An effort the provider says the model does not
+  take is refused, naming those it does; where the provider has not said, it
+  is not checked. An agent with no effort option of its own (OpenCode, Cursor
+  and command agents) starts as it would without one.
   A start may name a **tier** instead of an agent, profile and model; the
   settings say what each tier starts, and one they do not define is refused
   ([worker tiers](leader-mode.md#worker-tiers)).
@@ -193,7 +198,8 @@ cannot act as another.
   A screenshot or a PDF is saved on the work machine and its path returned.
 - **`models`** lists, for each profile a session can start from, its agent,
   the folder of its own its login is kept in, if any, and the models its
-  provider reports there, and
+  provider reports there, each with the reasoning efforts it takes and the
+  one it runs at by default when the provider says, and
   which profile a start that names neither a profile nor an agent uses. Each
   profile's list is its own, asked again when the profile or its login
   changes. A profile whose provider has not answered has no list, and its
@@ -560,6 +566,9 @@ none follows `--`.
 - `--model <model>` selects the model for this launch without changing the
   defaults for other sessions. If neither specifies a model, the agent uses its
   own default. The agent's TUI can still change its model after launch.
+- `--effort <effort>` selects the reasoning effort for this launch in the same
+  way: Claude Code's `--effort`, Codex's reasoning effort, Pi's thinking level
+  and Antigravity's `--effort`.
 - `--permissions default|read_only` selects the launch's permission profile.
   What read-only keeps a session to depends on its agent
   ([agents](sessions.md#agents)).
@@ -596,6 +605,17 @@ run as the same user and set out to impersonate a session.
 
 ## Tests
 
+- a model's efforts come from what its provider reports: Claude Code's
+  `supportsEffort` and `supportedEffortLevels`, and Codex's
+  `supportedReasoningEfforts` and `defaultReasoningEffort`; Pi's models that
+  do no reasoning take none; Antigravity names none, so each takes what its
+  `--effort` accepts; a list from a host that names no efforts reads as
+  before
+- an effort chosen for a start is applied under the agent's own name and
+  refused when the provider says the model does not take it
+- a tier, a task's worker launch and a bot start at their effort unless the
+  start names one
+- the phone saving a Claude profile's other options keeps its effort
 - `pull_request_comments` accepts exactly a GitHub pull request URL or a
   work-host checkout directory and positive request number, and rejects
   other hosts, targets, mixed inputs and extra options

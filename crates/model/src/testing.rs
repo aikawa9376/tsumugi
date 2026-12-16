@@ -423,6 +423,7 @@ impl ProjectBuilder {
             role: None,
             profile: None,
             model: None,
+            effort: None,
             connectors: Vec::new(),
             home: home.into(),
         });

@@ -486,6 +486,7 @@ fn resolve_tier_patch(
                 Ok(Some(Some(WorkerTier {
                     profile: target.profile,
                     model,
+                    effort: String::new(),
                 })))
             }
         }
@@ -986,6 +987,7 @@ mod tests {
         s.worker_tiers.light = Some(WorkerTier {
             profile: Some("claude".parse().unwrap()),
             model: "haiku".into(),
+            effort: String::new(),
         });
         write_settings(&path, &s);
         let rev = snapshot_from(&crate::config::file(&path), &[]).revision;

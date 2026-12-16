@@ -82,6 +82,9 @@ pub struct Bot {
     /// The model its sessions ask for; the profile's own when none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model: Option<String>,
+    /// The reasoning effort its sessions ask for; the profile's own when none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub effort: Option<String>,
     /// The connectors turned on for it, by id, in the order the catalog
     /// lists them; none until the user enables one.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -398,6 +401,7 @@ mod tests {
             role: None,
             profile: None,
             model: None,
+            effort: None,
             connectors: Vec::new(),
             home: "/data/projects/p1/bots/b1".into(),
         }

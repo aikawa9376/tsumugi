@@ -335,6 +335,7 @@ via_shell = true
 
 [profiles.claude]
 model = "opus"
+effort = "high"
 
 [[profiles]]
 id = "codex-review"
@@ -367,7 +368,11 @@ rewritten. `agent` is `claude`, `codex`,
 `[profiles.pi]` for Pi, `[profiles.opencode]` for OpenCode,
 `[profiles.cursor]` for Cursor CLI, `[profiles.antigravity]` for Antigravity,
 `[profiles.generic]` for a command agent,
-each left out for the agent's options with nothing chosen. An `antigravity` or `generic` profile
+each left out for the agent's options with nothing chosen. The reasoning effort
+a profile starts at is `effort` for Claude Code and Antigravity,
+`reasoning_effort` for Codex and `thinking` for Pi; empty, it is the agent's own
+choice. OpenCode, Cursor CLI and command agents have none: OpenCode's
+`#variant` and Cursor's model names are part of the model. An `antigravity` or `generic` profile
 keeps no login of its own, and a `generic` profile names its program in `launch.command`. `[profiles.launch]` says how
 the agent is started, as `[neovim]` does for Neovim. `poll_usage = false`
 stops every ask for the usage limits of the profile's login; left out, they
@@ -562,6 +567,8 @@ the configuration is enough to bring it back, without restarting Tsumugi.
 
 ## Tests
 
+- a profile's `effort` is read from and written to its `[profiles.claude]`
+  table, and a worker tier's from its `[worker_tiers.<tier>]` table
 - a repository's finish choice overrides a project default, including
   an explicit merge in a project finishing by pull request
 - a task takes its own project's default when its repository has no override

@@ -155,6 +155,9 @@ pub struct DraftOptions {
     /// none is.
     pub profile: Option<ProfileId>,
     pub model: Option<String>,
+    /// The reasoning effort chosen, one that model takes; the profile's own
+    /// when none.
+    pub effort: Option<String>,
     pub permissions: AgentPermissions,
 }
 
@@ -590,6 +593,7 @@ mod tests {
         let chosen = DraftOptions {
             profile: None,
             model: Some("opus".into()),
+            effort: Some("high".into()),
             permissions: AgentPermissions::ReadOnly,
         };
         let mut next = Some(chosen.clone());

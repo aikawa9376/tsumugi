@@ -51,6 +51,10 @@ pub struct StartRequest {
     /// default profile when none is named.
     pub profile: Option<ProfileId>,
     pub model: Option<String>,
+    /// The reasoning effort it starts at, under the name its agent gives it;
+    /// its profile's own when none, and ignored by an agent with no effort
+    /// option.
+    pub effort: Option<String>,
     pub name: String,
     /// Whether a person gave the name, which the agent then never changes.
     pub name_given: bool,
@@ -685,6 +689,15 @@ fn configured(
         None => ModelSource::Settings,
     };
     let model = (!model.trim().is_empty()).then(|| model.trim().to_string());
+    if let Some(given) = request
+        .effort
+        .as_deref()
+        .map(str::trim)
+        .filter(|e| !e.is_empty())
+        && let Some(effort) = context.options.effort_mut()
+    {
+        *effort = given.to_string();
+    }
     let target = tsumugi_model::TargetSelection {
         agent: request.agent,
         requested_model: request.model.clone(),
@@ -738,6 +751,32 @@ mod tests {
     }
 
     use super::*;
+
+    #[test]
+    fn an_effort_replaces_the_one_the_profile_has_under_the_agent_s_own_name() {
+        let settings = Settings::default();
+        let effort = |agent: Agent, given: Option<&str>| {
+            let request = StartRequest {
+                agent,
+                effort: given.map(Into::into),
+                ..Default::default()
+            };
+            let (mut context, _) = configured(&settings, &request).unwrap();
+            context.options.effort_mut().map(|e| e.clone())
+        };
+        for agent in [Agent::Claude, Agent::Codex, Agent::Pi, Agent::Antigravity] {
+            assert_eq!(
+                effort(agent, Some(" high ")),
+                Some("high".into()),
+                "{agent:?}"
+            );
+            assert_eq!(effort(agent, None), Some(String::new()), "{agent:?}");
+        }
+        // An agent with no effort option of its own starts all the same.
+        for agent in [Agent::OpenCode, Agent::Cursor, Agent::Generic] {
+            assert_eq!(effort(agent, Some("high")), None, "{agent:?}");
+        }
+    }
 
     #[test]
     fn stopping_a_failed_start_does_not_prove_its_expired_gate_never_ran_the_program() {

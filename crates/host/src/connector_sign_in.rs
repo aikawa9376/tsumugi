@@ -127,6 +127,7 @@ mod tests {
             role: None,
             profile: None,
             model: None,
+            effort: None,
             connectors: connectors.iter().map(|c| c.to_string()).collect(),
             home: std::path::PathBuf::new(),
         }

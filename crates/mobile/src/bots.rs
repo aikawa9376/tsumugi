@@ -38,6 +38,7 @@ impl From<BotFields> for tsumugi_protocol::BotBasics {
             role: fields.role,
             profile: fields.profile,
             model: fields.model,
+            effort: None,
         }
     }
 }
@@ -138,6 +139,9 @@ impl BotAction {
                 role: fields.role,
                 profile: fields.profile,
                 model: fields.model,
+                // The phone's editor does not carry an effort, and a save
+                // that names none leaves the bot's own.
+                effort: None,
                 was: Some((*was).into()),
             },
             Self::Connector { connector, on } => Ask::SetBotConnector { id, connector, on },

@@ -40,9 +40,16 @@ impl Store {
         transaction.execute("DELETE FROM issue_attempts WHERE issue = ?1", [&issue.id])?;
         for (at, tried) in tries.iter().enumerate() {
             transaction.execute(
-                "INSERT INTO issue_attempts (issue, number, profile, model, base, state)
-                 VALUES (?1, ?2, ?3, ?4, ?5, 'starting')",
-                params![issue.id, at as i64 + 1, tried.profile, tried.model, base],
+                "INSERT INTO issue_attempts (issue, number, profile, model, base, state, effort)
+                 VALUES (?1, ?2, ?3, ?4, ?5, 'starting', ?6)",
+                params![
+                    issue.id,
+                    at as i64 + 1,
+                    tried.profile,
+                    tried.model,
+                    base,
+                    tried.effort
+                ],
             )?;
         }
         transaction.commit()?;
@@ -78,7 +85,7 @@ impl Store {
     /// The attempts of `issue`, in their order.
     pub(super) fn attempts_of(&self, issue: &str) -> Result<Vec<Attempt>> {
         let mut query = self.connection.prepare_cached(
-            "SELECT a.number, a.profile, a.model, a.base, a.state, a.session, s.terminal, s.cwd, a.error
+            "SELECT a.number, a.profile, a.model, a.base, a.state, a.session, s.terminal, s.cwd, a.error, a.effort
              FROM issue_attempts a LEFT JOIN sessions s ON s.id = a.session
              WHERE a.issue = ?1 ORDER BY a.number",
         )?;
@@ -99,6 +106,7 @@ impl Store {
                 tried_as: TryAs {
                     profile: row.get(1)?,
                     model: row.get(2)?,
+                    effort: row.get(9)?,
                 },
                 base: row.get(3)?,
                 state: LocalIssueState::parse(&state)

@@ -310,6 +310,7 @@ fn launch_selection(
             .or(model.as_ref().map(|_| effective))
             .map(ToString::to_string),
         model,
+        effort: None,
     }
 }
 
