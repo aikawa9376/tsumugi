@@ -14,6 +14,56 @@ or added from the official registry. The name is what the agent calls the
 server, so its tools are `mcp__<name>__…`. Changes apply to sessions started
 afterwards; a running session keeps what it was started with.
 
+## What an agent is given
+
+A new session of Claude, Codex or OpenCode is started with each enabled,
+confirmed and valid server that is not limited to other agents. The agent is
+never handed a secret: what it is started with is a local server that is
+Tsumugi itself, told only the server's name. That wrapper reads the definition
+from the work host's own files when the agent starts it, and refuses, saying
+why on its error output, if the server is no longer enabled, confirmed and
+valid, or lacks a secret. A command is run with its arguments and its
+environment (plain, secret and inherited values); a remote server is reached
+with its headers through a bridge that carries the agent's messages to it,
+answers a service's approval questions as a connector's proxy does, and ends
+with the agent. Whatever is run ends with the wrapper or when the agent closes
+its input; none is left behind.
+
+A bot's connector is never replaced by a server of the same name: such a name
+is refused when saved. The agents' own configuration is left as it is.
+
+Pi, Cursor, Antigravity and agents run as commands are not given the servers
+yet, because each takes servers only from files Tsumugi does not write. The
+list says which agents are given them, so that a client can tell the user
+before they start a session that has none.
+
+## Probing
+
+The user can ask whether a saved server answers. The work host connects to the
+enabled, confirmed server as an agent would, asks for its tools and counts
+them, then ends it. The answer is one of: reachable, with the name and version
+the server gives and how many tools it lists; needs a sign-in, for a remote
+server that answers 401 or 403, with whether a header that could carry one is
+set; or failed, with a kind (not found, not enabled, not confirmed, not valid,
+a secret missing, unreachable, too late, not MCP, would not start, too large)
+and a short text. It never lists what the tools are, and no text of it holds a
+secret value. It takes about ten seconds at most, and is made only when the
+user asks, never at start or on a timer.
+
+## Finding what other tools have
+
+The user can ask what MCP servers their other tools already have, to add them
+here. The work host reads, and never writes, the files of Claude Code, Codex,
+Cursor and OpenCode in the home of the work host's user and of the
+profiles', and in the repositories it knows. Each find says where it was found,
+how it is reached, the names of its headers and environment variables, whether
+the file disables it, and whether a server of the same name is kept here. No
+value is read into the answer: a command line and an address are shown as the
+file has them without credentials or query, and an environment or header
+entry is only a name. Tsumugi's own entries, and those that run its wrapper,
+are left out. A file that cannot be read or understood is named with a note
+and the rest goes on. Finding adds nothing.
+
 ## Secrets
 
 A header or an environment variable is a plain value, kept in the definition
@@ -68,7 +118,8 @@ failure.
 ## Work protocol
 
 Clients that negotiate version 64, and whose host advertises it, can use
-`ReadMcpServers`, `SaveMcpServers` and `SearchMcpRegistry`. None of them is
+`ReadMcpServers`, `SaveMcpServers`, `SearchMcpRegistry`, `ProbeMcpServer` and
+`DiscoverMcpServers`. None of them is
 journaled as a mutation, so that no secret is kept in a journal. Older peers
 continue to work without them.
 
@@ -87,10 +138,26 @@ continue to work without them.
 - A launch is given only the enabled, confirmed, valid servers of its agent,
   with secrets and inherited variables resolved, and none for an agent that
   takes no MCP server.
+- The wrapper refuses a server that is disabled, not confirmed, not valid or
+  missing a secret, and prints no value; a command gets its environment and
+  ends with the wrapper, also when the agent closes its input.
+- A remote server is reached through the bridge with its headers on every
+  request, replies as JSON or as a stream come back, and a connector's proxy
+  behaves as before.
+- Each of Claude, Codex and OpenCode is launched with the servers together
+  with Tsumugi's own and a bot's connectors, no argument holds a secret, and
+  the other agents are given none.
+- A probe of each kind of answer, against a command and a remote server that
+  are faked, is typed; a secret never appears in its answer; it asks only about
+  a server that is enabled and confirmed.
+- A discovery of each tool's files finds the servers with only names of
+  headers and environment, strips credentials and queries, leaves out
+  Tsumugi's own entries, marks the ones kept here, notes a file that is not
+  valid, and never contains a value, whatever the file holds.
 - A search of fewer than three characters, counted as characters, asks
   nothing.
 - A page of the registry is turned into candidates and drafts for npm, PyPI
   and OCI packages and remote servers; what cannot be run says why.
 - A registry failure, in each of its kinds, is a typed answer.
 - A host that does not advertise version 64 refuses the asks, also when they
-  are wrapped in a stamped request.
+  are wrapped in a stamped request, the probe and the discovery included.
