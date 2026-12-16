@@ -161,6 +161,8 @@ data class MachineSettingsState(
     val source: SettingsSource? = null,
     val configRevision: ULong = 0uL,
     val hostUpdatedWhileEditing: Boolean = false,
+    /** Incremented only when [draft] is replaced externally, never on user edits. */
+    val externalRevision: Long = 0L,
 ) {
     val hasChanges: Boolean
         get() = snapshot != null && draft != null && draft != snapshot.settings
@@ -202,6 +204,7 @@ data class MachineSettingsState(
                 status = MachineSettingsStatus.Unsupported,
                 configRevision = configRev,
                 hostUpdatedWhileEditing = false,
+                externalRevision = externalRevision + 1,
             )
         }
         val keepDraft = !replaceDraft && hasChanges && draft != null
@@ -211,6 +214,7 @@ data class MachineSettingsState(
             status = MachineSettingsStatus.Ready,
             configRevision = configRev,
             hostUpdatedWhileEditing = keepDraft && loaded.revision != snapshot?.revision,
+            externalRevision = if (keepDraft) externalRevision else externalRevision + 1,
         )
     }
 
@@ -237,6 +241,7 @@ data class MachineSettingsState(
                 draft = outcome.snapshot.settings,
                 status = MachineSettingsStatus.Saved,
                 hostUpdatedWhileEditing = false,
+                externalRevision = externalRevision + 1,
             )
             is MachineSettingsOutcome.Conflict -> copy(
                 status = MachineSettingsStatus.Conflict(outcome.why, outcome.current),
@@ -260,6 +265,7 @@ data class MachineSettingsState(
             draft = conflict.latest.settings,
             status = MachineSettingsStatus.Ready,
             hostUpdatedWhileEditing = false,
+            externalRevision = externalRevision + 1,
         )
     }
 
@@ -267,6 +273,7 @@ data class MachineSettingsState(
         draft = snapshot?.settings,
         status = if (snapshot != null) MachineSettingsStatus.Ready else status,
         hostUpdatedWhileEditing = false,
+        externalRevision = externalRevision + 1,
     )
 
     fun noteHostConfigRevision(nextConfigRev: ULong): Pair<MachineSettingsState, Boolean> {

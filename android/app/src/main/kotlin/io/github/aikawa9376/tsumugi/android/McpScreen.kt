@@ -12,8 +12,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.TextObfuscationMode
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
@@ -22,6 +23,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedSecureTextField
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
@@ -42,7 +44,6 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -330,14 +331,19 @@ private fun McpFormScreen(
             }
         }
         item(key = "name") {
+            val nameField = rememberSyncedTextFieldState(
+                key = "${draft.id}/name",
+                text = draft.name,
+                externalRevision = draft.externalRevision,
+                onUserEdit = { text -> controller.editDraft { it.copy(name = text) } },
+            )
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(
-                    value = draft.name,
-                    onValueChange = { text -> controller.editDraft { it.copy(name = text) } },
+                    state = nameField.state,
                     modifier = Modifier.fillMaxWidth(),
                     label = { Text("Name") },
                     supportingText = { Text("Letters, digits, - and _") },
-                    singleLine = true,
+                    lineLimits = TextFieldLineLimits.SingleLine,
                     enabled = editable,
                 )
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -365,30 +371,45 @@ private fun McpFormScreen(
         item(key = "target") {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (draft.kind == McpKind.Remote) {
+                    val urlField = rememberSyncedTextFieldState(
+                        key = "${draft.id}/url",
+                        text = draft.url,
+                        externalRevision = draft.externalRevision,
+                        onUserEdit = { text -> controller.editDraft { it.copy(url = text) } },
+                    )
                     OutlinedTextField(
-                        value = draft.url,
-                        onValueChange = { text -> controller.editDraft { it.copy(url = text) } },
+                        state = urlField.state,
                         modifier = Modifier.fillMaxWidth(),
                         label = { Text("Address (https://…)") },
-                        singleLine = true,
+                        lineLimits = TextFieldLineLimits.SingleLine,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
                         enabled = editable,
                     )
                 } else {
+                    val commandField = rememberSyncedTextFieldState(
+                        key = "${draft.id}/command",
+                        text = draft.command,
+                        externalRevision = draft.externalRevision,
+                        onUserEdit = { text -> controller.editDraft { it.copy(command = text) } },
+                    )
+                    val argsField = rememberSyncedTextFieldState(
+                        key = "${draft.id}/args",
+                        text = draft.args,
+                        externalRevision = draft.externalRevision,
+                        onUserEdit = { text -> controller.editDraft { it.copy(args = text) } },
+                    )
                     OutlinedTextField(
-                        value = draft.command,
-                        onValueChange = { text -> controller.editDraft { it.copy(command = text) } },
+                        state = commandField.state,
                         modifier = Modifier.fillMaxWidth(),
                         label = { Text("Command") },
-                        singleLine = true,
+                        lineLimits = TextFieldLineLimits.SingleLine,
                         enabled = editable,
                     )
                     OutlinedTextField(
-                        value = draft.args,
-                        onValueChange = { text -> controller.editDraft { it.copy(args = text) } },
+                        state = argsField.state,
                         modifier = Modifier.fillMaxWidth(),
                         label = { Text("Arguments, one to a line") },
-                        minLines = 2,
+                        lineLimits = TextFieldLineLimits.MultiLine(minHeightInLines = 2),
                         enabled = editable,
                     )
                 }
@@ -401,9 +422,11 @@ private fun McpFormScreen(
             }
         }
         draft.entries.forEachIndexed { index, entry ->
-            item(key = "entry-$index") {
+            item(key = "entry-${draft.kind}-$index") {
                 McpEntryEditor(
+                    fieldScope = "${draft.id}/${draft.kind}/$index",
                     entry = entry,
+                    externalRevision = draft.externalRevision,
                     enabled = editable,
                     onEdit = { edit -> controller.editDraft { it.editEntry(index, edit) } },
                     onRemove = { controller.editDraft { it.removeEntry(index) } },
@@ -452,19 +475,26 @@ private fun McpFormScreen(
 
 @Composable
 private fun McpEntryEditor(
+    fieldScope: String,
     entry: McpEntryDraft,
+    externalRevision: Long,
     enabled: Boolean,
     onEdit: ((McpEntryDraft) -> McpEntryDraft) -> Unit,
     onRemove: () -> Unit,
 ) {
+    val nameField = rememberSyncedTextFieldState(
+        key = "$fieldScope/name",
+        text = entry.name,
+        externalRevision = externalRevision,
+        onUserEdit = { text -> onEdit { it.copy(name = text) } },
+    )
     McpCard {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             OutlinedTextField(
-                value = entry.name,
-                onValueChange = { text -> onEdit { it.copy(name = text) } },
+                state = nameField.state,
                 modifier = Modifier.fillMaxWidth(),
                 label = { Text("Name") },
-                singleLine = true,
+                lineLimits = TextFieldLineLimits.SingleLine,
                 enabled = enabled,
             )
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -478,25 +508,38 @@ private fun McpEntryEditor(
                 }
             }
             when (entry.how) {
-                McpEntryHow.PLAIN -> OutlinedTextField(
-                    value = entry.value,
-                    onValueChange = { text -> onEdit { it.copy(value = text) } },
-                    modifier = Modifier.fillMaxWidth(),
-                    label = { Text("Value") },
-                    singleLine = true,
-                    enabled = enabled,
-                )
-                McpEntryHow.SECRET -> OutlinedTextField(
-                    value = entry.value,
-                    onValueChange = { text -> onEdit { it.copy(value = text) } },
-                    modifier = Modifier.fillMaxWidth(),
-                    label = { Text("Secret") },
-                    supportingText = { Text(if (entry.secretSet) "Set · leave empty to keep it" else "Not set") },
-                    singleLine = true,
-                    visualTransformation = PasswordVisualTransformation(),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
-                    enabled = enabled,
-                )
+                McpEntryHow.PLAIN -> {
+                    val valueField = rememberSyncedTextFieldState(
+                        key = "$fieldScope/plain",
+                        text = entry.value,
+                        externalRevision = externalRevision,
+                        onUserEdit = { text -> onEdit { it.copy(value = text) } },
+                    )
+                    OutlinedTextField(
+                        state = valueField.state,
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text("Value") },
+                        lineLimits = TextFieldLineLimits.SingleLine,
+                        enabled = enabled,
+                    )
+                }
+                McpEntryHow.SECRET -> {
+                    val secretField = rememberSyncedTextFieldState(
+                        key = "$fieldScope/secret",
+                        text = entry.value,
+                        externalRevision = externalRevision,
+                        onUserEdit = { text -> onEdit { it.copy(value = text) } },
+                    )
+                    OutlinedSecureTextField(
+                        state = secretField.state,
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text("Secret") },
+                        supportingText = { Text(if (entry.secretSet) "Set · leave empty to keep it" else "Not set") },
+                        textObfuscationMode = TextObfuscationMode.Hidden,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
+                        enabled = enabled,
+                    )
+                }
                 McpEntryHow.INHERIT -> Muted("The value is taken from the work machine's environment by this name.")
             }
             TextButton(onClick = onRemove, enabled = enabled) { Text("Remove") }
@@ -614,18 +657,25 @@ private fun McpSearchScreen(
     ) {
         item(key = "banners") { McpBanners(state, source, unavailable, controller) }
         item(key = "search") {
+            val queryField = rememberSyncedTextFieldState(
+                key = source,
+                text = search.query,
+                onUserEdit = controller::query,
+            )
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 OutlinedTextField(
-                    value = search.query,
-                    onValueChange = controller::query,
+                    state = queryField.state,
                     modifier = Modifier.fillMaxWidth(),
                     label = { Text("Search the official registry") },
-                    singleLine = true,
+                    lineLimits = TextFieldLineLimits.SingleLine,
                     enabled = available,
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                    keyboardActions = KeyboardActions(onSearch = { controller.search(source) }),
+                    onKeyboardAction = {
+                        queryField.flush(controller::query)
+                        controller.search(source)
+                    },
                 )
-                if (search.query.trim().length < MCP_SEARCH_MIN) Muted(search.hint ?: MCP_SEARCH_HINT)
+                if (queryField.text.trim().length < MCP_SEARCH_MIN) Muted(search.hint ?: MCP_SEARCH_HINT)
                 if (search.running) LinearProgressIndicator(Modifier.fillMaxWidth())
                 search.error?.let { InfoCard(it, isError = true) }
                 val found = search.candidates

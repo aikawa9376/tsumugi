@@ -93,12 +93,13 @@ internal data class SignInState(
     val authorizeUrl: String? = null,
     val listening: Boolean = false,
     val error: String? = null,
+    val externalRevision: Long = 0L,
 ) {
     /** Whether the user types a client: always when none is kept, else when replacing the one kept. */
     fun asksClient(kept: Boolean) = !kept || replace
 
     /** The browser is about to be sent: the secret is out of the state from here on. */
-    fun starting() = copy(stage = SignInStage.Starting, clientSecret = "", error = null)
+    fun starting() = copy(stage = SignInStage.Starting, clientSecret = "", error = null, externalRevision = externalRevision + 1)
 
     fun waiting(url: String, listening: Boolean, error: String? = null) =
         copy(stage = SignInStage.Waiting, authorizeUrl = url, listening = listening, error = error)
@@ -181,7 +182,7 @@ internal class ConnectorSignInFlow(
             is RedirectCheck.Invalid -> { shown.update { it.copy(error = checked.why) }; null }
             is RedirectCheck.Refused -> {
                 running?.cancel()
-                shown.update { it.startFailed(checked.why).copy(pasted = "") }
+                shown.update { it.startFailed(checked.why).copy(pasted = "", externalRevision = it.externalRevision + 1) }
                 null
             }
             is RedirectCheck.Ready -> {
@@ -193,7 +194,9 @@ internal class ConnectorSignInFlow(
 
     private suspend fun finish(redirected: String, fromPaste: Boolean) {
         val before = shown.value
-        if (before.stage != SignInStage.Waiting || !shown.compareAndSet(before, before.finishing().copy(pasted = ""))) return
+        if (before.stage != SignInStage.Waiting ||
+            !shown.compareAndSet(before, before.finishing().copy(pasted = "", externalRevision = before.externalRevision + 1))
+        ) return
         when (val outcome = steps.finish(redirected)) {
             ConnectorLoginOutcome.Done -> onSigned()
             is ConnectorLoginOutcome.Failed -> shown.update { it.finishFailed(outcome.why, fromPaste) }

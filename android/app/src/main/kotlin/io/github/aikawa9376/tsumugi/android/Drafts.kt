@@ -95,6 +95,8 @@ data class Draft(
     val files: List<DraftFile> = emptyList(),
     /** Text added by a shortcut while a previous message is on its way. */
     val followingText: String = "",
+    /** Incremented only when the app replaces or clears [text], never for user typing. */
+    val externalRevision: Long = 0L,
 ) {
     val canAllowAnotherSend: Boolean
         get() = deliveryTarget?.wait == null && delivery is Delivery.Unknown
@@ -124,12 +126,14 @@ class Drafts(private val bySession: Map<SessionKey, Draft> = emptyMap()) {
 
     fun insertPicked(session: SessionKey, text: String): Drafts {
         val draft = get(session)
-        return if (draft.sending || draft.text.isNotEmpty()) this else edit(session, text)
+        return if (draft.sending || draft.text.isNotEmpty()) this
+        else change(session) { it.copy(text = text, externalRevision = it.externalRevision + 1) }
     }
 
     /** The words of a draft with nothing in it yet, given by the app; a draft the user has written in is left alone. */
     fun prefilled(session: SessionKey, text: String) = change(session) {
-        if (it.sending || it.text.isNotBlank()) it else it.copy(text = text)
+        if (it.sending || it.text.isNotBlank()) it
+        else it.copy(text = text, externalRevision = it.externalRevision + 1)
     }
 
     /** A request for several issues: it fills a draft with no words, and goes below words and attachments already there. */
@@ -138,7 +142,7 @@ class Drafts(private val bySession: Map<SessionKey, Draft> = emptyMap()) {
 
     internal fun append(session: SessionKey, text: String) = change(session) {
         if (it.sending) it.copy(followingText = joined(it.followingText, text))
-        else it.copy(text = joined(it.text, text))
+        else it.copy(text = joined(it.text, text), externalRevision = it.externalRevision + 1)
     }
 
     fun canAttach(session: SessionKey): Boolean = get(session).let { it.attachments.canAttach(it.sending) }
@@ -175,10 +179,22 @@ class Drafts(private val bySession: Map<SessionKey, Draft> = emptyMap()) {
 
     fun settled(target: PromptTarget, delivery: Delivery) = change(target.session) {
         if (delivery == Delivery.Sent) {
-            Draft(text = it.followingText, delivery = delivery, deliveryTarget = target)
+            Draft(
+                text = it.followingText,
+                delivery = delivery,
+                deliveryTarget = target,
+                externalRevision = it.externalRevision + 1,
+            )
         } else {
             val text = if (it.followingText.isEmpty()) it.text else joined(it.text, it.followingText)
-            it.copy(text = text, sending = false, delivery = delivery, followingText = "")
+            val externalRevision = if (it.followingText.isEmpty()) it.externalRevision else it.externalRevision + 1
+            it.copy(
+                text = text,
+                sending = false,
+                delivery = delivery,
+                followingText = "",
+                externalRevision = externalRevision,
+            )
         }
     }
 
@@ -186,10 +202,10 @@ class Drafts(private val bySession: Map<SessionKey, Draft> = emptyMap()) {
         if (it.canAllowAnotherSend) it.copy(delivery = null) else it
     }
 
-    fun canSend(target: PromptTarget): Boolean {
+    fun canSend(target: PromptTarget, text: String = get(target.session).text): Boolean {
         val draft = get(target.session)
         val delivery = note(target)
-        return !draft.sending && !draft.preparingImage && (draft.text.isNotBlank() || draft.images.isNotEmpty() || draft.files.isNotEmpty()) &&
+        return !draft.sending && !draft.preparingImage && (text.isNotBlank() || draft.images.isNotEmpty() || draft.files.isNotEmpty()) &&
             delivery !is Delivery.Unknown && delivery !is Delivery.Held &&
             (target.wait == null || delivery != Delivery.Sent)
     }

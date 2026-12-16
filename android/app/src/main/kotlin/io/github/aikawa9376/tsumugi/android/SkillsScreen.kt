@@ -13,8 +13,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
@@ -241,13 +241,17 @@ private fun SkillsListPage(
 @Composable
 private fun SkillsFilterBar(state: SkillsState, controller: SkillsController) {
     val page = state.page ?: return
+    val filterField = rememberSyncedTextFieldState(
+        key = state.machine,
+        text = state.filter.words,
+        onUserEdit = { text -> controller.filter { it.copy(words = text) } },
+    )
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         OutlinedTextField(
-            value = state.filter.words,
-            onValueChange = { text -> controller.filter { it.copy(words = text) } },
+            state = filterField.state,
             modifier = Modifier.fillMaxWidth(),
             label = { Text("Find a skill") },
-            singleLine = true,
+            lineLimits = TextFieldLineLimits.SingleLine,
         )
         val origins = page.entries.groupBy { it.origin }.mapValues { (_, entries) -> entries.first().originLabel }
         if (origins.size > 1 || state.filter.origin != null) {
@@ -423,19 +427,31 @@ private fun SkillAddPage(
     ) {
         item(key = "banners") { SkillsBanners(state, source, unavailable, controller) }
         item(key = "search") {
+            val queryField = rememberSyncedTextFieldState(
+                key = "${state.machine}/skills/query",
+                text = form.query,
+                externalRevision = form.externalRevision,
+                onUserEdit = { text -> controller.form { it.copy(query = text) } },
+            )
+            val runSearch = {
+                queryField.flush { text -> controller.form { it.copy(query = text) } }
+                controller.search(source)
+            }
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 SectionHeading("Search skills.sh")
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     OutlinedTextField(
-                        value = form.query,
-                        onValueChange = { text -> controller.form { it.copy(query = text) } },
+                        state = queryField.state,
                         modifier = Modifier.weight(1f),
                         label = { Text("Words") },
-                        singleLine = true,
+                        lineLimits = TextFieldLineLimits.SingleLine,
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                        keyboardActions = KeyboardActions(onSearch = { controller.search(source) }),
+                        onKeyboardAction = { runSearch() },
                     )
-                    Button(onClick = { controller.search(source) }, enabled = state.maySearch(source)) { Text("Search") }
+                    Button(
+                        onClick = runSearch,
+                        enabled = state.available(source) && queryField.text.isNotBlank() && !state.search.running,
+                    ) { Text("Search") }
                 }
                 if (state.search.running) LinearProgressIndicator(Modifier.fillMaxWidth())
                 state.search.error?.let { InfoCard(it, isError = true) }
@@ -466,36 +482,56 @@ private fun SkillAddPage(
             }
         }
         item(key = "form") {
+            val sourceField = rememberSyncedTextFieldState(
+                key = "${state.machine}/skills/source",
+                text = form.source,
+                externalRevision = form.externalRevision,
+                onUserEdit = { text -> controller.form { it.copy(source = text) } },
+            )
+            val skillField = rememberSyncedTextFieldState(
+                key = "${state.machine}/skills/skill",
+                text = form.skill,
+                externalRevision = form.externalRevision,
+                onUserEdit = { text -> controller.form { it.copy(skill = text) } },
+            )
+            val referenceField = rememberSyncedTextFieldState(
+                key = "${state.machine}/skills/reference",
+                text = form.reference,
+                externalRevision = form.externalRevision,
+                onUserEdit = { text -> controller.form { it.copy(reference = text) } },
+            )
+            val nameField = rememberSyncedTextFieldState(
+                key = "${state.machine}/skills/name",
+                text = form.name,
+                externalRevision = form.externalRevision,
+                onUserEdit = { text -> controller.form { it.copy(name = text) } },
+            )
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 SectionHeading("Name a skill")
                 OutlinedTextField(
-                    value = form.source,
-                    onValueChange = { text -> controller.form { it.copy(source = text) } },
+                    state = sourceField.state,
                     modifier = Modifier.fillMaxWidth(),
                     label = { Text("owner/repo or a GitHub address") },
-                    singleLine = true,
+                    lineLimits = TextFieldLineLimits.SingleLine,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
                 )
                 OutlinedTextField(
-                    value = form.skill,
-                    onValueChange = { text -> controller.form { it.copy(skill = text) } },
+                    state = skillField.state,
                     modifier = Modifier.fillMaxWidth(),
                     label = { Text("Skill in the repository (optional)") },
-                    singleLine = true,
+                    lineLimits = TextFieldLineLimits.SingleLine,
                 )
                 OutlinedTextField(
-                    value = form.reference,
-                    onValueChange = { text -> controller.form { it.copy(reference = text) } },
+                    state = referenceField.state,
                     modifier = Modifier.fillMaxWidth(),
                     label = { Text("Branch or tag (optional)") },
-                    singleLine = true,
+                    lineLimits = TextFieldLineLimits.SingleLine,
                 )
                 OutlinedTextField(
-                    value = form.name,
-                    onValueChange = { text -> controller.form { it.copy(name = text) } },
+                    state = nameField.state,
                     modifier = Modifier.fillMaxWidth(),
                     label = { Text("Folder name (optional)") },
-                    singleLine = true,
+                    lineLimits = TextFieldLineLimits.SingleLine,
                 )
                 Text("Install into", style = MaterialTheme.typography.labelLarge)
                 page?.places.orEmpty().forEach { place ->
@@ -513,9 +549,13 @@ private fun SkillAddPage(
                 }
                 Button(
                     onClick = {
+                        sourceField.flush { text -> controller.form { it.copy(source = text) } }
+                        skillField.flush { text -> controller.form { it.copy(skill = text) } }
+                        referenceField.flush { text -> controller.form { it.copy(reference = text) } }
+                        nameField.flush { text -> controller.form { it.copy(name = text) } }
                         scope.launch { if (controller.check(source) == Checked.Proposal) onNavigate(SettingsRoute.SkillConfirm) }
                     },
-                    enabled = state.mayCheck(source),
+                    enabled = state.mayChange(source) && sourceField.text.isNotBlank() && form.target != null,
                 ) { Text(if (state.checking) "Checking…" else "Check") }
                 if (state.checking) LinearProgressIndicator(Modifier.fillMaxWidth())
                 Text(

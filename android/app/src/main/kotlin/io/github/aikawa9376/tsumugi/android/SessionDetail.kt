@@ -26,6 +26,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -70,9 +71,7 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
 import io.github.aikawa9376.tsumugi.core.QuestionChoice
@@ -261,10 +260,10 @@ internal fun SessionPane(
                         note = if (target == null) draft.delivery else screen.drafts.note(target),
                         reply = waitingInInput,
                         compactHeight = compactHeight,
-                        canSend = target != null && screen.standing == Standing.Live && screen.drafts.canSend(target),
+                        canSend = { text -> target != null && screen.standing == Standing.Live && screen.drafts.canSend(target, text) },
                         canAttach = screen.drafts.canAttach(selection),
                         canChoose = screen.drafts.canChoose(selection),
-                        suggestions = offeredSuggestions(detail?.suggestions.orEmpty(), draft),
+                        suggestions = detail?.suggestions.orEmpty(),
                         onSuggestion = { onDraft(selection, it) },
                         onDraft = { onDraft(selection, it) },
                         onPickImage = { onPickImage(selection, it) },
@@ -393,7 +392,7 @@ private fun Composer(
     note: Delivery?,
     reply: Boolean,
     compactHeight: Boolean,
-    canSend: Boolean,
+    canSend: (String) -> Boolean,
     canAttach: Boolean,
     canChoose: Boolean,
     suggestions: List<String>,
@@ -411,11 +410,12 @@ private fun Composer(
     var restoreFocus by remember(pickerSource.selection) { mutableStateOf(false) }
     val inputFocus = remember(pickerSource.session) { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
-    var field by remember(pickerSource.session) { mutableStateOf(draftInput(draft.text)) }
-    val shownField = if (field.text == draft.text) field else draftInput(draft.text)
-    LaunchedEffect(draft.text) {
-        if (field.text != draft.text) field = draftInput(draft.text)
-    }
+    val field = rememberSyncedTextFieldState(
+        key = pickerSource.session,
+        text = draft.text,
+        externalRevision = draft.externalRevision,
+        onUserEdit = onDraft,
+    )
     val dismissPicker = {
         showCommands = false
         showHistory = false
@@ -462,14 +462,17 @@ private fun Composer(
                 if (draft.canAllowAnotherSend) {
                     TextButton(onClick = onAllowAnotherSend) { Text("Allow another send") }
                 }
+                val currentText = field.text
                 ComposerImages(draft.attachments, draft.sending, compactHeight, onRemoveImage, onReplaceImage)
-                SuggestionChips(suggestions, onSuggestion)
+                SuggestionChips(offeredSuggestions(suggestions, draft.copy(text = currentText))) { suggestion ->
+                    field.applyExternal(suggestion, onSuggestion)
+                }
                 // Send always sits beside the field at the right, grey while there is nothing
                 // to send and green once typed. Empty, the plus sits inside the field at the
                 // left and dictation at the right; once typed, dictation folds into the plus
                 // menu and the plus floats over the field's top left corner, taking no room
                 // from the text.
-                val typing = draft.text.isNotEmpty()
+                val typing = currentText.isNotEmpty()
                 var justSent by remember { mutableStateOf(false) }
                 LaunchedEffect(note) {
                     if (note == Delivery.Sent) {
@@ -478,7 +481,9 @@ private fun Composer(
                         justSent = false
                     }
                 }
-                val voice = rememberVoiceInput(draft.text, enabled = !draft.sending, onDraft = onDraft)
+                val voice = rememberVoiceInput(currentText, enabled = !draft.sending) { dictated ->
+                    field.applyExternal(dictated, onDraft)
+                }
                 val menu: @Composable () -> Unit = {
                     ComposerMenuButton(
                         floating = typing,
@@ -502,16 +507,12 @@ private fun Composer(
                     val colors = MaterialTheme.colorScheme
                     Box(Modifier.weight(1f)) {
                         OutlinedTextField(
-                            value = shownField,
-                            onValueChange = {
-                                field = it
-                                if (it.text != draft.text) onDraft(it.text)
-                            },
+                            state = field.state,
                             placeholder = { Text(if (reply) "Reply · Waiting" else "Message…") },
                             leadingIcon = if (typing) null else menu,
                             trailingIcon = if (typing || voice == null) null else ({ VoiceInputButton(voice) }),
                             enabled = !draft.sending,
-                            maxLines = if (compactHeight) 2 else 4,
+                            lineLimits = TextFieldLineLimits.MultiLine(maxHeightInLines = if (compactHeight) 2 else 4),
                             // A pill while empty; typed, a rounded box that holds several lines.
                             shape = if (typing) RoundedCornerShape(14.dp) else CircleShape,
                             colors = OutlinedTextFieldDefaults.colors(
@@ -529,7 +530,16 @@ private fun Composer(
                             Box(Modifier.align(Alignment.TopStart).offset(x = (-6).dp, y = (-12).dp)) { menu() }
                         }
                     }
-                    SendButton(onSend, canSend, draft.sending, justSent, ready = typing)
+                    SendButton(
+                        onSend = {
+                            field.flush(onDraft)
+                            onSend()
+                        },
+                        enabled = canSend(currentText),
+                        sending = draft.sending,
+                        justSent = justSent,
+                        ready = typing,
+                    )
                 }
             }
         }
@@ -549,8 +559,6 @@ private fun Composer(
         }
     }
 }
-
-private fun draftInput(text: String) = TextFieldValue(text, selection = TextRange(text.length))
 
 @Composable
 private fun ComposerMenuButton(

@@ -278,4 +278,41 @@ class SettingsModelTest {
         assertEquals("Get a skill", settingsTitle(SettingsRoute.SkillAdd, emptyList()))
         assertEquals("Install this skill?", settingsTitle(SettingsRoute.SkillConfirm, emptyList()))
     }
+
+    @Test
+    fun external_revision_tracks_only_external_draft_replacements() {
+        val loaded = MachineSettingsState()
+            .beginRead(sourceA, 1uL)
+            .loaded(sampleSnapshot(rev = "r1", maxWorkers = 2u), sourceA, 1uL)
+        val afterLoadRev = loaded.externalRevision
+        assertTrue(afterLoadRev > 0L)
+
+        // User edits must not advance externalRevision.
+        val edited = loaded.edit { it.copy(leader = it.leader.copy(language = "ja")) }
+        assertEquals(afterLoadRev, edited.externalRevision)
+
+        // Refresh without replaceDraft preserves user edits and keeps externalRevision.
+        val refreshedKeep = edited.beginRead(sourceA, 2uL)
+            .loaded(sampleSnapshot(rev = "r2", maxWorkers = 4u), sourceA, 2uL, replaceDraft = false)
+        assertEquals(afterLoadRev, refreshedKeep.externalRevision)
+        assertEquals("ja", refreshedKeep.draft?.leader?.language)
+
+        // Discard replaces draft with snapshot and advances externalRevision.
+        val discarded = edited.discardChanges()
+        assertEquals(afterLoadRev + 1, discarded.externalRevision)
+        assertEquals("", discarded.draft?.leader?.language)
+
+        // Save result replaces draft and advances externalRevision.
+        val saved = edited.beginSave(sourceA)
+            .saveResult(MachineSettingsOutcome.Saved(sampleSnapshot(rev = "r3", maxWorkers = 3u)), sourceA)
+        assertEquals(afterLoadRev + 1, saved.externalRevision)
+
+        // Conflict resolution replaces draft and advances externalRevision.
+        val conflict = edited.beginSave(sourceA)
+            .saveResult(MachineSettingsOutcome.Conflict("changed", sampleSnapshot(rev = "r4", maxWorkers = 5u)), sourceA)
+        assertEquals(afterLoadRev, conflict.externalRevision)
+        val resolved = conflict.applyLatestFromConflict()
+        assertEquals(afterLoadRev + 1, resolved.externalRevision)
+        assertEquals(5u, resolved.draft?.leader?.maxWorkers)
+    }
 }
