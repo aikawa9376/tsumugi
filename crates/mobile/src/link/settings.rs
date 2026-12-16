@@ -9,21 +9,27 @@ pub(super) fn supported(hello: &Hello, version: Version) -> bool {
     hello.supports_mobile_settings(version)
 }
 
-async fn connection(remote: &Remote, identity: &RemoteInfo) -> Result<Option<Work>, String> {
+/// The connection to a host that speaks the settings asks, and whether it
+/// also takes an effort (`MOBILE_EFFORT`, advertised explicitly).
+async fn connection(
+    remote: &Remote,
+    identity: &RemoteInfo,
+) -> Result<Option<(Work, bool)>, String> {
     let (work, hello) = Work::open(remote)
         .await
         .map_err(|error| error.to_string())?;
     if !same_hosts(&hello, identity) {
         return Err("The work or terminal host changed".into());
     }
-    Ok(supported(&hello, work.version).then_some(work))
+    let effort_editable = hello.supports_mobile_effort(work.version);
+    Ok(supported(&hello, work.version).then_some((work, effort_editable)))
 }
 
 pub(crate) async fn read(
     remote: &Remote,
     identity: &RemoteInfo,
 ) -> Result<Option<MachineSettingsSnapshot>, String> {
-    let Some(mut work) = connection(remote, identity).await? else {
+    let Some((mut work, effort_editable)) = connection(remote, identity).await? else {
         return Ok(None);
     };
     match work
@@ -31,7 +37,10 @@ pub(crate) async fn read(
         .await
         .map_err(|error| error.to_string())?
     {
-        Answer::MobileSettings(snapshot) => Ok(Some((*snapshot).into())),
+        Answer::MobileSettings(snapshot) => Ok(Some(MachineSettingsSnapshot::of(
+            *snapshot,
+            effort_editable,
+        ))),
         Answer::Failed { text } => Err(text),
         _ => Err("The work machine did not return its settings".into()),
     }
@@ -44,7 +53,7 @@ pub(crate) async fn patch(
     patch: MobileSettingsPatch,
     still_current: impl FnOnce() -> bool,
 ) -> MachineSettingsOutcome {
-    let Some(mut work) = (match connection(remote, identity).await {
+    let Some((mut work, effort_editable)) = (match connection(remote, identity).await {
         Ok(conn) => conn,
         Err(why) => return MachineSettingsOutcome::Failed { why },
     }) else {
@@ -81,12 +90,12 @@ pub(crate) async fn patch(
     match outcome {
         MutationState::Result { answer } => match *answer {
             Answer::MobileSettingsSaved(snapshot) => MachineSettingsOutcome::Saved {
-                snapshot: (*snapshot).into(),
+                snapshot: MachineSettingsSnapshot::of(*snapshot, effort_editable),
             },
             Answer::MobileSettingsConflict { message, current } => {
                 MachineSettingsOutcome::Conflict {
                     why: message,
-                    current: (*current).into(),
+                    current: MachineSettingsSnapshot::of(*current, effort_editable),
                 }
             }
             Answer::Failed { text } => MachineSettingsOutcome::Failed { why: text },

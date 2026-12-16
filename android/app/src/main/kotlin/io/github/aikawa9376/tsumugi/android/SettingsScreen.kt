@@ -82,6 +82,7 @@ internal fun SettingsScreen(
 
     val draft = state.draft
     val catalog = state.snapshot?.profileChoices.orEmpty()
+    val effortEditable = state.snapshot?.effortEditable == true
     val editable = state.editable
 
     Column(modifier.fillMaxSize()) {
@@ -128,6 +129,7 @@ internal fun SettingsScreen(
                 draft = draft,
                 externalRevision = state.externalRevision,
                 catalog = catalog,
+                effortEditable = effortEditable,
                 loginProfiles = screen.agentLoginProfiles,
                 connected = source != null,
                 editable = editable,
@@ -140,6 +142,7 @@ internal fun SettingsScreen(
                 draft = draft,
                 externalRevision = state.externalRevision,
                 catalog = catalog,
+                effortEditable = effortEditable,
                 editable = editable,
                 onEdit = { settingsActions.edit(machine.key, it) },
                 modifier = Modifier.weight(1f).fillMaxWidth(),
@@ -734,6 +737,7 @@ private fun AgentProfileSettingsPage(
     draft: MachineSettings?,
     externalRevision: Long,
     catalog: List<EditorProfile>,
+    effortEditable: Boolean,
     loginProfiles: List<AgentLoginProfile>?,
     connected: Boolean,
     editable: Boolean,
@@ -750,7 +754,9 @@ private fun AgentProfileSettingsPage(
         return
     }
     val isDefault = current.defaultProfile == profile.id
-    val modelChoices = catalog.firstOrNull { it.id == profile.id }?.models.orEmpty()
+    val profileChoices = catalog.firstOrNull { it.id == profile.id }
+    val modelChoices = profileChoices?.models.orEmpty()
+    val agentEfforts = profileChoices?.agentEfforts.orEmpty()
     val signedOut = loginProfiles.orEmpty().any { it.id == profile.id && it.loggedOut }
     val supportsPhoneLogin = profile.agentKey == "claude" || profile.agentKey == "codex"
 
@@ -887,6 +893,8 @@ private fun AgentProfileSettingsPage(
                 options = profile.options,
                 externalRevision = externalRevision,
                 modelChoices = modelChoices,
+                agentEfforts = agentEfforts,
+                effortEditable = effortEditable,
                 editable = editable,
                 onChange = { next -> updateProfile { it.copy(options = next) } },
             )
@@ -907,34 +915,51 @@ private fun AgentOptionsEditor(
     options: MachineAgentOptions,
     externalRevision: Long,
     modelChoices: List<EditorChoice>,
+    agentEfforts: List<String>,
+    effortEditable: Boolean,
     editable: Boolean,
     onChange: (MachineAgentOptions) -> Unit,
 ) {
+    /** The effort held after the model became [model]: kept when that model still takes it, else cleared. */
+    fun effortFor(model: String, held: String): String =
+        effortAfterChange(effortEditable, held, effortOptions(modelChoices, agentEfforts, model.ifEmpty { null })).orEmpty()
+
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         when (options) {
             is MachineAgentOptions.Claude -> {
                 val choices = modelChoices.ifEmpty {
-                    listOf("opus", "sonnet", "haiku").map { EditorChoice(it, it) }
+                    listOf("opus", "sonnet", "haiku").map { editorChoice(it, it) }
                 }
-                ModelSelectorWithCustom(
-                    fieldKey = "$fieldScope/claude/model",
+                ModelPicker(
                     label = "Model",
-                    placeholder = "Claude Code's own",
+                    default = "Claude Code's own",
                     value = options.model,
-                    externalRevision = externalRevision,
                     choices = choices,
                     enabled = editable,
-                    onValueChange = { onChange(options.copy(model = it)) },
+                    onChoice = { model ->
+                        onChange(options.copy(model = model.orEmpty(), effort = effortFor(model.orEmpty(), options.effort)))
+                    },
+                )
+                AgentEffortField(
+                    fieldKey = "$fieldScope/claude/effort",
+                    label = "Effort",
+                    legacyPlaceholder = null,
+                    value = options.effort,
+                    externalRevision = externalRevision,
+                    options = effortOptions(choices, agentEfforts, options.model.ifEmpty { null }),
+                    effortEditable = effortEditable,
+                    enabled = editable,
+                    onValueChange = { onChange(options.copy(effort = it)) },
                 )
                 EditorDropdown(
                     label = "Permission mode",
                     default = "Claude Code's own",
                     value = options.permissionMode.takeIf { it.isNotEmpty() },
                     choices = listOf(
-                        EditorChoice("default", "Ask before acting"),
-                        EditorChoice("acceptEdits", "Accept edits"),
-                        EditorChoice("plan", "Plan only"),
-                        EditorChoice("bypassPermissions", "Bypass permissions"),
+                        editorChoice("default", "Ask before acting"),
+                        editorChoice("acceptEdits", "Accept edits"),
+                        editorChoice("plan", "Plan only"),
+                        editorChoice("bypassPermissions", "Bypass permissions"),
                     ),
                     enabled = editable,
                     onChoice = { onChange(options.copy(permissionMode = it.orEmpty())) },
@@ -963,38 +988,40 @@ private fun AgentOptionsEditor(
                 )
             }
             is MachineAgentOptions.Codex -> {
-                ModelSelectorWithCustom(
-                    fieldKey = "$fieldScope/codex/model",
+                ModelPicker(
                     label = "Model",
-                    placeholder = "Codex's own",
+                    default = "Codex's own",
                     value = options.model,
-                    externalRevision = externalRevision,
                     choices = modelChoices,
                     enabled = editable,
-                    onValueChange = { onChange(options.copy(model = it)) },
+                    onChoice = { model ->
+                        onChange(
+                            options.copy(
+                                model = model.orEmpty(),
+                                reasoningEffort = effortFor(model.orEmpty(), options.reasoningEffort),
+                            ),
+                        )
+                    },
                 )
-                val effortField = rememberSyncedTextFieldState(
-                    key = "$fieldScope/codex/reasoningEffort",
-                    text = options.reasoningEffort,
+                AgentEffortField(
+                    fieldKey = "$fieldScope/codex/reasoningEffort",
+                    label = "Reasoning effort",
+                    legacyPlaceholder = "low, medium, high, xhigh, max",
+                    legacySupporting = "Empty for Codex's own.",
+                    value = options.reasoningEffort,
                     externalRevision = externalRevision,
-                    onUserEdit = { onChange(options.copy(reasoningEffort = it)) },
-                )
-                OutlinedTextField(
-                    state = effortField.state,
-                    label = { Text("Reasoning effort") },
-                    placeholder = { Text("low, medium, high, xhigh, max") },
-                    supportingText = { Text("Empty for Codex's own.") },
+                    options = effortOptions(modelChoices, agentEfforts, options.model.ifEmpty { null }),
+                    effortEditable = effortEditable,
                     enabled = editable,
-                    lineLimits = TextFieldLineLimits.SingleLine,
-                    modifier = Modifier.fillMaxWidth(),
+                    onValueChange = { onChange(options.copy(reasoningEffort = it)) },
                 )
                 EditorDropdown(
                     label = "Approval policy",
                     default = "Codex's own",
                     value = options.approvalPolicy.takeIf { it.isNotEmpty() },
                     choices = listOf(
-                        EditorChoice("on-request", "Ask when needed"),
-                        EditorChoice("never", "Never ask"),
+                        editorChoice("on-request", "Ask when needed"),
+                        editorChoice("never", "Never ask"),
                     ),
                     enabled = editable,
                     onChoice = { onChange(options.copy(approvalPolicy = it.orEmpty())) },
@@ -1004,38 +1031,35 @@ private fun AgentOptionsEditor(
                     default = "Codex's own",
                     value = options.sandboxMode.takeIf { it.isNotEmpty() },
                     choices = listOf(
-                        EditorChoice("read-only", "Read only"),
-                        EditorChoice("workspace-write", "Workspace write"),
-                        EditorChoice("danger-full-access", "Full access"),
+                        editorChoice("read-only", "Read only"),
+                        editorChoice("workspace-write", "Workspace write"),
+                        editorChoice("danger-full-access", "Full access"),
                     ),
                     enabled = editable,
                     onChoice = { onChange(options.copy(sandboxMode = it.orEmpty())) },
                 )
             }
             is MachineAgentOptions.Pi -> {
-                ModelSelectorWithCustom(
-                    fieldKey = "$fieldScope/pi/model",
+                ModelPicker(
                     label = "Model",
-                    placeholder = "provider/id",
+                    default = "provider/id",
                     value = options.model,
-                    externalRevision = externalRevision,
                     choices = modelChoices,
                     enabled = editable,
-                    onValueChange = { onChange(options.copy(model = it)) },
+                    onChoice = { model ->
+                        onChange(options.copy(model = model.orEmpty(), thinking = effortFor(model.orEmpty(), options.thinking)))
+                    },
                 )
-                val thinkingField = rememberSyncedTextFieldState(
-                    key = "$fieldScope/pi/thinking",
-                    text = options.thinking,
+                AgentEffortField(
+                    fieldKey = "$fieldScope/pi/thinking",
+                    label = "Thinking",
+                    legacyPlaceholder = "off, minimal, low, medium, high, xhigh, max",
+                    value = options.thinking,
                     externalRevision = externalRevision,
-                    onUserEdit = { onChange(options.copy(thinking = it)) },
-                )
-                OutlinedTextField(
-                    state = thinkingField.state,
-                    label = { Text("Thinking") },
-                    placeholder = { Text("off, minimal, low, medium, high, xhigh, max") },
+                    options = effortOptions(modelChoices, agentEfforts, options.model.ifEmpty { null }),
+                    effortEditable = effortEditable,
                     enabled = editable,
-                    lineLimits = TextFieldLineLimits.SingleLine,
-                    modifier = Modifier.fillMaxWidth(),
+                    onValueChange = { onChange(options.copy(thinking = it)) },
                 )
                 val toolsField = rememberSyncedTextFieldState(
                     key = "$fieldScope/pi/tools",
@@ -1054,15 +1078,13 @@ private fun AgentOptionsEditor(
                 )
             }
             is MachineAgentOptions.OpenCode -> {
-                ModelSelectorWithCustom(
-                    fieldKey = "$fieldScope/opencode/model",
+                ModelPicker(
                     label = "Model",
-                    placeholder = "provider/model",
+                    default = "provider/model",
                     value = options.model,
-                    externalRevision = externalRevision,
                     choices = modelChoices,
                     enabled = editable,
-                    onValueChange = { onChange(options.copy(model = it)) },
+                    onChoice = { onChange(options.copy(model = it.orEmpty())) },
                 )
                 val agentField = rememberSyncedTextFieldState(
                     key = "$fieldScope/opencode/agent",
@@ -1102,15 +1124,13 @@ private fun AgentOptionsEditor(
                 )
             }
             is MachineAgentOptions.Cursor -> {
-                ModelSelectorWithCustom(
-                    fieldKey = "$fieldScope/cursor/model",
+                ModelPicker(
                     label = "Model",
-                    placeholder = "Cursor's own",
+                    default = "Cursor's own",
                     value = options.model,
-                    externalRevision = externalRevision,
                     choices = modelChoices,
                     enabled = editable,
-                    onValueChange = { onChange(options.copy(model = it)) },
+                    onChoice = { onChange(options.copy(model = it.orEmpty())) },
                 )
                 val modeField = rememberSyncedTextFieldState(
                     key = "$fieldScope/cursor/mode",
@@ -1131,37 +1151,34 @@ private fun AgentOptionsEditor(
                     default = "Cursor's own",
                     value = options.sandbox.takeIf { it.isNotEmpty() },
                     choices = listOf(
-                        EditorChoice("enabled", "Enabled"),
-                        EditorChoice("disabled", "Disabled"),
+                        editorChoice("enabled", "Enabled"),
+                        editorChoice("disabled", "Disabled"),
                     ),
                     enabled = editable,
                     onChoice = { onChange(options.copy(sandbox = it.orEmpty())) },
                 )
             }
             is MachineAgentOptions.Antigravity -> {
-                ModelSelectorWithCustom(
-                    fieldKey = "$fieldScope/antigravity/model",
+                ModelPicker(
                     label = "Model",
-                    placeholder = "Antigravity's own",
+                    default = "Antigravity's own",
                     value = options.model,
-                    externalRevision = externalRevision,
                     choices = modelChoices,
                     enabled = editable,
-                    onValueChange = { onChange(options.copy(model = it)) },
+                    onChoice = { model ->
+                        onChange(options.copy(model = model.orEmpty(), effort = effortFor(model.orEmpty(), options.effort)))
+                    },
                 )
-                val effortField = rememberSyncedTextFieldState(
-                    key = "$fieldScope/antigravity/effort",
-                    text = options.effort,
+                AgentEffortField(
+                    fieldKey = "$fieldScope/antigravity/effort",
+                    label = "Reasoning effort",
+                    legacyPlaceholder = "low, medium, high, xhigh, max",
+                    value = options.effort,
                     externalRevision = externalRevision,
-                    onUserEdit = { onChange(options.copy(effort = it)) },
-                )
-                OutlinedTextField(
-                    state = effortField.state,
-                    label = { Text("Reasoning effort") },
-                    placeholder = { Text("low, medium, high, xhigh, max") },
+                    options = effortOptions(modelChoices, agentEfforts, options.model.ifEmpty { null }),
+                    effortEditable = effortEditable,
                     enabled = editable,
-                    lineLimits = TextFieldLineLimits.SingleLine,
-                    modifier = Modifier.fillMaxWidth(),
+                    onValueChange = { onChange(options.copy(effort = it)) },
                 )
                 val modeField = rememberSyncedTextFieldState(
                     key = "$fieldScope/antigravity/mode",
@@ -1191,9 +1208,9 @@ private fun AgentOptionsEditor(
                     default = "Last argument",
                     value = options.promptDelivery.takeIf { it != "argv" },
                     choices = listOf(
-                        EditorChoice("separated", "After --"),
-                        EditorChoice("flag", "After a flag"),
-                        EditorChoice("typed", "Not sent"),
+                        editorChoice("separated", "After --"),
+                        editorChoice("flag", "After a flag"),
+                        editorChoice("typed", "Not sent"),
                     ),
                     enabled = editable,
                     onChoice = { onChange(options.copy(promptDelivery = it ?: "argv")) },
@@ -1219,38 +1236,39 @@ private fun AgentOptionsEditor(
     }
 }
 
+/**
+ * An agent's effort: a dropdown of what the model takes when the work host takes efforts from the phone,
+ * nothing when it lists none, and for a host that does not, the typed field this page always had
+ * ([legacyPlaceholder]; a Claude profile never had one).
+ */
 @Composable
-private fun ModelSelectorWithCustom(
+private fun AgentEffortField(
     fieldKey: String,
     label: String,
-    placeholder: String,
+    legacyPlaceholder: String?,
     value: String,
     externalRevision: Long,
-    choices: List<EditorChoice>,
+    options: List<String>,
+    effortEditable: Boolean,
     enabled: Boolean,
     onValueChange: (String) -> Unit,
+    legacySupporting: String? = null,
 ) {
-    val field = rememberSyncedTextFieldState(
-        key = fieldKey,
-        text = value,
-        externalRevision = externalRevision,
-        onUserEdit = onValueChange,
-    )
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (choices.isNotEmpty()) {
-            EditorDropdown(
-                label = label,
-                default = placeholder,
-                value = field.text.takeIf { it.isNotEmpty() },
-                choices = choices,
-                enabled = enabled,
-                onChoice = { field.applyExternal(it.orEmpty(), onValueChange) },
-            )
-        }
+    val input = effortInput(effortEditable, options, typedBefore = legacyPlaceholder != null)
+    if (input == EffortInput.Dropdown) {
+        EffortDropdown(value, options, enabled, { onValueChange(it.orEmpty()) }, label = label)
+    } else if (input == EffortInput.Typed && legacyPlaceholder != null) {
+        val field = rememberSyncedTextFieldState(
+            key = fieldKey,
+            text = value,
+            externalRevision = externalRevision,
+            onUserEdit = onValueChange,
+        )
         OutlinedTextField(
             state = field.state,
-            label = { Text(if (choices.isNotEmpty()) "Custom model ID (optional)" else label) },
-            placeholder = { Text(placeholder) },
+            label = { Text(label) },
+            placeholder = { Text(legacyPlaceholder) },
+            supportingText = legacySupporting?.let { { Text(it) } },
             enabled = enabled,
             lineLimits = TextFieldLineLimits.SingleLine,
             modifier = Modifier.fillMaxWidth(),
@@ -1264,6 +1282,7 @@ private fun LeaderSettingsPage(
     draft: MachineSettings?,
     externalRevision: Long,
     catalog: List<EditorProfile>,
+    effortEditable: Boolean,
     editable: Boolean,
     onEdit: ((MachineSettings) -> MachineSettings) -> Unit,
     modifier: Modifier = Modifier,
@@ -1391,6 +1410,7 @@ private fun LeaderSettingsPage(
                 tier = leader.lightTier,
                 catalog = catalog,
                 defaultProfile = current.defaultProfile,
+                effortEditable = effortEditable,
                 editable = editable,
                 onChange = { next -> onEdit { it.copy(leader = it.leader.copy(lightTier = next)) } },
             )
@@ -1402,6 +1422,7 @@ private fun LeaderSettingsPage(
                 tier = leader.standardTier,
                 catalog = catalog,
                 defaultProfile = current.defaultProfile,
+                effortEditable = effortEditable,
                 editable = editable,
                 onChange = { next -> onEdit { it.copy(leader = it.leader.copy(standardTier = next)) } },
             )
@@ -1413,6 +1434,7 @@ private fun LeaderSettingsPage(
                 tier = leader.heavyTier,
                 catalog = catalog,
                 defaultProfile = current.defaultProfile,
+                effortEditable = effortEditable,
                 editable = editable,
                 onChange = { next -> onEdit { it.copy(leader = it.leader.copy(heavyTier = next)) } },
             )
@@ -1457,6 +1479,7 @@ private fun WorkerTierEditor(
     tier: MachineModelTarget?,
     catalog: List<EditorProfile>,
     defaultProfile: String,
+    effortEditable: Boolean,
     editable: Boolean,
     onChange: (MachineModelTarget?) -> Unit,
 ) {
@@ -1475,8 +1498,17 @@ private fun WorkerTierEditor(
                 profile = tier?.profile,
                 model = tier?.model?.takeIf { it.isNotEmpty() },
                 enabled = editable,
+                // A new profile starts from its own model and effort, as on the desktop.
                 onProfile = { profile -> onChange(normalizeWorkerTier(profile, "")) },
-                onModel = { model -> onChange(normalizeWorkerTier(tier?.profile, model.orEmpty())) },
+                onModel = { model ->
+                    val effort = editorEffortAfterChange(
+                        effortEditable, tier?.effort, catalog, defaultProfile, tier?.profile, model,
+                    )
+                    onChange(normalizeWorkerTier(tier?.profile, model.orEmpty(), effort.orEmpty()))
+                },
+                effort = tier?.effort?.takeIf { it.isNotEmpty() },
+                effortEditable = effortEditable,
+                onEffort = { effort -> onChange(normalizeWorkerTier(tier?.profile, tier?.model.orEmpty(), effort.orEmpty())) },
             )
         }
     }

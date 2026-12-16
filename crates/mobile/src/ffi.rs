@@ -203,6 +203,7 @@ struct LiveWork {
     projects: Vec<BotProject>,
     bot_edit_supported: bool,
     connector_login_supported: bool,
+    effort_supported: bool,
     config: tsumugi_protocol::ConfigWork,
     profile_models: Vec<tsumugi_model::ProfileModels>,
     board: Board,
@@ -1320,6 +1321,7 @@ impl Phone {
                                             bot_edit_supported: shown.bot_edit_supported,
                                             connector_login_supported: shown
                                                 .connector_login_supported,
+                                            effort_supported: shown.effort_supported,
                                             config: shown.work().config.clone(),
                                             profile_models: shown.work().profile_models.clone(),
                                             board,
@@ -1488,7 +1490,14 @@ impl Phone {
                 why: "The work machine is disconnected".into(),
             };
         };
-        let patch = match diff_machine_settings(&was, &next) {
+        let effort_supported = watch
+            .state
+            .lock()
+            .unwrap()
+            .live
+            .as_ref()
+            .is_some_and(|live| live.route.generation == generation && live.effort_supported);
+        let patch = match diff_machine_settings(&was, &next, effort_supported) {
             Ok(patch) => patch,
             Err(why) => return MachineSettingsOutcome::Failed { why },
         };
@@ -1957,6 +1966,7 @@ impl Phone {
             &live.profile_models,
             live.bot_edit_supported,
             live.connector_login_supported,
+            live.effort_supported,
         ))
     }
 

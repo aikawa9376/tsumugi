@@ -1,6 +1,7 @@
 package io.github.aikawa9376.tsumugi.android
 
 import io.github.aikawa9376.tsumugi.core.BotEditOutcome
+import io.github.aikawa9376.tsumugi.core.BotFields
 import io.github.aikawa9376.tsumugi.core.EditorChoice
 import io.github.aikawa9376.tsumugi.core.EditorProfile
 import org.junit.Assert.assertEquals
@@ -11,9 +12,12 @@ import org.junit.Test
 class BotEditingTest {
     @Test
     fun modelChoicesFollowTheProfileAndKeepAnUnlistedModel() {
-        val claude = EditorChoice("sonnet", "Sonnet")
-        val codex = EditorChoice("codex-model", "Codex Model")
-        val profiles = listOf(EditorProfile("claude", "Claude", listOf(claude)), EditorProfile("codex", "Codex", listOf(codex)))
+        val claude = EditorChoice("sonnet", "Sonnet", "", emptyList())
+        val codex = EditorChoice("codex-model", "Codex Model", "", emptyList())
+        val profiles = listOf(
+            EditorProfile("claude", "Claude", listOf(claude), emptyList()),
+            EditorProfile("codex", "Codex", listOf(codex), emptyList()),
+        )
 
         assertEquals(listOf(claude), editorModels(profiles, "claude", null))
         assertEquals(listOf(codex), editorModels(profiles, "claude", "codex"))
@@ -33,5 +37,37 @@ class BotEditingTest {
         assertFalse(BotSwitch(outcome = BotEditOutcome.Done).maySend(force = false))
         assertFalse(BotSwitch().maySend(force = true))
         assertTrue(BotSwitch(outcome = BotEditOutcome.Waits("your reply")).maySend(force = true))
+    }
+
+    private fun bot(profile: String? = null, model: String? = null, effort: String? = null) =
+        BotFields("Ops", "", null, profile, model, effort)
+
+    @Test
+    fun anEffortChangeCountsAsALaunchChangeAndAClearIsSentAsNone() {
+        assertFalse(botLaunchChanged(bot("claude", "opus", "high"), bot("claude", "opus", "high")))
+        assertTrue(botLaunchChanged(bot("claude", "opus", "high"), bot("claude", "opus", "low")))
+        assertTrue(botLaunchChanged(bot("claude", "opus", null), bot("claude", "opus", "low")))
+        assertTrue(botLaunchChanged(bot("claude", "opus", "high"), bot("claude", "opus", null)))
+        assertTrue(botLaunchChanged(bot("claude", "opus"), bot("codex", "opus")))
+        assertTrue(botLaunchChanged(bot("claude", "opus"), bot("claude", "sonnet")))
+        // The baseline keeps the effort the host has while the draft names none, so the host clears it.
+        val was = bot("claude", "opus", "high")
+        val cleared = was.copy(effort = null)
+        assertEquals("high", was.effort)
+        assertEquals(null, cleared.effort)
+    }
+
+    @Test
+    fun aBotsEffortFollowsItsModelAndProfileAndOnlyForAHostThatTakesEfforts() {
+        val opus = EditorChoice("opus", "Opus", "", listOf("low", "high"))
+        val sonnet = EditorChoice("sonnet", "Sonnet", "", emptyList())
+        val profiles = listOf(
+            EditorProfile("claude", "Claude", listOf(opus, sonnet), listOf("medium")),
+            EditorProfile("plain", "Plain", emptyList(), emptyList()),
+        )
+        assertEquals("high", editorEffortAfterChange(true, "high", profiles, "claude", null, "opus"))
+        assertEquals(null, editorEffortAfterChange(true, "high", profiles, "claude", null, "sonnet"))
+        assertEquals(null, editorEffortAfterChange(true, "high", profiles, "claude", "plain", "opus"))
+        assertEquals("high", editorEffortAfterChange(false, "high", profiles, "claude", "plain", "opus"))
     }
 }

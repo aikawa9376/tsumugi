@@ -359,6 +359,7 @@ pub struct Shown {
     pub(crate) review_supported: bool,
     pub(crate) bot_edit_supported: bool,
     pub(crate) connector_login_supported: bool,
+    pub(crate) effort_supported: bool,
     pub(crate) reads_linked_pulls: bool,
     pub(crate) reads_pull_feedback: bool,
     pub(crate) can_edit_predecessors: bool,
@@ -789,6 +790,10 @@ async fn watch_patches(
         bot_edit_supported: work.version >= tsumugi_protocol::BOT_EDIT_CHECKED,
         connector_login_supported: work.version >= tsumugi_protocol::BOT_CONNECTOR_LOGIN
             && speaks.contains(&tsumugi_protocol::BOT_CONNECTOR_LOGIN),
+        // The rule of `Hello::supports_mobile_effort`: 68 is advertised
+        // explicitly.
+        effort_supported: work.version >= tsumugi_protocol::MOBILE_EFFORT
+            && speaks.contains(&tsumugi_protocol::MOBILE_EFFORT),
         session: selection.borrow_and_update().clone(),
         usage: *usage.borrow_and_update(),
         session_usage: *session_usage.borrow_and_update(),

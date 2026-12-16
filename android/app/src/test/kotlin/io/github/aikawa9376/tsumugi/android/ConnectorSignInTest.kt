@@ -27,6 +27,7 @@ private fun connector(client: Boolean, signedIn: Boolean) =
 private fun choices(connectorLogin: Boolean) = BotChoices(
     editable = true,
     connectorLogin = connectorLogin,
+    effortEditable = true,
     defaultProfile = "claude",
     profiles = emptyList(),
     roles = emptyList(),

@@ -52,6 +52,10 @@ import kotlinx.coroutines.launch
 
 internal val LocalEditBot = staticCompositionLocalOf<((BotAddress) -> Unit)?> { null }
 
+/** Whether a save changes what a new Home Chat starts with: its agent, model or effort. */
+internal fun botLaunchChanged(was: BotFields, fields: BotFields): Boolean =
+    was.profile != fields.profile || was.model != fields.model || was.effort != fields.effort
+
 internal data class BotEditorKey(val machine: String, val address: BotAddress)
 internal data class BotEditorTarget(val key: BotEditorKey, val projectName: String, val first: BotFields)
 internal data class BotEditorSource(val key: BotEditorKey, val watchId: Long, val generation: String)
@@ -175,7 +179,7 @@ internal fun BotEditor(
                 when (val result = actions.change(source, action)) {
                     BotEditOutcome.Done -> {
                         if (action is BotAction.Save) {
-                            val launchChanged = action.was.profile != action.fields.profile || action.was.model != action.fields.model
+                            val launchChanged = botLaunchChanged(action.was, action.fields)
                             was = action.fields
                             draft = action.fields
                             note = "Bot settings saved."
@@ -281,14 +285,29 @@ internal fun BotEditor(
             EditorDropdown("Role", "None", draft.role, choices?.roles.orEmpty(), enabled) {
                 draft = draft.copy(role = it)
             }
+            val profiles = choices?.profiles.orEmpty()
+            val effortEditable = choices?.effortEditable == true
             ProfileModelPicker(
-                profiles = choices?.profiles.orEmpty(),
+                profiles = profiles,
                 defaultProfile = choices?.defaultProfile,
                 profile = draft.profile,
                 model = draft.model,
                 enabled = enabled,
-                onProfile = { draft = draft.copy(profile = it) },
-                onModel = { draft = draft.copy(model = it) },
+                onProfile = {
+                    draft = draft.copy(
+                        profile = it,
+                        effort = editorEffortAfterChange(effortEditable, draft.effort, profiles, choices?.defaultProfile, it, draft.model),
+                    )
+                },
+                onModel = {
+                    draft = draft.copy(
+                        model = it,
+                        effort = editorEffortAfterChange(effortEditable, draft.effort, profiles, choices?.defaultProfile, draft.profile, it),
+                    )
+                },
+                effort = draft.effort,
+                effortEditable = effortEditable,
+                onEffort = { draft = draft.copy(effort = it) },
             )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(

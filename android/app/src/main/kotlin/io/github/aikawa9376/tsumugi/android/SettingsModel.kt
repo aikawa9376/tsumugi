@@ -300,14 +300,19 @@ internal class MachineSettingsActions(
 /** Matches desktop SuggestionsPane `cheap`: first Claude profile + `haiku`, else default profile & model. */
 internal fun cheapSuggestionGenerator(profiles: List<MachineAgentProfile>): MachineModelTarget {
     val claude = profiles.firstOrNull { it.agentKey == "claude" }
-    return if (claude != null) MachineModelTarget(claude.id, "haiku") else MachineModelTarget(null, "")
+    return if (claude != null) MachineModelTarget(claude.id, "haiku", "") else MachineModelTarget(null, "", "")
 }
 
-/** Matches desktop LeaderPane `edited_tier`: a tier with neither a profile nor a model is undefined. */
-internal fun normalizeWorkerTier(profile: String?, model: String): MachineModelTarget? {
+/** Matches desktop LeaderPane `edited_tier`: a tier with no profile, model or effort is undefined. */
+internal fun normalizeWorkerTier(profile: String?, model: String, effort: String = ""): MachineModelTarget? {
     val cleanProfile = profile?.trim()?.takeIf { it.isNotEmpty() }
     val cleanModel = model.trim()
-    return if (cleanProfile == null && cleanModel.isEmpty()) null else MachineModelTarget(cleanProfile, cleanModel)
+    val cleanEffort = effort.trim()
+    return if (cleanProfile == null && cleanModel.isEmpty() && cleanEffort.isEmpty()) {
+        null
+    } else {
+        MachineModelTarget(cleanProfile, cleanModel, cleanEffort)
+    }
 }
 
 internal fun parseCommaList(text: String): List<String> =

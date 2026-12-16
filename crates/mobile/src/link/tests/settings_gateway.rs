@@ -1,14 +1,14 @@
 use super::images::through_gateway_reads_at;
 use super::*;
-use crate::settings::MachineSettingsOutcome;
+use crate::settings::{MachineSettingsOutcome, MachineSettingsSnapshot};
 use tsumugi_model::Agent;
 use tsumugi_model::config::SessionOptions;
 use tsumugi_model::usage::ShownLimits;
 use tsumugi_protocol::{
-    CATCH_UP, MOBILE_SETTINGS, MobileAgentOptions, MobileAgentProfile, MobileDiscretionSettings,
-    MobileGeneralSettings, MobileLeaderSettings, MobileMachineSettings, MobileProgramsSettings,
-    MobileSettingsPatch, MobileSettingsSnapshot, MobileSuggestionsPatch, MobileSuggestionsSettings,
-    MobileWorkerTiers, TASK_OVERLAPS,
+    CATCH_UP, MOBILE_EFFORT, MOBILE_SETTINGS, MobileAgentOptions, MobileAgentProfile,
+    MobileDiscretionSettings, MobileGeneralSettings, MobileLeaderSettings, MobileMachineSettings,
+    MobileProgramsSettings, MobileSettingsPatch, MobileSettingsSnapshot, MobileSuggestionsPatch,
+    MobileSuggestionsSettings, MobileWorkerTiers, TASK_OVERLAPS,
 };
 
 fn sample_snapshot(rev: &str) -> MobileSettingsSnapshot {
@@ -125,7 +125,10 @@ async fn the_phone_reads_and_patches_work_machine_settings_with_conflict_handlin
         |remote, identity| async move { settings::read(&remote, &identity).await },
     )
     .await;
-    assert_eq!(read, Ok(Some(snap.clone().into())));
+    assert_eq!(
+        read,
+        Ok(Some(MachineSettingsSnapshot::of(snap.clone(), false)))
+    );
 
     let patch_body = MobileSettingsPatch {
         suggestions: Some(MobileSuggestionsPatch {
@@ -156,9 +159,27 @@ async fn the_phone_reads_and_patches_work_machine_settings_with_conflict_handlin
         conflict,
         MachineSettingsOutcome::Conflict {
             why: "Settings changed elsewhere; reload before saving".into(),
-            current: updated.into(),
+            current: MachineSettingsSnapshot::of(updated, false),
         }
     );
+}
+
+#[tokio::test]
+async fn only_a_host_that_advertised_version_68_makes_the_snapshot_editable_for_efforts() {
+    let snap = sample_snapshot("sha256:one");
+    for (version, editable) in [(MOBILE_SETTINGS, false), (MOBILE_EFFORT, true)] {
+        let read = through_gateway_reads_at(
+            version,
+            vec![(
+                Ask::ReadMobileSettings,
+                Answer::MobileSettings(Box::new(snap.clone())),
+            )],
+            |remote, identity| async move { settings::read(&remote, &identity).await },
+        )
+        .await;
+        let read = read.unwrap().unwrap();
+        assert_eq!(read.effort_editable, editable, "{version:?}");
+    }
 }
 
 async fn through_gateway_asks_at<F, Fut, T>(

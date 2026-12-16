@@ -16,6 +16,8 @@ pub struct BotFields {
     pub role: Option<String>,
     pub profile: Option<String>,
     pub model: Option<String>,
+    /// The reasoning effort the bot starts at; none is its profile's own.
+    pub effort: Option<String>,
 }
 
 impl From<&bot::Bot> for BotFields {
@@ -26,6 +28,7 @@ impl From<&bot::Bot> for BotFields {
             role: bot.role.clone(),
             profile: bot.profile.clone(),
             model: bot.model.clone(),
+            effort: bot.effort.clone(),
         }
     }
 }
@@ -38,7 +41,7 @@ impl From<BotFields> for tsumugi_protocol::BotBasics {
             role: fields.role,
             profile: fields.profile,
             model: fields.model,
-            effort: None,
+            effort: fields.effort,
         }
     }
 }
@@ -47,6 +50,23 @@ impl From<BotFields> for tsumugi_protocol::BotBasics {
 pub struct EditorChoice {
     pub id: String,
     pub label: String,
+    /// What the provider says of a model; empty for a role and for a model it
+    /// does not describe.
+    pub description: String,
+    /// The efforts a model takes, as its provider lists them; empty for a
+    /// role and for a model that takes none.
+    pub efforts: Vec<String>,
+}
+
+impl EditorChoice {
+    pub(crate) fn of_model(model: &tsumugi_model::ProviderModel) -> Self {
+        Self {
+            id: model.id.clone(),
+            label: model.name.clone(),
+            description: model.description.clone(),
+            efforts: model.efforts.clone(),
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
@@ -54,6 +74,9 @@ pub struct EditorProfile {
     pub id: String,
     pub label: String,
     pub models: Vec<EditorChoice>,
+    /// The efforts the profile's agent takes for a model the provider did not
+    /// list or while it has not answered.
+    pub agent_efforts: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
@@ -61,6 +84,9 @@ pub struct BotChoices {
     pub editable: bool,
     /// Whether the work host takes a sign-in to a connector from the phone.
     pub connector_login: bool,
+    /// Whether the work host takes a model's effort from the phone; when it
+    /// does not, the editors offer none.
+    pub effort_editable: bool,
     pub default_profile: String,
     pub profiles: Vec<EditorProfile>,
     pub roles: Vec<EditorChoice>,
@@ -72,12 +98,14 @@ impl BotChoices {
         models: &[ProfileModels],
         editable: bool,
         connector_login: bool,
+        effort_editable: bool,
     ) -> Self {
         let settings = tsumugi_core::config::Config::of_work(config).settings;
         let default = settings.profile_of(settings.default_agent());
         Self {
             editable,
             connector_login,
+            effort_editable,
             default_profile: default.id.to_string(),
             profiles: tsumugi_core::profiles::startable(&settings)
                 .iter()
@@ -90,10 +118,11 @@ impl BotChoices {
                         .and_then(|row| row.models.as_deref())
                         .unwrap_or_default()
                         .iter()
-                        .map(|model| EditorChoice {
-                            id: model.id.clone(),
-                            label: model.name.clone(),
-                        })
+                        .map(EditorChoice::of_model)
+                        .collect(),
+                    agent_efforts: tsumugi_model::agent_efforts(profile.agent())
+                        .iter()
+                        .map(|effort| effort.to_string())
                         .collect(),
                 })
                 .collect(),
@@ -102,6 +131,8 @@ impl BotChoices {
                 .map(|role| EditorChoice {
                     id: role.id.into(),
                     label: role.name.into(),
+                    description: String::new(),
+                    efforts: Vec::new(),
                 })
                 .collect(),
         }
@@ -139,9 +170,7 @@ impl BotAction {
                 role: fields.role,
                 profile: fields.profile,
                 model: fields.model,
-                // The phone's editor does not carry an effort, and a save
-                // that names none leaves the bot's own.
-                effort: None,
+                effort: fields.effort,
                 was: Some((*was).into()),
             },
             Self::Connector { connector, on } => Ask::SetBotConnector { id, connector, on },
@@ -229,5 +258,66 @@ fn read_failed(answer: Answer) -> String {
     match answer {
         Answer::Failed { text } | Answer::Unconfirmed { text } => text,
         _ => "The work machine did not return the bot's settings".into(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tsumugi_model::{Agent, ProviderModel};
+
+    #[test]
+    fn the_editor_choices_carry_what_a_model_takes_and_what_its_agent_takes() {
+        let settings = tsumugi_core::config::Config::of_work(&Default::default()).settings;
+        let claude = settings.profile_of(Agent::Claude).id.clone();
+        let models = vec![ProfileModels {
+            profile: claude.clone(),
+            agent: Agent::Claude,
+            home: None,
+            default: true,
+            models: Some(vec![ProviderModel {
+                id: "opus".into(),
+                name: "Opus".into(),
+                description: "Strongest".into(),
+                efforts: vec!["low".into(), "high".into()],
+                ..Default::default()
+            }]),
+        }];
+        let choices = BotChoices::of(&Default::default(), &models, true, false, true);
+        assert!(choices.effort_editable);
+        let profile = choices
+            .profiles
+            .iter()
+            .find(|p| p.id == claude.as_str())
+            .unwrap();
+        assert_eq!(profile.models[0].description, "Strongest");
+        assert_eq!(profile.models[0].efforts, ["low", "high"]);
+        assert_eq!(
+            profile.agent_efforts,
+            tsumugi_model::agent_efforts(Agent::Claude)
+        );
+        assert!(choices.roles.iter().all(|role| role.efforts.is_empty()));
+    }
+
+    #[test]
+    fn saving_a_bot_sends_its_effort_in_the_fields_and_in_the_baseline() {
+        let fields = |effort: Option<&str>| BotFields {
+            name: "Ops".into(),
+            description: String::new(),
+            role: None,
+            profile: None,
+            model: Some("opus".into()),
+            effort: effort.map(str::to_string),
+        };
+        let ask = BotAction::Save {
+            was: Box::new(fields(Some("high"))),
+            fields: fields(None),
+        }
+        .ask("bot-1".into());
+        let Ask::EditBot { effort, was, .. } = ask else {
+            panic!("expected EditBot");
+        };
+        assert_eq!(effort, None, "an effort cleared on the phone names none");
+        assert_eq!(was.unwrap().effort.as_deref(), Some("high"));
     }
 }
