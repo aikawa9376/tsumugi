@@ -155,6 +155,12 @@ pub const BOT_CONNECTOR_LOGIN: Version = Version(59);
 /// is spoken without it.
 pub const ISSUE_AFTER_EDIT: Version = Version(61);
 
+/// The asks that list, read, install, update, search for, fetch and delete
+/// the skills on the work machine. Like 59 and 61 they are used only with a
+/// host that advertised this version itself, since a peer that negotiated a
+/// newer one without it could not read them.
+pub const SKILLS: Version = Version(62);
+
 /// The versions this build speaks, oldest first.
 pub const SPOKEN: &[Version] = &[
     Version(20),
@@ -196,6 +202,7 @@ pub const SPOKEN: &[Version] = &[
     MOBILE_READINESS,
     BOT_CONNECTOR_LOGIN,
     ISSUE_AFTER_EDIT,
+    SKILLS,
 ];
 
 /// The version two peers work in: the newest both speak, or none.
@@ -233,6 +240,10 @@ impl Hello {
 
     pub fn supports_issue_after_edit(&self, negotiated: Version) -> bool {
         negotiated >= ISSUE_AFTER_EDIT && self.speaks.contains(&ISSUE_AFTER_EDIT)
+    }
+
+    pub fn supports_skills(&self, negotiated: Version) -> bool {
+        negotiated >= SKILLS && self.speaks.contains(&SKILLS)
     }
 
     pub fn supports_bot_connector_login(&self, negotiated: Version) -> bool {
@@ -695,7 +706,31 @@ fn editing_predecessors_requires_an_exact_advertisement_even_if_both_peers_speak
         speaks: SPOKEN.to_vec(),
         ..old
     };
-    assert_eq!(agree(SPOKEN, &new.speaks), Some(ISSUE_AFTER_EDIT));
+    assert_eq!(agree(SPOKEN, &new.speaks), SPOKEN.last().copied());
     assert!(new.supports_issue_after_edit(ISSUE_AFTER_EDIT));
     assert!(!new.supports_issue_after_edit(BOT_CONNECTOR_LOGIN));
+}
+
+#[cfg(test)]
+#[test]
+fn managing_skills_requires_an_exact_advertisement_even_if_both_peers_speak_61() {
+    let old = Hello {
+        speaks: vec![BOT_CONNECTOR_LOGIN, ISSUE_AFTER_EDIT],
+        build: "old".into(),
+        endpoint: None,
+        terminal: None,
+        mutation_epoch: None,
+    };
+    assert_eq!(SKILLS, Version(62));
+    assert!(SPOKEN.contains(&SKILLS));
+    assert_eq!(agree(SPOKEN, &old.speaks), Some(ISSUE_AFTER_EDIT));
+    assert!(!old.supports_skills(ISSUE_AFTER_EDIT));
+    assert!(!old.supports_skills(SKILLS));
+    let new = Hello {
+        speaks: SPOKEN.to_vec(),
+        ..old
+    };
+    assert_eq!(agree(SPOKEN, &new.speaks), Some(SKILLS));
+    assert!(new.supports_skills(SKILLS));
+    assert!(!new.supports_skills(ISSUE_AFTER_EDIT));
 }
