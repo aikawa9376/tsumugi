@@ -93,6 +93,9 @@ impl Launch {
 pub struct SessionOptions {
     /// The model it starts with, as Claude Code's `--model` takes it.
     pub model: String,
+    /// Its reasoning effort, one the selected model supports (`low`,
+    /// `medium`, `high`, `xhigh` or `max`); empty for Claude Code's own choice.
+    pub effort: String,
     /// Its permission mode, one of `default`, `acceptEdits`, `plan` and
     /// `bypassPermissions`.
     pub permission_mode: String,
@@ -117,6 +120,7 @@ impl Default for SessionOptions {
     fn default() -> Self {
         Self {
             model: String::new(),
+            effort: String::new(),
             permission_mode: String::new(),
             disallowed_tools: Vec::new(),
             read_only: None,

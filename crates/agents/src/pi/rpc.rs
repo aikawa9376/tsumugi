@@ -5,7 +5,7 @@ use std::path::Path;
 use std::time::Duration;
 
 use serde_json::{Value, json};
-use tsumugi_model::ProviderModel;
+use tsumugi_model::{Agent, ProviderModel, agent_efforts};
 
 use crate::AgentContext;
 
@@ -57,6 +57,16 @@ fn listed(data: &Value) -> Option<Vec<ProviderModel>> {
                     resolved: None,
                     name: m["name"].as_str().unwrap_or(id).to_string(),
                     description: String::new(),
+                    // A model Pi says does no reasoning takes no thinking level.
+                    efforts: if m["reasoning"].as_bool() == Some(false) {
+                        Vec::new()
+                    } else {
+                        agent_efforts(Agent::Pi)
+                            .iter()
+                            .map(|e| e.to_string())
+                            .collect()
+                    },
+                    default_effort: None,
                 })
             })
             .collect(),
@@ -95,6 +105,19 @@ mod tests {
             [("fake/slow", "Slow fake"), ("ollama/qwen3:8b", "qwen3:8b")]
         );
         assert_eq!(listed(&json!({})), None);
+    }
+
+    #[test]
+    fn a_model_that_does_no_reasoning_takes_no_thinking_level() {
+        let got = listed(&json!({"models": [
+            {"id": "plain", "provider": "p", "reasoning": false},
+            {"id": "thinker", "provider": "p", "reasoning": true},
+            {"id": "unsure", "provider": "p"},
+        ]}))
+        .unwrap();
+        assert!(got[0].efforts.is_empty());
+        assert_eq!(got[1].efforts.len(), 7);
+        assert_eq!(got[2].efforts, got[1].efforts);
     }
 
     #[tokio::test]

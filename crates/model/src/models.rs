@@ -9,7 +9,7 @@ use std::path::PathBuf;
 use crate::profile::ProfileId;
 
 /// One model a provider lists.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct ProviderModel {
     /// What the provider takes as its model option.
     pub id: String,
@@ -19,6 +19,68 @@ pub struct ProviderModel {
     pub name: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub description: String,
+    /// The reasoning efforts this model takes, as its agent names them; empty
+    /// when it takes none. A list from an older host leaves it empty.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub efforts: Vec<String>,
+    /// The effort the model runs at when none is chosen, when the provider says.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub default_effort: Option<String>,
+}
+
+/// The efforts an agent takes for a model its provider has not described:
+/// what its own command line accepts. Empty for an agent with no effort
+/// option of its own.
+pub fn agent_efforts(agent: Agent) -> &'static [&'static str] {
+    match agent {
+        Agent::Claude => &["low", "medium", "high", "xhigh", "max"],
+        Agent::Codex => &["low", "medium", "high", "xhigh"],
+        Agent::Pi => &["off", "minimal", "low", "medium", "high", "xhigh", "max"],
+        Agent::Antigravity => &["none", "low", "medium", "high", "xhigh", "max"],
+        Agent::OpenCode | Agent::Cursor | Agent::Generic => &[],
+    }
+}
+
+/// The efforts a session of `profile` can be given for `model`; `model` empty
+/// is the profile's own choice. A model its provider listed answers for
+/// itself, with none meaning it takes no effort; a profile with no list, or a
+/// model outside it, takes what its agent accepts.
+pub fn efforts_for(models: &[ProfileModels], profile: &ProfileId, model: &str) -> Vec<String> {
+    let Some(entry) = models.iter().find(|p| &p.profile == profile) else {
+        return Vec::new();
+    };
+    let listed = entry.models.as_deref().and_then(|list| {
+        let model = model.trim();
+        let base = match model.strip_suffix(']').and_then(|m| m.rsplit_once('[')) {
+            Some((base, _)) if !base.is_empty() => base,
+            _ => model,
+        };
+        let wanted = if base.is_empty() { "default" } else { base };
+        list.iter()
+            .find(|m| m.id == wanted || m.resolved.as_deref() == Some(wanted))
+    });
+    match listed {
+        Some(found) => found.efforts.clone(),
+        None => agent_efforts(entry.agent)
+            .iter()
+            .map(|e| e.to_string())
+            .collect(),
+    }
+}
+
+/// Whether `effort` is one a session of `profile` takes for `model`; no
+/// effort, the agent's own choice, always is.
+pub fn effort_fits(
+    models: &[ProfileModels],
+    profile: &ProfileId,
+    model: &str,
+    effort: &str,
+) -> bool {
+    let effort = effort.trim();
+    effort.is_empty()
+        || efforts_for(models, profile, model)
+            .iter()
+            .any(|e| e == effort)
 }
 
 /// One profile's entry in [`ModelCatalog::view`].
@@ -192,7 +254,14 @@ mod tests {
             id: id.into(),
             resolved: resolved.map(Into::into),
             name: id.into(),
-            description: String::new(),
+            ..ProviderModel::default()
+        }
+    }
+
+    fn effortful(id: &str, efforts: &[&str]) -> ProviderModel {
+        ProviderModel {
+            efforts: efforts.iter().map(|e| e.to_string()).collect(),
+            ..model(id, None)
         }
     }
 
@@ -376,5 +445,63 @@ mod tests {
                 ("codex", None, true, true),
             ]
         );
+    }
+
+    #[test]
+    fn a_list_without_efforts_reads_and_writes_as_before() {
+        let old = r#"{"id":"opus","name":"opus"}"#;
+        let read: ProviderModel = serde_json::from_str(old).unwrap();
+        assert_eq!(read, model("opus", None));
+        assert_eq!(serde_json::to_string(&read).unwrap(), old);
+        let with = ProviderModel {
+            default_effort: Some("high".into()),
+            ..effortful("opus", &["low", "high"])
+        };
+        let back: ProviderModel =
+            serde_json::from_str(&serde_json::to_string(&with).unwrap()).unwrap();
+        assert_eq!(back, with);
+    }
+
+    fn view() -> Vec<ProfileModels> {
+        let mut catalog = ModelCatalog::default();
+        catalog.configure(profiles(), id("claude"));
+        let claude = generation(&catalog, "claude");
+        catalog.learn(
+            claude,
+            vec![
+                effortful("default", &["low", "high"]),
+                effortful("opus", &["low", "medium", "high", "max"]),
+                model("haiku", Some("claude-haiku-4-5")),
+            ],
+        );
+        catalog.view()
+    }
+
+    #[test]
+    fn efforts_are_the_listed_models_own_and_the_agents_when_unlisted() {
+        let view = view();
+        let of = |profile: &str, model: &str| efforts_for(&view, &id(profile), model);
+        assert_eq!(of("claude", "opus"), ["low", "medium", "high", "max"]);
+        assert_eq!(of("claude", "opus[1m]"), ["low", "medium", "high", "max"]);
+        // The profile's own choice is the model listed as `default`.
+        assert_eq!(of("claude", ""), ["low", "high"]);
+        // A listed model that takes none, and an unknown profile.
+        assert!(of("claude", "claude-haiku-4-5").is_empty());
+        assert!(of("nobody", "opus").is_empty());
+        // A profile whose provider has not answered, or a model outside the
+        // list, takes what its agent accepts.
+        assert_eq!(of("codex", "gpt-6-sol"), ["low", "medium", "high", "xhigh"]);
+        assert_eq!(of("claude", "unlisted").len(), 5);
+        assert!(of("claude-work", "x").len() == 5);
+    }
+
+    #[test]
+    fn an_effort_fits_when_empty_or_among_the_models_efforts() {
+        let view = view();
+        let fits = |model: &str, effort: &str| effort_fits(&view, &id("claude"), model, effort);
+        assert!(fits("opus", ""));
+        assert!(fits("opus", " max "));
+        assert!(!fits("opus", "xhigh"));
+        assert!(!fits("haiku", "low"));
     }
 }

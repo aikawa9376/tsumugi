@@ -196,6 +196,18 @@ impl AgentOptions {
         }
     }
 
+    /// The reasoning effort sessions start with, under the name the agent
+    /// gives it; none for an agent with no effort option of its own.
+    pub fn effort_mut(&mut self) -> Option<&mut String> {
+        match self {
+            Self::Claude(options) => Some(&mut options.effort),
+            Self::Codex(options) => Some(&mut options.reasoning_effort),
+            Self::Pi(options) => Some(&mut options.thinking),
+            Self::Antigravity(options) => Some(&mut options.effort),
+            Self::OpenCode(_) | Self::Cursor(_) | Self::Generic(_) => None,
+        }
+    }
+
     /// Claude Code's options; none for another agent's.
     pub fn claude(&self) -> Option<&SessionOptions> {
         match self {

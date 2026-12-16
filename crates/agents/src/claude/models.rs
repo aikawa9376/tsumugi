@@ -5,7 +5,7 @@ use std::path::Path;
 use std::time::Duration;
 
 use serde_json::Value;
-use tsumugi_model::ProviderModel;
+use tsumugi_model::{Agent, ProviderModel, agent_efforts};
 
 use super::{commands, control};
 use crate::Started;
@@ -22,6 +22,9 @@ pub fn reply(line: &str) -> Option<Option<Vec<ProviderModel>>> {
         return Some(None);
     };
     let text = |v: &Value| v.as_str().unwrap_or_default().to_string();
+    // A Claude Code that never says whether a model takes an effort is one
+    // that predates it, not one whose models take none.
+    let says_effort = list.iter().any(|m| m.get("supportsEffort").is_some());
     Some(Some(
         list.iter()
             .filter(|m| m["value"].as_str().is_some_and(|v| !v.is_empty()))
@@ -34,11 +37,38 @@ pub fn reply(line: &str) -> Option<Option<Vec<ProviderModel>>> {
                         .map(Into::into),
                     name: m["displayName"].as_str().unwrap_or(&id).to_string(),
                     description: text(&m["description"]),
+                    efforts: efforts(m, says_effort),
+                    default_effort: None,
                     id,
                 }
             })
             .collect(),
     ))
+}
+
+/// The efforts one listed model takes: the levels it names when it supports
+/// effort, none when it does not, and what Claude Code accepts when it does
+/// not say.
+fn efforts(model: &Value, says_effort: bool) -> Vec<String> {
+    if !says_effort {
+        return agent_efforts(Agent::Claude)
+            .iter()
+            .map(|e| e.to_string())
+            .collect();
+    }
+    if model["supportsEffort"].as_bool() != Some(true) {
+        return Vec::new();
+    }
+    model["supportedEffortLevels"]
+        .as_array()
+        .map(|levels| {
+            levels
+                .iter()
+                .filter_map(|l| l.as_str().filter(|l| !l.is_empty()))
+                .map(String::from)
+                .collect()
+        })
+        .unwrap_or_default()
 }
 
 /// Ask Claude Code, started by `start`, which models it accepts, giving up
@@ -58,7 +88,7 @@ mod tests {
 
     fn answer() -> String {
         control_success(
-            r#"{"commands":[],"models":[{"value":"default","resolvedModel":"claude-opus-5-5","displayName":"Default (recommended)","description":"Opus 5.5"},{"value":"claude-sonnet-4-6","resolvedModel":"claude-sonnet-4-6","displayName":"Sonnet 4.6","description":"Efficient"},{"value":""},{"displayName":"no value"}]}"#,
+            r#"{"commands":[],"models":[{"value":"default","resolvedModel":"claude-opus-5-5","displayName":"Default (recommended)","description":"Opus 5.5","supportsEffort":true,"supportedEffortLevels":["low","high","max"]},{"value":"claude-sonnet-4-6","resolvedModel":"claude-sonnet-4-6","displayName":"Sonnet 4.6","description":"Efficient","supportsEffort":false},{"value":""},{"displayName":"no value"}]}"#,
         )
     }
 
@@ -72,15 +102,26 @@ mod tests {
                     resolved: Some("claude-opus-5-5".into()),
                     name: "Default (recommended)".into(),
                     description: "Opus 5.5".into(),
+                    efforts: vec!["low".into(), "high".into(), "max".into()],
+                    default_effort: None,
                 },
                 ProviderModel {
                     id: "claude-sonnet-4-6".into(),
                     resolved: None,
                     name: "Sonnet 4.6".into(),
                     description: "Efficient".into(),
+                    efforts: Vec::new(),
+                    default_effort: None,
                 },
             ]))
         );
+    }
+
+    #[test]
+    fn a_claude_code_that_never_says_what_takes_an_effort_is_taken_to_accept_them_all() {
+        let old = control_success(r#"{"models":[{"value":"opus"}]}"#);
+        let got = reply(&old).unwrap().unwrap();
+        assert_eq!(got[0].efforts, ["low", "medium", "high", "xhigh", "max"]);
     }
 
     #[test]
