@@ -2,7 +2,10 @@ use super::images::through_gateway_reads_at;
 use super::*;
 use crate::connector_login::{self as login, ConnectorLoginOutcome};
 use tokio::io::{AsyncWriteExt, BufReader};
-use tsumugi_protocol::{BOT_CONNECTOR_LOGIN, CATCH_UP, MOBILE_READINESS, Secret, TASK_OVERLAPS};
+use tsumugi_protocol::{
+    BOT_CONNECTOR_LOGIN, CATCH_UP, MOBILE_EFFORT, MOBILE_READINESS, REVIEW_RESUME, Secret,
+    TASK_OVERLAPS,
+};
 
 fn start() -> Ask {
     Ask::StartBotConnectorLogin {
@@ -147,6 +150,60 @@ async fn the_watch_shows_the_sign_in_only_for_a_host_that_advertises_59() {
                 |shown, _| {
                     if let Some(shown) = shown {
                         tell.send(shown.connector_login_supported).unwrap();
+                    }
+                },
+            )
+            .await
+        });
+        tokio::time::timeout(STEP, async {
+            let initial: Event = snapshot().seq(5).into();
+            events.write_all(encode(&initial).as_bytes()).await.unwrap();
+            assert_eq!(told.recv().await, Some(supported), "{speaks:?}");
+        })
+        .await
+        .unwrap();
+        app.abort();
+    }
+}
+
+#[tokio::test]
+async fn the_watch_offers_efforts_only_for_a_host_that_advertises_68() {
+    use tokio::sync::{mpsc, watch};
+
+    let cases: &[(&[Version], bool)] = &[
+        (&[REVIEW_RESUME], false),
+        (&[REVIEW_RESUME, MOBILE_EFFORT], true),
+    ];
+    for &(speaks, supported) in cases {
+        let version = versions(SPOKEN, speaks).unwrap();
+        let (app, host) = tokio::io::duplex(16_384);
+        let (read, requests) = tokio::io::split(app);
+        let mut work = Work {
+            events: Frames::new(BufReader::new(read)),
+            requests,
+            version,
+        };
+        let (_read, mut events) = tokio::io::split(host);
+        let (_selected, selection) = watch::channel(None);
+        let (_shown, usage) = watch::channel(false);
+        let (_session, session_usage) = watch::channel(false);
+        let (tell, mut told) = mpsc::unbounded_channel();
+        let app = tokio::spawn(async move {
+            watch_patches(
+                &mut work,
+                speaks,
+                Views {
+                    selection,
+                    usage,
+                    session_usage,
+                    task_usage: None,
+                    issue_pulls: None,
+                    display: None,
+                },
+                false,
+                |shown, _| {
+                    if let Some(shown) = shown {
+                        tell.send(shown.effort_supported).unwrap();
                     }
                 },
             )

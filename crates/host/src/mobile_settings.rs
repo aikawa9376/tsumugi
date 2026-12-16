@@ -10,7 +10,7 @@ use tsumugi_model::config::{
     PiOptions, SessionOptions,
 };
 use tsumugi_model::profile::{AgentOptions, ProfileId};
-use tsumugi_model::{ProfileModels, Set};
+use tsumugi_model::{ProfileModels, Set, agent_efforts, effort_fits};
 use tsumugi_protocol::{
     Answer, ConfigFile, FileText, MobileAgentOptions, MobileAgentProfile, MobileAgentProfilePatch,
     MobileDiscretionPatch, MobileDiscretionSettings, MobileGeneralPatch, MobileGeneralSettings,
@@ -98,7 +98,7 @@ fn patch_at(
 
     let mut next = settings::read(&file)
         .map_err(|error| format!("{error}. Fix the configuration file before saving settings"))?;
-    apply_patch(&mut next, patch)?;
+    apply_patch(&mut next, catalog, patch)?;
     persist(next)?;
 
     let updated = snapshot_from(&crate::config::file(path), catalog);
@@ -132,6 +132,7 @@ fn curate(settings: &Settings) -> MobileMachineSettings {
                 .map(|g| MobileModelTarget {
                     profile: g.profile.clone(),
                     model: g.model.clone(),
+                    effort: String::new(),
                 }),
         },
         default_profile: settings.profile.clone(),
@@ -205,6 +206,7 @@ fn curate_tier(tier: &WorkerTier) -> MobileModelTarget {
     MobileModelTarget {
         profile: tier.profile.clone(),
         model: tier.model.clone(),
+        effort: tier.effort.clone(),
     }
 }
 
@@ -223,6 +225,9 @@ fn curate_catalog(settings: &Settings, catalog: &[ProfileModels]) -> Vec<MobileP
                 .map(|model| MobileModelChoice {
                     id: model.id.clone(),
                     name: model.name.clone(),
+                    description: model.description.clone(),
+                    efforts: model.efforts.clone(),
+                    default_effort: model.default_effort.clone(),
                 })
                 .collect();
             MobileProfileModels {
@@ -230,12 +235,17 @@ fn curate_catalog(settings: &Settings, catalog: &[ProfileModels]) -> Vec<MobileP
                 label,
                 agent,
                 models,
+                agent_efforts: agent_efforts(agent).iter().map(|e| e.to_string()).collect(),
             }
         })
         .collect()
 }
 
-fn apply_patch(settings: &mut Settings, patch: MobileSettingsPatch) -> Result<(), String> {
+fn apply_patch(
+    settings: &mut Settings,
+    catalog: &[ProfileModels],
+    patch: MobileSettingsPatch,
+) -> Result<(), String> {
     if let Some(suggestions) = patch.suggestions {
         apply_suggestions(settings, suggestions)?;
     }
@@ -243,10 +253,10 @@ fn apply_patch(settings: &mut Settings, patch: MobileSettingsPatch) -> Result<()
         tsumugi_core::profiles::make_default(settings, &default_profile)?;
     }
     for profile_patch in patch.profiles {
-        apply_profile(settings, profile_patch)?;
+        apply_profile(settings, catalog, profile_patch)?;
     }
     if let Some(leader) = patch.leader {
-        apply_leader(settings, leader)?;
+        apply_leader(settings, catalog, leader)?;
     }
     if let Some(general) = patch.general {
         apply_general(settings, general)?;
@@ -288,7 +298,38 @@ fn apply_suggestions(settings: &mut Settings, patch: MobileSuggestionsPatch) -> 
     Ok(())
 }
 
-fn apply_profile(settings: &mut Settings, patch: MobileAgentProfilePatch) -> Result<(), String> {
+/// Refuse `effort` for `model` of `profile` when the provider listed the
+/// model and says it does not take it. What the provider has not said, a
+/// profile it has not answered for or a model it does not list, is not refused.
+fn refuse_unknown_effort(
+    catalog: &[ProfileModels],
+    profile: &ProfileId,
+    model: &str,
+    effort: &str,
+) -> Result<(), String> {
+    let known = catalog
+        .iter()
+        .find(|entry| &entry.profile == profile)
+        .is_some_and(|entry| entry.models.is_some());
+    if known && !effort_fits(catalog, profile, model, effort) {
+        let model = if model.trim().is_empty() {
+            "its default model"
+        } else {
+            model.trim()
+        };
+        return Err(format!(
+            "profile `{profile}` does not take the effort `{}` for {model}",
+            effort.trim()
+        ));
+    }
+    Ok(())
+}
+
+fn apply_profile(
+    settings: &mut Settings,
+    catalog: &[ProfileModels],
+    patch: MobileAgentProfilePatch,
+) -> Result<(), String> {
     if let Some(name) = patch.name {
         tsumugi_core::profiles::rename_profile(settings, &patch.id, &name)?;
     }
@@ -299,6 +340,7 @@ fn apply_profile(settings: &mut Settings, patch: MobileAgentProfilePatch) -> Res
     if let Some(usage_limits) = patch.usage_limits {
         profile.usage_limits = usage_limits;
     }
+    let touches_options = patch.options.is_some() || patch.effort.is_some();
     if let Some(options) = patch.options {
         if options.agent() != profile.agent() {
             return Err(format!(
@@ -310,13 +352,26 @@ fn apply_profile(settings: &mut Settings, patch: MobileAgentProfilePatch) -> Res
         }
         let kept = profile.options.claude().map(|o| o.effort.clone());
         profile.options = validate_agent_options(options)?;
-        // The phone does not carry a Claude profile's effort, so saving its
-        // other options leaves the one set on the work host.
+        // A phone before protocol 68 sends no effort, so saving its other
+        // options leaves the one set on the work host; one that names it
+        // apart from the options sets it, an empty one clearing it.
         if let (Some(kept), Some(now)) = (kept, profile.options.claude_mut())
+            && patch.effort.is_none()
             && now.effort.is_empty()
         {
             now.effort = kept;
         }
+    }
+    if let Some(effort) = patch.effort {
+        let effort = effort.trim().to_string();
+        let claude = profile
+            .options
+            .claude_mut()
+            .ok_or_else(|| format!("profile `{}` takes no Claude effort", patch.id))?;
+        claude.effort = effort;
+    }
+    if touches_options && let Some(claude) = profile.options.claude() {
+        refuse_unknown_effort(catalog, &patch.id, &claude.model, &claude.effort)?;
     }
     Ok(())
 }
@@ -426,7 +481,11 @@ fn clean_list(items: Vec<String>) -> Vec<String> {
         .collect()
 }
 
-fn apply_leader(settings: &mut Settings, patch: MobileLeaderPatch) -> Result<(), String> {
+fn apply_leader(
+    settings: &mut Settings,
+    catalog: &[ProfileModels],
+    patch: MobileLeaderPatch,
+) -> Result<(), String> {
     if let Some(language) = patch.language {
         settings.language = language.trim().to_string();
     }
@@ -450,9 +509,9 @@ fn apply_leader(settings: &mut Settings, patch: MobileLeaderPatch) -> Result<(),
     if let Some(ask_opener) = patch.ask_opener {
         settings.delegation.ask_opener = ask_opener;
     }
-    let light = resolve_tier_patch(settings, patch.light)?;
-    let standard = resolve_tier_patch(settings, patch.standard)?;
-    let heavy = resolve_tier_patch(settings, patch.heavy)?;
+    let light = resolve_tier_patch(settings, catalog, patch.light)?;
+    let standard = resolve_tier_patch(settings, catalog, patch.standard)?;
+    let heavy = resolve_tier_patch(settings, catalog, patch.heavy)?;
     if let Some(val) = light {
         settings.worker_tiers.light = val;
     }
@@ -470,6 +529,7 @@ fn apply_leader(settings: &mut Settings, patch: MobileLeaderPatch) -> Result<(),
 
 fn resolve_tier_patch(
     settings: &Settings,
+    catalog: &[ProfileModels],
     patch: Set<MobileModelTarget>,
 ) -> Result<Option<Option<WorkerTier>>, String> {
     match patch {
@@ -480,15 +540,21 @@ fn resolve_tier_patch(
                 ensure_profile_exists(settings, profile)?;
             }
             let model = target.model.trim().to_string();
-            if target.profile.is_none() && model.is_empty() {
-                Ok(Some(None))
-            } else {
-                Ok(Some(Some(WorkerTier {
-                    profile: target.profile,
-                    model,
-                    effort: String::new(),
-                })))
+            let effort = target.effort.trim().to_string();
+            if target.profile.is_none() && model.is_empty() && effort.is_empty() {
+                return Ok(Some(None));
             }
+            refuse_unknown_effort(
+                catalog,
+                target.profile.as_ref().unwrap_or(&settings.profile),
+                &model,
+                &effort,
+            )?;
+            Ok(Some(Some(WorkerTier {
+                profile: target.profile,
+                model,
+                effort,
+            })))
         }
     }
 }
@@ -710,6 +776,7 @@ mod tests {
                 generator: Set::To(MobileModelTarget {
                     profile: Some("claude".parse().unwrap()),
                     model: "haiku".into(),
+                    effort: String::new(),
                 }),
             }),
             default_profile: Some("codex".parse().unwrap()),
@@ -720,6 +787,7 @@ mod tests {
                 light: Set::To(MobileModelTarget {
                     profile: Some("claude".parse().unwrap()),
                     model: "haiku".into(),
+                    effort: String::new(),
                 }),
                 discretion: Some(MobileDiscretionPatch {
                     push: Some(true),
@@ -896,6 +964,7 @@ mod tests {
                     poll_usage: None,
                     usage_limits: None,
                     options: None,
+                    effort: None,
                 }],
                 ..Default::default()
             },
@@ -906,6 +975,7 @@ mod tests {
                     poll_usage: None,
                     usage_limits: None,
                     options: Some(MobileAgentOptions::Codex(CodexOptions::default())),
+                    effort: None,
                 }],
                 ..Default::default()
             },
@@ -919,6 +989,7 @@ mod tests {
                         permission_mode: "bogus".into(),
                         ..Default::default()
                     })),
+                    effort: None,
                 }],
                 ..Default::default()
             },
@@ -961,6 +1032,7 @@ mod tests {
                     model: "opus".into(),
                     ..Default::default()
                 })),
+                effort: None,
             }],
             ..Default::default()
         };
@@ -997,6 +1069,7 @@ mod tests {
                 light: Set::To(MobileModelTarget {
                     profile: None,
                     model: "   ".into(),
+                    effort: String::new(),
                 }),
                 ..Default::default()
             }),
@@ -1005,5 +1078,149 @@ mod tests {
         patch_at(&path, &[], rev, patch, persist_to(&path)).unwrap();
         let reread = settings::read(&crate::config::file(&path)).unwrap();
         assert_eq!(reread.worker_tiers.light, None);
+    }
+
+    /// A catalog whose Claude profile lists `opus` taking `low`/`high` and
+    /// `haiku` taking no effort.
+    fn effort_catalog() -> Vec<ProfileModels> {
+        let model = |id: &str, efforts: &[&str]| ProviderModel {
+            id: id.into(),
+            name: id.into(),
+            description: format!("the {id}"),
+            efforts: efforts.iter().map(|e| e.to_string()).collect(),
+            default_effort: efforts.first().map(|e| e.to_string()),
+            ..Default::default()
+        };
+        vec![ProfileModels {
+            profile: "claude".parse().unwrap(),
+            agent: Agent::Claude,
+            home: None,
+            default: true,
+            models: Some(vec![model("opus", &["low", "high"]), model("haiku", &[])]),
+        }]
+    }
+
+    fn tier_patch(model: &str, effort: &str) -> MobileSettingsPatch {
+        MobileSettingsPatch {
+            leader: Some(MobileLeaderPatch {
+                heavy: Set::To(MobileModelTarget {
+                    profile: Some("claude".parse().unwrap()),
+                    model: model.into(),
+                    effort: effort.into(),
+                }),
+                ..Default::default()
+            }),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn a_worker_tier_s_effort_is_shown_saved_and_refused_for_a_model_that_does_not_take_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.toml");
+        write_settings(&path, &Settings::default());
+        let catalog = effort_catalog();
+        let rev = snapshot_from(&crate::config::file(&path), &catalog).revision;
+
+        let saved = patch_at(
+            &path,
+            &catalog,
+            rev.clone(),
+            tier_patch("opus", " high "),
+            persist_to(&path),
+        )
+        .unwrap();
+        let Answer::MobileSettingsSaved(saved) = saved else {
+            panic!("expected MobileSettingsSaved, got {saved:?}");
+        };
+        let tier = saved.settings.leader.tiers.heavy.unwrap();
+        assert_eq!(
+            (tier.model.as_str(), tier.effort.as_str()),
+            ("opus", "high")
+        );
+        let listed = &saved.profile_models[0];
+        assert_eq!(listed.models[0].efforts, ["low", "high"]);
+        assert_eq!(listed.models[0].default_effort.as_deref(), Some("low"));
+        assert_eq!(listed.models[0].description, "the opus");
+        assert_eq!(listed.agent_efforts, agent_efforts(Agent::Claude));
+
+        let before = std::fs::read_to_string(&path).unwrap();
+        for (model, effort) in [("opus", "max"), ("haiku", "low")] {
+            let rev = snapshot_from(&crate::config::file(&path), &catalog).revision;
+            let error = patch_at(
+                &path,
+                &catalog,
+                rev,
+                tier_patch(model, effort),
+                persist_to(&path),
+            )
+            .unwrap_err();
+            assert!(error.contains("does not take the effort"), "{error}");
+            assert_eq!(std::fs::read_to_string(&path).unwrap(), before);
+        }
+        // Nothing the provider has not said is refused.
+        patch_at(
+            &path,
+            &[],
+            snapshot_from(&crate::config::file(&path), &[]).revision,
+            tier_patch("opus", "max"),
+            persist_to(&path),
+        )
+        .unwrap();
+    }
+
+    fn claude_effort_patch(
+        options: Option<SessionOptions>,
+        effort: Option<&str>,
+    ) -> MobileSettingsPatch {
+        MobileSettingsPatch {
+            profiles: vec![MobileAgentProfilePatch {
+                id: "claude".parse().unwrap(),
+                name: None,
+                poll_usage: None,
+                usage_limits: None,
+                options: options.map(MobileAgentOptions::Claude),
+                effort: effort.map(str::to_string),
+            }],
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn a_claude_profile_s_effort_from_the_phone_is_set_cleared_and_refused_when_unknown() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.toml");
+        write_settings(&path, &Settings::default());
+        let catalog = effort_catalog();
+        let opus = || SessionOptions {
+            model: "opus".into(),
+            ..Default::default()
+        };
+        let effort_now = || {
+            let saved = settings::read(&crate::config::file(&path)).unwrap();
+            saved
+                .profile_of(Agent::Claude)
+                .options
+                .claude()
+                .unwrap()
+                .effort
+                .clone()
+        };
+        let save = |patch| {
+            let rev = snapshot_from(&crate::config::file(&path), &catalog).revision;
+            patch_at(&path, &catalog, rev, patch, persist_to(&path))
+        };
+
+        save(claude_effort_patch(Some(opus()), Some("high"))).unwrap();
+        assert_eq!(effort_now(), "high");
+        // A patch that names none keeps it, as a phone before 68 sends.
+        save(claude_effort_patch(Some(opus()), None)).unwrap();
+        assert_eq!(effort_now(), "high");
+        // An empty one clears it.
+        save(claude_effort_patch(Some(opus()), Some(""))).unwrap();
+        assert_eq!(effort_now(), "");
+        let error = save(claude_effort_patch(Some(opus()), Some("max"))).unwrap_err();
+        assert!(error.contains("does not take the effort"), "{error}");
+        assert_eq!(effort_now(), "");
     }
 }

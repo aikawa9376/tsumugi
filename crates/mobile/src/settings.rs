@@ -25,6 +25,9 @@ pub struct MachineSettingsSnapshot {
     pub settings: MachineSettings,
     /// Startable profiles and their discovered models, shared with Bot editing.
     pub profile_choices: Vec<EditorProfile>,
+    /// Whether the work host takes an effort from the phone; false for a host
+    /// before protocol 68, whose snapshot names no efforts either.
+    pub effort_editable: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
@@ -41,6 +44,8 @@ pub struct MachineSettings {
 pub struct MachineModelTarget {
     pub profile: Option<String>,
     pub model: String,
+    /// The effort a worker tier runs at; empty for the profile's own.
+    pub effort: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
@@ -73,6 +78,7 @@ pub struct MachineAgentProfile {
 pub enum MachineAgentOptions {
     Claude {
         model: String,
+        effort: String,
         permission_mode: String,
         disallowed_tools: Vec<String>,
         confirm_channel_warning: bool,
@@ -191,15 +197,21 @@ pub(crate) fn editor_profiles_from_mobile(catalog: Vec<MobileProfileModels>) -> 
                 .map(|m| EditorChoice {
                     id: m.id,
                     label: m.name,
+                    description: m.description,
+                    efforts: m.efforts,
                 })
                 .collect(),
+            agent_efforts: entry.agent_efforts,
         })
         .collect()
 }
 
-impl From<MobileSettingsSnapshot> for MachineSettingsSnapshot {
-    fn from(snapshot: MobileSettingsSnapshot) -> Self {
+impl MachineSettingsSnapshot {
+    /// The snapshot of a host that does (`effort_editable`) or does not
+    /// advertise protocol 68; a host that does not names no efforts.
+    pub(crate) fn of(snapshot: MobileSettingsSnapshot, effort_editable: bool) -> Self {
         Self {
+            effort_editable,
             revision: snapshot.revision,
             settings_error: snapshot.settings_error,
             settings: snapshot.settings.into(),
@@ -226,6 +238,7 @@ impl From<MobileModelTarget> for MachineModelTarget {
         Self {
             profile: target.profile.map(|p| p.to_string()),
             model: target.model,
+            effort: target.effort,
         }
     }
 }
@@ -264,6 +277,7 @@ impl From<MobileAgentOptions> for MachineAgentOptions {
         match opts {
             MobileAgentOptions::Claude(o) => Self::Claude {
                 model: o.model,
+                effort: o.effort,
                 permission_mode: o.permission_mode,
                 disallowed_tools: o.disallowed_tools,
                 confirm_channel_warning: o.confirm_channel_warning,
@@ -389,6 +403,7 @@ fn parse_target(target: &MachineModelTarget) -> Result<MobileModelTarget, String
     Ok(MobileModelTarget {
         profile,
         model: target.model.trim().to_string(),
+        effort: target.effort.trim().to_string(),
     })
 }
 
@@ -396,12 +411,13 @@ fn to_mobile_options(options: &MachineAgentOptions) -> Result<MobileAgentOptions
     Ok(match options {
         MachineAgentOptions::Claude {
             model,
+            effort,
             permission_mode,
             disallowed_tools,
             confirm_channel_warning,
         } => MobileAgentOptions::Claude(SessionOptions {
             model: model.clone(),
-            effort: String::new(),
+            effort: effort.trim().to_string(),
             permission_mode: permission_mode.clone(),
             disallowed_tools: disallowed_tools.clone(),
             read_only: None,
@@ -496,6 +512,7 @@ fn diff_target(
 pub(crate) fn diff_machine_settings(
     was: &MachineSettings,
     next: &MachineSettings,
+    effort_editable: bool,
 ) -> Result<MobileSettingsPatch, String> {
     let mut patch = MobileSettingsPatch::default();
 
@@ -527,6 +544,7 @@ pub(crate) fn diff_machine_settings(
             poll_usage: None,
             usage_limits: None,
             options: None,
+            effort: None,
         };
         if was_profile.name != next_profile.name {
             p.name = Some(next_profile.name.clone());
@@ -543,6 +561,13 @@ pub(crate) fn diff_machine_settings(
         }
         if was_profile.options != next_profile.options {
             p.options = Some(to_mobile_options(&next_profile.options)?);
+            // To a host that speaks 68 the whole effort is named, so an empty
+            // one clears it; to an older host the options alone are sent.
+            if let (true, MachineAgentOptions::Claude { effort, .. }) =
+                (effort_editable, &next_profile.options)
+            {
+                p.effort = Some(effort.trim().to_string());
+            }
         }
         if p.name.is_some()
             || p.poll_usage.is_some()
@@ -697,6 +722,7 @@ mod tests {
                 },
                 options: MachineAgentOptions::Claude {
                     model: String::new(),
+                    effort: String::new(),
                     permission_mode: String::new(),
                     disallowed_tools: Vec::new(),
                     confirm_channel_warning: true,
@@ -751,7 +777,7 @@ mod tests {
         let was = sample();
         let mut next = was.clone();
         next.leader.discretion.push = true;
-        let patch = diff_machine_settings(&was, &next).unwrap();
+        let patch = diff_machine_settings(&was, &next, true).unwrap();
         assert_eq!(patch.suggestions, None);
         assert_eq!(patch.default_profile, None);
         assert!(patch.profiles.is_empty());
@@ -768,8 +794,105 @@ mod tests {
     fn diff_of_identical_settings_is_empty() {
         let was = sample();
         assert_eq!(
-            diff_machine_settings(&was, &was).unwrap(),
+            diff_machine_settings(&was, &was, true).unwrap(),
             MobileSettingsPatch::default()
         );
+    }
+
+    fn claude_with_effort(settings: &mut MachineSettings, effort: &str) {
+        let MachineAgentOptions::Claude { effort: e, .. } = &mut settings.profiles[0].options
+        else {
+            unreachable!()
+        };
+        *e = effort.into();
+    }
+
+    #[test]
+    fn clearing_a_claude_effort_names_it_empty_only_to_a_host_that_takes_efforts() {
+        let mut was = sample();
+        claude_with_effort(&mut was, "high");
+        let mut next = was.clone();
+        claude_with_effort(&mut next, "");
+        let patch = diff_machine_settings(&was, &next, true).unwrap();
+        assert_eq!(patch.profiles[0].effort.as_deref(), Some(""));
+        let patch = diff_machine_settings(&was, &next, false).unwrap();
+        assert_eq!(patch.profiles[0].effort, None);
+    }
+
+    #[test]
+    fn a_worker_tier_s_effort_is_sent_trimmed() {
+        let was = sample();
+        let mut next = was.clone();
+        next.leader.heavy_tier = Some(MachineModelTarget {
+            profile: Some("claude".into()),
+            model: "opus".into(),
+            effort: " high ".into(),
+        });
+        let patch = diff_machine_settings(&was, &next, true).unwrap();
+        let Set::To(target) = patch.leader.unwrap().heavy else {
+            panic!("expected the heavy tier to be set");
+        };
+        assert_eq!(target.effort, "high");
+    }
+
+    #[test]
+    fn a_snapshot_names_the_efforts_a_model_takes_and_an_old_host_s_names_none() {
+        let wire = |efforts: &[&str]| MobileSettingsSnapshot {
+            revision: "missing".into(),
+            settings_error: None,
+            settings: serde_json::from_value(serde_json::json!({
+                "suggestions": {"enabled": true},
+                "default_profile": "claude",
+                "profiles": [],
+                "leader": {
+                    "language": "", "model": "", "max_workers": 2, "ask_opener": true,
+                    "tiers": {},
+                    "discretion": {
+                        "manage_sessions": true, "merge_to_main": true,
+                        "merge_over_changes": false, "remove_worktrees": true,
+                        "close_issues": true, "push": false, "force": false,
+                        "delete_unmerged_branches": false, "research_issues": false,
+                        "design_choices": false
+                    }
+                },
+                "general": {
+                    "keep_awake": true, "close_successful_commands": true,
+                    "scratch_dir": "", "rename_sessions": true, "picker_ghq": true,
+                    "picker_roots": [], "log_commits": 50, "diff_lines": 2000,
+                    "links_shown": 5, "links_kept": 100
+                },
+                "programs": {
+                    "shell_custom_command": false, "shell_env_count": 0,
+                    "neovim_custom_command": false, "neovim_via_shell": false,
+                    "neovim_env_count": 0
+                }
+            }))
+            .unwrap(),
+            profile_models: vec![MobileProfileModels {
+                profile: "claude".parse().unwrap(),
+                label: "Claude".into(),
+                agent: tsumugi_model::Agent::Claude,
+                models: vec![tsumugi_protocol::MobileModelChoice {
+                    id: "opus".into(),
+                    name: "Opus".into(),
+                    description: "Strongest".into(),
+                    efforts: efforts.iter().map(|e| e.to_string()).collect(),
+                    default_effort: None,
+                }],
+                agent_efforts: efforts.iter().map(|e| e.to_string()).collect(),
+            }],
+        };
+        let new = MachineSettingsSnapshot::of(wire(&["low", "high"]), true);
+        let choice = &new.profile_choices[0].models[0];
+        assert_eq!(choice.efforts, ["low", "high"]);
+        assert_eq!(choice.description, "Strongest");
+        assert_eq!(new.profile_choices[0].agent_efforts, ["low", "high"]);
+        assert!(new.effort_editable);
+
+        // What an old host sends has no efforts, and the phone offers none.
+        let old = MachineSettingsSnapshot::of(wire(&[]), false);
+        assert!(old.profile_choices[0].models[0].efforts.is_empty());
+        assert!(old.profile_choices[0].agent_efforts.is_empty());
+        assert!(!old.effort_editable);
     }
 }

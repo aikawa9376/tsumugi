@@ -173,6 +173,13 @@ pub const MCP_SERVERS: Version = Version(64);
 /// for another change and 64 and below are spoken without it.
 pub const REVIEW_RESUME: Version = Version(66);
 
+/// Choosing a model by what its provider says of it, and the reasoning effort
+/// it takes, from the phone: the efforts of each model, of each profile's agent
+/// and of a worker tier, and the effort of a Claude profile and of a bot. Used
+/// only with a host that advertised this version itself, since version 67 is
+/// held for another change and 66 and below are spoken without it.
+pub const MOBILE_EFFORT: Version = Version(68);
+
 /// The versions this build speaks, oldest first.
 pub const SPOKEN: &[Version] = &[
     Version(20),
@@ -217,6 +224,7 @@ pub const SPOKEN: &[Version] = &[
     SKILLS,
     MCP_SERVERS,
     REVIEW_RESUME,
+    MOBILE_EFFORT,
 ];
 
 /// The version two peers work in: the newest both speak, or none.
@@ -266,6 +274,10 @@ impl Hello {
 
     pub fn supports_review_resume(&self, negotiated: Version) -> bool {
         negotiated >= REVIEW_RESUME && self.speaks.contains(&REVIEW_RESUME)
+    }
+
+    pub fn supports_mobile_effort(&self, negotiated: Version) -> bool {
+        negotiated >= MOBILE_EFFORT && self.speaks.contains(&MOBILE_EFFORT)
     }
 
     pub fn supports_bot_connector_login(&self, negotiated: Version) -> bool {
@@ -801,7 +813,31 @@ fn review_resume_requires_an_exact_advertisement_even_if_both_peers_speak_64() {
         speaks: SPOKEN.to_vec(),
         ..old
     };
-    assert_eq!(agree(SPOKEN, &new.speaks), Some(REVIEW_RESUME));
+    assert_eq!(agree(SPOKEN, &new.speaks), SPOKEN.last().copied());
     assert!(new.supports_review_resume(REVIEW_RESUME));
     assert!(!new.supports_review_resume(MCP_SERVERS));
+}
+
+#[cfg(test)]
+#[test]
+fn mobile_efforts_require_an_exact_advertisement_even_if_both_peers_speak_66() {
+    let old = Hello {
+        speaks: vec![SKILLS, MCP_SERVERS, REVIEW_RESUME],
+        build: "old".into(),
+        endpoint: None,
+        terminal: None,
+        mutation_epoch: None,
+    };
+    assert_eq!(MOBILE_EFFORT, Version(68));
+    assert!(SPOKEN.contains(&MOBILE_EFFORT));
+    assert_eq!(agree(SPOKEN, &old.speaks), Some(REVIEW_RESUME));
+    assert!(!old.supports_mobile_effort(REVIEW_RESUME));
+    assert!(!old.supports_mobile_effort(MOBILE_EFFORT));
+    let new = Hello {
+        speaks: SPOKEN.to_vec(),
+        ..old
+    };
+    assert_eq!(agree(SPOKEN, &new.speaks), Some(MOBILE_EFFORT));
+    assert!(new.supports_mobile_effort(MOBILE_EFFORT));
+    assert!(!new.supports_mobile_effort(REVIEW_RESUME));
 }

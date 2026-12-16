@@ -719,3 +719,43 @@ The three reads are not mutations; moving and confirming are.
 - resuming a review requires explicit version 66 advertisement even when both peers speak 65, and an old peer's ask is refused with a failure, also inside a stamped request and for the mobile reads
 - every resume ask and answer round-trips, and a tag never collides with a field name of an answer
 - the reads are not mutations and the move and the confirmation are
+
+## Model efforts on the phone
+
+Work protocol 68 lets the phone choose a model by what the provider says of it
+and choose the reasoning effort that model takes, in the bot sheet and in the
+work machine's settings. Because 67 is held for another change, peers must
+explicitly advertise version 68 in `Hello.speaks` in addition to negotiating
+it or newer before the phone offers or sends an effort; to a host that does
+not, the phone offers none and sends none, which that host would drop without
+saying so. The rest of the editors work as they did.
+
+No ask is added; the curated settings and the bot asks carry the effort in
+fields an older peer leaves out and ignores:
+
+- each model of a profile in the settings snapshot names its `description`,
+  the `efforts` it takes (none when it takes none) and the `default_effort`
+  the provider says it runs at
+- each profile names `agent_efforts`, the efforts its agent takes for a model
+  the provider did not list or while it has not answered, so the phone never
+  works the list out itself
+- a model target of the suggestions generator and of the worker tiers names an
+  `effort`, empty for the profile's own; the suggestions generator keeps none
+- a patch of a profile's options names the Claude `effort` apart from the
+  options, empty clearing it; a patch that names none leaves the effort the
+  host has, as the patch of a phone that does not speak 68 always does
+- an edit of a bot sends the effort in its fields and in the baseline it was
+  opened with, so an effort cleared on the phone is cleared on the host
+
+The host refuses an effort the provider says the chosen model does not take,
+in a worker tier and in a profile's options, and writes nothing. An effort for
+a model the provider has not listed, or a profile it has not answered for, is
+not refused.
+
+### Tests
+
+- a snapshot or patch written before 68 reads with no efforts, and every new field round-trips
+- the phone offers and sends efforts only to a host that advertised version 68 itself
+- a worker tier's effort is shown, saved, and refused for a model that does not take it
+- a Claude profile's effort set from the phone is saved, cleared by an empty one, and kept by a patch that names none
+- saving a bot from the phone sends its effort, and clearing it is sent as a clearing

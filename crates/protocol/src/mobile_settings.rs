@@ -34,12 +34,24 @@ pub struct MobileProfileModels {
     pub agent: Agent,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub models: Vec<MobileModelChoice>,
+    /// The efforts the profile's agent takes for a model the provider did not
+    /// list or while it has not answered. A host before
+    /// [`crate::MOBILE_EFFORT`] sends none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub agent_efforts: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MobileModelChoice {
     pub id: String,
     pub name: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub description: String,
+    /// The efforts the model takes; empty when it takes none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub efforts: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub default_effort: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -59,6 +71,10 @@ pub struct MobileModelTarget {
     pub profile: Option<ProfileId>,
     #[serde(default)]
     pub model: String,
+    /// The reasoning effort a worker tier runs at; empty for the profile's
+    /// own. The suggestions generator keeps none.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub effort: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -237,6 +253,10 @@ pub struct MobileAgentProfilePatch {
     pub usage_limits: Option<ShownLimits>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub options: Option<MobileAgentOptions>,
+    /// A Claude profile's effort, empty clearing it. None leaves the host's
+    /// own, as a phone before [`crate::MOBILE_EFFORT`] always does.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub effort: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -351,6 +371,7 @@ mod tests {
                     generator: Some(MobileModelTarget {
                         profile: Some("claude".parse().unwrap()),
                         model: "haiku".into(),
+                        effort: String::new(),
                     }),
                 },
                 default_profile: "claude".parse().unwrap(),
@@ -411,7 +432,11 @@ mod tests {
                 models: vec![MobileModelChoice {
                     id: "haiku".into(),
                     name: "Claude Haiku".into(),
+                    description: "Fast".into(),
+                    efforts: vec!["low".into(), "high".into()],
+                    default_effort: Some("high".into()),
                 }],
+                agent_efforts: vec!["low".into(), "max".into()],
             }],
         }
     }
@@ -461,5 +486,50 @@ mod tests {
         assert!(!json.contains("\"env\""));
         assert!(!json.contains("\"home\""));
         assert!(!json.contains("\"command\""));
+    }
+
+    #[test]
+    fn efforts_cross_the_wire_and_a_snapshot_written_before_them_reads_with_none() {
+        let snapshot = sample_snapshot();
+        let back: MobileSettingsSnapshot =
+            serde_json::from_str(&serde_json::to_string(&snapshot).unwrap()).unwrap();
+        assert_eq!(back, snapshot);
+
+        let mut old = serde_json::to_value(&snapshot).unwrap();
+        let entry = &mut old["profile_models"][0];
+        entry.as_object_mut().unwrap().remove("agent_efforts");
+        let model = entry["models"][0].as_object_mut().unwrap();
+        for key in ["description", "efforts", "default_effort"] {
+            model.remove(key);
+        }
+        let read: MobileSettingsSnapshot = serde_json::from_value(old).unwrap();
+        assert!(read.profile_models[0].agent_efforts.is_empty());
+        let model = &read.profile_models[0].models[0];
+        assert!(model.efforts.is_empty() && model.description.is_empty());
+        assert_eq!(model.default_effort, None);
+
+        let target: MobileModelTarget =
+            serde_json::from_str(r#"{"profile":"claude","model":"haiku"}"#).unwrap();
+        assert_eq!(target.effort, "");
+        let tier = MobileModelTarget {
+            effort: "high".into(),
+            ..target
+        };
+        let back: MobileModelTarget =
+            serde_json::from_str(&serde_json::to_string(&tier).unwrap()).unwrap();
+        assert_eq!(back, tier);
+        let patch = MobileAgentProfilePatch {
+            id: "claude".parse().unwrap(),
+            name: None,
+            poll_usage: None,
+            usage_limits: None,
+            options: None,
+            effort: Some(String::new()),
+        };
+        let line = serde_json::to_string(&patch).unwrap();
+        let back: MobileAgentProfilePatch = serde_json::from_str(&line).unwrap();
+        assert_eq!(back.effort.as_deref(), Some(""), "{line}");
+        let old: MobileAgentProfilePatch = serde_json::from_str(r#"{"id":"claude"}"#).unwrap();
+        assert_eq!(old.effort, None);
     }
 }
