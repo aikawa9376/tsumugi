@@ -35,6 +35,11 @@ import io.github.aikawa9376.tsumugi.core.SkillDeleteOutcome
 import io.github.aikawa9376.tsumugi.core.SkillInstallOutcome
 import io.github.aikawa9376.tsumugi.core.SkillPreviewOutcome
 import io.github.aikawa9376.tsumugi.core.SkillSearchOutcome
+import io.github.aikawa9376.tsumugi.core.McpDiscoverOutcome
+import io.github.aikawa9376.tsumugi.core.McpProbeOutcome
+import io.github.aikawa9376.tsumugi.core.McpReadOutcome
+import io.github.aikawa9376.tsumugi.core.McpRegistryOutcome
+import io.github.aikawa9376.tsumugi.core.McpSaveOutcome
 import io.github.aikawa9376.tsumugi.core.SkillsReadOutcome
 import io.github.aikawa9376.tsumugi.core.GroupKind
 import io.github.aikawa9376.tsumugi.core.IssueChange
@@ -561,6 +566,41 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
                 delete = { source, place, name, confirmed ->
                     manageAsk(source, { SkillDeleteOutcome.Failed(it) }, { SkillDeleteOutcome.Unknown(it, true) }) {
                         phone.deleteSkill(it, source.generation, place, name, confirmed)
+                    }
+                },
+            ),
+        ),
+        mcp = McpController(
+            viewModelScope,
+            McpGateway(
+                read = { source ->
+                    manageAsk(source, { McpReadOutcome.Failed(it) }, { McpReadOutcome.Failed(it) }) {
+                        phone.readMcpServers(it, source.generation)
+                    }
+                },
+                save = { source, change ->
+                    manageAsk(source, { McpSaveOutcome.Failed(it) }, { McpSaveOutcome.Unknown(it) }) {
+                        phone.saveMcpServers(it, source.generation, change)
+                    }
+                },
+                confirm = { source, change, shown ->
+                    manageAsk(source, { McpSaveOutcome.Failed(it) }, { McpSaveOutcome.Unknown(it) }) {
+                        phone.confirmMcpSave(it, source.generation, change, shown)
+                    }
+                },
+                search = { source, query, cursor ->
+                    manageAsk(source, { McpRegistryOutcome.Failed(it) }, { McpRegistryOutcome.Failed(it) }) {
+                        phone.searchMcpRegistry(it, source.generation, query, cursor)
+                    }
+                },
+                probe = { source, id ->
+                    manageAsk(source, { McpProbeOutcome.Failed(it) }, { McpProbeOutcome.Failed(it) }) {
+                        phone.probeMcpServer(it, source.generation, id)
+                    }
+                },
+                discover = { source ->
+                    manageAsk(source, { McpDiscoverOutcome.Failed(it) }, { McpDiscoverOutcome.Failed(it) }) {
+                        phone.discoverMcpServers(it, source.generation)
                     }
                 },
             ),

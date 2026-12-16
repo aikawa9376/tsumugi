@@ -36,4 +36,5 @@ internal const val CONNECTION_CHANGED_DURING_CHANGE: String =
 /** The controllers of the managing pages, handed down to Settings as one so that a page is added in one place. */
 internal class ManageActions(
     val skills: SkillsController,
+    val mcp: McpController,
 )

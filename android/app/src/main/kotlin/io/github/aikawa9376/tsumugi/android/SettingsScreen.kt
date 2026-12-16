@@ -163,6 +163,19 @@ internal fun SettingsScreen(
                 onNavigate = onNavigate,
                 modifier = Modifier.weight(1f).fillMaxWidth(),
             )
+            SettingsRoute.Mcp,
+            is SettingsRoute.McpForm,
+            is SettingsRoute.McpReview,
+            SettingsRoute.McpSearch,
+            SettingsRoute.McpFound,
+            -> McpSettings(
+                route = route,
+                machine = machine,
+                source = source,
+                controller = manageActions.mcp,
+                onNavigate = onNavigate,
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+            )
             SettingsRoute.Notifications -> PhoneNotificationsPage(
                 notifications = notifications,
                 modifier = Modifier.weight(1f).fillMaxWidth(),
@@ -467,6 +480,15 @@ private fun SettingsHome(
                 summary = if (connected) "What your agents can use · Get a skill" else "Unavailable offline",
                 enabled = connected,
                 onClick = { onNavigate(SettingsRoute.Skills) },
+            )
+        }
+        item(key = "cat-mcp") {
+            SettingsCategoryCard(
+                icon = R.drawable.ic_world,
+                title = "MCP servers",
+                summary = if (connected) "Tools your agents can call · Registry" else "Unavailable offline",
+                enabled = connected,
+                onClick = { onNavigate(SettingsRoute.Mcp) },
             )
         }
         item(key = "pc-only-note") {
