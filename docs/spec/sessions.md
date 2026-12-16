@@ -21,10 +21,12 @@ when it has a login of its own. `session.profile_next` and
 key, is what new sessions start with while the window is open. Reopening the
 app starts with the default profile, which Settings sets on the profile's page.
 
-The draft also offers a model and permissions for that launch. Changing the
-profile keeps its prompt and attachments, and keeps the model
-and permissions while the agent stays the same; to another agent they go
-back to the defaults of the profile chosen, and the status line says so. The
+The draft also offers a model, a reasoning effort
+([choosing them](content.md#choosing-a-model-and-effort)) and permissions for
+that launch. Changing the profile keeps its prompt and attachments, and keeps
+the model, effort and permissions while the agent stays the same; to another
+agent they go back to the defaults of the profile chosen, and the status line
+says so. The
 empty window offers them too, and the next new session starts with what was
 chosen there. The usage, the `/` commands and the history a draft offers are
 those of its profile's login. A session keeps its agent and

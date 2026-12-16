@@ -606,6 +606,8 @@ claiming a review or lost confirmation, check its Home Chat and the
 - a checked edit leaves an unchanged profile or role in place even if it is no longer offered
 - a bot's effort is kept with it, changed by an edit that names one, cleared by
   one that names none, and left alone by one that does not mention it
+- the bot sheet saving a change of its name or model sends the effort the bot
+  has, so the edit does not clear it
 
 - a bot chat tick is delivered once and names the schedule and its journal
 - a bot task schedule queues only one unfinished bot led project task
