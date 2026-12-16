@@ -798,3 +798,5 @@ answered done; one the console may not have taken is answered unconfirmed.
 - an interrupt is refused for a session that is not working, one at rest, one waiting on a dialog and one that does not exist
 - reading the screen of a session at rest or unknown is refused, and sends nothing to its console
 - keys outside the set, more keys than one ask may carry, and an empty list are refused
+- the phone reads the styles of a row into coloured runs and drops every other escape sequence
+- the phone offers to pause only a working session of an agent that has a safe key

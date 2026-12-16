@@ -48,6 +48,18 @@ pub(crate) async fn plain(
     supported: fn(&Hello, Version) -> bool,
     still_current: impl FnOnce() -> bool,
 ) -> Sent {
+    plain_within(remote, identity, ask, supported, still_current, SLOW).await
+}
+
+/// [`plain`], giving the work host `timeout` to answer.
+pub(crate) async fn plain_within(
+    remote: &Remote,
+    identity: &RemoteInfo,
+    ask: Ask,
+    supported: fn(&Hello, Version) -> bool,
+    still_current: impl FnOnce() -> bool,
+    timeout: Duration,
+) -> Sent {
     debug_assert!(!ask.mutates());
     let mut work = match connection(remote, identity, supported).await {
         Ok(Some(work)) => work,
@@ -57,7 +69,7 @@ pub(crate) async fn plain(
     if !still_current() {
         return Sent::Unsent("The connection changed before the request was sent".into());
     }
-    match work.ask_with_timeout(ask, SLOW).await {
+    match work.ask_with_timeout(ask, timeout).await {
         Ok(answer) => Sent::Answer(answer),
         Err(error) => Sent::Lost(format!("The work machine did not confirm it: {error}")),
     }
