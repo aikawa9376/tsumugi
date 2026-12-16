@@ -596,6 +596,23 @@ be read leaves the gate `unavailable`.
 - the host reads a worktree's working copy, branch, head and gate once, and drops a gate verdict for another commit
 - a task folder lists all its worktrees, ahead or not, and its overlaps
 
+## Editing the predecessors of an issue
+
+Work protocol 61 lets `Ask::OrderLocalIssue` carry `expected_after`, the ids
+of the issues the client saw the issue follow. The host compares them, as a
+set, with the issue's list inside the transaction that saves `after`, and
+refuses the ask, saving nothing, when they differ. Without it the ask writes
+as it always did. Because 60 is held for another change, peers must explicitly
+advertise version 61 in `Hello.speaks` in addition to negotiating it or newer
+before a client sends `expected_after`: a host that does not know the field
+would ignore it and save unchecked, so a client does not send the ask to a host
+that has not advertised 61, and tells the user the work machine needs updating.
+
+### Tests
+
+- editing predecessors requires explicit version 61 advertisement even when both peers speak 59
+- `OrderLocalIssue` round-trips with and without `expected_after`, and an ask written before it still reads
+
 ## Signing in to a bot's connectors
 
 Work protocol 59 adds the asks the bot sheet signs a bot in to a connector
