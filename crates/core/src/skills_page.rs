@@ -5,8 +5,8 @@
 
 use tsumugi_model::skills::{
     Action, ConflictKind, ExternalSkill, Origin, PlaceKind, ProposedFile, ShippedOutcome,
-    SkillCandidate, SkillEntry, SkillInstalled, SkillInventory, SkillPlace, SkillProposal,
-    SkillSearchResult, Standing, Status,
+    SkillCandidate, SkillDeleted, SkillEntry, SkillInstalled, SkillInventory, SkillPlace,
+    SkillProposal, SkillSearchResult, Standing, Status,
 };
 use tsumugi_protocol::{Answer, Ask, SKILLS};
 
@@ -356,6 +356,36 @@ pub fn force_asks(outcomes: &[ShippedOutcome]) -> Vec<Ask> {
             force: true,
         })
         .collect()
+}
+
+/// What a delete did, told once it is done.
+pub fn deleted_notice(done: &SkillDeleted) -> String {
+    let path = done.path.display();
+    match (&done.backup, done.link) {
+        (_, true) => format!("Removed the link {path}; what it pointed to was left as it was."),
+        (Some(backup), false) => format!("Deleted {path}; a copy is kept in {}.", backup.display()),
+        (None, false) => format!("Deleted {path}."),
+    }
+}
+
+/// The report of a run once the copies it left alone were replaced: what
+/// the first run reported, with the pairs of skill and place the second
+/// touched told as the second told them.
+pub fn after_force(
+    previous: &[ShippedOutcome],
+    forced: Vec<ShippedOutcome>,
+) -> Vec<ShippedOutcome> {
+    let mut report: Vec<ShippedOutcome> = previous
+        .iter()
+        .filter(|p| {
+            !forced
+                .iter()
+                .any(|f| f.skill == p.skill && f.place == p.place)
+        })
+        .cloned()
+        .collect();
+    report.extend(forced);
+    report
 }
 
 /// What is typed to name a skill to add.
@@ -1232,5 +1262,31 @@ mod tests {
         inv.places.iter_mut().for_each(|p| p.exists = false);
         assert_eq!(default_target(&inv).unwrap().id, "claude");
         assert!(default_target(&SkillInventory::default()).is_none());
+    }
+
+    #[test]
+    fn a_delete_is_told_as_a_link_removed_or_a_copy_kept_in_a_backup() {
+        let done = |link, backup: Option<&str>| SkillDeleted {
+            path: "/p/pdf".into(),
+            link,
+            backup: backup.map(PathBuf::from),
+        };
+        assert!(deleted_notice(&done(true, None)).starts_with("Removed the link /p/pdf"));
+        assert!(deleted_notice(&done(false, Some("/b/x"))).ends_with("kept in /b/x."));
+        assert_eq!(deleted_notice(&done(false, None)), "Deleted /p/pdf.");
+    }
+
+    #[test]
+    fn replacing_what_was_left_alone_changes_the_report_of_those_copies_only() {
+        let first = [
+            outcome("a", "p1", Status::Left, Action::Leave),
+            outcome("a", "p2", Status::Applied, Action::Update),
+        ];
+        let forced = vec![outcome("a", "p1", Status::Applied, Action::Replace)];
+        let report = after_force(&first, forced);
+        assert_eq!(report.len(), 2);
+        assert_eq!(report[0].place, "p2");
+        assert_eq!(report[1].status, Status::Applied);
+        assert_eq!(report[1].action, Action::Replace);
     }
 }
