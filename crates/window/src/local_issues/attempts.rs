@@ -72,13 +72,15 @@ pub(super) fn TryForm(
                     }),
                 ),
                 busy,
-                move |e: Event<KeyboardData>| {
-                    e.stop_propagation();
-                    if crate::keys::of_field(&e).is_some_and(|key| key.key == "Escape") {
-                        app.dispatch(Msg::LocalIssuesClose);
-                    }
-                },
-                move || app.dispatch(Msg::LocalIssuesClose),
+                (
+                    move |e: Event<KeyboardData>| {
+                        e.stop_propagation();
+                        if crate::keys::of_field(&e).is_some_and(|key| key.key == "Escape") {
+                            app.dispatch(Msg::LocalIssuesClose);
+                        }
+                    },
+                    move || app.dispatch(Msg::LocalIssuesClose),
+                ),
             )
         })
         .collect();
@@ -257,6 +259,9 @@ mod tests {
             effort: Some("high".into()),
             ..TryAs::parse("claude:opus").unwrap()
         };
-        assert_eq!(tried_label(&with_effort, &settings), "Claude Code · opus · high");
+        assert_eq!(
+            tried_label(&with_effort, &settings),
+            "Claude Code · opus · high"
+        );
     }
 }

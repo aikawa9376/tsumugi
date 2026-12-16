@@ -21,8 +21,8 @@ pub fn profile_for(settings: &crate::settings::Settings, chosen: Option<&Profile
 }
 
 /// What a draft's `options` keep when it moves from `from` to `to`, the
-/// profile called `to_name`: the model and permissions chosen within one
-/// agent; across agents neither, which no longer apply, with what to tell
+/// profile called `to_name`: the model, effort and permissions chosen within
+/// one agent; across agents none of them, which no longer apply, with what to tell
 /// of that when there was something to drop.
 pub fn carried(
     options: &DraftOptions,
@@ -33,15 +33,18 @@ pub fn carried(
     if from == to {
         return (options.clone(), None);
     }
-    let dropped = options.model.is_some() || options.permissions != AgentPermissions::default();
+    let dropped = options.model.is_some()
+        || options.effort.is_some()
+        || options.permissions != AgentPermissions::default();
     let kept = DraftOptions {
         model: None,
+        effort: None,
         permissions: AgentPermissions::default(),
         ..options.clone()
     };
     let told = dropped.then(|| {
         format!(
-            "{} starts {}: the model and permissions chosen for {} are back to {to_name}'s defaults",
+            "{} starts {}: the model, effort and permissions chosen for {} are back to {to_name}'s defaults",
             to_name,
             to.label(),
             from.label()
@@ -57,9 +60,10 @@ mod tests {
     use crate::testing::here;
 
     #[test]
-    fn switching_within_an_agent_keeps_the_model_and_permissions_and_across_resets_them() {
+    fn switching_within_an_agent_keeps_the_model_effort_and_permissions_and_across_resets_them() {
         let chosen = DraftOptions {
             model: Some("opus".into()),
+            effort: Some("high".into()),
             permissions: AgentPermissions::ReadOnly,
             ..DraftOptions::default()
         };
@@ -69,11 +73,12 @@ mod tests {
         );
         let (kept, told) = carried(&chosen, Agent::Claude, Agent::Codex, "Codex Review");
         assert_eq!(kept.model, None);
+        assert_eq!(kept.effort, None);
         assert_eq!(kept.permissions, AgentPermissions::default());
         assert_eq!(
             told.as_deref(),
             Some(
-                "Codex Review starts Codex: the model and permissions chosen for Claude Code are back to Codex Review's defaults"
+                "Codex Review starts Codex: the model, effort and permissions chosen for Claude Code are back to Codex Review's defaults"
             )
         );
         // With nothing chosen there is nothing to tell.

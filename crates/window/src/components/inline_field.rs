@@ -13,6 +13,8 @@ use crate::keys;
 /// - `focus` takes the keys once it is drawn, before `onmounted` is called.
 /// - `contained` keeps clicks and keys from reaching what it sits in, such
 ///   as the tree row it edits.
+/// - `onpress` is called when the mouse is pressed on it, as it is when it
+///   has the focus already.
 /// - `onenter` and `onescape` are given those keys; `onkey`, every other
 ///   key that does not edit the text, such as Tab or the arrows, which would
 ///   otherwise move the focus or the caret.
@@ -27,6 +29,7 @@ pub fn InlineField(
     #[props(default)] focus: bool,
     #[props(default)] contained: bool,
     #[props(default)] onmounted: Option<EventHandler<Rc<MountedData>>>,
+    #[props(default)] onpress: Option<EventHandler<()>>,
     #[props(default)] onfocus: Option<EventHandler<()>>,
     #[props(default)] onblur: Option<EventHandler<()>>,
     #[props(default)] onenter: Option<EventHandler<()>>,
@@ -60,7 +63,12 @@ pub fn InlineField(
                     onmounted.call(e.data());
                 }
             },
-            onmousedown: contain,
+            onmousedown: move |e: Event<MouseData>| {
+                if let Some(onpress) = onpress {
+                    onpress.call(());
+                }
+                contain(e);
+            },
             onclick: contain,
             ondoubleclick: contain,
             onfocus: move |_| {

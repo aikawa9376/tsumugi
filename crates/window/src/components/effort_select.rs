@@ -1,14 +1,35 @@
 use dioxus::prelude::*;
 use tsumugi_model::profile::ProfileId;
-use tsumugi_model::{ProfileModels, effort_fits, efforts_for};
+use tsumugi_model::{Agent, ProfileModels, agent_efforts, efforts_for};
 
 use super::{Choice, Select};
+
+/// The efforts a session of `profile`, which starts `agent`, takes for
+/// `model`: what its provider lists for it, and where the provider has not
+/// answered for the profile, what the agent accepts.
+fn efforts_of(
+    catalog: &[ProfileModels],
+    profile: &ProfileId,
+    agent: Agent,
+    model: &str,
+) -> Vec<String> {
+    if catalog.iter().any(|entry| &entry.profile == profile) {
+        efforts_for(catalog, profile, model)
+    } else {
+        agent_efforts(agent).iter().map(|e| e.to_string()).collect()
+    }
+}
 
 /// The efforts a session of `profile` can be given for `model` as a list's
 /// choices, Default first; none when the model takes no effort, so there is
 /// nothing to choose.
-pub fn effort_choices(catalog: &[ProfileModels], profile: &ProfileId, model: &str) -> Vec<Choice> {
-    let efforts = efforts_for(catalog, profile, model);
+pub fn effort_choices(
+    catalog: &[ProfileModels],
+    profile: &ProfileId,
+    agent: Agent,
+    model: &str,
+) -> Vec<Choice> {
+    let efforts = efforts_of(catalog, profile, agent, model);
     if efforts.is_empty() {
         return Vec::new();
     }
@@ -22,11 +43,16 @@ pub fn effort_choices(catalog: &[ProfileModels], profile: &ProfileId, model: &st
 pub fn kept_effort(
     catalog: &[ProfileModels],
     profile: &ProfileId,
+    agent: Agent,
     model: &str,
     effort: &str,
 ) -> String {
-    if effort_fits(catalog, profile, model, effort) {
-        effort.trim().to_owned()
+    let effort = effort.trim();
+    if efforts_of(catalog, profile, agent, model)
+        .iter()
+        .any(|e| e == effort)
+    {
+        effort.to_owned()
     } else {
         String::new()
     }
@@ -56,7 +82,7 @@ pub fn EffortSelect(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use tsumugi_model::{Agent, ProviderModel};
+    use tsumugi_model::ProviderModel;
 
     fn claude(models: Option<Vec<ProviderModel>>) -> Vec<ProfileModels> {
         vec![ProfileModels {
@@ -89,13 +115,19 @@ mod tests {
             listed("haiku", &[]),
         ]));
         assert_eq!(
-            names(&effort_choices(&catalog, &profile, "opus")),
+            names(&effort_choices(&catalog, &profile, Agent::Claude, "opus")),
             ["", "low", "high"]
         );
-        assert!(effort_choices(&catalog, &profile, "haiku").is_empty());
+        assert!(effort_choices(&catalog, &profile, Agent::Claude, "haiku").is_empty());
         // A model the provider has not described takes what its agent does.
         assert_eq!(
-            names(&effort_choices(&claude(None), &profile, "anything")).first(),
+            names(&effort_choices(
+                &claude(None),
+                &profile,
+                Agent::Claude,
+                "anything"
+            ))
+            .first(),
             Some(&"")
         );
         let cursor = vec![ProfileModels {
@@ -105,7 +137,7 @@ mod tests {
             default: false,
             models: None,
         }];
-        assert!(effort_choices(&cursor, &"cursor".parse().unwrap(), "").is_empty());
+        assert!(effort_choices(&cursor, &"cursor".parse().unwrap(), Agent::Cursor, "").is_empty());
     }
 
     #[test]
@@ -115,8 +147,23 @@ mod tests {
             listed("opus", &["low", "high"]),
             listed("sonnet", &["low"]),
         ]));
-        assert_eq!(kept_effort(&catalog, &profile, "opus", "high"), "high");
-        assert_eq!(kept_effort(&catalog, &profile, "sonnet", "high"), "");
-        assert_eq!(kept_effort(&catalog, &profile, "sonnet", ""), "");
+        assert_eq!(
+            kept_effort(&catalog, &profile, Agent::Claude, "opus", "high"),
+            "high"
+        );
+        assert_eq!(
+            kept_effort(&catalog, &profile, Agent::Claude, "sonnet", "high"),
+            ""
+        );
+        assert_eq!(
+            kept_effort(&catalog, &profile, Agent::Claude, "sonnet", ""),
+            ""
+        );
+        // With no list from the provider, the agent's own efforts decide.
+        assert_eq!(
+            kept_effort(&[], &profile, Agent::Claude, "any", "max"),
+            "max"
+        );
+        assert_eq!(kept_effort(&[], &profile, Agent::Cursor, "any", "max"), "");
     }
 }

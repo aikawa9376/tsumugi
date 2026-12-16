@@ -382,7 +382,7 @@ fn Sheet(asked: tsumugi_core::overlay::BotSheet) -> Element {
     let offered = models_of(catalog, &effective.id, Some(effective.agent()));
     let chosen_model = model();
     let chosen_effort = effort();
-    let efforts = effort_choices(catalog, &effective.id, &chosen_model);
+    let efforts = effort_choices(catalog, &effective.id, effective.agent(), &chosen_model);
     rsx! {
         Dialog { kind: "local-issues-dialog", title, escapes: true, onclose: move |_| close(),
             div { class: "local-issues-body",
@@ -436,9 +436,9 @@ fn Sheet(asked: tsumugi_core::overlay::BotSheet) -> Element {
                         models: offered.to_vec(),
                         onescape: move |_| close(),
                         onchange: {
-                            let (catalog, effective) = (catalog.to_vec(), effective.id.clone());
+                            let (catalog, id, agent) = (catalog.to_vec(), effective.id.clone(), effective.agent());
                             move |next: String| {
-                                effort.set(kept_effort(&catalog, &effective, &next, &effort()));
+                                effort.set(kept_effort(&catalog, &id, agent, &next, &effort()));
                                 model.set(next);
                             }
                         },
@@ -856,7 +856,10 @@ mod tests {
         else {
             panic!("an existing bot is edited");
         };
-        assert_eq!((effort.as_deref(), model.as_deref()), (Some("high"), Some("opus")));
+        assert_eq!(
+            (effort.as_deref(), model.as_deref()),
+            (Some("high"), Some("opus"))
+        );
         // Cleared in the sheet, it is cleared by the edit; a new bot has its own.
         let cleared = Fields {
             effort: " ".into(),
@@ -868,7 +871,10 @@ mod tests {
         ));
         assert!(matches!(
             bot_ask(false, "b".into(), "p", renamed),
-            Ask::CreateBot { effort: Some(_), .. }
+            Ask::CreateBot {
+                effort: Some(_),
+                ..
+            }
         ));
     }
 }

@@ -139,7 +139,8 @@ pub fn ModelPicker(
     #[props(default)] aria_label: Option<String>,
     #[props(default)] disabled: bool,
     /// Whether text the provider does not list may be chosen, listed or not.
-    #[props(default)] anything: bool,
+    #[props(default)]
+    anything: bool,
     #[props(default)] default_label: Option<String>,
     #[props(default)] onescape: Option<EventHandler<()>>,
     onchange: EventHandler<String>,
@@ -182,6 +183,8 @@ pub fn ModelPicker(
                         open.set(true);
                     }
                 },
+                // Pressed again after a choice, which left the focus here.
+                onpress: move |_| open.set(true),
                 onblur: move |_| {
                     open.set(false);
                     query.set(String::new());
@@ -297,11 +300,20 @@ mod tests {
     #[test]
     fn a_model_is_found_by_any_part_of_its_id_name_or_description_in_any_order() {
         let models = catalog();
-        assert_eq!(values(&rows(&models, "", "", false)), ["", "opus", "sonnet", "haiku"]);
+        assert_eq!(
+            values(&rows(&models, "", "", false)),
+            ["", "opus", "sonnet", "haiku"]
+        );
         assert_eq!(values(&rows(&models, "SON", "", false))[1], "sonnet");
-        assert_eq!(values(&rows(&models, "4.6 sonnet", "", true)), ["", "sonnet", "4.6 sonnet"]);
+        assert_eq!(
+            values(&rows(&models, "4.6 sonnet", "", true)),
+            ["", "sonnet", "4.6 sonnet"]
+        );
         assert_eq!(values(&rows(&models, "everyday", "", false))[1], "sonnet");
-        assert_eq!(values(&rows(&models, "capable complex", "", false))[1], "opus");
+        assert_eq!(
+            values(&rows(&models, "capable complex", "", false))[1],
+            "opus"
+        );
     }
 
     #[test]
@@ -315,7 +327,10 @@ mod tests {
         // Where the provider has listed, text it does not list is not offered
         // unless anything goes; the model kept still is.
         assert_eq!(values(&rows(&models, "gpt-9", "", false)), [""]);
-        assert_eq!(values(&rows(&models, "gpt-9", "custom", false)), ["", "custom"]);
+        assert_eq!(
+            values(&rows(&models, "gpt-9", "custom", false)),
+            ["", "custom"]
+        );
         // Before the provider answers, the text typed is the choice.
         assert_eq!(
             rows(&[], " my-model ", "", false),
@@ -330,7 +345,10 @@ mod tests {
             rows(&models, "", "custom", false).last(),
             Some(&PickRow::Typed("custom".into()))
         );
-        assert_eq!(values(&rows(&models, "", "sonnet", false)), ["", "opus", "sonnet", "haiku"]);
+        assert_eq!(
+            values(&rows(&models, "", "sonnet", false)),
+            ["", "opus", "sonnet", "haiku"]
+        );
     }
 
     #[test]

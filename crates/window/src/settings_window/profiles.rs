@@ -8,13 +8,13 @@ use std::rc::Rc;
 use dioxus::prelude::*;
 use tsumugi_core::agent_pages::AgentPage;
 use tsumugi_core::profiles::{self, Login, LoginFolder};
-use tsumugi_model::Agent;
 use tsumugi_model::config::{
     AntigravityOptions, CodexOptions, CursorOptions, GenericOptions, Launch, OpenCodeOptions,
     PiOptions, SessionOptions,
 };
 use tsumugi_model::paths::tilde;
 use tsumugi_model::profile::{AgentProfile, LoginStanding, ProfileId};
+use tsumugi_model::{Agent, ProfileModels};
 use tsumugi_protocol::{AgentsWork, Answer, Ask, Request};
 
 use super::agents::{
@@ -105,6 +105,7 @@ pub(super) fn AgentsPane(
     page: AgentPage,
     now: Settings,
     agents: AgentsWork,
+    catalog: Vec<ProfileModels>,
     change: Callback<Change>,
     choose: Callback<AgentPage>,
     left: Signal<LeftHomes>,
@@ -128,7 +129,7 @@ pub(super) fn AgentsPane(
         }
         match page {
             AgentPage::Profile(id) => rsx! {
-                ProfilePage { key: "profile-{id}", id, now, agents, change, choose, probed, left, told }
+                ProfilePage { key: "profile-{id}", id, now, agents, catalog, change, choose, probed, left, told }
             },
             AgentPage::NewProfile => rsx! {
                 NewProfilePage { now, change, choose }
@@ -175,6 +176,7 @@ fn ProfilePage(
     id: ProfileId,
     now: Settings,
     agents: AgentsWork,
+    catalog: Vec<ProfileModels>,
     change: Callback<Change>,
     choose: Callback<AgentPage>,
     probed: Signal<Probes>,
@@ -418,6 +420,8 @@ fn ProfilePage(
                 SessionGroup {
                     key: "claude-{profile.id}",
                     title: "New sessions",
+                    profile: profile.id.clone(),
+                    catalog: catalog.clone(),
                     options,
                     set: {
                         let id = profile.id.clone();
@@ -429,6 +433,8 @@ fn ProfilePage(
                 CodexGroup {
                     key: "codex-{profile.id}",
                     title: "New sessions",
+                    profile: profile.id.clone(),
+                    catalog: catalog.clone(),
                     options,
                     set: {
                         let id = profile.id.clone();
@@ -440,6 +446,8 @@ fn ProfilePage(
                 PiGroup {
                     key: "pi-{profile.id}",
                     title: "New sessions",
+                    profile: profile.id.clone(),
+                    catalog: catalog.clone(),
                     options,
                     set: {
                         let id = profile.id.clone();
@@ -451,6 +459,8 @@ fn ProfilePage(
                 OpenCodeGroup {
                     key: "opencode-{profile.id}",
                     title: "New sessions",
+                    profile: profile.id.clone(),
+                    catalog: catalog.clone(),
                     options,
                     set: {
                         let id = profile.id.clone();
@@ -462,6 +472,8 @@ fn ProfilePage(
                 CursorGroup {
                     key: "cursor-{profile.id}",
                     title: "New sessions",
+                    profile: profile.id.clone(),
+                    catalog: catalog.clone(),
                     options,
                     set: {
                         let id = profile.id.clone();
@@ -473,6 +485,8 @@ fn ProfilePage(
                 AntigravityGroup {
                     key: "antigravity-{profile.id}",
                     title: "New sessions",
+                    profile: profile.id.clone(),
+                    catalog: catalog.clone(),
                     options,
                     set: {
                         let id = profile.id.clone();

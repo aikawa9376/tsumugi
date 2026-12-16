@@ -636,8 +636,7 @@ fn StartForm(
             EventHandler::new(move |p| launch_pick.set(p)),
         ),
         busy,
-        field_key,
-        close,
+        (field_key, close),
     );
     let (worker, worker_fields) = crate::new_task::launch_fields(
         ("Worker", &format!("issue-{}-worker", issue.id)),
@@ -649,8 +648,7 @@ fn StartForm(
             EventHandler::new(move |p| worker_pick.set(p)),
         ),
         busy,
-        field_key,
-        close,
+        (field_key, close),
     );
     let retry = issue.state != LocalIssueState::Open;
     let bots = issue
