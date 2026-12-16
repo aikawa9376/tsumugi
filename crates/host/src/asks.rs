@@ -30,6 +30,7 @@ mod mobile_readiness;
 mod permission;
 mod question;
 mod readiness;
+mod skills;
 
 use clone::{clone, cloned};
 use logins::{delete_login, login_standing, open_login, usage_profiles};
@@ -773,6 +774,13 @@ async fn answer(watched: &Watched, judged: &watch::Sender<Judged>, ask: Ask) -> 
             }
             login_standing(&profile).await
         }
+        ask @ (Ask::ListSkills
+        | Ask::PreviewSkill { .. }
+        | Ask::ChangeShippedSkills { .. }
+        | Ask::SearchSkills { .. }
+        | Ask::ResolveExternalSkill { .. }
+        | Ask::InstallExternalSkill { .. }
+        | Ask::DeleteSkill { .. }) => skills::answer(ask).await,
         Ask::UsageProfiles => usage_profiles().await,
         Ask::OpenLogin {
             profile,
