@@ -50,6 +50,7 @@ pub mod kept;
 mod leader;
 mod local_issues;
 mod making;
+mod mcp_servers;
 mod mobile_settings;
 mod mutation;
 mod neovim;

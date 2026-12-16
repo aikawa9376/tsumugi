@@ -114,6 +114,11 @@ pub fn reserved_names() -> Vec<String> {
         .collect()
 }
 
+/// The command line a stdio server is run with, as a person would type it.
+pub fn command_line(command: &str, args: &[String]) -> String {
+    shell_words::join(std::iter::once(command).chain(args.iter().map(String::as_str)))
+}
+
 /// A new stable id for an entry.
 pub fn new_id() -> String {
     uuid::Uuid::new_v4().simple().to_string()
