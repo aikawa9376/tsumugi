@@ -829,6 +829,39 @@ field left empty keeps the stored value. Registry search asks nothing for fewer
 than three characters and pages by cursor. Checking a server, and scanning the
 other tools' servers, are done only when the user asks.
 
+On the phone each step is a screen of Settings that Back leaves one at a time:
+the list, the form of one server (new or changed), the review the work host
+asked for, **Registry** and **Other tools**. A form opened from Registry or
+Other tools goes back to it. The list's row shows the server's name, where it
+connects or what it runs, where it came from, and whether it is on, off or
+waiting for confirmation; a switch, **Edit**, **Delete** (confirmed) and, for a
+server the work host can start, **Check** are on it, and a server waiting for
+confirmation has **Review**, which asks the work host to say what it asks to be
+confirmed. The page says who is given servers and that a change applies to
+sessions started afterwards, in the words the core gave, and that a bot's Google
+and Slack connectors are set up in the bot's sheet.
+
+The form is a draft that lives only while its screen or its review is in front:
+leaving it, the page going out of front, a connection to another machine and a
+save that was made or may have been made drop it, and with it every secret typed.
+The draft is kept, secrets included, while the review is shown and when the
+save is refused as changed elsewhere or invalid, so that sending it again or
+confirming needs no retyping; a refusal as changed elsewhere says so beside the
+list it also shows fresh, and what the work host finds wrong with an entry is
+shown beside the form. A secret is typed into a hidden field, is never put in
+saved state, and a stored one shows only as set or not set. The phone gives a
+new server its id when the form opens, so that the review the work host made of
+it and the save it confirms are of the same server.
+
+Registry shows the core's hint below three characters and searches when the
+user submits, or after the typing stops at three or more. A result lists the
+name, description, version and repository, and each way to run it: one with a
+form opens it filled in, and one without is greyed with the reason. **More**
+loads the next page, and an answer to a query since typed over is dropped.
+Other tools lists the servers found there by tool and file, with the files that
+could not be read and the note that not every place was looked in; one opens
+the form filled in with its names and no values.
+
 ## Connection
 
 The app reads the selected session and open views while it is in front. For a
@@ -1231,6 +1264,16 @@ using the same signing key to begin receiving updates.
 - a save the host asks to confirm is sent again only with the review it showed, and a confirmation the core does not hold is refused
 - a typed secret is in the save request alone and in no outcome, state or debug print
 - a registry search of fewer than three characters asks nothing, and a page gives each option's draft or why it cannot be added
+- Back leaves the MCP review, the form, Registry and Other tools one screen at a time, and a form opened from Registry or Other tools goes back to it
+- a server's row says whether it is on, off or waiting, and offers Check only for a server the work host can start, and Review only for one that waits
+- a switch the work host asks to confirm shows its review, and nothing is sent again until the review's own Confirm is tapped; Cancel leaves the form as it was
+- the confirmation sends the same change with the secrets typed and exactly the references the review showed
+- a typed secret is dropped when the form is left, when the page goes out of front, when the connection changes and when the save is done or may have been, and is never in saved state or printed
+- a save refused as changed elsewhere keeps the typed form and shows the fresh list; one refused as invalid keeps it and shows what is wrong beside it
+- a new server is given its id by the phone, and the same id is sent by the save and by its confirmation
+- a registry answer for a query typed over is dropped, a query under three characters asks nothing, and More asks with the cursor of the query shown only
+- a template from Registry or Other tools opens a form with names and no values, and a registry option that cannot be added is not opened
+- a second tap on a switch, Delete or Save while one is on its way is held, and an answer after the connection changed is dropped
 - merge readiness is asked only of a work host that explicitly advertises protocol version 58, and an older host is never sent the ask and is said to need an update
 - a refused readiness read says why, and a phone never judges a row itself
 - a readiness read through the paired gateway keeps every field of the host's answer
