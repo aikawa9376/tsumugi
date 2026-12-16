@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -215,19 +216,27 @@ private fun ReviewCodeLine(
 
 @Composable
 private fun CommentDraft(line: ReviewDraftLine, draft: String, content: ReviewDiffContent) {
+    val field = rememberSyncedTextFieldState(
+        key = line,
+        text = draft,
+        externalRevision = content.drafts.externalRevision,
+        onUserEdit = { content.actions.edit(line, it) },
+    )
     OutlinedTextField(
-        value = draft,
-        onValueChange = { content.actions.edit(line, it) },
+        state = field.state,
         modifier = Modifier.fillMaxWidth(),
         label = { Text("${line.number} 行目へのコメント") },
-        minLines = 2,
-        maxLines = 6,
+        lineLimits = TextFieldLineLimits.MultiLine(minHeightInLines = 2, maxHeightInLines = 6),
     )
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
         TextButton(onClick = { content.selectLine(null) }) { Text("閉じる") }
+        val current = field.text
         TextButton(
-            enabled = draft.isNotBlank() && content.canChange,
-            onClick = { content.change(ReviewAction.Add(line.path, line.side, line.number, line.quoted, draft), line) },
+            enabled = current.isNotBlank() && content.canChange,
+            onClick = {
+                field.flush { content.actions.edit(line, it) }
+                content.change(ReviewAction.Add(line.path, line.side, line.number, line.quoted, current), line)
+            },
         ) { Text("保存") }
     }
 }

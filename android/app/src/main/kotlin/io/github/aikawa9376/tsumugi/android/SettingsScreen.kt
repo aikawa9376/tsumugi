@@ -15,6 +15,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -122,8 +123,10 @@ internal fun SettingsScreen(
                 modifier = Modifier.weight(1f).fillMaxWidth(),
             )
             is SettingsRoute.AgentProfile -> AgentProfileSettingsPage(
+                machineKey = machine.key,
                 profileId = route.id,
                 draft = draft,
+                externalRevision = state.externalRevision,
                 catalog = catalog,
                 loginProfiles = screen.agentLoginProfiles,
                 connected = source != null,
@@ -133,14 +136,18 @@ internal fun SettingsScreen(
                 modifier = Modifier.weight(1f).fillMaxWidth(),
             )
             SettingsRoute.Leader -> LeaderSettingsPage(
+                machineKey = machine.key,
                 draft = draft,
+                externalRevision = state.externalRevision,
                 catalog = catalog,
                 editable = editable,
                 onEdit = { settingsActions.edit(machine.key, it) },
                 modifier = Modifier.weight(1f).fillMaxWidth(),
             )
             SettingsRoute.General -> GeneralSettingsPage(
+                machineKey = machine.key,
                 draft = draft,
+                externalRevision = state.externalRevision,
                 editable = editable,
                 onEdit = { settingsActions.edit(machine.key, it) },
                 modifier = Modifier.weight(1f).fillMaxWidth(),
@@ -722,8 +729,10 @@ private fun AgentsSettingsPage(
 
 @Composable
 private fun AgentProfileSettingsPage(
+    machineKey: String,
     profileId: String,
     draft: MachineSettings?,
+    externalRevision: Long,
     catalog: List<EditorProfile>,
     loginProfiles: List<AgentLoginProfile>?,
     connected: Boolean,
@@ -780,16 +789,22 @@ private fun AgentProfileSettingsPage(
             }
         }
         item {
+            val nameField = rememberSyncedTextFieldState(
+                key = "$machineKey/profile/${profile.id}/name",
+                text = profile.name,
+                externalRevision = externalRevision,
+                onUserEdit = { value -> updateProfile { it.copy(name = value) } },
+            )
+            val emptyName = nameField.text.trim().isEmpty()
             OutlinedTextField(
-                value = profile.name,
-                onValueChange = { value -> updateProfile { it.copy(name = value) } },
+                state = nameField.state,
                 label = { Text("Name") },
-                isError = profile.name.trim().isEmpty(),
-                supportingText = if (profile.name.trim().isEmpty()) {
+                isError = emptyName,
+                supportingText = if (emptyName) {
                     { Text("Profile name cannot be empty") }
                 } else null,
                 enabled = editable,
-                singleLine = true,
+                lineLimits = TextFieldLineLimits.SingleLine,
                 modifier = Modifier.fillMaxWidth(),
             )
         }
@@ -868,7 +883,9 @@ private fun AgentProfileSettingsPage(
         item { SectionHeading("New sessions") }
         item {
             AgentOptionsEditor(
+                fieldScope = "$machineKey/profile/${profile.id}",
                 options = profile.options,
+                externalRevision = externalRevision,
                 modelChoices = modelChoices,
                 editable = editable,
                 onChange = { next -> updateProfile { it.copy(options = next) } },
@@ -886,7 +903,9 @@ private fun AgentProfileSettingsPage(
 
 @Composable
 private fun AgentOptionsEditor(
+    fieldScope: String,
     options: MachineAgentOptions,
+    externalRevision: Long,
     modelChoices: List<EditorChoice>,
     editable: Boolean,
     onChange: (MachineAgentOptions) -> Unit,
@@ -898,9 +917,11 @@ private fun AgentOptionsEditor(
                     listOf("opus", "sonnet", "haiku").map { EditorChoice(it, it) }
                 }
                 ModelSelectorWithCustom(
+                    fieldKey = "$fieldScope/claude/model",
                     label = "Model",
                     placeholder = "Claude Code's own",
                     value = options.model,
+                    externalRevision = externalRevision,
                     choices = choices,
                     enabled = editable,
                     onValueChange = { onChange(options.copy(model = it)) },
@@ -918,23 +939,19 @@ private fun AgentOptionsEditor(
                     enabled = editable,
                     onChoice = { onChange(options.copy(permissionMode = it.orEmpty())) },
                 )
-                var toolsText by remember { mutableStateOf(formatCommaList(options.disallowedTools)) }
-                LaunchedEffect(options.disallowedTools) {
-                    if (parseCommaList(toolsText) != options.disallowedTools) {
-                        toolsText = formatCommaList(options.disallowedTools)
-                    }
-                }
+                val toolsField = rememberSyncedTextFieldState(
+                    key = "$fieldScope/claude/disallowedTools",
+                    text = formatCommaList(options.disallowedTools),
+                    externalRevision = externalRevision,
+                    onUserEdit = { onChange(options.copy(disallowedTools = parseCommaList(it))) },
+                )
                 OutlinedTextField(
-                    value = toolsText,
-                    onValueChange = {
-                        toolsText = it
-                        onChange(options.copy(disallowedTools = parseCommaList(it)))
-                    },
+                    state = toolsField.state,
                     label = { Text("Tools denied") },
                     placeholder = { Text("Edit, Write") },
                     supportingText = { Text("Separated by commas.") },
                     enabled = editable,
-                    singleLine = true,
+                    lineLimits = TextFieldLineLimits.SingleLine,
                     modifier = Modifier.fillMaxWidth(),
                 )
                 SettingsToggleRow(
@@ -947,21 +964,28 @@ private fun AgentOptionsEditor(
             }
             is MachineAgentOptions.Codex -> {
                 ModelSelectorWithCustom(
+                    fieldKey = "$fieldScope/codex/model",
                     label = "Model",
                     placeholder = "Codex's own",
                     value = options.model,
+                    externalRevision = externalRevision,
                     choices = modelChoices,
                     enabled = editable,
                     onValueChange = { onChange(options.copy(model = it)) },
                 )
+                val effortField = rememberSyncedTextFieldState(
+                    key = "$fieldScope/codex/reasoningEffort",
+                    text = options.reasoningEffort,
+                    externalRevision = externalRevision,
+                    onUserEdit = { onChange(options.copy(reasoningEffort = it)) },
+                )
                 OutlinedTextField(
-                    value = options.reasoningEffort,
-                    onValueChange = { onChange(options.copy(reasoningEffort = it)) },
+                    state = effortField.state,
                     label = { Text("Reasoning effort") },
                     placeholder = { Text("low, medium, high, xhigh, max") },
                     supportingText = { Text("Empty for Codex's own.") },
                     enabled = editable,
-                    singleLine = true,
+                    lineLimits = TextFieldLineLimits.SingleLine,
                     modifier = Modifier.fillMaxWidth(),
                 )
                 EditorDropdown(
@@ -990,68 +1014,83 @@ private fun AgentOptionsEditor(
             }
             is MachineAgentOptions.Pi -> {
                 ModelSelectorWithCustom(
+                    fieldKey = "$fieldScope/pi/model",
                     label = "Model",
                     placeholder = "provider/id",
                     value = options.model,
+                    externalRevision = externalRevision,
                     choices = modelChoices,
                     enabled = editable,
                     onValueChange = { onChange(options.copy(model = it)) },
                 )
+                val thinkingField = rememberSyncedTextFieldState(
+                    key = "$fieldScope/pi/thinking",
+                    text = options.thinking,
+                    externalRevision = externalRevision,
+                    onUserEdit = { onChange(options.copy(thinking = it)) },
+                )
                 OutlinedTextField(
-                    value = options.thinking,
-                    onValueChange = { onChange(options.copy(thinking = it)) },
+                    state = thinkingField.state,
                     label = { Text("Thinking") },
                     placeholder = { Text("off, minimal, low, medium, high, xhigh, max") },
                     enabled = editable,
-                    singleLine = true,
+                    lineLimits = TextFieldLineLimits.SingleLine,
                     modifier = Modifier.fillMaxWidth(),
                 )
-                var toolsText by remember { mutableStateOf(formatCommaList(options.tools)) }
-                LaunchedEffect(options.tools) {
-                    if (parseCommaList(toolsText) != options.tools) {
-                        toolsText = formatCommaList(options.tools)
-                    }
-                }
+                val toolsField = rememberSyncedTextFieldState(
+                    key = "$fieldScope/pi/tools",
+                    text = formatCommaList(options.tools),
+                    externalRevision = externalRevision,
+                    onUserEdit = { onChange(options.copy(tools = parseCommaList(it))) },
+                )
                 OutlinedTextField(
-                    value = toolsText,
-                    onValueChange = {
-                        toolsText = it
-                        onChange(options.copy(tools = parseCommaList(it)))
-                    },
+                    state = toolsField.state,
                     label = { Text("Tools") },
                     placeholder = { Text("read, bash, edit, write") },
                     supportingText = { Text("Separated by commas; empty for Pi's own set.") },
                     enabled = editable,
-                    singleLine = true,
+                    lineLimits = TextFieldLineLimits.SingleLine,
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
             is MachineAgentOptions.OpenCode -> {
                 ModelSelectorWithCustom(
+                    fieldKey = "$fieldScope/opencode/model",
                     label = "Model",
                     placeholder = "provider/model",
                     value = options.model,
+                    externalRevision = externalRevision,
                     choices = modelChoices,
                     enabled = editable,
                     onValueChange = { onChange(options.copy(model = it)) },
                 )
+                val agentField = rememberSyncedTextFieldState(
+                    key = "$fieldScope/opencode/agent",
+                    text = options.agent,
+                    externalRevision = externalRevision,
+                    onUserEdit = { onChange(options.copy(agent = it)) },
+                )
                 OutlinedTextField(
-                    value = options.agent,
-                    onValueChange = { onChange(options.copy(agent = it)) },
+                    state = agentField.state,
                     label = { Text("Agent") },
                     placeholder = { Text("build") },
                     enabled = editable,
-                    singleLine = true,
+                    lineLimits = TextFieldLineLimits.SingleLine,
                     modifier = Modifier.fillMaxWidth(),
                 )
+                val rulesField = rememberSyncedTextFieldState(
+                    key = "$fieldScope/opencode/permissionRules",
+                    text = options.permissionRules,
+                    externalRevision = externalRevision,
+                    onUserEdit = { onChange(options.copy(permissionRules = it)) },
+                )
                 OutlinedTextField(
-                    value = options.permissionRules,
-                    onValueChange = { onChange(options.copy(permissionRules = it)) },
+                    state = rulesField.state,
                     label = { Text("Permission rules") },
                     placeholder = { Text("ask shell *") },
                     supportingText = { Text("One per line: allow/ask/deny <action> <resource>.") },
                     enabled = editable,
-                    minLines = 3,
+                    lineLimits = TextFieldLineLimits.MultiLine(minHeightInLines = 3),
                     modifier = Modifier.fillMaxWidth(),
                 )
                 SettingsToggleRow(
@@ -1064,20 +1103,27 @@ private fun AgentOptionsEditor(
             }
             is MachineAgentOptions.Cursor -> {
                 ModelSelectorWithCustom(
+                    fieldKey = "$fieldScope/cursor/model",
                     label = "Model",
                     placeholder = "Cursor's own",
                     value = options.model,
+                    externalRevision = externalRevision,
                     choices = modelChoices,
                     enabled = editable,
                     onValueChange = { onChange(options.copy(model = it)) },
                 )
+                val modeField = rememberSyncedTextFieldState(
+                    key = "$fieldScope/cursor/mode",
+                    text = options.mode,
+                    externalRevision = externalRevision,
+                    onUserEdit = { onChange(options.copy(mode = it)) },
+                )
                 OutlinedTextField(
-                    value = options.mode,
-                    onValueChange = { onChange(options.copy(mode = it)) },
+                    state = modeField.state,
                     label = { Text("Mode") },
                     placeholder = { Text("agent, plan, ask") },
                     enabled = editable,
-                    singleLine = true,
+                    lineLimits = TextFieldLineLimits.SingleLine,
                     modifier = Modifier.fillMaxWidth(),
                 )
                 EditorDropdown(
@@ -1094,29 +1140,41 @@ private fun AgentOptionsEditor(
             }
             is MachineAgentOptions.Antigravity -> {
                 ModelSelectorWithCustom(
+                    fieldKey = "$fieldScope/antigravity/model",
                     label = "Model",
                     placeholder = "Antigravity's own",
                     value = options.model,
+                    externalRevision = externalRevision,
                     choices = modelChoices,
                     enabled = editable,
                     onValueChange = { onChange(options.copy(model = it)) },
                 )
+                val effortField = rememberSyncedTextFieldState(
+                    key = "$fieldScope/antigravity/effort",
+                    text = options.effort,
+                    externalRevision = externalRevision,
+                    onUserEdit = { onChange(options.copy(effort = it)) },
+                )
                 OutlinedTextField(
-                    value = options.effort,
-                    onValueChange = { onChange(options.copy(effort = it)) },
+                    state = effortField.state,
                     label = { Text("Reasoning effort") },
                     placeholder = { Text("low, medium, high, xhigh, max") },
                     enabled = editable,
-                    singleLine = true,
+                    lineLimits = TextFieldLineLimits.SingleLine,
                     modifier = Modifier.fillMaxWidth(),
                 )
+                val modeField = rememberSyncedTextFieldState(
+                    key = "$fieldScope/antigravity/mode",
+                    text = options.mode,
+                    externalRevision = externalRevision,
+                    onUserEdit = { onChange(options.copy(mode = it)) },
+                )
                 OutlinedTextField(
-                    value = options.mode,
-                    onValueChange = { onChange(options.copy(mode = it)) },
+                    state = modeField.state,
                     label = { Text("Mode") },
                     placeholder = { Text("accept-edits, auto, plan") },
                     enabled = editable,
-                    singleLine = true,
+                    lineLimits = TextFieldLineLimits.SingleLine,
                     modifier = Modifier.fillMaxWidth(),
                 )
                 SettingsToggleRow(
@@ -1141,13 +1199,18 @@ private fun AgentOptionsEditor(
                     onChoice = { onChange(options.copy(promptDelivery = it ?: "argv")) },
                 )
                 if (options.promptDelivery == "flag") {
+                    val flagField = rememberSyncedTextFieldState(
+                        key = "$fieldScope/generic/promptFlag",
+                        text = options.promptFlag,
+                        externalRevision = externalRevision,
+                        onUserEdit = { onChange(options.copy(promptFlag = it)) },
+                    )
                     OutlinedTextField(
-                        value = options.promptFlag,
-                        onValueChange = { onChange(options.copy(promptFlag = it)) },
+                        state = flagField.state,
                         label = { Text("Prompt flag") },
                         placeholder = { Text("-i") },
                         enabled = editable,
-                        singleLine = true,
+                        lineLimits = TextFieldLineLimits.SingleLine,
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }
@@ -1158,31 +1221,38 @@ private fun AgentOptionsEditor(
 
 @Composable
 private fun ModelSelectorWithCustom(
+    fieldKey: String,
     label: String,
     placeholder: String,
     value: String,
+    externalRevision: Long,
     choices: List<EditorChoice>,
     enabled: Boolean,
     onValueChange: (String) -> Unit,
 ) {
+    val field = rememberSyncedTextFieldState(
+        key = fieldKey,
+        text = value,
+        externalRevision = externalRevision,
+        onUserEdit = onValueChange,
+    )
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (choices.isNotEmpty()) {
             EditorDropdown(
                 label = label,
                 default = placeholder,
-                value = value.takeIf { it.isNotEmpty() },
+                value = field.text.takeIf { it.isNotEmpty() },
                 choices = choices,
                 enabled = enabled,
-                onChoice = { onValueChange(it.orEmpty()) },
+                onChoice = { field.applyExternal(it.orEmpty(), onValueChange) },
             )
         }
         OutlinedTextField(
-            value = value,
-            onValueChange = onValueChange,
+            state = field.state,
             label = { Text(if (choices.isNotEmpty()) "Custom model ID (optional)" else label) },
             placeholder = { Text(placeholder) },
             enabled = enabled,
-            singleLine = true,
+            lineLimits = TextFieldLineLimits.SingleLine,
             modifier = Modifier.fillMaxWidth(),
         )
     }
@@ -1190,7 +1260,9 @@ private fun ModelSelectorWithCustom(
 
 @Composable
 private fun LeaderSettingsPage(
+    machineKey: String,
     draft: MachineSettings?,
+    externalRevision: Long,
     catalog: List<EditorProfile>,
     editable: Boolean,
     onEdit: ((MachineSettings) -> MachineSettings) -> Unit,
@@ -1198,14 +1270,22 @@ private fun LeaderSettingsPage(
 ) {
     val current = draft ?: return
     val leader = current.leader
-    var workersText by remember { mutableStateOf(leader.maxWorkers.toString()) }
-    var workersError by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(leader.maxWorkers) {
-        if (validateIntRange(workersText, 1, 32) != leader.maxWorkers) {
-            workersText = leader.maxWorkers.toString()
-            workersError = null
-        }
-    }
+    var workersError by remember(machineKey) { mutableStateOf<String?>(null) }
+    val workersField = rememberSyncedTextFieldState(
+        key = "$machineKey/leader/maxWorkers",
+        text = leader.maxWorkers.toString(),
+        externalRevision = externalRevision,
+        onUserEdit = { text ->
+            val parsed = validateIntRange(text, 1, 32)
+            if (parsed != null) {
+                workersError = null
+                onEdit { it.copy(leader = it.leader.copy(maxWorkers = parsed)) }
+            } else {
+                workersError = "Enter a number between 1 and 32"
+            }
+        },
+        onExternalSync = { workersError = null },
+    )
     var pendingRelax by remember { mutableStateOf<DiscretionEntry?>(null) }
 
     pendingRelax?.let { entry ->
@@ -1246,14 +1326,19 @@ private fun LeaderSettingsPage(
     ) {
         item { SectionHeading("Language") }
         item {
+            val languageField = rememberSyncedTextFieldState(
+                key = "$machineKey/leader/language",
+                text = leader.language,
+                externalRevision = externalRevision,
+                onUserEdit = { value -> onEdit { it.copy(leader = it.leader.copy(language = value)) } },
+            )
             OutlinedTextField(
-                value = leader.language,
-                onValueChange = { value -> onEdit { it.copy(leader = it.leader.copy(language = value)) } },
+                state = languageField.state,
                 label = { Text("Language") },
                 placeholder = { Text("environment's locale (e.g. ja, en)") },
                 supportingText = { Text("What a leader says to you; code and prompts to sessions stay English.") },
                 enabled = editable,
-                singleLine = true,
+                lineLimits = TextFieldLineLimits.SingleLine,
                 modifier = Modifier.fillMaxWidth(),
             )
         }
@@ -1278,22 +1363,12 @@ private fun LeaderSettingsPage(
         }
         item {
             OutlinedTextField(
-                value = workersText,
-                onValueChange = { text ->
-                    workersText = text
-                    val parsed = validateIntRange(text, 1, 32)
-                    if (parsed != null) {
-                        workersError = null
-                        onEdit { it.copy(leader = it.leader.copy(maxWorkers = parsed)) }
-                    } else {
-                        workersError = "Enter a number between 1 and 32"
-                    }
-                },
+                state = workersField.state,
                 label = { Text("Workers at once") },
                 isError = workersError != null,
                 supportingText = { Text(workersError ?: "The most workers a leader keeps running at once (1–32).") },
                 enabled = editable,
-                singleLine = true,
+                lineLimits = TextFieldLineLimits.SingleLine,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                 modifier = Modifier.fillMaxWidth(),
             )
@@ -1409,19 +1484,21 @@ private fun WorkerTierEditor(
 
 @Composable
 private fun GeneralSettingsPage(
+    machineKey: String,
     draft: MachineSettings?,
+    externalRevision: Long,
     editable: Boolean,
     onEdit: ((MachineSettings) -> MachineSettings) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val current = draft ?: return
     val general = current.general
-    var rootsText by remember { mutableStateOf(formatLines(general.pickerRoots)) }
-    LaunchedEffect(general.pickerRoots) {
-        if (parseLines(rootsText) != general.pickerRoots) {
-            rootsText = formatLines(general.pickerRoots)
-        }
-    }
+    val rootsField = rememberSyncedTextFieldState(
+        key = "$machineKey/general/pickerRoots",
+        text = formatLines(general.pickerRoots),
+        externalRevision = externalRevision,
+        onUserEdit = { value -> onEdit { it.copy(general = it.general.copy(pickerRoots = parseLines(value))) } },
+    )
 
     LazyColumn(
         modifier = modifier,
@@ -1451,14 +1528,19 @@ private fun GeneralSettingsPage(
         item { HorizontalDivider() }
         item { SectionHeading("Starting sessions") }
         item {
+            val scratchField = rememberSyncedTextFieldState(
+                key = "$machineKey/general/scratchDir",
+                text = general.scratchDir,
+                externalRevision = externalRevision,
+                onUserEdit = { value -> onEdit { it.copy(general = it.general.copy(scratchDir = value)) } },
+            )
             OutlinedTextField(
-                value = general.scratchDir,
-                onValueChange = { value -> onEdit { it.copy(general = it.general.copy(scratchDir = value)) } },
+                state = scratchField.state,
                 label = { Text("Scratch folder") },
                 placeholder = { Text("~/.local/share/tsumugi/scratch") },
                 supportingText = { Text("Where scratch sessions run; empty for Tsumugi's own.") },
                 enabled = editable,
-                singleLine = true,
+                lineLimits = TextFieldLineLimits.SingleLine,
                 modifier = Modifier.fillMaxWidth(),
             )
         }
@@ -1482,16 +1564,12 @@ private fun GeneralSettingsPage(
         }
         item {
             OutlinedTextField(
-                value = rootsText,
-                onValueChange = { value ->
-                    rootsText = value
-                    onEdit { it.copy(general = it.general.copy(pickerRoots = parseLines(value))) }
-                },
+                state = rootsField.state,
                 label = { Text("Folders to offer") },
                 placeholder = { Text("~/src") },
                 supportingText = { Text("One folder per line for the session picker and file tree.") },
                 enabled = editable,
-                minLines = 3,
+                lineLimits = TextFieldLineLimits.MultiLine(minHeightInLines = 3),
                 modifier = Modifier.fillMaxWidth(),
             )
         }
@@ -1499,9 +1577,11 @@ private fun GeneralSettingsPage(
         item { SectionHeading("Details panel (desktop)") }
         item {
             RangeNumberField(
+                fieldKey = "$machineKey/general/logCommits",
                 label = "Changes in Log",
                 hint = "How many commits the log lists (1–1000).",
                 value = general.logCommits,
+                externalRevision = externalRevision,
                 min = 1,
                 max = 1000,
                 enabled = editable,
@@ -1510,9 +1590,11 @@ private fun GeneralSettingsPage(
         }
         item {
             RangeNumberField(
+                fieldKey = "$machineKey/general/diffLines",
                 label = "Lines of a diff",
                 hint = "How many diff lines are shown before truncation (1–100000).",
                 value = general.diffLines,
+                externalRevision = externalRevision,
                 min = 1,
                 max = 100_000,
                 enabled = editable,
@@ -1521,9 +1603,11 @@ private fun GeneralSettingsPage(
         }
         item {
             RangeNumberField(
+                fieldKey = "$machineKey/general/linksShown",
                 label = "Links shown",
                 hint = "Rows shown per link list before expanding (1–1000).",
                 value = general.linksShown,
+                externalRevision = externalRevision,
                 min = 1,
                 max = 1000,
                 enabled = editable,
@@ -1532,9 +1616,11 @@ private fun GeneralSettingsPage(
         }
         item {
             RangeNumberField(
+                fieldKey = "$machineKey/general/linksKept",
                 label = "Links kept",
                 hint = "Newest links kept per kind (1–1000).",
                 value = general.linksKept,
+                externalRevision = externalRevision,
                 min = 1,
                 max = 1000,
                 enabled = editable,
@@ -1553,26 +1639,22 @@ private fun GeneralSettingsPage(
 
 @Composable
 private fun RangeNumberField(
+    fieldKey: String,
     label: String,
     hint: String,
     value: UInt,
+    externalRevision: Long,
     min: Int,
     max: Int,
     enabled: Boolean,
     onValid: (UInt) -> Unit,
 ) {
-    var text by remember { mutableStateOf(value.toString()) }
-    var error by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(value) {
-        if (validateIntRange(text, min, max) != value) {
-            text = value.toString()
-            error = null
-        }
-    }
-    OutlinedTextField(
-        value = text,
-        onValueChange = { next ->
-            text = next
+    var error by remember(fieldKey) { mutableStateOf<String?>(null) }
+    val field = rememberSyncedTextFieldState(
+        key = fieldKey,
+        text = value.toString(),
+        externalRevision = externalRevision,
+        onUserEdit = { next ->
             val parsed = validateIntRange(next, min, max)
             if (parsed != null) {
                 error = null
@@ -1581,11 +1663,15 @@ private fun RangeNumberField(
                 error = "Enter a number between $min and $max"
             }
         },
+        onExternalSync = { error = null },
+    )
+    OutlinedTextField(
+        state = field.state,
         label = { Text(label) },
         isError = error != null,
         supportingText = { Text(error ?: hint) },
         enabled = enabled,
-        singleLine = true,
+        lineLimits = TextFieldLineLimits.SingleLine,
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
         modifier = Modifier.fillMaxWidth(),
     )

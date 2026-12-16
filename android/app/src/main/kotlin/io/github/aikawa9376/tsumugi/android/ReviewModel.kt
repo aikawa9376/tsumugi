@@ -39,14 +39,17 @@ data class ReviewDraftLine(
     val quoted: String,
 )
 
-data class ReviewDrafts(private val text: Map<ReviewDraftLine, String> = emptyMap()) {
+data class ReviewDrafts(
+    private val text: Map<ReviewDraftLine, String> = emptyMap(),
+    val externalRevision: Long = 0L,
+) {
     operator fun get(line: ReviewDraftLine): String = text[line].orEmpty()
 
     fun edited(line: ReviewDraftLine, words: String): ReviewDrafts =
-        ReviewDrafts(if (words.isEmpty()) text - line else text + (line to words))
+        ReviewDrafts(if (words.isEmpty()) text - line else text + (line to words), externalRevision)
 
     fun saved(line: ReviewDraftLine, words: String): ReviewDrafts =
-        if (text[line] == words) ReviewDrafts(text - line) else this
+        if (text[line] == words) ReviewDrafts(text - line, externalRevision + 1) else this
 }
 
 internal data class ReviewSource(val session: SessionKey, val generation: String, val directory: String)

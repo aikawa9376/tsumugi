@@ -9,11 +9,14 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.TextObfuscationMode
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedSecureTextField
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
@@ -30,7 +33,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.SecureFlagPolicy
@@ -115,21 +117,30 @@ internal fun ConnectorSignInDialog(
                         ClientChoice("Replace", selected = ui.replace) { flow.edit { it.copy(replace = true) } }
                     }
                     if (asksClient) {
-                        OutlinedTextField(
-                            value = ui.clientId,
-                            onValueChange = { text -> flow.edit { it.copy(clientId = text) } },
-                            modifier = Modifier.fillMaxWidth(),
-                            label = { Text("Client ID") },
-                            singleLine = true,
+                        val clientIdField = rememberSyncedTextFieldState(
+                            key = flow to "clientId",
+                            text = ui.clientId,
+                            externalRevision = ui.externalRevision,
+                            onUserEdit = { text -> flow.edit { it.copy(clientId = text) } },
+                        )
+                        val clientSecretField = rememberSyncedTextFieldState(
+                            key = flow to "clientSecret",
+                            text = ui.clientSecret,
+                            externalRevision = ui.externalRevision,
+                            onUserEdit = { text -> flow.edit { it.copy(clientSecret = text) } },
                         )
                         OutlinedTextField(
-                            value = ui.clientSecret,
-                            onValueChange = { text -> flow.edit { it.copy(clientSecret = text) } },
+                            state = clientIdField.state,
+                            modifier = Modifier.fillMaxWidth(),
+                            label = { Text("Client ID") },
+                            lineLimits = TextFieldLineLimits.SingleLine,
+                        )
+                        OutlinedSecureTextField(
+                            state = clientSecretField.state,
                             modifier = Modifier.fillMaxWidth(),
                             label = { Text("Client Secret") },
-                            singleLine = true,
+                            textObfuscationMode = TextObfuscationMode.Hidden,
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                            visualTransformation = PasswordVisualTransformation(),
                         )
                         Text("The secret goes to the work machine and nowhere else.", style = MaterialTheme.typography.bodySmall)
                     }
@@ -158,13 +169,18 @@ internal fun ConnectorSignInDialog(
                             }) { Text("Open again") }
                         }
                     }
+                    val pastedField = rememberSyncedTextFieldState(
+                        key = flow to "pasted",
+                        text = ui.pasted,
+                        externalRevision = ui.externalRevision,
+                        onUserEdit = { text -> flow.edit { it.copy(pasted = text) } },
+                    )
                     OutlinedTextField(
-                        value = ui.pasted,
-                        onValueChange = { text -> flow.edit { it.copy(pasted = text) } },
+                        state = pastedField.state,
                         modifier = Modifier.fillMaxWidth(),
                         label = { Text("Or paste the address the browser ended on") },
                         placeholder = { Text("${guide.redirectUri}?code=…&state=…") },
-                        minLines = 2,
+                        lineLimits = TextFieldLineLimits.MultiLine(minHeightInLines = 2),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
                     )
                 }

@@ -102,6 +102,8 @@ internal data class McpDraft(
     /** One argument to a line. */
     val args: String = "",
     val env: List<McpEntryDraft> = emptyList(),
+    /** Incremented when entries are structurally shifted, never on user typing. */
+    val externalRevision: Long = 0L,
 ) {
     /** The header or variable lines of the kind of server being typed. */
     val entries: List<McpEntryDraft> get() = if (kind == McpKind.Remote) headers else env
@@ -114,7 +116,8 @@ internal data class McpDraft(
 
     fun addEntry(): McpDraft = withEntries(entries + McpEntryDraft())
 
-    fun removeEntry(index: Int): McpDraft = withEntries(entries.filterIndexed { i, _ -> i != index })
+    fun removeEntry(index: Int): McpDraft =
+        withEntries(entries.filterIndexed { i, _ -> i != index }).copy(externalRevision = externalRevision + 1)
 
     fun toggleAgent(key: String, given: Boolean): McpDraft =
         copy(agents = if (given) agents + key else agents - key)

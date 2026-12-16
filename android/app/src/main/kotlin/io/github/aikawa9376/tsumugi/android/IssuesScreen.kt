@@ -21,6 +21,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
@@ -612,12 +613,30 @@ private fun ComposeSheet(
     val task = group.kind == GroupKind.PROJECT
     val most = remember { maxTaskTitleChars().toInt() }
     val shown = draft ?: IssueDraft("")
-    val left = titleLeft(shown.title, group.kind, most)
+    val fieldKey = draft?.id
+    val titleField = rememberSyncedTextFieldState(
+        key = fieldKey,
+        text = shown.title,
+        onUserEdit = { actions.edit(slot, it, null) },
+    )
+    val bodyField = rememberSyncedTextFieldState(
+        key = fieldKey,
+        text = shown.body,
+        onUserEdit = { actions.edit(slot, null, it) },
+    )
+    val currentTitle = titleField.text
+    val left = titleLeft(currentTitle, group.kind, most)
     val unsure = shown.note is IssueNote.Unknown
     // Only an issue still open has its words changed; any other shows them.
     val wordsChange = slot.issue?.editable() ?: true
     val locked = shown.locked || draft == null || !wordsChange
-    val canSave = connected && wordsChange && draft != null && shown.savable(group.kind, most)
+    val canSave = connected && wordsChange && draft != null &&
+        shown.copy(title = currentTitle, body = bodyField.text).savable(group.kind, most)
+    val saveNow = {
+        titleField.flush { actions.edit(slot, it, null) }
+        bodyField.flush { actions.edit(slot, null, it) }
+        actions.save(slot)
+    }
     ModalBottomSheet(onDismissRequest = onClose, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(
             Modifier.fillMaxWidth().imePadding().navigationBarsPadding().verticalScroll(rememberScrollState())
@@ -631,10 +650,9 @@ private fun ComposeSheet(
             )
             slot.issue?.let { StateMenu(it, connected, actions.move) }
             OutlinedTextField(
-                value = shown.title,
-                onValueChange = { actions.edit(slot, it, null) },
+                state = titleField.state,
                 label = { Text("Title") },
-                singleLine = true,
+                lineLimits = TextFieldLineLimits.SingleLine,
                 readOnly = locked,
                 isError = left != null && left < 0,
                 supportingText = if (left != null) {
@@ -643,11 +661,9 @@ private fun ComposeSheet(
                 modifier = Modifier.fillMaxWidth(),
             )
             OutlinedTextField(
-                value = shown.body,
-                onValueChange = { actions.edit(slot, null, it) },
+                state = bodyField.state,
                 label = { Text("Request") },
-                minLines = 4,
-                maxLines = 10,
+                lineLimits = TextFieldLineLimits.MultiLine(minHeightInLines = 4, maxHeightInLines = 10),
                 readOnly = locked,
                 modifier = Modifier.fillMaxWidth(),
             )
@@ -701,9 +717,9 @@ private fun ComposeSheet(
                     // Nothing to save: the words are only shown.
                 } else if (unsure) {
                     if (!editing) OutlinedButton(onClick = { actions.saveAsNew(slot) }) { Text("Save as new") }
-                    FilledTonalButton(onClick = { actions.save(slot) }, enabled = canSave) { Text("Ask again") }
+                    FilledTonalButton(onClick = saveNow, enabled = canSave) { Text("Ask again") }
                 } else {
-                    Button(onClick = { actions.save(slot) }, enabled = canSave) {
+                    Button(onClick = saveNow, enabled = canSave) {
                         Text(if (shown.sending) "Saving…" else "Save")
                     }
                 }

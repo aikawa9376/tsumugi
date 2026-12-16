@@ -56,6 +56,8 @@ internal data class SkillsForm(
     val name: String = "",
     /** The place's id; none until the list says where an added skill goes. */
     val target: String? = null,
+    /** Incremented only when the app fills or clears the form, never for user typing. */
+    val externalRevision: Long = 0L,
 )
 
 internal data class SkillsSearch(
@@ -278,7 +280,10 @@ internal data class SkillsState(
     /** Taking a search hit fills the source, and the skill's name among those of the repository. */
     fun pickHit(hit: SkillHitView): SkillsState =
         if (!hit.fetchable) this
-        else copy(form = form.copy(source = hit.source, skill = hit.name, name = ""), checkError = null)
+        else copy(
+            form = form.copy(source = hit.source, skill = hit.name, name = "", externalRevision = form.externalRevision + 1),
+            checkError = null,
+        )
 
     fun beginSearch(): SkillsState =
         copy(search = SkillsSearch(asked = form.query.trim(), running = true, hits = search.hits.takeIf { search.asked == form.query.trim() }))
@@ -310,7 +315,7 @@ internal data class SkillsState(
         checkError = null,
         choice = null,
         proposal = null,
-        form = if (pick != null) form.copy(skill = pick) else form,
+        form = if (pick != null) form.copy(skill = pick, externalRevision = form.externalRevision + 1) else form,
     )
 
     fun checkFinished(begun: SettingsSource, outcome: ExternalSkillOutcome): SkillsState {
@@ -333,7 +338,13 @@ internal data class SkillsState(
                 notice = ManageNotice.Done(listOf(ManageLine(outcome.notice))),
                 proposal = null,
                 choice = null,
-                form = form.copy(source = "", skill = "", reference = "", name = ""),
+                form = form.copy(
+                    source = "",
+                    skill = "",
+                    reference = "",
+                    name = "",
+                    externalRevision = form.externalRevision + 1,
+                ),
                 stale = outcome.listStale,
             )
             is SkillInstallOutcome.Unsupported -> idle.copy(load = SkillsLoad.Unsupported(outcome.why))
