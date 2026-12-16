@@ -136,6 +136,7 @@ internal fun WorkScreen(
     catchUpActions: CatchUpActions,
     readiness: ReadinessHub,
     settingsActions: MachineSettingsActions,
+    manageActions: ManageActions,
     issueActions: IssueActions,
     onDraft: (SessionKey, String) -> Unit,
     onPickImage: (SessionKey, ImageSource) -> Unit,
@@ -310,6 +311,7 @@ internal fun WorkScreen(
                         onSettingsRoute = { settingsRoute = it },
                         onSettingsBack = stepBackSettings,
                         settingsActions = settingsActions,
+                        manageActions = manageActions,
                         selection, selected, paneState, open,
                         onOpenSessionFromOverview = { session ->
                             view = WorkView.Sessions
@@ -399,6 +401,7 @@ private fun WorkContent(
     onSettingsRoute: (SettingsRoute) -> Unit,
     onSettingsBack: () -> Unit,
     settingsActions: MachineSettingsActions,
+    manageActions: ManageActions,
     selection: SessionKey?,
     selected: SessionEntry?,
     paneState: androidx.compose.runtime.saveable.SaveableStateHolder,
@@ -510,6 +513,7 @@ private fun WorkContent(
                         route = settingsRoute,
                         onNavigate = onSettingsRoute,
                         settingsActions = settingsActions,
+                        manageActions = manageActions,
                         notifications = notifications,
                         onAgentLogin = onAgentLogin,
                         onEditMachine = onEdit,

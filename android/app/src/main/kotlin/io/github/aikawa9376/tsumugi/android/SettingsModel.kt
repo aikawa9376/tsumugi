@@ -16,18 +16,51 @@ internal sealed interface SettingsRoute {
     data object Leader : SettingsRoute
     data object General : SettingsRoute
     data object Programs : SettingsRoute
+    data object Skills : SettingsRoute
+    /** One skill's `SKILL.md`, by the place and name the list gives it. */
+    data class SkillText(val place: String, val name: String) : SettingsRoute
+    /** Search for, name and check a skill other people published. */
+    data object SkillAdd : SettingsRoute
+    /** What installing the checked skill would write, to confirm. */
+    data object SkillConfirm : SettingsRoute
+    /** The MCP servers the work machine keeps. */
+    data object Mcp : SettingsRoute
+    /** The form of one MCP server, new or changed; Back goes to where it was opened from. */
+    data class McpForm(val from: McpFrom) : SettingsRoute
+    /** What the work host asks to be confirmed of an MCP server; [form] is where the save came from, none for the list. */
+    data class McpReview(val form: McpFrom?) : SettingsRoute
+    /** Search the official MCP registry. */
+    data object McpSearch : SettingsRoute
+    /** The MCP servers other tools have, listed when asked. */
+    data object McpFound : SettingsRoute
     data object Notifications : SettingsRoute
     data object Machines : SettingsRoute
+}
+
+/** The screen a form of an MCP server was opened from. */
+internal enum class McpFrom { List, Search, Found }
+
+internal fun McpFrom.route(): SettingsRoute = when (this) {
+    McpFrom.List -> SettingsRoute.Mcp
+    McpFrom.Search -> SettingsRoute.McpSearch
+    McpFrom.Found -> SettingsRoute.McpFound
 }
 
 internal fun settingsBack(route: SettingsRoute): SettingsRoute? = when (route) {
     SettingsRoute.Home -> null
     is SettingsRoute.AgentProfile -> SettingsRoute.Agents
+    is SettingsRoute.SkillText, SettingsRoute.SkillAdd -> SettingsRoute.Skills
+    SettingsRoute.SkillConfirm -> SettingsRoute.SkillAdd
+    is SettingsRoute.McpForm -> route.from.route()
+    is SettingsRoute.McpReview -> route.form?.let { SettingsRoute.McpForm(it) } ?: SettingsRoute.Mcp
+    SettingsRoute.McpSearch, SettingsRoute.McpFound -> SettingsRoute.Mcp
     SettingsRoute.Suggestions,
     SettingsRoute.Agents,
     SettingsRoute.Leader,
     SettingsRoute.General,
     SettingsRoute.Programs,
+    SettingsRoute.Skills,
+    SettingsRoute.Mcp,
     SettingsRoute.Notifications,
     SettingsRoute.Machines,
     -> SettingsRoute.Home
@@ -40,12 +73,44 @@ internal fun isWorkMachineRoute(route: SettingsRoute): Boolean = when (route) {
     SettingsRoute.Leader,
     SettingsRoute.General,
     SettingsRoute.Programs,
+    SettingsRoute.Skills,
+    is SettingsRoute.SkillText,
+    SettingsRoute.SkillAdd,
+    SettingsRoute.SkillConfirm,
+    SettingsRoute.Mcp,
+    is SettingsRoute.McpForm,
+    is SettingsRoute.McpReview,
+    SettingsRoute.McpSearch,
+    SettingsRoute.McpFound,
     -> true
     SettingsRoute.Home,
     SettingsRoute.Notifications,
     SettingsRoute.Machines,
     -> false
 }
+
+/**
+ * The pages that manage what the work machine gives its agents rather than edit its settings file: they
+ * read and change through their own asks, so the strip of the settings draft (save, discard, conflict) is
+ * not theirs.
+ */
+internal fun isManagePage(route: SettingsRoute): Boolean = when (route) {
+    SettingsRoute.Skills,
+    is SettingsRoute.SkillText,
+    SettingsRoute.SkillAdd,
+    SettingsRoute.SkillConfirm,
+    SettingsRoute.Mcp,
+    is SettingsRoute.McpForm,
+    is SettingsRoute.McpReview,
+    SettingsRoute.McpSearch,
+    SettingsRoute.McpFound,
+    -> true
+    else -> false
+}
+
+/** The routes that hold a draft of an MCP server: leaving them all drops it. */
+internal fun holdsMcpDraft(route: SettingsRoute): Boolean =
+    route is SettingsRoute.McpForm || route is SettingsRoute.McpReview
 
 internal fun settingsTitle(route: SettingsRoute, profiles: List<MachineAgentProfile>): String = when (route) {
     SettingsRoute.Home -> "Settings"
@@ -57,6 +122,15 @@ internal fun settingsTitle(route: SettingsRoute, profiles: List<MachineAgentProf
     SettingsRoute.Leader -> "Leader"
     SettingsRoute.General -> "General"
     SettingsRoute.Programs -> "Programs"
+    SettingsRoute.Skills -> "Skills"
+    is SettingsRoute.SkillText -> route.name
+    SettingsRoute.SkillAdd -> "Get a skill"
+    SettingsRoute.SkillConfirm -> "Install this skill?"
+    SettingsRoute.Mcp -> "MCP servers"
+    is SettingsRoute.McpForm -> "MCP server"
+    is SettingsRoute.McpReview -> "Confirm this server?"
+    SettingsRoute.McpSearch -> "Registry"
+    SettingsRoute.McpFound -> "Other tools"
     SettingsRoute.Notifications -> "Notifications"
     SettingsRoute.Machines -> "Saved work machines"
 }

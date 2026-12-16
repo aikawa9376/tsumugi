@@ -132,6 +132,7 @@ internal fun App(
                 catchUpActions = model.catchUpActions,
                 readiness = model.readiness,
                 settingsActions = model.machineSettingsActions,
+                manageActions = model.manageActions,
                 issueActions = IssueActions(
                     open = model::openIssueDraft,
                     edit = model::editIssue,

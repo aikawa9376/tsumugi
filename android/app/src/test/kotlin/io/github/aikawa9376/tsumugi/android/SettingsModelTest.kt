@@ -257,4 +257,25 @@ class SettingsModelTest {
             assertEquals(!before, entry.read(discretion))
         }
     }
+
+    @Test
+    fun skills_routes_step_back_one_screen_at_a_time_and_belong_to_the_work_machine() {
+        val text = SettingsRoute.SkillText("claude", "review")
+        assertEquals(SettingsRoute.Home, settingsBack(SettingsRoute.Skills))
+        assertEquals(SettingsRoute.Skills, settingsBack(text))
+        assertEquals(SettingsRoute.Skills, settingsBack(SettingsRoute.SkillAdd))
+        assertEquals(SettingsRoute.SkillAdd, settingsBack(SettingsRoute.SkillConfirm))
+
+        for (route in listOf(SettingsRoute.Skills, text, SettingsRoute.SkillAdd, SettingsRoute.SkillConfirm)) {
+            assertTrue(isWorkMachineRoute(route))
+            assertTrue(isManagePage(route))
+        }
+        assertFalse(isManagePage(SettingsRoute.Programs))
+        assertFalse(isManagePage(SettingsRoute.Home))
+
+        assertEquals("Skills", settingsTitle(SettingsRoute.Skills, emptyList()))
+        assertEquals("review", settingsTitle(text, emptyList()))
+        assertEquals("Get a skill", settingsTitle(SettingsRoute.SkillAdd, emptyList()))
+        assertEquals("Install this skill?", settingsTitle(SettingsRoute.SkillConfirm, emptyList()))
+    }
 }

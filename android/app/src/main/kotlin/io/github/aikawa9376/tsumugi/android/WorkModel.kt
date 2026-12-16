@@ -29,6 +29,18 @@ import io.github.aikawa9376.tsumugi.core.BotProject
 import io.github.aikawa9376.tsumugi.core.QuestionChoice
 import io.github.aikawa9376.tsumugi.core.DiscoveredMachine
 import io.github.aikawa9376.tsumugi.core.DisplayRoute
+import io.github.aikawa9376.tsumugi.core.ExternalSkillOutcome
+import io.github.aikawa9376.tsumugi.core.ShippedChangeOutcome
+import io.github.aikawa9376.tsumugi.core.SkillDeleteOutcome
+import io.github.aikawa9376.tsumugi.core.SkillInstallOutcome
+import io.github.aikawa9376.tsumugi.core.SkillPreviewOutcome
+import io.github.aikawa9376.tsumugi.core.SkillSearchOutcome
+import io.github.aikawa9376.tsumugi.core.McpDiscoverOutcome
+import io.github.aikawa9376.tsumugi.core.McpProbeOutcome
+import io.github.aikawa9376.tsumugi.core.McpReadOutcome
+import io.github.aikawa9376.tsumugi.core.McpRegistryOutcome
+import io.github.aikawa9376.tsumugi.core.McpSaveOutcome
+import io.github.aikawa9376.tsumugi.core.SkillsReadOutcome
 import io.github.aikawa9376.tsumugi.core.GroupKind
 import io.github.aikawa9376.tsumugi.core.IssueChange
 import io.github.aikawa9376.tsumugi.core.IssueGroup
@@ -506,6 +518,117 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
         applyConflictLatest = ::applyMachineSettingsConflictLatest,
         discard = ::discardMachineSettings,
     )
+
+    /**
+     * The pages that manage what the work machine gives its agents (Skills, MCP servers). Each ask is bound to
+     * the connection `source` it was begun on: it is not sent once that connection is gone, and an answer that
+     * arrives after the connection changed says so instead of being taken for the work host's.
+     */
+    internal val manageActions = ManageActions(
+        skills = SkillsController(
+            viewModelScope,
+            SkillsGateway(
+                read = { source ->
+                    manageAsk(source, { SkillsReadOutcome.Failed(it) }, { SkillsReadOutcome.Failed(it) }) {
+                        phone.readSkills(it, source.generation)
+                    }
+                },
+                preview = { source, place, name ->
+                    manageAsk(source, { SkillPreviewOutcome.Failed(it) }, { SkillPreviewOutcome.Failed(it) }) {
+                        phone.previewSkill(it, source.generation, place, name)
+                    }
+                },
+                changeShipped = { source, change ->
+                    manageAsk(source, { ShippedChangeOutcome.Failed(it) }, { ShippedChangeOutcome.Unknown(it, true) }) {
+                        phone.changeShippedSkills(it, source.generation, change)
+                    }
+                },
+                replaceLeft = { source, copies ->
+                    manageAsk(source, { ShippedChangeOutcome.Failed(it) }, { ShippedChangeOutcome.Unknown(it, true) }) {
+                        phone.replaceLeftSkills(it, source.generation, copies)
+                    }
+                },
+                search = { source, query ->
+                    manageAsk(source, { SkillSearchOutcome.Failed(it) }, { SkillSearchOutcome.Failed(it) }) {
+                        phone.searchSkills(it, source.generation, query)
+                    }
+                },
+                resolve = { source, form ->
+                    manageAsk(source, { ExternalSkillOutcome.Failed(it) }, { ExternalSkillOutcome.Failed(it) }) {
+                        phone.resolveExternalSkill(it, source.generation, form)
+                    }
+                },
+                install = { source, proposalId, confirmed ->
+                    manageAsk(source, { SkillInstallOutcome.Failed(it) }, { SkillInstallOutcome.Unknown(it, true) }) {
+                        phone.installExternalSkill(it, source.generation, proposalId, confirmed)
+                    }
+                },
+                delete = { source, place, name, confirmed ->
+                    manageAsk(source, { SkillDeleteOutcome.Failed(it) }, { SkillDeleteOutcome.Unknown(it, true) }) {
+                        phone.deleteSkill(it, source.generation, place, name, confirmed)
+                    }
+                },
+            ),
+        ),
+        mcp = McpController(
+            viewModelScope,
+            McpGateway(
+                read = { source ->
+                    manageAsk(source, { McpReadOutcome.Failed(it) }, { McpReadOutcome.Failed(it) }) {
+                        phone.readMcpServers(it, source.generation)
+                    }
+                },
+                save = { source, change ->
+                    manageAsk(source, { McpSaveOutcome.Failed(it) }, { McpSaveOutcome.Unknown(it) }) {
+                        phone.saveMcpServers(it, source.generation, change)
+                    }
+                },
+                confirm = { source, change, shown ->
+                    manageAsk(source, { McpSaveOutcome.Failed(it) }, { McpSaveOutcome.Unknown(it) }) {
+                        phone.confirmMcpSave(it, source.generation, change, shown)
+                    }
+                },
+                search = { source, query, cursor ->
+                    manageAsk(source, { McpRegistryOutcome.Failed(it) }, { McpRegistryOutcome.Failed(it) }) {
+                        phone.searchMcpRegistry(it, source.generation, query, cursor)
+                    }
+                },
+                probe = { source, id ->
+                    manageAsk(source, { McpProbeOutcome.Failed(it) }, { McpProbeOutcome.Failed(it) }) {
+                        phone.probeMcpServer(it, source.generation, id)
+                    }
+                },
+                discover = { source ->
+                    manageAsk(source, { McpDiscoverOutcome.Failed(it) }, { McpDiscoverOutcome.Failed(it) }) {
+                        phone.discoverMcpServers(it, source.generation)
+                    }
+                },
+            ),
+        ),
+    )
+
+    /**
+     * One ask of a managing page, off the main thread. [notSent] says an ask that was not sent because the
+     * connection is already gone; [unsure] says one that was, whose answer was lost or came after the
+     * connection changed (a change may have been made, a read has nothing to show).
+     */
+    private suspend fun <T> manageAsk(
+        source: SettingsSource,
+        notSent: (String) -> T,
+        unsure: (String) -> T,
+        send: (WorkWatch) -> T,
+    ): T {
+        val watch = manageWatch(source) ?: return notSent("The connection changed before sending.")
+        val outcome = withContext(Dispatchers.IO) { runCatching { send(watch) } }
+        return if (manageWatch(source) === watch) {
+            outcome.getOrElse { unsure(it.message ?: "The work machine did not confirm it.") }
+        } else {
+            unsure("The connection changed before the work machine answered.")
+        }
+    }
+
+    private fun manageWatch(source: SettingsSource): WorkWatch? =
+        watching?.takeIf { state.value.settingsSource(source.machine) == source }
 
     private fun refreshMachineSettings(machine: String, replaceDraft: Boolean) {
         val before = state.value

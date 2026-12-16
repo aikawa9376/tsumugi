@@ -745,6 +745,8 @@ Under **Work machine**, Settings covers the work host's categories:
 - **Programs** is separated as an advanced category for Neovim's shell launch
   setting while keeping raw execution commands and environment variables on the
   work machine.
+- **Skills** and **MCP servers** manage what the work machine gives its
+  agents, as described [below](#skills-and-mcp-servers).
 
 Desktop-only preferences (window appearance, themes, key bindings and terminal
 display rendering) and profile lifecycle or raw launch commands remain on PC.
@@ -757,6 +759,108 @@ and never reports a false save.
 Under **This phone**, **Notifications** switches background notifications and
 each notification type (sharing state with the top bar menu), and **Saved work
 machines** lists, edits and adds paired machines.
+
+### Skills and MCP servers
+
+Both pages manage the work machine selected, through the work host, and are the
+phone's view of the same pages of the desktop Settings. They show only what
+the work host answers: the phone's core derives each verdict (what may be
+done, what a confirmation says, what a conflict is), and the screen only draws
+it. What is on a page is read when the page opens and again when the user asks;
+nothing is read when another screen resumes, on a timer, or while the page is
+not in front.
+
+Each page is unavailable, with nothing sent, when the phone is disconnected,
+when the machine selected changed since the page was read, and when the work
+host does not advertise its protocol version (62 for skills, 64 for MCP
+servers): the last case is said as needing an update of the work machine. A
+change made while the connection changes is never reported done: it says it
+failed, or that it may have reached the work machine and the page is read again.
+
+#### Skills
+
+The Skills page follows [managing skills](skills.md#managing-skills-from-a-window-or-a-phone).
+It lists the skills by place, each with its description and where it came from
+(shipped, changed shipped, from a repository, a link or the user's own), narrowed
+by origin, place and words, and opens one to read its `SKILL.md`, cut at the cap
+and saying so. It shows how each shipped skill stands in each place and installs
+it in one place or updates every copy; a copy that was changed is left and
+named, and is replaced only on a separate confirmation saying that it is moved
+to a backup first.
+
+A skill other people published is searched, or named as `owner/repo` or an
+address, and read into a **proposal**, which writes nothing. The confirmation
+before installing names the repository and the commit, the place and folder it
+goes to, every file to be written with its size, and each conflict; the whole
+`SKILL.md` can be read from it. **Install** is offered only for a proposal the
+core holds that nothing blocks, and installs exactly that proposal; the page
+cannot edit it. A repository of several skills lists them to choose from.
+Deleting a skill is confirmed with the wording of what is done: a link alone is
+removed, a shipped copy is removed, anything else is moved to a backup. The
+list is read again after anything was changed, or may have been.
+
+On the phone each step is a screen of Settings that Back leaves one at a time:
+the list, one skill's `SKILL.md`, **Get a skill**, and the confirmation of a
+proposal. What is typed to get a skill, and the list as read, are kept while
+those screens are left and returned to, and are dropped when the connection
+changes to another machine. One change is sent at a time: every button that
+changes something waits while one is on its way. A
+result that arrives after the connection was replaced is not shown.
+
+#### MCP servers
+
+The MCP servers page follows [MCP servers](mcp-servers.md#in-the-settings-window).
+It lists the servers kept on the machine with whether each is on, off or waiting
+for confirmation, the agents each is given to and where it connects, and says
+that a change applies to new sessions only. A switch, a delete and the save of
+the form are each one change of the list from the revision last read; the phone
+sends that change and the core makes the whole list, so a list changed elsewhere
+is refused with the fresh list and nothing written.
+
+When the work host asks to confirm what a server runs, the page shows the
+host's review — who provides it, the address or the whole command line, each
+header or variable with how it is given, and the secrets kept — and sends the
+save again only when the user confirms that review, never on its own. Names of
+headers and variables are shown with whether they are set, never their values.
+
+A secret typed on the phone is write-only: it is in the save that carries it and
+nowhere else, and is not kept by the core, shown, logged or put in any answer; a
+field left empty keeps the stored value. Registry search asks nothing for fewer
+than three characters and pages by cursor. Checking a server, and scanning the
+other tools' servers, are done only when the user asks.
+
+On the phone each step is a screen of Settings that Back leaves one at a time:
+the list, the form of one server (new or changed), the review the work host
+asked for, **Registry** and **Other tools**. A form opened from Registry or
+Other tools goes back to it. The list's row shows the server's name, where it
+connects or what it runs, where it came from, and whether it is on, off or
+waiting for confirmation; a switch, **Edit**, **Delete** (confirmed) and, for a
+server the work host can start, **Check** are on it, and a server waiting for
+confirmation has **Review**, which asks the work host to say what it asks to be
+confirmed. The page says who is given servers and that a change applies to
+sessions started afterwards, in the words the core gave, and that a bot's Google
+and Slack connectors are set up in the bot's sheet.
+
+The form is a draft that lives only while its screen or its review is in front:
+leaving it, the page going out of front, a connection to another machine and a
+save that was made or may have been made drop it, and with it every secret typed.
+The draft is kept, secrets included, while the review is shown and when the
+save is refused as changed elsewhere or invalid, so that sending it again or
+confirming needs no retyping; a refusal as changed elsewhere says so beside the
+list it also shows fresh, and what the work host finds wrong with an entry is
+shown beside the form. A secret is typed into a hidden field, is never put in
+saved state, and a stored one shows only as set or not set. The phone gives a
+new server its id when the form opens, so that the review the work host made of
+it and the save it confirms are of the same server.
+
+Registry shows the core's hint below three characters and searches when the
+user submits, or after the typing stops at three or more. A result lists the
+name, description, version and repository, and each way to run it: one with a
+form opens it filled in, and one without is greyed with the reason. **More**
+loads the next page, and an answer to a query since typed over is dropped.
+Other tools lists the servers found there by tool and file, with the files that
+could not be read and the note that not every place was looked in; one opens
+the form filled in with its names and no values.
 
 ## Connection
 
@@ -1137,6 +1241,39 @@ using the same signing key to begin receiving updates.
 - a lost save response or mid-save disconnect preserves the draft and never falsely reports saved
 - a work host that does not explicitly advertise protocol version 55 receives no settings asks and cannot falsely save
 - invalid host settings or invalid field values are rejected without overwriting settings.toml
+- the Skills and MCP servers pages read only when opened or asked, never on resume of another screen
+- a phone disconnected, switched to another machine, or paired with a host that does not advertise 62 or 64 is sent nothing and says why
+- a change whose answer was lost is reported as possibly done and the page reads again, never as saved
+- the skills list gives each skill its origin, description, place and how a delete is worded, and each shipped skill its standing in each place
+- a preview says it was cut at the cap
+- installing and updating shipped skills answers each place, names the copies left because they were changed, and replaces them only when asked to with their places named
+- naming a skill gives a proposal or the skills to choose from, and an install is sent only for a proposal the core holds, confirmed, nothing blocking
+- the confirmation names the repository and commit, the place, every file and every conflict
+- deleting a skill is confirmed with the wording of its origin and refused for one the list does not hold
+- Back leaves a skill's text, Get a skill and a confirmation one screen at a time, and out of Settings returns to the same session, draft and scroll
+- the skills list is grouped by place and narrowed by origin, place and words, and a place with nothing in it says so
+- Install, Update and Update all are offered from what the core says each place can do, and none while a change is on its way or the page is unavailable
+- a copy left because it was changed is replaced only after a yes to the question the core asked, and a no leaves it
+- a change that may have been made is said so, is never shown as done, and reads the list again
+- a result that arrives after the connection was replaced is dropped
+- what was typed to get a skill is kept across its confirmation and back, and a blocked proposal cannot be installed
+- an install is sent only from the confirmation screen's own button, with the proposal it showed
+- the MCP servers list shows names and whether a value is set, never a value
+- a switch, a delete and a form each send one change that the core makes into the whole list from the revision read
+- a stale revision answers with the fresh list and writes nothing
+- a save the host asks to confirm is sent again only with the review it showed, and a confirmation the core does not hold is refused
+- a typed secret is in the save request alone and in no outcome, state or debug print
+- a registry search of fewer than three characters asks nothing, and a page gives each option's draft or why it cannot be added
+- Back leaves the MCP review, the form, Registry and Other tools one screen at a time, and a form opened from Registry or Other tools goes back to it
+- a server's row says whether it is on, off or waiting, and offers Check only for a server the work host can start, and Review only for one that waits
+- a switch the work host asks to confirm shows its review, and nothing is sent again until the review's own Confirm is tapped; Cancel leaves the form as it was
+- the confirmation sends the same change with the secrets typed and exactly the references the review showed
+- a typed secret is dropped when the form is left, when the page goes out of front, when the connection changes and when the save is done or may have been, and is never in saved state or printed
+- a save refused as changed elsewhere keeps the typed form and shows the fresh list; one refused as invalid keeps it and shows what is wrong beside it
+- a new server is given its id by the phone, and the same id is sent by the save and by its confirmation
+- a registry answer for a query typed over is dropped, a query under three characters asks nothing, and More asks with the cursor of the query shown only
+- a template from Registry or Other tools opens a form with names and no values, and a registry option that cannot be added is not opened
+- a second tap on a switch, Delete or Save while one is on its way is held, and an answer after the connection changed is dropped
 - merge readiness is asked only of a work host that explicitly advertises protocol version 58, and an older host is never sent the ask and is said to need an update
 - a refused readiness read says why, and a phone never judges a row itself
 - a readiness read through the paired gateway keeps every field of the host's answer
