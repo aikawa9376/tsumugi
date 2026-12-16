@@ -61,7 +61,9 @@ pub(crate) async fn observe(
             if let Ok(screen) = daemon.visible(terminal).await
                 && !adapter.dialog_open(&screen)
                 && adapter.screen_state(&screen) == Some(State::Working)
-                && let Err(error) = daemon.input(terminal, &[Input::Key(Key::new("Esc"))]).await
+                && let Err(error) = daemon
+                    .input(terminal, &[Input::Key(Key::new("Escape"))])
+                    .await
             {
                 tracing::warn!(%error, "cannot interrupt a session at its usage limit");
             }
