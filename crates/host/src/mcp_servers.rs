@@ -18,7 +18,9 @@ use tsumugi_protocol::{
     McpReviewEntry, McpReviewed, McpServerEdit, McpServerList, McpServerView, McpTarget,
 };
 
+pub(crate) mod launch;
 pub(crate) mod registry;
+pub(crate) mod run;
 
 #[cfg(test)]
 pub(crate) mod fixture;
@@ -369,6 +371,9 @@ pub(crate) fn save(
 pub(crate) struct ResolvedServer {
     pub name: String,
     pub transport: ResolvedTransport,
+    /// The environment variables whose values are taken from the environment
+    /// the server is started in.
+    pub inherited: Vec<String>,
 }
 
 #[derive(Clone, PartialEq, Eq)]
@@ -425,6 +430,7 @@ impl std::fmt::Debug for ResolvedServer {
         f.debug_struct("ResolvedServer")
             .field("name", &self.name)
             .field("transport", &self.transport)
+            .field("inherited", &self.inherited)
             .finish()
     }
 }
@@ -517,6 +523,13 @@ fn resolve(
     Ok(ResolvedServer {
         name: server.name.clone(),
         transport,
+        inherited: server
+            .transport
+            .entries()
+            .iter()
+            .filter(|entry| entry.value == McpValue::Inherit)
+            .map(|entry| entry.name.clone())
+            .collect(),
     })
 }
 

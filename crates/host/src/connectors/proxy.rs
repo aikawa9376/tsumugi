@@ -595,58 +595,23 @@ fn parsed(text: &str) -> Result<Reply, String> {
     }
 }
 
+/// A server on this machine to talk to, for the tests of whatever uses the
+/// proxy.
 #[cfg(test)]
-mod tests {
-    use super::super::approval::Nobody;
-
-    #[test]
-    fn a_call_under_its_own_version_names_that_version_its_method_and_its_tool_in_headers() {
-        let call = r#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"trash_file","arguments":{},"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28"}}}"#;
-        assert_eq!(
-            super::routing(call, Some("2025-06-18")),
-            [
-                "MCP-Protocol-Version: 2026-07-28",
-                "Mcp-Method: tools/call",
-                "Mcp-Name: trash_file"
-            ]
-        );
-        let plain = r#"{"jsonrpc":"2.0","id":2,"method":"tools/list"}"#;
-        assert_eq!(
-            super::routing(plain, Some("2025-06-18")),
-            ["MCP-Protocol-Version: 2025-06-18"]
-        );
-        assert!(super::routing(plain, None).is_empty());
-    }
-    use super::*;
-    use std::io::BufReader;
+pub(crate) mod fake {
+    use std::io::{BufRead, BufReader, Read, Write};
     use std::net::TcpListener;
-    use std::sync::atomic::AtomicUsize;
-    use tsumugi_protocol::ChoiceQuestion;
+    use std::sync::{Arc, Mutex};
 
-    fn proxy<'a>(
-        url: &'a str,
-        token: &'a (dyn Fn() -> Result<String, String> + Sync),
-        approver: &'a dyn Approver,
-    ) -> Proxy<'a> {
-        Proxy::new(
-            url,
-            Box::new(move || {
-                token().map(|token| vec![("Authorization".into(), format!("Bearer {token}"))])
-            }),
-            "Google Workspace (google_drive)",
-            approver,
-            Duration::from_secs(5),
-            crate::connectors::REFUSED,
-        )
-    }
+    use serde_json::Value;
 
     /// What a request of the proxy looked like to the server.
-    struct Seen {
-        head: String,
-        body: String,
+    pub(crate) struct Seen {
+        pub(crate) head: String,
+        pub(crate) body: String,
     }
 
-    fn http(status: &str, headers: &str, body: &str) -> String {
+    pub(crate) fn http(status: &str, headers: &str, body: &str) -> String {
         format!(
             "HTTP/1.1 {status}\r\n{headers}Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
             body.len()
@@ -655,7 +620,7 @@ mod tests {
 
     /// `reply` with the id of the request it answers in place of `"__ID__"`,
     /// as a server answers a call it cannot know the id of beforehand.
-    fn echoing(reply: &str, id: &str) -> String {
+    pub(crate) fn echoing(reply: &str, id: &str) -> String {
         let Some((head, body)) = reply.split_once("\r\n\r\n") else {
             return reply.to_owned();
         };
@@ -675,7 +640,7 @@ mod tests {
 
     /// A server that answers each request with the next of `replies`, one
     /// connection each.
-    fn server(replies: Vec<String>) -> (String, Arc<Mutex<Vec<Seen>>>) {
+    pub(crate) fn server(replies: Vec<String>) -> (String, Arc<Mutex<Vec<Seen>>>) {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let url = format!("http://{}/mcp", listener.local_addr().unwrap());
         let seen = Arc::new(Mutex::new(Vec::new()));
@@ -711,6 +676,52 @@ mod tests {
             }
         });
         (url, seen)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::approval::Nobody;
+
+    #[test]
+    fn a_call_under_its_own_version_names_that_version_its_method_and_its_tool_in_headers() {
+        let call = r#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"trash_file","arguments":{},"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28"}}}"#;
+        assert_eq!(
+            super::routing(call, Some("2025-06-18")),
+            [
+                "MCP-Protocol-Version: 2026-07-28",
+                "Mcp-Method: tools/call",
+                "Mcp-Name: trash_file"
+            ]
+        );
+        let plain = r#"{"jsonrpc":"2.0","id":2,"method":"tools/list"}"#;
+        assert_eq!(
+            super::routing(plain, Some("2025-06-18")),
+            ["MCP-Protocol-Version: 2025-06-18"]
+        );
+        assert!(super::routing(plain, None).is_empty());
+    }
+    use super::fake::*;
+    use super::*;
+    use std::io::BufReader;
+    use std::sync::atomic::AtomicUsize;
+    use tsumugi_protocol::ChoiceQuestion;
+
+    fn proxy<'a>(
+        url: &'a str,
+        token: &'a (dyn Fn() -> Result<String, String> + Sync),
+        approver: &'a dyn Approver,
+    ) -> Proxy<'a> {
+        Proxy::new(
+            url,
+            Box::new(move || {
+                token().map(|token| vec![("Authorization".into(), format!("Bearer {token}"))])
+            }),
+            "Google Workspace (google_drive)",
+            approver,
+            Duration::from_secs(5),
+            crate::connectors::REFUSED,
+        )
     }
 
     /// The lines `pump` writes for `lines`, which it is given one at a time

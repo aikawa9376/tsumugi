@@ -119,6 +119,7 @@ pub use daemon::cli as daemon_cli;
 pub use gate_cli::cli as gate_cli;
 pub use issue_cli::cli as issue_cli;
 pub use kept::{KEEP, keep};
+pub use mcp_servers::run::cli as mcp_server_cli;
 pub use ports::cli as ports_cli;
 pub use project_cli::cli as project_cli;
 pub use schedule_cli::cli as schedule_cli;

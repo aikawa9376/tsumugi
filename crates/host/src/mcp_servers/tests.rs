@@ -759,6 +759,7 @@ fn the_debug_print_of_a_launch_names_the_variables_and_hides_every_value() {
             args: vec![SENTINEL.into()],
             env: vec![("API_KEY".into(), SENTINEL.into())],
         },
+        inherited: vec![],
     };
     let text = format!("{server:?}");
     assert!(text.contains("API_KEY") && text.contains("files"));
@@ -769,6 +770,7 @@ fn the_debug_print_of_a_launch_names_the_variables_and_hides_every_value() {
             url: "https://example.com".into(),
             headers: vec![("Authorization".into(), SENTINEL.into())],
         },
+        inherited: vec![],
     };
     assert!(!format!("{server:?}").contains(SENTINEL));
 }

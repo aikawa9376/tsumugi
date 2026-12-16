@@ -12,8 +12,8 @@ use serde_json::json;
 use sha2::{Digest, Sha256};
 use tsumugi_model::connector::{self, Connector, REDIRECT_URI, Server};
 
-mod approval;
-mod proxy;
+pub(crate) mod approval;
+pub(crate) mod proxy;
 
 /// How long before its end an access token is renewed, in milliseconds.
 const RENEW_BEFORE_MS: u64 = 60_000;
@@ -324,7 +324,7 @@ fn servers_of(ids: &[String]) -> impl Iterator<Item = (&'static Connector, &'sta
 /// How long an agent that allows it lets a connector's tool call take, in
 /// seconds: a call that waits for the user's approval lasts as long as they
 /// take to answer.
-const TOOL_SECONDS: u64 = 900;
+pub(crate) const TOOL_SECONDS: u64 = 900;
 
 /// How much sooner than the agent's limit the proxy gives up on an approval,
 /// so the agent is given a result and not a timeout.
