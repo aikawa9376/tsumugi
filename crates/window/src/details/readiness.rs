@@ -309,11 +309,12 @@ fn overlap_diff(environment: &EnvironmentId, side: &TaskOverlapSide) -> Msg {
 }
 
 fn glyph(tone: CheckTone) -> Element {
-    let (tone, icon) = match tone {
-        CheckTone::Blocker => ("fail", Icon::X),
-        CheckTone::Warning => ("wait", Icon::AlertTriangle),
-        CheckTone::Okay => ("done", Icon::Check),
+    let icon = match tone {
+        CheckTone::Blocker => Icon::X,
+        CheckTone::Warning => Icon::AlertTriangle,
+        CheckTone::Okay => Icon::Check,
     };
+    let tone = tsumugi_core::tone::readiness(tone).class();
     rsx! { span { class: "state-glyph {tone}", "aria-hidden": "true", IconView { icon, size: 14 } } }
 }
 

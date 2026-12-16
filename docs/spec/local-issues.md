@@ -420,6 +420,7 @@ ends, but is itself never made to wait for a request already at work there.
 - A queued, a starting and a running issue each have a mark of their own, and
   all three are marked blue as a session at work is.
 - A task is marked waiting only while its leader waits on you.
+- A local issue's state, an attempt's and its priority are drawn in the tones of [state tones](sessions.md#state-tones), the issue's with the work it left unmerged beside how it ended.
 - A task that ended keeps the mark of how it ended, whatever worktrees it left.
 - A local issue's row says it is local only beside GitHub's issues, and a
   task's row marks the bot that leads it.

@@ -475,34 +475,27 @@ fn status_letter(status: &str) -> &'static str {
 }
 
 fn outcome_glyph(outcome: Outcome) -> (&'static str, Icon) {
-    match outcome {
-        Outcome::Failed => ("fail", Icon::X),
-        Outcome::Pending => ("run", Icon::Loader),
-        Outcome::Passed => ("done", Icon::Check),
-        Outcome::Skipped => ("idle", Icon::SquareMinus),
-    }
+    let icon = match outcome {
+        Outcome::Failed => Icon::X,
+        Outcome::Pending => Icon::Loader,
+        Outcome::Passed => Icon::Check,
+        Outcome::Skipped => Icon::SquareMinus,
+    };
+    (tsumugi_core::tone::check(outcome).class(), icon)
 }
 
 /// How `item` stands, in a word, with the tone of its badge.
 fn state(item: &Item) -> (&'static str, &'static str) {
     let stage = item.pull_stage(PullState::Open).unwrap_or(PullStage::Open);
-    let tone = match stage {
-        PullStage::Draft | PullStage::Closed => "idle",
-        PullStage::ReviewRequested => "wait",
-        PullStage::ChangesRequested => "fail",
-        PullStage::Approved | PullStage::Merged => "done",
-        PullStage::Open => "run",
-    };
-    (tsumugi_core::pull_change::stage_label(stage), tone)
+    (
+        tsumugi_core::pull_change::stage_label(stage),
+        tsumugi_core::tone::pull_stage(stage).class(),
+    )
 }
 
 fn review(review: Option<Review>) -> (&'static str, &'static str) {
-    match review {
-        Some(Review::Approved) => ("Approved", "done"),
-        Some(Review::ChangesRequested) => ("Changes requested", "fail"),
-        Some(Review::Required) => ("Review required", "wait"),
-        None => ("Awaiting review", "idle"),
-    }
+    let (word, tone) = tsumugi_core::tone::review(review);
+    (word, tone.class())
 }
 
 fn files(n: u64) -> String {

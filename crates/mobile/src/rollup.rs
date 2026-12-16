@@ -256,7 +256,7 @@ mod tests {
                 ("running", true),
                 ("awaiting you", true),
                 ("blocked", true),
-                ("waiting", false),
+                ("not started", false),
                 ("done", false),
                 ("failed", false),
             ]

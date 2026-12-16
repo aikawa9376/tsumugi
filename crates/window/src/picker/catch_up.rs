@@ -222,37 +222,56 @@ fn Activity(event: ActivityEvent, target: Option<Destination>, selected: bool) -
     };
     let mut freshness = None;
     let mut ended_since_fetch = false;
+    // Each state is its word and the class it is drawn in.
+    let idle = |word| (word, "idle");
+    let issue_state = |state: tsumugi_model::LocalIssueState| {
+        (
+            state.word(),
+            tsumugi_core::tone::local_issue_state(state).class(),
+        )
+    };
+    let stage = |stage| {
+        (
+            tsumugi_core::pull_change::stage_label(stage),
+            tsumugi_core::tone::pull_stage(stage).class(),
+        )
+    };
     let (title, before, now) = if let Some(issue) = event.issue {
         (
             format!("#{} {}", issue.number, issue.title),
-            issue.state_at_event.word(),
-            issue.current_state.map_or("removed", |state| state.word()),
+            issue_state(issue.state_at_event),
+            issue.current_state.map_or(idle("removed"), issue_state),
         )
     } else if let Some(session) = event.session {
         ended_since_fetch = target.is_none() && session.current_state.is_some();
         (
             session.name,
-            "failed",
+            ("failed", "fail"),
             session
                 .current_state
                 .as_ref()
-                .map_or("ended", |state| state.word()),
+                .map_or(idle("ended"), |state| {
+                    let standing = tsumugi_core::standing::of_state(state);
+                    (standing.word, standing.tone.class())
+                }),
         )
     } else if let Some(pull) = event.pull {
-        use tsumugi_core::pull_change::stage_label;
         freshness = Some(pull.freshness);
         (
             format!("{}#{} {}", pull.key.repository, pull.key.number, pull.title),
-            stage_label(pull.stage_at_event),
-            pull.current_stage.map_or("unknown", stage_label),
+            stage(pull.stage_at_event),
+            pull.current_stage.map_or(idle("unknown"), stage),
         )
     } else {
-        (kind.into(), "unknown", "unknown")
+        (kind.into(), idle("unknown"), idle("unknown"))
     };
     let details = rsx! {
         span { class: "list-row-name",
             "{title}"
-            span { class: "catch-up-detail", "{kind} · " When { at: event.at_ms } " · Then {before} · At fetch {now}"
+            span { class: "catch-up-detail", "{kind} · " When { at: event.at_ms } " · Then "
+                span { class: "tone-text {before.1}", "{before.0}" }
+                " · At fetch "
+                span { class: "tone-text {now.1}", "{now.0}" }
                 if ended_since_fetch { " · Session unavailable" }
             }
             if let Some(freshness) = freshness {

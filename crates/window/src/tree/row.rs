@@ -19,7 +19,7 @@ use crate::bridge::AppCtx;
 use crate::completion::Completions;
 use crate::components::{
     AgentBadge, DraftMark, FileLook, FileRow, IconButton, ListRow, PlaceMark, SessionMark,
-    StateGlyph, TerminalMark, glyph, runs_of, session_mark, standing_glyph,
+    StateGlyph, TerminalMark, glyph, glyph_class, runs_of, session_mark, standing_glyph,
 };
 use crate::content::Tab;
 use crate::files;
@@ -300,26 +300,33 @@ fn number_tag(item: &Item, tasks: &[LocalIssue]) -> Option<String> {
     tasks.iter().find(|issue| &issue.id == id)?.tag()
 }
 
-/// The status mark used by task and issue rows, in the session palette.
+/// The status mark used by task and issue rows: the icon of the state, in the
+/// tone core gives it.
 fn issue_glyph(state: tsumugi_model::LocalIssueState) -> Glyph {
     use tsumugi_model::LocalIssueState as State;
-    match state {
-        State::Open => ("state-glyph idle", Icon::Circle, state.word()),
-        State::Queued => ("state-glyph run", Icon::Clock, state.word()),
-        State::Starting | State::Running => ("state-glyph run", Icon::Loader, state.word()),
-        State::Waiting => ("state-glyph wait", Icon::Bell, state.word()),
-        State::Done => ("state-glyph done", Icon::Check, state.word()),
-        State::Failed => ("state-glyph fail", Icon::AlertTriangle, state.word()),
-        State::Closed | State::Cancelled => ("state-glyph idle", Icon::PlayerStop, state.word()),
-    }
+    let icon = match state {
+        State::Open => Icon::Circle,
+        State::Queued => Icon::Clock,
+        State::Starting | State::Running => Icon::Loader,
+        State::Waiting => Icon::Bell,
+        State::Done => Icon::Check,
+        State::Failed => Icon::AlertTriangle,
+        State::Closed | State::Cancelled => Icon::PlayerStop,
+    };
+    (
+        glyph_class(tsumugi_core::tone::local_issue_state(state)),
+        icon,
+        state.word(),
+    )
 }
 
 fn checks_glyph(standing: Standing) -> (&'static str, Icon, &'static str) {
-    match standing {
-        Standing::Passed => ("state-glyph done", Icon::Check, "Every check passed"),
-        Standing::Failed => ("state-glyph fail", Icon::X, "A check failed"),
-        Standing::Pending => ("state-glyph run", Icon::Loader, "Checks are running"),
-    }
+    let (icon, tip) = match standing {
+        Standing::Passed => (Icon::Check, "Every check passed"),
+        Standing::Failed => (Icon::X, "A check failed"),
+        Standing::Pending => (Icon::Loader, "Checks are running"),
+    };
+    (glyph_class(tsumugi_core::tone::checks(standing)), icon, tip)
 }
 
 /// The label of the agent a session's row runs, and the profile it started
@@ -1157,14 +1164,16 @@ pub(crate) fn TreeRow(
                         let text = tsumugi_core::tree::nav::status_toggled(&app.tree.read().filter, status);
                         app.dispatch(Msg::TreeFilter(text));
                     },
-                    "{status.label()}"
+                    "{tsumugi_core::tone::worktree_status_word(status)}"
                 }
             }
             if !meta.is_empty() {
                 span { class: "list-row-meta", "{meta}" }
             }
             if let Some(stage) = pull_stage {
-                span { class: "pull-stage", "{tsumugi_core::pull_change::stage_label(stage)}" }
+                span { class: "pull-stage {tsumugi_core::tone::pull_stage(stage).class()}",
+                    "{tsumugi_core::pull_change::stage_label(stage)}"
+                }
             }
             if let Some(mark) = review_comments {
                 span { class: "pull-stage", "{mark}" }
@@ -1318,16 +1327,12 @@ pub(crate) fn WaitingRow(environment: EnvironmentId, waiting: InboxItem, on: Row
     }
 }
 
-/// The classes of a status chip, each spelled out so the stylesheet test can
-/// see that a source writes them.
-fn status_class(status: tsumugi_model::WorktreeStatus) -> &'static str {
-    use tsumugi_model::WorktreeStatus::*;
-    match status {
-        Todo => "standing-pill status-todo",
-        InProgress => "standing-pill status-in-progress",
-        InReview => "standing-pill status-in-review",
-        Completed => "standing-pill status-completed",
-    }
+/// The classes of a status chip: the soft pill, in the tone of the status.
+fn status_class(status: tsumugi_model::WorktreeStatus) -> String {
+    format!(
+        "standing-pill status-chip {}",
+        tsumugi_core::tone::worktree_status(status).class()
+    )
 }
 
 /// The part of `tree`, of the environment keeping the projects, the
@@ -1366,6 +1371,30 @@ mod tests {
     use tsumugi_model::testing::{session, tree};
 
     use super::*;
+
+    #[test]
+    fn a_status_chip_is_the_soft_pill_in_the_tone_of_the_status() {
+        use tsumugi_model::WorktreeStatus::*;
+        for (status, class) in [
+            (Todo, "standing-pill status-chip idle"),
+            (InProgress, "standing-pill status-chip run"),
+            (InReview, "standing-pill status-chip wait"),
+            (Completed, "standing-pill status-chip done"),
+        ] {
+            assert_eq!(status_class(status), class, "{status:?}");
+        }
+    }
+
+    #[test]
+    fn a_check_mark_is_drawn_in_the_tone_of_how_the_checks_stand() {
+        for (standing, class) in [
+            (Standing::Passed, "state-glyph done"),
+            (Standing::Failed, "state-glyph fail"),
+            (Standing::Pending, "state-glyph run"),
+        ] {
+            assert_eq!(checks_glyph(standing).0, class);
+        }
+    }
     use crate::shell::status_bar::mode_tip;
 
     #[test]

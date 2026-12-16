@@ -52,23 +52,12 @@ pub fn status_label(status: Status) -> &'static str {
 
 /// The tone a status is drawn in, as a session's state is.
 pub fn status_tone(status: Status) -> &'static str {
-    match status {
-        Status::Pending => "idle",
-        Status::InProgress => "run",
-        Status::Completed => "done",
-        Status::Blocked => "fail",
-    }
+    crate::tone::task_status(status).class()
 }
 
 /// The tone a node's standing is drawn in, as a session's state is.
 pub fn standing_tone(standing: Standing) -> &'static str {
-    match standing {
-        Standing::Running => "run",
-        Standing::AwaitingUser => "wait",
-        Standing::Blocked | Standing::Failed => "fail",
-        Standing::Waiting => "idle",
-        Standing::Done => "done",
-    }
+    crate::tone::rollup(standing).class()
 }
 
 /// A tree's card, heading its tasks.
@@ -316,7 +305,7 @@ impl CutLine {
     }
 }
 
-/// Whether a node starts folded: a finished or waiting one does, and one that
+/// Whether a node starts folded: a finished or not started one does, and one that
 /// runs, is blocked or awaits the user does not.
 fn folded_at_first(standing: Standing) -> bool {
     !standing.is_active()
@@ -601,7 +590,7 @@ mod tests {
                 "  AWAITING YOU-KID",
                 "BLOCKED",
                 "  BLOCKED-KID",
-                "WAITING +",
+                "NOT STARTED +",
                 "DONE +",
                 "FAILED +",
             ]
@@ -660,7 +649,7 @@ mod tests {
             ]
         );
         assert_eq!(bar.progress, Some(50));
-        assert_eq!(bar.line(), "1 running · 1 waiting · 1 done");
+        assert_eq!(bar.line(), "1 running · 1 not started · 1 done");
     }
 
     #[test]

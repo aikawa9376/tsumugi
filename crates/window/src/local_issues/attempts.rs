@@ -184,6 +184,7 @@ fn AttemptRow(
 ) -> Element {
     let app = use_context::<AppCtx>();
     let state = attempt.state.word();
+    let tone = tsumugi_core::tone::local_issue_state(attempt.state).class();
     let number = attempt.number;
     let change = tsumugi_core::attempts::change(&environment, &attempt);
     let tried = {
@@ -205,7 +206,7 @@ fn AttemptRow(
                     disabled: no_worktree,
                     onchange: move |e| onchoose.call((number, e.checked())) }
                 span { class: "local-issue-attempt-name", "#{number} {tried}" }
-                span { class: "local-issue-state {state}", "{state}" }
+                span { class: "local-issue-state {tone}", "{state}" }
             }
             if let Some(path) = &worktree { div { class: "local-issue-directory", "{path.display()}" } }
             if let Some(text) = &attempt.error { p { class: "adding-error", "{text}" } }

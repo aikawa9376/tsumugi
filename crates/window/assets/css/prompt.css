@@ -27,12 +27,6 @@
 .mode-chip.normal { background: var(--run-tint); color: var(--run); }
 .mode-chip.pass { background: var(--wait-tint); color: var(--wait); }
 .mode-chip.cmd { background: var(--coord-tint); color: var(--coord); }
-.state-badge { display: inline-flex; align-items: center; height: 24px; padding: 0 7px; border-radius: 9px; font-size: var(--ui-font-small); font-weight: 500; background: color-mix(in srgb, currentColor 14%, transparent); }
-.state-badge.wait { color: var(--wait); }
-.state-badge.run { color: var(--run); }
-.state-badge.done { color: var(--done); }
-.state-badge.idle { color: var(--text-2); }
-.state-badge.fail { color: var(--fail); }
 .prompt-grid { position: relative; padding: 10px 14px 4px; }
 .draft-mark { color: var(--coord); font-size: var(--ui-font-caption); flex: none; }
 .prompt.answering { border-color: var(--wait); }

@@ -86,9 +86,9 @@ details[open]>summary>.conversation-icon:last-child{transform:rotate(90deg)}
 @keyframes conversation-spin{to{transform:rotate(360deg)}}
 
 .conversation-question{margin:0 0 16px;padding:12px 14px;border:1px solid var(--borderColor-default);border-radius:10px;font-size:.8125rem}
-.conversation-question.waiting{border-color:var(--fgColor-accent,#0969da);box-shadow:0 0 0 1px var(--fgColor-accent,#0969da) inset}
+.conversation-question.waiting{border-color:var(--fgColor-attention,#9a6700);box-shadow:0 0 0 1px var(--fgColor-attention,#9a6700) inset}
 .conversation-question>header{display:flex;align-items:center;gap:8px;margin-bottom:8px;color:var(--fgColor-muted);font-weight:600}
-.conversation-question.waiting>header,.conversation-question.waiting>header .conversation-icon{color:var(--fgColor-accent,#0969da)}
+.conversation-question.waiting>header,.conversation-question.waiting>header .conversation-icon{color:var(--fgColor-attention,#9a6700)}
 .conversation-question-one+.conversation-question-one{margin-top:12px;padding-top:12px;border-top:1px solid var(--borderColor-default)}
 .conversation-question-header{display:inline-block;margin-bottom:4px;padding:0 8px;border-radius:999px;background:var(--bgColor-muted);color:var(--fgColor-muted);font-size:.75rem}
 .conversation-question-text{margin:0 0 8px!important;font-size:.875rem;font-weight:600}

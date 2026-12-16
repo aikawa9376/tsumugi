@@ -47,7 +47,8 @@ is of a machine, anywhere, where it is of the machine of the row
 described or else of the one shown; and a pull request or issue where a
 window or such a row is described.
 
-- **session** — the session's name, its state, the latest model, when it
+- **session** — the session's name, its state as the tree marks it
+  ([state tones](sessions.md#state-tones)), the latest model, when it
   started and how long ago it last took input. A session waiting on the user
   or failed shows, beside its state, what its program said of why. Input
   sent through Tsumugi includes answers to approvals and choices; its latest
@@ -538,7 +539,7 @@ rollup of the work below it, so that the user need not open each one to see how
 it stands. It lists the sessions it opened and the tasks it queued, each with
 the sessions and tasks below it in turn: a task queued by a bot's Home Chat is
 below that bot's current Home Chat whichever session queued it, and shows its
-leader's session once it has one, and as a waiting task until then. A task
+leader's session once it has one, and as a task not started until then. A task
 marked done or closed leaves the rollup, and so does a session that ended; a
 task that failed or was cancelled stays.
 While its issue runs, a task stands running though its leader's turn has ended,
@@ -548,7 +549,7 @@ four levels, and of the finished children of one node only the eight newest are
 listed, the rest said by a count. A session with nothing below it has no
 rollup, and its Timeline is as before.
 
-A summary bar on top counts the nodes that are running, done, waiting,
+A summary bar on top counts the nodes that are running, done, not started,
 blocked, failed and awaiting the user, over everything listed below the
 session and the finished nodes left out of the list, and leaves out what is
 zero. It also shows the share of the work completed, with a bar: the average of
@@ -562,7 +563,7 @@ session's its name. How a node stands is one of:
 - awaiting the user: its session waits for an answer, or ended its turn waiting
   for the user's reply
 - blocked: its agent marked a task of its own blocked
-- waiting: a task not started yet, queued or open, or kept back by those it
+- not started: a task not started yet, queued or open, or kept back by those it
   follows
 - done: it ended well, or its agent recorded all its tasks completed
 - failed: it failed, was cancelled or was closed unfinished
@@ -606,7 +607,7 @@ completed; and not started otherwise.
 - the timeline settled by a report counts the followed tree and the agent's own tasks alike
 - a session's rollup holds the sessions it opened and the tasks it queued, each with what is below it
 - a task queued by a bot's Home Chat that ended is below the bot's current Home Chat
-- a task not yet led is a waiting node of its own, with no session
+- a task not yet led is a not started node of its own, with no session
 - a session reached twice, or by a cycle, is listed once
 - the rollup stops four levels down
 - only the eight newest finished children of a node are listed, the rest counted in the node
@@ -618,7 +619,9 @@ completed; and not started otherwise.
 - the rollup is built again only when a journal, a session, a task or a standing below changed
 - a rollup that comes out as it was is not sent again
 - a running, blocked or awaiting node starts unfolded, and a done or failed one folded
-- a card opens the session it stands for, and a waiting task opens nothing
+- a card opens the session it stands for, and a task not started opens nothing
+- a node, a task and a pull request are drawn in the tones of [state tones](sessions.md#state-tones), and a node not started is idle, not the wait of a session waiting on you
+- the session's state in the overview is worded and toned as the session's row in the tree is
 
 ## In a git repository
 

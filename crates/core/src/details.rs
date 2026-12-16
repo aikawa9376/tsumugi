@@ -13,6 +13,8 @@ use tsumugi_model::{Session, State};
 use tsumugi_model::repository::{Change, Commit, DiffLine, Head, Operation, Rev, Spot};
 use tsumugi_protocol::RepositoryRead;
 
+use crate::standing::{self, Replies};
+
 pub use tsumugi_model::Note;
 
 mod commits;
@@ -62,28 +64,20 @@ impl Fact {
 }
 
 /// What the overview's head says of how the session `s` stands now, at
-/// `now_ms` since the Unix epoch.
+/// `now_ms` since the Unix epoch, as the tree marks it: `replies` says
+/// which of the sessions whose turn ended wait for the user's reply.
 pub fn overview_facts(
     s: &Session,
     stats: &tsumugi_model::ConversationStats,
     last_input_ms: Option<u64>,
     now_ms: u64,
+    replies: Replies,
 ) -> Vec<Fact> {
     let mut out = Vec::new();
     if let Some(model) = &stats.model {
         out.push(Fact::plain("Model", model.clone()));
     }
-    let (state, tone) = match s.rest {
-        Some(rest) => (rest.word().to_owned(), "idle"),
-        None => match &s.state {
-            State::Waiting(_) => (s.state.word().into(), "wait"),
-            other @ (State::Working | State::Background) => (other.word().into(), "run"),
-            State::Done => ("done".into(), "done"),
-            State::Failed => ("failed".into(), "fail"),
-            State::Awaiting => (State::Awaiting.word().into(), "idle"),
-            other @ (State::Starting | State::Idle) => (other.word().into(), "idle"),
-        },
-    };
+    let standing = standing::of(s, replies);
     // What a program says while it works or once it is done tends to be its
     // session's name, which the details already lead with.
     let note = match (&s.state, &s.status_message) {
@@ -94,8 +88,8 @@ pub fn overview_facts(
     };
     out.push(Fact {
         label: "State",
-        value: state,
-        tone: Some(tone),
+        value: standing.word.to_owned(),
+        tone: Some(standing.tone.class()),
         note,
     });
     if let Some(started) = s.started_ms {
@@ -157,9 +151,10 @@ pub fn head_facts(
     stats: &tsumugi_model::ConversationStats,
     last_input_ms: Option<u64>,
     now_ms: u64,
+    replies: Replies,
     place: &Place,
 ) -> Vec<Fact> {
-    let mut out = overview_facts(s, stats, last_input_ms, now_ms);
+    let mut out = overview_facts(s, stats, last_input_ms, now_ms, replies);
     if let Some(operation) = place.operation {
         let at = out
             .iter()
@@ -1981,7 +1976,7 @@ mod tests {
     fn the_last_input_is_the_latest_user_operation() {
         let s = session("s").build();
         let input = |last: Option<u64>, stats: &tsumugi_model::ConversationStats, now| {
-            overview_facts(&s, stats, last, now)
+            overview_facts(&s, stats, last, now, None)
                 .into_iter()
                 .find(|f| f.label == "Last input")
                 .map(|f| f.value)
@@ -2136,7 +2131,7 @@ mod tests {
             .started_ms(1_000_000)
             .build();
         let now = 1_000_000 + 12 * 60_000 + 5_000;
-        let got = overview_facts(&s, &stats(), Some(now - 12_000), now);
+        let got = overview_facts(&s, &stats(), Some(now - 12_000), now, None);
         assert_eq!(labels(&got), ["Model", "State", "Started", "Last input"]);
         assert_eq!(got[0].value, "model-name");
         assert_eq!(got[0].tone, None);
@@ -2146,40 +2141,64 @@ mod tests {
     }
 
     #[test]
-    fn the_state_badge_is_coloured_by_how_the_session_stands() {
-        let tone = |state: State| {
+    fn the_state_badge_is_worded_and_coloured_as_the_tree_marks_the_session() {
+        let badge = |state: State, replies: Replies| {
             let s = session("s").state(state).build();
-            let got = overview_facts(&s, &tsumugi_model::ConversationStats::default(), None, 0);
+            let got = overview_facts(
+                &s,
+                &tsumugi_model::ConversationStats::default(),
+                None,
+                0,
+                replies,
+            );
             (got[0].value.clone(), got[0].tone)
         };
+        let word = |word: &str, tone| (word.to_string(), Some(tone));
         assert_eq!(
-            tone(State::Waiting(Wait::Permission)),
-            ("waiting".to_string(), Some("wait"))
+            badge(State::Waiting(Wait::Permission), None),
+            word("waiting", "wait")
         );
-        assert_eq!(
-            tone(State::Awaiting),
-            ("awaiting".to_string(), Some("idle"))
-        );
-        assert_eq!(
-            tone(State::Starting),
-            ("starting".to_string(), Some("idle"))
-        );
-        assert_eq!(tone(State::Working), ("working".to_string(), Some("run")));
-        assert_eq!(
-            tone(State::Background),
-            ("background".to_string(), Some("run"))
-        );
-        assert_eq!(tone(State::Idle), ("idle".to_string(), Some("idle")));
-        assert_eq!(tone(State::Done), ("done".to_string(), Some("done")));
-        assert_eq!(tone(State::Failed), ("failed".to_string(), Some("fail")));
+        assert_eq!(badge(State::Awaiting, None), word("idle", "idle"));
+        assert_eq!(badge(State::Starting, None), word("starting", "run"));
+        assert_eq!(badge(State::Working, None), word("working", "run"));
+        assert_eq!(badge(State::Background, None), word("background", "run"));
+        assert_eq!(badge(State::Idle, None), word("idle", "idle"));
+        assert_eq!(badge(State::Failed, None), word("failed", "fail"));
+    }
+
+    #[test]
+    fn a_turn_that_ended_is_amber_while_it_waits_for_your_reply_and_idle_with_a_report() {
+        let badge = |replies: Replies| {
+            let s = session("s").state(State::Done).build();
+            let got = overview_facts(
+                &s,
+                &tsumugi_model::ConversationStats::default(),
+                None,
+                0,
+                replies,
+            );
+            (got[0].value.clone(), got[0].tone)
+        };
+        let asking: std::collections::BTreeSet<String> = ["s".to_owned()].into();
+        let none = std::collections::BTreeSet::new();
+        let word = |word: &str, tone| (word.to_string(), Some(tone));
+        assert_eq!(badge(Some(&asking)), word("waiting", "wait"));
+        assert_eq!(badge(None), word("waiting", "wait"));
+        assert_eq!(badge(Some(&none)), word("idle", "idle"));
     }
 
     #[test]
     fn what_a_waiting_or_failed_program_says_follows_its_state_outside_the_badge() {
         let state = |state: State| {
             let s = session("s").state(state).says("Bash(rm -rf build)").build();
-            let fact =
-                overview_facts(&s, &tsumugi_model::ConversationStats::default(), None, 0).remove(0);
+            let fact = overview_facts(
+                &s,
+                &tsumugi_model::ConversationStats::default(),
+                None,
+                0,
+                None,
+            )
+            .remove(0);
             (fact.value, fact.note)
         };
         let said = Some("Bash(rm -rf build)".to_string());
@@ -2192,20 +2211,26 @@ mod tests {
         );
         assert_eq!(state(State::Failed), ("failed".to_string(), said));
         assert_eq!(state(State::Working), ("working".to_string(), None));
-        assert_eq!(state(State::Done), ("done".to_string(), None));
+        assert_eq!(state(State::Idle), ("idle".to_string(), None));
     }
 
     #[test]
     fn the_overview_uses_the_same_rest_word_as_session_rows() {
-        for (rest, word) in [
-            (tsumugi_model::Rest::Exited, "exited"),
-            (tsumugi_model::Rest::Hibernated, "hibernated"),
+        for (rest, word, tone) in [
+            (tsumugi_model::Rest::Exited, "exited", "fail"),
+            (tsumugi_model::Rest::Hibernated, "hibernated", "idle"),
         ] {
             let s = session("s").rest(rest).state(State::Idle).build();
-            let fact =
-                overview_facts(&s, &tsumugi_model::ConversationStats::default(), None, 0).remove(0);
+            let fact = overview_facts(
+                &s,
+                &tsumugi_model::ConversationStats::default(),
+                None,
+                0,
+                None,
+            )
+            .remove(0);
             assert_eq!(fact.value, word);
-            assert_eq!(fact.tone, Some("idle"));
+            assert_eq!(fact.tone, Some(tone));
         }
     }
 
@@ -2216,7 +2241,13 @@ mod tests {
             .permissions(tsumugi_model::AgentPermissions::ReadOnly)
             .state(State::Idle)
             .build();
-        let got = overview_facts(&s, &tsumugi_model::ConversationStats::default(), None, 0);
+        let got = overview_facts(
+            &s,
+            &tsumugi_model::ConversationStats::default(),
+            None,
+            0,
+            None,
+        );
         assert_eq!(labels(&got), ["State"]);
     }
 
@@ -2237,6 +2268,7 @@ mod tests {
             &tsumugi_model::ConversationStats::default(),
             None,
             0,
+            None,
             place,
         )
         .into_iter()
@@ -2340,6 +2372,7 @@ mod tests {
             &tsumugi_model::ConversationStats::default(),
             None,
             0,
+            None,
             &place,
         );
         assert_eq!(labels(&got), ["State", "Git", "Branch", "Checkout"]);

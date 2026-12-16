@@ -54,7 +54,8 @@ shows its start screen, from which a Home Chat is started
 The rows of a project's tasks and issues keep the title first. How the work
 stands is the mark before the number, told by its shape and colour (open,
 queued, starting or running, waiting, done, failed, closed) and in words by
-its tip, never as words in the row. A task is marked waiting, amber, only
+its tip, never as words in the row; the colours are those of
+[state tones](sessions.md#state-tones). A task is marked waiting, amber, only
 while its leader waits on you; one that ended keeps the mark of how it ended
 whatever it left behind. What follows the title is a few small
 marks that give way before the title does: a priority that is not normal, up

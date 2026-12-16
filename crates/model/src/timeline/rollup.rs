@@ -64,7 +64,7 @@ impl Standing {
             Standing::Running => "running",
             Standing::AwaitingUser => "awaiting you",
             Standing::Blocked => "blocked",
-            Standing::Waiting => "waiting",
+            Standing::Waiting => "not started",
             Standing::Done => "done",
             Standing::Failed => "failed",
         }
