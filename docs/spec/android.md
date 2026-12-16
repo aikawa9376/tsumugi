@@ -338,6 +338,17 @@ message, you can review the conversation and explicitly allow another send.
 If preparing an image or uploading it fails, the app shows the error. An
 upload failure leaves the prompt unsent and its draft available to retry.
 
+### Pausing a session and its console
+
+With a work machine that speaks [work protocol 69](work-protocol.md#pausing-a-session-and-reading-its-console),
+a session that is working can be paused from the phone, and the screen of its
+console can be read when the conversation does not show why it stands still.
+Pausing sends the agent's own key for stopping its turn, never `Ctrl+C`. The
+console is read only while it is shown and the phone is connected, and is never
+read again on its own while the app is away or the user is on another screen;
+what it shows is the console's own size, so the window's view is never
+changed. A work machine too old for either says so and sends nothing.
+
 ### Editing attached images
 
 Tap an image in a message or issue draft to open its annotation editor. Draw

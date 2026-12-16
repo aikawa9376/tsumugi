@@ -759,3 +759,42 @@ not refused.
 - a worker tier's effort is shown, saved, and refused for a model that does not take it
 - a Claude profile's effort set from the phone is saved, cleared by an empty one, and kept by a patch that names none
 - saving a bot from the phone sends its effort, and clearing it is sent as a clearing
+
+## Pausing a session and reading its console
+
+Work protocol 69 lets a phone pause a working session and look at the screen
+of its agent's console when the conversation does not say why it stands still.
+Because 67 is held for another change, a phone uses these asks only with a host
+that advertised version 69 in `Hello.speaks` and negotiated it or newer; to any
+other it sends nothing and says that the work machine is too old.
+
+Three asks are added. None is a mutation: each acts on the console now, so it
+is not kept in the journal and a lost answer is never replayed.
+
+- **Interrupt** names a session. The host sends the agent's own key for
+  stopping its turn, which is `Esc` for Claude Code, Codex, Antigravity,
+  OpenCode and Pi. It never sends `Ctrl+C`, which can end the agent. Cursor
+  takes `Ctrl+C` for it and a program of any other kind has no key known to be
+  safe, so those are refused. The host interrupts only a session that is
+  working and at no rest, and refuses one that waits on a dialog, which the key
+  would answer.
+- **Read the screen** names a session and answers the rows of its console as
+  they are drawn now, each with its styles as escape sequences, and when the
+  host read them. The size of the console is never changed, so the window's
+  own view of it stays as it was; a phone reads the rows as they are.
+- **Send keys** names a session and keys from a closed set: `Esc`, `Up`,
+  `Down`, `Left`, `Right`, `Tab`, `Enter` and `Ctrl+C`, a few at a time. They
+  are sent in order as typed keys, never as text.
+
+The host refuses all three for a session it does not know and for one at
+rest, and the answer says why. An interrupt that reached the console is
+answered done; one the console may not have taken is answered unconfirmed.
+
+### Tests
+
+- every ask and answer round-trips, none is a mutation, and no tag collides with a field name
+- a phone sends none of the asks to a host that did not advertise version 69
+- the interrupt key is `Esc` for the agents that take it, and none for Cursor and any other program
+- an interrupt is refused for a session that is not working, one at rest, one waiting on a dialog and one that does not exist
+- reading the screen of a session at rest or unknown is refused, and sends nothing to its console
+- keys outside the set, more keys than one ask may carry, and an empty list are refused
