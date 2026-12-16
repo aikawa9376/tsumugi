@@ -231,15 +231,36 @@ impl LocalIssue {
         (self.number > 0).then(|| format!("#{}", self.number))
     }
 
+    /// The issues it follows, of `all`, finished ones too, in the order they
+    /// were chosen: its direct predecessors. One that is gone is left out.
+    pub fn followed<'a>(&self, all: &'a [LocalIssue]) -> Vec<&'a LocalIssue> {
+        self.after
+            .iter()
+            .filter_map(|id| all.iter().find(|issue| issue.id == *id))
+            .collect()
+    }
+
+    /// The issues of `all` that follow it, in the order of `all`: its direct
+    /// followers, whatever their state.
+    pub fn followers<'a>(&self, all: &'a [LocalIssue]) -> Vec<&'a LocalIssue> {
+        all.iter()
+            .filter(|issue| issue.after.contains(&self.id))
+            .collect()
+    }
+
+    /// Whether, as an issue another follows, it still holds that one back:
+    /// until it is done or closed.
+    pub fn holds_back(&self) -> bool {
+        !self.state.is_finished()
+    }
+
     /// The issues it follows that are not finished, of `all`: what a person
     /// or an agent has yet to wait for. An issue it follows that is gone no
     /// longer holds it back.
     pub fn waiting_on<'a>(&self, all: &'a [LocalIssue]) -> Vec<&'a LocalIssue> {
-        self.after
-            .iter()
-            .filter_map(|id| all.iter().find(|issue| issue.id == *id))
-            .filter(|issue| !issue.state.is_finished())
-            .collect()
+        let mut waiting = self.followed(all);
+        waiting.retain(|issue| issue.holds_back());
+        waiting
     }
 
     /// The task's own worktrees that stayed when it ended, each with why:
@@ -625,6 +646,53 @@ mod tests {
             .collect();
         assert_eq!(waiting, ["c", "d"]);
         assert!(all[0].waiting_on(&all).is_empty());
+    }
+
+    #[test]
+    fn an_issue_lists_the_issues_it_follows_and_the_issues_that_follow_it() {
+        use LocalIssueState::*;
+        // a <- b <- c, and d follows a and c, but names a ghost first.
+        let all = [
+            issue("a", Done, &[]),
+            issue("b", Running, &["a"]),
+            issue("c", Open, &["b"]),
+            issue("d", Open, &["gone", "c", "a"]),
+        ];
+        let ids = |issues: Vec<&LocalIssue>| -> Vec<String> {
+            issues.iter().map(|i| i.id.clone()).collect()
+        };
+        assert!(ids(all[0].followed(&all)).is_empty());
+        assert_eq!(ids(all[1].followed(&all)), ["a"]);
+        assert_eq!(ids(all[2].followed(&all)), ["b"]);
+        // In the order chosen, finished ones kept, the gone one skipped.
+        assert_eq!(ids(all[3].followed(&all)), ["c", "a"]);
+        assert_eq!(ids(all[0].followers(&all)), ["b", "d"]);
+        assert_eq!(ids(all[1].followers(&all)), ["c"]);
+        assert_eq!(ids(all[2].followers(&all)), ["d"]);
+        assert!(all[3].followers(&all).is_empty());
+    }
+
+    #[test]
+    fn a_predecessor_holds_back_what_follows_it_until_it_is_finished() {
+        use LocalIssueState::*;
+        for (state, held) in [
+            (Open, true),
+            (Queued, true),
+            (Running, true),
+            (Failed, true),
+            (Cancelled, true),
+            (Done, false),
+            (Closed, false),
+        ] {
+            assert_eq!(issue("a", state, &[]).holds_back(), held, "{state:?}");
+        }
+        let all = [
+            issue("a", Done, &[]),
+            issue("b", Running, &[]),
+            issue("c", Open, &["a", "b"]),
+        ];
+        assert_eq!(all[2].followed(&all).len(), 2);
+        assert_eq!(all[2].waiting_on(&all).len(), 1);
     }
 
     #[test]
