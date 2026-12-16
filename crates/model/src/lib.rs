@@ -24,6 +24,7 @@ mod key;
 mod launch;
 pub mod links;
 mod local_issue;
+pub mod mcp;
 mod metrics;
 mod models;
 mod note;
