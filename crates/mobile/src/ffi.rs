@@ -459,6 +459,7 @@ pub trait PairListener: Send + Sync {
 }
 
 mod pages;
+mod review_resume;
 
 /// This phone: its key, the machines it paired with, and the work it
 /// runs.
@@ -1680,13 +1681,19 @@ impl Phone {
         let route = watch
             .review_route(&generation, &session)
             .ok_or_else(|| failed("The selected session's review is unavailable"))?;
-        self.runtime
+        let snapshot = self
+            .runtime
             .block_on(link::review::overview(
                 &route.remote,
                 &route.identity,
                 &session,
             ))
-            .map_err(failed)
+            .map_err(failed)?;
+        // The navigations of the review are made in the guide this shows.
+        watch.manage(&generation, |m| {
+            m.review.show_guide(&session, snapshot.guide.as_ref());
+        });
+        Ok(snapshot)
     }
 
     pub fn review_patch(
