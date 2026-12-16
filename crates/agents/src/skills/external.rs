@@ -257,6 +257,8 @@ fn label<'a>(folder: &'a str, repo: &'a str) -> &'a str {
 enum Selection {
     One(String),
     Many(Vec<String>),
+    /// No folder is called that; a skill's name may still be.
+    Unnamed(String),
 }
 
 /// Which of `folders`, those with a `SKILL.md`, a typed folder and skill name
@@ -277,7 +279,7 @@ fn select(
             .map(|f| (*f).clone())
             .collect();
         match named.len() {
-            0 => Err(format!("No skill `{name}` in the repository")),
+            0 => Ok(Selection::Unnamed(name.to_string())),
             1 => Ok(Selection::One(named.into_iter().next().unwrap_or_default())),
             _ => Ok(Selection::Many(named)),
         }
@@ -615,6 +617,58 @@ fn place_of<'a>(places: &'a [SkillPlace], id: &str) -> Result<&'a SkillPlace, St
         .ok_or_else(|| format!("`{id}` is not a place skills are kept in"))
 }
 
+/// The most skills whose `SKILL.md` is read to find one by the name it gives
+/// itself, which skills.sh lists and a folder may not carry.
+const MAX_NAMED: usize = 40;
+
+fn named_in_front_matter(
+    fetch: &dyn Fetch,
+    source: &Source,
+    commit: &str,
+    entries: &[Entry],
+    folders: &[String],
+    name: &str,
+) -> Result<Selection, String> {
+    if folders.len() > MAX_NAMED {
+        return Ok(Selection::Unnamed(name.to_string()));
+    }
+    let mut found = Vec::new();
+    for folder in folders {
+        let path = if folder.is_empty() {
+            FILE.to_string()
+        } else {
+            format!("{folder}/{FILE}")
+        };
+        if entries
+            .iter()
+            .find(|e| e.path == path)
+            .is_none_or(|e| e.size > MAX_SKILL_MD)
+        {
+            continue;
+        }
+        let Ok(bytes) = fetch.get(&Get {
+            url: format!(
+                "https://raw.githubusercontent.com/{}/{}/{commit}/{}",
+                source.owner,
+                source.repo,
+                encode(&path, true)
+            ),
+            accept: "*/*",
+            limit: MAX_SKILL_MD as usize,
+        }) else {
+            continue;
+        };
+        if super::front_matter(&String::from_utf8_lossy(&bytes), "name") == Some(name) {
+            found.push(folder.clone());
+        }
+    }
+    Ok(match found.len() {
+        0 => Selection::Unnamed(name.to_string()),
+        1 => Selection::One(found.remove(0)),
+        _ => Selection::Many(found),
+    })
+}
+
 /// What is asked of the repository.
 #[derive(Debug, Clone, Copy)]
 pub struct Resolve<'a> {
@@ -657,8 +711,13 @@ pub fn resolve(
     if folders.is_empty() {
         return Err(format!("{} has no skill: no SKILL.md", source.slug()));
     }
-    let folder = match select(&folders, &source.repo, &source.path, skill)? {
+    let mut selection = select(&folders, &source.repo, &source.path, skill)?;
+    if let Selection::Unnamed(name) = &selection {
+        selection = named_in_front_matter(fetch, &source, &commit, &entries, &folders, name)?;
+    }
+    let folder = match selection {
         Selection::One(folder) => folder,
+        Selection::Unnamed(name) => return Err(format!("No skill `{name}` in the repository")),
         Selection::Many(many) => {
             return Ok(ExternalSkill::Choose {
                 source: source.slug(),

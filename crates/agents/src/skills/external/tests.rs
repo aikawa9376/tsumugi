@@ -749,3 +749,29 @@ fn a_failed_or_malformed_search_is_an_error_not_a_crash() {
     }
     assert!(search(&hub, &"q".repeat(101)).is_err());
 }
+
+#[test]
+fn a_skill_is_found_by_the_name_it_gives_itself_when_no_folder_is_called_that() {
+    let (hub, home) = (Hub::default(), Home::new());
+    // skills.sh lists `vercel-react`, which lives in the folder `react`.
+    hub.repo(
+        "acme/named",
+        COMMIT,
+        &[
+            ("skills/react/SKILL.md", "100644", &doc("vercel-react")),
+            ("skills/other/SKILL.md", "100644", &doc("other")),
+        ],
+    );
+    let places = home.places();
+    let mut request = ask(&home, "acme/named");
+    request.skill = Some("vercel-react");
+    let made = proposal(resolve(&hub, &places, &request).unwrap());
+    assert_eq!(made.token.path, "skills/react");
+    assert_eq!(made.token.name, "react");
+    request.skill = Some("nothing-like-it");
+    assert!(
+        resolve(&hub, &places, &request)
+            .unwrap_err()
+            .contains("No skill")
+    );
+}

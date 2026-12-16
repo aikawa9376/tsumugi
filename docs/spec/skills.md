@@ -105,7 +105,8 @@ would go, the whole `SKILL.md`, each file that would be written, and what
 conflicts: a folder or a link already there, a skills folder that is itself a
 link, another manager's record of the name. When the repository holds several skills the
 answer lists them to choose from instead. The proposal is for one commit, so
-what is installed is what was shown.
+what is installed is what was shown. A skill is found by its folder, or by the
+name its `SKILL.md` gives itself, which is what skills.sh lists.
 
 Installing needs the proposal and the user's confirmation. Tsumugi reads the
 commit again, refuses if what it reads is not what the proposal showed or the
@@ -142,6 +143,7 @@ deleted.
 - installing and updating shipped skills answers each place, and an edited copy is left unless forced and then backed up first
 - a source typed as `owner/repo`, with a path, with a branch, as an address, or wrongly is understood or refused
 - a repository with several skills is listed to choose from, one with one is proposed, and a folder or a name picks one
+- a skill is found by the name it gives itself when no folder is called that
 - a proposal names the commit, the files and the conflicts, and writes nothing
 - an existing folder or a link at the target refuses the install, and a skills folder that is a link or a record of another manager is told without refusing
 - an install needs the confirmation, the digest of the proposal and a target still as it was seen
