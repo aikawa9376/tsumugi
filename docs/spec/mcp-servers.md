@@ -1,0 +1,96 @@
+# MCP servers
+
+The user keeps their MCP servers once, on the work host. Every new session of
+an agent that takes MCP servers (Claude, Codex and OpenCode) is started with
+the enabled ones. The servers of a bot's connectors are a separate catalog
+Tsumugi ships and are not listed here.
+
+Tsumugi never writes an agent's own configuration. What it keeps is its own
+list, on the work host: a definition has a name, whether it is enabled, the
+agents it is limited to (none: every agent that takes MCP servers), and either
+a remote server (an address and headers) or a command (program, arguments and
+environment). A definition also says where it came from: written by the user,
+or added from the official registry. The name is what the agent calls the
+server, so its tools are `mcp__<name>__…`. Changes apply to sessions started
+afterwards; a running session keeps what it was started with.
+
+## Secrets
+
+A header or an environment variable is a plain value, kept in the definition
+and visible to every client; a secret, whose value only the work host holds;
+or, for an environment variable, taken from the work host's own environment
+by name when a session starts.
+
+A secret value is write-only. A save carries it once, as a password field
+does; after that no answer, event, log or error shows it, and a client sees
+only the names and whether each is set. Nothing is kept of a value that comes
+from the environment. A secret that is not re-entered keeps its value, also
+when the address or command changed; the confirmation says so.
+
+## Saving
+
+Saving replaces the list. A save names the revision of the list it was made
+from; one made from a list that has changed since, by another window or by a
+secret being set, is refused with the list as it is now, and nothing is
+written. A definition that is not valid is refused with what is wrong with
+each entry. Names are lower-case letters, digits, `_` and `-`, up to 32, and
+unique; `tsumugi` and the names of the connectors' servers are refused. A
+remote address is https, or http to this machine, with no credentials in it.
+
+## Confirmation
+
+The work host, not the window, makes the user confirm what runs. Saving an
+entry as enabled is refused unless it was confirmed as it is: a new entry, or
+one whose address, command, arguments, headers, environment or origin
+changed, is refused with a review until the save names the fingerprint of
+that review. The review says who provides the server (the registry's name,
+publisher and repository when it came from there; otherwise that it is
+custom), the address or the whole command line, and the name of each header or
+environment variable with how it is given. A server that is saved disabled
+needs no confirmation until it is enabled. A server that was not confirmed as
+it stands is never started, whoever wrote the file.
+
+## Registry search
+
+The user searches the official MCP registry from the work host. A search of
+fewer than three characters is answered as too short and asks nothing. A page
+lists the servers found, each with the ways it can be run: a remote server, or
+a package. An option Tsumugi can run comes with a draft definition to start the
+form from; the others are shown with why they cannot be added (a package of an
+unsupported kind, a server that needs more than the registry says, a transport
+other than streamable HTTP). Finding a server adds nothing. The answer holds
+the cursor of the next page, which a client sends back to continue.
+
+A registry that cannot be reached, answers too late, too much, with an error
+status or with something else than its listing is answered as that typed
+failure.
+
+## Work protocol
+
+Clients that negotiate version 64, and whose host advertises it, can use
+`ReadMcpServers`, `SaveMcpServers` and `SearchMcpRegistry`. None of them is
+journaled as a mutation, so that no secret is kept in a journal. Older peers
+continue to work without them.
+
+## Tests
+
+- The name of a server, its address and its entries are checked, and the
+  names Tsumugi uses are refused.
+- A secret value never appears in an answer, in a debug print or in the
+  definitions' file; the file of values is private.
+- A save from a stale revision is refused with the current list and writes
+  nothing; setting a secret changes the revision.
+- An enabled entry that is new or whose fingerprint changed is refused with a
+  review; the fingerprint a client writes into a definition is ignored.
+- Renaming, enabling and limiting the agents of an entry do not ask again.
+- A new address keeps the secrets held and the review says they are kept.
+- A launch is given only the enabled, confirmed, valid servers of its agent,
+  with secrets and inherited variables resolved, and none for an agent that
+  takes no MCP server.
+- A search of fewer than three characters, counted as characters, asks
+  nothing.
+- A page of the registry is turned into candidates and drafts for npm, PyPI
+  and OCI packages and remote servers; what cannot be run says why.
+- A registry failure, in each of its kinds, is a typed answer.
+- A host that does not advertise version 64 refuses the asks, also when they
+  are wrapped in a stamped request.
