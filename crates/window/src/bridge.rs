@@ -127,6 +127,7 @@ pub(crate) struct AppCtx {
     pub(crate) sidebar: Signal<tsumugi_core::sidebar::Sidebar>,
     pub(crate) board: Signal<tsumugi_core::board::BoardView>,
     pub(crate) ai: Signal<tsumugi_core::ai::AiView>,
+    pub(crate) resume: Signal<tsumugi_core::review_resume::ResumeViews>,
     pub(crate) details: Signal<Details>,
     pub(crate) picker: Signal<PickerView>,
     pub(crate) notices: Signal<tsumugi_core::notices::NoticeView>,
@@ -288,6 +289,7 @@ pub(crate) fn use_app() -> AppCtx {
             sidebar: Signal::new(view.sidebar.clone()),
             board: Signal::new(view.board.clone()),
             ai: Signal::new(view.ai.clone()),
+            resume: Signal::new(view.resume.clone()),
             details: Signal::new(view.details.clone()),
             picker: Signal::new(view.picker.clone()),
             notices: Signal::new(view.notices.clone()),
@@ -726,6 +728,7 @@ impl AppCtx {
         set_changed(self.sidebar, &view.sidebar);
         set_changed(self.board, &view.board);
         set_changed(self.ai, &view.ai);
+        set_changed(self.resume, &view.resume);
         set_changed(self.details, &view.details);
         set_changed(self.picker, &view.picker);
         set_changed(self.notices, &view.notices);
@@ -1421,6 +1424,115 @@ impl AppCtx {
                         worktree,
                         rev,
                         request,
+                        result,
+                    });
+                });
+            }
+            Effect::ReadReview {
+                environment,
+                worktree,
+                rev,
+                what,
+            } => {
+                use tsumugi_core::review_resume::{Answered, Read};
+                let scope = tsumugi_protocol::ReviewScope {
+                    worktree: worktree.clone(),
+                    rev: rev.clone(),
+                };
+                let ask = match what {
+                    Read::Resume => Ask::ReadReviewResume { scope },
+                    Read::Since => Ask::ReadReviewSince { scope },
+                    Read::History => Ask::ReadReviewCommentHistory { scope },
+                };
+                let answer = self.ask_in(&environment, ask);
+                let app = *self;
+                spawn(async move {
+                    let result = match answer.await {
+                        Answer::ReviewResume { resume } => Ok(Answered::Resume(resume)),
+                        Answer::ReviewSince { since } => Ok(Answered::Since(since)),
+                        Answer::ReviewCommentHistory { comments } => {
+                            Ok(Answered::History(comments))
+                        }
+                        Answer::Failed { text } => Err(text),
+                        answer => Err(format!("The work host answered {answer:?}")),
+                    };
+                    app.dispatch(Msg::ReviewResumeAnswered {
+                        environment,
+                        worktree,
+                        rev,
+                        result,
+                    });
+                });
+            }
+            Effect::MoveReviewPosition {
+                environment,
+                worktree,
+                rev,
+                guide,
+                based_on,
+                position,
+            } => {
+                let answer = self.ask_in(
+                    &environment,
+                    Ask::MoveReviewPosition {
+                        scope: tsumugi_protocol::ReviewScope {
+                            worktree: worktree.clone(),
+                            rev: rev.clone(),
+                        },
+                        guide,
+                        based_on,
+                        position,
+                    },
+                );
+                let app = *self;
+                spawn(async move {
+                    let result = match answer.await {
+                        Answer::ReviewPositionMoved { accepted, resume } => {
+                            Ok(tsumugi_core::review_resume::Answered::Moved { accepted, resume })
+                        }
+                        Answer::Failed { text } => Err(text),
+                        answer => Err(format!("The work host answered {answer:?}")),
+                    };
+                    app.dispatch(Msg::ReviewResumeAnswered {
+                        environment,
+                        worktree,
+                        rev,
+                        result,
+                    });
+                });
+            }
+            Effect::ConfirmReviewPoint {
+                environment,
+                worktree,
+                rev,
+                token,
+            } => {
+                let answer = self.ask_in(
+                    &environment,
+                    Ask::ConfirmReviewPoint {
+                        scope: tsumugi_protocol::ReviewScope {
+                            worktree: worktree.clone(),
+                            rev: rev.clone(),
+                        },
+                        token,
+                    },
+                );
+                let app = *self;
+                spawn(async move {
+                    let result = match answer.await {
+                        Answer::ReviewConfirmed { confirmed, since } => {
+                            Ok(tsumugi_core::review_resume::Answered::Confirmed {
+                                confirmed,
+                                since,
+                            })
+                        }
+                        Answer::Failed { text } => Err(text),
+                        answer => Err(format!("The work host answered {answer:?}")),
+                    };
+                    app.dispatch(Msg::ReviewResumeAnswered {
+                        environment,
+                        worktree,
+                        rev,
                         result,
                     });
                 });

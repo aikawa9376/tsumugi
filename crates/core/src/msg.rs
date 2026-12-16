@@ -590,6 +590,56 @@ pub enum Msg {
         request: u64,
         result: Result<Option<Box<tsumugi_model::review::JudgedGuide>>, String>,
     },
+    /// What the work host answered to one of the asks that resume a guided
+    /// review, or why it could not.
+    ReviewResumeAnswered {
+        environment: EnvironmentId,
+        worktree: PathBuf,
+        rev: tsumugi_model::repository::Rev,
+        result: Result<crate::review_resume::Answered, String>,
+    },
+    /// The user went to a section or file of the guide: the only message that
+    /// writes where the review was left.
+    MoveReviewPosition {
+        environment: EnvironmentId,
+        worktree: PathBuf,
+        rev: tsumugi_model::repository::Rev,
+        position: tsumugi_model::review_resume::ReviewPosition,
+    },
+    /// The user chose a section or file of what is to be reviewed again: the
+    /// guide goes there and the position is moved to it.
+    GoToReview {
+        environment: EnvironmentId,
+        worktree: PathBuf,
+        rev: tsumugi_model::repository::Rev,
+        position: tsumugi_model::review_resume::ReviewPosition,
+    },
+    /// The user took the offer to continue where the review was left, here or
+    /// on another device. Nothing is written.
+    ContinueReview {
+        environment: EnvironmentId,
+        worktree: PathBuf,
+        rev: tsumugi_model::repository::Rev,
+    },
+    /// The guide was brought to the position the offer named.
+    ReviewJumped {
+        environment: EnvironmentId,
+        worktree: PathBuf,
+        rev: tsumugi_model::repository::Rev,
+    },
+    /// Open or close the list of what changed since the confirmed point.
+    ShowReviewChanges {
+        environment: EnvironmentId,
+        worktree: PathBuf,
+        rev: tsumugi_model::repository::Rev,
+        open: bool,
+    },
+    /// "Reviewed up to here": confirm the changes shown.
+    ConfirmReviewPoint {
+        environment: EnvironmentId,
+        worktree: PathBuf,
+        rev: tsumugi_model::repository::Rev,
+    },
     /// The commit of `message` in `worktree` was refused, saying `output`.
     CommitRefused {
         environment: tsumugi_model::EnvironmentId,

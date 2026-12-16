@@ -29,6 +29,7 @@ pub struct ViewState {
     pub console: ConsoleView,
     pub prompt: PromptView,
     pub ai: crate::ai::AiView,
+    pub resume: crate::review_resume::ResumeViews,
 }
 
 impl Default for ViewState {
@@ -49,6 +50,7 @@ impl Default for ViewState {
             console: ConsoleView::default(),
             prompt: PromptView::default(),
             ai: crate::ai::AiView::default(),
+            resume: crate::review_resume::ResumeViews::default(),
         };
         let settings = &state.config.settings;
         crate::details::follow_settings(

@@ -125,16 +125,26 @@ pub(crate) fn ask_guide(
     view.generating = generate;
     view.loading = !generate;
     view.error = None;
+    let request = view.request;
     if generate {
         state.ai.writing = Some((environment.clone(), worktree.clone(), AiAction::ReviewGuide));
     }
-    vec![Effect::ReviewGuide {
-        environment,
-        worktree,
-        rev,
-        request: view.request,
+    let mut effects = vec![Effect::ReviewGuide {
+        environment: environment.clone(),
+        worktree: worktree.clone(),
+        rev: rev.clone(),
+        request,
         generation,
-    }]
+    }];
+    if !generate {
+        effects.extend(crate::review_resume::reads(
+            state,
+            &environment,
+            &worktree,
+            &rev,
+        ));
+    }
+    effects
 }
 
 pub(crate) fn guide_read(
@@ -144,21 +154,35 @@ pub(crate) fn guide_read(
     rev: Rev,
     request: u64,
     result: Result<Option<Box<JudgedGuide>>, String>,
-) {
-    let Some(view) = state.ai.guides.get_mut(&(environment, worktree, rev)) else {
-        return;
+) -> Vec<Effect> {
+    let Some(view) = state
+        .ai
+        .guides
+        .get_mut(&(environment.clone(), worktree.clone(), rev.clone()))
+    else {
+        return Vec::new();
     };
     if view.request != request || !(view.loading || view.generating) {
-        return;
+        return Vec::new();
     }
-    if view.generating {
+    let generated = view.generating;
+    if generated {
         state.ai.writing = None;
     }
     view.loading = false;
     view.generating = false;
     match result {
         Ok(guide) => view.guide = guide,
-        Err(why) => view.error = Some(why),
+        Err(why) => {
+            view.error = Some(why);
+            return Vec::new();
+        }
+    }
+    // A guide written again leaves the position made in the old one gone.
+    if generated {
+        crate::review_resume::reads(state, &environment, &worktree, &rev)
+    } else {
+        Vec::new()
     }
 }
 

@@ -46,6 +46,7 @@ pub mod question;
 pub mod reference;
 mod resources;
 pub mod review;
+pub mod review_resume;
 pub mod scenario;
 pub mod settings;
 pub mod settle;
