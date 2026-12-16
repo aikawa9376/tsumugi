@@ -35,6 +35,7 @@ mod agents;
 mod details;
 mod leader;
 mod machines;
+mod mcp;
 mod neovim;
 pub(crate) mod obsidian;
 mod profiles;
@@ -126,6 +127,7 @@ enum Pane {
     Console,
     Agents,
     Programs,
+    Mcp,
     Leader,
     Suggestions,
     Keys,
@@ -137,10 +139,11 @@ enum Pane {
 impl Pane {
     /// The panes of the machine edited, in the order the sidebar lists them
     /// under its name.
-    const MACHINE: [Pane; 5] = [
+    const MACHINE: [Pane; 6] = [
         Pane::General,
         Pane::Agents,
         Pane::Programs,
+        Pane::Mcp,
         Pane::Leader,
         Pane::Suggestions,
     ];
@@ -163,8 +166,20 @@ impl Pane {
     fn available_offline(self) -> bool {
         !matches!(
             self,
-            Pane::General | Pane::Agents | Pane::Programs | Pane::Leader | Pane::Suggestions
+            Pane::General
+                | Pane::Agents
+                | Pane::Programs
+                | Pane::Mcp
+                | Pane::Leader
+                | Pane::Suggestions
         )
+    }
+
+    /// Whether what it changes is kept in the work settings file, and so is
+    /// saved with it: the MCP servers are kept by the work host on their own,
+    /// each change at once.
+    fn in_settings_file(self) -> bool {
+        self != Pane::Mcp
     }
 
     /// Where what a pane available offline changes is kept, and for what.
@@ -190,6 +205,7 @@ impl Pane {
             Pane::Console => "Console panel",
             Pane::Agents => "Agents",
             Pane::Programs => "Programs",
+            Pane::Mcp => "MCP servers",
             Pane::Leader => "Leader",
             Pane::Suggestions => "Prompt suggestions",
             Pane::Keys => "Keys",
@@ -214,6 +230,7 @@ impl Pane {
             Pane::Console => Icon::Terminal,
             Pane::Agents => Icon::Message,
             Pane::Programs => Icon::Terminal2,
+            Pane::Mcp => Icon::Server,
             Pane::Leader => Icon::UsersGroup,
             Pane::Suggestions => Icon::MessageQuestion,
             Pane::Keys => Icon::Keyboard,
@@ -396,6 +413,12 @@ fn SettingsWindow(agents: AgentsWork, hosts: Signal<Hosts>) -> Element {
                         p { class: "settings-agent-note", role: "status",
                             if pane().available_offline() {
                                 "{pane().kept_here()}"
+                            } else if !pane().in_settings_file() {
+                                if let Some(status) = remote() {
+                                    "Kept on {status.host}, for this environment. Each change is saved there at once."
+                                } else {
+                                    "Kept on this computer, for this environment. Each change is saved at once."
+                                }
                             } else if let Some(status) = remote() {
                                 "Work settings on {status.host}, for this environment."
                             } else {
@@ -435,6 +458,14 @@ fn SettingsWindow(agents: AgentsWork, hosts: Signal<Hosts>) -> Element {
                             }
                         },
                         Pane::Programs => rsx! { ProgramsPane { now: now(), change } },
+                        Pane::Mcp => rsx! {
+                            mcp::McpPane {
+                                gate: mcp::gate(
+                                    hosts.read().get(&edited.environment).map(|host| &host.link),
+                                    remote().is_none_or(|status| status.phase == crate::link::RemotePhase::Connected),
+                                ),
+                            }
+                        },
                         Pane::Leader => rsx! { leader::LeaderPane { now: now(), catalog: catalog.clone(), change } },
                         Pane::Suggestions => rsx! { suggestions::SuggestionsPane { now: now(), catalog: catalog.clone(), change } },
                         Pane::Keys => rsx! { KeysPane {} },
@@ -1000,6 +1031,16 @@ mod tests {
                 !pane.available_offline(),
                 "{pane:?} edits work-machine settings"
             );
+        }
+    }
+
+    #[test]
+    fn the_mcp_servers_page_follows_programs_and_is_not_saved_with_the_settings_file() {
+        let at = |p| Pane::MACHINE.iter().position(|q| *q == p);
+        assert_eq!(at(Pane::Programs).map(|p| p + 1), at(Pane::Mcp));
+        assert!(!Pane::Mcp.in_settings_file());
+        for pane in Pane::MACHINE.into_iter().filter(|p| *p != Pane::Mcp) {
+            assert!(pane.in_settings_file(), "{pane:?}");
         }
     }
 

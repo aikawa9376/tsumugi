@@ -119,6 +119,14 @@ pub fn command_line(command: &str, args: &[String]) -> String {
     shell_words::join(std::iter::once(command).chain(args.iter().map(String::as_str)))
 }
 
+/// The command and arguments of a command line as a person typed it; none
+/// when it is empty or its quotes do not close.
+pub fn split_command_line(line: &str) -> Option<(String, Vec<String>)> {
+    let mut words = shell_words::split(line).ok()?.into_iter();
+    let command = words.next()?;
+    Some((command, words.collect()))
+}
+
 /// A new stable id for an entry.
 pub fn new_id() -> String {
     uuid::Uuid::new_v4().simple().to_string()
@@ -434,6 +442,20 @@ mod tests {
         };
         server.id = "has space".into();
         assert_eq!(problems(&server).len(), 2);
+    }
+
+    #[test]
+    fn a_command_line_splits_into_a_command_and_its_arguments() {
+        let args = |list: &[&str]| list.iter().map(|a| a.to_string()).collect::<Vec<_>>();
+        assert_eq!(
+            split_command_line(r#"npx -y "my pkg@1""#),
+            Some(("npx".into(), args(&["-y", "my pkg@1"])))
+        );
+        assert_eq!(split_command_line("uvx"), Some(("uvx".into(), vec![])));
+        assert_eq!(split_command_line("  "), None);
+        assert_eq!(split_command_line(r#"npx "open"#), None);
+        let (command, rest) = split_command_line("a 'b c' d").unwrap();
+        assert_eq!(command_line(&command, &rest), "a 'b c' d");
     }
 
     #[test]
