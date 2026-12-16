@@ -746,6 +746,7 @@ fn bulk_issues_click_and_dismiss_return_to_the_list_keys() {
         attached: Vec::new(),
         editing: None,
         edit_attached: Vec::new(),
+        trail: Vec::new(),
     };
     let sheet_focus = ListFocus::Sheet(place);
     assert!(sheet_focus.script(false, None).is_none());

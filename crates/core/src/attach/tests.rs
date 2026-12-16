@@ -103,6 +103,7 @@ fn the_attach_actions_are_for_a_form_open_before_the_prompt() {
             attached: Vec::new(),
             editing: None,
             edit_attached: Vec::new(),
+            trail: Vec::new(),
         })
     });
     assert_eq!(asking(issues.state()), Some(Input::LocalIssue));
@@ -298,6 +299,7 @@ fn editing_issue(editing: Option<&str>) -> Scenario {
                 attached: Vec::new(),
                 editing: None,
                 edit_attached: Vec::new(),
+                trail: Vec::new(),
             })
         })
         .send(Msg::IssueEdit(editing.map(str::to_string)))

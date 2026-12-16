@@ -142,7 +142,7 @@ fn a_preview_uses_the_state_rules_of_each_single_operation() {
     assert_eq!(eligible(Action::Priority(Priority::High)), 9);
     assert!(matches!(
         Action::Priority(Priority::High).ask("stable".into()),
-        Ask::OrderLocalIssue { id, priority: Some(Priority::High), after: None } if id == "stable"
+        Ask::OrderLocalIssue { id, priority: Some(Priority::High), after: None, .. } if id == "stable"
     ));
 }
 

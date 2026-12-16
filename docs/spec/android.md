@@ -440,7 +440,12 @@ line of its own below the words, as the window does, so whoever works the issue 
 them. An upload that fails saves nothing and keeps the draft.
 
 Choosing an issue shows its request, state, priority, what it waits for and
-what went wrong when it failed. A task that a session queued says "Requested
+what went wrong when it failed, and the tree of the issues it follows and the
+issues that follow it, finished ones marked. There you add or remove the issues
+the issue directly follows and save, as the window does
+([priority and order](local-issues.md#priority-and-order)); a refusal is shown
+with its reason, and a work machine too old to take the change refuses and the
+app says it needs updating. A task that a session queued says "Requested
 by" and that session's name, in the words of the leader's subtitle, and a
 task you started says nothing of the kind. **Ask a bot** there opens the
 [bots](#bots) to choose from, a project's task offering that project's bots,

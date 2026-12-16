@@ -420,8 +420,9 @@ pub(crate) async fn order_saved(
     id: String,
     priority: Option<tsumugi_model::Priority>,
     after: Option<Vec<String>>,
+    expected_after: Option<Vec<String>>,
 ) -> Result<Answer, String> {
-    if priority.is_some() && after.is_none() {
+    if priority.is_some() && after.is_none() && expected_after.is_none() {
         edit(watched, IssueEditReply::Saved, move |store| {
             store
                 .apply_local_issue_order(&id, priority, after)
@@ -431,7 +432,7 @@ pub(crate) async fn order_saved(
     } else {
         edit(watched, IssueEditReply::Published, move |store| {
             store
-                .set_local_issue_order(&id, priority, after)
+                .set_checked_local_issue_order(&id, priority, after, expected_after)
                 .map(|_| ())
         })
         .await
@@ -856,7 +857,7 @@ mod tests {
             assert!(publish(&watched).await.is_err());
 
             assert_eq!(
-                order_saved(&watched, priority.clone(), Some(Priority::High), None).await,
+                order_saved(&watched, priority.clone(), Some(Priority::High), None, None).await,
                 Ok(Answer::Done)
             );
             assert_eq!(hide(&watched, hidden.clone(), true).await, Ok(Answer::Done));
@@ -878,6 +879,89 @@ mod tests {
             })
             .await
             .unwrap();
+        })
+        .await;
+    }
+
+    #[tokio::test]
+    async fn the_predecessors_of_an_issue_are_changed_through_the_ask_and_checked() {
+        use crate::environment::{Environment, run};
+        use std::sync::{Arc, Mutex};
+        use tsumugi_model::Priority;
+
+        let isolated = tempfile::tempdir().unwrap();
+        let environment = Environment::at("issue-after", isolated.path()).unwrap();
+        let issue_dir = isolated.path().to_owned();
+        run(Some(environment), async {
+            let watched = Watched::new(
+                Arc::new(Mutex::new(crate::work::Host::default())),
+                Arc::new(|_, _| {}),
+            );
+            let [a, b, c] = with_store(&root(), move |store| {
+                let mut save = |title: &str, after: Vec<String>| {
+                    let id = SessionId::new().to_string();
+                    store.add_local_issue(NewLocalIssue {
+                        id: id.clone(),
+                        dir: issue_dir.clone(),
+                        title: title.into(),
+                        body: format!("{title} request"),
+                        project: None,
+                        priority: Priority::High,
+                        after,
+                        bot: None,
+                    })?;
+                    Ok::<_, Error>(id)
+                };
+                let a = save("a", Vec::new())?;
+                let b = save("b", vec![a.clone()])?;
+                Ok([a, b, save("c", Vec::new())?])
+            })
+            .await
+            .unwrap();
+            let read = |id: String| async move {
+                with_store(&root(), move |store| Ok(store.local_issue_named(&id)?.1))
+                    .await
+                    .unwrap()
+            };
+            let order = |id: &str, after: Vec<&str>, expected: Option<Vec<&str>>| {
+                let own = |l: Vec<&str>| l.into_iter().map(String::from).collect::<Vec<_>>();
+                order_saved(
+                    &watched,
+                    id.into(),
+                    None,
+                    Some(own(after)),
+                    expected.map(own),
+                )
+            };
+
+            // Add, then take one of two away, as the details save them.
+            assert_eq!(
+                order(&c, vec![&a, &b], Some(vec![])).await,
+                Ok(Answer::Done)
+            );
+            assert_eq!(read(c.clone()).await.after, [a.clone(), b.clone()]);
+            assert_eq!(
+                order(&c, vec![&b], Some(vec![&a, &b])).await,
+                Ok(Answer::Done)
+            );
+            let saved = read(c.clone()).await;
+            assert_eq!(saved.after, std::slice::from_ref(&b));
+            assert_eq!(
+                (saved.priority, saved.body.as_str()),
+                (Priority::High, "c request")
+            );
+
+            // A stale list and a cycle are refused with why, and save nothing.
+            let stale = order(&c, vec![], Some(vec![&a, &b])).await.unwrap_err();
+            assert!(stale.contains("changed elsewhere"), "{stale}");
+            let cycle = order(&a, vec![&c], None).await.unwrap_err();
+            assert!(cycle.contains("already follows"), "{cycle}");
+            assert_eq!(read(c.clone()).await.after, std::slice::from_ref(&b));
+            assert!(read(a.clone()).await.after.is_empty());
+
+            // An empty list frees it.
+            assert_eq!(order(&c, vec![], None).await, Ok(Answer::Done));
+            assert!(read(c).await.after.is_empty());
         })
         .await;
     }

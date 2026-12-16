@@ -32,7 +32,7 @@ pub(crate) mod readiness;
 pub(crate) mod review;
 pub(crate) mod settings;
 
-pub use issues::{create_issue, edit_issue, hide_issue, move_issue, order_issue};
+pub use issues::{create_issue, edit_issue, hide_issue, move_issue, order_issue, set_predecessors};
 
 use tsumugi_model::references::with_references;
 
@@ -358,6 +358,7 @@ pub struct Shown {
     pub(crate) connector_login_supported: bool,
     pub(crate) reads_linked_pulls: bool,
     pub(crate) reads_pull_feedback: bool,
+    pub(crate) can_edit_predecessors: bool,
     pub(crate) new_pull_feedback: Vec<PullRequest>,
     work: WorkSnapshot,
     session_states: Option<Vec<SessionState>>,
@@ -794,6 +795,10 @@ async fn watch_patches(
         reads_task_usage: work.version >= tsumugi_protocol::SESSION_USAGE,
         reads_linked_pulls: work.version >= tsumugi_protocol::PULL_REQUEST_HANDOFF,
         reads_pull_feedback: work.version >= tsumugi_protocol::PULL_REQUEST_COMMENTS,
+        // The rule of `Hello::supports_issue_after_edit`: 61 is advertised
+        // explicitly, as the barrier above is.
+        can_edit_predecessors: work.version >= tsumugi_protocol::ISSUE_AFTER_EDIT
+            && speaks.contains(&tsumugi_protocol::ISSUE_AFTER_EDIT),
         issue_pulls: issue_pulls
             .as_mut()
             .map(|wanted| wanted.borrow_and_update().clone())
@@ -1545,12 +1550,22 @@ fn check_current(still_current: impl FnOnce() -> bool) -> Result<(), Outcome> {
 }
 
 async fn open_mutation(remote: &Remote, identity: &RemoteInfo) -> Result<(Work, u64), Outcome> {
+    let (work, epoch, _) = open_mutation_hello(remote, identity).await?;
+    Ok((work, epoch))
+}
+
+/// [`open_mutation`], with what the work host advertised, for a change that
+/// needs an explicit advertisement.
+async fn open_mutation_hello(
+    remote: &Remote,
+    identity: &RemoteInfo,
+) -> Result<(Work, u64, Hello), Outcome> {
     let (mut work, hello) = Work::open(remote).await.map_err(not_sent)?;
     if !same_hosts(&hello, identity) {
         return Err(not_sent("the work or terminal host changed"));
     }
     let epoch = mutation_epoch(&mut work).await.map_err(not_sent)?;
-    Ok((work, epoch))
+    Ok((work, epoch, hello))
 }
 
 async fn mutation_epoch(work: &mut Work) -> Result<u64, LinkError> {

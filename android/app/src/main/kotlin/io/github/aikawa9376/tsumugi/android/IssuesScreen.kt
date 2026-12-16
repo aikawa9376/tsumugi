@@ -73,6 +73,7 @@ import io.github.aikawa9376.tsumugi.core.IssueOutcome
 import io.github.aikawa9376.tsumugi.core.IssueGroup
 import io.github.aikawa9376.tsumugi.core.IssueMove
 import io.github.aikawa9376.tsumugi.core.issueMoves
+import io.github.aikawa9376.tsumugi.core.PredecessorDraft
 import io.github.aikawa9376.tsumugi.core.Standing
 import io.github.aikawa9376.tsumugi.core.maxTaskTitleChars
 import kotlinx.coroutines.flow.collect
@@ -86,6 +87,7 @@ internal class IssueActions(
     val discard: (IssueSlot) -> Unit,
     val hide: (IssueEntry, (IssueOutcome) -> Unit) -> Unit,
     val move: (IssueEntry, IssueMove, (IssueOutcome) -> Unit) -> Unit,
+    val setPredecessors: (IssueEntry, PredecessorDraft, (IssueOutcome) -> Unit) -> Unit,
     val pickImage: (IssueSlot, ImageSource) -> Unit,
     val removeImage: (IssueSlot, DraftAttachment) -> Unit,
     val replaceImage: (IssueSlot, DraftImage, DraftImage) -> Unit,
@@ -134,6 +136,24 @@ internal fun WithIssueSheets(
             }
             for (group in board?.hiddenGroups.orEmpty()) {
                 for (issue in group.issues) put(issue.id, IssueDetails(group, issue, hidden = true))
+            }
+        }
+    }
+    // What is being changed about what an issue follows stays while its details are closed or another issue is opened.
+    var edits by remember(machine) { mutableStateOf(emptyMap<String, PredecessorEdit>()) }
+    val rules = PredecessorRules.native
+    val editsOf: (String, (PredecessorEdit?) -> PredecessorEdit?) -> Unit = { id, change ->
+        val next = change(edits[id])
+        edits = if (next == null) edits - id else edits + (id to next)
+    }
+    val savePredecessors: (IssueEntry) -> Unit = { issue ->
+        val current = edits[issue.id]
+        if (current != null && live && current.canSave(issue, live, rules)) {
+            val sent = current.sending()
+            edits = edits + (issue.id to sent)
+            actions.setPredecessors(issue, sent.draft) { outcome ->
+                // The answer settles the edit as it is now; none when it was saved.
+                editsOf(issue.id) { it?.settled(outcome) }
             }
         }
     }
@@ -230,8 +250,17 @@ internal fun WithIssueSheets(
                         onDispose { actions.showTaskUsage(null) }
                     }
                 }
+                val dependencies = DependencyView(
+                    board = board,
+                    lookup = { details[it]?.issue },
+                    connected = live,
+                    edit = edits[shown.issue.id],
+                    onEdit = { change -> editsOf(shown.issue.id, change) },
+                    onSave = { savePredecessors(shown.issue) },
+                    onOpen = show,
+                )
                 IssueDetailSheet(
-                    shown.group, shown.issue, live, shown.hidden, hideFailure,
+                    shown.group, shown.issue, live, shown.hidden, hideFailure, dependencies,
                     onAskBot = { group, issue ->
                         viewing = arrayListOf()
                         onAskBot(BotRequest(group, askBotText(issue)))
@@ -494,6 +523,7 @@ private fun IssueDetailSheet(
     connected: Boolean,
     hidden: Boolean,
     hideFailure: String?,
+    dependencies: DependencyView,
     onAskBot: (IssueGroup, IssueEntry) -> Unit,
     onHide: () -> Unit,
     onEdit: () -> Unit,
@@ -530,6 +560,7 @@ private fun IssueDetailSheet(
             } else {
                 Text("No request written.", color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
+            Dependencies(issue, dependencies)
             Button(onClick = { onAskBot(group, issue) }, enabled = connected, modifier = Modifier.fillMaxWidth()) {
                 WorkspaceIcon(R.drawable.ic_bot, Modifier.size(18.dp))
                 Text("Ask a bot", Modifier.padding(start = 8.dp))

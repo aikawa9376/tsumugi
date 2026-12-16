@@ -108,11 +108,17 @@ pub enum Ask {
         body: Option<String>,
     },
     /// Change an issue's priority or the issues it follows, each by number or
-    /// the start of an id; what is not given stays.
+    /// the start of an id; what is not given stays. `expected_after`, the ids
+    /// of the issues the client saw it follow, is checked as a set against
+    /// the issue's list in the transaction that saves `after`: a difference
+    /// refuses the ask and saves nothing. Only a host that advertises
+    /// `ISSUE_AFTER_EDIT` reads it.
     OrderLocalIssue {
         id: String,
         priority: Option<tsumugi_model::Priority>,
         after: Option<Vec<String>>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        expected_after: Option<Vec<String>>,
     },
     StartLocalIssue {
         id: String,

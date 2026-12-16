@@ -62,6 +62,11 @@ pub enum Msg {
         body: String,
     },
     LocalIssueShow(EnvironmentId, String),
+    /// The details followed a row of the dependency tree to another issue,
+    /// keeping the one left on the way back.
+    LocalIssueVisit(EnvironmentId, String),
+    /// The details went back to the issue they were on before the last visit.
+    LocalIssueBack,
     /// The new task's request was sent or put away.
     NewTaskClose,
     /// The project's sheet was put away.

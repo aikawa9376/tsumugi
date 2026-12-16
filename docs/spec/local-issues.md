@@ -62,11 +62,29 @@ or the command line, and the Issues list puts higher priorities first, keeping
 the order of saving within one. The queue starts a higher priority before a
 lower one in the same directory.
 
-An issue can follow other issues, named from the command line or by an agent;
-the Issues window shows them but does not change them. The queue does not start it until each is
-done or closed, and the Issues list names the ones it is still waiting for.
-Starting it by hand, or working it from a session, is not held back. Changing
-a priority or what an issue follows never starts work.
+An issue can follow other issues, its predecessors, named from the command
+line, by an agent, or in the details of the Issues window and the phone. The
+queue does not start it until each is done or closed, and the Issues list names
+the ones it is still waiting for. Starting it by hand, or working it from a
+session, is not held back. Changing a priority or what an issue follows never
+starts work, though a queued issue whose waits have cleared may then start as
+the queue usually would.
+
+The details of the window and the phone show the dependencies as a tree: the
+issues the issue follows, and what they follow in turn, and the issues that
+follow it, and what follows those. Each is marked done, closed or still
+holding back, and finished ones stay in the tree. A person adds or removes the
+issues an issue directly follows there and saves; the issues further along are
+changed in their own details.
+
+Saving replaces the whole list of what the issue follows. Its priority, title
+and request stay as they were. An issue that follows itself, an issue that is
+missing, and one that already follows it, even through others, are refused with
+the reason, and nothing is saved. The save is checked against the list the
+person was looking at: when the issue's predecessors were changed elsewhere in
+the meantime, the save is refused, nothing is saved, and the details show the
+latest. A work machine too old for this refuses the save, and the window and the
+phone say it needs updating.
 
 A schedule can queue issues on a timetable ([schedules](schedules.md)); an issue it queued is an ordinary issue that says which schedule made it.
 
@@ -380,7 +398,20 @@ ends, but is itself never made to wait for a request already at work there.
   equal priorities first.
 - The queue holds an issue until the issues it follows are done or closed,
   and one held back does not hold up the issues behind it.
-- An issue cannot follow itself, a missing issue or an issue that follows it.
+- An issue cannot follow itself, a missing issue or an issue that follows it, even through others, and says which.
+- Saving the predecessors of an issue replaces the whole list: none given
+  changes nothing, an empty list frees the issue, and a part removed leaves the
+  rest.
+- A change of predecessors keeps the issue's priority, title and request.
+- A change of predecessors refused as a cycle, a missing issue or itself saves
+  nothing of it, and leaves the earlier list intact.
+- A change made against a list that was changed elsewhere in the meantime is
+  refused, and saves nothing.
+- A change of predecessors starts no work, and a queued issue's waits follow
+  it.
+- The dependency tree lists an issue's predecessors in the order they were
+  chosen and its followers, finished ones among them, and leaves out one that
+  is gone.
 - Deleting an issue frees the issues that followed it.
 - The Issues list orders by priority and names what an issue waits for.
 - A database from before priorities reads every issue as normal.

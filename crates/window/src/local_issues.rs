@@ -15,6 +15,7 @@ use crate::components::{Button, Dialog};
 use crate::icons::{Icon, IconView};
 
 mod attempts;
+mod dependencies;
 
 pub(crate) fn show_reference(app: AppCtx, environment: &EnvironmentId, number: u64) {
     let id = app.hosts.read().work(environment).and_then(|work| {
@@ -280,6 +281,12 @@ fn IssueSheet(
             selection.write().clear();
         }
     };
+    let has_trail = app
+        .overlays
+        .read()
+        .local_issues
+        .as_ref()
+        .is_some_and(|sheet| !sheet.trail.is_empty());
     let has_list = selected.is_none() && issues.iter().any(|issue| !issue.hidden);
     let field_key = move |event: Event<KeyboardData>| {
         event.stop_propagation();
@@ -302,6 +309,11 @@ fn IssueSheet(
                 if selected.is_none() {
                     p { class: "adding-note", "Save issues for later, then choose an agent and model to start, or try one several ways, each in a worktree of its own. One issue runs at a time in each working directory." }
                 }
+                if selected.is_some() && has_trail {
+                    div { class: "local-issue-actions dependency-back",
+                        Button { onclick: move |_| app.dispatch(Msg::LocalIssueBack), "← Back" }
+                    }
+                }
                 if has_list {
                     crate::bulk_issues::SheetKeys { environment: environment.clone(), issues: issues.clone(), cursor, selection }
                 }
@@ -316,10 +328,10 @@ fn IssueSheet(
                                     key: "{issue.id}", class: "bulk-issue-sheet-row",
                                     "data-issue-cursor": (list.cursor.as_ref() == Some(&issue.id)).then_some("true"),
                                     {crate::bulk_issues::sheet_checkbox(&environment, &issue, cursor, selection)}
-                                    IssueRow { environment: environment.clone(), waiting: titles_of(&issue), issue: issue.clone(), busy: busy(), mutate }
+                                    IssueRow { environment: environment.clone(), waiting: titles_of(&issue), issue: issue.clone(), busy: busy(), detailed: false, mutate }
                                 }
                             } else {
-                                IssueRow { key: "{issue.id}", environment: environment.clone(), waiting: titles_of(&issue), issue, busy: busy(), mutate }
+                                IssueRow { key: "{issue.id}", environment: environment.clone(), waiting: titles_of(&issue), issue, busy: busy(), detailed: true, mutate }
                             }
                         }
                     }
@@ -401,6 +413,9 @@ fn IssueRow(
     /// The titles of the issues it follows that are not finished.
     waiting: Vec<String>,
     busy: bool,
+    /// The details of this one issue, which show the dependency tree, and not
+    /// a row of the list.
+    detailed: bool,
     mutate: EventHandler<Ask>,
 ) -> Element {
     let app = use_context::<AppCtx>();
@@ -524,6 +539,9 @@ fn IssueRow(
             if !waiting.is_empty() {
                 div { class: "local-issue-directory", "Waits for: {waiting.join(\", \")}" }
             }
+            if detailed && !editing {
+                dependencies::Dependencies { environment: environment.clone(), issue: issue.clone() }
+            }
             if let Some(text) = &issue.error { p { class: "adding-error", "{text}" } }
             if !left.is_empty() {
                 div { class: "adding-error", role: "status",
@@ -544,7 +562,7 @@ fn IssueRow(
             div { class: "local-issue-actions",
                 PrioritySelect { id: "issue-{issue.id}-priority", current: issue.priority, disabled: busy,
                     onkeydown: |e: Event<KeyboardData>| e.stop_propagation(),
-                    onpick: move |picked| mutate.call(Ask::OrderLocalIssue { id: priority_id.clone(), priority: Some(picked), after: None }) }
+                    onpick: move |picked| mutate.call(Ask::OrderLocalIssue { id: priority_id.clone(), priority: Some(picked), after: None, expected_after: None }) }
                 if issue.state == LocalIssueState::Open {
                     Button { disabled: busy, onclick: move |_| { edit_title.set(original_title.clone()); edit_body.set(original_body.clone()); app.dispatch(Msg::IssueEdit(Some(edit_id_open.clone()))); }, "Edit" }
                 }

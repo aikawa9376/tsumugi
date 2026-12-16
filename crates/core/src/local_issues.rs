@@ -33,7 +33,57 @@ pub(crate) fn show_issue(
         attached: Vec::new(),
         editing: None,
         edit_attached: Vec::new(),
+        trail: Vec::new(),
     });
+    Vec::new()
+}
+
+/// Show `id` as the next of the trail: the issue the details are on stays
+/// the way back. Where no issue is shown, it is shown as `show_issue` does.
+pub(crate) fn visit_issue(
+    state: &mut ViewState,
+    environment: tsumugi_model::EnvironmentId,
+    id: String,
+) -> Vec<Effect> {
+    let sheet = state.overlays.local_issues.as_ref();
+    let from = sheet
+        .and_then(|sheet| sheet.selected.clone())
+        .filter(|from| *from != id);
+    let mut trail = sheet.map(|sheet| sheet.trail.clone()).unwrap_or_default();
+    let effects = show_issue(state, environment, id.clone());
+    if let Some(sheet) = state
+        .overlays
+        .local_issues
+        .as_mut()
+        .filter(|sheet| sheet.selected.as_deref() == Some(id.as_str()))
+    {
+        trail.extend(from);
+        sheet.trail = trail;
+    }
+    effects
+}
+
+/// Show the issue before the last visit again, if the work host still holds
+/// it; one that is gone is skipped.
+pub(crate) fn back(state: &mut ViewState) -> Vec<Effect> {
+    let Some(sheet) = state.overlays.local_issues.as_ref() else {
+        return Vec::new();
+    };
+    let environment = sheet.place.environment.clone();
+    let mut trail = sheet.trail.clone();
+    while let Some(id) = trail.pop() {
+        let held = state
+            .hosts
+            .work(&environment)
+            .is_some_and(|work| work.tree.local_issues.iter().any(|issue| issue.id == id));
+        if held {
+            let effects = show_issue(state, environment, id);
+            if let Some(sheet) = state.overlays.local_issues.as_mut() {
+                sheet.trail = trail;
+            }
+            return effects;
+        }
+    }
     Vec::new()
 }
 
@@ -48,6 +98,7 @@ fn show(state: &mut ViewState, leader: bool) -> Vec<Effect> {
             attached: Vec::new(),
             editing: None,
             edit_attached: Vec::new(),
+            trail: Vec::new(),
         },
     )
 }
@@ -78,4 +129,96 @@ pub(crate) fn chosen_place(state: &ViewState) -> Place {
                 .unwrap_or_default();
             Place::at(&environment, home)
         })
+}
+
+#[cfg(test)]
+mod tests {
+    use tsumugi_model::{LocalIssue, LocalIssueState, Priority};
+
+    use crate::msg::Msg;
+    use crate::scenario::Scenario;
+    use crate::testing::{here, listing};
+
+    fn issue(id: &str) -> LocalIssue {
+        LocalIssue {
+            hidden: false,
+            number: 0,
+            members: Vec::new(),
+            project: None,
+            id: id.into(),
+            dir: "/code".into(),
+            title: id.into(),
+            body: String::new(),
+            state: LocalIssueState::Open,
+            record: None,
+            session: None,
+            error: None,
+            schedule: None,
+            attempts: Vec::new(),
+            priority: Priority::Normal,
+            after: Vec::new(),
+            bot: None,
+            requester: None,
+        }
+    }
+
+    fn run() -> Scenario {
+        Scenario::new().event(
+            listing(Vec::<tsumugi_model::Session>::new())
+                .with(|work| work.tree.local_issues = vec![issue("a"), issue("b"), issue("c")]),
+        )
+    }
+
+    fn shown(run: &Scenario) -> (Option<String>, Vec<String>) {
+        let sheet = run.state().overlays.local_issues.as_ref().unwrap();
+        (sheet.selected.clone(), sheet.trail.clone())
+    }
+
+    fn ids(list: &[&str]) -> Vec<String> {
+        list.iter().map(|s| (*s).into()).collect()
+    }
+
+    #[test]
+    fn following_rows_of_the_tree_keeps_the_way_back_and_going_back_walks_it() {
+        let run = run().send(Msg::LocalIssueShow(here(), "a".into()));
+        assert_eq!(shown(&run), (Some("a".into()), Vec::new()));
+        let run = run.send(Msg::LocalIssueVisit(here(), "b".into()));
+        let run = run.send(Msg::LocalIssueVisit(here(), "c".into()));
+        assert_eq!(shown(&run), (Some("c".into()), ids(&["a", "b"])));
+        let run = run.send(Msg::LocalIssueBack);
+        assert_eq!(shown(&run), (Some("b".into()), ids(&["a"])));
+        let run = run.send(Msg::LocalIssueBack);
+        assert_eq!(shown(&run), (Some("a".into()), Vec::new()));
+        // Nowhere further back to go.
+        assert_eq!(shown(&run.send(Msg::LocalIssueBack)).0, Some("a".into()));
+    }
+
+    #[test]
+    fn showing_an_issue_from_elsewhere_starts_a_new_trail_and_a_visit_to_the_same_one_adds_nothing()
+    {
+        let run = run()
+            .send(Msg::LocalIssueShow(here(), "a".into()))
+            .send(Msg::LocalIssueVisit(here(), "a".into()));
+        assert_eq!(shown(&run), (Some("a".into()), Vec::new()));
+        let run = run
+            .send(Msg::LocalIssueVisit(here(), "b".into()))
+            .send(Msg::LocalIssueShow(here(), "c".into()));
+        assert_eq!(shown(&run), (Some("c".into()), Vec::new()));
+    }
+
+    #[test]
+    fn the_way_back_skips_an_issue_that_is_gone_and_a_visit_to_one_that_is_gone_stays() {
+        let run = run()
+            .send(Msg::LocalIssueShow(here(), "a".into()))
+            .send(Msg::LocalIssueVisit(here(), "b".into()))
+            .send(Msg::LocalIssueVisit(here(), "c".into()));
+        let run = run.send(Msg::LocalIssueVisit(here(), "gone".into()));
+        assert_eq!(shown(&run), (Some("c".into()), ids(&["a", "b"])));
+        let run = run.with_state(|state| {
+            let work = state.hosts.own_mut().work.as_mut().unwrap();
+            work.tree.local_issues.retain(|issue| issue.id != "b");
+        });
+        let run = run.send(Msg::LocalIssueBack);
+        assert_eq!(shown(&run), (Some("a".into()), Vec::new()));
+    }
 }

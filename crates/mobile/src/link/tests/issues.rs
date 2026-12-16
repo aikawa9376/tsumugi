@@ -1,7 +1,7 @@
 use std::path::PathBuf;
 
 use tsumugi_model::{NewLocalIssue, Priority};
-use tsumugi_protocol::{ISSUE_DONE, ISSUE_HIDE};
+use tsumugi_protocol::{ISSUE_AFTER_EDIT, ISSUE_DONE, ISSUE_HIDE};
 
 use super::images::through_gateway_with;
 use super::*;
@@ -297,6 +297,7 @@ async fn an_issue_is_given_a_priority_without_touching_what_it_follows() {
                 id: "an-id".into(),
                 priority: Some(expected),
                 after: None,
+                expected_after: None,
             },
             Answer::Done,
         )];
@@ -318,6 +319,7 @@ async fn a_priority_the_work_machine_refuses_says_why() {
             id: "an-id".into(),
             priority: Some(Priority::Low),
             after: None,
+            expected_after: None,
         },
         Answer::Failed { text: why.clone() },
     )];
@@ -334,6 +336,123 @@ async fn a_priority_is_not_asked_once_the_view_it_was_chosen_in_has_changed() {
     let outcome = through_gateway_at(QUEUE_NOW, Vec::new(), |remote, identity| async move {
         order_issue(&remote, &identity, "an-id", IssuePriority::High, || false).await
     })
+    .await;
+    assert!(matches!(outcome, Outcome::NotSent { .. }), "{outcome:?}");
+}
+
+fn follow_ask(after: &[&str], expected: &[&str]) -> Ask {
+    let ids = |list: &[&str]| list.iter().map(|s| (*s).to_string()).collect::<Vec<_>>();
+    Ask::OrderLocalIssue {
+        id: "an-id".into(),
+        priority: None,
+        after: Some(ids(after)),
+        expected_after: Some(ids(expected)),
+    }
+}
+
+async fn set(version: Version, asks: Vec<(Ask, Answer)>, after: &[&str], seen: &[&str]) -> Outcome {
+    use super::images::through_gateway_at;
+    let ids = |list: &[&str]| list.iter().map(|s| (*s).to_string()).collect::<Vec<_>>();
+    let (after, seen) = (ids(after), ids(seen));
+    through_gateway_at(version, asks, |remote, identity| async move {
+        set_predecessors(&remote, &identity, "an-id", after, seen, || true).await
+    })
+    .await
+}
+
+#[tokio::test]
+async fn a_new_list_of_predecessors_is_sent_with_the_list_that_was_seen_and_no_priority() {
+    let asks = vec![(follow_ask(&["x", "z"], &["x", "y"]), Answer::Done)];
+    let outcome = set(ISSUE_AFTER_EDIT, asks, &["x", "z"], &["x", "y"]).await;
+    assert_eq!(outcome, Outcome::Sent);
+}
+
+#[tokio::test]
+async fn an_empty_list_is_sent_as_a_list_that_frees_the_issue() {
+    let asks = vec![(follow_ask(&[], &["x"]), Answer::Done)];
+    assert_eq!(
+        set(ISSUE_AFTER_EDIT, asks, &[], &["x"]).await,
+        Outcome::Sent
+    );
+    let asks = vec![(follow_ask(&["x"], &[]), Answer::Done)];
+    assert_eq!(
+        set(ISSUE_AFTER_EDIT, asks, &["x"], &[]).await,
+        Outcome::Sent
+    );
+}
+
+#[tokio::test]
+async fn a_work_host_that_does_not_advertise_the_check_is_not_asked() {
+    for version in [QUEUE_NOW, ISSUE_HIDE, tsumugi_protocol::BOT_CONNECTOR_LOGIN] {
+        let outcome = set(version, Vec::new(), &["x"], &[]).await;
+        let Outcome::NotSent { why } = outcome else {
+            panic!("{version:?}: {outcome:?}");
+        };
+        assert!(why.contains("update it"), "{why}");
+    }
+}
+
+#[tokio::test]
+async fn a_list_changed_elsewhere_or_closing_a_cycle_is_refused_with_the_work_host_s_words() {
+    for why in [
+        "Issue #2 predecessors were changed elsewhere; reload and try again",
+        "Issue #2 cannot follow #3: #3 already follows #2",
+    ] {
+        let asks = vec![(follow_ask(&["x"], &[]), Answer::Failed { text: why.into() })];
+        let outcome = set(ISSUE_AFTER_EDIT, asks, &["x"], &[]).await;
+        assert_eq!(outcome, Outcome::Refused { why: why.into() });
+    }
+}
+
+#[tokio::test]
+async fn a_save_the_work_host_did_not_confirm_is_not_reported_as_saved() {
+    let asks = vec![(
+        follow_ask(&["x"], &[]),
+        Answer::Unconfirmed {
+            text: "no word".into(),
+        },
+    )];
+    let outcome = set(ISSUE_AFTER_EDIT, asks, &["x"], &[]).await;
+    assert_eq!(
+        outcome,
+        Outcome::Unknown {
+            why: "no word".into()
+        }
+    );
+}
+
+#[tokio::test]
+async fn a_connection_lost_before_the_answer_leaves_the_save_unknown_not_sent() {
+    use super::images::through_gateway_hanging_up_at;
+    let asks = vec![(follow_ask(&["x"], &["y"]), Answer::Done)];
+    let outcome =
+        through_gateway_hanging_up_at(ISSUE_AFTER_EDIT, asks, |remote, identity| async move {
+            let after = vec!["x".to_string()];
+            let seen = vec!["y".to_string()];
+            set_predecessors(&remote, &identity, "an-id", after, seen, || true).await
+        })
+        .await;
+    assert!(matches!(outcome, Outcome::Unknown { .. }), "{outcome:?}");
+}
+
+#[tokio::test]
+async fn predecessors_are_not_asked_once_the_view_they_were_edited_in_has_changed() {
+    use super::images::through_gateway_at;
+    let outcome = through_gateway_at(
+        ISSUE_AFTER_EDIT,
+        Vec::new(),
+        |remote, identity| async move {
+            set_predecessors(
+                &remote,
+                &identity,
+                "an-id",
+                vec!["x".into()],
+                Vec::new(),
+                || false,
+            )
+            .await
+        },
+    )
     .await;
     assert!(matches!(outcome, Outcome::NotSent { .. }), "{outcome:?}");
 }

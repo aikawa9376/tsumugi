@@ -2,7 +2,7 @@
 //! the overview of how the machine stands, and the issues the phone saves.
 //! All of it is made from the work the phone already holds.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use tsumugi_core::tone;
@@ -44,6 +44,12 @@ pub struct IssueEntry {
     pub priority: String,
     /// The numbers of the issues it follows that are not finished.
     pub waiting_on: Vec<u64>,
+    /// The issues it directly follows, finished ones too, in the order they
+    /// were chosen; one that is gone is left out. The list a save replaces.
+    pub predecessors: Vec<IssueLink>,
+    /// The issues that directly follow it, whatever their state, in the
+    /// order the work host lists them.
+    pub successors: Vec<IssueLink>,
     pub error: Option<String>,
     /// What the session that queued the task is called; none for a task the
     /// user started, which says nothing of the kind.
@@ -53,6 +59,42 @@ pub struct IssueEntry {
     /// The folder of a project's task, which merge readiness is asked for;
     /// none for an issue of a directory.
     pub folder: Option<String>,
+}
+
+/// One step of the dependency tree: an issue another follows or is followed
+/// by. It carries what a row shows; its own predecessors and successors, and
+/// everything else of it, are the [`IssueEntry`] of the same `id` in the
+/// board, which lists every issue the work host holds, finished and taken off
+/// the lists too (`groups` and `hidden_groups`), so a tree is walked one
+/// level at a time by looking that entry up.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct IssueLink {
+    /// The number a person names the issue by; 0 when the work host sends
+    /// none.
+    pub number: u64,
+    pub id: String,
+    pub title: String,
+    /// `open`, `queued`, `running` and the others, in one word.
+    pub state: String,
+    /// The state with how it ended, such as `done · unmerged`.
+    pub standing: String,
+    /// Whether the edge still holds the issue it leads to back from starting:
+    /// for a predecessor, it is not done or closed; for a successor, the issue
+    /// it follows is not done or closed.
+    pub blocking: bool,
+}
+
+impl IssueLink {
+    fn of(issue: &LocalIssue, blocking: bool) -> Self {
+        Self {
+            number: issue.number,
+            id: issue.id.clone(),
+            title: issue.title.clone(),
+            state: issue.state.word().into(),
+            standing: issue.standing().into(),
+            blocking,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
@@ -185,6 +227,10 @@ pub struct Board {
     pub overview: Overview,
     /// None when the work host does not share its pull request inbox.
     pub pull_feedback: Option<Vec<PullFeedbackSummary>>,
+    /// Whether the work host takes a replaced list of predecessors checked
+    /// against the one the phone saw. When not, the tree is shown but not
+    /// edited, and the phone says the work machine needs updating.
+    pub can_edit_predecessors: bool,
 }
 
 /// What an issue is saved for.
@@ -287,6 +333,154 @@ pub fn issue_can_hide(state: String) -> bool {
 #[uniffi::export]
 pub fn max_task_title_chars() -> u32 {
     tsumugi_model::project::TASK_TITLE_CHARS as u32
+}
+
+/// The issues the one `issue_id` names can be given to follow, whose number or
+/// title match `query`, for the picker of its predecessors. The same set the
+/// work host accepts: any issue it holds, whichever group, directory or state,
+/// but not the issue itself and not one that follows it, even through others,
+/// which would close a cycle. Issues taken off the lists are offered too, as
+/// the host takes them. `query` is a number, with or without `#` and matching
+/// the start of a number, or words found anywhere in a title, in any case;
+/// empty offers them all. In the board's order, listed groups before taken-off
+/// ones. What the draft already holds is not left out.
+#[uniffi::export]
+pub fn predecessor_candidates(board: Board, issue_id: String, query: String) -> Vec<IssueLink> {
+    let entries: Vec<&IssueEntry> = board
+        .groups
+        .iter()
+        .chain(&board.hidden_groups)
+        .flat_map(|group| &group.issues)
+        .collect();
+    let mut barred: BTreeSet<&str> = BTreeSet::from([issue_id.as_str()]);
+    let mut frontier = vec![issue_id.as_str()];
+    while let Some(id) = frontier.pop() {
+        for follower in entries
+            .iter()
+            .filter(|entry| entry.id == id)
+            .flat_map(|entry| &entry.successors)
+        {
+            if barred.insert(&follower.id) {
+                frontier.push(&follower.id);
+            }
+        }
+    }
+    let query = query.trim();
+    let number = query.strip_prefix('#');
+    let digits = number.unwrap_or(query);
+    let by_number = !digits.is_empty() && digits.bytes().all(|byte| byte.is_ascii_digit());
+    let words = query.to_lowercase();
+    let mut seen = BTreeSet::new();
+    entries
+        .into_iter()
+        .filter(|entry| !barred.contains(entry.id.as_str()) && seen.insert(entry.id.as_str()))
+        .filter(|entry| {
+            query.is_empty()
+                || (by_number && entry.number != 0 && entry.number.to_string().starts_with(digits))
+                || (number.is_none() && entry.title.to_lowercase().contains(&words))
+        })
+        .map(|entry| IssueLink {
+            number: entry.number,
+            id: entry.id.clone(),
+            title: entry.title.clone(),
+            state: entry.state.clone(),
+            standing: entry.standing.clone(),
+            blocking: !LocalIssueState::parse(&entry.state)
+                .is_some_and(LocalIssueState::is_finished),
+        })
+        .collect()
+}
+
+/// The predecessors of an issue being edited: what the phone saw, and what
+/// the person has made of it. Saving sends `current` as the new list and
+/// `original` as the list it is checked against.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct PredecessorDraft {
+    /// The ids of the issues it followed when the draft began.
+    pub original: Vec<String>,
+    /// The ids it is to follow now, in the order chosen.
+    pub current: Vec<String>,
+}
+
+/// What saving a draft would do, for the person to confirm.
+#[derive(Debug, Clone, Default, PartialEq, Eq, uniffi::Record)]
+pub struct PredecessorChanges {
+    /// Ids in the draft that the issue did not follow, in the order chosen.
+    pub added: Vec<String>,
+    /// Ids the issue followed that the draft no longer holds.
+    pub removed: Vec<String>,
+    /// Whether the issue followed some and the draft leaves it following none:
+    /// saving frees it. Not the same as having nothing to save.
+    pub cleared: bool,
+    /// Whether saving would change anything.
+    pub changed: bool,
+}
+
+/// A draft of an issue that follows `original`, as listed, with no change yet.
+#[uniffi::export]
+pub fn predecessor_draft(original: Vec<String>) -> PredecessorDraft {
+    PredecessorDraft {
+        current: original.clone(),
+        original,
+    }
+}
+
+/// The draft with `id` added at the end; one it already holds stays where it
+/// is.
+#[uniffi::export]
+pub fn predecessor_draft_add(draft: PredecessorDraft, id: String) -> PredecessorDraft {
+    let mut current = draft.current;
+    if !current.contains(&id) {
+        current.push(id);
+    }
+    PredecessorDraft { current, ..draft }
+}
+
+/// The draft without `id`; the others stay.
+#[uniffi::export]
+pub fn predecessor_draft_remove(draft: PredecessorDraft, id: String) -> PredecessorDraft {
+    let mut current = draft.current;
+    current.retain(|held| *held != id);
+    PredecessorDraft { current, ..draft }
+}
+
+/// The draft that holds none: saving it frees the issue. Not
+/// [`predecessor_draft_revert`], which gives up the edits.
+#[uniffi::export]
+pub fn predecessor_draft_clear(draft: PredecessorDraft) -> PredecessorDraft {
+    PredecessorDraft {
+        current: Vec::new(),
+        ..draft
+    }
+}
+
+/// The draft with every edit undone: what the issue followed to begin with.
+#[uniffi::export]
+pub fn predecessor_draft_revert(draft: PredecessorDraft) -> PredecessorDraft {
+    predecessor_draft(draft.original)
+}
+
+/// What saving `draft` would change, compared as sets, as the work host does.
+#[uniffi::export]
+pub fn predecessor_draft_changes(draft: PredecessorDraft) -> PredecessorChanges {
+    let added: Vec<String> = draft
+        .current
+        .iter()
+        .filter(|id| !draft.original.contains(id))
+        .cloned()
+        .collect();
+    let removed: Vec<String> = draft
+        .original
+        .iter()
+        .filter(|id| !draft.current.contains(id))
+        .cloned()
+        .collect();
+    PredecessorChanges {
+        cleared: draft.current.is_empty() && !draft.original.is_empty(),
+        changed: !added.is_empty() || !removed.is_empty(),
+        added,
+        removed,
+    }
 }
 
 impl NewIssue {
@@ -405,7 +599,12 @@ impl Board {
     }
 }
 
-pub fn board(work: &WorkSnapshot, reads_linked_pulls: bool, reads_pull_feedback: bool) -> Board {
+pub fn board(
+    work: &WorkSnapshot,
+    reads_linked_pulls: bool,
+    reads_pull_feedback: bool,
+    can_edit_predecessors: bool,
+) -> Board {
     let mut overview = overview(work);
     overview.awaiting_review = reads_linked_pulls.then(|| {
         work.tree
@@ -430,6 +629,7 @@ pub fn board(work: &WorkSnapshot, reads_linked_pulls: bool, reads_pull_feedback:
                 .map(PullFeedbackSummary::from)
                 .collect()
         }),
+        can_edit_predecessors,
     }
 }
 
@@ -448,6 +648,16 @@ fn entry(work: &WorkSnapshot, issue: &LocalIssue) -> IssueEntry {
             .waiting_on(&work.tree.local_issues)
             .into_iter()
             .map(|waited| waited.number)
+            .collect(),
+        predecessors: issue
+            .followed(&work.tree.local_issues)
+            .into_iter()
+            .map(|before| IssueLink::of(before, before.holds_back()))
+            .collect(),
+        successors: issue
+            .followers(&work.tree.local_issues)
+            .into_iter()
+            .map(|after| IssueLink::of(after, issue.holds_back()))
             .collect(),
         error: issue.error.clone(),
         requested_by: issue.requester.as_ref().map(|r| r.name.clone()),
@@ -727,7 +937,7 @@ mod tests {
     use super::*;
 
     fn board(work: &WorkSnapshot) -> Board {
-        super::board(work, true, true)
+        super::board(work, true, true, true)
     }
     use tsumugi_model::Rest;
     use tsumugi_model::testing::{project, session};
@@ -1000,7 +1210,7 @@ mod tests {
             ),
             ("hidden".into(), vec![link(9, Some(Draft))]),
         ]);
-        let projected = super::board(&work, true, false);
+        let projected = super::board(&work, true, false, true);
         assert!(projected.pull_feedback.is_none());
         let overview = projected.overview.awaiting_review.unwrap();
         assert_eq!(
@@ -1023,7 +1233,7 @@ mod tests {
             [1, 5, 6, 7, 8]
         );
         work.tree.linked_pulls.clear();
-        let legacy = super::board(&work, false, false);
+        let legacy = super::board(&work, false, false, false);
         assert_eq!(legacy.overview.awaiting_review, None);
         assert!(
             legacy
@@ -1773,5 +1983,307 @@ mod tests {
 
         assert!(change("i2", "Fix").request(&board).is_err());
         assert!(change("nope", "Fix").request(&board).is_err());
+    }
+
+    /// Issues `a`..`e` in a directory, numbered 1..5, each following the ones
+    /// `follows` names; `hidden` are taken off the lists.
+    fn chain(
+        states: &[(&str, LocalIssueState)],
+        follows: &[(&str, &[&str])],
+        hidden: &[&str],
+    ) -> Board {
+        let issues = states
+            .iter()
+            .map(|(id, state)| {
+                let mut one = issue(id, "/code/tsumugi", None, *state, Priority::Normal);
+                one.title = format!("Title of {id}");
+                one.hidden = hidden.contains(id);
+                one.after = follows
+                    .iter()
+                    .find(|(name, _)| name == id)
+                    .map(|(_, after)| after.iter().map(|s| (*s).into()).collect())
+                    .unwrap_or_default();
+                one
+            })
+            .collect();
+        let numbered: Vec<_> = states
+            .iter()
+            .enumerate()
+            .map(|(at, (id, _))| (*id, at as u64 + 1))
+            .collect();
+        board(&work(issues, &numbered))
+    }
+
+    fn entry_of<'a>(board: &'a Board, id: &str) -> &'a IssueEntry {
+        board
+            .groups
+            .iter()
+            .chain(&board.hidden_groups)
+            .flat_map(|group| &group.issues)
+            .find(|entry| entry.id == id)
+            .unwrap()
+    }
+
+    fn links(links: &[IssueLink]) -> Vec<(u64, bool)> {
+        links
+            .iter()
+            .map(|link| (link.number, link.blocking))
+            .collect()
+    }
+
+    #[test]
+    fn a_chain_shows_each_issue_the_one_before_and_after_it_and_whether_it_holds_it_back() {
+        use LocalIssueState::*;
+        // a <- b <- c: b follows a, c follows b.
+        let board = chain(
+            &[("a", Done), ("b", Running), ("c", Open)],
+            &[("b", &["a"]), ("c", &["b"])],
+            &[],
+        );
+        let (a, b, c) = (
+            entry_of(&board, "a"),
+            entry_of(&board, "b"),
+            entry_of(&board, "c"),
+        );
+        assert!(a.predecessors.is_empty());
+        assert_eq!(links(&a.successors), [(2, false)], "a is done");
+        assert_eq!(links(&b.predecessors), [(1, false)]);
+        assert_eq!(links(&b.successors), [(3, true)], "b is not finished");
+        assert_eq!(links(&c.predecessors), [(2, true)]);
+        assert!(c.successors.is_empty());
+        let before = &b.predecessors[0];
+        assert_eq!(
+            (
+                before.id.as_str(),
+                before.title.as_str(),
+                before.state.as_str()
+            ),
+            ("a", "Title of a", "done")
+        );
+        assert_eq!(before.standing, entry_of(&board, "a").standing);
+        assert_eq!(c.waiting_on, [2], "what it waits for stays as it was");
+        assert!(b.waiting_on.is_empty());
+    }
+
+    #[test]
+    fn several_predecessors_keep_the_order_chosen_and_the_finished_ones_with_what_still_holds_back()
+    {
+        use LocalIssueState::*;
+        let board = chain(
+            &[
+                ("a", Done),
+                ("b", Open),
+                ("c", Closed),
+                ("d", Failed),
+                ("e", Open),
+            ],
+            // e names a ghost first, which is left out.
+            &[("e", &["gone", "d", "a", "c", "b"])],
+            &[],
+        );
+        let e = entry_of(&board, "e");
+        assert_eq!(
+            links(&e.predecessors),
+            [(4, true), (1, false), (3, false), (2, true)],
+            "a failed one still holds it back; done and closed ones do not"
+        );
+        assert_eq!(e.waiting_on, [4, 2]);
+        assert_eq!(links(&entry_of(&board, "d").successors), [(5, true)]);
+        assert_eq!(links(&entry_of(&board, "a").successors), [(5, false)]);
+    }
+
+    #[test]
+    fn issues_taken_off_the_lists_are_still_in_the_tree_and_found_among_the_board_s_entries() {
+        use LocalIssueState::*;
+        let board = chain(&[("a", Done), ("b", Open)], &[("b", &["a"])], &["a"]);
+        assert_eq!(links(&entry_of(&board, "b").predecessors), [(1, false)]);
+        assert_eq!(board.hidden_groups[0].issues[0].id, "a");
+        assert_eq!(links(&entry_of(&board, "a").successors), [(2, false)]);
+    }
+
+    #[test]
+    fn the_board_says_whether_predecessors_can_be_edited_by_what_the_work_host_speaks() {
+        let work = work(Vec::new(), &[]);
+        assert!(super::board(&work, true, true, true).can_edit_predecessors);
+        assert!(!super::board(&work, true, true, false).can_edit_predecessors);
+        assert!(!Board::default().can_edit_predecessors);
+    }
+
+    fn candidates(board: &Board, id: &str, query: &str) -> Vec<u64> {
+        predecessor_candidates(board.clone(), id.into(), query.into())
+            .iter()
+            .map(|link| link.number)
+            .collect()
+    }
+
+    /// 1 <- 2 <- 3 <- 4, an unrelated 5, and 6 which follows 2.
+    fn candidate_board() -> Board {
+        use LocalIssueState::*;
+        chain(
+            &[
+                ("a", Done),
+                ("b", Open),
+                ("c", Open),
+                ("d", Open),
+                ("e", Open),
+                ("f", Open),
+            ],
+            &[("b", &["a"]), ("c", &["b"]), ("d", &["c"]), ("f", &["b"])],
+            &["e"],
+        )
+    }
+
+    #[test]
+    fn candidates_leave_out_the_issue_itself_and_whatever_follows_it_even_through_others() {
+        let board = candidate_board();
+        // b is followed by c and f, and through c by d: they would close a cycle.
+        assert_eq!(candidates(&board, "b", ""), [1, 5]);
+        assert_eq!(candidates(&board, "a", ""), [5]);
+        assert_eq!(candidates(&board, "e", ""), [1, 2, 3, 4, 6]);
+        assert_eq!(candidates(&board, "d", ""), [1, 2, 3, 6, 5]);
+        assert_eq!(candidates(&board, "unknown", ""), [1, 2, 3, 4, 6, 5]);
+    }
+
+    #[test]
+    fn candidates_are_found_by_number_with_or_without_the_hash_or_by_words_of_the_title() {
+        let board = candidate_board();
+        assert_eq!(candidates(&board, "d", "#2"), [2]);
+        assert_eq!(candidates(&board, "d", "2"), [2]);
+        assert_eq!(candidates(&board, "d", " #5 "), [5]);
+        assert_eq!(candidates(&board, "d", "#9"), Vec::<u64>::new());
+        assert_eq!(candidates(&board, "d", "title of B"), [2]);
+        assert_eq!(candidates(&board, "d", "OF"), [1, 2, 3, 6, 5]);
+        assert_eq!(candidates(&board, "d", "#title"), Vec::<u64>::new());
+        assert_eq!(
+            candidates(&board, "d", "nothing like it"),
+            Vec::<u64>::new()
+        );
+    }
+
+    #[test]
+    fn a_number_matches_the_start_of_a_number_and_a_digit_also_matches_a_title() {
+        use LocalIssueState::*;
+        let mut board = chain(&[("a", Open), ("b", Open)], &[], &[]);
+        for entry in board.groups.iter_mut().flat_map(|group| &mut group.issues) {
+            match entry.id.as_str() {
+                "a" => entry.number = 12,
+                _ => {
+                    entry.number = 120;
+                    entry.title = "Retry 3 times".into();
+                }
+            }
+        }
+        assert_eq!(candidates(&board, "x", "12"), [12, 120]);
+        assert_eq!(candidates(&board, "x", "#120"), [120]);
+        assert_eq!(
+            candidates(&board, "x", "3"),
+            [120],
+            "a title with the digit"
+        );
+    }
+
+    #[test]
+    fn a_candidate_says_whether_it_would_hold_the_issue_back_and_is_offered_once() {
+        let board = candidate_board();
+        let found = predecessor_candidates(board, "d".into(), "".into());
+        let done = found.iter().find(|link| link.number == 1).unwrap();
+        assert!(!done.blocking, "a done issue holds nothing back");
+        assert_eq!(done.state, "done");
+        assert!(
+            found
+                .iter()
+                .filter(|link| link.number != 1)
+                .all(|l| l.blocking)
+        );
+        let ids: BTreeSet<_> = found.iter().map(|link| &link.id).collect();
+        assert_eq!(ids.len(), found.len());
+    }
+
+    fn ids(list: &[&str]) -> Vec<String> {
+        list.iter().map(|s| (*s).into()).collect()
+    }
+
+    #[test]
+    fn a_draft_adds_and_removes_one_predecessor_at_a_time() {
+        let draft = predecessor_draft(ids(&["a", "b", "c"]));
+        assert_eq!(draft.current, draft.original);
+        assert_eq!(
+            predecessor_draft_changes(draft.clone()),
+            PredecessorChanges::default()
+        );
+
+        let draft = predecessor_draft_add(draft, "d".into());
+        let draft = predecessor_draft_add(draft, "d".into());
+        let draft = predecessor_draft_add(draft, "a".into());
+        assert_eq!(draft.current, ids(&["a", "b", "c", "d"]));
+        let draft = predecessor_draft_remove(draft, "b".into());
+        let draft = predecessor_draft_remove(draft, "nothing".into());
+        assert_eq!(draft.current, ids(&["a", "c", "d"]));
+        assert_eq!(draft.original, ids(&["a", "b", "c"]));
+        assert_eq!(
+            predecessor_draft_changes(draft),
+            PredecessorChanges {
+                added: ids(&["d"]),
+                removed: ids(&["b"]),
+                cleared: false,
+                changed: true,
+            }
+        );
+    }
+
+    #[test]
+    fn removing_what_was_added_or_adding_back_what_was_removed_changes_nothing() {
+        let draft = predecessor_draft(ids(&["a", "b"]));
+        let draft = predecessor_draft_add(draft, "c".into());
+        let draft = predecessor_draft_remove(draft, "c".into());
+        assert!(!predecessor_draft_changes(draft.clone()).changed);
+        let draft = predecessor_draft_remove(draft, "a".into());
+        let draft = predecessor_draft_add(draft, "a".into());
+        assert_eq!(draft.current, ids(&["b", "a"]));
+        assert!(
+            !predecessor_draft_changes(draft).changed,
+            "the order alone is no change"
+        );
+    }
+
+    #[test]
+    fn clearing_all_frees_the_issue_and_reverting_gives_up_the_edits_which_are_not_the_same() {
+        let draft = predecessor_draft(ids(&["a", "b"]));
+        let draft = predecessor_draft_add(draft, "c".into());
+
+        let cleared = predecessor_draft_clear(draft.clone());
+        assert!(cleared.current.is_empty());
+        assert_eq!(cleared.original, ids(&["a", "b"]));
+        assert_eq!(
+            predecessor_draft_changes(cleared.clone()),
+            PredecessorChanges {
+                added: Vec::new(),
+                removed: ids(&["a", "b"]),
+                cleared: true,
+                changed: true,
+            }
+        );
+
+        let reverted = predecessor_draft_revert(draft);
+        assert_eq!(reverted, predecessor_draft(ids(&["a", "b"])));
+        assert_eq!(
+            predecessor_draft_changes(reverted),
+            PredecessorChanges::default()
+        );
+        // Reverting a cleared draft brings them all back.
+        assert_eq!(predecessor_draft_revert(cleared).current, ids(&["a", "b"]));
+    }
+
+    #[test]
+    fn clearing_an_issue_that_followed_nothing_is_no_change_and_no_clearing() {
+        let draft = predecessor_draft(Vec::new());
+        let changes = predecessor_draft_changes(predecessor_draft_clear(draft.clone()));
+        assert_eq!(changes, PredecessorChanges::default());
+        let added = predecessor_draft_add(draft, "a".into());
+        let changes = predecessor_draft_changes(added);
+        assert_eq!(
+            (changes.added, changes.cleared, changes.changed),
+            (ids(&["a"]), false, true)
+        );
     }
 }

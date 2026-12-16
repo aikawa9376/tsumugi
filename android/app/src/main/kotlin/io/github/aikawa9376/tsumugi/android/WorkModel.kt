@@ -47,6 +47,7 @@ import io.github.aikawa9376.tsumugi.core.OutgoingPrompt
 import io.github.aikawa9376.tsumugi.core.PairListener
 import io.github.aikawa9376.tsumugi.core.PairStep
 import io.github.aikawa9376.tsumugi.core.PhoneException
+import io.github.aikawa9376.tsumugi.core.PredecessorDraft
 import io.github.aikawa9376.tsumugi.core.Prompt
 import io.github.aikawa9376.tsumugi.core.PromptFile
 import io.github.aikawa9376.tsumugi.core.PromptImage
@@ -1470,6 +1471,30 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
             val outcome = withContext(Dispatchers.IO) {
                 try {
                     phone.moveIssue(watch, generation, issue.id, to)
+                } catch (_: IllegalStateException) {
+                    IssueOutcome.NotSaved("The connection closed before it was sent")
+                }
+            }
+            done(outcome)
+        }
+    }
+
+    /**
+     * Replace the issues `issue` follows with the draft's, checked against the list the draft began from,
+     * and tell `done` how it came out. Nothing is asked on a connection that is not live.
+     */
+    internal fun setPredecessors(issue: IssueEntry, draft: PredecessorDraft, done: (IssueOutcome) -> Unit) {
+        val watch = watching
+        val screen = state.value
+        val generation = screen.generation?.takeIf { screen.standing == Standing.Live }
+        if (watch == null || generation == null) {
+            done(IssueOutcome.NotSaved("The connection was lost before it was sent"))
+            return
+        }
+        viewModelScope.launch {
+            val outcome = withContext(Dispatchers.IO) {
+                try {
+                    phone.setPredecessors(watch, generation, issue.id, draft.current, draft.original)
                 } catch (_: IllegalStateException) {
                     IssueOutcome.NotSaved("The connection closed before it was sent")
                 }
