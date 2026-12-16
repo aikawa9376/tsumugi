@@ -61,6 +61,7 @@ internal fun SettingsScreen(
     route: SettingsRoute,
     onNavigate: (SettingsRoute) -> Unit,
     settingsActions: MachineSettingsActions,
+    manageActions: ManageActions,
     notifications: NotificationMenu,
     onAgentLogin: () -> Unit,
     onEditMachine: (MachineEntry) -> Unit,
@@ -83,7 +84,7 @@ internal fun SettingsScreen(
     val editable = state.editable
 
     Column(modifier.fillMaxSize()) {
-        if (isWorkMachineRoute(route)) {
+        if (isWorkMachineRoute(route) && !isManagePage(route)) {
             WorkMachineStatusStrip(
                 machine = machine,
                 connected = source != null,
@@ -148,6 +149,18 @@ internal fun SettingsScreen(
                 draft = draft,
                 editable = editable,
                 onEdit = { settingsActions.edit(machine.key, it) },
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+            )
+            SettingsRoute.Skills,
+            is SettingsRoute.SkillText,
+            SettingsRoute.SkillAdd,
+            SettingsRoute.SkillConfirm,
+            -> SkillsSettings(
+                route = route,
+                machine = machine,
+                source = source,
+                controller = manageActions.skills,
+                onNavigate = onNavigate,
                 modifier = Modifier.weight(1f).fillMaxWidth(),
             )
             SettingsRoute.Notifications -> PhoneNotificationsPage(
@@ -445,6 +458,15 @@ private fun SettingsHome(
                 summary = summary,
                 enabled = workMachineAccessible,
                 onClick = { onNavigate(SettingsRoute.Programs) },
+            )
+        }
+        item(key = "cat-skills") {
+            SettingsCategoryCard(
+                icon = R.drawable.ic_file,
+                title = "Skills",
+                summary = if (connected) "What your agents can use · Get a skill" else "Unavailable offline",
+                enabled = connected,
+                onClick = { onNavigate(SettingsRoute.Skills) },
             )
         }
         item(key = "pc-only-note") {
@@ -1814,7 +1836,7 @@ private fun SettingsCheckboxRow(
 }
 
 @Composable
-private fun InfoCard(
+internal fun InfoCard(
     text: String,
     isError: Boolean = false,
     actionLabel: String? = null,

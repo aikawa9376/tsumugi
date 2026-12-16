@@ -16,6 +16,13 @@ internal sealed interface SettingsRoute {
     data object Leader : SettingsRoute
     data object General : SettingsRoute
     data object Programs : SettingsRoute
+    data object Skills : SettingsRoute
+    /** One skill's `SKILL.md`, by the place and name the list gives it. */
+    data class SkillText(val place: String, val name: String) : SettingsRoute
+    /** Search for, name and check a skill other people published. */
+    data object SkillAdd : SettingsRoute
+    /** What installing the checked skill would write, to confirm. */
+    data object SkillConfirm : SettingsRoute
     data object Notifications : SettingsRoute
     data object Machines : SettingsRoute
 }
@@ -23,11 +30,14 @@ internal sealed interface SettingsRoute {
 internal fun settingsBack(route: SettingsRoute): SettingsRoute? = when (route) {
     SettingsRoute.Home -> null
     is SettingsRoute.AgentProfile -> SettingsRoute.Agents
+    is SettingsRoute.SkillText, SettingsRoute.SkillAdd -> SettingsRoute.Skills
+    SettingsRoute.SkillConfirm -> SettingsRoute.SkillAdd
     SettingsRoute.Suggestions,
     SettingsRoute.Agents,
     SettingsRoute.Leader,
     SettingsRoute.General,
     SettingsRoute.Programs,
+    SettingsRoute.Skills,
     SettingsRoute.Notifications,
     SettingsRoute.Machines,
     -> SettingsRoute.Home
@@ -40,11 +50,29 @@ internal fun isWorkMachineRoute(route: SettingsRoute): Boolean = when (route) {
     SettingsRoute.Leader,
     SettingsRoute.General,
     SettingsRoute.Programs,
+    SettingsRoute.Skills,
+    is SettingsRoute.SkillText,
+    SettingsRoute.SkillAdd,
+    SettingsRoute.SkillConfirm,
     -> true
     SettingsRoute.Home,
     SettingsRoute.Notifications,
     SettingsRoute.Machines,
     -> false
+}
+
+/**
+ * The pages that manage what the work machine gives its agents rather than edit its settings file: they
+ * read and change through their own asks, so the strip of the settings draft (save, discard, conflict) is
+ * not theirs.
+ */
+internal fun isManagePage(route: SettingsRoute): Boolean = when (route) {
+    SettingsRoute.Skills,
+    is SettingsRoute.SkillText,
+    SettingsRoute.SkillAdd,
+    SettingsRoute.SkillConfirm,
+    -> true
+    else -> false
 }
 
 internal fun settingsTitle(route: SettingsRoute, profiles: List<MachineAgentProfile>): String = when (route) {
@@ -57,6 +85,10 @@ internal fun settingsTitle(route: SettingsRoute, profiles: List<MachineAgentProf
     SettingsRoute.Leader -> "Leader"
     SettingsRoute.General -> "General"
     SettingsRoute.Programs -> "Programs"
+    SettingsRoute.Skills -> "Skills"
+    is SettingsRoute.SkillText -> route.name
+    SettingsRoute.SkillAdd -> "Get a skill"
+    SettingsRoute.SkillConfirm -> "Install this skill?"
     SettingsRoute.Notifications -> "Notifications"
     SettingsRoute.Machines -> "Saved work machines"
 }
