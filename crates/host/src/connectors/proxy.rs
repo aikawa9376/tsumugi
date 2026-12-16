@@ -1,7 +1,8 @@
-//! A local MCP server that stands between an agent and a connector's remote
-//! one, for every agent: it speaks MCP over its standard input and output,
-//! and sends each message on to the remote server with the access token as
-//! it is at that moment, renewed when it is about to end.
+//! A local MCP server that stands between an agent and a remote one, for
+//! every agent: it speaks MCP over its standard input and output, and sends
+//! each message on to the remote server with the headers as they are at that
+//! moment: a connector's access token, renewed when it is about to end, or the
+//! headers of a server the user keeps.
 //!
 //! It carries what a client of one request and one reply needs of Streamable
 //! HTTP: the session the server opens, the protocol version it agrees to, and
@@ -12,7 +13,7 @@
 //! needs the user's approval asks for it; the proxy asks the user, sends the
 //! call again with the answer and gives the agent one result for its call.
 use std::collections::HashMap;
-use std::io::{BufRead, Write};
+use std::io::{BufRead, Read, Write};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -33,16 +34,87 @@ const MOST_ASKS: usize = 3;
 /// ids can be mistaken for.
 static RETRIES: AtomicU64 = AtomicU64::new(1);
 
+/// The headers to send with a request, as they are at that moment.
+pub(crate) type Headers<'a> = Box<dyn Fn() -> Result<Vec<(String, String)>, String> + Sync + 'a>;
+
 /// What a proxy needs besides the messages.
 pub(crate) struct Proxy<'a> {
     pub url: &'a str,
-    /// The access token to send now.
-    pub token: &'a (dyn Fn() -> Result<String, String> + Sync),
+    /// The headers to send now, such as the access token that is current.
+    pub headers: Headers<'a>,
     /// What an approval's question says it is for, such as the service.
     pub source: &'a str,
     pub approver: &'a dyn Approver,
     /// How long an approval waits for the user at most.
     pub patience: Duration,
+    /// What the agent is told when the service refuses the headers.
+    pub refused: &'a str,
+    /// How long one request may take, in seconds.
+    pub seconds: u32,
+    /// The most a reply may hold; none is no limit.
+    pub reply_limit: Option<usize>,
+}
+
+impl<'a> Proxy<'a> {
+    /// A proxy of the usual limits.
+    pub(crate) fn new(
+        url: &'a str,
+        headers: Headers<'a>,
+        source: &'a str,
+        approver: &'a dyn Approver,
+        patience: Duration,
+        refused: &'a str,
+    ) -> Self {
+        Self {
+            url,
+            headers,
+            source,
+            approver,
+            patience,
+            refused,
+            seconds: MAX_SECONDS,
+            reply_limit: None,
+        }
+    }
+}
+
+/// Why a request got no reply to read.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum Failed {
+    /// The service answered 401 or 403.
+    Refused(u16),
+    /// The service no longer knows the session.
+    Ended,
+    Status(u16),
+    TimedOut,
+    TooLarge,
+    /// The request could not be made, or the answer was not understood.
+    Other(String),
+}
+
+impl Failed {
+    fn text(&self, refused: &str) -> String {
+        match self {
+            Self::Refused(_) => refused.to_owned(),
+            Self::Ended => "The service ended this session: restart the agent".into(),
+            Self::Status(status) => format!("The service answered HTTP {status}"),
+            Self::TimedOut => "The service did not answer in time".into(),
+            Self::TooLarge => "The service's answer is too large".into(),
+            Self::Other(text) => text.clone(),
+        }
+    }
+}
+
+impl From<String> for Failed {
+    fn from(text: String) -> Self {
+        Self::Other(text)
+    }
+}
+
+impl From<&str> for Failed {
+    fn from(text: &str) -> Self {
+        Self::Other(text.to_owned())
+    }
 }
 
 /// A call in flight, which the agent may cancel and whose approval is
@@ -56,7 +128,7 @@ struct Call {
 
 /// What the server has set up with this client so far.
 #[derive(Default)]
-struct Link {
+pub(crate) struct Link {
     session: Option<String>,
     version: Option<String>,
 }
@@ -140,7 +212,11 @@ fn relay(proxy: &Proxy, link: &Mutex<Link>, line: &str, withdrawn: &Cancel) -> V
         return Vec::new();
     };
     let id = message.get("id").filter(|id| !id.is_null()).cloned();
-    let fail = |why: String| id.iter().map(|id| error_reply(id, &why)).collect();
+    let fail = |why: Failed| {
+        id.iter()
+            .map(|id| error_reply(id, &why.text(proxy.refused)))
+            .collect()
+    };
     let calls = message["method"] == "tools/call";
     let sent = if calls {
         approval::declare(&mut message);
@@ -167,15 +243,19 @@ fn relay(proxy: &Proxy, link: &Mutex<Link>, line: &str, withdrawn: &Cancel) -> V
 
 /// Send `body` to the server and read its answer as messages, with whether
 /// it was an `initialize`.
-fn exchange(proxy: &Proxy, link: &Mutex<Link>, body: &str) -> Result<(bool, Vec<Value>), String> {
-    let token = (proxy.token)()?;
+pub(crate) fn exchange(
+    proxy: &Proxy,
+    link: &Mutex<Link>,
+    body: &str,
+) -> Result<(bool, Vec<Value>), Failed> {
+    let headers = (proxy.headers)()?;
     let (session, version) = {
         let link = link.lock().unwrap_or_else(|e| e.into_inner());
         (link.session.clone(), link.version.clone())
     };
     let reply = post(
-        proxy.url,
-        &token,
+        proxy,
+        &headers,
         session.as_deref(),
         version.as_deref(),
         body,
@@ -185,12 +265,9 @@ fn exchange(proxy: &Proxy, link: &Mutex<Link>, body: &str) -> Result<(bool, Vec<
     }
     if !(200..300).contains(&reply.status) {
         return Err(match reply.status {
-            401 | 403 => {
-                "The service refused the sign-in: sign in again with `tsumugi bot connector login`"
-                    .into()
-            }
-            404 if session.is_some() => "The service ended this session: restart the agent".into(),
-            status => format!("The service answered HTTP {status}"),
+            status @ (401 | 403) => Failed::Refused(status),
+            404 if session.is_some() => Failed::Ended,
+            status => Failed::Status(status),
         });
     }
     let initialize = serde_json::from_str::<Value>(body).is_ok_and(|m| m["method"] == "initialize");
@@ -258,7 +335,7 @@ fn approved(
         match exchange(proxy, link, &again.to_string()) {
             Ok((_, found)) => messages.extend(found),
             Err(why) => {
-                messages.push(error_reply_value(id, &why));
+                messages.push(error_reply_value(id, &why.text(proxy.refused)));
                 return messages;
             }
         }
@@ -379,27 +456,51 @@ fn routing(body: &str, agreed: Option<&str>) -> Vec<String> {
     headers
 }
 
-/// Send `body` to `url` with `curl`, and answer with what came back.
+/// Whether `url` may be sent headers: over https, or over http to this
+/// machine.
+fn reachable(url: &str) -> bool {
+    let Some(rest) = url.strip_prefix("http://") else {
+        return url.starts_with("https://");
+    };
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or_default();
+    let host = match authority.strip_prefix('[') {
+        Some(inner) => inner.split(']').next().unwrap_or_default(),
+        None => authority.split(':').next().unwrap_or_default(),
+    };
+    matches!(host, "127.0.0.1" | "localhost" | "::1")
+}
+
+/// Send `body` to the server of `proxy` with `curl`, and answer with what
+/// came back.
 fn post(
-    url: &str,
-    token: &str,
+    proxy: &Proxy,
+    headers: &[(String, String)],
     session: Option<&str>,
     version: Option<&str>,
     body: &str,
-) -> Result<Reply, String> {
-    if !(url.starts_with("https://") || url.starts_with("http://127.0.0.1")) {
-        return Err("A connector is reached only over https".into());
+) -> Result<Reply, Failed> {
+    let url = proxy.url;
+    if !reachable(url) {
+        return Err("A service is reached only over https".into());
     }
     if body.contains(['\n', '\r']) {
         return Err("A message is one line".into());
     }
     let mut config = format!(
-        "silent\nshow-error\ninclude\nmax-time = {MAX_SECONDS}\nrequest = \"POST\"\nurl = {}\n\
-         header = \"Content-Type: application/json\"\nheader = \"Accept: application/json, text/event-stream\"\n\
-         header = {}\n",
+        "silent\nshow-error\ninclude\nmax-time = {}\nrequest = \"POST\"\nurl = {}\n\
+         header = \"Content-Type: application/json\"\nheader = \"Accept: application/json, text/event-stream\"\n",
+        proxy.seconds,
         quoted(url),
-        quoted(&format!("Authorization: Bearer {token}")),
     );
+    for (name, value) in headers {
+        if name.contains(['\n', '\r', '\0', ':']) || value.contains(['\n', '\r', '\0']) {
+            return Err("A header holds a line break or a NUL".into());
+        }
+        config.push_str(&format!(
+            "header = {}\n",
+            quoted(&format!("{name}: {value}"))
+        ));
+    }
     if let Some(session) = session {
         config.push_str(&format!(
             "header = {}\n",
@@ -416,21 +517,47 @@ fn post(
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
-        .map_err(|e| format!("Cannot run curl, which a connector needs: {e}"))?;
+        .map_err(|e| format!("Cannot run curl, which a service needs: {e}"))?;
     child
         .stdin
         .take()
         .ok_or("curl has no input")?
         .write_all(config.as_bytes())
         .map_err(|e| e.to_string())?;
-    let done = child.wait_with_output().map_err(|e| e.to_string())?;
-    if !done.status.success() {
-        return Err(format!(
-            "curl failed: {}",
-            String::from_utf8_lossy(&done.stderr).trim()
-        ));
+    let stderr = child.stderr.take();
+    let errors = std::thread::spawn(move || {
+        let mut text = String::new();
+        if let Some(stderr) = stderr {
+            let _ = stderr.take(4096).read_to_string(&mut text);
+        }
+        text
+    });
+    let mut out = Vec::new();
+    if let Some(stdout) = child.stdout.take() {
+        let limit = proxy.reply_limit.map_or(u64::MAX, |limit| limit as u64);
+        if stdout
+            .take(limit.saturating_add(1))
+            .read_to_end(&mut out)
+            .is_err()
+        {
+            let _ = child.kill();
+        }
+        if out.len() as u64 > limit {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(Failed::TooLarge);
+        }
     }
-    parsed(&String::from_utf8_lossy(&done.stdout))
+    let status = child.wait().map_err(|e| e.to_string())?;
+    let errors = errors.join().unwrap_or_default();
+    if !status.success() {
+        // curl's exit code for an operation that took too long.
+        if status.code() == Some(28) {
+            return Err(Failed::TimedOut);
+        }
+        return Err(format!("curl failed: {}", errors.trim()).into());
+    }
+    Ok(parsed(&String::from_utf8_lossy(&out))?)
 }
 
 /// A reply as `curl --include` prints it: the head of each response it went
@@ -491,7 +618,7 @@ mod tests {
         assert!(super::routing(plain, None).is_empty());
     }
     use super::*;
-    use std::io::{BufReader, Read};
+    use std::io::BufReader;
     use std::net::TcpListener;
     use std::sync::atomic::AtomicUsize;
     use tsumugi_protocol::ChoiceQuestion;
@@ -501,13 +628,16 @@ mod tests {
         token: &'a (dyn Fn() -> Result<String, String> + Sync),
         approver: &'a dyn Approver,
     ) -> Proxy<'a> {
-        Proxy {
+        Proxy::new(
             url,
-            token,
-            source: "Google Workspace (google_drive)",
+            Box::new(move || {
+                token().map(|token| vec![("Authorization".into(), format!("Bearer {token}"))])
+            }),
+            "Google Workspace (google_drive)",
             approver,
-            patience: Duration::from_secs(5),
-        }
+            Duration::from_secs(5),
+            crate::connectors::REFUSED,
+        )
     }
 
     /// What a request of the proxy looked like to the server.
@@ -750,9 +880,32 @@ mod tests {
 
     #[test]
     fn a_connector_is_reached_only_over_https_and_a_token_is_never_put_in_a_command_line() {
-        assert!(post("http://example.com/mcp", "t", None, None, "{}").is_err());
+        let token = || Ok("t".to_owned());
+        let sent = |url: &str, body: &str| {
+            post(
+                &proxy(url, &token, &Nobody),
+                &[("Authorization".into(), "Bearer t".into())],
+                None,
+                None,
+                body,
+            )
+        };
+        assert!(sent("http://example.com/mcp", "{}").is_err());
+        assert!(sent("http://127.0.0.1.example.com/mcp", "{}").is_err());
         assert_eq!(quoted(r#"a"b\c"#), r#""a\"b\\c""#);
-        assert!(post("https://x.test/mcp", "t", None, None, "a\nb").is_err());
+        assert!(sent("https://x.test/mcp", "a\nb").is_err());
+        // A header cannot carry a second one.
+        let post_with = |name: &str, value: &str| {
+            post(
+                &proxy("https://x.test/mcp", &token, &Nobody),
+                &[(name.into(), value.into())],
+                None,
+                None,
+                "{}",
+            )
+        };
+        assert!(post_with("X-Key", "a\r\nHost: evil").is_err());
+        assert!(post_with("X-Key\r\nHost", "a").is_err());
     }
 
     #[test]

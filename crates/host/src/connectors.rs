@@ -553,18 +553,25 @@ pub(crate) fn serve_proxy(
         None => &approval::Nobody,
     };
     proxy::pump(
-        &proxy::Proxy {
-            url: server.url,
-            token: &token,
-            source: &source,
+        &proxy::Proxy::new(
+            server.url,
+            Box::new(|| {
+                token().map(|token| vec![("Authorization".into(), format!("Bearer {token}"))])
+            }),
+            &source,
             approver,
-            patience: patience.unwrap_or(DEFAULT_PATIENCE),
-        },
+            patience.unwrap_or(DEFAULT_PATIENCE),
+            REFUSED,
+        ),
         std::io::stdin().lock(),
         std::io::stdout(),
     );
     Ok(())
 }
+
+/// What an agent is told when a connector's service refuses the sign-in.
+pub(crate) const REFUSED: &str =
+    "The service refused the sign-in: sign in again with `tsumugi bot connector login`";
 
 /// How long an approval waits when the agent's launch does not say.
 const DEFAULT_PATIENCE: std::time::Duration = std::time::Duration::from_secs(120);
