@@ -2236,3 +2236,160 @@ fn connector_sign_in_asks_cross_the_wire_and_never_show_the_client_secret() {
     };
     assert_eq!(decode::<Answer>(encode(&answer)).unwrap(), answer);
 }
+
+#[cfg(test)]
+#[test]
+fn skills_asks_and_answers_cross_the_wire_and_only_changes_are_mutations() {
+    use crate::{Answer, Ask, Request};
+    use tsumugi_model::skills::*;
+
+    let token = ProposalToken {
+        source: "acme/skills".into(),
+        commit: "0".repeat(40),
+        path: "skills/alpha".into(),
+        name: "alpha".into(),
+        target: "common:/h/.agents/skills".into(),
+        digest: "d".repeat(64),
+    };
+    let reads = [
+        Ask::ListSkills,
+        Ask::PreviewSkill {
+            place: "p".into(),
+            name: "n".into(),
+        },
+        Ask::SearchSkills {
+            query: "react".into(),
+        },
+        Ask::ResolveExternalSkill {
+            source: "acme/skills".into(),
+            skill: Some("alpha".into()),
+            reference: Some("main".into()),
+            name: Some("alpha-2".into()),
+            target: "t".into(),
+        },
+    ];
+    let changes = [
+        Ask::ChangeShippedSkills {
+            skills: vec!["start-session".into()],
+            places: vec!["p".into()],
+            update: true,
+            force: false,
+        },
+        Ask::InstallExternalSkill {
+            token: token.clone(),
+            confirmed: true,
+        },
+        Ask::DeleteSkill {
+            place: "p".into(),
+            name: "n".into(),
+        },
+    ];
+    for (ask, mutates) in reads
+        .into_iter()
+        .map(|a| (a, false))
+        .chain(changes.into_iter().map(|a| (a, true)))
+    {
+        assert_eq!(ask.mutates(), mutates, "{ask:?}");
+        assert_eq!(decode::<Ask>(encode(&ask)).unwrap(), ask);
+        let request = Request::Ask {
+            asked: 1,
+            ask: Box::new(ask),
+        };
+        assert_eq!(decode::<Request>(encode(&request)).unwrap(), request);
+    }
+    // A client that sends only what it has still reads on the host.
+    assert_eq!(
+        decode::<Ask>(r#"{"type":"change_shipped_skills"}"#).unwrap(),
+        Ask::ChangeShippedSkills {
+            skills: vec![],
+            places: vec![],
+            update: false,
+            force: false
+        }
+    );
+    assert_eq!(
+        decode::<Ask>(r#"{"type":"resolve_external_skill","source":"a/b","target":"t"}"#).unwrap(),
+        Ask::ResolveExternalSkill {
+            source: "a/b".into(),
+            skill: None,
+            reference: None,
+            name: None,
+            target: "t".into()
+        }
+    );
+
+    let proposal = SkillProposal {
+        token,
+        reference: None,
+        description: "d".into(),
+        folder: "/h/.agents/skills/alpha".into(),
+        skill_md: "---\n---\n".into(),
+        files: vec![ProposedFile {
+            path: "SKILL.md".into(),
+            bytes: 8,
+            executable: false,
+            generated: false,
+        }],
+        total_bytes: 8,
+        conflicts: vec![],
+        installable: true,
+    };
+    let answers = [
+        Answer::Skills(SkillInventory::default()),
+        Answer::SkillPreview(SkillPreview {
+            text: "t".into(),
+            truncated: false,
+            bytes: 1,
+        }),
+        Answer::ShippedSkills {
+            outcomes: vec![ShippedOutcome {
+                skill: "s".into(),
+                place: "p".into(),
+                folder: "/f".into(),
+                standing: Standing::Released,
+                action: Action::Update,
+                status: Status::Applied,
+                reason: None,
+                backup: None,
+                error: None,
+            }],
+        },
+        Answer::SkillSearch {
+            results: vec![SkillSearchResult {
+                name: "react".into(),
+                source: "a/b".into(),
+                installs: Some(1),
+                fetchable: true,
+            }],
+        },
+        // The answer is tagged by `type`, as is what it holds.
+        Answer::ExternalSkill {
+            skill: Box::new(ExternalSkill::Proposal {
+                proposal: Box::new(proposal),
+            }),
+        },
+        Answer::ExternalSkill {
+            skill: Box::new(ExternalSkill::Choose {
+                source: "a/b".into(),
+                commit: "c".into(),
+                candidates: vec![SkillCandidate {
+                    path: "x".into(),
+                    name: "x".into(),
+                }],
+            }),
+        },
+        Answer::SkillInstalled(SkillInstalled {
+            folder: "/f".into(),
+            files: 2,
+            bytes: 9,
+        }),
+        Answer::SkillDeleted(SkillDeleted {
+            path: "/p".into(),
+            link: true,
+            backup: None,
+        }),
+    ];
+    for answer in answers {
+        assert_eq!(decode::<Answer>(encode(&answer)).unwrap(), answer);
+    }
+}

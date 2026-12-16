@@ -641,3 +641,45 @@ hold no secret, verifier or token.
 
 - connector sign-in requires explicit version 59 advertisement even when both peers speak 58, and an old peer's ask is refused with a failure, also inside a stamped request
 - every sign-in ask and answer round-trips, none is a mutation, and the debug output of the client secret's ask does not show it
+
+## Managing skills
+
+Work protocol 62 adds the asks that list, read, install, update, search for,
+fetch and delete the skills on the work machine, described in
+[skills](skills.md#managing-skills-from-a-window-or-a-phone). Because 60 is
+held for another change, peers must explicitly advertise version 62 in
+`Hello.speaks` in addition to negotiating it or newer before using them; a
+host that does not refuses them with a failure, also inside a stamped request.
+
+Every place is named by the `id` the listing gave it, never by a path, so an
+ask can reach only a folder the host lists; an entry is a place and a folder
+name.
+
+- `ListSkills` answers `Answer::Skills(SkillInventory)`: the places, each
+  skill found in them, and every shipped skill with its standing in each
+  profile and the common place.
+- `PreviewSkill { place, name }` answers `Answer::SkillPreview`.
+- `ChangeShippedSkills { skills, places, update, force }` answers
+  `Answer::ShippedSkills { outcomes }`, one per skill and place. An empty
+  `skills` is every skill; an empty `places` is, for an `update`, every place,
+  and else every profile whose agent's state folder exists.
+- `SearchSkills { query }` answers `Answer::SkillSearch { results }`.
+- `ResolveExternalSkill { source, skill, reference, name, target }` answers
+  `Answer::ExternalSkill { skill }`, which is `Proposal` or `Choose`. It writes
+  nothing.
+- `InstallExternalSkill { token, confirmed }` takes the `token` of a proposal
+  and answers `Answer::SkillInstalled`; it fails unless `confirmed` is true.
+- `DeleteSkill { place, name }` answers `Answer::SkillDeleted`.
+
+The first four asks read, and are not mutations; the others are. A failure of
+any of them is `Answer::Failed` with a sentence the user can read, such as a
+network that cannot be reached.
+
+### Tests
+
+- managing skills requires explicit version 62 advertisement even when both peers speak 61
+- skills asks are refused without the advertisement, also inside a stamped request
+- every skills ask and answer round-trips, an ask sent with only what it needs still reads, and a tag never collides with a field name of an answer
+- the reading asks are not mutations and the changing ones are
+- the asks list, preview, install, update, delete, search, propose and install an external skill through the host's answer, against a network that is given
+- the places are the profiles' folders, the common one, the repositories' and the bots', and a project that is archived or a repository of another environment has none

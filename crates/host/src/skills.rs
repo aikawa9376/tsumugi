@@ -1,6 +1,8 @@
 //! `tsumugi skills`: the skills tsumugi ships, listed, read and put into the
 //! skills folders of the profiles' logins.
 
+pub(crate) mod curl;
+
 use std::io::Write;
 use std::path::PathBuf;
 

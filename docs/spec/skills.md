@@ -48,3 +48,108 @@ without writing anything. `--json` prints the plan, and for a real run the
 result of each place, as an object, for both. The exit code is 1 when a
 folder failed or changed while the command ran, 2 for a command or an
 argument it does not accept, and 0 otherwise.
+
+## Managing skills from a window or a phone
+
+The work host answers the same questions as `tsumugi skills` for a window or a
+phone, and more: which skills are on the work machine and where they came
+from, what one says, which shipped ones to install or update, searching for and
+installing a skill other people published, and deleting one. The asks are
+those of work protocol 62 ([work protocol](work-protocol.md#managing-skills)).
+
+### What is listed
+
+A skill is listed in the place it is found, with its description, where it
+came from, and whether tsumugi can update it. The places are the skills folder
+of each profile's agent (profiles that share one are one place), the common
+`~/.agents/skills`, and the `.agents/skills` and `.claude/skills` of each
+repository of a project and the `skills` folder of each bot's home, so the
+caller can choose among them to install into. A folder with no `SKILL.md` is
+not a skill, and a name that begins with a dot is not listed.
+
+A skill's origin is one of:
+
+- shipped: tsumugi's own copy, nobody changed
+- edited shipped: a copy of a shipped skill you changed or added to
+- external: installed by tsumugi from a repository, or by the `skills` CLI, with
+  the repository it names
+- link: a link, with what it points to; it is never written through
+- local: anything else
+
+Every shipped skill is also listed with its standing in each profile and the
+common place, installed or not.
+
+### Reading one
+
+A skill's `SKILL.md` can be read before anything is done to it. A long one is
+cut at 256 KiB and says so. A name that is not a plain folder name, or a place
+that is not listed, is refused.
+
+### Installing and updating shipped skills
+
+The asks do what `install` and `update` do, with the rules of
+[what is never overwritten](#what-is-never-overwritten), and answer with what
+came of each place, the backup of a copy `force` replaced included. Updating
+every shipped skill is one ask.
+
+### Skills other people published
+
+A skill is searched on skills.sh, or named as `owner/repo`, `owner/repo/path`
+or a `github.com` address of a repository, a branch or a folder in it.
+Tsumugi reads GitHub itself over HTTPS; neither Node nor another package
+manager is needed.
+
+Naming a skill is a request for a **proposal**, which writes nothing. It says
+the repository and the commit read, the skill's name and description, where it
+would go, the whole `SKILL.md`, each file that would be written, and what
+conflicts: a folder or a link already there, a skills folder that is itself a
+link, another manager's record of the name. When the repository holds several skills the
+answer lists them to choose from instead. The proposal is for one commit, so
+what is installed is what was shown. A skill is found by its folder, or by the
+name its `SKILL.md` gives itself, which is what skills.sh lists.
+
+Installing needs the proposal and the user's confirmation. Tsumugi reads the
+commit again, refuses if what it reads is not what the proposal showed or the
+target is not as the proposal saw it, and then writes the skill whole or not at
+all. It never replaces what is there: to install beside a skill of the same
+name, ask for another name. It writes only plain files below the skill's
+folder, and refuses a repository path that leaves it, a link, and a skill too
+large to be one.
+
+A skill installed this way keeps a small file in its folder saying where it
+came from, which is how it is listed as external. An external skill is not
+updated by tsumugi; delete it and install it again.
+
+A place that is itself a link, as a dotfiles checkout makes it, is written
+through and said to be; nothing below it ever is.
+
+### Deleting
+
+Deleting a skill whose entry is a link removes the link and nothing it points
+to. Any other skill is moved to a backup in Tsumugi's state directory, and the
+backup's path is told; a shipped copy nobody changed is removed outright, since
+installing it again brings it back. Only the skills of the listed places can be
+deleted.
+
+### Tests
+
+- profiles that share a skills folder are one place, and the common place, repositories and bots are listed beside them
+- a skill is listed with its description, its place and an origin of shipped, edited shipped, external, link or local
+- a link is listed as a link with its target, a broken link is listed, and neither is followed for writing
+- a folder without a SKILL.md and a dot-folder are not listed, and the order is stable
+- a skill the `skills` CLI recorded is external with its repository
+- every shipped skill has a standing in each profile and the common place
+- a preview is cut at the cap and says so, and a name that is a path or a place that is not listed is refused
+- installing and updating shipped skills answers each place, and an edited copy is left unless forced and then backed up first
+- a source typed as `owner/repo`, with a path, with a branch, as an address, or wrongly is understood or refused
+- a repository with several skills is listed to choose from, one with one is proposed, and a folder or a name picks one
+- a skill is found by the name it gives itself when no folder is called that
+- a proposal names the commit, the files and the conflicts, and writes nothing
+- an existing folder or a link at the target refuses the install, and a skills folder that is a link or a record of another manager is told without refusing
+- an install needs the confirmation, the digest of the proposal and a target still as it was seen
+- an install of changed content is refused, and one of the same content is written whole and listed as external
+- a file in the repository that would leave the skill's folder, a link and an oversized skill are refused or left out as told
+- a failed write leaves nothing behind in the skills folder
+- a skills folder that is a link is written through, and a link at the target never is
+- a search answers names, repositories and installs, and a failed or malformed answer is an error, not a crash
+- deleting a link removes the link alone, deleting any other skill moves it to a backup, and a path outside the listed places is refused

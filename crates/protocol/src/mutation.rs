@@ -42,6 +42,10 @@ impl Ask {
                 | Self::StartBotConnectorLogin { .. }
                 | Self::FinishBotConnectorLogin { .. }
                 | Self::SignOutBotConnector { .. }
+                | Self::ListSkills
+                | Self::PreviewSkill { .. }
+                | Self::SearchSkills { .. }
+                | Self::ResolveExternalSkill { .. }
                 | Self::ReadBotChat { .. }
                 | Self::Drafts
                 | Self::Review { .. }
