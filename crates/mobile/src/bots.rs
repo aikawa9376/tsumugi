@@ -58,6 +58,8 @@ pub struct EditorProfile {
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct BotChoices {
     pub editable: bool,
+    /// Whether the work host takes a sign-in to a connector from the phone.
+    pub connector_login: bool,
     pub default_profile: String,
     pub profiles: Vec<EditorProfile>,
     pub roles: Vec<EditorChoice>,
@@ -68,11 +70,13 @@ impl BotChoices {
         config: &tsumugi_protocol::ConfigWork,
         models: &[ProfileModels],
         editable: bool,
+        connector_login: bool,
     ) -> Self {
         let settings = tsumugi_core::config::Config::of_work(config).settings;
         let default = settings.profile_of(settings.default_agent());
         Self {
             editable,
+            connector_login,
             default_profile: default.id.to_string(),
             profiles: tsumugi_core::profiles::startable(&settings)
                 .iter()
@@ -173,6 +177,8 @@ pub struct BotConnectorState {
     pub id: String,
     pub label: String,
     pub enabled: bool,
+    /// Whether the OAuth client's id and secret are kept.
+    pub client: bool,
     pub signed_in: bool,
 }
 
@@ -190,6 +196,7 @@ pub(crate) fn connectors(answer: Answer) -> Result<Vec<BotConnectorState>, Strin
                 id: row.id,
                 label: row.label,
                 enabled: row.enabled,
+                client: row.client,
                 signed_in: row.signed_in,
             })
             .collect()),
