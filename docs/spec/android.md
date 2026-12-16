@@ -366,13 +366,13 @@ menu opens **Edit** without opening a conversation. A Home Chat also offers
 conversation where it was opened. Bot pickers for issues and pull request
 feedback offer only to open a conversation.
 
-The editor opens with the bot's saved values. Agent and Model offer Default,
-and the model choices follow the selected Agent. The editor keeps an existing
-value while its choices are missing. A host that predates checked edits leaves
+The editor opens with the bot's saved values. Agent offers Default, and
+Model and Effort are chosen as [described under Settings](#choosing-a-model-and-its-effort).
+The editor keeps an existing value while its choices are missing. A host that predates checked edits leaves
 the editor read-only and still opens Home Chats. If another edit wins, the
 phone keeps the draft and reports the conflict.
 
-Saving an Agent or Model change offers a new Home Chat when one runs or
+Saving an Agent, Model or Effort change offers a new Home Chat when one runs or
 would be resumed. **Later** keeps the saved settings and leaves **New Home
 Chat** available. The phone reports reservations and asks before ending a chat
 that waits for the user. If the switch answer is lost, the phone checks the
@@ -765,6 +765,25 @@ and validation as desktop Settings, so hidden fields are never reset and stale
 edits are rejected with the user's draft preserved for review and reload. A
 work host that does not advertise protocol version 55 is not sent settings asks
 and never reports a false save.
+
+### Choosing a model and its effort
+
+Every model field of the Settings (each agent's, the suggestions model, the
+leader's and the worker tiers') and the bot editor's Model choose by search:
+the field opens a list with a search box that narrows it by what the model is
+called and what the work machine's provider says of it. **Default** comes
+first. A model the list does not have, or a list that has not arrived yet, is
+chosen by typing its id; a value already held stays shown and selectable when
+the list lacks it.
+
+Effort is a dropdown beside the model, Default first, offering what the work
+host lists for the chosen model, or what the agent takes when it lists none;
+nothing is drawn when neither names any. It is offered for a Claude profile,
+Codex, Pi and Antigravity, the leader's worker tiers and a bot. Changing the
+model or agent drops an effort the new choice does not take, since the host
+refuses it. A work host that does not take efforts from the phone gets no
+effort field that is new, and what the Codex, Pi and Antigravity pages typed
+before stays as it was. The phone never works efforts out itself.
 
 Under **This phone**, **Notifications** switches background notifications and
 each notification type (sharing state with the top bar menu), and **Saved work
@@ -1261,6 +1280,11 @@ using the same signing key to begin receiving updates.
 - a work host before version 35 is not sent a file, and the app says it needs updating
 - the drawer lists Settings below Bots and above Work machines, always enabled even while disconnected
 - Settings separates Work machine categories from This phone settings and preserves the previous screen when returning
+- the model search matches a model's id, name and description in any case and any word order
+- a model outside the list stays chosen and shown, and what was typed can be used as a model
+- an effort is offered from the chosen model, else its agent, and dropped when a new model or agent does not take it
+- a bot's effort change counts as a launch change and clearing it is sent as none
+- a work host that does not take efforts shows no new effort field
 - work machine settings send only changed fields, preserve unedited and hidden fields, and never transmit raw commands, environment variables or login paths
 - a concurrent PC edit rejects a stale Android save, preserves the user's draft and offers reloading the latest host settings
 - a lost save response or mid-save disconnect preserves the draft and never falsely reports saved

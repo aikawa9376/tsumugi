@@ -40,6 +40,7 @@ class SettingsModelTest {
                 usageLimits = MachineUsageLimits(session = true, week = true, models = true),
                 options = MachineAgentOptions.Claude(
                     model = "",
+                    effort = "",
                     permissionMode = "",
                     disallowedTools = emptyList(),
                     confirmChannelWarning = true,
@@ -111,9 +112,10 @@ class SettingsModelTest {
             settingsError = error,
             settings = sampleSettings(maxWorkers),
             profileChoices = listOf(
-                EditorProfile("claude", "Claude Code", listOf(EditorChoice("haiku", "Claude Haiku"))),
-                EditorProfile("codex", "Codex · own login", listOf(EditorChoice("gpt-5", "GPT-5"))),
+                EditorProfile("claude", "Claude Code", listOf(EditorChoice("haiku", "Claude Haiku", "", emptyList())), emptyList()),
+                EditorProfile("codex", "Codex · own login", listOf(EditorChoice("gpt-5", "GPT-5", "", emptyList())), emptyList()),
             ),
+            effortEditable = true,
         )
 
     @Test
@@ -241,12 +243,12 @@ class SettingsModelTest {
         assertNotNull(validateDraft(valid.copy(general = valid.general.copy(diffLines = 100_001u))))
         assertNotNull(validateDraft(valid.copy(profiles = listOf(valid.profiles[0].copy(name = "  ")))))
 
-        assertEquals(MachineModelTarget("claude", "haiku"), cheapSuggestionGenerator(valid.profiles))
-        assertEquals(MachineModelTarget(null, ""), cheapSuggestionGenerator(listOf(valid.profiles[1])))
+        assertEquals(MachineModelTarget("claude", "haiku", ""), cheapSuggestionGenerator(valid.profiles))
+        assertEquals(MachineModelTarget(null, "", ""), cheapSuggestionGenerator(listOf(valid.profiles[1])))
 
         assertNull(normalizeWorkerTier(null, "   "))
-        assertEquals(MachineModelTarget("claude", ""), normalizeWorkerTier("claude", "  "))
-        assertEquals(MachineModelTarget(null, "opus"), normalizeWorkerTier(null, " opus "))
+        assertEquals(MachineModelTarget("claude", "", ""), normalizeWorkerTier("claude", "  "))
+        assertEquals(MachineModelTarget(null, "opus", ""), normalizeWorkerTier(null, " opus "))
 
         assertEquals(10, discretionEntries.size)
         assertEquals(10, discretionEntries.map { it.key }.toSet().size)
@@ -314,5 +316,98 @@ class SettingsModelTest {
         val resolved = conflict.applyLatestFromConflict()
         assertEquals(afterLoadRev + 1, resolved.externalRevision)
         assertEquals(5u, resolved.draft?.leader?.maxWorkers)
+    }
+
+    private val opus = EditorChoice("opus", "Claude Opus", "Strongest, slowest", listOf("low", "high", "max"))
+    private val haiku = EditorChoice("haiku", "Claude Haiku", "Small and quick", emptyList())
+    private val catalog = listOf(opus, haiku)
+
+    @Test
+    fun the_model_search_matches_id_label_and_description_ignoring_case_and_word_order() {
+        assertEquals(catalog, filterModels("", catalog))
+        assertEquals(catalog, filterModels("   ", catalog))
+        assertEquals(listOf(opus), filterModels("OPUS", catalog))
+        assertEquals(listOf(haiku), filterModels("claude haiku", catalog))
+        assertEquals(listOf(haiku), filterModels("quick small", catalog))
+        assertEquals(listOf(opus), filterModels("slowest", catalog))
+        assertEquals(emptyList<EditorChoice>(), filterModels("gpt", catalog))
+    }
+
+    @Test
+    fun a_model_outside_the_catalog_stays_listed_and_what_is_typed_is_offered_as_custom() {
+        assertEquals(catalog, withHeldModel(catalog, "opus"))
+        assertEquals(catalog, withHeldModel(catalog, null))
+        assertEquals(catalog, withHeldModel(catalog, ""))
+        val held = withHeldModel(catalog, "my/model")
+        assertEquals("my/model", held.first().id)
+        assertEquals(catalog, held.drop(1))
+        assertEquals("my/model", withHeldModel(emptyList(), "my/model").single().id)
+
+        assertEquals("my/other", customModelId(" my/other ", held))
+        assertNull(customModelId("", held))
+        assertNull(customModelId("  ", held))
+        assertNull(customModelId("opus", held))
+        assertNull(customModelId("my/model", held))
+        assertEquals("opus", customModelId("opus", emptyList()))
+    }
+
+    @Test
+    fun the_efforts_offered_are_the_models_own_else_the_agents() {
+        val agent = listOf("low", "medium", "high")
+        assertEquals(listOf("low", "high", "max"), effortOptions(catalog, agent, "opus"))
+        assertEquals(agent, effortOptions(catalog, agent, "haiku"))
+        assertEquals(agent, effortOptions(catalog, agent, "not-listed"))
+        assertEquals(agent, effortOptions(catalog, agent, null))
+        assertEquals(agent, effortOptions(emptyList(), agent, "opus"))
+        assertEquals(emptyList<String>(), effortOptions(catalog, emptyList(), "haiku"))
+    }
+
+    @Test
+    fun an_effort_the_new_model_lacks_is_dropped_and_one_it_has_is_kept() {
+        val options = listOf("low", "high")
+        assertEquals("high", effortAfterChange(true, "high", options))
+        assertNull(effortAfterChange(true, "max", options))
+        assertNull(effortAfterChange(true, "", options))
+        assertNull(effortAfterChange(true, null, options))
+        assertNull(effortAfterChange(true, "high", emptyList()))
+        // A work machine that takes no effort from the phone is left as it was.
+        assertEquals("max", effortAfterChange(false, "max", options))
+        assertEquals("max", effortAfterChange(false, "max", emptyList()))
+    }
+
+    @Test
+    fun a_picker_settles_the_effort_against_the_profile_and_model_it_ends_on() {
+        val profiles = listOf(
+            EditorProfile("claude", "Claude", catalog, listOf("low", "medium", "high")),
+            EditorProfile("cursor", "Cursor", listOf(EditorChoice("auto", "Auto", "", emptyList())), emptyList()),
+        )
+        assertEquals("max", editorEffortAfterChange(true, "max", profiles, "claude", null, "opus"))
+        assertNull(editorEffortAfterChange(true, "max", profiles, "claude", null, "haiku"))
+        assertEquals("medium", editorEffortAfterChange(true, "medium", profiles, "claude", "claude", null))
+        assertNull(editorEffortAfterChange(true, "medium", profiles, "claude", "cursor", null))
+        assertEquals(listOf("low", "high", "max"), editorEfforts(profiles, "claude", null, "opus"))
+        assertEquals(emptyList<String>(), editorEfforts(profiles, "claude", "cursor", "auto"))
+        assertEquals(emptyList<String>(), editorEfforts(emptyList(), "claude", null, null))
+        assertEquals("medium", editorEffortAfterChange(false, "medium", profiles, "claude", "cursor", null))
+    }
+
+    @Test
+    fun a_worker_tier_keeps_its_effort_and_is_undefined_only_without_profile_model_and_effort() {
+        assertNull(normalizeWorkerTier(null, "  ", " "))
+        assertEquals(MachineModelTarget(null, "", "high"), normalizeWorkerTier(null, "", " high "))
+        assertEquals(MachineModelTarget("claude", "opus", "max"), normalizeWorkerTier("claude", "opus", "max"))
+        assertEquals(MachineModelTarget("claude", "opus", ""), normalizeWorkerTier("claude", "opus"))
+    }
+
+    @Test
+    fun an_effort_is_a_dropdown_only_for_a_host_that_takes_efforts_and_a_list_to_choose_from() {
+        val options = listOf("low", "high")
+        assertEquals(EffortInput.Dropdown, effortInput(true, options, typedBefore = true))
+        assertEquals(EffortInput.Dropdown, effortInput(true, options, typedBefore = false))
+        assertEquals(EffortInput.None, effortInput(true, emptyList(), typedBefore = true))
+        // An old host keeps the typed field a profile had before efforts, and shows nothing new.
+        assertEquals(EffortInput.Typed, effortInput(false, options, typedBefore = true))
+        assertEquals(EffortInput.None, effortInput(false, options, typedBefore = false))
+        assertFalse(sampleSnapshot().copy(effortEditable = false).effortEditable)
     }
 }
