@@ -2,6 +2,7 @@ package io.github.aikawa9376.tsumugi.android
 
 import io.github.aikawa9376.tsumugi.core.IssueEntry
 import io.github.aikawa9376.tsumugi.core.LastKnownWhy
+import io.github.aikawa9376.tsumugi.core.MobileStatusTone
 import io.github.aikawa9376.tsumugi.core.ReadinessCheck
 import io.github.aikawa9376.tsumugi.core.ReadinessKind
 import io.github.aikawa9376.tsumugi.core.ReadinessLine
@@ -52,7 +53,7 @@ class ReadinessTest {
         ReadinessView.LastKnown(snapshot, snapshot.readAtMs, why, refreshing = false)
 
     private fun issue(folder: String?) =
-        IssueEntry(1uL, "id1", "Task", "", "open", "open", "normal", emptyList(), null, null, null, emptyList(), folder)
+        IssueEntry(1uL, "id1", "Task", "", "open", "open", "Open", MobileStatusTone.IDLE, "normal", emptyList(), null, null, null, emptyList(), folder)
 
     // --- entry points
 

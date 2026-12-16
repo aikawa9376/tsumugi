@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -291,12 +292,13 @@ private fun ReadinessRowCard(row: ReadinessRow, onAction: (ReadinessAction) -> U
             Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     row.label, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall,
+                    maxLines = 2, overflow = TextOverflow.Ellipsis,
                     color = if (muted) MaterialTheme.colorScheme.onSurfaceVariant else Color.Unspecified,
                 )
-                StatusBadge(row.status, palette.container, palette.content)
+                StatusBadge(row.status, palette.container, palette.content, Modifier.widthIn(max = 160.dp))
             }
             row.text?.let {
                 Text(

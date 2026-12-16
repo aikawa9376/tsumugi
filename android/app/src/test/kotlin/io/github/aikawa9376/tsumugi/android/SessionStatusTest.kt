@@ -1,5 +1,6 @@
 package io.github.aikawa9376.tsumugi.android
 
+import io.github.aikawa9376.tsumugi.core.MobileStatusTone
 import io.github.aikawa9376.tsumugi.core.PendingQuestion
 import io.github.aikawa9376.tsumugi.core.Prompt
 import io.github.aikawa9376.tsumugi.core.SessionEntry
@@ -57,6 +58,27 @@ class SessionStatusTest {
         assertEquals(SessionStatusInfo("Waiting for workers", StatusTone.Idle), sessionStatus(leader))
         val worker = session("awaiting", Prompt.Message).copy(parent = "lead", parentName = "Leader")
         assertEquals(SessionStatusInfo("Waiting on Leader", StatusTone.Idle), sessionStatus(worker))
+    }
+
+    @Test
+    fun a_tone_from_the_core_is_given_the_matching_colour() {
+        val tones = listOf(
+            MobileStatusTone.WORKING to StatusTone.Working,
+            MobileStatusTone.ATTENTION to StatusTone.Attention,
+            MobileStatusTone.DONE to StatusTone.Done,
+            MobileStatusTone.IDLE to StatusTone.Idle,
+            MobileStatusTone.ERROR to StatusTone.Error,
+        )
+        assertEquals(MobileStatusTone.entries, tones.map { it.first })
+        for ((core, colour) in tones) assertEquals(colour, core.toStatusTone())
+    }
+
+    @Test
+    fun a_task_status_the_agent_recorded_is_coloured_like_the_rollup_above_it() {
+        assertEquals(StatusTone.Working, timelineTaskTone("in progress"))
+        assertEquals(StatusTone.Done, timelineTaskTone("completed"))
+        assertEquals(StatusTone.Error, timelineTaskTone("blocked"))
+        assertEquals(StatusTone.Idle, timelineTaskTone("not started"))
     }
 
     @Test

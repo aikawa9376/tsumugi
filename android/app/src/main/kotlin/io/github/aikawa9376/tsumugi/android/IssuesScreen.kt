@@ -470,8 +470,7 @@ private fun IssueFacts(issue: IssueEntry) {
         verticalArrangement = Arrangement.spacedBy(4.dp),
         itemVerticalAlignment = Alignment.CenterVertically,
     ) {
-        val palette = LocalStatusColors.current.of(issueTone(issue.standing))
-        StatusBadge(issue.standing, palette.container, palette.content)
+        StatusBadge(issue.label, issue.tone.toStatusTone())
         priorityLabel(issue.priority)?.let {
             Text(it, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }

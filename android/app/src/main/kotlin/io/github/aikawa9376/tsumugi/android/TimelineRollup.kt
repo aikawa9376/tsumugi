@@ -31,6 +31,7 @@ import io.github.aikawa9376.tsumugi.core.RollupCard
 import io.github.aikawa9376.tsumugi.core.RollupStanding
 import io.github.aikawa9376.tsumugi.core.RollupSummary
 import io.github.aikawa9376.tsumugi.core.TimelineRollup
+import io.github.aikawa9376.tsumugi.core.rollupCountRows
 import kotlin.math.roundToInt
 
 /** A row of the rollup as it is drawn: a card, or the count of finished nodes left out under one. */
@@ -56,15 +57,13 @@ internal fun standsOut(standing: RollupStanding): Boolean = when (standing) {
     RollupStanding.WAITING, RollupStanding.DONE, RollupStanding.FAILED -> false
 }
 
-internal fun standingTone(standing: RollupStanding): StatusTone = when (standing) {
-    RollupStanding.RUNNING -> StatusTone.Working
-    RollupStanding.AWAITING_USER -> StatusTone.Attention
-    RollupStanding.BLOCKED, RollupStanding.FAILED -> StatusTone.Error
-    RollupStanding.WAITING -> StatusTone.Idle
-    RollupStanding.DONE -> StatusTone.Done
+/** The colour of a task's status as its agent recorded it: the timeline sends words, not a tone. */
+internal fun timelineTaskTone(status: String): StatusTone = when (status) {
+    "in progress" -> StatusTone.Working
+    "completed" -> StatusTone.Done
+    "blocked" -> StatusTone.Error
+    else -> StatusTone.Idle
 }
-
-internal fun standingWord(card: RollupCard): String = card.word.replaceFirstChar(Char::uppercaseChar)
 
 /** Whether a tap on the card's title opens a session: a task not led yet has none. */
 internal fun canOpen(card: RollupCard): Boolean = card.session != null
@@ -97,25 +96,6 @@ internal fun rollupItems(rollup: TimelineRollup, chosen: Map<String, Boolean>): 
     return items
 }
 
-/** The counts the summary shows, in the order they read, with what is zero left out. */
-internal fun summaryCounts(summary: RollupSummary): List<Pair<RollupStanding, UInt>> = listOf(
-    RollupStanding.RUNNING to summary.running,
-    RollupStanding.AWAITING_USER to summary.awaitingUser,
-    RollupStanding.BLOCKED to summary.blocked,
-    RollupStanding.WAITING to summary.waiting,
-    RollupStanding.DONE to summary.done,
-    RollupStanding.FAILED to summary.failed,
-).filter { it.second > 0u }
-
-internal fun summaryWord(standing: RollupStanding): String = when (standing) {
-    RollupStanding.RUNNING -> "running"
-    RollupStanding.AWAITING_USER -> "awaiting you"
-    RollupStanding.BLOCKED -> "blocked"
-    RollupStanding.WAITING -> "waiting"
-    RollupStanding.DONE -> "done"
-    RollupStanding.FAILED -> "failed"
-}
-
 /** How long a card took until it ended, or has taken until now, in its largest two units. */
 internal fun elapsedText(startedMs: ULong?, endedMs: ULong?, nowMs: Long): String? {
     val start = startedMs?.toLong() ?: return null
@@ -141,9 +121,8 @@ internal fun overallFraction(percent: UInt): Float = (percent.toFloat() / 100f).
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun RollupSummaryBar(summary: RollupSummary, overall: UInt?, modifier: Modifier = Modifier) {
-    val counts = summaryCounts(summary)
+    val counts = rollupCountRows(summary)
     if (counts.isEmpty() && overall == null) return
-    val colors = LocalStatusColors.current
     Column(
         modifier.fillMaxWidth().semantics(mergeDescendants = true) {},
         verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -160,10 +139,7 @@ internal fun RollupSummaryBar(summary: RollupSummary, overall: UInt?, modifier: 
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            for ((standing, count) in counts) {
-                val palette = colors.of(standingTone(standing))
-                StatusBadge("$count ${summaryWord(standing)}", palette.container, palette.content)
-            }
+            for (row in counts) StatusBadge("${row.label} ${row.count}", row.tone.toStatusTone())
         }
     }
 }
@@ -186,7 +162,7 @@ internal fun RollupCardView(
     onOpen: (String) -> Unit,
 ) {
     val card = item.card
-    val palette = LocalStatusColors.current.of(standingTone(card.standing))
+    val palette = LocalStatusColors.current.of(card.tone.toStatusTone())
     val prominent = standsOut(card.standing)
     val colors = MaterialTheme.colorScheme
     val session = card.session
@@ -233,7 +209,7 @@ internal fun RollupCardView(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Box(Modifier.weight(1f)) {
-                    StatusBadge(standingWord(card), if (prominent) colors.surface else palette.container, palette.content)
+                    StatusBadge(card.word, if (prominent) colors.surface else palette.container, palette.content)
                 }
                 card.percent?.let {
                     Text(
@@ -268,18 +244,19 @@ internal fun RollupCardView(
                     for (step in card.steps) {
                         Row(
                             Modifier.padding(start = (step.depth.toInt().coerceAtMost(4) * 12).dp),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
                             verticalAlignment = Alignment.Top,
                         ) {
                             Text(
                                 step.title,
                                 Modifier.weight(1f),
                                 style = MaterialTheme.typography.bodyMedium,
+                                maxLines = 2, overflow = TextOverflow.Ellipsis,
                             )
-                            Text(
+                            StatusWords(
                                 "${step.status.replaceFirstChar(Char::uppercaseChar)} · ${step.percent.roundToInt()}%",
-                                modifier = Modifier.widthIn(max = 140.dp),
-                                style = MaterialTheme.typography.labelMedium,
+                                timelineTaskTone(step.status),
+                                Modifier.widthIn(max = 150.dp),
                             )
                         }
                     }

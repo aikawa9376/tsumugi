@@ -6,6 +6,7 @@ import io.github.aikawa9376.tsumugi.core.IssueGroup
 import io.github.aikawa9376.tsumugi.core.IssueMove
 import io.github.aikawa9376.tsumugi.core.IssueOutcome
 import io.github.aikawa9376.tsumugi.core.IssuePriority
+import io.github.aikawa9376.tsumugi.core.MobileStatusTone
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -14,7 +15,7 @@ import org.junit.Test
 
 class BulkIssuesTest {
     private fun entry(number: ULong, state: String = "open", title: String = "Title $number", id: String = "id$number") =
-        IssueEntry(number, id, title, "", state, state, "normal", emptyList(), null, null, null, emptyList(), null)
+        IssueEntry(number, id, title, "", state, state, state, MobileStatusTone.IDLE, "normal", emptyList(), null, null, null, emptyList(), null)
 
     private fun group(kind: GroupKind, key: String, vararg issues: IssueEntry) = IssueGroup(
         kind = kind,
