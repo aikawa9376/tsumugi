@@ -180,6 +180,12 @@ pub const REVIEW_RESUME: Version = Version(66);
 /// held for another change and 66 and below are spoken without it.
 pub const MOBILE_EFFORT: Version = Version(68);
 
+/// Pausing a working session from the phone and reading the screen of its
+/// console, with the few keys that free a session that stands still. Used only
+/// with a host that advertised this version itself, since version 67 is held
+/// for another change and 66 and below are spoken without it.
+pub const SESSION_CONSOLE: Version = Version(69);
+
 /// The versions this build speaks, oldest first.
 pub const SPOKEN: &[Version] = &[
     Version(20),
@@ -225,6 +231,7 @@ pub const SPOKEN: &[Version] = &[
     MCP_SERVERS,
     REVIEW_RESUME,
     MOBILE_EFFORT,
+    SESSION_CONSOLE,
 ];
 
 /// The version two peers work in: the newest both speak, or none.
@@ -278,6 +285,10 @@ impl Hello {
 
     pub fn supports_mobile_effort(&self, negotiated: Version) -> bool {
         negotiated >= MOBILE_EFFORT && self.speaks.contains(&MOBILE_EFFORT)
+    }
+
+    pub fn supports_session_console(&self, negotiated: Version) -> bool {
+        negotiated >= SESSION_CONSOLE && self.speaks.contains(&SESSION_CONSOLE)
     }
 
     pub fn supports_bot_connector_login(&self, negotiated: Version) -> bool {
@@ -837,7 +848,32 @@ fn mobile_efforts_require_an_exact_advertisement_even_if_both_peers_speak_66() {
         speaks: SPOKEN.to_vec(),
         ..old
     };
-    assert_eq!(agree(SPOKEN, &new.speaks), Some(MOBILE_EFFORT));
+    assert_eq!(agree(SPOKEN, &new.speaks), SPOKEN.last().copied());
     assert!(new.supports_mobile_effort(MOBILE_EFFORT));
     assert!(!new.supports_mobile_effort(REVIEW_RESUME));
+}
+
+#[cfg(test)]
+#[test]
+fn the_session_console_requires_an_exact_advertisement_even_if_both_peers_speak_68() {
+    let old = Hello {
+        speaks: vec![SKILLS, MCP_SERVERS, REVIEW_RESUME, MOBILE_EFFORT],
+        build: "old".into(),
+        endpoint: None,
+        terminal: None,
+        mutation_epoch: None,
+    };
+    assert_eq!(SESSION_CONSOLE, Version(69));
+    assert!(SPOKEN.contains(&SESSION_CONSOLE));
+    assert_eq!(agree(SPOKEN, &old.speaks), Some(MOBILE_EFFORT));
+    assert!(!old.supports_session_console(MOBILE_EFFORT));
+    assert!(!old.supports_session_console(SESSION_CONSOLE));
+    let new = Hello {
+        speaks: SPOKEN.to_vec(),
+        ..old
+    };
+    assert_eq!(agree(SPOKEN, &new.speaks), SPOKEN.last().copied());
+    assert_eq!(SPOKEN.last(), Some(&SESSION_CONSOLE));
+    assert!(new.supports_session_console(SESSION_CONSOLE));
+    assert!(!new.supports_session_console(MOBILE_EFFORT));
 }
