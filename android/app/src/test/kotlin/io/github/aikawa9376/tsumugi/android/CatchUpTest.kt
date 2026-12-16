@@ -5,6 +5,7 @@ import io.github.aikawa9376.tsumugi.core.CatchUpEventKind
 import io.github.aikawa9376.tsumugi.core.CatchUpGroup
 import io.github.aikawa9376.tsumugi.core.CatchUpQuestion
 import io.github.aikawa9376.tsumugi.core.CatchUpSnapshot
+import io.github.aikawa9376.tsumugi.core.MobileStatusTone
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -12,8 +13,8 @@ import org.junit.Test
 class CatchUpTest {
     private val source = CatchUpSource("machine", 1, "connection")
     private val event = CatchUpEvent(
-        7uL, 20uL, CatchUpEventKind.TASK_FAILED, "#206 Catch Up", "failed", "done",
-        "hidden-issue", null, null, null,
+        7uL, 20uL, CatchUpEventKind.TASK_FAILED, "#206 Catch Up", "Failed",
+        MobileStatusTone.ERROR, "Done", MobileStatusTone.DONE, "hidden-issue", null, null, null,
     )
     private val question = CatchUpQuestion("session-id", "Question", "waiting for input")
     private val snapshot = CatchUpSnapshot(

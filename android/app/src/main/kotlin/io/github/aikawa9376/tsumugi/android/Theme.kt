@@ -18,6 +18,10 @@ import androidx.compose.ui.unit.sp
 import io.github.aikawa9376.tsumugi.core.CallKind
 import io.github.aikawa9376.tsumugi.core.TokenKind
 
+/** The Error status colours, which the theme's error tokens are drawn from so both read as one red. */
+private val lightErrorStatus = StatusPalette(Color(0xFFF8DAD6), Color(0xFF8A1C13))
+private val darkErrorStatus = StatusPalette(Color(0xFF5C211C), Color(0xFFFFB4AB))
+
 private val light = lightColorScheme(
     primary = Color(0xFF125B53),
     onPrimary = Color.White,
@@ -43,6 +47,10 @@ private val light = lightColorScheme(
     onSurfaceVariant = Color(0xFF4D6059),
     outline = Color(0xFF75867D),
     outlineVariant = Color(0xFFD4DED5),
+    error = lightErrorStatus.content,
+    onError = Color.White,
+    errorContainer = lightErrorStatus.container,
+    onErrorContainer = lightErrorStatus.content,
 )
 
 private val dark = darkColorScheme(
@@ -70,6 +78,10 @@ private val dark = darkColorScheme(
     onSurfaceVariant = Color(0xFFB7C9C0),
     outline = Color(0xFF879D90),
     outlineVariant = Color(0xFF3B5146),
+    error = darkErrorStatus.content,
+    onError = Color(0xFF601410),
+    errorContainer = darkErrorStatus.container,
+    onErrorContainer = darkErrorStatus.content,
 )
 
 /** A badge's background and the colour of its text and dot. */
@@ -99,7 +111,7 @@ internal val lightStatusColors = StatusColors(
     attention = StatusPalette(Color(0xFFFBE7B8), Color(0xFF6B4300)),
     done = StatusPalette(Color(0xFFD6ECE4), Color(0xFF113F38)),
     idle = StatusPalette(Color(0xFFEEF0E9), Color(0xFF4D6059)),
-    error = StatusPalette(Color(0xFFF8DAD6), Color(0xFF8A1C13)),
+    error = lightErrorStatus,
 )
 
 internal val darkStatusColors = StatusColors(
@@ -107,7 +119,7 @@ internal val darkStatusColors = StatusColors(
     attention = StatusPalette(Color(0xFF4D3A12), Color(0xFFF6D88B)),
     done = StatusPalette(Color(0xFF244D43), Color(0xFFC3F0E2)),
     idle = StatusPalette(Color(0xFF202C26), Color(0xFFB7C9C0)),
-    error = StatusPalette(Color(0xFF5C211C), Color(0xFFFFB4AB)),
+    error = darkErrorStatus,
 )
 
 internal val LocalStatusColors = staticCompositionLocalOf { lightStatusColors }

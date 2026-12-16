@@ -381,10 +381,13 @@ fn answer(
             .map_or(0, |since| since.as_millis() as u64),
         counts: MobileCounts {
             blockers: report.blockers(),
-            warnings: report.warnings(),
+            // A pending check keeps a path from being ready, as every app
+            // has counted it.
+            warnings: report.warnings() + report.pending(),
         },
         summary: report.summary().map(|(tone, text)| MobileSummary {
             tone: tone_of(tone),
+            pending: tone == CheckTone::Pending,
             text,
         }),
         checks: report
@@ -403,6 +406,7 @@ fn mobile_check(check: &CheckReport, links: &Links<'_>) -> MobileCheck {
         label: check.label.into(),
         text: check.text.clone(),
         tone: check.tone.map(tone_of),
+        pending: check.tone == Some(CheckTone::Pending),
         source: match &check.source {
             SourceState::Read => MobileSource::Read,
             SourceState::NotConfigured => MobileSource::NotConfigured,
@@ -468,7 +472,8 @@ fn mobile_check(check: &CheckReport, links: &Links<'_>) -> MobileCheck {
 fn tone_of(tone: CheckTone) -> MobileTone {
     match tone {
         CheckTone::Blocker => MobileTone::Blocker,
-        CheckTone::Warning => MobileTone::Warning,
+        // An app that does not know `pending` shows it amber, as it did.
+        CheckTone::Warning | CheckTone::Pending => MobileTone::Warning,
         CheckTone::Okay => MobileTone::Okay,
     }
 }
@@ -581,6 +586,7 @@ mod tests {
             read.summary,
             Some(MobileSummary {
                 tone: MobileTone::Warning,
+                pending: false,
                 text: "1 warning".into()
             })
         );
@@ -633,6 +639,32 @@ mod tests {
             ("Never run on HEAD", Some(MobileTone::Warning))
         );
         assert_eq!(read.head, Some(second));
+    }
+
+    #[test]
+    fn a_pending_check_is_told_pending_and_stays_a_warning_for_an_app_that_does_not_know() {
+        let report = readiness_report(ReadinessInput {
+            gate: Reading::Read(&tsumugi_protocol::GateStatus::Running),
+            ..ReadinessInput::unread()
+        });
+        let read = answer(
+            Path::new("/w"),
+            MobileReadinessTarget::Worktree,
+            None,
+            &report,
+            &Links::default(),
+        );
+        let gate = check(&read, MobileCheckKind::Gate);
+        assert_eq!((gate.tone, gate.pending), (Some(MobileTone::Warning), true));
+        assert_eq!(read.counts.warnings, 1);
+        assert_eq!(
+            read.summary,
+            Some(MobileSummary {
+                tone: MobileTone::Warning,
+                pending: true,
+                text: "1 pending".into()
+            })
+        );
     }
 
     #[tokio::test]

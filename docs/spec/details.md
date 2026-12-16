@@ -130,10 +130,11 @@ window or such a row is described.
     branch's base are a warning. These rows show the tab with **changes**.
   - The [central gate](gate.md) is shown for repositories with a gate set.
     It reports the latest run for the current HEAD. Failure is a blocker.
-    Queued, running and never run are warnings. A failure opens the Gate
-    terminal when it still holds the run's output.
+    Never run is a warning. Queued and running are pending: not ready, but
+    drawn as work in progress (blue) because nothing is asked of you. A
+    failure opens the Gate terminal when it still holds the run's output.
   - The open pull request's GitHub checks are a blocker if any failed and
-    a warning while any remain pending. Failed checks open their logs as
+    pending (blue, as work in progress) while any remain. Failed checks open their logs as
     **github-checks** does.
   - Open local review comments and unresolved GitHub review threads are
     warnings. The local count includes comments that were sent or are
@@ -224,6 +225,8 @@ unfolds them; one alone in its tab lists them without it.
 - the latest gate verdict belongs to the repository and commit that ran
 - a rerun takes precedence over the preceding verdict while it is active
 - failed checks take precedence over pending checks in the pull request summary
+- a queued or running gate and pending GitHub checks are pending, drawn blue with the in-progress icon and counted as "pending", not as warnings; a never-run gate stays a warning
+- a summary of pending rows alone is pending ("1 pending"); with a warning or a blocker it is that tone and counts the pending rows after them
 - unresolved comments and unmerged task worktrees warn
 - an idle worktree that belongs to the task counts even when hidden from the tree
 - GitHub review counts appear only for a complete list of threads

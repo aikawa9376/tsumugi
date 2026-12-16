@@ -17,9 +17,11 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.aikawa9376.tsumugi.core.CatchUpEvent
 import io.github.aikawa9376.tsumugi.core.CatchUpEventKind
@@ -168,25 +170,26 @@ internal fun CatchUpScreen(
                 Text("Catch Up", Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineMedium)
                 Text("${machine.name} · ${machine.address}", style = MaterialTheme.typography.titleMedium)
                 when {
-                    screen.standing == Standing.Connecting -> Text("Connecting")
-                    source == null -> Text("Offline")
+                    screen.standing == Standing.Connecting -> StatusWords("Connecting", StatusTone.Working)
+                    source == null -> StatusWords("Offline", StatusTone.Idle)
                 }
                 review.lastFetchMs?.let { Text("Last fetched ${catchUpTime(it)}") }
                 val status = when (val status = review.status) {
-                    CatchUpStatus.Initial -> "Waiting for a connection"
-                    CatchUpStatus.Loading -> "Loading Catch Up…"
-                    CatchUpStatus.Unsupported -> "This work machine does not support Catch Up."
-                    CatchUpStatus.Stale -> "Snapshot is stale. Refresh to review current activity."
-                    CatchUpStatus.Confirming -> "Confirming acknowledgment…"
-                    is CatchUpStatus.Confirmed -> if (status.more) {
-                        "Acknowledged. Newer activity is pending. Refresh to review it."
-                    } else "Activity acknowledged."
-                    is CatchUpStatus.Failed -> status.message
+                    CatchUpStatus.Initial -> "Waiting for a connection" to StatusTone.Idle
+                    CatchUpStatus.Loading -> "Loading Catch Up…" to StatusTone.Working
+                    CatchUpStatus.Unsupported -> "This work machine does not support Catch Up." to StatusTone.Idle
+                    CatchUpStatus.Stale -> "Snapshot is stale. Refresh to review current activity." to StatusTone.Attention
+                    CatchUpStatus.Confirming -> "Confirming acknowledgment…" to StatusTone.Working
+                    is CatchUpStatus.Confirmed -> (
+                        if (status.more) "Acknowledged. Newer activity is pending. Refresh to review it."
+                        else "Activity acknowledged."
+                    ) to StatusTone.Done
+                    is CatchUpStatus.Failed -> status.message to StatusTone.Error
                     CatchUpStatus.Ready -> if (groups.isEmpty() && snapshot?.lostThrough == null) {
-                        "No current questions or activity in this period."
+                        "No current questions or activity in this period." to StatusTone.Idle
                     } else null
                 }
-                status?.let { Text(it) }
+                status?.let { (words, tone) -> StatusWords(words, tone, maxLines = Int.MAX_VALUE) }
                 if (snapshot != null) {
                     val acknowledgedAt = snapshot.acknowledgedAtMs
                     val start = when {
@@ -242,22 +245,34 @@ internal fun CatchUpScreen(
             items(group.events, key = { "event/${it.sequence}" }) { event ->
                 val target = event.destination(screen.sessions)
                 val modifier = if (target != null) Modifier.clickable { onOpen(target) } else Modifier
-                val endedSinceFetch = event.session != null && source != null && target == null && event.currentState != "ended"
+                val endedSinceFetch = event.session != null && source != null && target == null && event.currentState != ENDED
                 ListItem(
                     modifier = modifier,
                     supportingContent = {
-                        Text(
-                            "${event.kind.label()} · ${catchUpTime(event.atMs.toLong())}\n" +
-                                "Then ${event.stateAtEvent} · At fetch ${event.currentState}" +
-                                (if (endedSinceFetch) " · Session ended" else "") +
-                                (event.freshness?.let { "\n${it.label()}" } ?: ""),
-                        )
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text("${event.kind.label()} · ${catchUpTime(event.atMs.toLong())}")
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(2.dp),
+                                itemVerticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text("Then")
+                                StatusWords(event.stateAtEvent, event.stateAtEventTone.toStatusTone())
+                                Text("· At fetch")
+                                StatusWords(event.currentState, event.currentTone.toStatusTone())
+                                if (endedSinceFetch) Text("· Session ended")
+                            }
+                            event.freshness?.let { Text(it.label()) }
+                        }
                     },
-                ) { Text(event.title) }
+                ) { Text(event.title, maxLines = 2, overflow = TextOverflow.Ellipsis) }
             }
         }
     }
 }
+
+/** What the core says of a session that is no longer listed when Catch Up was fetched. */
+private const val ENDED = "Ended"
 
 private fun catchUpTime(at: Long): String = DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(at))
 

@@ -5,12 +5,14 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
+use tsumugi_core::tone;
 use tsumugi_model::github::{LinkedPull, PullStage};
 use tsumugi_model::project::{Project, task_title};
-use tsumugi_model::{LocalIssue, LocalIssueState, NewLocalIssue, Priority, SessionId, State};
+use tsumugi_model::{LocalIssue, LocalIssueState, NewLocalIssue, Priority, Rest, SessionId, State};
 use tsumugi_protocol::WorkSnapshot;
 
 use crate::pull_comments::PullFeedbackSummary;
+use crate::tone::{MobileStatusTone, capitalized, pull_stage_word};
 use crate::{PromptFile, PromptImage};
 
 /// What a group of issues belongs to.
@@ -34,6 +36,10 @@ pub struct IssueEntry {
     pub state: String,
     /// The state with how it ended, such as `done · unmerged`.
     pub standing: String,
+    /// The standing as a badge says it: `Done · unmerged`.
+    pub label: String,
+    /// The tone of the standing: work left unmerged calls for a look.
+    pub tone: MobileStatusTone,
     /// `high`, `normal` or `low`.
     pub priority: String,
     /// The numbers of the issues it follows that are not finished.
@@ -55,21 +61,15 @@ pub struct PullRequest {
     pub number: u64,
     pub title: String,
     pub url: String,
+    /// The stage as a row says it: `Review requested`, or `Open (last known)`.
     pub stage: String,
+    /// The tone of the stage; a stage the host could not read rests.
+    pub tone: MobileStatusTone,
 }
 
 impl From<&LinkedPull> for PullRequest {
     fn from(link: &LinkedPull) -> Self {
-        let word = match link.stage {
-            Some(PullStage::Open) => "Open",
-            Some(PullStage::Draft) => "Draft",
-            Some(PullStage::ReviewRequested) => "Review requested",
-            Some(PullStage::ChangesRequested) => "Changes requested",
-            Some(PullStage::Approved) => "Approved",
-            Some(PullStage::Merged) => "Merged",
-            Some(PullStage::Closed) => "Closed",
-            None => "Unavailable",
-        };
+        let word = link.stage.map_or("Unavailable", pull_stage_word);
         let stage = if link.stale && link.stage.is_some() {
             format!("{word} (last known)")
         } else {
@@ -81,6 +81,9 @@ impl From<&LinkedPull> for PullRequest {
             title: link.title.clone(),
             url: link.url.clone(),
             stage,
+            tone: link.stage.map_or(MobileStatusTone::Idle, |stage| {
+                tone::pull_stage(stage).into()
+            }),
         }
     }
 }
@@ -105,10 +108,12 @@ pub struct SessionCounts {
     pub working: u32,
     pub background: u32,
     pub waiting: u32,
+    /// Idle, including a turn that ended with a report: no session counts as
+    /// done, which is green only for an issue or a task.
     pub idle: u32,
-    pub done: u32,
+    /// Failed, or its program exited.
     pub failed: u32,
-    /// Asleep or exited.
+    /// Asleep: hibernated.
     pub resting: u32,
 }
 
@@ -146,6 +151,8 @@ pub struct NeedsYou {
     pub name: String,
     pub workspace: String,
     pub reason: String,
+    /// Attention for a dialog or a reply it waits on, error for one that failed.
+    pub tone: MobileStatusTone,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
@@ -434,6 +441,8 @@ fn entry(work: &WorkSnapshot, issue: &LocalIssue) -> IssueEntry {
         body: issue.body.clone(),
         state: issue.state.word().into(),
         standing: issue.standing().into(),
+        label: capitalized(issue.standing()),
+        tone: tone::local_issue(issue).into(),
         priority: issue.priority.word().into(),
         waiting_on: issue
             .waiting_on(&work.tree.local_issues)
@@ -606,61 +615,71 @@ fn overview(work: &WorkSnapshot) -> Overview {
     let mut overview = Overview::default();
     if let Some(listed) = &work.tree.listed {
         for (workspace, session) in listed.tree.sessions() {
-            if session.rest.is_some() {
-                overview.sessions.resting += 1;
-                continue;
-            }
             let counts = &mut overview.sessions;
-            let reason = match &session.state {
+            match session.rest {
+                Some(Rest::Hibernated) => {
+                    counts.resting += 1;
+                    continue;
+                }
+                // Its program exited: red as a failed session is, though it
+                // asks nothing of the user.
+                Some(Rest::Exited) => {
+                    counts.failed += 1;
+                    continue;
+                }
+                None => {}
+            }
+            let (reason, tone) = match &session.state {
                 State::Starting => {
                     counts.starting += 1;
-                    None
+                    continue;
                 }
                 State::Working => {
                     counts.working += 1;
-                    None
+                    continue;
                 }
                 State::Background => {
                     counts.background += 1;
-                    None
+                    continue;
                 }
                 State::Waiting(wait) => {
                     counts.waiting += 1;
-                    Some(wait.to_string())
+                    (wait.to_string(), MobileStatusTone::Attention)
                 }
                 State::Idle | State::Awaiting => {
                     counts.idle += 1;
-                    None
+                    continue;
                 }
                 State::Done => {
                     let judged = work.tree.replies.as_ref().map(|r| r.contains(&session.id));
-                    // A turn that ended with a report waits for no reply: the
-                    // session stands idle, as its badge says.
-                    if !crate::sessions::waits_for_reply(&session.state, judged) {
+                    // A turn that ended with a report waits for no reply, and
+                    // a worker's is reported to the session that opened it, not
+                    // to the user: the session stands idle, as its badge says.
+                    let asks = crate::sessions::waits_for_reply(&session.state, judged)
+                        && work.tree.waits.contains_key(&session.id)
+                        && listed.tree.opener(session).is_none();
+                    if !asks {
                         counts.idle += 1;
-                        None
-                    } else {
-                        counts.done += 1;
-                        // A worker's turn ending is reported to the session that
-                        // opened it, not to the user.
-                        (work.tree.waits.contains_key(&session.id)
-                            && listed.tree.opener(session).is_none())
-                        .then(|| "waits for your reply".to_owned())
+                        continue;
                     }
+                    counts.waiting += 1;
+                    (
+                        "waits for your reply".to_owned(),
+                        MobileStatusTone::Attention,
+                    )
                 }
                 State::Failed => {
                     counts.failed += 1;
-                    Some("failed".into())
+                    ("failed".into(), MobileStatusTone::Error)
                 }
             };
-            if let Some(reason) = reason {
-                overview.needs_you.push(NeedsYou {
-                    session: session.id.clone(),
-                    name: session.name.clone(),
-                    workspace: workspace.into(),
-                    reason,
-                });
-            }
+            overview.needs_you.push(NeedsYou {
+                session: session.id.clone(),
+                name: session.name.clone(),
+                workspace: workspace.into(),
+                reason,
+                tone,
+            });
         }
     }
     for project in &work.tree.projects {
@@ -710,6 +729,7 @@ mod tests {
     fn board(work: &WorkSnapshot) -> Board {
         super::board(work, true, true)
     }
+    use tsumugi_model::Rest;
     use tsumugi_model::testing::{project, session};
     use tsumugi_model::{Tree, Wait, WorkspaceNode, Worktree, WorktreeNode};
     use tsumugi_protocol::testing::snapshot;
@@ -856,6 +876,81 @@ mod tests {
         assert_eq!(archived.number, 19);
         assert_eq!(archived.state, "done");
         assert_eq!(archived.body, "Kept for later readers");
+    }
+
+    #[test]
+    fn a_pull_request_is_worded_in_title_case_and_toned_by_how_far_it_got() {
+        use tsumugi_model::github::{LinkedPull, PullKey, PullStage::*};
+        let link = |stage, stale| LinkedPull {
+            key: PullKey {
+                repository: "org/repo".into(),
+                number: 1,
+            },
+            title: "Pull".into(),
+            url: "https://github.com/org/repo/pull/1".into(),
+            stage,
+            stale,
+        };
+        let shown = |stage, stale| {
+            let pull = PullRequest::from(&link(stage, stale));
+            (pull.stage, pull.tone)
+        };
+        use MobileStatusTone::*;
+        assert_eq!(shown(Some(Open), false), ("Open".into(), Working));
+        assert_eq!(shown(Some(Draft), false), ("Draft".into(), Idle));
+        assert_eq!(
+            shown(Some(ReviewRequested), false),
+            ("Review requested".into(), Attention)
+        );
+        assert_eq!(
+            shown(Some(ChangesRequested), false),
+            ("Changes requested".into(), Error)
+        );
+        assert_eq!(shown(Some(Approved), false), ("Approved".into(), Done));
+        assert_eq!(shown(Some(Merged), false), ("Merged".into(), Done));
+        assert_eq!(shown(Some(Closed), false), ("Closed".into(), Idle));
+        assert_eq!(
+            shown(Some(Open), true),
+            ("Open (last known)".into(), Working)
+        );
+        assert_eq!(shown(None, true), ("Unavailable".into(), Idle));
+    }
+
+    #[test]
+    fn an_issue_is_toned_and_labelled_by_how_it_stands_and_unmerged_work_calls_for_a_look() {
+        use LocalIssueState as S;
+        use MobileStatusTone as T;
+        let work = WorkSnapshot::default();
+        let shown = |state| {
+            let task = issue("t", "/tasks/t", Some("api"), state, Priority::Normal);
+            let entry = entry(&work, &task);
+            (entry.label, entry.tone)
+        };
+        assert_eq!(shown(S::Open), ("Open".into(), T::Idle));
+        assert_eq!(shown(S::Queued), ("Queued".into(), T::Working));
+        assert_eq!(shown(S::Running), ("Running".into(), T::Working));
+        assert_eq!(shown(S::Waiting), ("Waiting".into(), T::Attention));
+        assert_eq!(shown(S::Done), ("Done".into(), T::Done));
+        assert_eq!(shown(S::Failed), ("Failed".into(), T::Error));
+        assert_eq!(shown(S::Closed), ("Closed".into(), T::Idle));
+        assert_eq!(shown(S::Cancelled), ("Cancelled".into(), T::Idle));
+
+        let mut unmerged = issue("u", "/tasks/u", Some("api"), S::Done, Priority::Normal);
+        unmerged.members = vec![tsumugi_model::project::TaskMember {
+            alias: "r".into(),
+            path: "/tasks/u/r".into(),
+            branch: "tsumugi/r".into(),
+            base: String::new(),
+            ready: true,
+            error: None,
+            kept: Some("2 commits not in the main checkout".into()),
+        }];
+        let entry = entry(&work, &unmerged);
+        assert_eq!(entry.state, "done");
+        assert_eq!(entry.label, "Done · unmerged");
+        assert_eq!(entry.tone, T::Attention);
+        unmerged.state = S::Failed;
+        assert_eq!(super::entry(&work, &unmerged).tone, T::Error);
     }
 
     #[test]
@@ -1347,6 +1442,9 @@ mod tests {
             session("s")
                 .state(State::Idle)
                 .rest(tsumugi_model::Rest::Hibernated),
+            session("x")
+                .state(State::Working)
+                .rest(tsumugi_model::Rest::Exited),
             session("i").state(State::Awaiting),
         ];
         work.tree.listed.as_mut().unwrap().tree.workspaces[0].worktrees[0].sessions =
@@ -1359,10 +1457,9 @@ mod tests {
             overview.sessions,
             SessionCounts {
                 working: 2,
-                waiting: 1,
-                done: 2,
-                failed: 1,
-                idle: 1,
+                waiting: 2,
+                failed: 2,
+                idle: 2,
                 resting: 1,
                 ..SessionCounts::default()
             }
@@ -1370,14 +1467,51 @@ mod tests {
         let needs: Vec<_> = overview
             .needs_you
             .iter()
-            .map(|n| (n.name.as_str(), n.reason.as_str(), n.workspace.as_str()))
+            .map(|n| (n.name.as_str(), n.reason.as_str(), n.tone))
             .collect();
         assert_eq!(
             needs,
             [
-                ("Permission", "permission prompt", "tsumugi"),
-                ("Turn ended", "waits for your reply", "tsumugi"),
-                ("Broken", "failed", "tsumugi"),
+                (
+                    "Permission",
+                    "permission prompt",
+                    MobileStatusTone::Attention
+                ),
+                (
+                    "Turn ended",
+                    "waits for your reply",
+                    MobileStatusTone::Attention
+                ),
+                ("Broken", "failed", MobileStatusTone::Error),
+            ]
+        );
+        assert!(overview.needs_you.iter().all(|n| n.workspace == "tsumugi"));
+    }
+
+    #[test]
+    fn the_overview_counts_a_session_whose_program_exited_as_failed_not_asleep() {
+        let mut work = work(Vec::new(), &[]);
+        let sessions = [
+            session("x").state(State::Idle).rest(Rest::Exited),
+            session("h").state(State::Idle).rest(Rest::Hibernated),
+        ];
+        work.tree.listed.as_mut().unwrap().tree.workspaces[0].worktrees[0].sessions =
+            sessions.into_iter().map(Into::into).collect();
+
+        let overview = board(&work).overview;
+
+        assert_eq!(
+            (overview.sessions.failed, overview.sessions.resting),
+            (1, 1)
+        );
+        assert!(overview.needs_you.is_empty());
+        let rows = crate::tone::session_count_rows(overview.sessions);
+        let tones: Vec<_> = rows.iter().map(|r| (r.label.as_str(), r.tone)).collect();
+        assert_eq!(
+            tones,
+            [
+                ("Failed", MobileStatusTone::Error),
+                ("Asleep", MobileStatusTone::Idle)
             ]
         );
     }
@@ -1398,7 +1532,7 @@ mod tests {
 
         let overview = board(&work).overview;
 
-        assert_eq!((overview.sessions.done, overview.sessions.idle), (1, 1));
+        assert_eq!((overview.sessions.waiting, overview.sessions.idle), (1, 1));
         let needs: Vec<_> = overview.needs_you.iter().map(|n| n.name.as_str()).collect();
         assert_eq!(needs, ["Asked"]);
     }
@@ -1425,7 +1559,7 @@ mod tests {
 
         let overview = board(&work).overview;
 
-        assert_eq!(overview.sessions.done, 1);
+        assert_eq!((overview.sessions.waiting, overview.sessions.idle), (1, 1));
         let needs: Vec<_> = overview.needs_you.iter().map(|n| n.name.as_str()).collect();
         assert_eq!(needs, ["Asks"]);
     }

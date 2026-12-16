@@ -100,8 +100,8 @@ fn gate_statuses_differ_and_only_a_failure_with_a_terminal_offers_to_open_it() {
     let terminal = tsumugi_model::TerminalResourceId::new();
     for (gate, tone, wanted) in [
         (GateStatus::NeverRun, CheckTone::Warning, None),
-        (GateStatus::Queued, CheckTone::Warning, None),
-        (GateStatus::Running, CheckTone::Warning, None),
+        (GateStatus::Queued, CheckTone::Pending, None),
+        (GateStatus::Running, CheckTone::Pending, None),
         (GateStatus::Passed, CheckTone::Okay, None),
         (
             GateStatus::Failed { terminal: None },
@@ -130,7 +130,7 @@ fn failed_checks_take_precedence_over_pending_and_a_pr_without_checks_has_no_row
     for (passed, failed, pending, wanted) in [
         (0, 0, 0, None),
         (2, 0, 0, Some(CheckTone::Okay)),
-        (2, 0, 1, Some(CheckTone::Warning)),
+        (2, 0, 1, Some(CheckTone::Pending)),
         (2, 1, 1, Some(CheckTone::Blocker)),
     ] {
         let checks = Checks {
@@ -367,7 +367,7 @@ mod report {
     fn github_checks_failed_pending_and_passed_read_as_the_window_says_them() {
         for (passed, failed, pending, text, tone) in [
             (2, 1, 1, "1 failed", CheckTone::Blocker),
-            (2, 0, 3, "3 pending", CheckTone::Warning),
+            (2, 0, 3, "3 pending", CheckTone::Pending),
             (2, 0, 0, "2 passed", CheckTone::Okay),
         ] {
             let checks = Checks {
@@ -406,8 +406,8 @@ mod report {
                 "Never run on HEAD",
                 CheckTone::Warning,
             ),
-            (GateStatus::Queued, "Queued", CheckTone::Warning),
-            (GateStatus::Running, "Running", CheckTone::Warning),
+            (GateStatus::Queued, "Queued", CheckTone::Pending),
+            (GateStatus::Running, "Running", CheckTone::Pending),
             (GateStatus::Passed, "Passed", CheckTone::Okay),
             (
                 GateStatus::Failed { terminal: None },
@@ -639,4 +639,33 @@ mod report {
             Some((CheckTone::Warning, "1 warning".into()))
         );
     }
+}
+
+#[test]
+fn a_pending_row_is_not_ready_but_is_no_warning() {
+    let running = GateStatus::Running;
+    let read = Readiness::from_facts(ReadinessFacts {
+        gate: Some(&running),
+        ..ReadinessFacts::default()
+    });
+    assert_eq!(
+        read.summary(),
+        Some((CheckTone::Pending, "1 pending".into()))
+    );
+    let never = GateStatus::NeverRun;
+    let checks = Checks {
+        passed: 0,
+        failed: 0,
+        pending: 2,
+        failing: vec![],
+    };
+    let both = Readiness::from_facts(ReadinessFacts {
+        gate: Some(&never),
+        github_checks: Some(&checks),
+        ..ReadinessFacts::default()
+    });
+    assert_eq!(
+        both.summary(),
+        Some((CheckTone::Warning, "1 warning, 1 pending".into()))
+    );
 }

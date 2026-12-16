@@ -39,6 +39,7 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -352,18 +353,15 @@ private fun TimelineCard(task: TimelineTask) {
     ) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(task.title, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                Text(
+                    task.title, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium,
+                    maxLines = 3, overflow = TextOverflow.Ellipsis,
+                )
                 WorkspaceIcon(R.drawable.ic_chevron_down, Modifier.size(18.dp).rotate(if (expanded) 180f else 0f))
             }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Box(Modifier.weight(1f)) {
-                    val (background, foreground) = when (task.status) {
-                        "in progress" -> colors.primaryContainer to colors.onPrimaryContainer
-                        "completed" -> colors.secondaryContainer to colors.onSecondaryContainer
-                        "blocked" -> colors.tertiaryContainer to colors.onTertiaryContainer
-                        else -> colors.surfaceContainer to colors.onSurfaceVariant
-                    }
-                    StatusBadge(task.status.replaceFirstChar(Char::uppercaseChar), background, foreground)
+                    StatusBadge(task.status.replaceFirstChar(Char::uppercaseChar), timelineTaskTone(task.status))
                 }
                 Text(percent(task.percent), style = MaterialTheme.typography.labelLarge, color = colors.primary)
             }
@@ -522,7 +520,7 @@ private fun Composer(
                                 disabledContainerColor = colors.surfaceContainerLow,
                                 focusedBorderColor = colors.outlineVariant,
                                 unfocusedBorderColor = colors.outlineVariant,
-                                cursorColor = SendGreen,
+                                cursorColor = MaterialTheme.colorScheme.primary,
                             ),
                             modifier = Modifier.fillMaxWidth().focusRequester(inputFocus),
                         )
@@ -624,9 +622,6 @@ private fun ComposerMenuButton(
     }
 }
 
-/** The send button's colour once there is something to send. */
-private val SendGreen = Color(0xFF2BC48A)
-
 @Composable
 private fun SendButton(
     onSend: () -> Unit,
@@ -655,8 +650,8 @@ private fun SendButton(
         modifier = modifier.size(48.dp),
         shape = CircleShape,
         colors = IconButtonDefaults.filledIconButtonColors(
-            containerColor = if (ready) SendGreen else colors.surfaceContainerHighest,
-            contentColor = if (ready) Color(0xFF0B2A20) else colors.onSurfaceVariant,
+            containerColor = if (ready) colors.primary else colors.surfaceContainerHighest,
+            contentColor = if (ready) colors.onPrimary else colors.onSurfaceVariant,
             disabledContainerColor = colors.surfaceContainerHighest.copy(alpha = 0.7f),
             disabledContentColor = colors.onSurfaceVariant.copy(alpha = 0.6f),
         ),

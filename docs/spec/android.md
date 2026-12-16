@@ -51,8 +51,21 @@ Each session shows how it stands in a compact coloured badge beside its name,
 in the list and above its conversation: what it waits for, such as permission,
 a choice or a reply; working; idle; failed or exited. A status is worded
 rather than drawn as an icon because what a session waits for takes words to
-tell apart. Working is blue, waiting on you amber, done green, idle muted, and
-failed or exited red, in the light and the dark theme.
+tell apart. Working is blue, waiting on you amber, idle muted, and failed or
+exited red, in the light and the dark theme.
+
+### Status colours and words
+
+Every state the app shows, a session's, an issue's or task's, a pull request's
+stage, a node of a rollup, an event of Catch Up and a count, is drawn in one of
+the five [state tones](sessions.md#state-tones) the desktop uses, and said in
+the word the desktop says it in, capitalized. The work core hands the app the
+tone and the word of each; the app only gives each tone its colour and never
+works out a tone or a word from a state itself. A session whose turn ended with
+a report is idle, never done, and a session whose program exited is red like
+one that failed, never muted like one asleep. Where there is no room for a
+badge, such as a count or a pull request in a row, the state is a coloured dot
+before its word, not a pill.
 
 A session is known by its code ([a session's code](sessions.md#a-sessions-code)),
 which is how you call it, so the list and the conversation's header show the
@@ -390,8 +403,8 @@ Open **Issues** from the drawer to see the [local issues](local-issues.md) and
 shows all of them, only project tasks, or only the issues of repositories and
 directories. Each issue shows its number, the one `tsumugi issue list` shows,
 big enough to read at a glance, so you can tell a bot "do issue 12" and mean
-the issue on the screen. Beside it are its title, its state in the colour a
-session's status of that kind has, its priority when it is not normal, and the
+the issue on the screen. Beside it are its title, its state in its tone (work left unmerged is amber),
+its priority when it is not normal, and the
 numbers of the issues it still waits for. Below it are the pull requests
 linked to it, each with its repository, number and
 [stage](tree.md#pull-request-stages). Choosing one opens it on GitHub. Use
@@ -527,13 +540,14 @@ replacing their prerequisites and deleting several issues are not offered.
 ## Overview
 
 Open **Overview** from the drawer to see how the machine stands: how many
-sessions are working, waiting on you, done, idle, failed or asleep, those
+sessions are working, waiting on you, idle, failed or asleep, those
 waiting on you by name, which opens the session when chosen, and for each
 project how many of its tasks are open, queued, running, waiting, done or
 failed, with the ones running or waiting by number and title, and the issues
 of repositories and directories counted the same way. A session whose turn
 ended with a report that waits for no reply counts as idle there, whoever's it
-is, as its badge says, and is not among those waiting on you. A task's leader
+is, as its badge says, and is not among those waiting on you. A session whose
+program exited counts as failed, not asleep. A task's leader
 is judged the same way, so the Overview and the list name the same sessions. The drawer says how many
 sessions wait on you beside **Overview**. The screen is made from the work the
 app already holds, so it changes as that does and shows the last work received
@@ -588,7 +602,8 @@ The row says the blocker and warning counts once the phone has read them. Back
 returns to where it was opened from, as other pages do.
 
 The top of the screen says what the reading comes to: its blockers and
-warnings in the tones the app uses for them, or "Ready to merge" in green, and
+warnings in the tones the app uses for them (checks still pending are counted as
+"pending" and drawn blue, as work in progress, never amber), or "Ready to merge" in green, and
 the head commit it was judged for and when it was read. Below it, each check
 of the host's list, with its words and tone. A check the host could not read
 says so and why, one the repository does not use says it is not set up, and one
@@ -924,6 +939,8 @@ using the same signing key to begin receiving updates.
 - the Android core lists, saves and groups issues and tasks through the paired gateway
 - the issues screen shows all groups, only project tasks, or only directory issues
 - an issue's state is toned like a session's status, and a priority other than normal is shown
+- an issue is toned and labelled by how it stands, and work left unmerged is amber
+- a pull request is worded in title case and toned by how far it got, a last known stage keeps its tone and an unread one rests
 - a group's header says whether it is a project or a repository, and only a group that takes an issue has a plus
 - a written issue stays with its group, keeps its id across retries, and is cleared once saved
 - an issue that may have been saved is asked again with its own id, or saved as a new one with a new id
@@ -1014,6 +1031,16 @@ using the same signing key to begin receiving updates.
 - a session's second line says the bot it runs as after the model, and leaves it out where the session is named as the bot
 - the overview leaves out a worker whose turn ended but not one that asks
 - the overview counts a turn that ended with a report as idle and names only one that waits for a reply
+- the overview counts a session whose program exited as failed and not asleep, and names none of them
+- the overview names a failed session in the error tone and one that waits in the attention tone
+- the overview has no done count of sessions
+- the count rows read waiting, working, failed, idle and asleep for sessions and leave out zero
+- the issue count rows are toned as the issue states are, and queued is working
+- the rollup count rows say not started as the desktop does and tone as it does
+- a card of the rollup is toned as the desktop tones its node, and not started rests
+- a turn that ended with a report is idle and never done in Catch Up
+- a Catch Up event says its states in title case with their tones, and a pull's stages as Issues says them
+- the five tones and every state word are the desktop's
 - every status tone has a colour of its own in the light and the dark theme
 - the drawer lists the screens, then the machines with the selected one marked, and Bots only opens while connected
 - the drawer marks the screen in front and says how many sessions wait on the user
@@ -1121,6 +1148,7 @@ using the same signing key to begin receiving updates.
 - the local review opens the session's Review when one lists the worktree, and says it is opened at the desktop when none does
 - a check whose log is on the desktop or whose links could not be read says so
 - a task folder lists its worktrees with repository, branch, commits ahead and unmerged, each opening its own readiness, and Back returns to the task
+- a pending check, and a summary of only pending checks, are drawn in the working tone and not the warning tone, from the host's `pending` and not from the text
 - readiness is read when the screen opens, on returning to the foreground, by hand, on reconnecting and at a gentle interval while connected, and never while hidden or disconnected
 - a read answering after the screen left or the connection changed settles its own attempt and never leaves the screen reading for ever
 - a work machine that needs an update is told so and is not read again by the interval
