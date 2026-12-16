@@ -373,10 +373,11 @@ fn conversation_is_a_session_s_display_and_keeps_its_tab_and_prompt() {
         shown: false,
     });
     assert!(!run.state().content.conversation(&a));
+    let sight = crate::settle::sight(run.state(), &here());
+    assert!(sight.conversations.is_empty());
     assert!(
-        crate::settle::sight(run.state(), &here())
-            .conversations
-            .is_empty()
+        sight.questions.contains("a"),
+        "a console still shows the card of what its session asks"
     );
 }
 

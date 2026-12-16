@@ -30,6 +30,11 @@ pub struct Sight {
     /// The sessions whose conversation is read in the content's windows.
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub conversations: BTreeSet<String>,
+    /// The sessions shown in a console, not as a conversation, whose
+    /// questions and permission requests are read for the card above their
+    /// prompt; their transcript is not sent.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub questions: BTreeSet<String>,
     /// Whether the details panel is on a sheet that lists the shown
     /// session's entries: its overview, agents or resources. Named for the
     /// overview the sheets were split from, as the wire still calls it.

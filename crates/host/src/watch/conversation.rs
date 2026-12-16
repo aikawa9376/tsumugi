@@ -47,7 +47,10 @@ pub(super) async fn watch(mut watched: Watched) {
         let seen = watched.seen();
         let again = watched.read_request();
         let guarded = watched.budgets();
-        let shown = if !guarded.is_empty() || seen.iter().any(|s| !s.sight.conversations.is_empty())
+        let shown = if !guarded.is_empty()
+            || seen
+                .iter()
+                .any(|s| !s.sight.conversations.is_empty() || !s.sight.questions.is_empty())
         {
             conversation_sessions(&seen, watched.host().work().tree().sessions(), &guarded)
         } else {
@@ -56,11 +59,13 @@ pub(super) async fn watch(mut watched: Watched) {
         readers.retain(|id, held| {
             shown
                 .iter()
-                .any(|(s, _, _)| id == &s.id && held.key == Key::of(s))
+                .any(|(s, _, _, _)| id == &s.id && held.key == Key::of(s))
         });
         let mut notes = None;
-        for (s, overview, transcript) in shown {
-            let reads_question = transcript && crate::questions::reads(s.agent);
+        for (s, overview, transcript, asks) in shown {
+            // A console reads the questions without the transcript.
+            let asks = transcript || asks;
+            let reads_question = asks && crate::questions::reads(s.agent);
             let mut held = match readers.remove(&s.id) {
                 Some(held) => held,
                 None => {
@@ -81,7 +86,7 @@ pub(super) async fn watch(mut watched: Watched) {
                 }
             };
 
-            if transcript {
+            if asks {
                 let request = crate::permissions::shown(&s).await;
                 let had = std::mem::replace(&mut held.had_permission, request.is_some());
                 if request.is_some() || had {
@@ -100,13 +105,12 @@ pub(super) async fn watch(mut watched: Watched) {
                     .filter(|w| {
                         w.sight.session.as_ref() == Some(&s.id)
                             || w.sight.conversations.contains(&s.id)
+                            || w.sight.questions.contains(&s.id)
                     })
                     .map(|w| w.conversation_sight)
                     .collect(),
                 again,
-                question: transcript
-                    .then(|| crate::asked::for_transcript(&s))
-                    .flatten(),
+                question: asks.then(|| crate::asked::for_transcript(&s)).flatten(),
                 notes: if overview {
                     s.delegation
                         .map(|record| (record, *notes.get_or_insert_with(notes_stamp)))
@@ -136,7 +140,7 @@ pub(super) async fn watch(mut watched: Watched) {
             let mut kept = std::mem::take(&mut thumbs);
             let read = crate::environment::spawn_blocking(move || {
                 let reader = &mut held.reader;
-                let (links, stats) = sample_conversation(&mut **reader, overview, transcript);
+                let (links, stats) = sample_conversation(&mut **reader, overview, asks);
                 let messages = transcript.then(|| {
                     let messages = reader.messages();
                     let pictures = crate::transcript_pictures::kept(
@@ -157,10 +161,11 @@ pub(super) async fn watch(mut watched: Watched) {
                 if !overview {
                     held.images.clear();
                 }
-                (held, links, stats, kept, messages)
+                let asked = (asks && !transcript).then(|| reader.messages());
+                (held, links, stats, kept, messages, asked)
             })
             .await;
-            if let Ok((mut held, links, stats, kept, messages)) = read {
+            if let Ok((mut held, links, stats, kept, messages, asked)) = read {
                 if budget.is_some()
                     && let Err(error) = super::budget::observe(
                         &watched,
@@ -184,6 +189,11 @@ pub(super) async fn watch(mut watched: Watched) {
                         stats,
                     },
                 }];
+                if let Some(asked) = asked
+                    && reads_question
+                {
+                    changes.push(question_change(&s, asked).await);
+                }
                 if let Some((mut messages, pictures, queued)) = messages {
                     if reads_question {
                         changes.push(question_change(&s, messages.clone()).await);
@@ -272,29 +282,36 @@ fn conversation_sessions(
     seen: &[Seen],
     sessions: &[Session],
     guarded: &crate::delegation::budget::Statuses,
-) -> Vec<(Session, bool, bool)> {
+) -> Vec<(Session, bool, bool, bool)> {
     let mut shown: Vec<_> = shown_sessions(seen, |_| true)
         .into_iter()
-        .map(|(s, overview)| (s, overview, false))
+        .map(|(s, overview)| (s, overview, false, false))
         .collect();
     for id in seen.iter().flat_map(|s| &s.sight.conversations) {
-        if let Some((_, _, transcript)) = shown.iter_mut().find(|(s, _, _)| &s.id == id) {
+        if let Some((_, _, transcript, _)) = shown.iter_mut().find(|(s, ..)| &s.id == id) {
             *transcript = true;
         } else if let Some(s) = sessions.iter().find(|s| &s.id == id) {
-            shown.push((s.clone(), false, true));
+            shown.push((s.clone(), false, true, false));
         }
     }
-    shown.retain(|(s, _, transcript)| {
-        has_transcript(s) || (*transcript && crate::questions::reads(s.agent))
+    for id in seen.iter().flat_map(|s| &s.sight.questions) {
+        if let Some((_, _, _, asks)) = shown.iter_mut().find(|(s, ..)| &s.id == id) {
+            *asks = true;
+        } else if let Some(s) = sessions.iter().find(|s| &s.id == id) {
+            shown.push((s.clone(), false, false, true));
+        }
+    }
+    shown.retain(|(s, _, transcript, asks)| {
+        has_transcript(s) || ((*transcript || *asks) && crate::questions::reads(s.agent))
     });
     for session in sessions {
         if session
             .delegation
             .is_some_and(|id| guarded.contains_key(&id))
             && has_transcript(session)
-            && !shown.iter().any(|(shown, _, _)| shown.id == session.id)
+            && !shown.iter().any(|(shown, ..)| shown.id == session.id)
         {
-            shown.push((session.clone(), false, false));
+            shown.push((session.clone(), false, false, false));
         }
     }
     shown
@@ -472,7 +489,25 @@ mod tests {
         }];
         assert_eq!(
             conversation_sessions(&seen, &[a.clone(), b.clone()], &Default::default()),
-            vec![(a, false, true), (b, false, true)]
+            vec![(a, false, true, false), (b, false, true, false)]
+        );
+    }
+
+    #[test]
+    fn a_session_in_a_console_has_its_questions_read_without_its_transcript() {
+        let a = session("a").session_id("a-conversation").build();
+        let b = session("b").session_id("b-conversation").build();
+        let seen = [crate::work::Seen {
+            session: Some(a.clone()),
+            sight: tsumugi_protocol::Sight {
+                questions: ["a".into(), "b".into()].into(),
+                ..Default::default()
+            },
+            ..Default::default()
+        }];
+        assert_eq!(
+            conversation_sessions(&seen, &[a.clone(), b.clone()], &Default::default()),
+            vec![(a, false, false, true), (b, false, false, true)]
         );
     }
 }

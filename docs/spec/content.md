@@ -139,7 +139,9 @@ each is about, drawn as one to choose where the question takes one and as
 boxes to tick where it takes several, and a field for words of one's own where
 the question takes them. The same question the phone answers
 ([android](android.md#sessions)) is answered here, so a connector's approval,
-which the agent does not draw a dialog for, is answered here too.
+which the agent does not draw a dialog for, is answered here too. A session
+shown in a console has its question and permission request read and sent for
+the card; only a conversation has its transcript sent.
 
 The number keys pick for the first question not yet answered, Enter answers,
 and Escape gives the keys back to the window; the card has the keys as it
@@ -548,6 +550,7 @@ by its key, its close button or a click outside it.
 ## Tests
 
 - the card shows while the host tells a question and goes when it clears it
+- a session shown in a console is sent its question but not its transcript
 - a question that takes one answer keeps the last option picked
 - a question that takes several ticks and unticks in number order
 - own words displace the option of a question that takes one answer

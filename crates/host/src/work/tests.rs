@@ -209,6 +209,36 @@ fn what_is_read_reaches_each_window_that_shows_it_and_no_other() {
 }
 
 #[test]
+fn a_console_is_sent_its_session_s_question_and_not_its_transcript() {
+    let mut host = Host::default();
+    host.handle(A, hello(&[tsumugi_protocol::QUESTION_DETAILS.0]));
+    host.handle(
+        A,
+        Request::Watch(Box::new(Sight {
+            questions: ["b".into()].into(),
+            ..Default::default()
+        })),
+    );
+    let question = DetailsChange::Question {
+        session: "b".into(),
+        question: Some(tsumugi_protocol::QuestionRead {
+            wait: 1,
+            questions: Vec::new(),
+        }),
+    };
+    let transcript = DetailsChange::Transcript {
+        session: "b".into(),
+        transcript: tsumugi_protocol::TranscriptRead {
+            id: "b-conversation".into(),
+            messages: vec![],
+            ..Default::default()
+        },
+    };
+    let sent = host.record([question.clone(), transcript]);
+    assert_eq!(changes(to(A, sent).pop()), vec![question]);
+}
+
+#[test]
 fn transcripts_follow_visible_conversations_even_with_the_details_panel_closed() {
     let mut host = two_windows("a", "b");
     host.handle(

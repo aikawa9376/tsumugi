@@ -641,6 +641,7 @@ impl Host {
         if was.session != sight.session
             || was.overview != sight.overview
             || was.conversations != sight.conversations
+            || was.questions != sight.questions
         {
             shown.seen.conversation_sight = revision;
         }
@@ -1191,9 +1192,11 @@ fn in_sight(change: &Change, sight: &Sight) -> bool {
 fn details_in_sight(change: &DetailsChange, sight: &Sight) -> bool {
     match change {
         DetailsChange::Transcript { session, .. }
-        | DetailsChange::TranscriptAppend { session, .. }
-        | DetailsChange::Permission { session, .. }
-        | DetailsChange::Question { session, .. } => sight.conversations.contains(session),
+        | DetailsChange::TranscriptAppend { session, .. } => sight.conversations.contains(session),
+        // A console shows the card above its prompt too.
+        DetailsChange::Permission { session, .. } | DetailsChange::Question { session, .. } => {
+            sight.conversations.contains(session) || sight.questions.contains(session)
+        }
         DetailsChange::Conversation { session, .. }
         | DetailsChange::Context { session, .. }
         | DetailsChange::Links { session, .. }
@@ -1211,6 +1214,7 @@ fn details_in_sight(change: &DetailsChange, sight: &Sight) -> bool {
         DetailsChange::SessionLeft { session } => {
             sight.session.as_ref() == Some(session)
                 || sight.conversations.contains(session)
+                || sight.questions.contains(session)
                 || sight.suggestions.contains(session)
         }
         DetailsChange::Repository {

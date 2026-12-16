@@ -561,6 +561,18 @@ pub(crate) fn sight(state: &ViewState, environment: &EnvironmentId) -> Sight {
             .as_ref()
             .filter(|sheet| &sheet.place.environment == environment)
             .and_then(|sheet| sheet.selected.clone()),
+        // A session in a console still shows the card of what it asks.
+        questions: state
+            .content
+            .windows
+            .shown()
+            .into_iter()
+            .filter(|tab| !state.content.conversation(tab))
+            .filter_map(|tab| match tab {
+                Tab::Session(e, id) if e == environment => Some(id.clone()),
+                _ => None,
+            })
+            .collect(),
         conversations: state
             .content
             .windows

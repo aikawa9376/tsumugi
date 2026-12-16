@@ -988,6 +988,7 @@ mod tests {
         round_trips(Request::Watch(Box::new(Sight {
             session: Some("s".into()),
             conversations: BTreeSet::from(["s".into(), "other".into()]),
+            questions: BTreeSet::from(["console".into()]),
             details: true,
             overview: true,
             turn_snapshots: true,
