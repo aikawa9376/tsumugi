@@ -42,6 +42,7 @@ pub mod review;
 mod saved_command;
 mod schedule;
 mod session;
+pub mod skills;
 pub mod subagents;
 mod terminal;
 #[cfg(any(test, feature = "testing"))]

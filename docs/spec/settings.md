@@ -3,7 +3,7 @@
 Tsumugi's settings are changed in its Settings window, opened with Command
 comma or the gear in the header. It configures the
 [machine](remote-execution.md#machines) of the selected tree row or the tab
-shown, which its title names: its agents, programs and working paths.
+shown, which its title names: its agents, programs, skills and working paths.
 
 Its sidebar lists that machine's work settings under the machine's name,
 and below them, under All machines, what belongs to this computer for every
@@ -256,6 +256,56 @@ The agent's own suggestion costs nothing. It is read from the screen only for
 a session the phone shows or one that waits on you, and the agent is run at
 most once for a turn that ended, and again only for the next one. What the run
 cannot start or does not answer shows no suggestion and nothing else.
+
+## Skills
+
+Under Skills in the Settings window you see and manage the skills on the work
+machine of the sidebar's name: the ones agents read from their skills folders
+([skills](skills.md#managing-skills-from-a-window-or-a-phone)). A work host
+too old to answer is told so on the page, which offers nothing else; so does a
+machine that cannot be reached, like the rest of that machine's settings.
+
+- **What there is.** Every skill is listed with its description, the place it
+  is in and where it came from: shipped, a shipped one you changed, installed
+  from a repository, a link, or your own. The list narrows by origin and by
+  place, and by words of a skill's name or description. Choosing one reads its
+  `SKILL.md`, and says when only the start of a long one is shown.
+- **Deleting.** A skill is deleted only after you confirm. The question says
+  what follows: a link is removed and what it points to is left; any other
+  copy is moved to a backup, whose place is told afterwards.
+- **Skills tsumugi ships.** Each is shown with how it stands in every place:
+  not there, current, from an earlier tsumugi, changed, or another skill's
+  folder. You install one into the places you choose, or bring every shipped
+  skill that is already in place up to date, and are told what came of each
+  place with the reason of each that was left alone. A changed copy is left
+  alone; replacing it is a separate choice that says the copy is moved to a
+  backup first.
+- **Skills other people published.** You name a skill, as `owner/repo`, with a
+  path or `@skill`, or as the address of a GitHub repository, or search
+  skills.sh and pick a result tsumugi can fetch, then choose the place and,
+  if you like, another folder name. A repository with several skills asks you
+  which. Nothing is written yet: a screen shows the repository and the commit
+  read, the folder that would be made, what stands in its way, each file with
+  its size and the whole `SKILL.md`, and warns that a skill written by someone
+  else can tell your agents what to do. Only Install on that screen writes it,
+  and it is not offered while something blocks it. It never replaces a skill
+  that is there; another name installs beside it.
+- The list is read when the page opens and again after anything that changed
+  it.
+
+### Tests
+
+- the skills of the list narrow by origin, by place and by words of the name or description, together
+- the entries are grouped by place in the order the places are listed
+- an origin and a standing are named in words, and a link says whether it is broken
+- a work host older than protocol 62 is told to update and a newer one is not
+- a search result that cannot be fetched cannot be chosen, and another folder name is asked only when one is typed
+- adding a skill goes from naming it through choosing among several to a confirmation, and back out of any step
+- a proposal with a blocking conflict cannot be confirmed, one with only a warning can, and a confirmation is not sent twice
+- the confirmation lists the files with their sizes
+- an outcome that failed or was left says why, and one that replaced a copy says where the backup is
+- forcing a replacement is asked for apart from updating and only after the confirmation naming the backup
+- deleting asks first, and says a link alone is removed
 
 ## Profiles
 

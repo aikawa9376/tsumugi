@@ -194,6 +194,7 @@ impl Served {
         let mut mobile_settings = false;
         let mut mobile_readiness = false;
         let mut bot_connector_login = false;
+        let mut skills = false;
         let mut mcp_servers = false;
         let _ = out.send(encode(&hello));
         let mut writer = crate::environment::spawn(async move {
@@ -364,6 +365,17 @@ impl Served {
                         }));
                         continue;
                     }
+                    if skills_refused(&ask, negotiated, skills) {
+                        let _ = out.send(encode(&Event::Answer {
+                            asked,
+                            answer: Answer::Failed {
+                                text:
+                                    "The negotiated work protocol does not support managing skills"
+                                        .into(),
+                            },
+                        }));
+                        continue;
+                    }
                     if mcp_servers_refused(&ask, negotiated, mcp_servers) {
                         let _ = out.send(encode(&Event::Answer {
                             asked,
@@ -497,6 +509,7 @@ impl Served {
                         advertised_mobile_settings,
                         advertised_readiness,
                         advertised_connector_login,
+                        advertised_skills,
                         advertised_mcp_servers,
                     ) = match &request {
                         Request::Hello { versions } | Request::HelloSessionStates { versions } => (
@@ -504,9 +517,10 @@ impl Served {
                             versions.contains(&tsumugi_protocol::MOBILE_SETTINGS),
                             versions.contains(&tsumugi_protocol::MOBILE_READINESS),
                             versions.contains(&tsumugi_protocol::BOT_CONNECTOR_LOGIN),
+                            versions.contains(&tsumugi_protocol::SKILLS),
                             versions.contains(&tsumugi_protocol::MCP_SERVERS),
                         ),
-                        _ => (false, false, false, false, false),
+                        _ => (false, false, false, false, false, false),
                     };
                     let sent = host.handle(window, request);
                     let welcomed = sent.iter().find_map(|(to, event)| match event {
@@ -529,6 +543,7 @@ impl Served {
                             advertised_readiness && hello.supports_mobile_readiness(version);
                         bot_connector_login = advertised_connector_login
                             && hello.supports_bot_connector_login(version);
+                        skills = advertised_skills && hello.supports_skills(version);
                         mcp_servers = advertised_mcp_servers && hello.supports_mcp_servers(version);
                         negotiated = Some(version);
                         windows.insert(window, out.clone());
@@ -697,6 +712,30 @@ fn bot_connector_login_refused(
         | Ask::SignOutBotConnector { .. } => true,
         Ask::Apply { request, .. } => match &**request {
             Request::Ask { ask, .. } => bot_connector_login_refused(ask, negotiated, advertised),
+            _ => false,
+        },
+        _ => false,
+    }
+}
+
+fn skills_refused(
+    ask: &Ask,
+    negotiated: Option<tsumugi_protocol::Version>,
+    advertised: bool,
+) -> bool {
+    if advertised && negotiated >= Some(tsumugi_protocol::SKILLS) {
+        return false;
+    }
+    match ask {
+        Ask::ListSkills
+        | Ask::PreviewSkill { .. }
+        | Ask::ChangeShippedSkills { .. }
+        | Ask::SearchSkills { .. }
+        | Ask::ResolveExternalSkill { .. }
+        | Ask::InstallExternalSkill { .. }
+        | Ask::DeleteSkill { .. } => true,
+        Ask::Apply { request, .. } => match &**request {
+            Request::Ask { ask, .. } => skills_refused(ask, negotiated, advertised),
             _ => false,
         },
         _ => false,
@@ -1073,6 +1112,73 @@ fn connector_sign_in_rejects_old_peers_and_checks_every_stamped_ask() {
         bot: "b".into(),
     };
     assert!(!bot_connector_login_refused(&read, None, false));
+}
+
+#[cfg(test)]
+#[test]
+fn skills_asks_are_refused_without_the_advertisement_also_inside_a_stamped_request() {
+    use tsumugi_protocol::{ISSUE_AFTER_EDIT, MutationStamp, SKILLS};
+
+    let stamp = MutationStamp {
+        instance: "test".into(),
+        work: "test".into(),
+        terminal: "test".into(),
+        epoch: 0,
+        id: "test".into(),
+    };
+    let wrap = |ask| Ask::Apply {
+        stamp: stamp.clone(),
+        request: Box::new(Request::Ask {
+            asked: 1,
+            ask: Box::new(ask),
+        }),
+    };
+    let asks = [
+        Ask::ListSkills,
+        Ask::PreviewSkill {
+            place: "p".into(),
+            name: "n".into(),
+        },
+        Ask::ChangeShippedSkills {
+            skills: vec![],
+            places: vec![],
+            update: true,
+            force: false,
+        },
+        Ask::SearchSkills { query: "q".into() },
+        Ask::ResolveExternalSkill {
+            source: "a/b".into(),
+            skill: None,
+            reference: None,
+            name: None,
+            target: "t".into(),
+        },
+        Ask::InstallExternalSkill {
+            token: tsumugi_model::skills::ProposalToken {
+                source: "a/b".into(),
+                commit: "0".repeat(40),
+                path: String::new(),
+                name: "n".into(),
+                target: "t".into(),
+                digest: "0".repeat(64),
+            },
+            confirmed: true,
+        },
+        Ask::DeleteSkill {
+            place: "p".into(),
+            name: "n".into(),
+        },
+    ];
+    for ask in asks {
+        for ask in [ask.clone(), wrap(wrap(ask))] {
+            assert!(skills_refused(&ask, None, false));
+            assert!(skills_refused(&ask, Some(ISSUE_AFTER_EDIT), true));
+            // Both peers speaking 61 is not enough without the advertisement.
+            assert!(skills_refused(&ask, Some(SKILLS), false));
+            assert!(!skills_refused(&ask, Some(SKILLS), true));
+        }
+    }
+    assert!(!skills_refused(&Ask::UsageProfiles, None, false));
 }
 
 #[cfg(test)]

@@ -9,6 +9,9 @@ use serde::Serialize;
 
 use crate::AgentContext;
 
+pub mod external;
+pub mod inventory;
+
 /// One skill this build ships.
 #[derive(Debug, Clone)]
 pub struct Shipped {
@@ -22,33 +25,7 @@ pub struct Shipped {
     pub released: Vec<String>,
 }
 
-/// What a skill's folder holds, as seen from the skill shipped.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "kebab-case")]
-pub enum Standing {
-    Absent,
-    /// The stub this build ships, and nothing else.
-    Current,
-    /// A stub an earlier build shipped, and nothing else.
-    Released,
-    /// The skill, with something changed in it or added to it.
-    Edited,
-    /// Not a folder of this skill: another skill's, a file or a link.
-    Other,
-}
-
-/// What a plan does at one skill folder.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "kebab-case")]
-pub enum Action {
-    Write,
-    Keep,
-    Update,
-    /// Put the stub in the place of a copy that is not tsumugi's, after
-    /// moving that copy to a backup.
-    Replace,
-    Leave,
-}
+pub use tsumugi_model::skills::{Action, Standing, Status};
 
 /// One skill folder in a plan.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -60,17 +37,6 @@ pub struct Step {
     /// Why a copy is left alone.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub reason: Option<&'static str>,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "kebab-case")]
-pub enum Status {
-    Applied,
-    Unchanged,
-    Left,
-    /// The folder is not as it was planned, so nothing was written.
-    Changed,
-    Failed,
 }
 
 /// What came of one step.

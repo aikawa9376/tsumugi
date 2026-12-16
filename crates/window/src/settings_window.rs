@@ -39,6 +39,7 @@ mod mcp;
 mod neovim;
 pub(crate) mod obsidian;
 mod profiles;
+mod skills;
 mod specimen;
 mod suggestions;
 
@@ -130,6 +131,7 @@ enum Pane {
     Mcp,
     Leader,
     Suggestions,
+    Skills,
     Keys,
     Serving,
     Machines,
@@ -139,13 +141,14 @@ enum Pane {
 impl Pane {
     /// The panes of the machine edited, in the order the sidebar lists them
     /// under its name.
-    const MACHINE: [Pane; 6] = [
+    const MACHINE: [Pane; 7] = [
         Pane::General,
         Pane::Agents,
         Pane::Programs,
         Pane::Mcp,
         Pane::Leader,
         Pane::Suggestions,
+        Pane::Skills,
     ];
 
     /// The panes of this computer, for every machine, in the order the
@@ -172,6 +175,7 @@ impl Pane {
                 | Pane::Mcp
                 | Pane::Leader
                 | Pane::Suggestions
+                | Pane::Skills
         )
     }
 
@@ -208,6 +212,7 @@ impl Pane {
             Pane::Mcp => "MCP servers",
             Pane::Leader => "Leader",
             Pane::Suggestions => "Prompt suggestions",
+            Pane::Skills => "Skills",
             Pane::Keys => "Keys",
             Pane::About => "About",
         }
@@ -233,6 +238,7 @@ impl Pane {
             Pane::Mcp => Icon::Server,
             Pane::Leader => Icon::UsersGroup,
             Pane::Suggestions => Icon::MessageQuestion,
+            Pane::Skills => Icon::Book,
             Pane::Keys => Icon::Keyboard,
             Pane::About => Icon::InfoCircle,
         }
@@ -359,6 +365,9 @@ fn SettingsWindow(agents: AgentsWork, hosts: Signal<Hosts>) -> Element {
                 .unwrap_or_default()
         })
     };
+    let skills_supported = tsumugi_core::skills_page::supported(
+        hosts.read().get(&edited.environment).map(|host| &host.link),
+    );
     // One scrolling pane shows every page, so it would keep the last one's
     // place.
     use_effect(move || {
@@ -468,6 +477,7 @@ fn SettingsWindow(agents: AgentsWork, hosts: Signal<Hosts>) -> Element {
                         },
                         Pane::Leader => rsx! { leader::LeaderPane { now: now(), catalog: catalog.clone(), change } },
                         Pane::Suggestions => rsx! { suggestions::SuggestionsPane { now: now(), catalog: catalog.clone(), change } },
+                        Pane::Skills => rsx! { skills::SkillsPane { supported: skills_supported } },
                         Pane::Keys => rsx! { KeysPane {} },
                         Pane::Serving => rsx! { crate::serving_pane::ServingPane {} },
                         Pane::Machines => rsx! { machines::MachinesPane {} },
@@ -1056,6 +1066,9 @@ mod tests {
         assert!(!listed.contains(&Pane::About));
         assert!(Pane::EVERY_MACHINE.contains(&Pane::Keys));
         assert!(Pane::EVERY_MACHINE.contains(&Pane::Appearance));
+        // Skills are the machine's, read from its work host.
+        assert!(Pane::MACHINE.contains(&Pane::Skills));
+        assert!(!Pane::Skills.available_offline());
     }
 
     #[test]

@@ -361,6 +361,62 @@ pub enum Ask {
         bot: String,
         connector: String,
     },
+    /// Every skill on the work machine, with the places they are kept in and
+    /// how the skills tsumugi ships stand in each, as
+    /// [`crate::SKILLS`] is asked.
+    ListSkills,
+    /// The `SKILL.md` of the skill folder `name` in the place `place`.
+    PreviewSkill {
+        place: String,
+        name: String,
+    },
+    /// Install or update the skills tsumugi ships. Each empty list means
+    /// all: every skill; for `update` every place, else every profile's
+    /// folder whose agent's state folder exists. An edited copy is left
+    /// alone unless `force`, and then moved to a backup first.
+    ChangeShippedSkills {
+        #[serde(default)]
+        skills: Vec<String>,
+        #[serde(default)]
+        places: Vec<String>,
+        /// Only where the skill already is.
+        #[serde(default)]
+        update: bool,
+        #[serde(default)]
+        force: bool,
+    },
+    /// Search skills.sh for skills other people published.
+    SearchSkills {
+        query: String,
+    },
+    /// Read a GitHub repository for a skill to install into `target`, and
+    /// answer with what installing it would do, or with the skills to choose
+    /// from. Nothing is written. `source` is `owner/repo`, with a folder, or
+    /// an address; `skill` picks one among several; `reference` is a branch
+    /// or a tag; `name` is the folder name at the target.
+    ResolveExternalSkill {
+        source: String,
+        #[serde(default)]
+        skill: Option<String>,
+        #[serde(default)]
+        reference: Option<String>,
+        #[serde(default)]
+        name: Option<String>,
+        target: String,
+    },
+    /// Install the skill a proposal showed, once the user confirmed it. The
+    /// host reads the commit again and writes only if it gives what was
+    /// shown; it never replaces what is there. `confirmed` must be true.
+    InstallExternalSkill {
+        token: tsumugi_model::skills::ProposalToken,
+        confirmed: bool,
+    },
+    /// Delete the skill `name` of the place `place`: a link is removed
+    /// alone, any other skill is moved to a backup.
+    DeleteSkill {
+        place: String,
+        name: String,
+    },
     /// Tidy the memory of the bot of `id` now, in a session of its own.
     TidyBot {
         id: String,
@@ -1181,6 +1237,27 @@ pub enum Answer {
         authorize_url: String,
         redirect_uri: String,
     },
+    /// Every skill the work machine has.
+    Skills(tsumugi_model::skills::SkillInventory),
+    /// A skill's `SKILL.md`.
+    SkillPreview(tsumugi_model::skills::SkillPreview),
+    /// What came of each place a shipped skill went to.
+    ShippedSkills {
+        outcomes: Vec<tsumugi_model::skills::ShippedOutcome>,
+    },
+    /// What skills.sh found.
+    SkillSearch {
+        results: Vec<tsumugi_model::skills::SkillSearchResult>,
+    },
+    /// What naming a skill in a repository came to: the proposal, or the
+    /// skills to choose from.
+    ExternalSkill {
+        skill: Box<tsumugi_model::skills::ExternalSkill>,
+    },
+    /// What an install of an external skill wrote.
+    SkillInstalled(tsumugi_model::skills::SkillInstalled),
+    /// What a delete did.
+    SkillDeleted(tsumugi_model::skills::SkillDeleted),
     /// Whether a bot's Home Chat runs or would be resumed.
     BotHomeChat {
         exists: bool,
