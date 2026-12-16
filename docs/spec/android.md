@@ -799,6 +799,14 @@ Deleting a skill is confirmed with the wording of what is done: a link alone is
 removed, a shipped copy is removed, anything else is moved to a backup. The
 list is read again after anything was changed, or may have been.
 
+On the phone each step is a screen of Settings that Back leaves one at a time:
+the list, one skill's `SKILL.md`, **Get a skill**, and the confirmation of a
+proposal. What is typed to get a skill, and the list as read, are kept while
+those screens are left and returned to, and are dropped when the connection
+changes to another machine. One change is sent at a time: every button that
+changes something waits while one is on its way. A
+result that arrives after the connection was replaced is not shown.
+
 #### MCP servers
 
 The MCP servers page follows [MCP servers](mcp-servers.md#in-the-settings-window).
@@ -1209,6 +1217,14 @@ using the same signing key to begin receiving updates.
 - naming a skill gives a proposal or the skills to choose from, and an install is sent only for a proposal the core holds, confirmed, nothing blocking
 - the confirmation names the repository and commit, the place, every file and every conflict
 - deleting a skill is confirmed with the wording of its origin and refused for one the list does not hold
+- Back leaves a skill's text, Get a skill and a confirmation one screen at a time, and out of Settings returns to the same session, draft and scroll
+- the skills list is grouped by place and narrowed by origin, place and words, and a place with nothing in it says so
+- Install, Update and Update all are offered from what the core says each place can do, and none while a change is on its way or the page is unavailable
+- a copy left because it was changed is replaced only after a yes to the question the core asked, and a no leaves it
+- a change that may have been made is said so, is never shown as done, and reads the list again
+- a result that arrives after the connection was replaced is dropped
+- what was typed to get a skill is kept across its confirmation and back, and a blocked proposal cannot be installed
+- an install is sent only from the confirmation screen's own button, with the proposal it showed
 - the MCP servers list shows names and whether a value is set, never a value
 - a switch, a delete and a form each send one change that the core makes into the whole list from the revision read
 - a stale revision answers with the fresh list and writes nothing
