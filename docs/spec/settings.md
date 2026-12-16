@@ -224,6 +224,17 @@ read as the light or the dark theme by its kind, with the appearance kept to
 that kind, so the look stays as it was; it is dropped the next time the file is
 written.
 
+## MCP servers
+
+The MCP servers page, below Programs among the work machine's pages, keeps the
+[MCP servers](mcp-servers.md) of the machine the window edits: registered
+ones, search of the official registry, and the servers other tools already
+have. Unlike the other pages it does not change `settings.toml`: each switch,
+save and delete is made at once on the work host, so the window shows nothing
+as unsaved there. Like the other work pages it cannot be used while the
+machine cannot be reached, and it needs a work host new enough to keep MCP
+servers.
+
 ## Prompt suggestions
 
 The Android app offers prompts to tap above its input field
@@ -508,3 +519,5 @@ the configuration is enough to bring it back, without restarting Tsumugi.
   by id, so renaming the project keeps its choice
 - a session outside a task cannot take a project's opt-in
 - settings from before finish choices keep work finishing by merge
+- the MCP servers page is one of the machine's pages, offline like the others,
+  and is not part of the settings file's saving

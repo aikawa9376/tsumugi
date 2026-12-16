@@ -116,6 +116,50 @@ A registry that cannot be reached, answers too late, too much, with an error
 status or with something else than its listing is answered as that typed
 failure.
 
+## In the Settings window
+
+The Settings window's MCP servers page, one of the work machine's pages, lists
+the servers kept on the machine it edits, and is where they are added,
+changed and removed. It says that servers go to new sessions of Claude, Codex
+and OpenCode only, that Pi, Cursor, Antigravity and agents run as commands are
+not given any yet, that a change applies to sessions started afterwards, and
+that a bot's Google and Slack connectors are set up in the bot's sheet, not
+here. A work host that does not speak this page's protocol is explained as too
+old, and one that cannot be reached shows the offline state of the other work
+pages.
+
+What the page does it does at once, not with the window's other settings: a
+switch, a save of the form and a delete are each one save of the whole list
+from the revision the page last read, and nothing on the page is left unsaved.
+A save that the work host asks to be confirmed shows what it asks, as the host
+puts it, before anything is sent again: who provides the server, where it
+connects or the whole command it runs, and each header or variable with how it
+is given, a plain value shown and a secret not, with the secrets kept for a
+changed target named. Confirming sends that save again with what was shown;
+cancelling leaves the form as it was. The page never confirms for the user.
+
+A secret is typed into a hidden field and is not kept by the page after the
+save: a stored one is shown as set or not set, and a field left empty keeps it.
+A list changed elsewhere is read again, and the form being edited stays as it
+was typed, with a note that the list changed. What the work host finds wrong with an
+entry is shown beside it.
+
+A row shows whether its server is on, off, or on but waiting for
+confirmation, and its Check button asks the work host whether it answers, only
+when pressed.
+
+Registry search starts at three characters and shows a hint below that without
+asking. Results show each server's name, description, version and repository
+with the ways to run it; one the work host can run opens the form filled in,
+and one it cannot is greyed with why. More results are loaded on request, and
+an answer to a search that was typed over is dropped.
+
+The servers other tools have are listed only when asked (Scan), by the tool
+and the file they were found in, with the files that could not be read and a
+note when not all places were looked in. A found server opens the form as a
+template, with its names and no values, and nothing in the other tools' files
+is written.
+
 ## Work protocol
 
 Clients that negotiate version 64, and whose host advertises it, can use
@@ -162,3 +206,20 @@ continue to work without them.
 - A registry failure, in each of its kinds, is a typed answer.
 - A host that does not advertise version 64 refuses the asks, also when they
   are wrapped in a stamped request, the probe and the discovery included.
+- A page of a host that does not speak version 64 asks nothing and says the
+  host is too old.
+- Switching, saving and deleting each send the whole list from the revision
+  read, and a save is never held back by the page until the form is closed.
+- A form turns into the definition and secret inputs a save carries; a secret
+  left empty is not sent, and no stored value is ever filled in.
+- The form's hints are the model's own problems, plus a name taken by another
+  entry or reserved by the host.
+- A refusal to confirm is shown as the host gave it, nothing is sent again
+  until it is confirmed, and confirming names each fingerprint shown.
+- A stale refusal replaces the list, keeps the form, and drops a form whose
+  entry is gone into an add; an invalid one names its entries.
+- A registry search of fewer than three characters asks nothing, a newer
+  query makes an older answer ignored, and the next page is appended.
+- Each registry failure, each probe answer and each place a server was found
+  in has a text of its own, and a found server turns into a template with no
+  values.
