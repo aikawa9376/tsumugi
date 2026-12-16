@@ -55,6 +55,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.LocalContentColor
 import kotlinx.coroutines.delay
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -76,6 +77,7 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
 import io.github.aikawa9376.tsumugi.core.QuestionChoice
 import io.github.aikawa9376.tsumugi.core.Conversation
+import io.github.aikawa9376.tsumugi.core.canInterruptSession
 import io.github.aikawa9376.tsumugi.core.Prompt
 import io.github.aikawa9376.tsumugi.core.PromptCommand
 import io.github.aikawa9376.tsumugi.core.SessionEntry
@@ -111,6 +113,7 @@ internal fun SessionPane(
     val detail = screen.detail?.takeIf { it.session == selection.session }
     val tree = remember(screen.sessions) { SessionTree(screen.sessions) }
     val reviewActions = LocalReviewActions.current
+    val onPause = LocalPauseSession.current
     val reviewSource = if (screen.reviewSupported && session != null) {
         screen.generation?.let { ReviewSource(selection, it, session.cwd) }
     } else null
@@ -249,6 +252,10 @@ internal fun SessionPane(
                     )
                 }
                 val draft = screen.drafts[selection]
+                // The core says whether this session's agent has a key that only stops a turn.
+                val canInterrupt = remember(screen.consoleSupported, session.agentKey, session.state) {
+                    screen.consoleSupported && canInterruptSession(session.agentKey, session.state)
+                }
                 val pickerSource = screen.promptPickerSource()?.takeIf { it.session == selection }
                 if (pickerSource != null && (target != null || draft.text.isNotEmpty() || draft.images.isNotEmpty() ||
                     draft.files.isNotEmpty() || draft.preparingImage || draft.imageProblem != null || draft.sending || draft.delivery != null)
@@ -271,6 +278,11 @@ internal fun SessionPane(
                         onReplaceImage = { old, new -> onReplaceImage(selection, old, new) },
                         onSend = { if (target != null) onSend(target) },
                         onAllowAnotherSend = { onAllowAnotherSend(selection) },
+                        consoleSupported = screen.consoleSupported,
+                        live = connected,
+                        canInterrupt = canInterrupt,
+                        pause = screen.pauses[selection],
+                        onPause = { onPause(selection) },
                     )
                 }
             }
@@ -403,6 +415,11 @@ private fun Composer(
     onReplaceImage: (DraftImage, DraftImage) -> Unit,
     onSend: () -> Unit,
     onAllowAnotherSend: () -> Unit,
+    consoleSupported: Boolean,
+    live: Boolean,
+    canInterrupt: Boolean,
+    pause: PauseStatus,
+    onPause: () -> Unit,
 ) {
     val actions = LocalComposerPickerActions.current
     var showCommands by remember(pickerSource) { mutableStateOf(false) }
@@ -449,16 +466,9 @@ private fun Composer(
                         is Delivery.Unknown -> "Delivery unconfirmed. ${note.why}"
                         is Delivery.Held -> note.why
                     }
-                    val colors = MaterialTheme.colorScheme
-                    Surface(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = MaterialTheme.shapes.small,
-                        color = colors.errorContainer,
-                        contentColor = colors.onErrorContainer,
-                    ) {
-                        Text(message, Modifier.padding(10.dp), style = MaterialTheme.typography.bodySmall)
-                    }
+                    ComposerProblem(message)
                 }
+                pause.note?.let { ComposerProblem(it) }
                 if (draft.canAllowAnotherSend) {
                     TextButton(onClick = onAllowAnotherSend) { Text("Allow another send") }
                 }
@@ -530,16 +540,21 @@ private fun Composer(
                             Box(Modifier.align(Alignment.TopStart).offset(x = (-6).dp, y = (-12).dp)) { menu() }
                         }
                     }
-                    SendButton(
-                        onSend = {
-                            field.flush(onDraft)
-                            onSend()
-                        },
-                        enabled = canSend(currentText),
-                        sending = draft.sending,
-                        justSent = justSent,
-                        ready = typing,
-                    )
+                    val attached = draft.images.isNotEmpty() || draft.files.isNotEmpty() || draft.preparingImage
+                    when (composerButton(consoleSupported, live, canInterrupt, typing, attached, draft.sending)) {
+                        // The work stops with one key, and the same place sends again once words are typed.
+                        ComposerButton.Pause -> PauseButton(pause, onPause)
+                        ComposerButton.Send -> SendButton(
+                            onSend = {
+                                field.flush(onDraft)
+                                onSend()
+                            },
+                            enabled = canSend(currentText),
+                            sending = draft.sending,
+                            justSent = justSent,
+                            ready = typing,
+                        )
+                    }
                 }
             }
         }
@@ -626,6 +641,57 @@ private fun ComposerMenuButton(
                 expanded = false
                 onPickImage(ImageSource.Files)
             })
+        }
+    }
+}
+
+@Composable
+private fun ComposerProblem(message: String) {
+    val colors = MaterialTheme.colorScheme
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.small,
+        color = colors.errorContainer,
+        contentColor = colors.onErrorContainer,
+    ) {
+        Text(message, Modifier.padding(10.dp), style = MaterialTheme.typography.bodySmall)
+    }
+}
+
+/** Takes the send button's place while the agent works and nothing is typed: tap to stop the turn. */
+@Composable
+private fun PauseButton(pause: PauseStatus, onPause: () -> Unit) {
+    var seen by remember { mutableIntStateOf(pause.sent) }
+    var justPaused by remember { mutableStateOf(false) }
+    LaunchedEffect(pause.sent) {
+        if (pause.sent > seen) {
+            justPaused = true
+            delay(SentMarkMs)
+            justPaused = false
+        }
+        seen = pause.sent
+    }
+    val colors = MaterialTheme.colorScheme
+    FilledIconButton(
+        onClick = onPause,
+        enabled = !pause.sending,
+        modifier = Modifier.size(48.dp),
+        shape = CircleShape,
+        colors = IconButtonDefaults.filledIconButtonColors(
+            containerColor = colors.tertiaryContainer,
+            contentColor = colors.onTertiaryContainer,
+            disabledContainerColor = colors.tertiaryContainer.copy(alpha = 0.7f),
+            disabledContentColor = colors.onTertiaryContainer.copy(alpha = 0.6f),
+        ),
+    ) {
+        when {
+            pause.sending -> CircularProgressIndicator(
+                modifier = Modifier.size(18.dp),
+                strokeWidth = 2.dp,
+                color = LocalContentColor.current,
+            )
+            justPaused -> WorkspaceIcon(R.drawable.ic_check, Modifier.size(20.dp), description = "Pause sent")
+            else -> WorkspaceIcon(R.drawable.ic_player_pause, Modifier.size(20.dp), description = "Pause")
         }
     }
 }

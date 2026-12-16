@@ -25,6 +25,9 @@ import io.github.aikawa9376.tsumugi.core.Board
 import io.github.aikawa9376.tsumugi.core.BotAction
 import io.github.aikawa9376.tsumugi.core.BotEditOutcome
 import io.github.aikawa9376.tsumugi.core.ConnectorLoginOutcome
+import io.github.aikawa9376.tsumugi.core.ConsoleReadOutcome
+import io.github.aikawa9376.tsumugi.core.ConsoleSendOutcome
+import io.github.aikawa9376.tsumugi.core.canInterruptSession
 import io.github.aikawa9376.tsumugi.core.BotProject
 import io.github.aikawa9376.tsumugi.core.QuestionChoice
 import io.github.aikawa9376.tsumugi.core.DiscoveredMachine
@@ -144,6 +147,9 @@ data class Screen(
     val workGeneration: String? = null,
     val drafts: Drafts = Drafts(),
     val reviewSupported: Boolean = false,
+    /** Whether the work machine takes the asks that pause a session and read its console. */
+    val consoleSupported: Boolean = false,
+    val pauses: Pauses = Pauses(),
     val reviewDrafts: ReviewDrafts = ReviewDrafts(),
     val reviewBusy: Set<SessionKey> = emptySet(),
     /** Where sending each session's queued messages now stands. */
@@ -369,6 +375,7 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
         standing = null,
         generation = null,
         reviewSupported = false,
+        consoleSupported = false,
         openingBot = false,
         agentLoginProfiles = null,
         usageProfiles = UsageProfiles.Asking,
@@ -1030,6 +1037,10 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
                         asOfMs = System.currentTimeMillis(), generation = generation, loginAttempts = attempts,
                         board = watch.board() ?: screen.board,
                         reviewSupported = watch.reviewSupported(),
+                        consoleSupported = watch.consoleSupported(),
+                        pauses = if (screen.pauses.isEmpty) screen.pauses else screen.pauses.keepOnly(
+                            sessions.filter { canInterruptSession(it.agentKey, it.state) }.map { it.session }.toSet(),
+                        ),
                         usage = watch.usage() ?: screen.usage,
                         sessionAccount = watch.sessionAccount(),
                         systemResources = systemResources,
@@ -1457,6 +1468,63 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
             state.update { it.copy(queueSends = it.queueSends.settled(session, note)) }
         }
     }
+
+    /** Stop the turn the session works on with its agent's own key. Asked once at a time. */
+    fun pauseSession(session: SessionKey) {
+        val watch = watching ?: return
+        val screen = state.value
+        val generation = screen.generation ?: return
+        val entry = screen.sessions.firstOrNull { it.session == session.session } ?: return
+        if (screen.standing != Standing.Live || !screen.consoleSupported || screen.machine != session.machine ||
+            !screen.pauses.canPause(session) || !canInterruptSession(entry.agentKey, entry.state)
+        ) return
+        state.update { it.copy(pauses = it.pauses.sending(session)) }
+        viewModelScope.launch {
+            val outcome = withContext(Dispatchers.IO) {
+                try {
+                    phone.interruptSession(watch, generation, session.session)
+                } catch (_: IllegalStateException) {
+                    ConsoleSendOutcome.NotSent("The connection closed before sending")
+                }
+            }
+            state.update { it.copy(pauses = it.pauses.settled(session, outcome)) }
+        }
+    }
+
+    private fun Screen.showsConsole(source: ConsoleSource): Boolean =
+        consoleSupported && standing == Standing.Live && machine == source.session.machine &&
+            generation == source.generation && sessions.any { it.session == source.session.session }
+
+    /** Run one console ask only while the connection it was made for is still the live one. */
+    private suspend fun <T> consoleCall(
+        source: ConsoleSource,
+        unavailable: (String) -> T,
+        call: (WorkWatch) -> T,
+    ): T {
+        val watch = watching
+        if (watch == null || !state.value.showsConsole(source)) return unavailable("The work machine is disconnected")
+        val result = withContext(Dispatchers.IO) {
+            try {
+                call(watch)
+            } catch (_: IllegalStateException) {
+                unavailable("The connection closed before the console answered")
+            }
+        }
+        return result
+    }
+
+    internal val consoleActions = ConsoleActions(
+        read = { source ->
+            consoleCall(source, { ConsoleReadOutcome.Failed(it) }) {
+                phone.readSessionScreen(it, source.generation, source.session.session)
+            }
+        },
+        send = { source, keys ->
+            consoleCall(source, { ConsoleSendOutcome.NotSent(it) }) {
+                phone.sendSessionKeys(it, source.generation, source.session.session, keys)
+            }
+        },
+    )
 
     fun allowAnotherSend(session: SessionKey) {
         state.update { it.copy(drafts = it.drafts.allowAnotherSend(session)) }
