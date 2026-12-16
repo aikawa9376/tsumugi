@@ -53,11 +53,49 @@ pub fn carried(
     (kept, told)
 }
 
+/// `effort` while the profile `profile` takes it for `model`: an effort is
+/// kept until `catalog` has listed the profile, and then only one it lists.
+pub fn effort_kept(
+    effort: Option<String>,
+    catalog: &[tsumugi_model::ProfileModels],
+    profile: &ProfileId,
+    model: Option<&str>,
+) -> Option<String> {
+    effort.filter(|effort| {
+        !catalog.iter().any(|entry| &entry.profile == profile)
+            || tsumugi_model::effort_fits(catalog, profile, model.unwrap_or_default(), effort)
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::settings::Settings;
     use crate::testing::here;
+
+    #[test]
+    fn an_effort_the_new_profile_does_not_list_is_dropped_and_one_unlisted_yet_kept() {
+        let id = |s: &str| s.parse::<ProfileId>().unwrap();
+        let catalog = vec![tsumugi_model::ProfileModels {
+            profile: id("work"),
+            agent: Agent::Claude,
+            home: None,
+            default: false,
+            models: Some(vec![
+                serde_json::from_value(
+                    serde_json::json!({"id":"default","name":"Default","efforts":["low"]}),
+                )
+                .unwrap(),
+            ]),
+        }];
+        let high = || Some("high".to_string());
+        assert_eq!(effort_kept(high(), &catalog, &id("other"), None), high());
+        assert_eq!(effort_kept(high(), &catalog, &id("work"), None), None);
+        assert_eq!(
+            effort_kept(Some("low".into()), &catalog, &id("work"), None).as_deref(),
+            Some("low")
+        );
+    }
 
     #[test]
     fn switching_within_an_agent_keeps_the_model_effort_and_permissions_and_across_resets_them() {

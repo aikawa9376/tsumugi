@@ -562,22 +562,30 @@ fn options_of(view: &ContentView, tab: Option<&Tab>) -> DraftOptions {
 /// The profile `profile` chosen for the draft `tab`, or for the next draft
 /// with none, which ran `from`; it is the one later drafts start from while
 /// the window is open. What to tell of the options that do not carry over
-/// to its agent.
+/// to its agent. An effort `catalog` lists the profile without, for the
+/// model kept, is dropped too.
 pub(crate) fn choose_profile(
     view: &mut ContentView,
     tab: Option<Tab>,
     profile: &AgentProfile,
     from: Agent,
+    catalog: &[tsumugi_model::ProfileModels],
 ) -> Option<String> {
     if !draft::can_choose(tab.as_ref()) {
         return None;
     }
     let agent = profile.agent();
-    let (options, told) = draft::carried(
+    let (mut options, told) = draft::carried(
         &options_of(view, tab.as_ref()),
         from,
         agent,
         profile.label(),
+    );
+    options.effort = draft::effort_kept(
+        options.effort,
+        catalog,
+        &profile.id,
+        options.model.as_deref(),
     );
     choose_options(
         view,

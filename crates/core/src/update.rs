@@ -348,7 +348,12 @@ pub fn update(state: &mut ViewState, msg: Msg) -> Vec<Effect> {
                 );
             };
             let from = content::agent_of(state, tab.as_ref());
-            match content::choose_profile(&mut state.content, tab, &chosen, from) {
+            let catalog = state
+                .hosts
+                .work(state.hosts.environment_of(tab.as_ref()))
+                .map(|work| work.profile_models.clone())
+                .unwrap_or_default();
+            match content::choose_profile(&mut state.content, tab, &chosen, from, &catalog) {
                 Some(told) => status_line::notice(&mut state.chrome.status, told),
                 None => Vec::new(),
             }
