@@ -2270,6 +2270,7 @@ async fn a_tier_whose_model_its_profile_does_not_list_fails_rather_than_starting
                 resolved: None,
                 name: "Haiku".into(),
                 description: String::new(),
+                ..Default::default()
             }],
         );
     }

@@ -686,6 +686,7 @@ mod tests {
             name: format!("Model {id}"),
             description: String::new(),
             resolved: None,
+            ..Default::default()
         }
     }
 

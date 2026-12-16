@@ -283,6 +283,7 @@ mod tests {
             name: "Claude Sonnet".into(),
             description: String::new(),
             resolved: None,
+            ..Default::default()
         };
         assert_eq!(
             model_choices(&[model]),
@@ -306,6 +307,7 @@ mod tests {
                 name: "Stale".into(),
                 description: String::new(),
                 resolved: None,
+                ..Default::default()
             }]),
         };
         let current = ProfileModels {
@@ -318,6 +320,7 @@ mod tests {
                 name: "Current".into(),
                 description: String::new(),
                 resolved: None,
+                ..Default::default()
             }]),
         };
         let catalog = [stale, current];

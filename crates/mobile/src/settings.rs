@@ -401,6 +401,7 @@ fn to_mobile_options(options: &MachineAgentOptions) -> Result<MobileAgentOptions
             confirm_channel_warning,
         } => MobileAgentOptions::Claude(SessionOptions {
             model: model.clone(),
+            effort: String::new(),
             permission_mode: permission_mode.clone(),
             disallowed_tools: disallowed_tools.clone(),
             read_only: None,

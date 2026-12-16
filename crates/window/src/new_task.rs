@@ -326,6 +326,7 @@ mod tests {
             name: "Shared model".into(),
             description: String::new(),
             resolved: None,
+            ..Default::default()
         }];
         assert_eq!(
             launch_selection(None, &picked.0, Some(&picked), &models),

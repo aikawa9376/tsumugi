@@ -431,6 +431,7 @@ async fn two_codex_profiles_list_the_models_of_their_own_logins_and_a_late_answe
             resolved: None,
             name: "stale".into(),
             description: String::new(),
+            ..Default::default()
         }],
     );
     assert_eq!(
