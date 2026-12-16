@@ -247,6 +247,12 @@ You can delete your comments and preview all unresolved comments together
 before sending them to this session. Delivery keeps the comments and marks
 the versions that were sent.
 
+On a work host that supports [resuming a review](work-protocol.md#resuming-a-review),
+Review offers to continue the guide where the desktop or another device left
+it, shows what changed since the review point you confirmed, and shows each
+comment with the lines around it as they were. Only your own navigation moves
+the shared position, and a stale screen does not overwrite it.
+
 ## Agent sign-in
 
 The selected work machine tells the app which Claude Code and Codex profiles are

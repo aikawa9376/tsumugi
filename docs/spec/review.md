@@ -150,6 +150,46 @@ numbers. A comment that does not is marked outdated and listed after the diff
 with the lines it was made on. It is never moved to other lines. Only you
 resolve a comment, to fold it away, and you can open it again.
 
+## Resuming a review
+
+The work host keeps where you were reading a guide, per worktree and compared
+change: the section, the item and the file you last opened. Reopening the
+review on any device of the work host offers to continue there. Only your own
+navigation moves it; opening a screen, closing one or reading it never does.
+A move says which position it was based on. If another device has moved it
+since, the host keeps its position, refuses the move and answers with the
+current one.
+
+The position belongs to the guide it was made in. When the guide is generated
+again or deleted, or the file the position is on leaves the change, the
+position is reported gone, with the sections after it and the files they name,
+and which of those are no longer in the change. A new guide with the same
+section titles is a different guide. Viewed marks are kept apart and go on
+following each file's diff.
+
+## Changes since your last review
+
+You confirm a review point yourself, as "reviewed up to here". It is shared by
+every device of the work host, is not the time a guide was generated, and
+moves only when you confirm what you were shown: if the change moved while you
+looked, the host refuses and shows the current state.
+
+Against the confirmed point, the host reports every file of the change that
+was added, changed or removed, including the files the guide does not mention
+and saying which those are. For a changed file it shows the difference
+between the diff you confirmed and the diff now. The host keeps the confirmed
+lines within a bound; a file whose lines were given up still counts as
+changed, is shown as its current diff and says its history expired. A change
+nobody confirmed has no point to compare with.
+
+## Comment history
+
+For a comment you make, the host keeps the lines around it as the diff read
+then, and what you wrote. The history shows them beside the same spot as the
+diff reads now: unchanged, edited, found elsewhere, or gone. Finding the lines
+elsewhere does not move the comment, which stays outdated, and only you
+resolve it. A comment made before this was kept shows no earlier lines.
+
 ## Guided review
 
 On request, an agent can write a short summary and an ordered guide to the
@@ -282,3 +322,24 @@ is not marked as sent.
 - A patch tells Tsumugi of every file it adds, updates, deletes or moves to.
 - The lines kept aside are those of the files the diff shows, as JSON of each
   file's runs and who wrote them.
+- A position is kept per worktree and change, and never shared between them.
+- Reading a position, with or without a guide, writes nothing.
+- A move based on an older revision is refused and answers the current position.
+- A move to a section or item the guide does not have is refused.
+- A guide generated again, even with the same titles, makes the position gone
+  and lists the sections and files to review again.
+- A position on a file that left the change is gone and names the missing file.
+- Viewed marks are unaffected by moving the position.
+- A change nobody confirmed has nothing to compare with.
+- A change confirmed and then left alone has no changes since.
+- Files added, changed and removed since the confirmed point are all reported,
+  those the guide does not mention marked so.
+- A changed file shows the difference between the confirmed and the current
+  diff.
+- Confirming something other than what was shown is refused.
+- Lines over the bound are given up with their file marked history expired,
+  and the file is still reported as changed.
+- A comment keeps its surrounding lines and its first text, and is shown with
+  the same spot now.
+- A comment whose lines vanished stays outdated, is never rebound, and shows
+  no lines now.
