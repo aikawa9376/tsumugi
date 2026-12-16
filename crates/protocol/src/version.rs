@@ -161,6 +161,12 @@ pub const ISSUE_AFTER_EDIT: Version = Version(61);
 /// newer one without it could not read them.
 pub const SKILLS: Version = Version(62);
 
+/// Keeping general MCP servers on the work host, with the asks that read the
+/// list, save it and search the registry, must also be advertised explicitly,
+/// since version 63 is held for another change and 62 and 61 are spoken
+/// without it.
+pub const MCP_SERVERS: Version = Version(64);
+
 /// The versions this build speaks, oldest first.
 pub const SPOKEN: &[Version] = &[
     Version(20),
@@ -203,6 +209,7 @@ pub const SPOKEN: &[Version] = &[
     BOT_CONNECTOR_LOGIN,
     ISSUE_AFTER_EDIT,
     SKILLS,
+    MCP_SERVERS,
 ];
 
 /// The version two peers work in: the newest both speak, or none.
@@ -244,6 +251,10 @@ impl Hello {
 
     pub fn supports_skills(&self, negotiated: Version) -> bool {
         negotiated >= SKILLS && self.speaks.contains(&SKILLS)
+    }
+
+    pub fn supports_mcp_servers(&self, negotiated: Version) -> bool {
+        negotiated >= MCP_SERVERS && self.speaks.contains(&MCP_SERVERS)
     }
 
     pub fn supports_bot_connector_login(&self, negotiated: Version) -> bool {
@@ -730,7 +741,32 @@ fn managing_skills_requires_an_exact_advertisement_even_if_both_peers_speak_61()
         speaks: SPOKEN.to_vec(),
         ..old
     };
-    assert_eq!(agree(SPOKEN, &new.speaks), Some(SKILLS));
     assert!(new.supports_skills(SKILLS));
     assert!(!new.supports_skills(ISSUE_AFTER_EDIT));
+}
+
+#[cfg(test)]
+#[test]
+fn mcp_servers_require_an_exact_advertisement_even_if_both_peers_speak_62() {
+    let old = Hello {
+        speaks: vec![BOT_CONNECTOR_LOGIN, ISSUE_AFTER_EDIT, SKILLS],
+        build: "old".into(),
+        endpoint: None,
+        terminal: None,
+        mutation_epoch: None,
+    };
+    assert_eq!(MCP_SERVERS, Version(64));
+    assert!(SPOKEN.contains(&MCP_SERVERS));
+    assert_eq!(agree(SPOKEN, &old.speaks), Some(SKILLS));
+    assert!(old.supports_skills(SKILLS));
+    assert!(!old.supports_mcp_servers(SKILLS));
+    assert!(!old.supports_mcp_servers(MCP_SERVERS));
+    let new = Hello {
+        speaks: SPOKEN.to_vec(),
+        ..old
+    };
+    assert_eq!(agree(SPOKEN, &new.speaks), Some(MCP_SERVERS));
+    assert!(new.supports_mcp_servers(MCP_SERVERS));
+    assert!(new.supports_skills(MCP_SERVERS));
+    assert!(!new.supports_mcp_servers(SKILLS));
 }

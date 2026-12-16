@@ -286,6 +286,11 @@ async fn answer(watched: &Watched, judged: &watch::Sender<Judged>, ask: Ask) -> 
         | Ask::StartBotConnectorLogin { .. }
         | Ask::FinishBotConnectorLogin { .. }
         | Ask::SignOutBotConnector { .. }) => crate::connector_login::answer(ask).await,
+        ask @ (Ask::ReadMcpServers
+        | Ask::SaveMcpServers { .. }
+        | Ask::SearchMcpRegistry { .. }
+        | Ask::ProbeMcpServer { .. }) => crate::mcp_servers::answer(ask).await,
+        Ask::DiscoverMcpServers => crate::mcp_servers::discovery::answer(watched).await,
         Ask::ReadBotTidy { id } => crate::bots::tidy_state(id)
             .await
             .map(|tidy| Answer::BotTidy { tidy })

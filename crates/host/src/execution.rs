@@ -288,8 +288,23 @@ where
 
 pub fn resolve(
     settings: &Settings,
+    request: StartRequest,
+    tsumugi_program: &Path,
+) -> Result<ResolvedLaunch, String> {
+    resolve_with(
+        settings,
+        request,
+        tsumugi_program,
+        &crate::mcp_servers::enabled_for,
+    )
+}
+
+/// [`resolve`], given the MCP servers the user keeps for an agent by `kept`.
+pub(crate) fn resolve_with(
+    settings: &Settings,
     mut request: StartRequest,
     tsumugi_program: &Path,
+    kept: &dyn Fn(Agent) -> Vec<crate::mcp_servers::ResolvedServer>,
 ) -> Result<ResolvedLaunch, String> {
     let (mut context, target) = configured(settings, &request)?;
     context.tsumugi = tsumugi_program.to_path_buf();
@@ -353,8 +368,10 @@ pub fn resolve(
     };
     let state = crate::paths::instance_state();
     let mut args = adapter.integration_args_for(&context, tsumugi_program, &state);
+    let servers = kept(request.agent);
     // Claude Code limits a tool call by its environment, not its launch.
-    let longer_calls = given.is_some() && request.agent == Agent::Claude;
+    let longer_calls = request.agent == Agent::Claude
+        && (given.is_some() || crate::mcp_servers::launch::longer_calls(&servers));
     if let Some(connectors) = given {
         let (bot, ids) = (&connectors.bot, &connectors.ids);
         let dir = crate::connectors::root();
@@ -372,6 +389,15 @@ pub fn resolve(
             ),
         });
     }
+    // The servers the user keeps: their names are never a connector's or
+    // Tsumugi's own, which saving refuses.
+    args.extend(crate::mcp_servers::launch::args(
+        request.agent,
+        tsumugi_program,
+        &crate::mcp_servers::root(),
+        &servers,
+        request.delegation.is_some(),
+    ));
     if let Some(delegation) = &request.delegation {
         args.extend(delegation.args(request.agent, tsumugi_program));
         let scratch = crate::scratch::holds(

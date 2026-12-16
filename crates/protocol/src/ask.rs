@@ -442,6 +442,41 @@ pub enum Ask {
         project: String,
         bot: String,
     },
+    /// Read the MCP servers kept on the work host. A host that advertises
+    /// [`crate::MCP_SERVERS`] is asked.
+    ReadMcpServers,
+    /// Replace the list of MCP servers with `servers`, if `expected_revision`
+    /// is still the list's. The secret values in it are written once and never
+    /// returned. An entry that is new or whose fingerprint changed, and is
+    /// enabled, is refused unless `reviewed` names its fingerprint. Not a
+    /// mutation: it is not journaled, as the secrets would be kept in the
+    /// journal.
+    SaveMcpServers {
+        expected_revision: String,
+        servers: Vec<crate::McpServerEdit>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        reviewed: Vec<crate::McpReviewed>,
+    },
+    /// Search the official MCP registry from the work host. A query shorter
+    /// than [`crate::MCP_SEARCH_MIN`] characters is answered without a
+    /// request. `cursor` is the `next_cursor` of the page before.
+    SearchMcpRegistry {
+        query: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        cursor: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        limit: Option<u32>,
+    },
+    /// Connect to the kept server of `id` as an agent would, list its tools
+    /// and say whether it answered; nothing else of it is told, and no value
+    /// of its entries. Only an enabled, confirmed server is started, and only
+    /// when this is asked: never on its own. Not a mutation.
+    ProbeMcpServer {
+        id: String,
+    },
+    /// List the MCP servers the user's other tools already have, in files
+    /// that are only read, with names and no values. Not a mutation.
+    DiscoverMcpServers,
     /// Read whether the Home Chat of the bot of `id` runs or would be
     /// resumed when its row is opened. A host that speaks
     /// [`crate::BOT_HOME_CHAT`] is asked.
@@ -1170,6 +1205,31 @@ pub enum Answer {
     /// The connectors of a bot, in the order of the catalog.
     BotConnectors {
         connectors: Vec<BotConnector>,
+    },
+    /// The MCP servers kept on the work host.
+    McpServers(Box<crate::McpServerList>),
+    /// The list was saved; this is it as it stands.
+    McpServersSaved(Box<crate::McpServerList>),
+    /// The list was not saved, and why.
+    McpServersRefused(Box<crate::McpRefused>),
+    /// A page of the registry.
+    McpRegistry(Box<crate::McpRegistryPage>),
+    /// The registry gave no page.
+    McpRegistryFailed {
+        error: crate::McpRegistryError,
+    },
+    /// What probing the kept server of `id` found.
+    McpProbed {
+        id: String,
+        status: crate::McpProbeStatus,
+    },
+    /// The servers other tools have. `problems` names the files that could
+    /// not be read, and `truncated` says that more directories were known
+    /// than were looked in.
+    McpDiscovered {
+        found: Vec<crate::DiscoveredMcpServer>,
+        problems: Vec<crate::McpDiscoveryProblem>,
+        truncated: bool,
     },
     /// A login to a bot's connector begun: where to send the user, and the
     /// address the service redirects to, which the login's state is read from.

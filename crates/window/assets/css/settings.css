@@ -336,3 +336,31 @@ input.skills-wide { width: 100%; box-sizing: border-box; }
 .skills-files { margin: 0 0 6px; padding-left: 18px; user-select: text; overflow-wrap: anywhere; }
 .skills-warning { display: flex; gap: 8px; align-items: flex-start; margin: 10px 0; padding: 8px 12px; color: var(--wait); background: var(--wait-tint-soft); border: 1px solid var(--wait); border-radius: 6px; line-height: 1.5; }
 .skills-warning svg { flex: none; margin-top: 3px; }
+
+/* MCP servers */
+.mcp-entry + .mcp-entry, .mcp-entry + .settings-row, .settings-row + .mcp-entry { border-top: 1px solid var(--line); }
+.mcp-entry > .settings-row + .settings-row { border-top: 0; }
+.mcp-name { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.mcp-target { font-family: var(--mono); overflow-wrap: anywhere; user-select: text; }
+.mcp-probe { margin: 0; padding: 0 14px 10px; font-size: var(--ui-font-small); user-select: text; overflow-wrap: anywhere; }
+.mcp-probe.good { color: var(--done); }
+.mcp-probe.warn { color: var(--wait); }
+.mcp-probe.bad, .mcp-problem { color: var(--fail); }
+.mcp-problem { margin: 0; padding: 0 14px 10px; font-size: var(--ui-font-small); user-select: text; }
+input.mcp-wide, textarea.mcp-wide { width: 380px; max-width: 100%; }
+.mcp-lines-row { align-items: flex-start; }
+.mcp-lines { flex: 1 1 100%; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.mcp-line { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+input.mcp-line-name { width: 150px; }
+input.mcp-line-value { width: 190px; }
+.mcp-hints ul { margin: 0; padding-left: 18px; }
+.mcp-agents { flex-wrap: wrap; gap: 4px 14px; }
+.mcp-option { display: flex; align-items: center; gap: 12px; padding: 8px 14px 8px 28px; border-top: 1px solid var(--line); }
+.mcp-option-text { flex: 1 1 auto; min-width: 0; }
+.mcp-option.unsupported .mcp-option-text { opacity: 0.6; }
+.mcp-source { background: var(--raised); }
+.mcp-review { margin: 0 0 12px; }
+.mcp-review-line { margin: 2px 0; overflow-wrap: anywhere; user-select: text; }
+.mcp-review-key { display: inline-block; min-width: 96px; color: var(--text-3); margin-right: 8px; }
+.mcp-review-entries { margin: 4px 0 4px 104px; padding-left: 16px; }
+.mcp-review-kept { color: var(--wait); }

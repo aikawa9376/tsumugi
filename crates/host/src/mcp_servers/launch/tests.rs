@@ -1,0 +1,331 @@
+use std::path::PathBuf;
+
+use crate::settings::Settings;
+use serde_json::Value;
+
+use super::*;
+use crate::delegation::launch::Delegation;
+use crate::execution::{BotConnectors, StartRequest, resolve_with};
+
+const SECRET: &str = "SENTINEL-s3cr3t-VALUE";
+const DIR: &str = "/data/mcp";
+
+fn files() -> ResolvedServer {
+    ResolvedServer {
+        name: "files".into(),
+        transport: ResolvedTransport::Stdio {
+            command: "npx".into(),
+            args: vec!["-y".into(), SECRET.into()],
+            env: vec![("API_KEY".into(), SECRET.into())],
+        },
+        inherited: vec!["HOME_TOKEN".into()],
+    }
+}
+
+fn api() -> ResolvedServer {
+    ResolvedServer {
+        name: "api".into(),
+        transport: ResolvedTransport::Remote {
+            url: "https://example.com/mcp".into(),
+            headers: vec![("Authorization".into(), SECRET.into())],
+        },
+        inherited: vec![],
+    }
+}
+
+fn program() -> PathBuf {
+    "/bin/tsumugi".into()
+}
+
+fn given(agent: Agent, servers: &[ResolvedServer], delegated: bool) -> Vec<String> {
+    args(agent, &program(), Path::new(DIR), servers, delegated)
+}
+
+fn words(value: &Value) -> Vec<&str> {
+    value
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|word| word.as_str().unwrap())
+        .collect()
+}
+
+#[test]
+fn claude_is_given_one_config_of_local_servers_that_hold_no_secret() {
+    let launch = given(Agent::Claude, &[files(), api()], true);
+    assert_eq!(launch.len(), 1);
+    let json = launch[0].strip_prefix("--mcp-config=").unwrap();
+    assert!(!launch[0].contains(SECRET), "{launch:?}");
+    let config: Value = serde_json::from_str(json).unwrap();
+    let files = &config["mcpServers"]["files"];
+    assert_eq!(files["type"], "stdio");
+    assert_eq!(files["command"], "/bin/tsumugi");
+    assert_eq!(
+        words(&files["args"]),
+        ["mcp-server", "run", "files", "--root", DIR]
+    );
+    assert!(files.get("env").is_none(), "a command needs no credential");
+    let remote = &config["mcpServers"]["api"];
+    assert_eq!(
+        words(&remote["args"]),
+        [
+            "mcp-server",
+            "run",
+            "api",
+            "--root",
+            DIR,
+            "--patience",
+            "840"
+        ]
+    );
+    assert_eq!(remote["env"][TOKEN_ENV], format!("${{{TOKEN_ENV}}}"));
+    // A session of no one's has no credential to pass on.
+    let launch = given(Agent::Claude, &[api()], false);
+    let config: Value =
+        serde_json::from_str(launch[0].strip_prefix("--mcp-config=").unwrap()).unwrap();
+    assert!(config["mcpServers"]["api"].get("env").is_none());
+}
+
+#[test]
+fn codex_is_given_each_server_as_a_command_with_the_variables_it_keeps() {
+    let launch = given(Agent::Codex, &[files(), api()], true);
+    assert!(!launch.join("\n").contains(SECRET), "{launch:?}");
+    assert!(launch.chunks(2).all(|pair| pair[0] == "-c"));
+    let find = |prefix: &str| {
+        launch
+            .iter()
+            .find(|arg| arg.starts_with(prefix))
+            .unwrap_or_else(|| panic!("{prefix}: {launch:?}"))
+            .clone()
+    };
+    assert_eq!(
+        find("mcp_servers.files.command="),
+        r#"mcp_servers.files.command="/bin/tsumugi""#
+    );
+    assert_eq!(
+        find("mcp_servers.files.args="),
+        r#"mcp_servers.files.args=["mcp-server","run","files","--root","/data/mcp"]"#
+    );
+    // Only what the definition inherits is kept for a command.
+    assert_eq!(
+        find("mcp_servers.files.env_vars="),
+        r#"mcp_servers.files.env_vars=["HOME_TOKEN"]"#
+    );
+    assert!(
+        !launch
+            .iter()
+            .any(|a| a.starts_with("mcp_servers.files.tool_timeout_sec"))
+    );
+    // A remote server's approvals are asked with the session's credential, for
+    // as long as the user may take.
+    assert!(find("mcp_servers.api.env_vars=").contains(TOKEN_ENV));
+    assert_eq!(
+        find("mcp_servers.api.tool_timeout_sec="),
+        "mcp_servers.api.tool_timeout_sec=900"
+    );
+    assert!(find("mcp_servers.api.args=").contains(r#""--patience","840""#));
+}
+
+#[test]
+fn opencode_is_given_a_fragment_with_a_longer_limit_only_for_a_remote_server() {
+    let launch = given(Agent::OpenCode, &[files()], true);
+    assert_eq!(launch.len(), 2);
+    assert!(!launch.join("\n").contains(SECRET));
+    let config: Value = serde_json::from_str(&launch[1]).unwrap();
+    let files = &config["mcp"]["servers"]["files"];
+    assert_eq!(files["type"], "local");
+    assert_eq!(
+        words(&files["command"]),
+        ["/bin/tsumugi", "mcp-server", "run", "files", "--root", DIR]
+    );
+    assert!(config.get("experimental").is_none());
+    let launch = given(Agent::OpenCode, &[files_and_api()].concat(), true);
+    let config: Value = serde_json::from_str(&launch[1]).unwrap();
+    assert_eq!(config["experimental"]["mcp_timeout"], 900_000);
+    assert!(config["mcp"]["servers"]["api"].is_object());
+}
+
+fn files_and_api() -> Vec<ResolvedServer> {
+    vec![files(), api()]
+}
+
+#[test]
+fn nothing_is_given_when_there_is_no_server_or_the_agent_takes_none() {
+    for agent in Agent::ALL {
+        assert!(given(agent, &[], true).is_empty(), "{agent:?}");
+        if !tsumugi_model::mcp::taken_by(agent) {
+            assert!(given(agent, &files_and_api(), true).is_empty(), "{agent:?}");
+        }
+    }
+    assert!(!longer_calls(&[files()]));
+    assert!(longer_calls(&[files(), api()]));
+}
+
+fn request(agent: Agent) -> StartRequest {
+    let mut request = StartRequest {
+        agent,
+        name: "work".into(),
+        cwd: "/repo".into(),
+        prompt: "Go".into(),
+        ..Default::default()
+    };
+    request.delegation = Some(Delegation::new(
+        tsumugi_model::SessionId::new(),
+        None,
+        "/private/delegation".into(),
+        "test-secret-token".into(),
+    ));
+    request.connectors = Some(BotConnectors {
+        bot: "b1".into(),
+        ids: vec!["slack".into()],
+    });
+    request
+}
+
+fn launched(agent: Agent, servers: Vec<ResolvedServer>) -> crate::execution::ResolvedLaunch {
+    resolve_with(
+        &Settings::default(),
+        request(agent),
+        Path::new("/bin/tsumugi"),
+        &move |_| servers.clone(),
+    )
+    .unwrap()
+}
+
+#[test]
+fn claude_with_tsumugis_server_a_connector_and_the_users_servers_is_given_all_three() {
+    let launch = launched(Agent::Claude, files_and_api());
+    let mut names = Vec::new();
+    for arg in &launch.spawn.args {
+        if let Some(json) = arg.strip_prefix("--mcp-config=") {
+            let config: Value = serde_json::from_str(json).unwrap();
+            names.extend(config["mcpServers"].as_object().unwrap().keys().cloned());
+        }
+    }
+    let delegation = launch
+        .spawn
+        .args
+        .windows(2)
+        .find(|pair| pair[0] == "--mcp-config" && pair[1].contains("mcpServers"))
+        .expect("tsumugi's own server");
+    let config: Value = serde_json::from_str(&delegation[1]).unwrap();
+    names.extend(config["mcpServers"].as_object().unwrap().keys().cloned());
+    names.sort();
+    assert_eq!(names, ["api", "files", "slack", "tsumugi"]);
+    assert!(!launch.spawn.args.join("\n").contains(SECRET));
+    assert!(
+        launch
+            .spawn
+            .env
+            .iter()
+            .any(|(name, value)| name == "MCP_TOOL_TIMEOUT" && value == "900000")
+    );
+}
+
+#[test]
+fn claude_keeps_its_own_limit_on_a_call_when_only_commands_are_given() {
+    let mut plain = request(Agent::Claude);
+    plain.connectors = None;
+    let launch = resolve_with(
+        &Settings::default(),
+        plain,
+        Path::new("/bin/tsumugi"),
+        &|_| vec![files()],
+    )
+    .unwrap();
+    assert!(
+        !launch
+            .spawn
+            .env
+            .iter()
+            .any(|(name, _)| name == "MCP_TOOL_TIMEOUT"),
+        "{:?}",
+        launch.spawn.env
+    );
+    assert!(
+        launch
+            .spawn
+            .args
+            .iter()
+            .any(|arg| arg.starts_with("--mcp-config={") && arg.contains("\"files\""))
+    );
+}
+
+#[test]
+fn codex_with_tsumugis_server_a_connector_and_the_users_servers_sets_each_once() {
+    let launch = launched(Agent::Codex, files_and_api());
+    let sets: Vec<&str> = launch
+        .spawn
+        .args
+        .windows(2)
+        .filter(|pair| pair[0] == "-c")
+        .filter_map(|pair| pair[1].strip_prefix("mcp_servers."))
+        .filter_map(|rest| rest.split_once('=').map(|(key, _)| key))
+        .collect();
+    for server in ["tsumugi", "slack", "files", "api"] {
+        assert!(
+            sets.contains(&format!("{server}.command").as_str()),
+            "{server}: {sets:?}"
+        );
+    }
+    let mut unique = sets.clone();
+    unique.sort();
+    unique.dedup();
+    assert_eq!(unique.len(), sets.len(), "a key is set twice: {sets:?}");
+    assert!(!launch.spawn.args.join("\n").contains(SECRET));
+}
+
+#[test]
+fn opencode_with_tsumugis_server_a_connector_and_the_users_servers_merges_them() {
+    let launch = launched(Agent::OpenCode, files_and_api());
+    let (_, content) = launch
+        .spawn
+        .env
+        .iter()
+        .find(|(name, _)| name == "OPENCODE_CONFIG_CONTENT")
+        .expect("configuration for the run");
+    let config: Value = serde_json::from_str(content).unwrap();
+    let mut names: Vec<&str> = config["mcp"]["servers"]
+        .as_object()
+        .unwrap()
+        .keys()
+        .map(String::as_str)
+        .collect();
+    names.sort();
+    assert_eq!(names, ["api", "files", "slack", "tsumugi"]);
+    assert_eq!(config["experimental"]["mcp_timeout"], 900_000);
+    assert!(!content.contains(SECRET));
+}
+
+#[test]
+fn an_agent_that_takes_none_is_started_without_them() {
+    for agent in [Agent::Pi, Agent::Cursor, Agent::Antigravity, Agent::Generic] {
+        let launch = resolve_with(
+            &Settings::default(),
+            StartRequest {
+                agent,
+                name: "work".into(),
+                cwd: "/repo".into(),
+                prompt: "Go".into(),
+                ..Default::default()
+            },
+            Path::new("/bin/tsumugi"),
+            &|agent| {
+                if tsumugi_model::mcp::taken_by(agent) {
+                    vec![files()]
+                } else {
+                    // Whatever asked would be ignored: the launch does not ask.
+                    vec![api()]
+                }
+            },
+        );
+        // Some of these have no program here; what matters is no server is in
+        // a launch that is made.
+        if let Ok(launch) = launch {
+            assert!(
+                !launch.spawn.args.join("\n").contains("mcp-server"),
+                "{agent:?}"
+            );
+        }
+    }
+}

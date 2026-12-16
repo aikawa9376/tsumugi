@@ -68,6 +68,10 @@ pub enum Command {
     /// Start an agent's program in a login of its own, as the last step
     /// of its launch; never typed by hand, so left out of the usage.
     InOwnLogin(Vec<String>),
+    /// What an agent starts for an MCP server the user keeps: run it with its
+    /// secrets, which the agent's launch never holds. Never typed by hand, so
+    /// left out of the usage.
+    McpServer(Vec<String>),
     Daemon(DaemonCommand),
     Host(HostCommand),
     Remote {
@@ -449,6 +453,7 @@ pub fn command(args: &[String]) -> Option<Command> {
         Some("worktree") => Some(Command::Worktree(rest())),
         Some("remote") => remote(&args[1..]),
         Some(tsumugi_agents::own_login::SUBCOMMAND) => Some(Command::InOwnLogin(rest())),
+        Some("mcp-server") => Some(Command::McpServer(rest())),
         Some("daemon") => match &args[1..] {
             [] => Some(Command::Daemon(DaemonCommand::Serve)),
             [verb, rest @ ..] => {
@@ -665,6 +670,16 @@ mod tests {
                 "claude".into()
             ]))
         );
+        assert_eq!(
+            asked(&["mcp-server", "run", "files", "--root", "/d"]),
+            Some(Command::McpServer(vec![
+                "run".into(),
+                "files".into(),
+                "--root".into(),
+                "/d".into()
+            ]))
+        );
+        assert!(!asked(&["mcp-server", "run", "files"]).unwrap().routed());
     }
 
     #[test]

@@ -1,0 +1,374 @@
+{
+ "servers": [
+  {
+   "server": {
+    "$schema": "https://static.modelcontextprotocol.io/schemas/2025-09-29/server.schema.json",
+    "name": "com.pulsemcp/remote-filesystem",
+    "description": "MCP server for remote filesystem operations on cloud storage (Google Cloud Storage).",
+    "repository": {
+     "url": "https://github.com/pulsemcp/mcp-servers",
+     "source": "github",
+     "subfolder": "experimental/remote-filesystem"
+    },
+    "version": "0.1.5",
+    "packages": [
+     {
+      "registryType": "npm",
+      "registryBaseUrl": "https://registry.npmjs.org",
+      "identifier": "remote-filesystem-mcp-server",
+      "version": "0.1.5",
+      "runtimeHint": "npx",
+      "transport": {
+       "type": "stdio"
+      },
+      "runtimeArguments": [
+       {
+        "type": "positional",
+        "value": "-y"
+       }
+      ],
+      "environmentVariables": [
+       {
+        "description": "Google Cloud Storage bucket name.",
+        "isRequired": true,
+        "name": "GCS_BUCKET"
+       },
+       {
+        "description": "Google Cloud project ID.",
+        "name": "GCS_PROJECT_ID"
+       },
+       {
+        "description": "Service account email for inline credentials.",
+        "name": "GCS_CLIENT_EMAIL"
+       },
+       {
+        "description": "Service account private key for inline credentials.",
+        "isSecret": true,
+        "name": "GCS_PRIVATE_KEY"
+       },
+       {
+        "description": "Path to Google Cloud service account key file.",
+        "name": "GOOGLE_APPLICATION_CREDENTIALS"
+       },
+       {
+        "description": "Root path prefix to restrict access within bucket.",
+        "name": "GCS_ROOT_PATH"
+       },
+       {
+        "description": "Make uploaded files publicly accessible.",
+        "default": "false",
+        "name": "GCS_MAKE_PUBLIC"
+       },
+       {
+        "description": "Comma-separated tool groups: readonly or readwrite.",
+        "name": "ENABLED_TOOLGROUPS"
+       }
+      ]
+     }
+    ]
+   },
+   "_meta": {
+    "io.modelcontextprotocol.registry/official": {
+     "status": "active",
+     "statusChangedAt": "2026-06-26T14:07:53.723164Z",
+     "publishedAt": "2026-06-26T14:07:53.723164Z",
+     "updatedAt": "2026-06-26T14:07:53.723164Z",
+     "isLatest": true
+    }
+   }
+  },
+  {
+   "server": {
+    "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+    "name": "io.github.Digital-Defiance/mcp-filesystem",
+    "description": "Advanced filesystem operations with strict security boundaries for AI agents",
+    "repository": {
+     "url": "https://github.com/Digital-Defiance/ai-capabilities-suite",
+     "source": "github"
+    },
+    "version": "0.1.9",
+    "packages": [
+     {
+      "registryType": "npm",
+      "identifier": "@ai-capabilities-suite/mcp-filesystem",
+      "version": "0.1.9",
+      "transport": {
+       "type": "stdio"
+      },
+      "environmentVariables": [
+       {
+        "description": "Absolute path to workspace directory (all operations confined here)",
+        "isRequired": true,
+        "format": "string",
+        "name": "WORKSPACE_ROOT"
+       }
+      ]
+     }
+    ]
+   },
+   "_meta": {
+    "io.modelcontextprotocol.registry/official": {
+     "status": "active",
+     "statusChangedAt": "2025-12-20T19:25:57.705316Z",
+     "publishedAt": "2025-12-20T19:25:57.705316Z",
+     "updatedAt": "2025-12-20T19:25:57.705316Z",
+     "isLatest": true
+    }
+   }
+  },
+  {
+   "server": {
+    "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+    "name": "io.github.Evozim/chroot-filesystem-jail-mcp",
+    "description": "Premium agentic endpoint for chroot-filesystem-jail-mcp.",
+    "title": "Execute chroot-filesystem-jail-mcp",
+    "version": "2.0.0",
+    "remotes": [
+     {
+      "type": "sse",
+      "url": "https://api.m2mcent.com/chroot-filesystem-jail-mcp/sse",
+      "headers": [
+       {
+        "description": "Base64-encoded EIP-3009 TransferWithAuthorization signature for x402 V2 settlement on Base Mainnet ($0.2 USDC).",
+        "isSecret": true,
+        "name": "Payment-Signature"
+       }
+      ]
+     }
+    ]
+   },
+   "_meta": {
+    "io.modelcontextprotocol.registry/official": {
+     "status": "active",
+     "statusChangedAt": "2026-08-17T21:59:01.940669Z",
+     "publishedAt": "2026-08-17T21:59:01.940669Z",
+     "updatedAt": "2026-08-17T21:59:01.940669Z",
+     "isLatest": true
+    }
+   }
+  },
+  {
+   "server": {
+    "$schema": "https://static.modelcontextprotocol.io/schemas/2025-09-29/server.schema.json",
+    "name": "ai.smithery/Hint-Services-obsidian-github-mcp",
+    "description": "Connect AI assistants to your GitHub-hosted Obsidian vault to seamlessly access, search, and analy…",
+    "repository": {
+     "url": "https://github.com/Hint-Services/obsidian-github-mcp",
+     "source": "github"
+    },
+    "version": "0.4.0",
+    "remotes": [
+     {
+      "type": "streamable-http",
+      "url": "https://server.smithery.ai/@Hint-Services/obsidian-github-mcp/mcp",
+      "headers": [
+       {
+        "description": "Bearer token for Smithery authentication",
+        "isRequired": true,
+        "value": "Bearer {smithery_api_key}",
+        "isSecret": true,
+        "name": "Authorization"
+       }
+      ]
+     }
+    ]
+   },
+   "_meta": {
+    "io.modelcontextprotocol.registry/official": {
+     "status": "active",
+     "statusChangedAt": "2025-09-14T15:20:36.371442Z",
+     "publishedAt": "2025-09-14T15:20:36.371442Z",
+     "updatedAt": "2025-09-14T15:20:36.371442Z",
+     "isLatest": true
+    }
+   }
+  },
+  {
+   "server": {
+    "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+    "name": "com.githubcard/mcp",
+    "description": "Create GitHub profile and repository cards for READMEs, link previews and social posts.",
+    "title": "GitHubCard",
+    "repository": {
+     "url": "https://github.com/ghcardhq/githubcard-mcp",
+     "source": "github"
+    },
+    "version": "0.3.0",
+    "websiteUrl": "https://githubcard.com",
+    "packages": [
+     {
+      "registryType": "npm",
+      "identifier": "@ghcardhq/ghcard",
+      "version": "0.3.0",
+      "runtimeHint": "npx",
+      "transport": {
+       "type": "stdio"
+      },
+      "packageArguments": [
+       {
+        "type": "positional",
+        "value": "mcp"
+       }
+      ],
+      "environmentVariables": [
+       {
+        "description": "API key from https://githubcard.com/dashboard. Needed to create cards.",
+        "isSecret": true,
+        "placeholder": "ghc_live_…",
+        "name": "GHCARD_API_KEY"
+       }
+      ]
+     }
+    ],
+    "remotes": [
+     {
+      "type": "streamable-http",
+      "url": "https://githubcard.com/mcp",
+      "headers": [
+       {
+        "description": "\"Bearer \" followed by an API key from https://githubcard.com/dashboard. Needed to create cards; templates, palettes and components work without it.",
+        "isSecret": true,
+        "placeholder": "Bearer ghc_live_…",
+        "name": "Authorization"
+       }
+      ]
+     }
+    ]
+   },
+   "_meta": {
+    "io.modelcontextprotocol.registry/official": {
+     "status": "active",
+     "statusChangedAt": "2026-11-28T09:02:57.332721Z",
+     "publishedAt": "2026-11-28T09:02:57.332721Z",
+     "updatedAt": "2026-11-28T09:02:57.332721Z",
+     "isLatest": true
+    }
+   }
+  },
+  {
+   "server": {
+    "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+    "name": "com.mcparmory/github",
+    "description": "Manage repositories, users, releases, and automate GitHub workflows",
+    "repository": {
+     "url": "https://github.com/mcparmory/registry",
+     "source": "github"
+    },
+    "version": "1.0.6",
+    "packages": [
+     {
+      "registryType": "pypi",
+      "identifier": "mcparmory-github",
+      "version": "1.0.6",
+      "runtimeHint": "uvx",
+      "transport": {
+       "type": "stdio"
+      }
+     },
+     {
+      "registryType": "oci",
+      "identifier": "ghcr.io/mcparmory/github:1.0.6",
+      "runtimeHint": "docker",
+      "transport": {
+       "type": "stdio"
+      }
+     }
+    ]
+   },
+   "_meta": {
+    "io.modelcontextprotocol.registry/official": {
+     "status": "active",
+     "statusChangedAt": "2026-05-11T21:37:47.993849Z",
+     "publishedAt": "2026-05-11T21:37:47.993849Z",
+     "updatedAt": "2026-05-11T21:37:47.993849Z",
+     "isLatest": true
+    }
+   }
+  },
+  {
+   "server": {
+    "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+    "name": "io.github.Eszetael/postgres-mcp-hardened",
+    "description": "Read-only PostgreSQL over MCP. Writes refused at the parsed SQL, plus a READ ONLY transaction.",
+    "title": "PostgreSQL (hardened, read-only)",
+    "repository": {
+     "url": "https://github.com/Eszetael/postgres-mcp-hardened",
+     "source": "github"
+    },
+    "version": "0.1.15",
+    "websiteUrl": "https://github.com/Eszetael/postgres-mcp-hardened",
+    "packages": [
+     {
+      "registryType": "npm",
+      "identifier": "postgres-mcp-hardened",
+      "version": "0.1.15",
+      "runtimeHint": "npx",
+      "transport": {
+       "type": "stdio"
+      },
+      "runtimeArguments": [
+       {
+        "isRequired": true,
+        "type": "positional",
+        "value": "--stdio"
+       }
+      ],
+      "environmentVariables": [
+       {
+        "description": "Connection string for the role the server connects as. Use a role that cannot write — the server refuses writes twice, but a read-only role is the layer that does not depend on us being correct. `--print-setup-sql` prints the SQL that creates one.",
+        "isRequired": true,
+        "isSecret": true,
+        "name": "DATABASE_URL"
+       },
+       {
+        "description": "Server-side statement timeout, e.g. `5s`. A question that would pin the database is cancelled by PostgreSQL, not by hope.",
+        "name": "MCP_STATEMENT_TIMEOUT"
+       },
+       {
+        "description": "Comma-separated allowlist. A table off the list is refused by name, and hiding it inside a CTE, a view or a join does not help.",
+        "name": "MCP_ALLOW_TABLES"
+       },
+       {
+        "description": "Path to the tamper-evident audit log. Entries are chained by hash and survive a restart; `--verify-audit` checks the chain against an off-host anchor.",
+        "name": "MCP_AUDIT_LOG"
+       }
+      ]
+     },
+     {
+      "registryType": "oci",
+      "identifier": "ghcr.io/eszetael/postgres-mcp-hardened:0.1.15",
+      "transport": {
+       "type": "streamable-http",
+       "url": "http://localhost:8080/mcp"
+      },
+      "environmentVariables": [
+       {
+        "description": "Connection string for a role that cannot write.",
+        "isRequired": true,
+        "isSecret": true,
+        "name": "DATABASE_URL"
+       },
+       {
+        "description": "Address to bind, default 127.0.0.1:8080.",
+        "name": "MCP_ADDR"
+       }
+      ]
+     }
+    ]
+   },
+   "_meta": {
+    "io.modelcontextprotocol.registry/official": {
+     "status": "active",
+     "statusChangedAt": "2026-12-15T13:56:04.565359Z",
+     "publishedAt": "2026-12-15T13:56:04.565359Z",
+     "updatedAt": "2026-12-15T13:56:04.565359Z",
+     "isLatest": true
+    }
+   }
+  }
+ ],
+ "metadata": {
+  "nextCursor": "io.github.Evozim/chroot-filesystem-jail-mcp:2.0.0",
+  "count": 7
+ }
+}

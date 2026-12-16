@@ -41,6 +41,11 @@ fn main() {
     if let Some(Command::InOwnLogin(rest)) = &asked {
         std::process::exit(tsumugi_agents::own_login::run(rest));
     }
+    // The agent's program for a server it keeps: it acts on the folder it is
+    // given, and the server's program is handed the environment as it is.
+    if let Some(Command::McpServer(rest)) = &asked {
+        std::process::exit(tsumugi_host::mcp_server_cli(rest));
+    }
     // An instance named on the command line wins over the one the session it
     // is typed in belongs to.
     if let Some(
@@ -320,7 +325,9 @@ fn main() {
             std::process::exit(tsumugi_host::remote::cli(operation))
         }
         Some(Command::Window { .. }) => {}
-        Some(Command::InOwnLogin(_)) => unreachable!("run before the instance is settled"),
+        Some(Command::InOwnLogin(_) | Command::McpServer(_)) => {
+            unreachable!("run before the instance is settled")
+        }
     }
     window(new);
 }
