@@ -4,7 +4,6 @@
 //! The console is never resized: the screen is read as it is drawn for the
 //! window that shows it.
 
-use tsumugi_agents::interrupt_key;
 use tsumugi_model::time::now_ms;
 use tsumugi_model::{Session, State};
 use tsumugi_protocol::{Answer, MAX_SESSION_KEYS, SessionKey, SessionScreen};
@@ -41,7 +40,9 @@ pub(super) fn interrupt(session: &Session, screen: &[String]) -> Result<Key, Str
     if session.state != State::Working {
         return Err("the session is not working".into());
     }
-    let key = interrupt_key(session.agent)
+    let key = session
+        .agent
+        .interrupt_key()
         .ok_or("this agent has no key that only pauses it; use the console")?;
     // The key would answer a dialog, not pause anything.
     if tsumugi_agents::adapter(session.agent).dialog_open(screen) {
@@ -160,7 +161,10 @@ mod tests {
             State::Waiting(Wait::Input),
             State::Waiting(Wait::Permission),
         ] {
-            let idle = session("a").agent(Agent::Claude).state(state.clone()).build();
+            let idle = session("a")
+                .agent(Agent::Claude)
+                .state(state.clone())
+                .build();
             assert!(interrupt(&idle, &[]).is_err(), "{state:?}");
         }
     }

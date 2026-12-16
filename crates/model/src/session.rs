@@ -92,6 +92,23 @@ impl Agent {
         Self::ALL[(at + Self::ALL.len() - 1) % Self::ALL.len()]
     }
 
+    /// The key that stops the turn the agent is working on and leaves the
+    /// agent running; none when no key is known to do that and nothing else.
+    ///
+    /// `Ctrl+C` is never one: where an agent takes it for stopping a turn, it
+    /// also ends the agent once pressed again or at an empty prompt, so a key
+    /// pressed twice by mistake would take the session away. Cursor stops a
+    /// turn on it alone, and a program of another kind has no key Tsumugi
+    /// knows of.
+    pub fn interrupt_key(self) -> Option<crate::Key> {
+        match self {
+            Self::Claude | Self::Codex | Self::Antigravity | Self::OpenCode | Self::Pi => {
+                Some(crate::Key::new("Escape"))
+            }
+            Self::Cursor | Self::Generic => None,
+        }
+    }
+
     pub fn parse(key: &str) -> Option<Self> {
         match key {
             "claude" => Some(Self::Claude),
@@ -407,6 +424,22 @@ pub fn parse_agents(json: &str) -> Result<Vec<Running>, ParseError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_agents_that_stop_a_turn_on_escape_name_it_and_the_others_name_no_key() {
+        for agent in [
+            Agent::Claude,
+            Agent::Codex,
+            Agent::Antigravity,
+            Agent::OpenCode,
+            Agent::Pi,
+        ] {
+            assert_eq!(agent.interrupt_key(), Some(crate::Key::new("Escape")));
+        }
+        // Cursor stops a turn on Ctrl+C alone, which can end the agent.
+        assert_eq!(Agent::Cursor.interrupt_key(), None);
+        assert_eq!(Agent::Generic.interrupt_key(), None);
+    }
 
     #[test]
     fn a_session_without_a_known_model_is_listed_as_it_always_was_and_one_with_it_round_trips() {
