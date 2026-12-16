@@ -592,6 +592,23 @@ pub enum Ask {
         request: u64,
         answer: crate::PermissionAnswer,
     },
+    /// Stop the turn that `session` works on, with the key its agent stops a
+    /// turn by. Refused unless the session works, is at no rest and waits on
+    /// no dialog, which the key would answer. Answered [`Answer::Done`].
+    InterruptSession {
+        session: String,
+    },
+    /// Read the rows of `session`'s console as drawn now, in the size it
+    /// has. Answered [`Answer::SessionScreen`].
+    ReadSessionScreen {
+        session: String,
+    },
+    /// Send `keys` in order to the console of `session`, which is at no rest.
+    /// Answered [`Answer::Done`].
+    SendSessionKeys {
+        session: String,
+        keys: Vec<crate::SessionKey>,
+    },
     /// Start a session with its program held back until the session is
     /// released.
     StartSession(Box<SessionStart>),
@@ -1223,6 +1240,10 @@ pub enum Answer {
     },
     Unconfirmed {
         text: String,
+    },
+    /// The screen of a session's console.
+    SessionScreen {
+        screen: crate::SessionScreen,
     },
     DraftConsumed {
         cleared: bool,

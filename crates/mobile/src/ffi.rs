@@ -204,6 +204,7 @@ struct LiveWork {
     bot_edit_supported: bool,
     connector_login_supported: bool,
     effort_supported: bool,
+    console_supported: bool,
     config: tsumugi_protocol::ConfigWork,
     profile_models: Vec<tsumugi_model::ProfileModels>,
     board: Board,
@@ -459,6 +460,7 @@ pub trait PairListener: Send + Sync {
     fn failed(&self, why: String);
 }
 
+mod console;
 mod pages;
 mod review_resume;
 
@@ -545,6 +547,18 @@ impl WorkWatch {
         }) {
             state.history_revision += 1;
         }
+    }
+
+    /// Whether the work machine takes the asks that pause a session and read
+    /// its console. The Pause button and the console view are shown only
+    /// while it does.
+    pub fn console_supported(&self) -> bool {
+        self.state
+            .lock()
+            .unwrap()
+            .live
+            .as_ref()
+            .is_some_and(|live| live.console_supported)
     }
 
     pub fn review_supported(&self) -> bool {
@@ -1322,6 +1336,7 @@ impl Phone {
                                             connector_login_supported: shown
                                                 .connector_login_supported,
                                             effort_supported: shown.effort_supported,
+                                            console_supported: shown.console_supported,
                                             config: shown.work().config.clone(),
                                             profile_models: shown.work().profile_models.clone(),
                                             board,

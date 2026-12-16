@@ -70,6 +70,9 @@ impl Ask {
                 | Self::LoginStanding { .. }
                 | Self::UsageProfiles
                 | Self::PhoneLogin(_)
+                | Self::InterruptSession { .. }
+                | Self::ReadSessionScreen { .. }
+                | Self::SendSessionKeys { .. }
                 | Self::Cloned { .. }
                 | Self::Apply { .. }
                 | Self::MutationStatus { .. }

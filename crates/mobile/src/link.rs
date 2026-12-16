@@ -27,6 +27,7 @@ use tsumugi_protocol::{
 
 pub(crate) mod catch_up;
 pub(crate) mod connector_login;
+pub(crate) mod console;
 mod issues;
 pub(crate) mod manage;
 pub(crate) mod mcp_servers;
@@ -360,6 +361,7 @@ pub struct Shown {
     pub(crate) bot_edit_supported: bool,
     pub(crate) connector_login_supported: bool,
     pub(crate) effort_supported: bool,
+    pub(crate) console_supported: bool,
     pub(crate) reads_linked_pulls: bool,
     pub(crate) reads_pull_feedback: bool,
     pub(crate) can_edit_predecessors: bool,
@@ -794,6 +796,10 @@ async fn watch_patches(
         // explicitly.
         effort_supported: work.version >= tsumugi_protocol::MOBILE_EFFORT
             && speaks.contains(&tsumugi_protocol::MOBILE_EFFORT),
+        // The rule of `Hello::supports_session_console`: 69 is advertised
+        // explicitly.
+        console_supported: work.version >= tsumugi_protocol::SESSION_CONSOLE
+            && speaks.contains(&tsumugi_protocol::SESSION_CONSOLE),
         session: selection.borrow_and_update().clone(),
         usage: *usage.borrow_and_update(),
         session_usage: *session_usage.borrow_and_update(),
@@ -1881,6 +1887,7 @@ mod tests {
     }
 
     mod connector_login_gateway;
+    mod console_gateway;
     #[cfg(unix)]
     mod files;
     #[cfg(unix)]

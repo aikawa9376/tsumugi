@@ -137,6 +137,22 @@ mod tests {
     }
 
     #[test]
+    fn the_keys_a_phone_may_send_to_a_console_all_reach_the_program() {
+        for name in [
+            "Escape",
+            "ArrowUp",
+            "ArrowDown",
+            "ArrowLeft",
+            "ArrowRight",
+            "Tab",
+            "Enter",
+        ] {
+            assert!(Key::new(name).event().is_some(), "{name}");
+        }
+        assert!(Key::new("c").ctrl().event().is_some());
+    }
+
+    #[test]
     fn command_shortcuts_and_bare_modifiers_never_reach_the_program() {
         assert_eq!(Key::new("c").meta().event(), None);
         assert_eq!(Key::new("Shift").event(), None);

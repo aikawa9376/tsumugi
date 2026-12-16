@@ -170,6 +170,7 @@ internal fun SessionContext(
 @Composable
 internal fun SessionDetailsButton(session: SessionEntry, liveModel: String?, consumption: Consumption?) {
     var open by rememberSaveable(session.session) { mutableStateOf(false) }
+    var console by remember(session.session) { mutableStateOf(false) }
     IconButton(onClick = { open = true }) {
         WorkspaceIcon(R.drawable.ic_menu_2, description = "Session details")
     }
@@ -181,7 +182,13 @@ internal fun SessionDetailsButton(session: SessionEntry, liveModel: String?, con
             editBot(address)
         }
     }
-    if (open) SessionDetailsSheet(session, liveModel, consumption, edit) { open = false }
+    if (open) {
+        SessionDetailsSheet(session, liveModel, consumption, edit, onOpenConsole = {
+            open = false
+            console = true
+        }) { open = false }
+    }
+    if (console) ConsoleDialog(session) { console = false }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -191,6 +198,7 @@ private fun SessionDetailsSheet(
     liveModel: String?,
     consumption: Consumption?,
     onEditBot: (() -> Unit)?,
+    onOpenConsole: () -> Unit,
     onClose: () -> Unit,
 ) {
     ModalBottomSheet(onDismissRequest = onClose, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
@@ -205,6 +213,7 @@ private fun SessionDetailsSheet(
             }
             onEditBot?.let { TextButton(onClick = it) { Text("Edit Bot") } }
             ReadinessEntryRow(sessionReadinessPlace(session), beforeOpen = onClose)
+            ConsoleEntryRow(onOpenConsole)
             SelectionContainer {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     for ((label, value) in sessionFacts(session, liveModel)) {
