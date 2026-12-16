@@ -3,7 +3,7 @@
 use crate::bridge::AppCtx;
 use crate::components::InlineField;
 use crate::details::changes::DiffRows;
-use crate::review::{GuideRows, ReviewRows, guide_group};
+use crate::review::{GuideRows, ResumePanel, ReviewRows, guide_group};
 use crate::shell::overlays::menu_opener;
 use dioxus::prelude::*;
 use std::collections::HashSet;
@@ -15,6 +15,7 @@ use tsumugi_core::diff_view::{
 };
 use tsumugi_core::msg::Msg;
 use tsumugi_core::overlay::context_menu::Target;
+use tsumugi_core::review_resume;
 use tsumugi_core::viewers::{Diff, FileKind, ViewerAction, is_text};
 use tsumugi_model::{
     EnvironmentId,
@@ -215,7 +216,20 @@ pub(crate) fn DiffWindow(
     let seen = diff_view::viewed(&marks_full, &rev, &marks.read());
     let toggled = use_signal(HashSet::<(Rev, usize)>::new);
     let mut guide_jump = use_signal(|| None::<usize>);
+    let mut guide_jump_path = use_signal(|| None::<String>);
     let guide_active = use_signal(|| None::<usize>);
+    // The guide as the review resumes in it; its sections are what a position
+    // names.
+    let draft = guide.as_ref().map(|g| g.guide.draft.clone());
+    let resume_view = if guided {
+        app.resume
+            .read()
+            .of(&environment, &worktree, &rev)
+            .cloned()
+            .filter(|view| !view.is_blank())
+    } else {
+        None
+    };
     let layout = guide.as_ref().map(|g| {
         let toggled = toggled.read();
         GuideLayout::new(&full, &g.guide.draft, &seen, |id| {
@@ -233,13 +247,94 @@ pub(crate) fn DiffWindow(
             }
         }
     };
+    // The user's own navigation is the one thing that moves the position.
     let open_section = {
         let fold_section = fold_section.clone();
+        let (environment, worktree, rev, draft) = (
+            environment.clone(),
+            worktree.clone(),
+            rev.clone(),
+            draft.clone(),
+        );
         move |(id, folded)| {
             if folded {
                 fold_section(id);
             }
             guide_jump.set(Some(id));
+            if let Some(position) = draft
+                .as_ref()
+                .and_then(|draft| review_resume::section_position(draft, id))
+            {
+                app.dispatch(Msg::MoveReviewPosition {
+                    environment: environment.clone(),
+                    worktree: worktree.clone(),
+                    rev: rev.clone(),
+                    position,
+                });
+            }
+        }
+    };
+    // Where the user chose to continue: the section, unfolded, and the file.
+    let folded: Vec<bool> = layout
+        .as_ref()
+        .map(|l| l.sections.iter().map(|s| s.folded).collect())
+        .unwrap_or_default();
+    let jump = resume_view.as_ref().and_then(|v| v.jump().cloned());
+    use_effect(use_reactive((&jump, &folded), {
+        let (environment, worktree, rev) = (environment.clone(), worktree.clone(), rev.clone());
+        let fold_section = fold_section.clone();
+        move |(jump, folded)| {
+            let Some(position) = jump else { return };
+            // Wait for the guide laid out.
+            if folded.is_empty() {
+                return;
+            }
+            let id = position.section as usize;
+            if folded.get(id).copied().unwrap_or(false) {
+                fold_section(id);
+            }
+            guide_jump_path.set(position.path.clone());
+            guide_jump.set(Some(id));
+            app.dispatch(Msg::ReviewJumped {
+                environment: environment.clone(),
+                worktree: worktree.clone(),
+                rev: rev.clone(),
+            });
+        }
+    }));
+    // A file named by what is to be reviewed again is brought to in the guide,
+    // and the position moved to it where the guide has it.
+    let go_to_file = {
+        let (environment, worktree, rev, draft) = (
+            environment.clone(),
+            worktree.clone(),
+            rev.clone(),
+            draft.clone(),
+        );
+        let fold_section = fold_section.clone();
+        let folded = folded.clone();
+        move |path: String| {
+            let position = draft
+                .as_ref()
+                .and_then(|draft| review_resume::path_position(draft, &path));
+            match position {
+                Some(position) => app.dispatch(Msg::GoToReview {
+                    environment: environment.clone(),
+                    worktree: worktree.clone(),
+                    rev: rev.clone(),
+                    position,
+                }),
+                // The guide leaves it out: it is read in the section of what
+                // the guide does not name, which has no position.
+                None => {
+                    let id = draft.as_ref().map_or(0, |d| d.sections.len());
+                    if folded.get(id).copied().unwrap_or(false) {
+                        fold_section(id);
+                    }
+                    guide_jump_path.set(Some(path));
+                    guide_jump.set(Some(id));
+                }
+            }
         }
     };
     let toggle_section = use_callback(move |id| {
@@ -530,6 +625,37 @@ pub(crate) fn DiffWindow(
                     div { class: "guide-status", role: "status", "Generating guide…" }
                 }
             }
+            if let Some(resume_view) = resume_view {
+                ResumePanel {
+                    view: resume_view,
+                    oncontinue: {
+                        let (environment, worktree, rev) = (environment.clone(), worktree.clone(), rev.clone());
+                        move |()| app.dispatch(Msg::ContinueReview {
+                            environment: environment.clone(),
+                            worktree: worktree.clone(),
+                            rev: rev.clone(),
+                        })
+                    },
+                    ongo: go_to_file,
+                    onchanges: {
+                        let (environment, worktree, rev) = (environment.clone(), worktree.clone(), rev.clone());
+                        move |open| app.dispatch(Msg::ShowReviewChanges {
+                            environment: environment.clone(),
+                            worktree: worktree.clone(),
+                            rev: rev.clone(),
+                            open,
+                        })
+                    },
+                    onconfirm: {
+                        let (environment, worktree, rev) = (environment.clone(), worktree.clone(), rev.clone());
+                        move |()| app.dispatch(Msg::ConfirmReviewPoint {
+                            environment: environment.clone(),
+                            worktree: worktree.clone(),
+                            rev: rev.clone(),
+                        })
+                    },
+                }
+            }
             div { class: "diff-body",
                 if view.files && guided {
                     if let Some(layout) = &layout {
@@ -575,6 +701,7 @@ pub(crate) fn DiffWindow(
                                     original: Rc::new(full),
                                     indices: layout.indices,
                                     jump: guide_jump,
+                                    jump_path: guide_jump_path,
                                     active: guide_active,
                                     onfold: toggle_section,
                                 },

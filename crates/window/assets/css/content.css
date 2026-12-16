@@ -159,3 +159,17 @@
 .guide-status ul { max-height: 4em; overflow: auto; margin: 4px 0 0; padding-left: 18px; overflow-wrap: anywhere; font: var(--ui-font-small) var(--mono, monospace); }
 .guide-generate { flex: none; padding: 5px 9px; border: 1px solid var(--focus-border); border-radius: 4px; background: var(--raised); color: inherit; cursor: pointer; font: inherit; }
 .guide-generate:disabled { opacity: .7; cursor: wait; }
+.resume-panel { display: grid; gap: 6px; max-height: 40%; overflow: auto; padding: 8px 12px; border-block: 1px solid var(--line); background: var(--raised); color: var(--text); font-family: var(--sans); }
+.resume-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.resume-gone p { margin: 4px 0; color: var(--text-2); }
+.resume-section { display: flex; flex-wrap: wrap; gap: 6px; align-items: baseline; margin-bottom: 4px; }
+.resume-section > span:first-child { font-weight: 600; }
+.resume-path { padding: 1px 6px; border: 1px solid var(--line); border-radius: 4px; background: transparent; color: inherit; cursor: pointer; font: var(--ui-font-small) var(--mono, monospace); overflow-wrap: anywhere; }
+.resume-path.missing { color: var(--text-3); cursor: default; text-decoration: line-through; }
+.resume-note { color: var(--text-3); font-size: var(--ui-font-small); }
+.resume-changes, .resume-history { display: grid; gap: 4px; }
+.resume-file summary, .resume-name { display: flex; flex-wrap: wrap; gap: 8px; align-items: baseline; overflow-wrap: anywhere; }
+.resume-kind { min-width: 5em; color: var(--text-2); }
+.resume-flag { padding: 0 6px; border: 1px solid var(--line); border-radius: 8px; color: var(--text-2); font-size: var(--ui-font-caption); }
+.resume-comment { display: grid; gap: 4px; padding: 6px 0; border-top: 1px solid var(--line); }
+.resume-said { overflow-wrap: anywhere; white-space: pre-wrap; }

@@ -167,6 +167,13 @@ and which of those are no longer in the change. A new guide with the same
 section titles is a different guide. Viewed marks are kept apart and go on
 following each file's diff.
 
+The diff tab's guide offers to continue where the position is, and takes you
+there when you accept. When a move was refused it shows where the other device
+is and offers to continue there; it never writes over it. A position that is
+gone is shown with why, and the sections and files to review again can be
+opened from the list. Against a work host that does not keep positions, none of
+this is shown and the guide reads as before.
+
 ## Changes since your last review
 
 You confirm a review point yourself, as "reviewed up to here". It is shared by
@@ -182,13 +189,19 @@ lines within a bound; a file whose lines were given up still counts as
 changed, is shown as its current diff and says its history expired. A change
 nobody confirmed has no point to compare with.
 
+The diff tab's guide lists these as the changes since your last review, and
+"Reviewed up to here" confirms what it lists. Opening a file there confirms
+nothing, and the files marked viewed are a separate thing.
+
 ## Comment history
 
 For a comment you make, the host keeps the lines around it as the diff read
 then, and what you wrote. The history shows them beside the same spot as the
 diff reads now: unchanged, edited, found elsewhere, or gone. Finding the lines
 elsewhere does not move the comment, which stays outdated, and only you
-resolve it. A comment made before this was kept shows no earlier lines.
+resolve it. A comment made before this was kept shows no earlier lines. The
+diff tab's guide shows the history of the comments that are outdated, read
+differently or were edited.
 
 ## Guided review
 
@@ -343,3 +356,20 @@ is not marked as sent.
   the same spot now.
 - A comment whose lines vanished stays outdated, is never rebound, and shows
   no lines now.
+- Opening the guide, reading the position and taking the offer to continue
+  write nothing; only the user's own navigation moves it.
+- A move is sent from the revision last read, one at a time, and the position
+  read back is what the next move is based on.
+- A refused move shows the other device's position and continuing there moves
+  nothing.
+- A position that is gone lists the sections and files to review again, and
+  marks those no longer in the change.
+- The changes since the confirmed point list every file, marking those the
+  guide leaves out and those whose history expired.
+- "Reviewed up to here" carries the token of the changes shown, and a refusal
+  shows the change as it stands.
+- Opening a file of the changes since confirms nothing.
+- A comment's history is shown without moving, resolving or rebinding it.
+- A host that did not negotiate the resume asks is sent none and shows none,
+  and the guide is read as before.
+- Asking for the review's resume state is left to a diff read in guide order.
