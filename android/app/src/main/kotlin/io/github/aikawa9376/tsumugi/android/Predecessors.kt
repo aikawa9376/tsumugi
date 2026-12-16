@@ -140,6 +140,13 @@ internal fun offered(found: List<IssueLink>, chosen: List<String>, limit: Int = 
     return Offered(rest.take(limit), (rest.size - limit).coerceAtLeast(0))
 }
 
+/**
+ * What a link's badge says and its tone. The core words and tones the issue's own entry, so a link to an issue the
+ * board lists takes them from there; one it does not list is shown by its standing, as nothing in particular.
+ */
+internal fun linkBadge(link: IssueLink, lookup: (String) -> IssueEntry?): Pair<String, StatusTone> =
+    lookup(link.id)?.let { it.label to it.tone.toStatusTone() } ?: (link.standing to StatusTone.Idle)
+
 /** One line of the tree: the issue an edge leads to, and whether it opens further. */
 internal data class DependencyRow(
     val link: IssueLink,

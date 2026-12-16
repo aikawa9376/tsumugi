@@ -562,7 +562,12 @@ threshold. The answer carries:
 - `checks`, in the window's order. Each has a stable `kind` (`working_copy`,
   `conflicts`, `base`, `gate`, `github_checks`, `local_review`,
   `github_review`, `task_worktrees`, `overlap`), its `label` and `text`, its
-  `tone` (`blocker`, `warning` or `okay`), its `source` and its `links`.
+  `tone` (`blocker`, `warning` or `okay`), its `source` and its `links`. A
+  check still running or queued is `warning` with `pending` true (omitted
+  otherwise), so that an app that does not know the field still reads it as
+  not ready; an app that does draws it as work in progress. The `summary` of
+  pending checks alone says the same, and the `warnings` count includes the
+  pending checks, as every app has counted what keeps a path from ready.
 - the `source` of a check, which says what the host could read: `read`,
   `not_configured` (the repository has no gate), `not_applicable` (no open pull
   request for the branch, or a task check on a worktree) or `unavailable` with
@@ -592,6 +597,7 @@ be read leaves the gate `unavailable`.
 - readiness through the shared report reads as the window's rows for failed and pending checks, each gate state, a gate of an older head, open comments and threads, an operation, conflicts and commits behind, and a task with several worktrees
 - a repository with no gate is `not_configured`, a branch without an open pull request is `not_applicable`, and a failed GitHub read is `unavailable`, never okay
 - the ask and every answer field, tone, source and link round-trip, and a tag never collides with a field name
+- a pending check is told as a warning with `pending`, a payload without the field reads as not pending, and the counts and a pending-only summary keep an old app reading it as not ready
 - mobile readiness requires explicit version 58 advertisement even when both peers speak 57, and an old peer's ask is refused with a failure
 - the host reads a worktree's working copy, branch, head and gate once, and drops a gate verdict for another commit
 - a task folder lists all its worktrees, ahead or not, and its overlaps

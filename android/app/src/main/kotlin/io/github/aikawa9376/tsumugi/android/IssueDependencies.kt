@@ -155,8 +155,8 @@ private fun DependencyLine(row: DependencyRow, side: Side, path: List<String>, v
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                     itemVerticalAlignment = Alignment.CenterVertically,
                 ) {
-                    val palette = LocalStatusColors.current.of(issueTone(link.standing))
-                    StatusBadge(link.standing, palette.container, palette.content)
+                    val (badge, tone) = linkBadge(link, view.lookup)
+                    StatusBadge(badge, tone)
                     if (link.blocking) {
                         Text(
                             blockingLabel(side),
@@ -313,8 +313,8 @@ private fun PredecessorEditor(issue: IssueEntry, view: DependencyView, edit: Pre
                                 link.title, Modifier.weight(1f),
                                 style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis,
                             )
-                            val palette = LocalStatusColors.current.of(issueTone(link.standing))
-                            StatusBadge(link.standing, palette.container, palette.content)
+                            val (badge, tone) = linkBadge(link, view.lookup)
+                            StatusBadge(badge, tone)
                         }
                     }
                 }

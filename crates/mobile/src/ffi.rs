@@ -17,6 +17,7 @@ use crate::bots::{
     self, BotAction, BotAddress, BotChoices, BotConnectorState, BotEditOutcome, BotTidyState,
 };
 use crate::catch_up::{CatchUpAcknowledgment, CatchUpSnapshot};
+use crate::connector_login::{self, ConnectorLoginOutcome, ConnectorLoginStart};
 use crate::issues::{self, Board, IssueChange, NewIssue, PullRequest};
 use crate::link::{self, DisplayPhase, LinkError};
 use crate::machines::{self, Machine, Machines};
@@ -201,6 +202,7 @@ struct LiveWork {
     sessions: Vec<SessionEntry>,
     projects: Vec<BotProject>,
     bot_edit_supported: bool,
+    connector_login_supported: bool,
     config: tsumugi_protocol::ConfigWork,
     profile_models: Vec<tsumugi_model::ProfileModels>,
     board: Board,
@@ -622,6 +624,26 @@ impl Drop for WorkWatch {
 }
 
 impl Phone {
+    fn login_step(
+        &self,
+        watch: &WorkWatch,
+        generation: &str,
+        target: &BotAddress,
+        ask: Ask,
+    ) -> Result<Answer, String> {
+        let route = watch.route_for_connector_login(generation, target)?;
+        self.runtime.block_on(link::connector_login::run(
+            &route.remote,
+            &route.identity,
+            ask,
+            || {
+                watch
+                    .route_for_bot(generation, &target.project, &target.bot)
+                    .is_some_and(|live| Arc::ptr_eq(&live, &route))
+            },
+        ))
+    }
+
     fn read_bot(
         &self,
         watch: &WorkWatch,
@@ -744,6 +766,29 @@ impl WorkWatch {
         let live = state.live.as_ref()?;
         (live.route.generation == generation && sessions::has_bot(&live.projects, project, bot))
             .then(|| live.route.clone())
+    }
+
+    /// The route a sign-in to a connector of the bot goes by: the bot and the
+    /// connection as shown, and a work host that takes the asks.
+    fn route_for_connector_login(
+        &self,
+        generation: &str,
+        target: &BotAddress,
+    ) -> Result<Arc<SelectedRoute>, String> {
+        let supported = {
+            let state = self.state.lock().unwrap();
+            state
+                .live
+                .as_ref()
+                .is_some_and(|live| live.connector_login_supported)
+        };
+        let route = self
+            .route_for_bot(generation, &target.project, &target.bot)
+            .ok_or(connector_login::CHANGED)?;
+        if !supported {
+            return Err(connector_login::TOO_OLD.into());
+        }
+        Ok(route)
     }
 
     /// The route the question `session` waits on is answered by, with the
@@ -1268,6 +1313,8 @@ impl Phone {
                                             sessions: sessions.clone(),
                                             projects: projects.clone(),
                                             bot_edit_supported: shown.bot_edit_supported,
+                                            connector_login_supported: shown
+                                                .connector_login_supported,
                                             config: shown.work().config.clone(),
                                             profile_models: shown.work().profile_models.clone(),
                                             board,
@@ -1897,6 +1944,7 @@ impl Phone {
             &live.config,
             &live.profile_models,
             live.bot_edit_supported,
+            live.connector_login_supported,
         ))
     }
 
@@ -1959,6 +2007,85 @@ impl Phone {
                     .is_some_and(|live| Arc::ptr_eq(&live, &route))
             },
         ))
+    }
+
+    /// Keep the OAuth client typed for a connector of the bot. The secret goes
+    /// into the ask and nowhere else. Called off the main thread.
+    pub fn set_bot_connector_client(
+        &self,
+        watch: Arc<WorkWatch>,
+        generation: String,
+        target: BotAddress,
+        connector: String,
+        client_id: String,
+        client_secret: String,
+    ) -> ConnectorLoginOutcome {
+        let (client_id, client_secret) =
+            match connector_login::client_to_send(&client_id, &client_secret) {
+                Ok(client) => client,
+                Err(why) => return ConnectorLoginOutcome::Failed { why: why.into() },
+            };
+        let ask = Ask::SetBotConnectorClient {
+            project: target.project.clone(),
+            bot: target.bot.clone(),
+            connector,
+            client_id,
+            client_secret,
+        };
+        connector_login::outcome(self.login_step(&watch, &generation, &target, ask))
+    }
+
+    /// Begin the login of a connector with the client kept. Called off the
+    /// main thread.
+    pub fn start_bot_connector_login(
+        &self,
+        watch: Arc<WorkWatch>,
+        generation: String,
+        target: BotAddress,
+        connector: String,
+    ) -> Result<ConnectorLoginStart, PhoneError> {
+        let ask = Ask::StartBotConnectorLogin {
+            project: target.project.clone(),
+            bot: target.bot.clone(),
+            connector,
+        };
+        connector_login::started(self.login_step(&watch, &generation, &target, ask)).map_err(failed)
+    }
+
+    /// Finish the login begun with the address the browser was redirected to.
+    /// Called off the main thread.
+    pub fn finish_bot_connector_login(
+        &self,
+        watch: Arc<WorkWatch>,
+        generation: String,
+        target: BotAddress,
+        connector: String,
+        redirected: String,
+    ) -> ConnectorLoginOutcome {
+        let ask = Ask::FinishBotConnectorLogin {
+            project: target.project.clone(),
+            bot: target.bot.clone(),
+            connector,
+            redirected,
+        };
+        connector_login::outcome(self.login_step(&watch, &generation, &target, ask))
+    }
+
+    /// Forget the tokens of a connector of the bot, keeping its client.
+    /// Called off the main thread.
+    pub fn sign_out_bot_connector(
+        &self,
+        watch: Arc<WorkWatch>,
+        generation: String,
+        target: BotAddress,
+        connector: String,
+    ) -> ConnectorLoginOutcome {
+        let ask = Ask::SignOutBotConnector {
+            project: target.project.clone(),
+            bot: target.bot.clone(),
+            connector,
+        };
+        connector_login::outcome(self.login_step(&watch, &generation, &target, ask))
     }
 
     /// Answer the question the selected session waits on, once, via the view

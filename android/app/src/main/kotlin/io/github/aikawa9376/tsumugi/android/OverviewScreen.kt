@@ -19,6 +19,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -46,6 +47,9 @@ import io.github.aikawa9376.tsumugi.core.NeedsYou
 import io.github.aikawa9376.tsumugi.core.ProfileUsage
 import io.github.aikawa9376.tsumugi.core.PullRequest
 import io.github.aikawa9376.tsumugi.core.Standing
+import io.github.aikawa9376.tsumugi.core.StatusCount
+import io.github.aikawa9376.tsumugi.core.issueCountRows
+import io.github.aikawa9376.tsumugi.core.sessionCountRows
 import io.github.aikawa9376.tsumugi.core.SystemResource
 import io.github.aikawa9376.tsumugi.core.UsageLimit
 import io.github.aikawa9376.tsumugi.core.ProjectStatus
@@ -101,7 +105,7 @@ internal fun OverviewScreen(
         ) {
             item(key = "sessions") {
                 Panel("Sessions") {
-                    val rows = sessionRows(overview.sessions)
+                    val rows = sessionCountRows(overview.sessions)
                     if (rows.isEmpty()) Quiet("No sessions on this machine.") else CountChips(rows)
                 }
             }
@@ -117,7 +121,7 @@ internal fun OverviewScreen(
             for (project in overview.projects) {
                 item(key = "project/${project.id}") { ProjectPanel(project) }
             }
-            val issues = issueRows(overview.issues)
+            val issues = issueCountRows(overview.issues)
             if (issues.isNotEmpty()) {
                 item(key = "issues") { Panel("Repository issues") { CountChips(issues) } }
             }
@@ -166,11 +170,15 @@ internal fun PullRequestRow(pull: PullRequest, showTitle: Boolean = true, before
             shape = MaterialTheme.shapes.small,
         ) {
             Column(Modifier.padding(horizontal = 8.dp, vertical = 6.dp)) {
-                Text(
-                    "$address · ${pull.stage}",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.primary,
-                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        address, Modifier.weight(1f),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    )
+                    StatusWords(pull.stage, pull.tone.toStatusTone())
+                }
                 if (showTitle) Text(pull.title, style = MaterialTheme.typography.bodyMedium)
             }
         }
@@ -209,18 +217,15 @@ internal fun Quiet(text: String) {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun CountChips(rows: List<CountRow>) {
+private fun CountChips(rows: List<StatusCount>) {
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        for (row in rows) {
-            val palette = LocalStatusColors.current.of(row.tone)
-            StatusBadge("${row.label} ${row.count}", palette.container, palette.content)
-        }
+        for (row in rows) StatusBadge("${row.label} ${row.count}", row.tone.toStatusTone())
     }
 }
 
 @Composable
 private fun NeedsYouRow(need: NeedsYou, onOpen: () -> Unit) {
-    val palette = LocalStatusColors.current.of(StatusTone.Attention)
+    val palette = LocalStatusColors.current.of(need.tone.toStatusTone())
     Surface(onClick = onOpen, shape = MaterialTheme.shapes.small, color = palette.container, contentColor = palette.content) {
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
@@ -242,7 +247,7 @@ private fun NeedsYouRow(need: NeedsYou, onOpen: () -> Unit) {
 @Composable
 private fun ProjectPanel(project: ProjectStatus) {
     Panel(if (project.archived) "${project.name} · archived" else project.name) {
-        val rows = issueRows(project.tasks)
+        val rows = issueCountRows(project.tasks)
         if (rows.isEmpty()) Quiet("No tasks yet.") else CountChips(rows)
         if (project.active.isNotEmpty()) {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -254,8 +259,7 @@ private fun ProjectPanel(project: ProjectStatus) {
 
 @Composable
 private fun ActiveTask(task: IssueEntry) {
-    val palette = LocalStatusColors.current.of(issueTone(task.standing))
-    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(
             issueTag(task) ?: "–", style = MaterialTheme.typography.titleSmall, fontFamily = FontFamily.Monospace,
             color = MaterialTheme.colorScheme.primary,
@@ -264,7 +268,7 @@ private fun ActiveTask(task: IssueEntry) {
             task.title, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium,
             maxLines = 2, overflow = TextOverflow.Ellipsis,
         )
-        StatusBadge(task.standing, palette.container, palette.content)
+        StatusBadge(task.label, task.tone.toStatusTone(), Modifier.widthIn(max = 140.dp))
     }
 }
 

@@ -180,33 +180,49 @@ impl ReadinessReport {
         self.count(CheckTone::Warning)
     }
 
+    /// The checks still running or waiting for a verdict: not ready, but
+    /// nothing for the user to do.
+    pub fn pending(&self) -> usize {
+        self.count(CheckTone::Pending)
+    }
+
     /// The tone and words of what the read checks come to; none when none
     /// was read.
     pub fn summary(&self) -> Option<(CheckTone, String)> {
         let read = self.checks.iter().any(|check| check.tone.is_some());
-        summarize(read, self.blockers(), self.warnings())
+        summarize(read, self.blockers(), self.warnings(), self.pending())
     }
 }
 
-/// What a count of blockers and warnings comes to.
+/// What a count of blockers, warnings and pending checks comes to. Only
+/// pending checks left is pending, not a warning: they need no action.
 pub(super) fn summarize(
     read: bool,
     blockers: usize,
     warnings: usize,
+    pending: usize,
 ) -> Option<(CheckTone, String)> {
-    use CheckTone::{Blocker, Okay, Warning};
     if !read {
         return None;
     }
-    match (blockers, warnings) {
-        (0, 0) => Some((Okay, "Ready to merge".into())),
-        (0, w) => Some((Warning, quantity(w, "warning"))),
-        (b, 0) => Some((Blocker, quantity(b, "blocker"))),
-        (b, w) => Some((
-            Blocker,
-            format!("{}, {}", quantity(b, "blocker"), quantity(w, "warning")),
-        )),
-    }
+    let tone = if blockers > 0 {
+        CheckTone::Blocker
+    } else if warnings > 0 {
+        CheckTone::Warning
+    } else if pending > 0 {
+        CheckTone::Pending
+    } else {
+        return Some((CheckTone::Okay, "Ready to merge".into()));
+    };
+    let words = [
+        (blockers > 0).then(|| quantity(blockers, "blocker")),
+        (warnings > 0).then(|| quantity(warnings, "warning")),
+        (pending > 0).then(|| format!("{pending} pending")),
+    ];
+    Some((
+        tone,
+        words.into_iter().flatten().collect::<Vec<_>>().join(", "),
+    ))
 }
 
 fn quantity(n: usize, noun: &str) -> String {
@@ -269,7 +285,7 @@ pub fn readiness_report(input: ReadinessInput<'_>) -> ReadinessReport {
         Base, Conflicts, Gate, GithubChecks, GithubReview, LocalReview, Overlap, TaskWorktrees,
         WorkingCopy,
     };
-    use CheckTone::{Blocker, Okay, Warning};
+    use CheckTone::{Blocker, Okay, Pending, Warning};
     use ReadinessAction as Action;
 
     let mut checks = Vec::new();
@@ -381,8 +397,8 @@ pub fn readiness_report(input: ReadinessInput<'_>) -> ReadinessReport {
         Reading::Read(gate) => {
             let (text, tone, action) = match gate {
                 GateStatus::NeverRun => ("Never run on HEAD", Warning, None),
-                GateStatus::Queued => ("Queued", Warning, None),
-                GateStatus::Running => ("Running", Warning, None),
+                GateStatus::Queued => ("Queued", Pending, None),
+                GateStatus::Running => ("Running", Pending, None),
                 GateStatus::Passed => ("Passed", Okay, None),
                 GateStatus::Failed { terminal } => ("Failed", Blocker, terminal.map(Action::Gate)),
             };
@@ -397,7 +413,7 @@ pub fn readiness_report(input: ReadinessInput<'_>) -> ReadinessReport {
                 use tsumugi_model::github::Standing;
                 let (text, tone) = match standing {
                     Standing::Failed => (format!("{} failed", checks.failed), Blocker),
-                    Standing::Pending => (format!("{} pending", checks.pending), Warning),
+                    Standing::Pending => (format!("{} pending", checks.pending), Pending),
                     Standing::Passed => (format!("{} passed", checks.passed), Okay),
                 };
                 CheckReport::read(

@@ -1,5 +1,6 @@
 package io.github.aikawa9376.tsumugi.android
 
+import io.github.aikawa9376.tsumugi.core.MobileStatusTone
 import io.github.aikawa9376.tsumugi.core.PullFeedbackSelection
 import io.github.aikawa9376.tsumugi.core.PullFeedbackSummary
 import io.github.aikawa9376.tsumugi.core.PullRequest
@@ -9,7 +10,7 @@ import org.junit.Test
 
 class PullFeedbackTest {
     private fun pull(number: ULong, repository: String = "org/repo") =
-        PullRequest(repository, number, "Fix startup", "https://github.com/$repository/pull/$number", "Open")
+        PullRequest(repository, number, "Fix startup", "https://github.com/$repository/pull/$number", "Open", MobileStatusTone.IDLE)
 
     @Test
     fun overview_adds_only_pending_or_draft_pulls_without_a_handoff_row() {

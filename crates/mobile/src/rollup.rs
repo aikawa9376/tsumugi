@@ -4,7 +4,10 @@
 use tsumugi_model::timeline::Timeline;
 use tsumugi_model::timeline::rollup::{Kind, Node, Rollup, Standing, Summary};
 
+use tsumugi_core::tone;
+
 use crate::sessions::{TimelineTask, timeline_tasks};
+use crate::tone::{MobileStatusTone, rollup_word};
 
 /// How a card stands. Its words are in [`RollupCard::word`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
@@ -65,8 +68,10 @@ pub struct RollupCard {
     pub task: bool,
     pub title: String,
     pub standing: RollupStanding,
-    /// The standing in words.
+    /// The standing in words, capitalized: `Not started`, `Awaiting you`.
     pub word: String,
+    /// The tone of the standing, which colours its badge.
+    pub tone: MobileStatusTone,
     /// How much is completed, from 0 to 100; none when it recorded nothing.
     pub percent: Option<f64>,
     pub code: Option<String>,
@@ -124,7 +129,8 @@ fn push(node: &Node, parent: &str, depth: u32, cards: &mut Vec<RollupCard>) -> u
         task: node.kind == Kind::Task,
         title: node.title.clone(),
         standing: node.standing.into(),
-        word: node.standing.word().into(),
+        word: rollup_word(node.standing),
+        tone: tone::rollup(node.standing).into(),
         percent: node.progress.map(|share| f64::from(share.min(100))),
         code: node.code.as_ref().map(|code| code.as_str().to_owned()),
         session: node.session.clone(),
@@ -253,12 +259,12 @@ mod tests {
         assert_eq!(
             open,
             [
-                ("running", true),
-                ("awaiting you", true),
-                ("blocked", true),
-                ("not started", false),
-                ("done", false),
-                ("failed", false),
+                ("Running", true),
+                ("Awaiting you", true),
+                ("Blocked", true),
+                ("Not started", false),
+                ("Done", false),
+                ("Failed", false),
             ]
         );
     }
@@ -269,8 +275,27 @@ mod tests {
             Standing::ALL.iter().map(|s| node(s.word(), *s)).collect(),
         ));
         assert_eq!(read.cards[1].standing, RollupStanding::AwaitingUser);
-        assert_eq!(read.cards[1].word, "awaiting you");
+        assert_eq!(read.cards[1].word, "Awaiting you");
         assert_eq!(read.cards[5].standing, RollupStanding::Failed);
+    }
+
+    #[test]
+    fn a_card_is_toned_as_the_desktop_tones_its_node_and_not_started_rests() {
+        let read = rollup(&rolled(
+            Standing::ALL.iter().map(|s| node(s.word(), *s)).collect(),
+        ));
+        let tones: Vec<_> = read.cards.iter().map(|c| c.tone).collect();
+        assert_eq!(
+            tones,
+            [
+                MobileStatusTone::Working,
+                MobileStatusTone::Attention,
+                MobileStatusTone::Error,
+                MobileStatusTone::Idle,
+                MobileStatusTone::Done,
+                MobileStatusTone::Error,
+            ]
+        );
     }
 
     #[test]

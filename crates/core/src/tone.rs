@@ -97,12 +97,13 @@ pub fn checks(standing: ChecksStanding) -> Tone {
     }
 }
 
-/// A row of a readiness checklist: a blocker is red, a warning amber and
-/// what is clear green.
+/// A row of a readiness checklist: a blocker is red, a warning amber, a check
+/// still pending blue and what is clear green.
 pub fn readiness(tone: CheckTone) -> Tone {
     match tone {
         CheckTone::Blocker => Tone::Error,
         CheckTone::Warning => Tone::Attention,
+        CheckTone::Pending => Tone::Working,
         CheckTone::Okay => Tone::Done,
     }
 }
@@ -347,11 +348,12 @@ mod tests {
     }
 
     #[test]
-    fn a_readiness_row_is_red_for_a_blocker_amber_for_a_warning_and_green_when_clear() {
+    fn a_readiness_row_is_red_amber_blue_or_green_by_what_it_asks_of_the_user() {
         drawn(
             &[
                 (CheckTone::Blocker, "fail"),
                 (CheckTone::Warning, "wait"),
+                (CheckTone::Pending, "run"),
                 (CheckTone::Okay, "done"),
             ],
             readiness,

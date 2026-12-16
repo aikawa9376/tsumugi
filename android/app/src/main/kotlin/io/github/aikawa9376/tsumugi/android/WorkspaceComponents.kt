@@ -23,7 +23,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
@@ -60,16 +62,47 @@ internal fun IconTile(@DrawableRes icon: Int, size: Dp = 40.dp) {
 }
 
 @Composable
-internal fun StatusBadge(text: String, background: Color, foreground: Color) {
-    Surface(color = background, contentColor = foreground, shape = CircleShape) {
+internal fun StatusBadge(text: String, background: Color, foreground: Color, modifier: Modifier = Modifier) {
+    Surface(modifier, color = background, contentColor = foreground, shape = CircleShape) {
         Row(
-            Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+            Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box(Modifier.size(6.dp).background(foreground, CircleShape))
-            Text(text, style = MaterialTheme.typography.labelMedium)
+            // A badge never wraps: a long word is cut short, not set on two lines.
+            Text(text, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
+    }
+}
+
+@Composable
+internal fun StatusBadge(text: String, tone: StatusTone, modifier: Modifier = Modifier) {
+    val palette = LocalStatusColors.current.of(tone)
+    StatusBadge(text, palette.container, palette.content, modifier)
+}
+
+/**
+ * A status as a dot and words in its colour, to stand at the end of a line. It stays on one line unless
+ * `maxLines` lets a sentence run on, when the dot keeps to the first line.
+ */
+@Composable
+internal fun StatusWords(text: String, tone: StatusTone, modifier: Modifier = Modifier, maxLines: Int = 1) {
+    val color = LocalStatusColors.current.of(tone).content
+    val oneLine = maxLines == 1
+    Row(
+        modifier,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = if (oneLine) Alignment.CenterVertically else Alignment.Top,
+    ) {
+        Box(Modifier.padding(top = if (oneLine) 0.dp else 6.dp).size(6.dp).background(color, CircleShape))
+        Text(
+            text,
+            color = color,
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = maxLines, overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 

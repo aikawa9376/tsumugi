@@ -1,5 +1,6 @@
 package io.github.aikawa9376.tsumugi.android
 
+import io.github.aikawa9376.tsumugi.core.MobileStatusTone
 import io.github.aikawa9376.tsumugi.core.RollupCard
 import io.github.aikawa9376.tsumugi.core.RollupStanding
 import io.github.aikawa9376.tsumugi.core.RollupSummary
@@ -25,13 +26,14 @@ class TimelineRollupTest {
         title = "title $key",
         standing = standing,
         word = when (standing) {
-            RollupStanding.RUNNING -> "running"
-            RollupStanding.AWAITING_USER -> "awaiting you"
-            RollupStanding.BLOCKED -> "blocked"
-            RollupStanding.WAITING -> "waiting"
-            RollupStanding.DONE -> "done"
-            RollupStanding.FAILED -> "failed"
+            RollupStanding.RUNNING -> "Running"
+            RollupStanding.AWAITING_USER -> "Awaiting you"
+            RollupStanding.BLOCKED -> "Blocked"
+            RollupStanding.WAITING -> "Not started"
+            RollupStanding.DONE -> "Done"
+            RollupStanding.FAILED -> "Failed"
         },
+        tone = MobileStatusTone.IDLE,
         percent = null,
         code = null,
         session = session,
@@ -56,16 +58,6 @@ class TimelineRollupTest {
             is RollupItem.Card -> it.card.key + if (it.unfolded) "+" else "-"
             is RollupItem.More -> "more:${it.count}@${it.depth}"
         }
-    }
-
-    @Test
-    fun the_summary_counts_what_stands_each_way_and_leaves_out_what_is_zero() {
-        val counts = summaryCounts(summary(running = 2u, awaiting = 1u, done = 5u))
-        assertEquals(
-            listOf(RollupStanding.RUNNING to 2u, RollupStanding.AWAITING_USER to 1u, RollupStanding.DONE to 5u),
-            counts,
-        )
-        assertTrue(summaryCounts(summary()).isEmpty())
     }
 
     @Test
@@ -140,13 +132,7 @@ class TimelineRollupTest {
     }
 
     @Test
-    fun a_standing_is_told_in_words_as_well_as_by_its_tone() {
-        assertEquals("Awaiting you", standingWord(card("a", standing = RollupStanding.AWAITING_USER)))
-        assertEquals("Blocked", standingWord(card("b", standing = RollupStanding.BLOCKED)))
-        assertEquals(StatusTone.Working, standingTone(RollupStanding.RUNNING))
-        assertEquals(StatusTone.Attention, standingTone(RollupStanding.AWAITING_USER))
-        assertEquals(StatusTone.Done, standingTone(RollupStanding.DONE))
-        assertEquals(StatusTone.Error, standingTone(RollupStanding.FAILED))
+    fun a_blocked_or_running_or_awaiting_card_stands_out_and_a_finished_or_waiting_one_does_not() {
         assertTrue(standsOut(RollupStanding.BLOCKED))
         assertFalse(standsOut(RollupStanding.DONE))
         assertFalse(standsOut(RollupStanding.WAITING))

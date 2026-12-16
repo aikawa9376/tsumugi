@@ -1,14 +1,21 @@
 package io.github.aikawa9376.tsumugi.android
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.unit.dp
+import io.github.aikawa9376.tsumugi.core.MobileStatusTone
 import io.github.aikawa9376.tsumugi.core.Prompt
 import io.github.aikawa9376.tsumugi.core.SessionEntry
 
 /** How a session stands, as far as the colour of its badge tells. */
 internal enum class StatusTone { Working, Attention, Done, Idle, Error }
+
+/** The one place a tone the core sends becomes the app's colour; nothing else in the app derives a tone. */
+internal fun MobileStatusTone.toStatusTone(): StatusTone = when (this) {
+    MobileStatusTone.WORKING -> StatusTone.Working
+    MobileStatusTone.ATTENTION -> StatusTone.Attention
+    MobileStatusTone.DONE -> StatusTone.Done
+    MobileStatusTone.IDLE -> StatusTone.Idle
+    MobileStatusTone.ERROR -> StatusTone.Error
+}
 
 internal data class SessionStatusInfo(val label: String, val tone: StatusTone)
 
@@ -64,24 +71,12 @@ internal fun sessionStatus(session: SessionEntry): SessionStatusInfo {
 @Composable
 internal fun SessionStatusWords(session: SessionEntry) {
     val status = sessionStatus(session)
-    val color = LocalStatusColors.current.of(status.tone).content
-    androidx.compose.foundation.layout.Box(
-        androidx.compose.ui.Modifier.size(6.dp)
-            .background(color, androidx.compose.foundation.shape.CircleShape),
-    )
-    androidx.compose.material3.Text(
-        status.label,
-        color = color,
-        style = androidx.compose.material3.MaterialTheme.typography.labelMedium,
-        fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
-        maxLines = 1, softWrap = false,
-    )
+    StatusWords(status.label, status.tone)
 }
 
 /** The session's status as a compact badge, to stand beside its name. */
 @Composable
 internal fun SessionStatusBadge(session: SessionEntry) {
     val status = sessionStatus(session)
-    val palette = LocalStatusColors.current.of(status.tone)
-    StatusBadge(status.label, palette.container, palette.content)
+    StatusBadge(status.label, status.tone)
 }

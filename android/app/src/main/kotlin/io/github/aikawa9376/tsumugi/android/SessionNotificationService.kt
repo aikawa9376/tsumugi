@@ -21,6 +21,7 @@ import android.util.Log
 import java.util.UUID
 import io.github.aikawa9376.tsumugi.core.PullRequest
 import io.github.aikawa9376.tsumugi.core.MachineEntry
+import io.github.aikawa9376.tsumugi.core.MobileStatusTone
 import io.github.aikawa9376.tsumugi.core.PhoneException
 import io.github.aikawa9376.tsumugi.core.Standing
 import io.github.aikawa9376.tsumugi.core.UpdateOffer
@@ -125,7 +126,7 @@ internal fun Intent.pullFeedbackNotificationTarget(): PullFeedbackTarget? {
     val number = rawNumber.toULongOrNull()?.takeIf { it != 0uL } ?: return null
     if (!pullRepository.matches(repository) || repository.split('/').any { it == "." || it == ".." }) return null
     return PullFeedbackTarget(machine, PullRequest(
-        repository, number, "", "https://github.com/$repository/pull/$number", "",
+        repository, number, "", "https://github.com/$repository/pull/$number", "", MobileStatusTone.IDLE,
     ))
 }
 

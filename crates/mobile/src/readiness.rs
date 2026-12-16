@@ -17,13 +17,19 @@ use tsumugi_protocol::{
 pub enum ReadinessTone {
     Blocker,
     Warning,
+    /// Still running or queued: not ready, with nothing to do. The app draws
+    /// it as work in progress.
+    Pending,
     Okay,
 }
 
-impl From<MobileTone> for ReadinessTone {
-    fn from(tone: MobileTone) -> Self {
+impl ReadinessTone {
+    /// The tone of a check or a summary the host told: a pending one arrives
+    /// as a warning with `pending` set, for apps that do not know the field.
+    fn told(tone: MobileTone, pending: bool) -> Self {
         match tone {
             MobileTone::Blocker => Self::Blocker,
+            MobileTone::Warning if pending => Self::Pending,
             MobileTone::Warning => Self::Warning,
             MobileTone::Okay => Self::Okay,
         }
@@ -160,7 +166,10 @@ impl From<MobileCheck> for ReadinessCheck {
             text: check.text,
             // Only a read check passes or fails; the host says so too, and a
             // tone it should not have sent is not trusted.
-            tone: check.tone.filter(|_| read).map(Into::into),
+            tone: check
+                .tone
+                .filter(|_| read)
+                .map(|tone| ReadinessTone::told(tone, check.pending)),
             source: match check.source {
                 MobileSource::Read => ReadinessSource::Read,
                 MobileSource::NotConfigured => ReadinessSource::NotConfigured,
@@ -219,6 +228,9 @@ pub struct ReadinessSnapshot {
     /// warning"); none when there are none, so that "ready" is never a word
     /// a reading carries.
     pub attention: Option<String>,
+    /// Only pending checks are left in `attention`: not a warning, but work
+    /// in progress.
+    pub attention_pending: bool,
     pub checks: Vec<ReadinessCheck>,
     /// Of a task folder, each worktree the task manages.
     pub worktrees: Vec<ReadinessWorktree>,
@@ -226,10 +238,11 @@ pub struct ReadinessSnapshot {
 
 impl From<MobileReadiness> for ReadinessSnapshot {
     fn from(read: MobileReadiness) -> Self {
-        let attention = read
+        let summary = read
             .summary
-            .filter(|summary| summary.tone != MobileTone::Okay)
-            .map(|summary| summary.text);
+            .filter(|summary| summary.tone != MobileTone::Okay);
+        let attention_pending = summary.as_ref().is_some_and(|summary| summary.pending);
+        let attention = summary.map(|summary| summary.text);
         Self {
             path: read.path.to_string_lossy().into_owned(),
             target: match read.target {
@@ -241,6 +254,7 @@ impl From<MobileReadiness> for ReadinessSnapshot {
             blockers: count(read.counts.blockers),
             warnings: count(read.counts.warnings),
             attention,
+            attention_pending,
             checks: read.checks.into_iter().map(Into::into).collect(),
             worktrees: read.worktrees.into_iter().map(Into::into).collect(),
         }
@@ -404,6 +418,8 @@ fn attention(snapshot: &ReadinessSnapshot) -> Option<String> {
 fn attention_tone(snapshot: &ReadinessSnapshot) -> ReadinessTone {
     if snapshot.blockers > 0 {
         ReadinessTone::Blocker
+    } else if snapshot.attention_pending {
+        ReadinessTone::Pending
     } else {
         ReadinessTone::Warning
     }

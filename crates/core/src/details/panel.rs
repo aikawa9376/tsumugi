@@ -706,6 +706,8 @@ pub fn conflicts(details: &Details, work: Option<Work<'_>>) -> Vec<Change> {
 pub enum CheckTone {
     Blocker,
     Warning,
+    /// Still running or queued: not ready yet, with nothing for the user to do.
+    Pending,
     Okay,
 }
 
@@ -759,7 +761,17 @@ impl Readiness {
                 .iter()
                 .filter(|row| row.tone == CheckTone::Warning)
                 .count();
-        super::readiness::summarize(!self.rows.is_empty() || additional > 0, blockers, warnings)
+        let pending = self
+            .rows
+            .iter()
+            .filter(|row| row.tone == CheckTone::Pending)
+            .count();
+        super::readiness::summarize(
+            !self.rows.is_empty() || additional > 0,
+            blockers,
+            warnings,
+            pending,
+        )
     }
 
     /// The rows of the checks that were read, judged by the one function the

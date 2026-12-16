@@ -26,6 +26,7 @@ use tsumugi_protocol::{
 };
 
 pub(crate) mod catch_up;
+pub(crate) mod connector_login;
 mod issues;
 pub(crate) mod readiness;
 pub(crate) mod review;
@@ -354,6 +355,7 @@ fn history_reply(event: Event, asked: u64, project: &Path) -> Option<Vec<String>
 pub struct Shown {
     pub(crate) review_supported: bool,
     pub(crate) bot_edit_supported: bool,
+    pub(crate) connector_login_supported: bool,
     pub(crate) reads_linked_pulls: bool,
     pub(crate) reads_pull_feedback: bool,
     pub(crate) can_edit_predecessors: bool,
@@ -782,6 +784,8 @@ async fn watch_patches(
         paused: !phase.foreground,
         review_supported: review::supported(work.version),
         bot_edit_supported: work.version >= tsumugi_protocol::BOT_EDIT_CHECKED,
+        connector_login_supported: work.version >= tsumugi_protocol::BOT_CONNECTOR_LOGIN
+            && speaks.contains(&tsumugi_protocol::BOT_CONNECTOR_LOGIN),
         session: selection.borrow_and_update().clone(),
         usage: *usage.borrow_and_update(),
         session_usage: *session_usage.borrow_and_update(),
@@ -1868,6 +1872,7 @@ mod tests {
         }
     }
 
+    mod connector_login_gateway;
     #[cfg(unix)]
     mod files;
     #[cfg(unix)]

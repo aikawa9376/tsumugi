@@ -2,12 +2,10 @@ package io.github.aikawa9376.tsumugi.android
 
 import io.github.aikawa9376.tsumugi.core.BotProject
 import io.github.aikawa9376.tsumugi.core.GroupKind
-import io.github.aikawa9376.tsumugi.core.IssueCounts
 import io.github.aikawa9376.tsumugi.core.IssueEntry
 import io.github.aikawa9376.tsumugi.core.IssueGroup
 import io.github.aikawa9376.tsumugi.core.IssueMove
 import io.github.aikawa9376.tsumugi.core.IssueOutcome
-import io.github.aikawa9376.tsumugi.core.SessionCounts
 import io.github.aikawa9376.tsumugi.core.issueCanHide
 import io.github.aikawa9376.tsumugi.core.issueMoves
 
@@ -48,15 +46,6 @@ internal fun groupKindLabel(kind: GroupKind): String = when (kind) {
 
 internal fun IssueGroup.showsAdd(): Boolean = canAdd
 
-/** An issue's state as the colour of a session's status says it; an unmerged ending keeps the colour of how it ended. */
-internal fun issueTone(standing: String): StatusTone = when (standing.substringBefore(" · ")) {
-    "queued", "starting", "running" -> StatusTone.Working
-    "waiting" -> StatusTone.Attention
-    "done" -> StatusTone.Done
-    "failed" -> StatusTone.Error
-    else -> StatusTone.Idle
-}
-
 internal fun priorityLabel(priority: String): String? = when (priority) {
     "high" -> "High priority"
     "low" -> "Low priority"
@@ -73,29 +62,6 @@ internal fun askBotText(issue: IssueEntry): String =
 /** The bots an issue of `group` is offered to: a project's task only to its own project's. */
 internal fun botsFor(group: IssueGroup, projects: List<BotProject>): List<BotProject> =
     if (group.kind == GroupKind.PROJECT) projects.filter { it.id == group.project } else projects
-
-internal data class CountRow(val label: String, val count: Int, val tone: StatusTone)
-
-private fun rows(vararg rows: CountRow): List<CountRow> = rows.filter { it.count > 0 }
-
-internal fun sessionRows(counts: SessionCounts): List<CountRow> = rows(
-    CountRow("Waiting on you", counts.waiting.toInt(), StatusTone.Attention),
-    CountRow("Working", (counts.working + counts.background + counts.starting).toInt(), StatusTone.Working),
-    CountRow("Failed", counts.failed.toInt(), StatusTone.Error),
-    CountRow("Idle", counts.idle.toInt(), StatusTone.Idle),
-    CountRow("Done", counts.done.toInt(), StatusTone.Done),
-    CountRow("Asleep", counts.resting.toInt(), StatusTone.Idle),
-)
-
-internal fun issueRows(counts: IssueCounts): List<CountRow> = rows(
-    CountRow("Running", counts.running.toInt(), StatusTone.Working),
-    CountRow("Waiting", counts.waiting.toInt(), StatusTone.Attention),
-    CountRow("Queued", counts.queued.toInt(), StatusTone.Working),
-    CountRow("Failed", counts.failed.toInt(), StatusTone.Error),
-    CountRow("Open", counts.open.toInt(), StatusTone.Idle),
-    CountRow("Done", counts.done.toInt(), StatusTone.Done),
-    CountRow("Closed", counts.closed.toInt(), StatusTone.Idle),
-)
 
 internal fun issueDraftKey(machine: String, kind: GroupKind, group: String): String = "$machine/$kind/$group"
 
