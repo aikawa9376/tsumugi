@@ -28,9 +28,12 @@ use tsumugi_protocol::{
 pub(crate) mod catch_up;
 pub(crate) mod connector_login;
 mod issues;
+pub(crate) mod manage;
+pub(crate) mod mcp_servers;
 pub(crate) mod readiness;
 pub(crate) mod review;
 pub(crate) mod settings;
+pub(crate) mod skills;
 
 pub use issues::{create_issue, edit_issue, hide_issue, move_issue, order_issue, set_predecessors};
 
@@ -1878,10 +1881,14 @@ mod tests {
     #[cfg(unix)]
     mod images;
     mod issues;
+    #[cfg(unix)]
+    mod mcp_servers_gateway;
     mod readiness_gateway;
     #[cfg(unix)]
     mod review_gateway;
     mod settings_gateway;
+    #[cfg(unix)]
+    mod skills_gateway;
     use tsumugi_model::State;
     use tsumugi_model::testing::session;
     use tsumugi_protocol::testing::{listed, patch, snapshot};

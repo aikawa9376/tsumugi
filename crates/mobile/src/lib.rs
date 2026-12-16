@@ -13,7 +13,9 @@ pub mod highlight;
 pub mod issues;
 pub mod link;
 pub mod machines;
+mod manage;
 pub mod markdown;
+mod mcp_servers;
 pub mod pairing;
 mod pull_comments;
 pub mod readiness;
@@ -22,6 +24,7 @@ mod review;
 pub mod rollup;
 pub mod sessions;
 mod settings;
+mod skills;
 pub mod tone;
 pub mod usage;
 
@@ -29,7 +32,9 @@ pub use agent_login::*;
 pub use bots::*;
 pub use connector_login::*;
 pub use ffi::*;
+pub use mcp_servers::*;
 pub use readiness::*;
 pub use settings::*;
+pub use skills::*;
 
 uniffi::setup_scaffolding!();

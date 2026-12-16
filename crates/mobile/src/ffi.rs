@@ -458,6 +458,8 @@ pub trait PairListener: Send + Sync {
     fn failed(&self, why: String);
 }
 
+mod pages;
+
 /// This phone: its key, the machines it paired with, and the work it
 /// runs.
 #[derive(uniffi::Object)]
@@ -501,6 +503,8 @@ pub struct WorkWatch {
     issue_pulls_shown: watch::Sender<BTreeSet<String>>,
     update_routes: watch::Receiver<Option<Arc<UpdateRoute>>>,
     state: Arc<Mutex<WatchState>>,
+    /// What the Skills and MCP servers pages hold between asks.
+    management: Mutex<crate::manage::Management>,
 }
 
 #[uniffi::export]
@@ -1440,6 +1444,7 @@ impl Phone {
             issue_pulls_shown,
             update_routes,
             state,
+            management: Mutex::default(),
         }))
     }
 }
