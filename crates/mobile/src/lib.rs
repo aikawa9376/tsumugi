@@ -21,6 +21,7 @@ mod review;
 pub mod rollup;
 pub mod sessions;
 mod settings;
+pub mod tone;
 pub mod usage;
 
 pub use agent_login::*;
