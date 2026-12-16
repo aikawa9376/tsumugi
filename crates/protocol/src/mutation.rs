@@ -38,6 +38,9 @@ impl Ask {
                 | Self::PastPreview { .. }
                 | Self::ReadBotTidy { .. }
                 | Self::ReadBotConnectors { .. }
+                | Self::ReadMcpServers
+                | Self::SaveMcpServers { .. }
+                | Self::SearchMcpRegistry { .. }
                 | Self::SetBotConnectorClient { .. }
                 | Self::StartBotConnectorLogin { .. }
                 | Self::FinishBotConnectorLogin { .. }
