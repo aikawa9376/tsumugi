@@ -288,10 +288,10 @@ machine that cannot be reached, like the rest of that machine's settings.
 - the entries are grouped by place in the order the places are listed
 - an origin and a standing are named in words, and a link says whether it is broken
 - a work host older than protocol 62 is told to update and a newer one is not
-- a source is understood when typed as `owner/repo`, with a path, with `@skill` or as an address, and a search result that cannot be fetched cannot be chosen
+- a search result that cannot be fetched cannot be chosen, and another folder name is asked only when one is typed
 - adding a skill goes from naming it through choosing among several to a confirmation, and back out of any step
 - a proposal with a blocking conflict cannot be confirmed, one with only a warning can, and a confirmation is not sent twice
-- the confirmation lists the files with their sizes and the total, the commit read and the folder written
+- the confirmation lists the files with their sizes
 - an outcome that failed or was left says why, and one that replaced a copy says where the backup is
 - forcing a replacement is asked for apart from updating and only after the confirmation naming the backup
 - deleting asks first, and says a link alone is removed

@@ -50,6 +50,7 @@ pub mod scenario;
 pub mod settings;
 pub mod settle;
 pub mod sidebar;
+pub mod skills_page;
 pub mod standing;
 pub mod state;
 pub mod status;
