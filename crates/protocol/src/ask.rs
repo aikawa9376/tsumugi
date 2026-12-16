@@ -720,6 +720,35 @@ pub enum Ask {
         session: String,
         read: crate::MobileReviewRead,
     },
+    /// Where the shared guided review is read to. Reads only; needs version 66
+    /// advertised, as do the asks below to `ReadReviewCommentHistory`.
+    ReadReviewResume {
+        scope: crate::ReviewScope,
+    },
+    /// Move the position, on the user's own navigation only. Accepted when
+    /// `based_on` is the revision last read and `guide` the guide's version;
+    /// answered as `ReviewPositionMoved`.
+    MoveReviewPosition {
+        scope: crate::ReviewScope,
+        guide: String,
+        based_on: u64,
+        position: tsumugi_model::review_resume::ReviewPosition,
+    },
+    /// What changed since the confirmed review point. Reads only.
+    ReadReviewSince {
+        scope: crate::ReviewScope,
+    },
+    /// Confirm the review point the `token` of a `ReviewSince` names;
+    /// answered as `ReviewConfirmed`.
+    ConfirmReviewPoint {
+        scope: crate::ReviewScope,
+        token: String,
+    },
+    /// The comments of the change with the lines around them as they were
+    /// and as they read now. Reads only.
+    ReadReviewCommentHistory {
+        scope: crate::ReviewScope,
+    },
     /// Start the work host's configured review recipe for this change.
     StartMobileReviewGuide {
         session: String,
@@ -1370,6 +1399,27 @@ pub enum Answer {
     /// The guide of the requested change, if one is kept.
     ReviewGuide {
         guide: Option<Box<tsumugi_model::review::JudgedGuide>>,
+    },
+    ReviewResume {
+        resume: Box<tsumugi_model::review_resume::ReviewResume>,
+    },
+    /// The answer to a move: whether it was written, and the position as it
+    /// stands after it, which is the current one when it was refused.
+    ReviewPositionMoved {
+        accepted: bool,
+        resume: Box<tsumugi_model::review_resume::ReviewResume>,
+    },
+    ReviewSince {
+        since: Box<tsumugi_model::review_resume::ReviewSince>,
+    },
+    /// The answer to a confirmation: whether the point was set, and the
+    /// changes since as they stand after it.
+    ReviewConfirmed {
+        confirmed: bool,
+        since: Box<tsumugi_model::review_resume::ReviewSince>,
+    },
+    ReviewCommentHistory {
+        comments: Vec<tsumugi_model::review_resume::CommentHistory>,
     },
     MobileReviewCount {
         count: Option<u32>,

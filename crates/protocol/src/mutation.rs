@@ -59,6 +59,9 @@ impl Ask {
                 | Self::Viewed { .. }
                 | Self::ReviewGuide { .. }
                 | Self::ReadMobileReview { .. }
+                | Self::ReadReviewResume { .. }
+                | Self::ReadReviewSince { .. }
+                | Self::ReadReviewCommentHistory { .. }
                 | Self::ReadPullRequestComments { .. }
                 | Self::Written { .. }
                 | Self::Picture { .. }

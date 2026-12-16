@@ -167,6 +167,12 @@ pub const SKILLS: Version = Version(62);
 /// without it.
 pub const MCP_SERVERS: Version = Version(64);
 
+/// Resuming a review on another device: the shared reading position, the
+/// changes since the confirmed review point and the comment history. Used only
+/// with a host that advertised this version itself, since version 65 is held
+/// for another change and 64 and below are spoken without it.
+pub const REVIEW_RESUME: Version = Version(66);
+
 /// The versions this build speaks, oldest first.
 pub const SPOKEN: &[Version] = &[
     Version(20),
@@ -210,6 +216,7 @@ pub const SPOKEN: &[Version] = &[
     ISSUE_AFTER_EDIT,
     SKILLS,
     MCP_SERVERS,
+    REVIEW_RESUME,
 ];
 
 /// The version two peers work in: the newest both speak, or none.
@@ -255,6 +262,10 @@ impl Hello {
 
     pub fn supports_mcp_servers(&self, negotiated: Version) -> bool {
         negotiated >= MCP_SERVERS && self.speaks.contains(&MCP_SERVERS)
+    }
+
+    pub fn supports_review_resume(&self, negotiated: Version) -> bool {
+        negotiated >= REVIEW_RESUME && self.speaks.contains(&REVIEW_RESUME)
     }
 
     pub fn supports_bot_connector_login(&self, negotiated: Version) -> bool {
@@ -765,8 +776,32 @@ fn mcp_servers_require_an_exact_advertisement_even_if_both_peers_speak_62() {
         speaks: SPOKEN.to_vec(),
         ..old
     };
-    assert_eq!(agree(SPOKEN, &new.speaks), Some(MCP_SERVERS));
+    assert_eq!(agree(SPOKEN, &new.speaks), SPOKEN.last().copied());
     assert!(new.supports_mcp_servers(MCP_SERVERS));
     assert!(new.supports_skills(MCP_SERVERS));
     assert!(!new.supports_mcp_servers(SKILLS));
+}
+
+#[cfg(test)]
+#[test]
+fn review_resume_requires_an_exact_advertisement_even_if_both_peers_speak_64() {
+    let old = Hello {
+        speaks: vec![ISSUE_AFTER_EDIT, SKILLS, MCP_SERVERS],
+        build: "old".into(),
+        endpoint: None,
+        terminal: None,
+        mutation_epoch: None,
+    };
+    assert_eq!(REVIEW_RESUME, Version(66));
+    assert!(SPOKEN.contains(&REVIEW_RESUME));
+    assert_eq!(agree(SPOKEN, &old.speaks), Some(MCP_SERVERS));
+    assert!(!old.supports_review_resume(MCP_SERVERS));
+    assert!(!old.supports_review_resume(REVIEW_RESUME));
+    let new = Hello {
+        speaks: SPOKEN.to_vec(),
+        ..old
+    };
+    assert_eq!(agree(SPOKEN, &new.speaks), Some(REVIEW_RESUME));
+    assert!(new.supports_review_resume(REVIEW_RESUME));
+    assert!(!new.supports_review_resume(MCP_SERVERS));
 }
