@@ -1,6 +1,7 @@
 //! The form a server is added and edited in.
 
 use dioxus::prelude::*;
+use tsumugi_model::mcp::McpOrigin;
 
 use super::State;
 use super::form::{Form, How, Kind, Line, SecretState};
@@ -76,10 +77,18 @@ pub(super) fn FormPanel() -> Element {
     } else {
         format!(" Runs: {}", form.command_line())
     };
+    let origin = super::ops::origin_text(&form.origin);
     let kinds = choices_of([("remote", "Remote server (address)"), ("stdio", "Command")]);
     let agents = list.agents.clone();
     rsx! {
         SettingGroup { title,
+            if form.origin != McpOrigin::Custom {
+                div { class: "settings-row",
+                    div { class: "settings-hint",
+                        "{origin}. What the registry says of itself is not verified by Tsumugi."
+                    }
+                }
+            }
             SettingRow { label: "Name", hint: "What the agent calls it; its tools are mcp__name__…. Lower-case letters, digits, _ and -.",
                 input {
                     class: "settings-command",

@@ -141,6 +141,9 @@ impl State {
         self.attempted.set(false);
         self.pending.set(None);
         self.deleting.set(None);
+        self.notice.set(None);
+        self.error.set(None);
+        self.problems.set(Problems::default());
         scroll_to_top();
     }
 
@@ -314,7 +317,7 @@ fn Ready() -> Element {
     rsx! {
         p { class: "settings-agent-note",
             if state.list.read().is_some() {
-                "{ops::agents_note(&given)} A change applies to sessions started afterwards; running sessions keep what they started with."
+                "{ops::agents_note(&given)} Running sessions keep what they started with."
             } else {
                 "Servers kept here are given to new sessions of the agents that take MCP servers."
             }
