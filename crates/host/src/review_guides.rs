@@ -23,7 +23,7 @@ fn read(directory: &Path) -> Result<Kept, String> {
     }
 }
 
-fn load(directory: &Path, worktree: &Path, rev: &Rev) -> Result<Option<Guide>, String> {
+pub(crate) fn load(directory: &Path, worktree: &Path, rev: &Rev) -> Result<Option<Guide>, String> {
     Ok(read(directory)?
         .remove(worktree.to_string_lossy().as_ref())
         .and_then(|guides| guides.into_iter().find(|guide| &guide.rev == rev)))
@@ -48,7 +48,7 @@ pub(crate) enum Replacement {
     Unchanged(Option<Guide>),
 }
 
-fn keep(
+pub(crate) fn keep(
     directory: &Path,
     worktree: &Path,
     guide: Guide,

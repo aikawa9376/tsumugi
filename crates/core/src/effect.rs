@@ -363,6 +363,31 @@ pub enum Effect {
         request: u64,
         generation: Option<crate::settings::Resolved>,
     },
+    /// Read where a guided review was left, what changed since it was
+    /// confirmed, or the history of its comments; answered as
+    /// [`Msg::ReviewResumeAnswered`](crate::msg::Msg::ReviewResumeAnswered).
+    ReadReview {
+        environment: EnvironmentId,
+        worktree: PathBuf,
+        rev: tsumugi_model::repository::Rev,
+        what: crate::review_resume::Read,
+    },
+    /// Write where the guide is read, based on the revision last read.
+    MoveReviewPosition {
+        environment: EnvironmentId,
+        worktree: PathBuf,
+        rev: tsumugi_model::repository::Rev,
+        guide: String,
+        based_on: u64,
+        position: tsumugi_model::review_resume::ReviewPosition,
+    },
+    /// Confirm the review point the token of the changes shown names.
+    ConfirmReviewPoint {
+        environment: EnvironmentId,
+        worktree: PathBuf,
+        rev: tsumugi_model::repository::Rev,
+        token: String,
+    },
     /// Open a terminal running the CLI's own login where this profile runs
     /// it, and show it.
     OpenLogin {

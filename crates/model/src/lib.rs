@@ -39,6 +39,7 @@ pub mod references;
 pub mod repository;
 mod resource;
 pub mod review;
+pub mod review_resume;
 mod saved_command;
 mod schedule;
 mod session;

@@ -26,6 +26,19 @@ pub struct Outcome {
     pub problem: Option<String>,
 }
 
+/// The asks that resume a guided review, which a host answers only when it
+/// negotiated protocol 66.
+fn is_review_resume(ask: &Ask) -> bool {
+    matches!(
+        ask,
+        Ask::ReadReviewResume { .. }
+            | Ask::MoveReviewPosition { .. }
+            | Ask::ReadReviewSince { .. }
+            | Ask::ConfirmReviewPoint { .. }
+            | Ask::ReadReviewCommentHistory { .. }
+    )
+}
+
 impl Work {
     pub(crate) fn new(
         socket: PathBuf,
@@ -114,6 +127,9 @@ impl Work {
         if matches!(ask, Ask::ReadCatchUp) && !link.hello.supports_catch_up(version) {
             return Err("The work host does not support Catch Up".into());
         }
+        if is_review_resume(&ask) && !link.hello.supports_review_resume(version) {
+            return Err("The work host cannot resume a review".into());
+        }
         Self::ask(&mut link, ask).await
     }
 
@@ -152,6 +168,11 @@ impl Work {
             && !link.hello.supports_catch_up(version)
         {
             return Err("The work host does not support Catch Up".into());
+        }
+        if matches!(&request, Request::Ask { ask, .. } if is_review_resume(ask))
+            && !link.hello.supports_review_resume(version)
+        {
+            return Err("The work host cannot resume a review".into());
         }
         let epoch = match Self::ask(&mut link, Ask::MutationEpoch).await? {
             Answer::MutationEpoch { epoch } => epoch,

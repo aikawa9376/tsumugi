@@ -489,6 +489,8 @@ impl Keep {
     async fn serve(&mut self, connection: Connection, shown: &mut Shown) -> (bool, bool) {
         let review_guides = tsumugi_protocol::agree(SPOKEN, &connection.hello.speaks)
             .is_some_and(|version| version >= tsumugi_protocol::REVIEW_GUIDE);
+        let review_resume = tsumugi_protocol::agree(SPOKEN, &connection.hello.speaks)
+            .is_some_and(|version| connection.hello.supports_review_resume(version));
         let Connection {
             mut events,
             mut requests,
@@ -557,6 +559,15 @@ impl Keep {
                         {
                             if let Some(waiting) = lock(&self.waiting).remove(asked) {
                                 let _ = waiting.reply.send(Answer::Failed { text: "The work host does not support review guides".into() });
+                            }
+                            continue;
+                        }
+                        if !review_resume && let Request::Ask { asked, ask } = &request
+                            && matches!(ask.as_ref(), Ask::ReadReviewResume { .. } | Ask::MoveReviewPosition { .. }
+                                | Ask::ReadReviewSince { .. } | Ask::ConfirmReviewPoint { .. } | Ask::ReadReviewCommentHistory { .. })
+                        {
+                            if let Some(waiting) = lock(&self.waiting).remove(asked) {
+                                let _ = waiting.reply.send(Answer::Failed { text: "The work host cannot resume a review".into() });
                             }
                             continue;
                         }

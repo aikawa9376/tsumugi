@@ -683,3 +683,39 @@ network that cannot be reached.
 - the reading asks are not mutations and the changing ones are
 - the asks list, preview, install, update, delete, search, propose and install an external skill through the host's answer, against a network that is given
 - the places are the profiles' folders, the common one, the repositories' and the bots', and a project that is archived or a repository of another environment has none
+
+## Resuming a review
+
+Work protocol 66 adds the asks behind [resuming a review](review.md#resuming-a-review),
+[changes since the last review](review.md#changes-since-your-last-review) and
+the [comment history](review.md#comment-history). Because 65 is held for
+another change, peers must explicitly advertise version 66 in `Hello.speaks`
+in addition to negotiating it or newer before using them; a host that does not
+refuses them with a failure, also inside a stamped request, and the rest of
+the review works as it did. Every ask names the change by a `ReviewScope`, the
+worktree and compared revision the review page was opened on.
+
+- `ReadReviewResume { scope }` answers `Answer::ReviewResume`: the position's
+  `revision` (0 before any move), the current guide's `guide` version if there
+  is one, and a `state` of `unread`, `continue { position }` or
+  `gone { reason, previous, re_review, missing }`.
+- `MoveReviewPosition { scope, guide, based_on, position }` answers
+  `Answer::ReviewPositionMoved { accepted, resume }`. It is accepted only when
+  `based_on` is the current revision and `guide` the current guide version;
+  otherwise nothing is written and `resume` is the current answer.
+- `ReadReviewSince { scope }` answers `Answer::ReviewSince`, whose `token`
+  names the state it describes.
+- `ConfirmReviewPoint { scope, token }` answers
+  `Answer::ReviewConfirmed { confirmed, since }`; it confirms only while
+  `token` is still the current state.
+- `ReadReviewCommentHistory { scope }` answers `Answer::ReviewCommentHistory`.
+- `ReadMobileReview` reads `resume`, `since` and `comments` of the selected
+  session's current change with the same answers.
+
+The three reads are not mutations; moving and confirming are.
+
+### Tests
+
+- resuming a review requires explicit version 66 advertisement even when both peers speak 65, and an old peer's ask is refused with a failure, also inside a stamped request and for the mobile reads
+- every resume ask and answer round-trips, and a tag never collides with a field name of an answer
+- the reads are not mutations and the move and the confirmation are

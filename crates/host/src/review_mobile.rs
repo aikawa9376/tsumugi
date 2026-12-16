@@ -104,6 +104,15 @@ pub(crate) async fn read(
                 }),
             })
         }
+        MobileReviewRead::Resume => {
+            crate::review_resume::read_resume(&crate::paths::instance_state(), &scope).await
+        }
+        MobileReviewRead::Since => {
+            crate::review_resume::read_since(&crate::paths::instance_state(), &scope).await
+        }
+        MobileReviewRead::Comments => {
+            crate::review_resume::comment_history(&crate::paths::instance_state(), &scope).await
+        }
         MobileReviewRead::File {
             scope: expected,
             path,

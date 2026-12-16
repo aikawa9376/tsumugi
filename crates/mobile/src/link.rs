@@ -1886,6 +1886,7 @@ mod tests {
     mod readiness_gateway;
     #[cfg(unix)]
     mod review_gateway;
+    mod review_resume_gateway;
     mod settings_gateway;
     #[cfg(unix)]
     mod skills_gateway;

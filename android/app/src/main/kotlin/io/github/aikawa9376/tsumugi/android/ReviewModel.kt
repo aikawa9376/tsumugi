@@ -3,23 +3,23 @@ package io.github.aikawa9376.tsumugi.android
 import androidx.compose.runtime.compositionLocalOf
 import io.github.aikawa9376.tsumugi.core.ReplyOutcome
 import io.github.aikawa9376.tsumugi.core.ReviewAction
+import io.github.aikawa9376.tsumugi.core.ReviewConfirmOutcome
+import io.github.aikawa9376.tsumugi.core.ReviewHistoryOutcome
 import io.github.aikawa9376.tsumugi.core.ReviewHunk
 import io.github.aikawa9376.tsumugi.core.ReviewItem
+import io.github.aikawa9376.tsumugi.core.ReviewMoveOutcome
+import io.github.aikawa9376.tsumugi.core.ReviewNavigation
 import io.github.aikawa9376.tsumugi.core.ReviewPatch
+import io.github.aikawa9376.tsumugi.core.ReviewResumeOutcome
 import io.github.aikawa9376.tsumugi.core.ReviewSection
 import io.github.aikawa9376.tsumugi.core.ReviewSectionKind
 import io.github.aikawa9376.tsumugi.core.ReviewSide
+import io.github.aikawa9376.tsumugi.core.ReviewSinceOutcome
 import io.github.aikawa9376.tsumugi.core.ReviewSnapshot
 import io.github.aikawa9376.tsumugi.core.ReviewTarget
 
 internal fun orderedReviewSections(sections: List<ReviewSection>): List<ReviewSection> =
-    sections.sortedBy {
-        when (it.kind) {
-            ReviewSectionKind.CORE -> 0
-            ReviewSectionKind.SUPPORTING -> 1
-            ReviewSectionKind.GLUE, ReviewSectionKind.TEST -> 2
-        }
-    }
+    orderedGuideSections(sections).map { it.section }
 
 internal fun ReviewSection.initiallyOpen(): Boolean =
     kind == ReviewSectionKind.CORE || kind == ReviewSectionKind.SUPPORTING
@@ -58,6 +58,14 @@ internal class ReviewActions(
     val count: suspend (ReviewSource) -> Result<UInt?>,
     val overview: suspend (ReviewSource) -> Result<ReviewSnapshot>,
     val patch: suspend (ReviewSource, ReviewTarget, String) -> Result<ReviewPatch>,
+    /** Where the shared guide was left. Reads only. */
+    val resume: suspend (ReviewSource) -> Result<ReviewResumeOutcome>,
+    /** The user's own navigation: the one call that moves the shared position. It blocks while it asks. */
+    val moveTo: suspend (ReviewSource, ReviewTarget, ReviewNavigation) -> Result<ReviewMoveOutcome>,
+    val since: suspend (ReviewSource) -> Result<ReviewSinceOutcome>,
+    /** "Reviewed up to here", with the token of the list shown. */
+    val confirm: suspend (ReviewSource, ReviewTarget, String) -> Result<ReviewConfirmOutcome>,
+    val history: suspend (ReviewSource) -> Result<ReviewHistoryOutcome>,
     val edit: (ReviewDraftLine, String) -> Unit,
     val apply: (ReviewSource, ReviewTarget, ReviewAction, ReviewDraftLine?, (ReplyOutcome) -> Unit) -> Unit,
 )

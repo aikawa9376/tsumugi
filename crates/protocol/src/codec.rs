@@ -236,6 +236,130 @@ mod tests {
     }
 
     #[test]
+    fn resuming_a_review_round_trips_and_only_moving_and_confirming_mutate() {
+        use crate::{Answer, Ask, MobileReviewRead, ReviewScope};
+        use tsumugi_model::repository::{DiffKind, DiffLine, Rev};
+        use tsumugi_model::review::{Anchor, Comment, Freshness, Side};
+        use tsumugi_model::review_resume::{
+            CommentHistory, ResumeState, ReviewPosition, ReviewResume, ReviewSince, SpotNow,
+        };
+
+        let scope = ReviewScope {
+            worktree: "/w/メモ".into(),
+            rev: Rev::Base("abc".into()),
+        };
+        let position = ReviewPosition {
+            section: 1,
+            title: "メモ".into(),
+            item: Some(0),
+            path: Some("src/メモ.rs".into()),
+        };
+        let reads = [
+            Ask::ReadReviewResume {
+                scope: scope.clone(),
+            },
+            Ask::ReadReviewSince {
+                scope: scope.clone(),
+            },
+            Ask::ReadReviewCommentHistory {
+                scope: scope.clone(),
+            },
+        ];
+        let writes = [
+            Ask::MoveReviewPosition {
+                scope: scope.clone(),
+                guide: "g".into(),
+                based_on: 4,
+                position: position.clone(),
+            },
+            Ask::ConfirmReviewPoint {
+                scope,
+                token: "t".into(),
+            },
+        ];
+        assert!(reads.iter().all(|ask| !ask.mutates()));
+        assert!(writes.iter().all(Ask::mutates));
+        for ask in reads.into_iter().chain(writes) {
+            round_trips(Request::Ask {
+                asked: 1,
+                ask: Box::new(ask),
+            });
+        }
+        for read in [
+            MobileReviewRead::Resume,
+            MobileReviewRead::Since,
+            MobileReviewRead::Comments,
+        ] {
+            let ask = Ask::ReadMobileReview {
+                session: "one".into(),
+                read,
+            };
+            assert!(!ask.mutates());
+            round_trips(Request::Ask {
+                asked: 1,
+                ask: Box::new(ask),
+            });
+        }
+        let resume = ReviewResume {
+            revision: 2,
+            guide: Some("g".into()),
+            state: ResumeState::Continue { position },
+        };
+        let since = ReviewSince {
+            confirmed_at_ms: None,
+            token: "t".into(),
+            files: vec![],
+            unchanged: 0,
+        };
+        let history = CommentHistory {
+            comment: Comment {
+                id: 1,
+                rev: Rev::WorkingCopy,
+                anchor: Anchor {
+                    path: "a".into(),
+                    side: Side::New,
+                    start: 1,
+                    end: 1,
+                },
+                quoted: vec!["x".into()],
+                text: "why".into(),
+                resolved: false,
+                sent: false,
+                author: None,
+                github: None,
+            },
+            freshness: Freshness::Outdated,
+            first_text: "why".into(),
+            before: vec![DiffLine {
+                kind: DiffKind::Added,
+                text: "+x".into(),
+            }],
+            now: SpotNow::Gone,
+        };
+        for answer in [
+            Answer::ReviewResume {
+                resume: Box::new(resume.clone()),
+            },
+            Answer::ReviewPositionMoved {
+                accepted: false,
+                resume: Box::new(resume),
+            },
+            Answer::ReviewSince {
+                since: Box::new(since.clone()),
+            },
+            Answer::ReviewConfirmed {
+                confirmed: true,
+                since: Box::new(since),
+            },
+            Answer::ReviewCommentHistory {
+                comments: vec![history],
+            },
+        ] {
+            round_trips(Event::Answer { asked: 1, answer });
+        }
+    }
+
+    #[test]
     fn readiness_reads_round_trip_without_marking_a_mutation() {
         use crate::{
             Answer, Ask, GateRead, GateStatus, LocalReview, ReadinessRead, UnmergedWorktree,

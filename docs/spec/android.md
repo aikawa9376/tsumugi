@@ -247,6 +247,16 @@ You can delete your comments and preview all unresolved comments together
 before sending them to this session. Delivery keeps the comments and marks
 the versions that were sent.
 
+On a work host that supports [resuming a review](work-protocol.md#resuming-a-review),
+Review offers to continue the guide where the desktop or another device left
+it, shows what changed since the review point you confirmed, and shows each
+comment with the lines around it as they were. Only your own navigation moves
+the shared position, and a stale screen does not overwrite it. Opening Review,
+turning the screen or closing it never moves it, and taking the offer to
+continue, or to go where another device is, only takes you there. Opening a
+file among the changes since your last review confirms nothing; "Reviewed up
+to here" does, and only for the list it was shown with.
+
 ## Agent sign-in
 
 The selected work machine tells the app which Claude Code and Codex profiles are
@@ -1101,6 +1111,21 @@ using the same signing key to begin receiving updates.
 - a guide item shows only its referenced hunks, with whole files available separately
 - comment drafts stay with their change, file, side and line until saved
 - review sending keeps comments and marks only the unchanged versions that were delivered
+- the phone asks to resume a review only of a work host that advertised version 66, and reading the position, the changes since and the comment history writes nothing
+- a move is made by the core from the revision last read, one at a time; the latest navigation made meanwhile follows an accepted move, and a refused one adopts the other device's position and drops it
+- a navigation to a section or item the shown guide does not have is refused before it is sent
+- the core tells the position's state, the files the guide leaves out, the files whose history expired and the comments worth showing, so that the screen derives none of them
+- "Reviewed up to here" sends the token of the changes shown, and a refusal returns the changes as they stand
+- a navigation names the guide's own section index, not the place the section is shown at
+- the offer to continue names the saved place, is not shown where the user already is, and moving to it sends nothing
+- a refused move shows where the other device is and offers to continue there; taking it writes nothing and a later read keeps it only while that position stands
+- a position that is gone shows its reason, the sections and files to review again with the missing ones struck out, and the others open from the list
+- a file the shown guide does not name opens from the list of all files
+- no move is sent before the position was read, or after one whose result is not known until it is read again
+- a work host without positions hides the offer, the changes since and the comment history, whichever answer says so
+- the changes since are listed as added, changed and removed, mark the files the guide does not mention and those whose history expired, and say when nothing was confirmed or nothing changed
+- a refused confirmation shows the list as it stands, and the next confirmation sends that list's token
+- the comment history lists the comments worth showing, or all of them when asked, and shows the lines as they were and as they read now without moving a comment
 - dictation appends the first usable result and preserves the existing draft
 - dictation respects existing whitespace and leaves a draft alone without a result
 - updates are served only to paired clients without consulting the work host

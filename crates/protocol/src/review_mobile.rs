@@ -17,7 +17,19 @@ pub struct ReviewScope {
 pub enum MobileReviewRead {
     Count,
     Overview,
-    File { scope: ReviewScope, path: String },
+    File {
+        scope: ReviewScope,
+        path: String,
+    },
+    /// The shared reading position, answered as `ReviewResume`. Needs
+    /// version 66 advertised, as do the next two.
+    Resume,
+    /// What changed since the confirmed review point, answered as
+    /// `ReviewSince`.
+    Since,
+    /// The comments of the change with their history, answered as
+    /// `ReviewCommentHistory`.
+    Comments,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

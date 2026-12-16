@@ -705,9 +705,43 @@ async fn answer(watched: &Watched, judged: &watch::Sender<Judged>, ask: Ask) -> 
                 .await
                 .map(|marks| Answer::Viewed { marks })
         }
+        Ask::ReadReviewResume { scope } => {
+            crate::review_resume::read_resume(&crate::paths::instance_state(), &scope).await
+        }
+        Ask::MoveReviewPosition {
+            scope,
+            guide,
+            based_on,
+            position,
+        } => {
+            crate::review_resume::move_position(
+                &crate::paths::instance_state(),
+                &scope,
+                guide,
+                based_on,
+                position,
+            )
+            .await
+        }
+        Ask::ReadReviewSince { scope } => {
+            crate::review_resume::read_since(&crate::paths::instance_state(), &scope).await
+        }
+        Ask::ConfirmReviewPoint { scope, token } => {
+            crate::review_resume::confirm(
+                &crate::paths::instance_state(),
+                &scope,
+                &token,
+                tsumugi_model::time::now_ms(),
+                crate::review_since::CAPS,
+            )
+            .await
+        }
+        Ask::ReadReviewCommentHistory { scope } => {
+            crate::review_resume::comment_history(&crate::paths::instance_state(), &scope).await
+        }
         Ask::ChangeReview { worktree, change } => {
-            let (dir, kept) = (crate::paths::instance_state(), worktree.clone());
-            match blocking(move || crate::review_comments::change(&dir, &kept, *change)).await {
+            let dir = crate::paths::instance_state();
+            match crate::review_resume::change_review(&dir, worktree.clone(), *change).await {
                 Ok(comments) => Ok(Answer::Review {
                     comments: crate::review_comments::judge(&worktree, comments).await,
                 }),

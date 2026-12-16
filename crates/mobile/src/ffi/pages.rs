@@ -26,7 +26,7 @@ enum Family {
 
 impl WorkWatch {
     /// What the pages hold of the connection `generation`.
-    fn manage<R>(&self, generation: &str, held: impl FnOnce(&mut Management) -> R) -> R {
+    pub(super) fn manage<R>(&self, generation: &str, held: impl FnOnce(&mut Management) -> R) -> R {
         held(self.management.lock().unwrap().of(generation))
     }
 }

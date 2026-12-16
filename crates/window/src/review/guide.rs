@@ -16,6 +16,8 @@ pub(crate) struct GuideRows {
     pub original: Rc<Vec<DiffLine>>,
     pub indices: Vec<usize>,
     pub jump: Signal<Option<usize>>,
+    /// The file to bring the cursor to within the section jumped to.
+    pub jump_path: Signal<Option<String>>,
     pub active: Signal<Option<usize>>,
     pub onfold: EventHandler<usize>,
 }

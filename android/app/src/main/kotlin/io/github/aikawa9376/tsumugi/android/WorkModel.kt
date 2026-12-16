@@ -1281,6 +1281,17 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
         patch = { source, target, path ->
             reviewRead(source) { phone.reviewPatch(it, source.generation, source.session.session, target, path) }
         },
+        resume = { source -> reviewRead(source) { phone.reviewResume(it, source.generation, source.session.session) } },
+        moveTo = { source, target, to ->
+            reviewRead(source) { phone.reviewMoveTo(it, source.generation, source.session.session, target, to) }
+        },
+        since = { source -> reviewRead(source) { phone.reviewSince(it, source.generation, source.session.session) } },
+        confirm = { source, target, token ->
+            reviewRead(source) { phone.reviewConfirm(it, source.generation, source.session.session, target, token) }
+        },
+        history = { source ->
+            reviewRead(source) { phone.reviewCommentHistory(it, source.generation, source.session.session) }
+        },
         edit = { line, words -> state.update { it.copy(reviewDrafts = it.reviewDrafts.edited(line, words)) } },
         apply = ::applyReview,
     )

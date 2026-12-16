@@ -59,6 +59,7 @@ pub(crate) struct Management {
     generation: String,
     pub skills: SkillsState,
     pub mcp: McpState,
+    pub review: crate::review_resume::ReviewResumeHold,
 }
 
 impl Management {

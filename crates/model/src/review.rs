@@ -199,7 +199,7 @@ fn hunk_start(heading: &str) -> Option<(u32, u32)> {
 }
 
 /// The text of a line of a diff without the mark git puts before it.
-fn shown(line: &DiffLine) -> String {
+pub(crate) fn shown(line: &DiffLine) -> String {
     line.text.chars().skip(1).collect()
 }
 

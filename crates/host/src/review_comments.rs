@@ -145,37 +145,59 @@ pub(crate) fn mark_delivered(
     keep(directory, &kept)
 }
 
-/// `comments`, each judged against its file's diff as it is now.
-pub async fn judge(worktree: &Path, comments: Vec<Comment>) -> Vec<Judged> {
-    let mut files: HashMap<Rev, Vec<FileChange>> = HashMap::new();
-    let mut diffs: HashMap<(Rev, String), Vec<DiffLine>> = HashMap::new();
-    let mut judged = Vec::new();
-    for comment in comments {
-        let rev = comment.rev.clone();
-        if !files.contains_key(&rev) {
-            let read = crate::details::load(Spot::Files(rev.clone()), worktree).await;
+/// The diffs of a worktree's files, each read once.
+pub(crate) struct Diffs<'a> {
+    worktree: &'a Path,
+    files: HashMap<Rev, Vec<FileChange>>,
+    diffs: HashMap<(Rev, String), Vec<DiffLine>>,
+}
+
+impl<'a> Diffs<'a> {
+    pub(crate) fn new(worktree: &'a Path) -> Self {
+        Self {
+            worktree,
+            files: HashMap::new(),
+            diffs: HashMap::new(),
+        }
+    }
+
+    /// The line diff of `path` in `rev` as it reads now; none if the file
+    /// is not in the change or cannot be read.
+    pub(crate) async fn lines(&mut self, rev: &Rev, path: &str) -> &[DiffLine] {
+        if !self.files.contains_key(rev) {
+            let read = crate::details::load(Spot::Files(rev.clone()), self.worktree).await;
             let listed = match read.listing {
                 Ok(Listing::Files(listed)) => listed,
                 _ => Vec::new(),
             };
-            files.insert(rev.clone(), listed);
+            self.files.insert(rev.clone(), listed);
         }
-        let at = (rev.clone(), comment.anchor.path.clone());
-        if !diffs.contains_key(&at) {
-            let lines = match files[&rev].iter().find(|c| c.path == at.1) {
+        let at = (rev.clone(), path.to_owned());
+        if !self.diffs.contains_key(&at) {
+            let lines = match self.files[rev].iter().find(|c| c.path == path) {
                 Some(change) => {
                     let spot = Spot::Lines(rev.clone(), change.clone());
-                    match crate::details::load(spot, worktree).await.listing {
+                    match crate::details::load(spot, self.worktree).await.listing {
                         Ok(Listing::Diff(lines)) => lines,
                         _ => Vec::new(),
                     }
                 }
                 None => Vec::new(),
             };
-            diffs.insert(at.clone(), lines);
+            self.diffs.insert(at.clone(), lines);
         }
+        &self.diffs[&at]
+    }
+}
+
+/// `comments`, each judged against its file's diff as it is now.
+pub async fn judge(worktree: &Path, comments: Vec<Comment>) -> Vec<Judged> {
+    let mut diffs = Diffs::new(worktree);
+    let mut judged = Vec::new();
+    for comment in comments {
+        let lines = diffs.lines(&comment.rev, &comment.anchor.path).await;
         judged.push(Judged {
-            freshness: tsumugi_model::review::judge(&comment, &diffs[&at]),
+            freshness: tsumugi_model::review::judge(&comment, lines),
             comment,
         });
     }

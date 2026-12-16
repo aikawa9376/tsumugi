@@ -3,8 +3,10 @@
 //! written, and the prompt that carries them to an agent.
 
 mod guide;
+mod resume;
 
 pub(crate) use guide::{GuideRows, group as guide_group};
+pub(crate) use resume::ResumePanel;
 
 use std::cell::Cell;
 use std::path::PathBuf;
@@ -744,26 +746,47 @@ pub(crate) fn ReviewRows(
     let guide_sections = guide
         .as_ref()
         .map(|g| (g.jump, g.active, g.sections.clone()));
-    use_effect(use_reactive((&guide_sections,), move |(guide_sections,)| {
-        let Some((mut jump, mut active, sections)) = guide_sections else {
-            return;
-        };
-        let target = *jump.read();
-        let Some(section) = sections.iter().find(|s| Some(s.id) == target) else {
-            return;
-        };
-        jump.set(None);
-        active.set(Some(section.id));
-        let mut pane = pane;
-        pane.write().clear_selection();
-        if !section.range.is_empty() {
-            pane.write().place(section.range.start);
-        }
-        let section = section.id;
-        document::eval(&format!(
-            "requestAnimationFrame(()=>requestAnimationFrame(()=>document.getElementById('guide-{window}-{section}')?.scrollIntoView({{block:'start'}})))"
-        ));
-    }));
+    let jump_path = guide.as_ref().map(|g| g.jump_path);
+    use_effect(use_reactive(
+        (&guide_sections, &lines),
+        move |(guide_sections, lines)| {
+            let Some((mut jump, mut active, sections)) = guide_sections else {
+                return;
+            };
+            let target = *jump.read();
+            let Some(section) = sections.iter().find(|s| Some(s.id) == target) else {
+                return;
+            };
+            jump.set(None);
+            active.set(Some(section.id));
+            let mut pane = pane;
+            pane.write().clear_selection();
+            if !section.range.is_empty() {
+                pane.write().place(section.range.start);
+            }
+            // A file named is where the cursor goes within the section.
+            let file = jump_path
+                .and_then(|mut path| path.write().take())
+                .and_then(|path| {
+                    section.range.clone().find(|&at| {
+                        lines
+                            .get(at)
+                            .is_some_and(|l| l.kind == DiffKind::File && l.text == path)
+                    })
+                });
+            if let Some(at) = file {
+                pane.write().place(at);
+                document::eval(&format!(
+                    "requestAnimationFrame(()=>requestAnimationFrame(()=>document.querySelector('#review-{window} .rv-cursor')?.scrollIntoView({{block:'start'}})))"
+                ));
+                return;
+            }
+            let section = section.id;
+            document::eval(&format!(
+                "requestAnimationFrame(()=>requestAnimationFrame(()=>document.getElementById('guide-{window}-{section}')?.scrollIntoView({{block:'start'}})))"
+            ));
+        },
+    ));
     use_effect(use_reactive(
         (&lines, &path, &guide_sections),
         move |(lines, path, guide_sections)| {

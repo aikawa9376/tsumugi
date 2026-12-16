@@ -413,10 +413,52 @@ pub fn update(state: &mut ViewState, msg: Msg) -> Vec<Effect> {
             rev,
             request,
             result,
+        } => crate::ai::guide_read(state, environment, worktree, rev, request, result),
+        Msg::ReviewResumeAnswered {
+            environment,
+            worktree,
+            rev,
+            result,
+        } => crate::review_resume::answered(state, environment, worktree, rev, result),
+        Msg::MoveReviewPosition {
+            environment,
+            worktree,
+            rev,
+            position,
+        } => crate::review_resume::moved(state, environment, worktree, rev, position),
+        Msg::GoToReview {
+            environment,
+            worktree,
+            rev,
+            position,
+        } => crate::review_resume::go_to(state, environment, worktree, rev, position),
+        Msg::ContinueReview {
+            environment,
+            worktree,
+            rev,
+        } => crate::review_resume::continue_at(state, environment, worktree, rev),
+        Msg::ReviewJumped {
+            environment,
+            worktree,
+            rev,
         } => {
-            crate::ai::guide_read(state, environment, worktree, rev, request, result);
+            crate::review_resume::jumped(state, environment, worktree, rev);
             Vec::new()
         }
+        Msg::ShowReviewChanges {
+            environment,
+            worktree,
+            rev,
+            open,
+        } => {
+            crate::review_resume::show_changes(state, environment, worktree, rev, open);
+            Vec::new()
+        }
+        Msg::ConfirmReviewPoint {
+            environment,
+            worktree,
+            rev,
+        } => crate::review_resume::confirm(state, environment, worktree, rev),
         Msg::CommitRefused {
             environment,
             worktree,

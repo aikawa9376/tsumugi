@@ -688,9 +688,10 @@ private fun SelectableText(text: String, monospace: Boolean = false) {
 }
 
 @Composable
-internal fun Caption(text: String) {
+internal fun Caption(text: String, modifier: Modifier = Modifier) {
     Text(
         text,
+        modifier,
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )

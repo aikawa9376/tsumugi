@@ -3,6 +3,7 @@
 use tsumugi_model::review::{Anchor, Change, NewComment, Viewed};
 use tsumugi_protocol::{MobileReviewRead, REVIEW_MOBILE, ReviewScope};
 
+use super::manage::{self, Sent};
 use super::*;
 use crate::review::{self, ReviewAction, ReviewPatch, ReviewSnapshot};
 
@@ -10,6 +11,28 @@ const READ_REVIEW: Duration = Duration::from_secs(30);
 
 pub(super) fn supported(version: Version) -> bool {
     version >= REVIEW_MOBILE
+}
+
+/// The resume asks need the work host to have advertised version 66 as well
+/// as negotiated it, which is also why a host without it is sent none.
+pub(super) fn resume_supported(hello: &Hello, version: Version) -> bool {
+    supported(version) && hello.supports_review_resume(version)
+}
+
+/// One of the resume asks: the three reads go as they are, the move and the
+/// confirmation stamped so that a reconnect cannot apply them twice. Nothing
+/// is sent to a host that did not advertise 66.
+pub(crate) async fn resume(
+    remote: &Remote,
+    identity: &RemoteInfo,
+    ask: Ask,
+    still_current: impl FnOnce() -> bool,
+) -> Sent {
+    if ask.mutates() {
+        manage::stamped(remote, identity, ask, resume_supported, still_current).await
+    } else {
+        manage::plain(remote, identity, ask, resume_supported, still_current).await
+    }
 }
 
 async fn connection(remote: &Remote, identity: &RemoteInfo) -> Result<Work, LinkError> {
