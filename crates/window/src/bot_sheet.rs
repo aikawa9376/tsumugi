@@ -469,7 +469,7 @@ fn Sheet(asked: tsumugi_core::overlay::BotSheet) -> Element {
                                         " {found.label}"
                                     }
                                     if let Some(row) = connectors.iter().find(|row| row.id == found.id) {
-                                        span { class: "connector-state", "{sign_in_state(row)}" }
+                                        span { class: "connector-state {sign_in_state(row).1}", "{sign_in_state(row).0}" }
                                         Button { onclick: sign_in(row), disabled: busy(),
                                             "{sign_in_label(row)}"
                                         }
@@ -538,7 +538,7 @@ fn Sheet(asked: tsumugi_core::overlay::BotSheet) -> Element {
                             div { class: "local-issue schedule", key: "{schedule.id}",
                                 div { class: "schedule-head",
                                     span { class: "local-issue-title", "{schedule.name} ({mode.word()})" }
-                                    span { class: "local-issue-state {crate::schedules::state(schedule)}", "{crate::schedules::state(schedule)}" }
+                                    span { class: "local-issue-state {crate::schedules::state(schedule).1}", "{crate::schedules::state(schedule).0}" }
                                 }
                                 {crate::schedules::timing(schedule, now)}
                             }
@@ -562,15 +562,10 @@ fn Sheet(asked: tsumugi_core::overlay::BotSheet) -> Element {
     }
 }
 
-/// How a connector's sign-in stands, in a word for its row.
-fn sign_in_state(row: &BotConnector) -> &'static str {
-    if row.signed_in {
-        "Signed in"
-    } else if row.client {
-        "Not signed in"
-    } else {
-        "No client"
-    }
+/// How a connector's sign-in stands: the word for its row and its class.
+fn sign_in_state(row: &BotConnector) -> (&'static str, &'static str) {
+    let (word, tone) = tsumugi_core::tone::connector(row.client, row.signed_in);
+    (word, tone.class())
 }
 
 /// What the button that signs a connector in says: signing in again when it
@@ -715,9 +710,9 @@ mod tests {
             signed_in,
             sign_in: String::new(),
         };
-        assert_eq!(sign_in_state(&row(false, false)), "No client");
-        assert_eq!(sign_in_state(&row(true, false)), "Not signed in");
-        assert_eq!(sign_in_state(&row(true, true)), "Signed in");
+        assert_eq!(sign_in_state(&row(false, false)), ("no client", "idle"));
+        assert_eq!(sign_in_state(&row(true, false)), ("not signed in", "wait"));
+        assert_eq!(sign_in_state(&row(true, true)), ("signed in", "done"));
         assert_eq!(sign_in_label(&row(true, false)), "Sign in…");
         assert_eq!(sign_in_label(&row(true, true)), "Sign in again…");
     }

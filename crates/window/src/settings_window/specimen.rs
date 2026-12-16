@@ -54,7 +54,7 @@ pub(super) fn Specimen(placed: Placed) -> Element {
                 div { class: "readiness-row",
                     span { class: "state-glyph done", IconView { icon: Icon::Check, size: 14 } }
                     span { class: "readiness-label", "Gate" }
-                    span { class: "readiness-value", "Passed" }
+                    span { class: "readiness-value", "passed" }
                 }
             }
         },
@@ -407,7 +407,7 @@ fn timeline() -> Element {
         (
             "done",
             "●",
-            "Completed",
+            "completed",
             "Find where the login times out",
             0,
             "100.00%",
@@ -416,7 +416,7 @@ fn timeline() -> Element {
         (
             "run",
             "◐",
-            "In progress",
+            "in progress",
             "Write the retry test",
             0,
             "50.00%",
@@ -425,7 +425,7 @@ fn timeline() -> Element {
         (
             "idle",
             "○",
-            "Not started",
+            "not started",
             "Document the retry",
             1,
             "0.00%",
@@ -438,7 +438,7 @@ fn timeline() -> Element {
                 div { class: "timeline-tree-head",
                     IconView { icon: Icon::ChevronDown, size: 12 }
                     span { class: "list-row-name timeline-tree-title", "Retry the login on timeout" }
-                    span { class: "state-badge run", "In progress" }
+                    span { class: "state-badge run", "in progress" }
                 }
                 div { class: "timeline-tree-bar",
                     {stack_bar("", &[("done", 62.5), ("run", 25.0), ("idle", 12.5)])}
@@ -721,7 +721,6 @@ fn environment() -> Element {
         div { class: "environment-card",
             div { class: "environment-card-head",
                 div { class: "environment-card-title",
-                    span { class: "standing-dot ok", "aria-hidden": "true" }
                     IconView { icon: Icon::Server, size: 14 }
                     span { class: "environment-card-name", "build-box" }
                 }
@@ -873,7 +872,7 @@ fn github() -> Element {
             div { class: "details-block",
                 div { class: "details-facts",
                     span { class: "details-facts-key", "State" }
-                    span { class: "details-facts-value", span { class: "state-badge run", "Open" } }
+                    span { class: "details-facts-value", span { class: "state-badge run", "open" } }
                     span { class: "details-facts-key", "Branch" }
                     span { class: "details-facts-value github-card-mono", "fix-login-timeout → main" }
                     span { class: "details-facts-key", "Changes" }

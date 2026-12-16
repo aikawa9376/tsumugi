@@ -9,13 +9,13 @@ use crate::viewers::Github;
 
 pub fn stage_label(stage: PullStage) -> &'static str {
     match stage {
-        PullStage::Open => "Open",
-        PullStage::Draft => "Draft",
-        PullStage::ReviewRequested => "Review requested",
-        PullStage::ChangesRequested => "Changes requested",
-        PullStage::Approved => "Approved",
-        PullStage::Merged => "Merged",
-        PullStage::Closed => "Closed",
+        PullStage::Open => "open",
+        PullStage::Draft => "draft",
+        PullStage::ReviewRequested => "review requested",
+        PullStage::ChangesRequested => "changes requested",
+        PullStage::Approved => "approved",
+        PullStage::Merged => "merged",
+        PullStage::Closed => "closed",
     }
 }
 
@@ -741,6 +741,34 @@ mod tests {
         assert_eq!(
             ask(Write::Draft { draft: true }).0,
             "Convert PR #7 to a draft?"
+        );
+    }
+
+    #[test]
+    fn a_stage_is_said_in_lowercase_like_every_state_word() {
+        let words: Vec<_> = [
+            PullStage::Open,
+            PullStage::Draft,
+            PullStage::ReviewRequested,
+            PullStage::ChangesRequested,
+            PullStage::Approved,
+            PullStage::Merged,
+            PullStage::Closed,
+        ]
+        .into_iter()
+        .map(stage_label)
+        .collect();
+        assert_eq!(
+            words,
+            [
+                "open",
+                "draft",
+                "review requested",
+                "changes requested",
+                "approved",
+                "merged",
+                "closed"
+            ]
         );
     }
 }

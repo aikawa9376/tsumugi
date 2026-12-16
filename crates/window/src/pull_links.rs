@@ -86,7 +86,7 @@ fn PullLink(
 }
 
 fn pull_label(pull: &LinkedPull) -> String {
-    let stage = pull.stage.map_or("Unavailable", stage_label);
+    let stage = pull.stage.map_or("unavailable", stage_label);
     let last_known = if pull.stale && pull.stage.is_some() {
         " (last known)"
     } else {
@@ -120,9 +120,9 @@ mod tests {
     #[test]
     fn a_link_names_its_repository_and_marks_stale_stages_as_last_known() {
         let mut pull = pull();
-        assert_eq!(pull_label(&pull), "org/repo#7 · Merged (last known)");
+        assert_eq!(pull_label(&pull), "org/repo#7 · merged (last known)");
         pull.stage = None;
-        assert_eq!(pull_label(&pull), "org/repo#7 · Unavailable");
+        assert_eq!(pull_label(&pull), "org/repo#7 · unavailable");
     }
 
     #[test]

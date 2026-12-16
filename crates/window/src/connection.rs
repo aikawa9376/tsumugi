@@ -94,9 +94,9 @@ impl Note {
 
     pub(crate) fn class(self) -> &'static str {
         match self {
-            Note::Connecting | Note::Reconnecting => "busy",
+            Note::Connecting | Note::Reconnecting => "run",
             Note::Offline { .. } | Note::Incompatible => "fail",
-            Note::ReadOnly => "quiet",
+            Note::ReadOnly => "idle",
             Note::SendUnconfirmed => "wait",
         }
     }
@@ -700,6 +700,16 @@ mod tests {
         assert_eq!(Mark::Connected.class(), None);
         assert_eq!(Mark::Reaching.class(), Some("busy"));
         assert_eq!(Mark::Stopped.class(), Some("fail"));
+    }
+
+    #[test]
+    fn what_a_heading_says_is_drawn_in_the_tone_of_its_state() {
+        assert_eq!(Note::Connecting.class(), "run");
+        assert_eq!(Note::Reconnecting.class(), "run");
+        assert_eq!(Note::Offline { age_ms: None }.class(), "fail");
+        assert_eq!(Note::Incompatible.class(), "fail");
+        assert_eq!(Note::SendUnconfirmed.class(), "wait");
+        assert_eq!(Note::ReadOnly.class(), "idle");
     }
 
     #[test]

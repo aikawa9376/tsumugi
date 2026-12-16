@@ -27,7 +27,8 @@ runs. Saving a local issue never gives it a schedule, and a schedule never
 starts anything by itself while it is paused. Changing a schedule's cadence or
 time zone allows its times from that moment on, as enabling does.
 
-Each schedule shows whether it is enabled, when it is next due, and how the
+Each schedule shows whether it is enabled or paused, in the tones of
+[state tones](sessions.md#state-tones), when it is next due, and how the
 last time it was due ended. They are shown in the Local Issues sheet and, from
 a terminal, by `tsumugi schedule`. An issue a schedule queued says so.
 

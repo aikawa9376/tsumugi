@@ -44,22 +44,17 @@ pub fn thread_fragment(slug: &str, thread: &Thread, now_ms: u64) -> String {
             )
         })
         .collect();
-    let stage = thread.pull_stage();
-    let state = match stage {
-        Some(PullStage::ReviewRequested) => "gh-state-review-requested",
-        Some(PullStage::ChangesRequested) => "gh-state-changes-requested",
-        _ => state_class(&thread.state),
-    };
+    let stage = thread
+        .pull_stage()
+        .unwrap_or_else(|| stage_of(&thread.state));
+    let state = tsumugi_core::tone::pull_stage(stage).class();
     let mut out = format!(
         "<header class=\"gh-head\"><h1 class=\"gh-title\">{title} <span class=\"gh-number\">#{number}</span></h1>\
          <div class=\"gh-meta\"><span class=\"gh-state {state}\">{state_word}</span>{did} · {opened}\
          <span class=\"gh-number\">{slug}</span></div>",
         title = escape(&item.title),
         number = item.number,
-        state_word = stage.map_or_else(
-            || state_word(&thread.state),
-            tsumugi_core::pull_change::stage_label,
-        ),
+        state_word = tsumugi_core::pull_change::stage_label(stage),
         opened = when(&item.created_at),
         slug = escape(slug),
     );
@@ -360,21 +355,14 @@ fn reference(name: &str) -> String {
     format!("<span class=\"gh-ref\">{}</span>", escape(name))
 }
 
-fn state_class(state: &str) -> &'static str {
+/// How far an issue or a pull request got, as GitHub's state word says,
+/// when its thread names no stage of review.
+fn stage_of(state: &str) -> PullStage {
     match state {
-        "draft" => "gh-state-draft",
-        "closed" => "gh-state-closed",
-        "merged" => "gh-state-merged",
-        _ => "gh-state-open",
-    }
-}
-
-fn state_word(state: &str) -> &'static str {
-    match state {
-        "draft" => "Draft",
-        "closed" => "Closed",
-        "merged" => "Merged",
-        _ => "Open",
+        "draft" => PullStage::Draft,
+        "closed" => PullStage::Closed,
+        "merged" => PullStage::Merged,
+        _ => PullStage::Open,
     }
 }
 
@@ -406,7 +394,7 @@ mod tests {
             ..Default::default()
         };
         let page = thread_fragment("owner/repo", &thread, 0);
-        assert!(page.contains(">Approved</span>"));
+        assert!(page.contains(">approved</span>"));
         assert!(page.contains(">Checks"));
     }
 
@@ -471,7 +459,7 @@ mod tests {
     fn a_pull_request_heads_with_its_title_state_and_branches_then_a_card_for_each_post() {
         let page = thread_fragment("o/r", &thread(), NOW);
         assert!(page.contains("Fix &lt;the&gt; parser <span class=\"gh-number\">#7</span>"));
-        assert!(page.contains("gh-state-open\">Open"));
+        assert!(page.contains("gh-state run\">open"));
         assert!(page.contains("<b>@alice</b> wants to merge <span class=\"gh-ref\">fix</span> into <span class=\"gh-ref\">main</span>"));
         assert!(page.contains("2 days ago"));
         assert!(

@@ -123,7 +123,7 @@ fn ScheduleRow(
     busy: bool,
     mutate: EventHandler<(Ask, bool)>,
 ) -> Element {
-    let state = state(&schedule);
+    let (state, tone) = state(&schedule);
     let (toggle_id, run_id, delete_id) = (
         schedule.id.clone(),
         schedule.id.clone(),
@@ -134,7 +134,7 @@ fn ScheduleRow(
         div { class: "local-issue schedule",
             div { class: "schedule-head",
                 span { class: "local-issue-title", "{schedule.name}" }
-                span { class: "local-issue-state {state}", "{state}" }
+                span { class: "local-issue-state {tone}", "{state}" }
             }
             div { class: "local-issue-directory",
                 "{schedule.cadence.describe()} · {schedule.timezone} · {place}"
@@ -170,12 +170,10 @@ fn target_label(schedule: &Schedule, projects: &[tsumugi_model::project::Project
     }
 }
 
-pub(crate) fn state(schedule: &Schedule) -> &'static str {
-    if schedule.enabled {
-        "enabled"
-    } else {
-        "paused"
-    }
+/// A schedule's state: its word and the class it is drawn in.
+pub(crate) fn state(schedule: &Schedule) -> (&'static str, &'static str) {
+    let (word, tone) = tsumugi_core::tone::schedule(schedule.enabled);
+    (word, tone.class())
 }
 
 pub(crate) fn timing(schedule: &Schedule, now: u64) -> Element {
@@ -183,20 +181,25 @@ pub(crate) fn timing(schedule: &Schedule, now: u64) -> Element {
         .next_ms
         .map(|ms| time::until(ms.saturating_sub(now)));
     let last = schedule.last.as_ref().map(|run| {
-        format!(
-            "{} · {}{}",
+        (
             time::ago(now.saturating_sub(run.due_ms)),
             run.outcome.word().replace('_', " "),
+            tsumugi_core::tone::run_outcome(run.outcome).class(),
             run.note
                 .as_ref()
                 .map(|n| format!(" · {n}"))
-                .unwrap_or_default()
+                .unwrap_or_default(),
         )
     });
     let held = schedule.held_ms.map(|ms| time::ago(now.saturating_sub(ms)));
     rsx! {
         if let Some(next) = next { div { class: "schedule-next", "Next {next}" } }
-        if let Some(last) = last { div { class: "schedule-last", "Last {last}" } }
+        if let Some((ago, outcome, tone, note)) = last {
+            div { class: "schedule-last", "Last {ago} · "
+                span { class: "tone-text {tone}", "{outcome}" }
+                "{note}"
+            }
+        }
         if let Some(held) = held { div { class: "schedule-last", "Tick held since {held}" } }
     }
 }
