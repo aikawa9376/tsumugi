@@ -98,22 +98,6 @@ fn refusal(answer: Answer) -> McpRefused {
     }
 }
 
-fn fingerprint_of(list: &McpServerList, id: &str) -> String {
-    list.servers
-        .iter()
-        .find(|view| view.server.id == id)
-        .unwrap()
-        .fingerprint
-        .clone()
-}
-
-fn reviewed(list: &McpServerList, id: &str) -> McpReviewed {
-    McpReviewed {
-        id: id.into(),
-        fingerprint: fingerprint_of(list, id),
-    }
-}
-
 /// Save `edits`, confirming whatever is asked.
 fn save_confirmed(dir: &Path, edits: Vec<McpServerEdit>) -> McpServerList {
     let revision = current(dir).revision;
