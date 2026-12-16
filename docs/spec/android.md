@@ -355,8 +355,33 @@ Chat** available. The phone reports reservations and asks before ending a chat
 that waits for the user. If the switch answer is lost, the phone checks the
 Home Chat standing before reporting what is known.
 
-Connector and memory tidy switches apply immediately. Connector sign-in
-takes place on the work machine. **Save** applies the bot's basic fields.
+Connector and memory tidy switches apply immediately. **Save** applies the
+bot's basic fields.
+
+### Signing a bot in to a connector
+
+The editor's Connectors section signs a bot in to a connector the way the
+desktop does ([signing in](bots.md#signing-in)): a row says **Signed in**,
+**Not signed in** or **No client**, and offers **Sign in…** (**Sign in again…**
+and **Sign out** once signed in). The dialog shows the redirect address with
+a **Copy** button, the service's registration page and hint, and asks for a
+Client ID and Client Secret unless a client is kept, which is used unless
+**Replace** is chosen.
+
+**Sign in with browser** opens the service in the phone's browser. While the
+dialog is open the app listens for the redirect on the phone's own loopback
+port 47293 and finishes by itself; where the port is taken, or the browser
+cannot reach it, the address the browser ended on is pasted into the field
+the dialog always shows. The work machine takes the code, and the row
+reloads. The service's refusal, an unusable address or a send the connection
+dropped before it was confirmed is shown in the dialog and is never a sign-in.
+
+The secret is held only while it is typed: it leaves the screen and the app's
+state when the sign-in starts or is cancelled, and is never saved, logged or
+shown. The dialog does not survive a change of connection. A work host that
+does not advertise protocol 59 is told so in the Connectors section, shows
+the states as before and offers no button; signing in is then done on the
+work machine.
 
 ## Issues and tasks
 
@@ -880,6 +905,14 @@ using the same signing key to begin receiving updates.
 - a lost save keeps the draft and a repeated save still checks the original values
 - a lost switch answer prompts a read of Home Chat standing and sends no second switch
 - the phone lists each bot's role by its name, and none for a bot without one or with a role it does not know
+- a work host that does not advertise protocol 59 is not sent the sign-in asks and its connector rows offer no button
+- a connector row says signed in, not signed in or no client, and offers the buttons of that state
+- the client is sent before the login begins only when it is new or replaced, and the secret leaves the dialog state as it starts
+- a pasted address needs a web address with a code, and one the service refused on ends the attempt with its words
+- a redirect caught on the loopback port finishes the login, and one of another login is not taken
+- a busy loopback port leaves the paste field to finish the sign-in, and the port is freed when the wait ends
+- a finish that fails or is not confirmed is never a sign-in, and a pasted address that fails leaves the wait for another
+- a sign-in step is not sent over a connection that changed
 - the phone lists issues and tasks with their numbers, grouped under their project or directory
 - a group that holds no issue yet can take one, an archived project cannot
 - the folders kept in a project's folder, its tasks' and its bots' homes, make no group of their own

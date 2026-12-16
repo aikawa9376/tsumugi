@@ -24,6 +24,7 @@ import io.github.aikawa9376.tsumugi.core.AgentLoginProgress
 import io.github.aikawa9376.tsumugi.core.Board
 import io.github.aikawa9376.tsumugi.core.BotAction
 import io.github.aikawa9376.tsumugi.core.BotEditOutcome
+import io.github.aikawa9376.tsumugi.core.ConnectorLoginOutcome
 import io.github.aikawa9376.tsumugi.core.BotProject
 import io.github.aikawa9376.tsumugi.core.QuestionChoice
 import io.github.aikawa9376.tsumugi.core.DiscoveredMachine
@@ -692,7 +693,35 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
         switch = ::switchBotChat,
         checkSwitch = ::checkBotSwitch,
         clearSwitch = ::clearBotSwitch,
+        signIn = ConnectorSignInActions(
+            keepClient = { source, connector, id, secret ->
+                loginStep(source) { phone.setBotConnectorClient(it, source.generation, source.key.address, connector, id, secret) }
+            },
+            start = { source, connector ->
+                readBotEditor(source) { phone.startBotConnectorLogin(it, source.generation, source.key.address, connector) }
+            },
+            finish = { source, connector, redirected ->
+                loginStep(source) { phone.finishBotConnectorLogin(it, source.generation, source.key.address, connector, redirected) }
+            },
+            signOut = { source, connector ->
+                loginStep(source) { phone.signOutBotConnector(it, source.generation, source.key.address, connector) }
+            },
+        ),
     )
+
+    /**
+     * One step of a connector sign-in. A confirmation that arrives after the connection was replaced is not
+     * reported as success, and a send the connection dropped is a failure, not a success.
+     */
+    private suspend fun loginStep(source: BotEditorSource, send: (WorkWatch) -> ConnectorLoginOutcome): ConnectorLoginOutcome {
+        val watch = botWatch(source) ?: return ConnectorLoginOutcome.Failed("The connection changed before sending.")
+        val outcome = withContext(Dispatchers.IO) {
+            runCatching { send(watch) }
+                .getOrElse { ConnectorLoginOutcome.Failed(it.message ?: "The work machine did not confirm it.") }
+        }
+        return if (botWatch(source) === watch) outcome
+        else ConnectorLoginOutcome.Failed("The connection changed. Reload the connectors to see whether it went through.")
+    }
 
     private fun botWatch(source: BotEditorSource): WorkWatch? {
         val screen = state.value

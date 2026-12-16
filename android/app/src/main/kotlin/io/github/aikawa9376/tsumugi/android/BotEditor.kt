@@ -40,6 +40,7 @@ import io.github.aikawa9376.tsumugi.core.BotAddress
 import io.github.aikawa9376.tsumugi.core.BotChoices
 import io.github.aikawa9376.tsumugi.core.BotConnectorState
 import io.github.aikawa9376.tsumugi.core.BotEditOutcome
+import io.github.aikawa9376.tsumugi.core.ConnectorLoginOutcome
 import io.github.aikawa9376.tsumugi.core.BotFields
 import io.github.aikawa9376.tsumugi.core.BotTidyState
 import io.github.aikawa9376.tsumugi.core.Standing
@@ -82,7 +83,11 @@ internal class BotEditorActions(
     val switch: (BotEditorSource, Boolean) -> Unit,
     val checkSwitch: (BotEditorSource) -> Unit,
     val clearSwitch: (BotEditorKey) -> Unit,
+    val signIn: ConnectorSignInActions,
 )
+
+/** The connector a sign-in dialog is open for, on the connection it was opened on. */
+internal data class SignInTarget(val source: BotEditorSource, val connector: BotConnectorState)
 
 internal fun Screen.botSource(key: BotEditorKey): BotEditorSource? {
     if (standing != Standing.Live || machine != key.machine) return null
@@ -113,6 +118,8 @@ internal fun BotEditor(
     var busy by remember(target) { mutableStateOf(false) }
     var reload by remember(target) { mutableStateOf(0) }
     var offerSwitch by remember(target) { mutableStateOf(false) }
+    var signInFor by remember(target) { mutableStateOf<SignInTarget?>(null) }
+    val signInRules = remember { SignInRules() }
     val scope = rememberCoroutineScope()
 
     LaunchedEffect(source, reload) {
@@ -140,6 +147,10 @@ internal fun BotEditor(
                 onFailure = { if (detailsError == null) detailsError = it.message },
             )
         }
+    }
+    // A sign-in belongs to the connection it began on: a replaced one ends it, secret and listener with it.
+    LaunchedEffect(source) {
+        if (signInFor?.source != source) signInFor = null
     }
     LaunchedEffect(source, switching.outcome) {
         if (source != null && switching.outcome is BotEditOutcome.Unknown && switching.checked != source) {
@@ -195,6 +206,26 @@ internal fun BotEditor(
                         reload += 1
                     }
                     else -> problem = "The work machine did not confirm the settings change."
+                }
+            } finally {
+                busy = false
+            }
+        }
+    }
+    val loginSupported = choices?.connectorLogin == true
+    val signOut: (BotConnectorState) -> Unit = signOut@{ connector ->
+        if (source == null || busy || switching.sending || !loginSupported) return@signOut
+        busy = true
+        problem = null
+        note = null
+        scope.launch {
+            try {
+                when (val result = actions.signIn.signOut(source, connector.id)) {
+                    ConnectorLoginOutcome.Done -> {
+                        note = "Signed out of ${connector.label}."
+                        reload += 1
+                    }
+                    is ConnectorLoginOutcome.Failed -> problem = result.why
                 }
             } finally {
                 busy = false
@@ -298,15 +329,31 @@ internal fun BotEditor(
 
             HorizontalDivider()
             SectionHeading("Connectors")
-            Text("Changes apply immediately. Sign in on the work machine.")
+            Text(connectorsNote(choices))
             connectors?.forEach { connector ->
+                val row = connectorRowUi(connector, loginSupported)
                 BotToggle(
                     label = connector.label,
-                    detail = if (connector.signedIn) "Signed in" else "Signed out",
+                    detail = row.detail,
                     checked = connector.enabled,
                     enabled = enabled,
                     onChange = { update(BotAction.Connector(connector.id, it)) },
                 )
+                if (row.actions.isNotEmpty()) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        for (action in row.actions) {
+                            TextButton(
+                                enabled = source != null && !busy && !switching.sending,
+                                onClick = {
+                                    when (action) {
+                                        ConnectorAction.SignOut -> signOut(connector)
+                                        else -> source?.let { signInFor = SignInTarget(it, connector) }
+                                    }
+                                },
+                            ) { Text(connectorActionLabel(action)) }
+                        }
+                    }
+                }
             }
 
             HorizontalDivider()
@@ -323,6 +370,19 @@ internal fun BotEditor(
                 TextButton(onClick = { reload += 1 }, enabled = source != null && !busy) { Text("Reload settings") }
             }
         }
+    }
+    signInFor?.takeIf { it.source == source && loginSupported }?.let { open ->
+        ConnectorSignInDialog(
+            connector = open.connector,
+            steps = remember(open) { actions.signIn.steps(open.source, open.connector.id) },
+            rules = signInRules,
+            onSigned = {
+                note = "Signed in to ${open.connector.label}."
+                reload += 1
+                signInFor = null
+            },
+            onClose = { signInFor = null },
+        )
     }
     if (offerSwitch) {
         AlertDialog(

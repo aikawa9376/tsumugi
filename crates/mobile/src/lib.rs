@@ -5,6 +5,7 @@
 mod agent_login;
 mod bots;
 mod catch_up;
+mod connector_login;
 pub mod consumption;
 pub mod conversation;
 mod ffi;
@@ -25,6 +26,7 @@ pub mod usage;
 
 pub use agent_login::*;
 pub use bots::*;
+pub use connector_login::*;
 pub use ffi::*;
 pub use readiness::*;
 pub use settings::*;
