@@ -42,7 +42,7 @@ where
     F: FnOnce(Remote, RemoteInfo) -> Fut,
     Fut: std::future::Future<Output = Outcome>,
 {
-    through_gateway_asks(version, expected_asks, true, act).await
+    through_gateway_asks(version, expected_asks, true, false, act).await
 }
 
 pub(super) async fn through_gateway_reads_at<F, Fut, T>(
@@ -54,7 +54,7 @@ where
     F: FnOnce(Remote, RemoteInfo) -> Fut,
     Fut: std::future::Future<Output = T>,
 {
-    through_gateway_asks(version, expected_asks, false, act).await
+    through_gateway_asks(version, expected_asks, false, false, act).await
 }
 
 pub(super) async fn through_gateway_mutations_at<F, Fut, T>(
@@ -66,13 +66,28 @@ where
     F: FnOnce(Remote, RemoteInfo) -> Fut,
     Fut: std::future::Future<Output = T>,
 {
-    through_gateway_asks(version, expected_asks, true, act).await
+    through_gateway_asks(version, expected_asks, true, false, act).await
+}
+
+/// The same, but the work host goes away on the last stamped ask without
+/// answering it, as a connection lost on the way does.
+pub(super) async fn through_gateway_hanging_up_at<F, Fut>(
+    version: Version,
+    expected_asks: Vec<(Ask, Answer)>,
+    act: F,
+) -> Outcome
+where
+    F: FnOnce(Remote, RemoteInfo) -> Fut,
+    Fut: std::future::Future<Output = Outcome>,
+{
+    through_gateway_asks(version, expected_asks, true, true, act).await
 }
 
 async fn through_gateway_asks<F, Fut, T>(
     version: Version,
     expected_asks: Vec<(Ask, Answer)>,
     mutation: bool,
+    hang_up: bool,
     act: F,
 ) -> T
 where
@@ -147,7 +162,8 @@ where
                 .unwrap();
         }
         let mut stamps = BTreeSet::new();
-        for (expected, result) in expected_asks {
+        let last = expected_asks.len().saturating_sub(1);
+        for (at, (expected, result)) in expected_asks.into_iter().enumerate() {
             let Request::Ask { asked, ask } = decode(read.next().await.unwrap().unwrap()).unwrap()
             else {
                 panic!("expected an ask");
@@ -177,6 +193,9 @@ where
                 assert!(!ask.mutates());
                 result
             };
+            if hang_up && at == last {
+                return;
+            }
             write
                 .write_all(encode(&Event::Answer { asked, answer }).as_bytes())
                 .await

@@ -1229,6 +1229,7 @@ impl Phone {
                                         shown.work(),
                                         shown.reads_linked_pulls,
                                         shown.reads_pull_feedback,
+                                        shown.can_edit_predecessors,
                                     );
                                     let usage = usage::accounts(shown.work());
                                     let session_account =
@@ -2194,6 +2195,40 @@ impl Phone {
             &route.identity,
             &id,
             priority,
+            || {
+                watch
+                    .route_for_order(&generation, &id)
+                    .is_some_and(|live| Arc::ptr_eq(&live, &route))
+            },
+        ));
+        mark_bridge(&mut outcome, &route);
+        outcome.into()
+    }
+
+    /// Replace the issues a listed issue follows with `after`, ids, checked
+    /// against `expected_after`, the ids the person was looking at, through the
+    /// view the user acted on. Both come from a [`crate::issues::PredecessorDraft`].
+    /// The work host refuses it, saving nothing, when the list was changed
+    /// elsewhere meanwhile, or would make a cycle. Called off the main thread.
+    pub fn set_predecessors(
+        &self,
+        watch: Arc<WorkWatch>,
+        generation: String,
+        id: String,
+        after: Vec<String>,
+        expected_after: Vec<String>,
+    ) -> IssueOutcome {
+        let Some(route) = watch.route_for_order(&generation, &id) else {
+            return IssueOutcome::NotSaved {
+                why: "the issue is no longer listed, or the connection changed".into(),
+            };
+        };
+        let mut outcome = self.runtime.block_on(link::set_predecessors(
+            &route.remote,
+            &route.identity,
+            &id,
+            after,
+            expected_after,
             || {
                 watch
                     .route_for_order(&generation, &id)

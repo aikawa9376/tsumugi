@@ -8,8 +8,8 @@ use tsumugi_net::Remote;
 use tsumugi_protocol::{Ask, ISSUE_DONE, ISSUE_HIDE, RemoteInfo, Request};
 
 use super::{
-    apply, check_current, check_files, keep_files, keep_image, not_sent, open_mutation, stamp,
-    unknown,
+    apply, check_current, check_files, keep_files, keep_image, not_sent, open_mutation,
+    open_mutation_hello, stamp, unknown,
 };
 use crate::issues::{IssueMove, IssuePriority};
 use crate::reply::{Outcome, settled};
@@ -187,6 +187,52 @@ pub async fn order_issue(
                 priority: Some(Priority::from(priority)),
                 after: None,
                 expected_after: None,
+            }),
+        };
+        check_current(still_current)?;
+        apply(&mut work, stamp(identity, epoch), request)
+            .await
+            .map_err(unknown)
+    }
+    .await;
+    match applied {
+        Ok(status) => settled(status),
+        Err(outcome) => outcome,
+    }
+}
+
+/// Replace the issues the issue `id` follows with `after`, ids, leaving its
+/// priority as it is: `priority` is none, which the work host reads as no
+/// change. `expected_after` is the ids the person was looking at, which the work
+/// host compares as a set with its own list and refuses the save on a
+/// difference, saving nothing, with the reason `Refused` carries. An empty
+/// `after` frees the issue. A work host that does not advertise
+/// [`tsumugi_protocol::ISSUE_AFTER_EDIT`] would ignore `expected_after` and save unchecked, so
+/// it is not asked. An answer that did not come back is `Unknown`, never
+/// `Sent`; asking again with the same lists is safe, and is refused as changed
+/// elsewhere when the first was saved after all.
+pub async fn set_predecessors(
+    remote: &Remote,
+    identity: &RemoteInfo,
+    id: &str,
+    after: Vec<String>,
+    expected_after: Vec<String>,
+    still_current: impl FnOnce() -> bool,
+) -> Outcome {
+    let applied = async {
+        let (mut work, epoch, hello) = open_mutation_hello(remote, identity).await?;
+        if !hello.supports_issue_after_edit(work.version) {
+            return Err(not_sent(
+                "the work machine is too old to edit predecessors; update it",
+            ));
+        }
+        let request = Request::Ask {
+            asked: 1,
+            ask: Box::new(Ask::OrderLocalIssue {
+                id: id.into(),
+                priority: None,
+                after: Some(after),
+                expected_after: Some(expected_after),
             }),
         };
         check_current(still_current)?;
