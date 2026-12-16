@@ -32,8 +32,13 @@ the connectors' servers use are refused.
 Secret values are write-only. A save may carry a new value, which crosses the
 connection once, like a password field, and is kept in the private file;
 nothing the work host answers, tells, logs or prints holds one, so a client
-sees only names and whether a value is set. The host resolves them only inside
-its own process, when it launches a session.
+sees only names and whether a value is set. Tsumugi resolves them only inside
+its own processes. A session's launch holds no value: the agent is given a
+local server that is `tsumugi` run with the server's name, which reads the
+definition when the agent starts it, runs the command or bridges the remote
+server with the headers, and ends with the agent. Only Claude, Codex and
+OpenCode, which take servers in the launch, are given them; for the others
+Tsumugi says that they are not.
 
 A client changes the list as it read it: a save names the revision it was
 made from, and one that is stale is refused with the list as it is now.
@@ -64,6 +69,12 @@ Changes apply to sessions started afterwards, not to running ones.
   keys for many servers are typed in a form, and a terminal step per key
   would make the page unusable. Write-only values keep the same promise that
   nothing returns a secret.
+- **Put the values in the agent's launch.** Arguments and environment of a
+  launch are visible to every process of the user and reach logs, so a secret
+  is resolved in the process the agent starts instead.
+- **Write the other agents' own files to reach them.** Cursor's and
+  Antigravity's servers come only from files Tsumugi would then own; they are
+  left without the servers until an agent takes them in a launch.
 - **Leave the confirmation to the window.** Another client, or a window with
   a bug, would then enable a command that runs on the work machine with one
   call.

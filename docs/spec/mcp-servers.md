@@ -54,13 +54,14 @@ user asks, never at start or on a timer.
 
 The user can ask what MCP servers their other tools already have, to add them
 here. The work host reads, and never writes, the files of Claude Code, Codex,
-Cursor and OpenCode in the home of the work host's user and of the
-profiles', and in the repositories it knows. Each find says where it was found,
+Cursor, OpenCode and Antigravity in the home of the work host's user and of
+the profiles', and in the repositories it knows; a link in a repository is not
+followed. Each find says where it was found,
 how it is reached, the names of its headers and environment variables, whether
 the file disables it, and whether a server of the same name is kept here. No
-value is read into the answer: a command line and an address are shown as the
-file has them without credentials or query, and an environment or header
-entry is only a name. Tsumugi's own entries, and those that run its wrapper,
+value is read into the answer: an address has no credentials or query, a
+command line has what looks like a secret in it hidden, and an environment or
+header entry is only a name. Tsumugi's own entries, and those that run its wrapper,
 are left out. A file that cannot be read or understood is named with a note
 and the rest goes on. Finding adds nothing.
 

@@ -176,8 +176,7 @@ fn a_server_that_answers_is_reachable_with_its_name_version_and_tool_count_only(
 #[test]
 fn each_trouble_is_the_status_the_user_is_told() {
     let probe = |trouble: Trouble, server: McpServer| {
-        let mut replies = Vec::new();
-        replies.push(Err(trouble));
+        let replies = vec![Err(trouble)];
         probed_with(
             server,
             Some(SECRET),
