@@ -20,6 +20,9 @@ use tsumugi_protocol::{
 
 pub(crate) mod registry;
 
+#[cfg(test)]
+pub(crate) mod fixture;
+
 /// The folder the work host keeps its MCP servers in.
 pub(crate) fn root() -> PathBuf {
     crate::paths::data_dir().join("mcp")
@@ -363,14 +366,12 @@ pub(crate) fn save(
 /// A server a session is launched with, its secrets resolved. Only the host's
 /// launch has one, and it prints no value.
 #[derive(Clone, PartialEq, Eq)]
-#[allow(dead_code)]
 pub(crate) struct ResolvedServer {
     pub name: String,
     pub transport: ResolvedTransport,
 }
 
 #[derive(Clone, PartialEq, Eq)]
-#[allow(dead_code)]
 pub(crate) enum ResolvedTransport {
     Remote {
         url: String,
@@ -383,9 +384,20 @@ pub(crate) enum ResolvedTransport {
     },
 }
 
-#[allow(dead_code)]
 fn names(pairs: &[(String, String)]) -> Vec<&str> {
     pairs.iter().map(|(name, _)| name.as_str()).collect()
+}
+
+impl ResolvedTransport {
+    /// The values a text of this server's must not show: every header and
+    /// environment value, however it was given.
+    pub(crate) fn values(&self) -> Vec<&str> {
+        let pairs = match self {
+            Self::Remote { headers, .. } => headers,
+            Self::Stdio { env, .. } => env,
+        };
+        pairs.iter().map(|(_, value)| value.as_str()).collect()
+    }
 }
 
 impl std::fmt::Debug for ResolvedTransport {
@@ -417,15 +429,104 @@ impl std::fmt::Debug for ResolvedServer {
     }
 }
 
+/// Why a kept server cannot be started. No text of it holds a value.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Unrunnable {
+    NotFound,
+    Disabled,
+    /// What it is now is not what the user confirmed.
+    NotReviewed,
+    Invalid(String),
+    /// The secrets of the definition that have no value.
+    MissingSecret(Vec<String>),
+}
+
+impl std::fmt::Display for Unrunnable {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::NotFound => f.write_str("no such server is kept"),
+            Self::Disabled => f.write_str("the server is disabled"),
+            Self::NotReviewed => {
+                f.write_str("the server is not confirmed as it is: review it in Tsumugi")
+            }
+            Self::Invalid(why) => write!(f, "the definition is not valid: {why}"),
+            Self::MissingSecret(names) => {
+                write!(f, "no value is kept for the secret {}", names.join(", "))
+            }
+        }
+    }
+}
+
+/// How a kept server is asked for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Key<'a> {
+    Name(&'a str),
+    Id(&'a str),
+}
+
+/// `server` as a launch is given it, if it can be started: enabled, confirmed
+/// at the fingerprint it has now, valid and with every secret held.
+fn resolve(
+    held: &Held,
+    server: &McpServer,
+    environment: &dyn Fn(&str) -> Option<String>,
+) -> Result<ResolvedServer, Unrunnable> {
+    if !server.enabled {
+        return Err(Unrunnable::Disabled);
+    }
+    if server.reviewed.as_deref() != Some(fingerprint(server).as_str()) {
+        return Err(Unrunnable::NotReviewed);
+    }
+    // A file written by hand is checked as a save is.
+    let problems = mcp::problems(server);
+    if !problems.is_empty() {
+        return Err(Unrunnable::Invalid(problems.join("; ")));
+    }
+    let kept = held.secrets.get(&server.id);
+    let mut missing = Vec::new();
+    let mut resolve = |entries: &[McpEntry]| -> Vec<(String, String)> {
+        entries
+            .iter()
+            .filter_map(|entry| {
+                let value = match &entry.value {
+                    McpValue::Plain { value } => Some(value.clone()),
+                    McpValue::Secret => kept.and_then(|v| v.get(&entry.name)).cloned(),
+                    McpValue::Inherit => environment(&entry.name),
+                };
+                if value.is_none() && entry.value == McpValue::Secret {
+                    missing.push(entry.name.clone());
+                }
+                value.map(|value| (entry.name.clone(), value))
+            })
+            .collect()
+    };
+    let transport = match &server.transport {
+        McpTransport::Remote { url, headers } => ResolvedTransport::Remote {
+            url: url.clone(),
+            headers: resolve(headers),
+        },
+        McpTransport::Stdio { command, args, env } => ResolvedTransport::Stdio {
+            command: command.clone(),
+            args: args.clone(),
+            env: resolve(env),
+        },
+    };
+    if !missing.is_empty() {
+        return Err(Unrunnable::MissingSecret(missing));
+    }
+    Ok(ResolvedServer {
+        name: server.name.clone(),
+        transport,
+    })
+}
+
 /// The servers a new session of `agent` is launched with: enabled, confirmed
 /// at the fingerprint they have now, and given to the agent. Secrets come from
 /// the private file and inherited variables from this process's environment.
-#[allow(dead_code)]
 pub(crate) fn enabled_for(agent: Agent) -> Vec<ResolvedServer> {
     enabled_in(&root(), agent, &|name| std::env::var(name).ok())
 }
 
-#[allow(dead_code)]
 fn enabled_in(
     dir: &Path,
     agent: Agent,
@@ -444,56 +545,53 @@ fn enabled_in(
     let mut taken = BTreeSet::new();
     let mut out = Vec::new();
     for server in &held.servers {
-        let wanted = server.enabled
-            && (server.agents.is_empty() || server.agents.contains(&agent))
-            && server.reviewed.as_deref() == Some(fingerprint(server).as_str());
-        if !wanted {
+        if !(server.enabled && (server.agents.is_empty() || server.agents.contains(&agent))) {
             continue;
         }
-        // A file written by hand is checked as a save is.
-        if !mcp::problems(server).is_empty() || !taken.insert(server.name.as_str()) {
-            tracing::warn!(name = %server.name, "an MCP server is not valid; it is left out");
-            continue;
+        match resolve(&held, server, environment) {
+            Ok(resolved) if taken.insert(server.name.as_str()) => out.push(resolved),
+            Ok(_) => {
+                tracing::warn!(name = %server.name, "an MCP server name is used twice; it is left out");
+            }
+            Err(Unrunnable::MissingSecret(missing)) => {
+                tracing::warn!(name = %server.name, ?missing, "an MCP server lacks a secret; it is left out");
+            }
+            // Not confirmed as it is, or not valid: nothing to say of what the
+            // user did not confirm beyond that it is left out.
+            Err(why) => {
+                tracing::warn!(name = %server.name, %why, "an MCP server is not valid; it is left out");
+            }
         }
-        let kept = held.secrets.get(&server.id);
-        let mut missing = Vec::new();
-        let mut resolve = |entries: &[McpEntry]| -> Vec<(String, String)> {
-            entries
-                .iter()
-                .filter_map(|entry| {
-                    let value = match &entry.value {
-                        McpValue::Plain { value } => Some(value.clone()),
-                        McpValue::Secret => kept.and_then(|v| v.get(&entry.name)).cloned(),
-                        McpValue::Inherit => environment(&entry.name),
-                    };
-                    if value.is_none() && entry.value == McpValue::Secret {
-                        missing.push(entry.name.clone());
-                    }
-                    value.map(|value| (entry.name.clone(), value))
-                })
-                .collect()
-        };
-        let transport = match &server.transport {
-            McpTransport::Remote { url, headers } => ResolvedTransport::Remote {
-                url: url.clone(),
-                headers: resolve(headers),
-            },
-            McpTransport::Stdio { command, args, env } => ResolvedTransport::Stdio {
-                command: command.clone(),
-                args: args.clone(),
-                env: resolve(env),
-            },
-        };
-        if !missing.is_empty() {
-            tracing::warn!(name = %server.name, ?missing, "an MCP server lacks a secret; it is left out");
-            continue;
-        }
-        out.push(ResolvedServer {
-            name: server.name.clone(),
-            transport,
-        });
     }
     out
+}
+
+/// The kept server `key` names, as a launch would be given it, or why it
+/// cannot be started.
+pub(crate) fn resolved(key: Key) -> Result<ResolvedServer, Unrunnable> {
+    resolved_in(&root(), key, &|name| std::env::var(name).ok())
+}
+
+pub(crate) fn resolved_in(
+    dir: &Path,
+    key: Key,
+    environment: &dyn Fn(&str) -> Option<String>,
+) -> Result<ResolvedServer, Unrunnable> {
+    if !servers_file(dir).exists() {
+        return Err(Unrunnable::NotFound);
+    }
+    let held = locked(dir, false)
+        .and_then(|_lock| load(dir))
+        .map_err(|_| Unrunnable::Invalid("the definitions cannot be read".into()))?;
+    let server = held
+        .servers
+        .iter()
+        .find(|server| match key {
+            Key::Name(name) => server.name == name,
+            Key::Id(id) => server.id == id,
+        })
+        .ok_or(Unrunnable::NotFound)?;
+    resolve(&held, server, environment)
 }
 
 /// Answer one of the asks for the user's MCP servers.

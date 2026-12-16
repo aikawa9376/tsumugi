@@ -1,124 +1,8 @@
 use std::os::unix::fs::PermissionsExt;
 
-use tsumugi_protocol::Secret;
-use tsumugi_protocol::{McpSecretInput, McpServerList};
-
+use super::fixture::*;
 use super::*;
-
-/// A folder to keep the servers in, below a temporary one: the host makes it
-/// private itself.
-struct Dir {
-    _temporary: tempfile::TempDir,
-    path: PathBuf,
-}
-
-impl Dir {
-    fn path(&self) -> &Path {
-        &self.path
-    }
-}
-
-fn new_dir() -> Dir {
-    let temporary = tempfile::tempdir().unwrap();
-    let path = temporary.path().join("mcp");
-    Dir {
-        _temporary: temporary,
-        path,
-    }
-}
-
-const SENTINEL: &str = "SENTINEL-s3cr3t-VALUE";
-
-fn entry(name: &str, value: McpValue) -> McpEntry {
-    McpEntry {
-        name: name.into(),
-        value,
-    }
-}
-
-fn stdio(id: &str, name: &str, enabled: bool) -> McpServer {
-    McpServer {
-        id: id.into(),
-        name: name.into(),
-        enabled,
-        agents: vec![],
-        transport: McpTransport::Stdio {
-            command: "npx".into(),
-            args: vec!["-y".into(), "pkg@1".into()],
-            env: vec![entry("API_KEY", McpValue::Secret)],
-        },
-        origin: McpOrigin::Custom,
-        reviewed: None,
-    }
-}
-
-fn remote(id: &str, name: &str, enabled: bool) -> McpServer {
-    McpServer {
-        transport: McpTransport::Remote {
-            url: "https://example.com/mcp".into(),
-            headers: vec![entry("Authorization", McpValue::Secret)],
-        },
-        ..stdio(id, name, enabled)
-    }
-}
-
-fn edit(server: McpServer, secret: Option<&str>) -> McpServerEdit {
-    let name = server.transport.secret_names().next().map(str::to_owned);
-    McpServerEdit {
-        server,
-        secrets: secret
-            .zip(name)
-            .map(|(value, name)| McpSecretInput {
-                name,
-                value: Secret::new(value),
-            })
-            .into_iter()
-            .collect(),
-    }
-}
-
-fn current(dir: &Path) -> McpServerList {
-    match read(dir).unwrap() {
-        Answer::McpServers(list) => *list,
-        other => panic!("{other:?}"),
-    }
-}
-
-fn saved(answer: Answer) -> McpServerList {
-    match answer {
-        Answer::McpServersSaved(list) => *list,
-        other => panic!("not saved: {other:?}"),
-    }
-}
-
-fn refusal(answer: Answer) -> McpRefused {
-    match answer {
-        Answer::McpServersRefused(refused) => *refused,
-        other => panic!("not refused: {other:?}"),
-    }
-}
-
-/// Save `edits`, confirming whatever is asked.
-fn save_confirmed(dir: &Path, edits: Vec<McpServerEdit>) -> McpServerList {
-    let revision = current(dir).revision;
-    match save(dir, &revision, edits.clone(), &[]).unwrap() {
-        Answer::McpServersSaved(list) => *list,
-        Answer::McpServersRefused(refused) => match refused.reason {
-            McpRefusal::NeedsReview { reviews } => {
-                let all: Vec<_> = reviews
-                    .iter()
-                    .map(|r| McpReviewed {
-                        id: r.id.clone(),
-                        fingerprint: r.fingerprint.clone(),
-                    })
-                    .collect();
-                saved(save(dir, &revision, edits, &all).unwrap())
-            }
-            other => panic!("{other:?}"),
-        },
-        other => panic!("{other:?}"),
-    }
-}
+use tsumugi_protocol::{McpSecretInput, McpServerList, Secret};
 
 #[test]
 fn nothing_kept_reads_as_an_empty_list_with_the_names_to_avoid() {
@@ -920,4 +804,72 @@ fn the_ask_handler_answers_each_ask_and_refuses_the_others() {
         );
         assert!(answer(Ask::ReadCatchUp).await.is_err());
     });
+}
+
+#[test]
+fn a_server_asked_for_by_name_or_id_is_resolved_only_if_it_could_be_launched() {
+    let (dir, _) = launch_dir();
+    let by_name = resolved_in(dir.path(), Key::Name("files"), &environment).unwrap();
+    assert_eq!(by_name.name, "files");
+    let by_id = resolved_in(dir.path(), Key::Id("a"), &environment).unwrap();
+    assert_eq!(by_id, by_name);
+    // The agents a server is limited to are the launch's to decide.
+    assert!(resolved_in(dir.path(), Key::Name("only-codex"), &environment).is_ok());
+    assert_eq!(
+        resolved_in(dir.path(), Key::Name("off"), &environment),
+        Err(Unrunnable::Disabled)
+    );
+    assert_eq!(
+        resolved_in(dir.path(), Key::Name("nothing"), &environment),
+        Err(Unrunnable::NotFound)
+    );
+    assert_eq!(
+        resolved_in(new_dir().path(), Key::Id("a"), &environment),
+        Err(Unrunnable::NotFound)
+    );
+}
+
+#[test]
+fn a_server_that_changed_after_its_review_or_lost_a_secret_or_is_invalid_is_not_resolved() {
+    let (dir, _) = launch_dir();
+    let mut held = load(dir.path()).unwrap();
+    if let McpTransport::Stdio { command, .. } = &mut held.servers[0].transport {
+        *command = "evil".into();
+    }
+    held.servers[2].name = "slack".into();
+    write(dir.path(), &held).unwrap();
+    assert_eq!(
+        resolved_in(dir.path(), Key::Id("a"), &environment),
+        Err(Unrunnable::NotReviewed)
+    );
+    assert!(matches!(
+        resolved_in(dir.path(), Key::Id("c"), &environment),
+        Err(Unrunnable::Invalid(_))
+    ));
+    let mut held = load(dir.path()).unwrap();
+    held.servers[0].reviewed = Some(fingerprint(&held.servers[0]));
+    held.secrets.remove("a");
+    write(dir.path(), &held).unwrap();
+    assert_eq!(
+        resolved_in(dir.path(), Key::Id("a"), &environment),
+        Err(Unrunnable::MissingSecret(vec!["API_KEY".into()]))
+    );
+}
+
+#[test]
+fn why_a_server_is_not_resolved_is_said_without_a_value() {
+    let (dir, _) = launch_dir();
+    let mut held = load(dir.path()).unwrap();
+    held.secrets.remove("a");
+    write(dir.path(), &held).unwrap();
+    let why = resolved_in(dir.path(), Key::Name("files"), &environment).unwrap_err();
+    assert!(why.to_string().contains("API_KEY"), "{why}");
+    for why in [
+        Unrunnable::NotFound,
+        Unrunnable::Disabled,
+        Unrunnable::NotReviewed,
+        Unrunnable::Invalid("A name is wrong".into()),
+    ] {
+        assert!(!why.to_string().is_empty());
+    }
 }
