@@ -349,6 +349,32 @@ read again on its own while the app is away or the user is on another screen;
 what it shows is the console's own size, so the window's view is never
 changed. A work machine too old for either says so and sends nothing.
 
+**Pause.** While a session works, the input field is empty and nothing is
+attached, the send button's place holds **Pause** instead. Tapping it sends the
+agent's stop key once; the button shows that it is sending, and a check for a
+moment once it was sent. Typing one character brings the send button back, so
+stopping a turn and queueing a message share the one place. The button is not
+offered for an idle session, for an agent with no key that only stops a turn,
+while the phone is disconnected, or for a work machine too old for it. When the
+pause did not go through, the line above the input field says whether it never
+reached the work machine, was refused or is unconfirmed, and the app never
+sends it again by itself.
+
+**Console.** The session's details sheet has a **Console** row that opens the
+terminal's screen full size, in a small monospace type that scrolls sideways
+and up and down instead of wrapping, with the colours and styles the console
+draws. It reads when it opens, when **Refresh** is tapped and every few seconds
+while it stays open and the app is in front; leaving the view or the app stops
+it at once. When the phone is disconnected or the read failed, the last screen
+stays, dimmed and marked **Out of date** with the reason; with nothing read yet
+the reason alone is shown. A work machine too old for it greys the row and says
+so.
+
+Under the screen, **Esc**, **↑**, **↓**, **Tab** and **Enter** send that key,
+and **Ctrl+C** sends it only after a confirmation that says it can end the
+agent. One batch of keys is sent at a time, the screen is read again right
+after, and keys whose delivery is unconfirmed are never sent again by the app.
+
 ### Editing attached images
 
 Tap an image in a message or issue draft to open its annotation editor. Draw
@@ -1355,3 +1381,12 @@ using the same signing key to begin receiving updates.
 - a read answering after the screen left or the connection changed settles its own attempt and never leaves the screen reading for ever
 - a work machine that needs an update is told so and is not read again by the interval
 - the counts line says Ready to merge only for current data with no blocker or warning and every check that applies read
+
+- the send button's place holds Pause only while the session works, the field is empty, nothing is attached, the connection is live and the work machine takes the ask
+- typing, an attachment, an idle session, an agent without a stop key, a lost connection and an old work machine each keep the send button
+- a pause is asked once at a time, a failed one says whether it never reached the work machine, was refused or is unconfirmed, and what it said is forgotten once the session cannot be paused
+- the console view is read only while the view is shown, the app is in front and the connection is live, and a Refresh reads at once
+- keys from the console view go only while it can be read, one batch at a time, and the screen is read again right after those sent or unconfirmed
+- Ctrl+C is sent only after a confirmation, and an unconfirmed key is never sent again by the app
+- a screen that cannot be refreshed stays shown as out of date with the reason, and a view with no screen says why none can be read
+- a span without colours takes the console's own, and an inverse span swaps its colours
