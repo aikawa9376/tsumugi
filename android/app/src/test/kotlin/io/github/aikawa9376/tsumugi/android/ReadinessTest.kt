@@ -52,7 +52,7 @@ class ReadinessTest {
         ReadinessView.LastKnown(snapshot, snapshot.readAtMs, why, refreshing = false)
 
     private fun issue(folder: String?) =
-        IssueEntry(1uL, "id1", "Task", "", "open", "open", "normal", emptyList(), null, null, null, emptyList(), folder)
+        IssueEntry(1uL, "id1", "Task", "", "open", "open", "normal", emptyList(), emptyList(), emptyList(), null, null, null, emptyList(), folder)
 
     // --- entry points
 

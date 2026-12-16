@@ -140,6 +140,7 @@ internal fun App(
                     discard = model::discardIssue,
                     hide = model::hideIssue,
                     move = model::moveIssue,
+                    setPredecessors = model::setPredecessors,
                     pickImage = { slot, source ->
                         screen.machine?.let { pickImage(ImageTarget.Issue(slot.key(it)), source) }
                     },
