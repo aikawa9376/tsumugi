@@ -25,6 +25,7 @@ use crate::work_host::tsumugi_program;
 use crate::{compose, daemon, held, pasted, programs, sessions, settings};
 
 mod clone;
+mod console;
 mod logins;
 mod mobile_readiness;
 mod permission;
@@ -391,6 +392,9 @@ async fn answer(watched: &Watched, judged: &watch::Sender<Judged>, ask: Ask) -> 
             request,
             answer,
         } => permission::answer_permission(&session, agent, wait, request, answer).await,
+        Ask::InterruptSession { session } => console::interrupt_session(&session).await,
+        Ask::ReadSessionScreen { session } => console::read_screen(&session).await,
+        Ask::SendSessionKeys { session, keys } => console::send_keys(&session, &keys).await,
         Ask::StartSession(start) => start_session(watched, *start).await,
         Ask::ReadPullRequestComments { pull } => {
             crate::pull_request_comments::read(watched, pull).await
