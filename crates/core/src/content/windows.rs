@@ -689,6 +689,7 @@ pub(crate) fn open_row(
                 attached: Vec::new(),
                 editing: None,
                 edit_attached: Vec::new(),
+                trail: Vec::new(),
             });
             return Vec::new();
         }

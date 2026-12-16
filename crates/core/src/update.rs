@@ -95,6 +95,10 @@ pub fn update(state: &mut ViewState, msg: Msg) -> Vec<Effect> {
         Msg::LocalIssueShow(environment, id) => {
             crate::local_issues::show_issue(state, environment, id)
         }
+        Msg::LocalIssueVisit(environment, id) => {
+            crate::local_issues::visit_issue(state, environment, id)
+        }
+        Msg::LocalIssueBack => crate::local_issues::back(state),
         Msg::NewTaskClose => {
             crate::form_drafts::put_away_task(state);
             Vec::new()

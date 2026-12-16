@@ -89,3 +89,26 @@
 .bulk-issue-body p, .bulk-issue-results { margin: 0; }
 .bulk-issue-results { padding-left: 20px; }
 .bulk-issue-bots .bulk-issue-options { margin-top: 4px; }
+
+/* The dependency tree and the edit of what an issue follows, in its details. */
+.dependencies { display: flex; flex-direction: column; gap: 6px; margin: 10px 0 0; padding-top: 8px; border-top: 1px solid var(--line); }
+.dependencies-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.dependencies-title { margin: 0; font-size: var(--ui-font-small); color: var(--text-2); font-weight: 500; }
+.dependency-toggle { flex: none; width: 18px; padding: 0; border: 0; background: none; color: var(--text-3); cursor: pointer; font: inherit; }
+.dependency-toggle.placeholder { cursor: default; }
+.dependency-section-head { display: flex; align-items: baseline; gap: 4px; width: auto; color: var(--text-2); font-size: var(--ui-font-small); text-align: left; }
+.dependency-caret { width: 18px; color: var(--text-3); }
+.dependency-rows, .dependency-children { display: flex; flex-direction: column; gap: 2px; }
+.dependency-children { margin-left: 14px; padding-left: 6px; border-left: 1px solid var(--line); }
+.dependency-line { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
+.dependency-link { display: flex; flex: 1; align-items: baseline; gap: 6px; min-width: 0; padding: 1px 2px; border: 0; background: none; color: inherit; font: inherit; text-align: left; }
+button.dependency-link { cursor: pointer; }
+button.dependency-link:hover:not(:disabled) .local-issue-title, button.dependency-link:focus-visible .local-issue-title { text-decoration: underline; }
+.dependency-blocking { flex: none; color: var(--wait); font-size: var(--ui-font-caption); }
+.predecessor-editor { display: flex; flex-direction: column; gap: 8px; padding: 8px; border: 1px solid var(--line-strong); border-radius: 6px; }
+.predecessor-chosen, .predecessor-candidates, .predecessor-summary { display: flex; flex-direction: column; gap: 2px; }
+.predecessor-chip { display: flex; align-items: baseline; gap: 6px; padding: 2px 6px; border: 1px solid var(--line); border-radius: 6px; }
+.predecessor-candidates { max-height: 22vh; overflow-y: auto; }
+.predecessor-change.added { color: var(--done); }
+.predecessor-change.removed { color: var(--fail); }
+.dependency-back { justify-content: flex-start; }

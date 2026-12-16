@@ -132,6 +132,9 @@ pub struct LocalIssues {
     /// What is attached to that edit, named below the description once it is
     /// saved. It is not kept when the edit ends.
     pub edit_attached: Vec<std::path::PathBuf>,
+    /// The issues the details were on before this one, the latest last: the
+    /// way back after following a row of the dependency tree.
+    pub trail: Vec<String>,
 }
 
 impl LocalIssues {
