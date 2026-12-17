@@ -5,7 +5,7 @@
 use std::path::Path;
 
 use tsumugi_model::StartPoint;
-use tsumugi_model::repository::{Branch, Compared, Comparison, Head, Operation, Standing};
+use tsumugi_model::repository::{Branch, Compared, Comparison, Head, Operation, Rev, Standing};
 
 use crate::Error;
 use crate::git::{UNQUOTED, git, parse_name_status};
@@ -98,6 +98,12 @@ pub(crate) fn base_key(branch: &str) -> String {
     format!("branch.{branch}.tsumugiBase")
 }
 
+/// The configuration key that keeps what the worktree on `branch` was made
+/// from, apart from the base chosen, which clearing goes back to.
+pub(crate) fn origin_key(branch: &str) -> String {
+    format!("branch.{branch}.tsumugiOriginBase")
+}
+
 /// Whether `rev` names a commit of the repository.
 pub(crate) async fn resolves(path: &Path, rev: &str) -> bool {
     if rev.starts_with('-') {
@@ -107,6 +113,25 @@ pub(crate) async fn resolves(path: &Path, rev: &str) -> bool {
     git(path, &["rev-parse", "--verify", "--quiet", &commit])
         .await
         .is_ok()
+}
+
+/// Where the worktree on `branch` was made from, when Tsumugi recorded it
+/// and it is still there.
+async fn made_from(path: &Path, branch: &str) -> Option<String> {
+    let key = origin_key(branch);
+    let origin = git(path, &["config", "--get", &key]).await.ok()?;
+    let origin = origin.trim();
+    (!origin.is_empty() && resolves(path, origin).await).then(|| origin.to_string())
+}
+
+/// The branch the main checkout has checked out, which the worktree on
+/// `branch` is merged into.
+async fn main_branch(path: &Path, branch: Option<&str>) -> Option<String> {
+    let primary = crate::worktree::primary(path).await.ok()?;
+    let Head::Branch(name) = head(&primary).await.ok()? else {
+        return None;
+    };
+    (Some(name.as_str()) != branch && resolves(path, &name).await).then_some(name)
 }
 
 /// The base to compare with when none was chosen: the remote's default
@@ -136,6 +161,27 @@ async fn found_base(path: &Path) -> Option<String> {
     None
 }
 
+/// The base of the worktree at `path`: the one chosen, else where it was made
+/// from, else the branch the main checkout has, else the one found.
+pub(crate) async fn base_ref(path: &Path) -> Option<String> {
+    let branch = match head(path).await {
+        Ok(Head::Branch(name)) => Some(name),
+        _ => None,
+    };
+    if let Some(name) = &branch {
+        if let Some(base) = chosen(path, name).await {
+            return Some(base);
+        }
+        if let Some(base) = made_from(path, name).await {
+            return Some(base);
+        }
+    }
+    if let Some(base) = main_branch(path, branch.as_deref()).await {
+        return Some(base);
+    }
+    found_base(path).await
+}
+
 fn empty(status: Compared, base: Option<String>) -> Comparison {
     Comparison {
         status,
@@ -162,14 +208,14 @@ fn totals(numstat: &str) -> (usize, usize) {
     })
 }
 
-/// How the branch checked out compares with `base`, or with the base found
-/// when none is given: what it committed since it parted from it, and how many
+/// How the branch checked out compares with `base`, or with the base the
+/// worktree has when none is given ([`base_ref`]): what it committed since it parted from it, and how many
 /// commits each has that the other lacks. Nothing in the worktree is read,
 /// so what is only edited is not counted.
 pub async fn compare(path: &Path, base: Option<&str>) -> Comparison {
     let base = match base {
         Some(base) => Some(base.to_string()),
-        None => found_base(path).await,
+        None => base_ref(path).await,
     };
     let Some(base) = base else {
         return empty(
@@ -273,11 +319,41 @@ async fn read(path: &Path, base: &str, merge_base: &str) -> Result<Comparison, E
     })
 }
 
-/// How the worktree stands against its branch's base, or nothing where the
-/// branch cannot be compared.
-pub async fn standing(path: &Path) -> Option<Standing> {
+/// Whether `path` is the main checkout, where `.git` is the repository itself
+/// and not a worktree's file in it.
+pub(crate) async fn is_main(path: &Path) -> bool {
+    let Ok(dirs) = git(
+        path,
+        &[
+            "rev-parse",
+            "--path-format=absolute",
+            "--git-dir",
+            "--git-common-dir",
+        ],
+    )
+    .await
+    else {
+        return false;
+    };
+    let mut dirs = dirs.lines();
+    matches!((dirs.next(), dirs.next()), (Some(own), Some(common)) if own == common)
+}
+
+/// The branch of the worktree, or nothing where it is to be read as its
+/// uncommitted changes alone: the main checkout with no base chosen, which
+/// has no base to be ahead of.
+async fn based(path: &Path) -> Option<Branch> {
     let branch = branch(path).await.ok()?;
-    let comparison = branch.comparison;
+    if branch.chosen.is_none() && is_main(path).await {
+        return None;
+    }
+    Some(branch)
+}
+
+/// How the worktree stands against its branch's base, or nothing where the
+/// branch cannot be compared or is the main checkout with no base chosen.
+pub async fn standing(path: &Path) -> Option<Standing> {
+    let comparison = based(path).await?.comparison;
     let merge_base = comparison.merge_base?;
     let numstat = git(
         path,
@@ -302,6 +378,48 @@ pub async fn standing(path: &Path) -> Option<Standing> {
     })
 }
 
+/// The change a worktree is read as by default, and what to call it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Basis {
+    pub rev: Rev,
+    /// The base it is read against, none for the uncommitted changes alone.
+    pub base: Option<String>,
+}
+
+impl Basis {
+    /// What is not committed, whatever the base.
+    pub fn uncommitted() -> Self {
+        Self {
+            rev: Rev::WorkingCopy,
+            base: None,
+        }
+    }
+
+    /// What to call the change: `vs <base>`, or `uncommitted`.
+    pub fn label(&self) -> String {
+        match &self.base {
+            Some(base) => format!("vs {base}"),
+            None => "uncommitted".into(),
+        }
+    }
+}
+
+/// The change every reader of the worktree at `path` takes by default: the
+/// worktree against the commit it parted from its base at, or its
+/// uncommitted changes alone where it has no base to compare with.
+pub async fn basis(path: &Path) -> Basis {
+    let Some(comparison) = based(path).await.map(|branch| branch.comparison) else {
+        return Basis::uncommitted();
+    };
+    match comparison.merge_base {
+        Some(merge_base) => Basis {
+            rev: Rev::Base(merge_base),
+            base: comparison.base,
+        },
+        None => Basis::uncommitted(),
+    }
+}
+
 /// Where the branch of the worktree stands.
 pub async fn branch(path: &Path) -> Result<Branch, Error> {
     let head = head(path).await?;
@@ -321,7 +439,7 @@ pub async fn branch(path: &Path) -> Result<Branch, Error> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use tsumugi_model::repository::Change;
+    use tsumugi_model::repository::{Change, Rev};
 
     fn git_in(dir: &Path, args: &[&str]) {
         let out = std::process::Command::new("git")
@@ -478,6 +596,8 @@ mod tests {
     #[tokio::test]
     async fn a_worktree_stands_against_its_base_with_what_is_only_edited_counted() {
         let dir = diverged();
+        // The checkout is the main one, which has a base only when it is chosen.
+        git_in(dir.path(), &["config", &base_key("feature"), "main"]);
         std::fs::write(dir.path().join("a.txt"), "1\n2\n3\n4\n").unwrap();
         let stood = standing(dir.path()).await.unwrap();
         let parted = git(dir.path(), &["rev-parse", "main~1"]).await.unwrap();
@@ -662,6 +782,215 @@ mod tests {
             .unwrap();
         assert!(!pick.status.success());
         assert_eq!(operation(dir.path()).await, Some(Operation::CherryPick));
+    }
+
+    /// A linked worktree of `primary` on the new branch `name`, made from
+    /// `from`, beside a directory that is kept while the returned guard lives.
+    fn linked(primary: &Path, name: &str, from: &str) -> (tempfile::TempDir, std::path::PathBuf) {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(name);
+        git_in(
+            primary,
+            &[
+                "worktree",
+                "add",
+                "-q",
+                "-b",
+                name,
+                path.to_str().unwrap(),
+                from,
+            ],
+        );
+        (dir, path)
+    }
+
+    fn rev(dir: &Path, what: &str) -> String {
+        let out = std::process::Command::new("git")
+            .args(["rev-parse", what])
+            .current_dir(dir)
+            .output()
+            .unwrap();
+        String::from_utf8(out.stdout).unwrap().trim().to_string()
+    }
+
+    /// A clone whose `main` has a commit the remote has not.
+    fn ahead_of_origin() -> (tempfile::TempDir, tempfile::TempDir) {
+        let origin = repo();
+        commit(origin.path(), "a.txt", "1\n");
+        let clone = tempfile::tempdir().unwrap();
+        git_in(
+            clone.path(),
+            &["clone", "-q", origin.path().to_str().unwrap(), "."],
+        );
+        commit(clone.path(), "unpushed.txt", "u\n");
+        (origin, clone)
+    }
+
+    #[tokio::test]
+    async fn a_worktree_with_nothing_recorded_is_compared_with_the_main_checkouts_branch() {
+        let (_origin, clone) = ahead_of_origin();
+        let (_keep, work) = linked(clone.path(), "work", "main");
+        commit(&work, "mine.txt", "m\n");
+
+        let found = compare(&work, None).await;
+
+        assert_eq!(found.base.as_deref(), Some("main"));
+        assert_eq!(
+            found.files,
+            [change("A", "mine.txt")],
+            "unpushed.txt is main's"
+        );
+    }
+
+    #[tokio::test]
+    async fn the_main_checkouts_branch_is_the_one_the_main_checkout_has_now() {
+        let (_origin, clone) = ahead_of_origin();
+        git_in(clone.path(), &["switch", "-q", "-c", "release"]);
+        let (_keep, work) = linked(clone.path(), "work", "release");
+
+        let found = compare(&work, None).await;
+
+        assert_eq!(found.base.as_deref(), Some("release"));
+    }
+
+    #[tokio::test]
+    async fn where_a_worktree_was_made_from_is_compared_with_before_the_main_checkouts_branch() {
+        let dir = repo();
+        commit(dir.path(), "a.txt", "1\n");
+        git_in(dir.path(), &["switch", "-q", "-c", "parent"]);
+        commit(dir.path(), "p.txt", "p\n");
+        git_in(dir.path(), &["switch", "-q", "main"]);
+        let (_keep, work) = linked(dir.path(), "work", "parent");
+        git_in(&work, &["config", &origin_key("work"), "parent"]);
+        commit(&work, "mine.txt", "m\n");
+
+        let found = compare(&work, None).await;
+
+        assert_eq!(found.base.as_deref(), Some("parent"));
+        assert_eq!(found.files, [change("A", "mine.txt")]);
+    }
+
+    #[tokio::test]
+    async fn a_branch_a_worktree_was_made_from_is_followed_after_it_moves_on() {
+        let dir = repo();
+        commit(dir.path(), "a.txt", "1\n");
+        git_in(dir.path(), &["switch", "-q", "-c", "parent"]);
+        let (_keep, work) = linked(dir.path(), "work", "parent");
+        git_in(&work, &["config", &origin_key("work"), "parent"]);
+        commit(&work, "mine.txt", "m\n");
+        commit(dir.path(), "later.txt", "l\n");
+
+        let found = compare(&work, None).await;
+
+        assert_eq!((found.ahead, found.behind), (1, 1));
+        assert_eq!(
+            found.merge_base.as_deref(),
+            Some(rev(dir.path(), "HEAD~1").as_str())
+        );
+    }
+
+    #[tokio::test]
+    async fn a_chosen_base_is_compared_with_before_where_a_worktree_was_made_from() {
+        let dir = repo();
+        commit(dir.path(), "a.txt", "1\n");
+        git_in(dir.path(), &["branch", "parent"]);
+        let (_keep, work) = linked(dir.path(), "work", "main");
+        git_in(&work, &["config", &origin_key("work"), "parent"]);
+        git_in(&work, &["config", &base_key("work"), "main"]);
+
+        assert_eq!(compare(&work, None).await.base.as_deref(), Some("main"));
+        assert_eq!(branch(&work).await.unwrap().chosen.as_deref(), Some("main"));
+    }
+
+    #[tokio::test]
+    async fn a_commit_a_worktree_was_made_from_is_compared_with_as_it_is() {
+        let dir = repo();
+        commit(dir.path(), "a.txt", "1\n");
+        let start = rev(dir.path(), "HEAD");
+        commit(dir.path(), "b.txt", "2\n");
+        let (_keep, work) = linked(dir.path(), "work", &start);
+        git_in(&work, &["config", &origin_key("work"), &start]);
+
+        let found = compare(&work, None).await;
+
+        assert_eq!(found.base.as_deref(), Some(start.as_str()));
+        assert_eq!(found.merge_base.as_deref(), Some(start.as_str()));
+    }
+
+    #[tokio::test]
+    async fn a_branch_a_worktree_was_made_from_that_is_gone_leaves_the_next_base() {
+        let dir = repo();
+        commit(dir.path(), "a.txt", "1\n");
+        let (_keep, work) = linked(dir.path(), "work", "main");
+        git_in(&work, &["config", &origin_key("work"), "deleted"]);
+
+        assert_eq!(compare(&work, None).await.base.as_deref(), Some("main"));
+    }
+
+    #[tokio::test]
+    async fn the_remotes_default_is_the_base_only_where_the_main_checkout_has_no_branch() {
+        let (_origin, clone) = ahead_of_origin();
+        git_in(clone.path(), &["checkout", "-q", "--detach"]);
+        let (_keep, work) = linked(clone.path(), "work", "main");
+
+        assert_eq!(
+            compare(&work, None).await.base.as_deref(),
+            Some("origin/main")
+        );
+    }
+
+    #[tokio::test]
+    async fn the_main_checkout_with_no_base_chosen_is_read_as_its_uncommitted_changes_alone() {
+        let (_origin, clone) = ahead_of_origin();
+
+        let basis = basis(clone.path()).await;
+
+        assert_eq!(basis.rev, Rev::WorkingCopy);
+        assert_eq!(basis.label(), "uncommitted");
+        assert_eq!(standing(clone.path()).await, None);
+    }
+
+    #[tokio::test]
+    async fn the_main_checkout_with_a_base_chosen_is_read_against_it() {
+        let (_origin, clone) = ahead_of_origin();
+        git_in(clone.path(), &["config", &base_key("main"), "origin/main"]);
+
+        let basis = basis(clone.path()).await;
+
+        assert_eq!(basis.rev, Rev::Base(rev(clone.path(), "origin/main")));
+        assert_eq!(basis.label(), "vs origin/main");
+        assert!(standing(clone.path()).await.is_some());
+    }
+
+    #[tokio::test]
+    async fn a_worktree_is_read_against_where_it_parted_from_its_base_and_says_which() {
+        let (_origin, clone) = ahead_of_origin();
+        let (_keep, work) = linked(clone.path(), "work", "main");
+
+        let basis = basis(&work).await;
+
+        assert_eq!(basis.rev, Rev::Base(rev(clone.path(), "main")));
+        assert_eq!(basis.label(), "vs main");
+        assert_eq!(Basis::uncommitted().rev, Rev::WorkingCopy);
+        assert_eq!(Basis::uncommitted().label(), "uncommitted");
+    }
+
+    #[tokio::test]
+    async fn a_worktree_that_cannot_be_compared_is_read_as_its_uncommitted_changes() {
+        let dir = repo();
+        commit(dir.path(), "a.txt", "1\n");
+        git_in(dir.path(), &["branch", "-q", "-m", "main", "other"]);
+        let (_keep, work) = linked(dir.path(), "work", "other");
+        git_in(dir.path(), &["checkout", "-q", "--detach"]);
+        assert_eq!(basis(&work).await.rev, Rev::WorkingCopy, "no base is found");
+
+        git_in(&work, &["config", &base_key("work"), "nowhere"]);
+
+        assert_eq!(
+            basis(&work).await.rev,
+            Rev::WorkingCopy,
+            "the base is no commit"
+        );
     }
 
     #[tokio::test]

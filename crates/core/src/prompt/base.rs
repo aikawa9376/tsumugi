@@ -1,6 +1,6 @@
 //! Writing the base a branch is compared with in the prompt: its first line
 //! is the ref, and an empty prompt gives the choice up for the base Tsumugi
-//! finds.
+//! resolves: where the worktree was made from, else the usual ones.
 
 use std::path::PathBuf;
 
@@ -28,7 +28,7 @@ fn written(text: &str) -> Option<String> {
 }
 
 /// Give the prompt the keys to write the base `worktree`'s branch is compared
-/// with, starting from the one chosen or else the one found. Where no prompt
+/// with, starting from the one chosen or else the one in use. Where no prompt
 /// is shown there is nowhere to write it.
 pub(crate) fn begin(
     state: &mut ViewState,
@@ -59,7 +59,7 @@ pub(crate) fn begin(
         images: Vec::new(),
     });
     effects.push(Effect::Notice(
-        "Write the base ref; sending chooses it, empty goes back to the one found, leaving the prompt gives up".into(),
+        "Write the base ref; sending chooses it, empty goes back to where the worktree was made from, leaving the prompt gives up".into(),
     ));
     effects
 }
