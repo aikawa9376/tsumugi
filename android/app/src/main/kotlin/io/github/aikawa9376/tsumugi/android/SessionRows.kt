@@ -12,6 +12,7 @@ import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -200,22 +201,40 @@ internal fun WorkersRow(
     }
 }
 
+/** The review page's badge: nothing for no changed files, "99+" past 99. */
+internal fun reviewBadge(files: UInt?): String? = when {
+    files == null || files == 0u -> null
+    files > 99u -> "99+"
+    else -> files.toString()
+}
+
 @Composable
 private fun PageToggle(page: DetailPage, reviewFiles: UInt?, onPage: (DetailPage) -> Unit) {
-    Row(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+    // The badge sticks out past the last button's circle: room for it at the end.
+    Row(
+        Modifier.selectableGroup().padding(end = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
         for (entry in DetailPage.pages(reviewFiles != null)) {
             val selected = entry == page
             val colors = MaterialTheme.colorScheme
-            Box(
-                Modifier.size(40.dp)
-                    .clip(CircleShape)
-                    .background(if (selected) colors.primaryContainer else Color.Transparent)
-                    .selectable(selected = selected, role = Role.Tab, onClick = { onPage(entry) })
-                    .semantics { contentDescription = entry.label },
-                contentAlignment = Alignment.Center,
-            ) {
-                val count = reviewFiles?.takeIf { entry == DetailPage.Review && it > 0u }
-                BadgedBox(badge = { if (count != null) Badge { Text(count.toString()) } }) {
+            val badge = reviewBadge(reviewFiles).takeIf { entry == DetailPage.Review }
+            // Only the background and ripple are clipped to the circle, so the
+            // badge drawn over them is never cut.
+            Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
+                Box(
+                    Modifier.matchParentSize()
+                        .clip(CircleShape)
+                        .background(if (selected) colors.primaryContainer else Color.Transparent)
+                        .selectable(selected = selected, role = Role.Tab, onClick = { onPage(entry) })
+                        .semantics {
+                            contentDescription = if (badge == null) entry.label else "${entry.label}, $badge changed files"
+                        },
+                )
+                BadgedBox(
+                    badge = { if (badge != null) Badge { Text(badge) } },
+                    modifier = Modifier.clearAndSetSemantics {},
+                ) {
                     WorkspaceIcon(
                         when (entry) {
                             DetailPage.Conversation -> R.drawable.ic_message
