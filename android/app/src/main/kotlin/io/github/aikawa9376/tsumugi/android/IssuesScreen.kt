@@ -282,9 +282,10 @@ internal fun WithIssueSheets(
 internal fun IssuesScreen(
     screen: Screen,
     navigation: IssueNavigator,
+    filter: IssueFilter,
+    onFilter: (IssueFilter) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    var filter by rememberSaveable { mutableStateOf(IssueFilter.All) }
     val live = screen.standing == Standing.Live
     val board = screen.board
     val groups = remember(board, filter) { visibleGroups(board?.groups.orEmpty(), filter) }
@@ -326,7 +327,7 @@ internal fun IssuesScreen(
             IssueFilter.entries.forEachIndexed { index, option ->
                 SegmentedButton(
                     selected = filter == option,
-                    onClick = { filter = option },
+                    onClick = { onFilter(option) },
                     shape = SegmentedButtonDefaults.itemShape(index, IssueFilter.entries.size),
                     label = { Text(option.label) },
                 )

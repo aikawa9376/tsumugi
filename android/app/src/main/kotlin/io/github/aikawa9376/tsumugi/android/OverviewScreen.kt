@@ -21,6 +21,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -41,6 +44,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import io.github.aikawa9376.tsumugi.core.GroupKind
 import io.github.aikawa9376.tsumugi.core.IssueEntry
 import io.github.aikawa9376.tsumugi.core.LimitTone
 import io.github.aikawa9376.tsumugi.core.NeedsYou
@@ -61,6 +65,11 @@ internal fun OverviewScreen(
     usage: UsageActions,
     onOpenSession: (String) -> Unit,
     onCatchUp: () -> Unit,
+    onBots: () -> Unit,
+    onOpenSessions: () -> Unit,
+    onOpenIssues: (IssueFilter) -> Unit,
+    onOpenIssue: (String) -> Unit,
+    onAgentLogin: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val overview = screen.board?.overview
@@ -88,7 +97,23 @@ internal fun OverviewScreen(
             "Overview", Modifier.padding(start = 16.dp, end = 16.dp, top = 18.dp, bottom = 8.dp).semantics { heading() },
             style = MaterialTheme.typography.headlineMedium,
         )
-        TextButton(onClick = onCatchUp, modifier = Modifier.padding(horizontal = 16.dp)) { Text("Catch Up") }
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            FilledTonalButton(
+                onClick = onCatchUp, Modifier.weight(1f),
+                contentPadding = PaddingValues(horizontal = 13.dp, vertical = 8.dp),
+            ) { Text("Catch Up") }
+            FilledTonalButton(
+                onClick = onBots, Modifier.weight(1f),
+                enabled = screen.standing == Standing.Live && !screen.openingBot,
+                contentPadding = PaddingValues(horizontal = 13.dp, vertical = 8.dp),
+            ) {
+                WorkspaceIcon(R.drawable.ic_bot, Modifier.size(18.dp))
+                Text("Bots", Modifier.padding(start = 7.dp))
+            }
+        }
         if (overview == null) {
             Box(Modifier.fillMaxSize().padding(top = 24.dp), contentAlignment = Alignment.TopCenter) {
                 WorkspaceEmpty(
@@ -104,9 +129,9 @@ internal fun OverviewScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             item(key = "sessions") {
-                Panel("Sessions") {
+                Panel("Sessions", onOpen = onOpenSessions) {
                     val rows = sessionCountRows(overview.sessions)
-                    if (rows.isEmpty()) Quiet("No sessions on this machine.") else CountChips(rows)
+                    if (rows.isEmpty()) Quiet("No sessions on this machine.") else CountChips(rows, onOpenSessions)
                 }
             }
             if (overview.needsYou.isNotEmpty()) {
@@ -119,11 +144,14 @@ internal fun OverviewScreen(
                 }
             }
             for (project in overview.projects) {
-                item(key = "project/${project.id}") { ProjectPanel(project) }
+                item(key = "project/${project.id}") { ProjectPanel(project, onOpenIssues, onOpenIssue) }
             }
             val issues = issueCountRows(overview.issues)
             if (issues.isNotEmpty()) {
-                item(key = "issues") { Panel("Repository issues") { CountChips(issues) } }
+                item(key = "issues") {
+                    val open = { onOpenIssues(issueFilterOf(GroupKind.DIRECTORY)) }
+                    Panel("Repository issues", onOpen = open) { CountChips(issues, open) }
+                }
             }
             if (overview.projects.isEmpty() && issues.isEmpty()) {
                 item(key = "no-issues") { Panel("Issues and tasks") { Quiet("None yet.") } }
@@ -145,7 +173,7 @@ internal fun OverviewScreen(
                 }
             }
             item(key = "usage") {
-                Panel("AI usage") { UsageRows(usageView(screen.usageProfiles, screen.usage, nowMs), nowMs) }
+                Panel("AI usage") { UsageRows(usageView(screen.usageProfiles, screen.usage, nowMs), nowMs, onAgentLogin) }
             }
             item(key = "system-usage") {
                 Panel("System usage") {
@@ -192,7 +220,7 @@ internal fun PullRequestRow(pull: PullRequest, showTitle: Boolean = true, before
 }
 
 @Composable
-private fun Panel(title: String, content: @Composable () -> Unit) {
+private fun Panel(title: String, onOpen: (() -> Unit)? = null, content: @Composable () -> Unit) {
     val colors = MaterialTheme.colorScheme
     Surface(
         Modifier.fillMaxWidth(),
@@ -201,10 +229,21 @@ private fun Panel(title: String, content: @Composable () -> Unit) {
         border = BorderStroke(1.dp, colors.outlineVariant),
     ) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text(
-                title, Modifier.semantics { heading() },
-                style = MaterialTheme.typography.titleSmall, color = colors.onSurfaceVariant,
-            )
+            // A panel that leads somewhere says so by its heading, with a chevron.
+            val heading = Modifier.fillMaxWidth().semantics { heading() }
+            Row(
+                if (onOpen == null) heading else heading.clip(MaterialTheme.shapes.small).clickable(onClick = onOpen),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    title, Modifier.weight(1f),
+                    style = MaterialTheme.typography.titleSmall, color = colors.onSurfaceVariant,
+                )
+                if (onOpen != null) {
+                    WorkspaceIcon(R.drawable.ic_chevron_right, Modifier.size(17.dp), tint = colors.onSurfaceVariant)
+                }
+            }
             content()
         }
     }
@@ -217,9 +256,14 @@ internal fun Quiet(text: String) {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun CountChips(rows: List<StatusCount>) {
+private fun CountChips(rows: List<StatusCount>, onOpen: () -> Unit) {
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        for (row in rows) StatusBadge("${row.label} ${row.count}", row.tone.toStatusTone())
+        for (row in rows) {
+            StatusBadge(
+                "${row.label} ${row.count}", row.tone.toStatusTone(),
+                Modifier.clip(CircleShape).clickable(onClick = onOpen),
+            )
+        }
     }
 }
 
@@ -245,21 +289,25 @@ private fun NeedsYouRow(need: NeedsYou, onOpen: () -> Unit) {
 }
 
 @Composable
-private fun ProjectPanel(project: ProjectStatus) {
-    Panel(if (project.archived) "${project.name} · archived" else project.name) {
+private fun ProjectPanel(project: ProjectStatus, onOpenIssues: (IssueFilter) -> Unit, onOpenIssue: (String) -> Unit) {
+    val open = { onOpenIssues(issueFilterOf(GroupKind.PROJECT)) }
+    Panel(if (project.archived) "${project.name} · archived" else project.name, onOpen = open) {
         val rows = issueCountRows(project.tasks)
-        if (rows.isEmpty()) Quiet("No tasks yet.") else CountChips(rows)
+        if (rows.isEmpty()) Quiet("No tasks yet.") else CountChips(rows, open)
         if (project.active.isNotEmpty()) {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                for (task in project.active) ActiveTask(task)
+                for (task in project.active) ActiveTask(task) { onOpenIssue(task.id) }
             }
         }
     }
 }
 
 @Composable
-private fun ActiveTask(task: IssueEntry) {
-    Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+private fun ActiveTask(task: IssueEntry, onOpen: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clip(MaterialTheme.shapes.small).clickable(onClick = onOpen).padding(vertical = 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically,
+    ) {
         Text(
             issueTag(task) ?: "–", style = MaterialTheme.typography.titleSmall, fontFamily = FontFamily.Monospace,
             color = MaterialTheme.colorScheme.primary,
@@ -269,6 +317,7 @@ private fun ActiveTask(task: IssueEntry) {
             maxLines = 2, overflow = TextOverflow.Ellipsis,
         )
         StatusBadge(task.label, task.tone.toStatusTone(), Modifier.widthIn(max = 140.dp))
+        WorkspaceIcon(R.drawable.ic_chevron_right, Modifier.size(17.dp))
     }
 }
 
@@ -279,18 +328,23 @@ internal const val PROFILES_REFRESH_MS = 5 * 60_000L
 internal const val CLOCK_MS = 30_000L
 
 @Composable
-private fun UsageRows(view: UsageView, nowMs: Long) {
+private fun UsageRows(view: UsageView, nowMs: Long, onSignIn: () -> Unit) {
     when (view) {
         is UsageView.Say -> Quiet(view.text)
         is UsageView.Rows -> Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            for (row in view.rows) ProfileUsageRow(row, nowMs)
+            for (row in view.rows) {
+                ProfileUsageRow(
+                    row, nowMs,
+                    if (row.signsIn()) Modifier.clip(MaterialTheme.shapes.small).clickable(onClick = onSignIn) else Modifier,
+                )
+            }
         }
     }
 }
 
 @Composable
-internal fun ProfileUsageRow(row: ProfileUsage, nowMs: Long) {
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+internal fun ProfileUsageRow(row: ProfileUsage, nowMs: Long, modifier: Modifier = Modifier) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(
                 row.name, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.titleSmall,
