@@ -518,7 +518,7 @@ impl Store {
             )
             .optional()?
             .and_then(|id| id.parse().ok())
-            .ok_or_else(|| Error::new(Code::Refused, "the session credential is not valid"))
+            .ok_or_else(|| Error::new(Code::Refused, super::protocol::UNKNOWN_CREDENTIAL))
     }
 
     pub fn session(&self, id: SessionId) -> Result<Option<Session>> {

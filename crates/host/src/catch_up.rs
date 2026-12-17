@@ -9,17 +9,20 @@ use tsumugi_protocol::{Answer, TreeWork};
 use crate::delegation::app::{root, with_store};
 use crate::watch::Watched;
 
+/// What the work host's tree adds to what the store holds of Catch Up.
+pub(crate) fn tree_work(watched: &Watched) -> TreeWork {
+    let host = watched.host();
+    let tree = host.work().tree();
+    TreeWork {
+        listed: tree.listed.clone(),
+        replies: tree.replies.clone(),
+        failing: tree.failing.clone(),
+        ..TreeWork::default()
+    }
+}
+
 pub(crate) async fn read(watched: &Watched) -> Result<Answer, String> {
-    let work = {
-        let host = watched.host();
-        let tree = host.work().tree();
-        TreeWork {
-            listed: tree.listed.clone(),
-            replies: tree.replies.clone(),
-            failing: tree.failing.clone(),
-            ..TreeWork::default()
-        }
-    };
+    let work = tree_work(watched);
     with_store(&root(), move |store| store.read_catch_up(&work))
         .await
         .map(Answer::CatchUp)

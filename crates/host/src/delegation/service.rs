@@ -18,6 +18,7 @@ mod antigravity;
 mod bots;
 pub(crate) use bots::bot_for;
 mod browsing;
+mod client;
 mod commands;
 #[cfg(test)]
 mod fixtures;

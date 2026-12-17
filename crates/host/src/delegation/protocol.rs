@@ -11,6 +11,15 @@ use super::{Code, Error, Result};
 pub const VERSION: u32 = 1;
 pub const MAX_FRAME: usize = 1024 * 1024;
 
+/// What an error says when no work host answers; an external client, which
+/// holds no session to name, is told so in its own words.
+pub const UNREACHABLE: &str = "cannot reach the work host";
+/// What a work host says of a request that speaks another protocol version.
+pub const OTHER_VERSION: &str = "unsupported protocol version";
+/// What a work host says of a credential it does not know, which is also how
+/// one older than external clients answers a client.
+pub const UNKNOWN_CREDENTIAL: &str = "the session credential is not valid";
+
 #[cfg(unix)]
 pub fn socket(root: &Path) -> PathBuf {
     use std::os::unix::ffi::OsStrExt;
@@ -38,10 +47,28 @@ pub struct Request {
     pub version: u32,
     pub credential: String,
     pub command: Command,
+    /// What an external MCP client, which is no session and holds no
+    /// credential, may be answered; the request is then served as the
+    /// client's whatever `credential` says.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub client: Option<Grant>,
     /// The Codex thread a tool was called from, which tells the session's own
     /// conversation from its subagents'.
     #[serde(default)]
     pub thread: Option<String>,
+}
+
+/// How far an external MCP client is let to act, each grant holding the ones
+/// before it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Grant {
+    /// Read what the work host holds.
+    Read,
+    /// File local issues and talk to bots.
+    Write,
+    /// Start tasks.
+    Start,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -96,6 +123,11 @@ pub enum Command {
     /// Merge a finished worktree's branch into the main checkout, or read how that stands.
     MergeWorktree(MergeWorktree),
     Models,
+    /// The projects with their repositories. Only an external client asks.
+    Projects,
+    /// What Catch Up shows now, read without marking anything as seen. Only
+    /// an external client asks.
+    CatchUp,
     /// Drive a page of the browser of the caller's worktree.
     Browser(tsumugi_protocol::BrowserCommand),
     /// Say how the work of the caller's worktree stands, or read it.
@@ -185,6 +217,27 @@ impl Command {
                 | Self::Next
                 | Self::Delivered { .. }
         )
+    }
+
+    /// The least grant an external MCP client needs to ask the command; none
+    /// for a command no client may ask. This is the one list of what a client
+    /// can do, kept by the work host: anything the list does not name is
+    /// refused, so a command added later is closed to clients until named.
+    pub fn client_grant(&self) -> Option<Grant> {
+        match self {
+            Self::Context
+            | Self::Sessions(_)
+            | Self::LocalIssues(_)
+            | Self::ReadLocalIssue(_)
+            | Self::Bots(_)
+            | Self::Resources(_)
+            | Self::Models
+            | Self::Projects
+            | Self::CatchUp => Some(Grant::Read),
+            Self::CreateLocalIssue(_) | Self::BotChat(_) => Some(Grant::Write),
+            Self::StartLocalIssue(_) | Self::StartTask(_) => Some(Grant::Start),
+            _ => None,
+        }
     }
 
     /// Whether the command acts for the session rather than reading.
@@ -1201,12 +1254,24 @@ pub async fn ask(
     command: Command,
     thread: Option<String>,
 ) -> Result<Value> {
-    let stream = connect(&socket(root)).await.map_err(|error| {
-        Error::new(
-            Code::Storage,
-            format!("cannot reach the work host: {error}"),
-        )
-    })?;
+    exchange(root, credential, None, command, thread).await
+}
+
+/// Asks the work host serving `root` as an external client held to `grant`.
+pub async fn ask_as_client(root: &Path, grant: Grant, command: Command) -> Result<Value> {
+    exchange(root, "", Some(grant), command, None).await
+}
+
+async fn exchange(
+    root: &Path,
+    credential: &str,
+    client: Option<Grant>,
+    command: Command,
+    thread: Option<String>,
+) -> Result<Value> {
+    let stream = connect(&socket(root))
+        .await
+        .map_err(|error| Error::new(Code::Storage, format!("{UNREACHABLE}: {error}")))?;
     let (read, mut write) = tokio::io::split(stream);
     write_frame(
         &mut write,
@@ -1214,6 +1279,7 @@ pub async fn ask(
             version: VERSION,
             credential: credential.to_owned(),
             command,
+            client,
             thread,
         },
     )

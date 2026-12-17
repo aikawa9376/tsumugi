@@ -56,7 +56,7 @@ async fn reply(stream: tsumugi_sys::local::Stream, context: Context) -> Result<(
         }
         Ok(_) => {
             other_version(&context, &frame).await;
-            Err(Error::new(Code::Invalid, "unsupported protocol version"))
+            Err(Error::new(Code::Invalid, protocol::OTHER_VERSION))
         }
         Err(error) => {
             other_version(&context, &frame).await;
@@ -119,6 +119,10 @@ where
 }
 
 async fn dispatch(context: &Context, request: Request) -> Result<Value> {
+    // A client is no session: whatever credential it names is not looked at.
+    if let Some(grant) = request.client {
+        return super::client::dispatch(context, grant, request.command).await;
+    }
     let credential = request.credential;
     let caller = context
         .call(move |store| {
@@ -285,7 +289,11 @@ async fn dispatch(context: &Context, request: Request) -> Result<Value> {
             super::commands::merge_worktree(context, &caller, asked).await
         }
         Command::Browser(asked) => super::browsing::browser(context, &caller, asked).await,
-        Command::Models => answer(context.models.lock().expect("the models' lock").view()),
+        Command::Models => models_view(context),
+        Command::Projects | Command::CatchUp => Err(Error::new(
+            Code::Refused,
+            "Only an external MCP client asks for that; a session reads it elsewhere",
+        )),
         Command::Antigravity(asked) => super::antigravity::hook(context, &caller, asked).await,
         Command::Next => {
             let id = caller.id;
@@ -373,6 +381,11 @@ pub fn envelope(message: &Message, sender: Option<&Session>, opener: Option<Sess
             None => format!("[schedule]\n{}", message.body),
         },
     }
+}
+
+/// The models each profile offers.
+pub(super) fn models_view(context: &Context) -> Result<Value> {
+    answer(context.models.lock().expect("the models' lock").view())
 }
 
 /// `value` as the socket answers it.
