@@ -4,7 +4,7 @@
 
 use tsumugi_model::conversation::runs::{self, Item, Part, RunState};
 use tsumugi_model::conversation::tools::{self, Change, Kind, Phase, Step};
-use tsumugi_model::conversation::{Message, Role, Tool, answers};
+use tsumugi_model::conversation::{Message, Role, Tool};
 
 use crate::sessions::{QuestionOption, option};
 
@@ -346,16 +346,14 @@ fn diff(changes: &[Change], path: Option<&str>) -> Vec<DiffLine> {
 }
 
 fn questions(tool: &Tool) -> Vec<ConversationQuestion> {
-    let given = tool.output.as_deref().map(answers).unwrap_or_default();
+    let given = tool.answered();
     tool.questions()
         .unwrap_or_default()
         .into_iter()
-        .map(|question| ConversationQuestion {
-            answer: given
-                .iter()
-                .find(|(text, _)| *text == question.text)
-                .map(|(_, answer)| answer.clone()),
-            dismissed: tool.failed,
+        .enumerate()
+        .map(|(at, question)| ConversationQuestion {
+            answer: given.get(at).cloned().flatten(),
+            dismissed: tool.dismissed(),
             header: question.header,
             text: question.text,
             options: question.options.into_iter().map(option).collect(),

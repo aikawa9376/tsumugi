@@ -55,6 +55,9 @@ pub fn kept(text: &str) -> String {
 /// A question the assistant asked the user, with the options it offered.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Question {
+    /// The agent's key for the question, which its answer is found by, when
+    /// it gives one.
+    pub id: String,
     pub header: String,
     pub text: String,
     /// Each option's label and what it means.
@@ -62,10 +65,27 @@ pub struct Question {
     pub multiple: bool,
 }
 
+/// Whether a tool called `name` asks the user questions: Claude Code's,
+/// Codex's, Antigravity's and OpenCode's each name theirs, and a namespace
+/// before the name is left out.
+pub fn asks(name: &str) -> bool {
+    let name = name.rsplit('.').next().unwrap_or(name);
+    [
+        "askuserquestion",
+        "request_user_input",
+        "ask_question",
+        "question",
+    ]
+    .iter()
+    .any(|known| name.eq_ignore_ascii_case(known))
+}
+
 impl Tool {
-    /// The questions a call asked the user, when it asked them.
+    /// The questions a call asked the user, when it asked them. Each agent
+    /// words them its own way: its options are labels alone or labels with
+    /// what they mean, and what allows several is named differently.
     pub fn questions(&self) -> Option<Vec<Question>> {
-        if !self.name.eq_ignore_ascii_case("AskUserQuestion") {
+        if !asks(&self.name) {
             return None;
         }
         let input: serde_json::Value = serde_json::from_str(&self.input).ok()?;
@@ -75,26 +95,26 @@ impl Tool {
                 .unwrap_or("")
                 .to_string()
         };
+        let option = |o: &serde_json::Value| match o.as_str() {
+            Some(label) => (label.to_string(), String::new()),
+            None => (text(o, "label"), text(o, "description")),
+        };
         let asked: Vec<Question> = input
             .get("questions")
             .and_then(serde_json::Value::as_array)?
             .iter()
             .map(|q| Question {
+                id: text(q, "id"),
                 header: text(q, "header"),
                 text: text(q, "question"),
                 options: q
                     .get("options")
                     .and_then(serde_json::Value::as_array)
-                    .map(|o| {
-                        o.iter()
-                            .map(|o| (text(o, "label"), text(o, "description")))
-                            .collect()
-                    })
+                    .map(|o| o.iter().map(option).collect())
                     .unwrap_or_default(),
-                multiple: q
-                    .get("multiSelect")
-                    .and_then(serde_json::Value::as_bool)
-                    .unwrap_or(false),
+                multiple: ["multiSelect", "is_multi_select", "multiple"]
+                    .iter()
+                    .any(|key| q.get(key).and_then(serde_json::Value::as_bool) == Some(true)),
             })
             .collect();
         (!asked.is_empty()).then_some(asked)
@@ -104,22 +124,88 @@ impl Tool {
     pub fn asks_still(&self) -> bool {
         self.output.is_none() && !self.failed && self.questions().is_some()
     }
+
+    /// The answer given to each question the call asked, in their order: the
+    /// options chosen joined by `, `, or the user's own words. None for a
+    /// question no answer was recorded to.
+    pub fn answered(&self) -> Vec<Option<String>> {
+        let questions = self.questions().unwrap_or_default();
+        let output = self.output.as_deref().unwrap_or_default();
+        if let Some(by_id) = coded_answers(output) {
+            questions
+                .iter()
+                .map(|q| by_id.iter().find(|(id, _)| *id == q.id))
+                .map(|found| found.map(|(_, answer)| answer.clone()))
+                .collect()
+        } else if let Some(numbered) = numbered_answers(output) {
+            (1..=questions.len())
+                .map(|n| {
+                    numbered
+                        .iter()
+                        .find(|(at, _)| *at == n)
+                        .map(|(_, answer)| answer.clone())
+                })
+                .collect()
+        } else {
+            let quoted = quoted_answers(output);
+            questions
+                .iter()
+                .map(|q| {
+                    quoted
+                        .iter()
+                        .find(|(text, answer)| *text == q.text && answer != "Unanswered")
+                        .map(|(_, answer)| answer.clone())
+                })
+                .collect()
+        }
+    }
+
+    /// Whether the call came back with no answer to any of its questions:
+    /// the user turned them away, or the agent could not ask them.
+    pub fn dismissed(&self) -> bool {
+        self.failed || (self.output.is_some() && self.answered().iter().all(Option::is_none))
+    }
 }
 
-/// The question still asked among the calls a conversation ends with: an
-/// agent may call other tools beside its question in the same turn, and
-/// those calls may come after it.
-pub fn asking_now(messages: &[Message]) -> Option<&Tool> {
-    messages
-        .iter()
-        .rev()
-        .map_while(|m| m.tool.as_ref())
-        .find(|t| t.asks_still())
+/// The answers Codex records, `{"answers":{id:{"answers":[…]}}}`, by the id
+/// of the question each answers.
+fn coded_answers(output: &str) -> Option<Vec<(String, String)>> {
+    let value: serde_json::Value = serde_json::from_str(output).ok()?;
+    let given = value.get("answers")?.as_object()?;
+    Some(
+        given
+            .iter()
+            .map(|(id, answer)| {
+                let chosen: Vec<&str> = answer
+                    .get("answers")
+                    .and_then(serde_json::Value::as_array)
+                    .into_iter()
+                    .flatten()
+                    .filter_map(serde_json::Value::as_str)
+                    .collect();
+                (id.clone(), chosen.join(", "))
+            })
+            .filter(|(_, answer)| !answer.is_empty())
+            .collect(),
+    )
 }
 
-/// The answers the user gave, each to its question, as Claude Code records
-/// them: `"question"="answer"`.
-pub fn answers(output: &str) -> Vec<(String, String)> {
+/// The answers Antigravity records, one line `A1: …` for each question, by
+/// the number of the question each answers.
+fn numbered_answers(output: &str) -> Option<Vec<(usize, String)>> {
+    let found: Vec<(usize, String)> = output
+        .lines()
+        .filter_map(|line| {
+            let (number, answer) = line.strip_prefix('A')?.split_once(": ")?;
+            Some((number.parse().ok()?, answer.trim().to_string()))
+        })
+        .collect();
+    (!found.is_empty()).then_some(found)
+}
+
+/// The answers Claude Code and OpenCode record, each as `"question"="answer"`
+/// among other words.
+fn quoted_answers(output: &str) -> Vec<(String, String)> {
     let mut out = Vec::new();
     let mut rest = output;
     while let Some(start) = rest.find('"') {
@@ -136,6 +222,17 @@ pub fn answers(output: &str) -> Vec<(String, String)> {
         rest = &tail[close + 1..];
     }
     out
+}
+
+/// The question still asked among the calls a conversation ends with: an
+/// agent may call other tools beside its question in the same turn, and
+/// those calls may come after it.
+pub fn asking_now(messages: &[Message]) -> Option<&Tool> {
+    messages
+        .iter()
+        .rev()
+        .map_while(|m| m.tool.as_ref())
+        .find(|t| t.asks_still())
 }
 
 #[cfg(test)]
@@ -216,14 +313,156 @@ mod tests {
         assert_eq!(asking_now(&messages), None);
     }
 
+    fn named(name: &str, input: &str, output: Option<&str>) -> Tool {
+        Tool {
+            name: name.into(),
+            output: output.map(str::to_string),
+            ..asking(input)
+        }
+    }
+
     #[test]
-    fn the_answers_are_read_back_by_the_question_they_answer() {
+    fn every_agent_s_question_tool_reads_as_the_same_questions() {
+        let codex = named(
+            "request_user_input",
+            r#"{"questions":[{"header":"Way","id":"way","question":"Which way?",
+            "options":[{"label":"Fast","description":"quick"},{"label":"Slow","description":""}]}]}"#,
+            None,
+        )
+        .questions()
+        .unwrap();
+        assert_eq!(codex[0].id, "way");
+        assert_eq!(codex[0].text, "Which way?");
+        assert_eq!(codex[0].options[0], ("Fast".into(), "quick".into()));
+        assert!(!codex[0].multiple);
+
+        // Antigravity offers plain strings and says `is_multi_select`.
+        let agy = named(
+            "ask_question",
+            r#"{"questions":[{"is_multi_select":true,"question":"Which?","options":["A","B"]}]}"#,
+            None,
+        )
+        .questions()
+        .unwrap();
+        assert_eq!(agy[0].text, "Which?");
+        assert_eq!(agy[0].header, "");
+        assert!(agy[0].multiple);
         assert_eq!(
-            answers(r#"User has answered: "A?"="x", "B?"="y, z". Go on."#),
-            [
-                ("A?".to_string(), "x".to_string()),
-                ("B?".to_string(), "y, z".to_string())
-            ]
+            agy[0].options,
+            [("A".into(), String::new()), ("B".into(), String::new())]
         );
+
+        // OpenCode says `multiple`.
+        let opencode = named(
+            "question",
+            r#"{"questions":[{"header":"H","multiple":true,"question":"Which?","options":[{"label":"A","description":"a"}]}]}"#,
+            None,
+        )
+        .questions()
+        .unwrap();
+        assert!(opencode[0].multiple);
+        assert_eq!(opencode[0].options[0], ("A".into(), "a".into()));
+    }
+
+    #[test]
+    fn a_tool_that_asks_is_known_by_its_name_whatever_namespace_calls_it() {
+        for name in [
+            "AskUserQuestion",
+            "request_user_input",
+            "ask_question",
+            "question",
+        ] {
+            assert!(asks(name), "{name}");
+        }
+        assert!(asks("functions.request_user_input"));
+        assert!(!asks("Bash") && !asks("update_plan"));
+    }
+
+    #[test]
+    fn the_calls_of_pi_and_cursor_are_never_drawn_as_a_question() {
+        // Pi's example extension asks one question of its own and not a list,
+        // and Cursor records its call and no more.
+        let pi = named(
+            "question",
+            r#"{"question":"Which?","options":[{"label":"A"}]}"#,
+            None,
+        );
+        assert!(pi.questions().is_none() && !pi.asks_still());
+        let cursor = named("AskQuestion", r#"{"questions":[{"question":"?"}]}"#, None);
+        assert!(cursor.questions().is_none() && !cursor.asks_still());
+    }
+
+    #[test]
+    fn claude_code_answers_are_read_by_the_question_they_answer() {
+        let tool = named(
+            "AskUserQuestion",
+            r#"{"questions":[{"question":"A?"},{"question":"B?"},{"question":"C?"}]}"#,
+            Some(r#"User has answered: "A?"="x", "B?"="y, z". Go on."#),
+        );
+        assert_eq!(
+            tool.answered(),
+            [Some("x".into()), Some("y, z".into()), None]
+        );
+    }
+
+    #[test]
+    fn opencode_leaves_a_question_it_got_no_answer_to_unanswered() {
+        let tool = named(
+            "question",
+            r#"{"questions":[{"question":"A?"},{"question":"B?"}]}"#,
+            Some(r#"User has answered your questions: "A?"="x", "B?"="Unanswered". Go on."#),
+        );
+        assert_eq!(tool.answered(), [Some("x".into()), None]);
+        assert!(!tool.dismissed());
+    }
+
+    #[test]
+    fn codex_answers_are_read_by_the_id_of_the_question_they_answer() {
+        let tool = named(
+            "request_user_input",
+            r#"{"questions":[{"id":"a","question":"A?"},{"id":"b","question":"B?"},{"id":"c","question":"C?"}]}"#,
+            Some(r#"{"answers":{"b":{"answers":["x","own words"]},"a":{"answers":["y"]}}}"#),
+        );
+        assert_eq!(
+            tool.answered(),
+            [Some("y".into()), Some("x, own words".into()), None]
+        );
+        assert!(!tool.dismissed());
+    }
+
+    #[test]
+    fn antigravity_answers_are_read_by_the_number_of_the_question() {
+        let tool = named(
+            "ask_question",
+            r#"{"questions":[{"question":"A?","options":["x"]},{"question":"B?","options":["y"]}]}"#,
+            Some(
+                "Created At: 2026-12-08T14:01:17+09:00\nDuration: 30s\nA1: x\nA2: (Recommended) y: z",
+            ),
+        );
+        assert_eq!(
+            tool.answered(),
+            [Some("x".into()), Some("(Recommended) y: z".into())]
+        );
+    }
+
+    #[test]
+    fn a_question_that_came_back_with_no_answer_is_dismissed() {
+        let ask = r#"{"questions":[{"id":"a","question":"A?"}]}"#;
+        let tool = |output: Option<&str>| named("request_user_input", ask, output);
+        assert!(!tool(None).dismissed());
+        assert!(tool(Some(r#"{"answers":{}}"#)).dismissed());
+        assert!(tool(Some("request_user_input is unavailable in Default mode")).dismissed());
+        let mut failed = tool(None);
+        failed.failed = true;
+        assert!(failed.dismissed());
+    }
+
+    #[test]
+    fn a_question_is_asked_whole_however_long_it_is() {
+        let long = "x".repeat(KEPT * 2);
+        let input = format!(r#"{{"questions":[{{"question":"{long}"}}]}}"#);
+        let tool = named("question", &input, Some(&format!(r#""{long}"="{long}""#)));
+        assert_eq!(tool.questions().unwrap()[0].text, long);
+        assert_eq!(tool.answered(), [Some(long)]);
     }
 }

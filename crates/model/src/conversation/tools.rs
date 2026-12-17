@@ -514,7 +514,7 @@ pub fn sentence(tools: &[&Tool]) -> String {
         .unwrap_or_default()
 }
 
-pub use super::{Question, answers};
+pub use super::Question;
 
 /// The questions a call asked the user, when it asked them.
 pub fn questions(tool: &Tool) -> Option<Vec<Question>> {
