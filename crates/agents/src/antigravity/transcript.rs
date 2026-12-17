@@ -462,6 +462,36 @@ mod tests {
     }
 
     #[test]
+    fn a_long_antigravity_write_file_keeps_its_diff_and_exact_counts() {
+        use tsumugi_model::conversation::{CUT, tools};
+        let root = tempfile::tempdir().unwrap();
+        let body: String = (0..900).map(|i| format!("agy line {i}\n")).collect();
+        kept(
+            root.path(),
+            "c1",
+            &[line(json!({
+                "type": "PLANNER_RESPONSE",
+                "created_at": "2026-12-08T02:51:29Z",
+                "tool_calls": [{"name": "write_file", "args": {
+                    "Path": serde_json::to_string("/r/new.rs").unwrap(),
+                    "Content": serde_json::to_string(&body).unwrap(),
+                    "Overwrite": "true"}}]
+            }))],
+        );
+        let mut reader =
+            Transcript::open(root.path().into(), "c1".into(), root.path(), root.path());
+        reader.read();
+        let call = reader.messages().remove(0).tool.unwrap();
+        let changes = tools::edit(&call).expect("an edit");
+        assert_eq!(tools::counted(&call, &changes), (900, 0));
+        assert_eq!(
+            changes.first(),
+            Some(&tools::Change::Added("agy line 0".into()))
+        );
+        assert_eq!(changes.last(), Some(&tools::Change::Gap(CUT.into())));
+    }
+
+    #[test]
     fn edits_files_written_searches_and_agents_are_told_as_the_work_they_did() {
         use tsumugi_model::conversation::tools::{self, Kind as Work};
         let root = tempfile::tempdir().unwrap();

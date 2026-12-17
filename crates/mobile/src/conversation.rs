@@ -4,7 +4,7 @@
 
 use tsumugi_model::conversation::runs::{self, Item, Part, RunState};
 use tsumugi_model::conversation::tools::{self, Change, Kind, Phase, Step};
-use tsumugi_model::conversation::{Message, Role, Tool};
+use tsumugi_model::conversation::{CUT, Message, Role, Tool};
 
 use crate::sessions::{QuestionOption, option};
 
@@ -261,7 +261,10 @@ fn call(tool: &Tool, index: usize, live: bool) -> CallLine {
     let phase = Phase::of(tool, live);
     let line = tools::line(tool, phase);
     let edit = tools::edit(tool);
-    let (added, removed) = edit.as_deref().map(tools::counts).unwrap_or_default();
+    let (added, removed) = edit
+        .as_deref()
+        .map(|changes| tools::counted(tool, changes))
+        .unwrap_or_default();
     let given = match (&edit, tools::command(tool)) {
         (Some(changes), _) => Given::Diff {
             lines: diff(changes, tools::edited_file(tool).as_deref()),
@@ -328,7 +331,7 @@ fn diff(changes: &[Change], path: Option<&str>) -> Vec<DiffLine> {
                 Change::Removed(t) => (DiffKind::Removed, t),
                 Change::Added(t) => (DiffKind::Added, t),
                 Change::Gap(t) => {
-                    if !t.is_empty() {
+                    if !t.is_empty() && t != CUT {
                         language = tools::language(t);
                     }
                     (DiffKind::Gap, t)

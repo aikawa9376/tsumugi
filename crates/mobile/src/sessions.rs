@@ -1583,6 +1583,7 @@ mod tests {
             input: "input".into(),
             output: Some("output".into()),
             failed: false,
+            lines: None,
         });
         let mut thinking = message(Role::Assistant, "thinking".into());
         thinking.thinking = true;
@@ -1668,6 +1669,7 @@ mod tests {
                 input: input.into(),
                 output: output.map(Into::into),
                 failed: false,
+                lines: None,
             }),
         }
     }

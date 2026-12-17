@@ -212,6 +212,7 @@ mod tests {
             input: String::new(),
             output: Some("private tool output".into()),
             failed: false,
+            lines: None,
         });
         let messages = [
             message(Role::User, "External message [other]\n\nother question"),

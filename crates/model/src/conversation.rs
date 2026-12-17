@@ -5,6 +5,7 @@ pub mod runs;
 pub mod tools;
 
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -39,16 +40,101 @@ pub struct Tool {
     /// What it returned, once it did.
     pub output: Option<String>,
     pub failed: bool,
+    /// The lines an edit added and removed, counted from the whole of its
+    /// input, when `input` was cut and so no longer holds them all.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lines: Option<Lines>,
+}
+
+/// The lines an edit added and removed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Lines {
+    pub added: usize,
+    pub removed: usize,
 }
 
 /// How much of a call's input or output is kept.
 pub const KEPT: usize = 4000;
 
+/// What a cut text ends with, on a line of its own.
+pub const CUT: &str = "… cut";
+
 /// `text` cut to [`KEPT`] characters, saying so when it was cut.
 pub fn kept(text: &str) -> String {
     match text.char_indices().nth(KEPT) {
-        Some((end, _)) => format!("{}\n… cut", &text[..end]),
+        Some((end, _)) => format!("{}\n{CUT}", &text[..end]),
         None => text.to_string(),
+    }
+}
+
+/// The input of call `name` as it is kept, and the lines it edits when it
+/// was cut. A question's input is read back whole as JSON. Any other object
+/// stays JSON: each string in it is cut alone, not the text through its
+/// middle, so what reads an edit out of it still can; the lines the edit
+/// changed are counted before the cut, as the cut text holds a part of them.
+pub fn given(name: &str, input: &Value) -> (String, Option<Lines>) {
+    if asks(name) && !input.is_string() {
+        return (input.to_string(), None);
+    }
+    let whole = match input {
+        Value::String(s) => s.clone(),
+        Value::Null => String::new(),
+        other => serde_json::to_string_pretty(other).unwrap_or_default(),
+    };
+    let short = match input {
+        Value::String(s) => kept(s),
+        Value::Null => return (whole, None),
+        other => match cut_strings(other) {
+            Some(cut) => serde_json::to_string_pretty(&cut).unwrap_or_default(),
+            None => return (whole, None),
+        },
+    };
+    if short == whole {
+        return (whole, None);
+    }
+    let lines = tools::edit(&Tool {
+        id: String::new(),
+        name: name.into(),
+        summary: String::new(),
+        input: whole,
+        output: None,
+        failed: false,
+        lines: None,
+    })
+    .map(|changes| tools::counts(&changes))
+    .map(|(added, removed)| Lines { added, removed });
+    (short, lines)
+}
+
+/// `value` with each string in it cut by [`kept`], when any was cut.
+fn cut_strings(value: &Value) -> Option<Value> {
+    match value {
+        Value::String(s) => (s.chars().nth(KEPT).is_some()).then(|| Value::String(kept(s))),
+        Value::Array(items) => {
+            let cut: Vec<Option<Value>> = items.iter().map(cut_strings).collect();
+            cut.iter().any(Option::is_some).then(|| {
+                Value::Array(
+                    cut.into_iter()
+                        .zip(items)
+                        .map(|(cut, item)| cut.unwrap_or_else(|| item.clone()))
+                        .collect(),
+                )
+            })
+        }
+        Value::Object(map) => {
+            let cut: Vec<Option<Value>> = map.values().map(cut_strings).collect();
+            cut.iter().any(Option::is_some).then(|| {
+                Value::Object(
+                    map.iter()
+                        .zip(cut)
+                        .map(|((key, item), cut)| {
+                            (key.clone(), cut.unwrap_or_else(|| item.clone()))
+                        })
+                        .collect(),
+                )
+            })
+        }
+        _ => None,
     }
 }
 
@@ -261,6 +347,7 @@ mod tests {
             input: input.into(),
             output: None,
             failed: false,
+            lines: None,
         }
     }
 

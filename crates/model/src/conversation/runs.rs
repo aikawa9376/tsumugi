@@ -133,8 +133,7 @@ pub fn heading(work: &[(usize, &Message)], live: bool) -> Heading {
     };
     let (added, removed) = calls
         .iter()
-        .filter_map(|t| tools::edit(t))
-        .map(|c| tools::counts(&c))
+        .filter_map(|t| tools::edit(t).map(|c| tools::counted(t, &c)))
         .fold((0, 0), |(a, r), (x, y)| (a + x, r + y));
     let failed = phases.iter().filter(|p| **p == Phase::Failed).count();
     Heading {

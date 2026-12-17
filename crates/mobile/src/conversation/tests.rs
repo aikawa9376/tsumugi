@@ -33,6 +33,7 @@ fn called(name: &str, input: &str, output: Option<&str>, failed: bool) -> Messag
             input: input.into(),
             output: output.map(Into::into),
             failed,
+            lines: None,
         }),
         ..said(Role::Assistant, "")
     }
@@ -320,4 +321,26 @@ fn a_question_codex_and_antigravity_ask_carries_its_answers_like_claude_code_s()
     assert_eq!(given[0].answer.as_deref(), Some("A, B"));
     assert_eq!(given[1].answer.as_deref(), Some("C"));
     assert!(given[0].multiple && given[0].options[0].about.is_empty());
+}
+
+#[test]
+fn a_long_edit_shows_the_start_of_its_diff_says_it_was_cut_and_counts_the_whole() {
+    let body: String = (0..800).map(|i| format!("line {i}\n")).collect();
+    let (input, lines) = tsumugi_model::conversation::given(
+        "Write",
+        &serde_json::json!({"file_path":"/r/a.rs", "content": body}),
+    );
+    let mut message = called("Write", &input, Some("ok"), false);
+    message.tool.as_mut().unwrap().lines = lines;
+    let parts = read(&[message], false);
+    let (_, items) = work(&parts[0]);
+    let call = line(&items[0]);
+    assert_eq!((call.added, call.removed), (800, 0));
+    let Given::Diff { lines } = &call.given else {
+        panic!("not a diff: {:?}", call.given)
+    };
+    assert_eq!(lines[0].text, "line 0");
+    assert!(lines.len() < 800);
+    let last = lines.last().unwrap();
+    assert_eq!((last.kind, last.text.as_str()), (DiffKind::Gap, CUT));
 }

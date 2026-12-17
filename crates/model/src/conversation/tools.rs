@@ -1,7 +1,7 @@
 //! What a tool call did, read from its name and input: the kind of work it
 //! was, the words its line says, the edit it made, the plan it wrote.
 
-use super::Tool;
+use super::{CUT, Tool};
 use serde_json::Value;
 
 /// The kind of work a call did, whichever agent named its tool.
@@ -308,7 +308,9 @@ pub enum Change {
     Gap(String),
 }
 
-/// The edit a call made, line by line, when its input tells it.
+/// The edit a call made, line by line, when its input tells it. An input
+/// that was cut tells the start of its edit, and a [`Change::Gap`] saying
+/// [`CUT`] ends where it was cut.
 pub fn edit(tool: &Tool) -> Option<Vec<Change>> {
     if Kind::of(&tool.name) != Kind::Edit {
         return None;
@@ -340,10 +342,36 @@ pub fn edit(tool: &Tool) -> Option<Vec<Change>> {
     if let (old, Some(new)) = replacement(&input) {
         return Some(replaced(old.unwrap_or(""), new));
     }
-    input
-        .get("content")
-        .and_then(Value::as_str)
-        .map(|c| c.lines().map(|l| Change::Added(l.into())).collect())
+    input.get("content").and_then(Value::as_str).map(added)
+}
+
+/// The lines an edit adds and removes, as the call holds them: counted from
+/// the whole of an input that was cut, not from what is left of it.
+pub fn counted(tool: &Tool, changes: &[Change]) -> (usize, usize) {
+    match tool.lines {
+        Some(lines) => (lines.added, lines.removed),
+        None => counts(changes),
+    }
+}
+
+/// `text` without the line saying it was cut, and whether it was.
+fn uncut(text: &str) -> (&str, bool) {
+    match text.strip_suffix(CUT) {
+        Some(head) if head.is_empty() || head.ends_with('\n') => {
+            (head.strip_suffix('\n').unwrap_or(head), true)
+        }
+        _ => (text, false),
+    }
+}
+
+/// The lines of a file written, ending in a [`Change::Gap`] when it was cut.
+fn added(text: &str) -> Vec<Change> {
+    let (text, cut) = uncut(text);
+    let mut out: Vec<Change> = text.lines().map(|l| Change::Added(l.into())).collect();
+    if cut {
+        out.push(Change::Gap(CUT.into()));
+    }
+    out
 }
 
 /// The text a replacement takes out and the text it puts in, as the agent
@@ -363,6 +391,7 @@ fn replacement(edit: &Value) -> (Option<&str>, Option<&str>) {
 /// `old` replaced by `new`: the lines both begin and end with kept, those
 /// between removed and added.
 fn replaced(old: &str, new: &str) -> Vec<Change> {
+    let ((old, old_cut), (new, new_cut)) = (uncut(old), uncut(new));
     let old: Vec<&str> = old.lines().collect();
     let new: Vec<&str> = new.lines().collect();
     let head = old.iter().zip(&new).take_while(|(a, b)| a == b).count();
@@ -391,12 +420,17 @@ fn replaced(old: &str, new: &str) -> Vec<Change> {
             .iter()
             .map(|l| Change::Same((*l).into())),
     );
+    if old_cut || new_cut {
+        out.push(Change::Gap(CUT.into()));
+    }
     out
 }
 
 /// A patch in Codex's own format, or a unified diff, by its lines' marks.
 fn patch(text: &str) -> Vec<Change> {
-    text.lines()
+    let (text, cut) = uncut(text);
+    let mut out: Vec<Change> = text
+        .lines()
         .filter(|l| {
             !matches!(
                 l.trim(),
@@ -419,7 +453,11 @@ fn patch(text: &str) -> Vec<Change> {
                 Change::Same(l.strip_prefix(' ').unwrap_or(l).into())
             }
         })
-        .collect()
+        .collect();
+    if cut {
+        out.push(Change::Gap(CUT.into()));
+    }
+    out
 }
 
 /// The lines an edit adds and removes.
@@ -556,6 +594,7 @@ mod plan_tests {
             input: input.into(),
             output: None,
             failed: false,
+            lines: None,
         }
     }
 
@@ -600,6 +639,7 @@ mod agent_tests {
             input: input.to_string(),
             output: None,
             failed: false,
+            lines: None,
         }
     }
 
@@ -657,6 +697,164 @@ mod agent_tests {
                 json!({"path":"/a.rs", "oldText":"1", "newText":"2"})
             ),
             (1, 1)
+        );
+    }
+}
+
+#[cfg(test)]
+mod cut_tests {
+    use super::*;
+    use crate::conversation::{CUT, KEPT, given};
+    use serde_json::json;
+
+    fn lines(n: usize, tag: &str) -> String {
+        (0..n)
+            .map(|i| format!("{tag} line {i}"))
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+
+    /// The call as the conversation keeps it: its input cut, its counts held.
+    fn kept_call(name: &str, input: Value) -> Tool {
+        let (input, lines) = given(name, &input);
+        Tool {
+            id: "1".into(),
+            name: name.into(),
+            summary: String::new(),
+            input,
+            output: None,
+            failed: false,
+            lines,
+        }
+    }
+
+    fn shown(tool: &Tool) -> (Vec<Change>, (usize, usize)) {
+        let changes = edit(tool).expect("an edit");
+        let counted = counted(tool, &changes);
+        (changes, counted)
+    }
+
+    #[test]
+    fn a_long_input_is_cut_in_each_of_its_strings_and_stays_json() {
+        let long = "x".repeat(KEPT * 3);
+        let tool = kept_call(
+            "Edit",
+            json!({"file_path":"/a.rs", "old_string":long, "new_string":"short", "n":3}),
+        );
+        let input: Value = serde_json::from_str(&tool.input).expect("still JSON");
+        assert_eq!(input["file_path"], "/a.rs");
+        assert_eq!(input["new_string"], "short");
+        assert_eq!(input["n"], 3);
+        let old = input["old_string"].as_str().unwrap();
+        assert!(old.ends_with(&format!("\n{CUT}")));
+        assert_eq!(old.chars().count(), KEPT + 1 + CUT.chars().count());
+        // The cut is of each string alone, so a long input of several is kept
+        // in all of them.
+        let both = kept_call(
+            "Edit",
+            json!({"edits":[{"old_string":long, "new_string":long}, {"old_string":"a", "new_string":"b"}]}),
+        );
+        let input: Value = serde_json::from_str(&both.input).unwrap();
+        assert!(
+            input["edits"][0]["new_string"]
+                .as_str()
+                .unwrap()
+                .ends_with(CUT)
+        );
+        assert_eq!(input["edits"][1]["new_string"], "b");
+    }
+
+    #[test]
+    fn an_input_that_fits_is_kept_as_it_was_and_counted_by_what_it_holds() {
+        let tool = kept_call(
+            "Edit",
+            json!({"file_path":"/a.rs", "old_string":"a", "new_string":"b\nc"}),
+        );
+        assert!(!tool.input.contains(CUT));
+        assert_eq!(tool.lines, None);
+        assert_eq!(shown(&tool).1, (2, 1));
+    }
+
+    #[test]
+    fn a_long_edit_is_counted_whole_and_opens_to_a_diff_that_says_it_was_cut() {
+        let tool = kept_call(
+            "Edit",
+            json!({"file_path":"/a.rs", "old_string":lines(600, "old"), "new_string":lines(700, "new")}),
+        );
+        let (changes, counted) = shown(&tool);
+        assert_eq!(counted, (700, 600));
+        // Only the start of the edit is drawn, and it says it stops there.
+        assert_eq!(changes.first(), Some(&Change::Removed("old line 0".into())));
+        assert_eq!(changes.last(), Some(&Change::Gap(CUT.into())));
+        let shown_lines = changes.len();
+        assert!(shown_lines > 100 && shown_lines < 1000, "{shown_lines}");
+        let (a, r) = counts(&changes);
+        assert!(a < 700 && r < 600, "the diff itself is the head: {a} {r}");
+    }
+
+    #[test]
+    fn a_long_write_is_counted_whole() {
+        let tool = kept_call(
+            "Write",
+            json!({"file_path":"/new.rs", "content":lines(1000, "n")}),
+        );
+        let (changes, counted) = shown(&tool);
+        assert_eq!(counted, (1000, 0));
+        assert_eq!(changes.last(), Some(&Change::Gap(CUT.into())));
+        assert_eq!(changes.first(), Some(&Change::Added("n line 0".into())));
+    }
+
+    #[test]
+    fn a_long_antigravity_write_file_keeps_its_diff_and_exact_counts() {
+        let tool = kept_call(
+            "write_file",
+            json!({"path":"/new.rs", "content":lines(900, "agy")}),
+        );
+        assert_eq!(shown(&tool).1, (900, 0));
+    }
+
+    #[test]
+    fn a_long_opencode_and_pi_edit_keep_their_diff_and_exact_counts() {
+        let opencode = kept_call(
+            "edit",
+            json!({"path":"/a.rs", "oldString":lines(500, "o"), "newString":lines(520, "p")}),
+        );
+        assert_eq!(shown(&opencode).1, (520, 500));
+        let pi = kept_call(
+            "edit",
+            json!({"path":"/a.rs", "edits":[
+                {"oldText":lines(400, "o"), "newText":lines(450, "p")},
+                {"oldText":"1", "newText":"2\n3"}]}),
+        );
+        let (changes, counted) = shown(&pi);
+        assert_eq!(counted, (452, 401));
+        assert!(changes.contains(&Change::Gap(CUT.into())));
+        assert!(changes.contains(&Change::Added("3".into())));
+    }
+
+    #[test]
+    fn a_long_patch_is_counted_whole() {
+        let body: String = (0..800)
+            .map(|i| format!("+added {i}\n-removed {i}\n"))
+            .collect();
+        let patch = format!("*** Begin Patch\n*** Update File: a.rs\n@@\n{body}*** End Patch");
+        for input in [json!({"patchText": patch}), json!(patch)] {
+            let tool = kept_call("apply_patch", input);
+            let (changes, counted) = shown(&tool);
+            assert_eq!(counted, (800, 800));
+            assert_eq!(changes.last(), Some(&Change::Gap(CUT.into())));
+        }
+    }
+
+    #[test]
+    fn a_tool_that_is_not_an_edit_is_cut_with_no_counts() {
+        let tool = kept_call("Bash", json!({"command": "x".repeat(KEPT * 2)}));
+        assert_eq!(tool.lines, None);
+        let input: Value = serde_json::from_str(&tool.input).expect("still JSON");
+        assert!(input["command"].as_str().unwrap().ends_with(CUT));
+        assert_eq!(
+            command(&tool).map(|c| c.chars().count()),
+            Some(KEPT + 1 + CUT.chars().count())
         );
     }
 }

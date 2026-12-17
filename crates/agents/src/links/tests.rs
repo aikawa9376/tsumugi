@@ -971,3 +971,100 @@ fn an_unlinked_call_is_in_the_conversation_and_names_no_link() {
     assert_eq!(tool.name, "shell");
     assert_eq!(tool.output.as_deref(), Some("https://printed.example"));
 }
+
+fn numbered(n: usize, tag: &str) -> String {
+    (0..n)
+        .map(|i| format!("{tag} line {i}"))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// The diff a call opens to and the lines it counts, as a conversation view
+/// reads them from the call it was sent.
+fn drawn(call: &tsumugi_model::conversation::Tool) -> (Vec<tools::Change>, (usize, usize)) {
+    let changes = tools::edit(call).expect("an edit");
+    let counted = tools::counted(call, &changes);
+    (changes, counted)
+}
+
+use tsumugi_model::conversation::{CUT, tools};
+
+#[test]
+fn a_long_claude_edit_and_write_keep_their_diff_and_exact_counts() {
+    let mut c = Collector::new("/w", "/home/me");
+    c.feed(
+        &tool(
+            "e",
+            "Edit",
+            json!({"file_path":"/w/a.rs", "old_string":numbered(500, "old"),
+                "new_string":numbered(650, "new")}),
+        ),
+        &|_| false,
+    );
+    c.feed(
+        &tool(
+            "w",
+            "Write",
+            json!({"file_path":"/w/b.rs", "content":numbered(1200, "w")}),
+        ),
+        &|_| false,
+    );
+    let messages = c.messages();
+    let edit = messages[0].tool.clone().unwrap();
+    let write = messages[1].tool.clone().unwrap();
+    for call in [&edit, &write] {
+        assert!(call.input.chars().count() < 9_000, "the input is cut");
+        serde_json::from_str::<serde_json::Value>(&call.input).expect("and still JSON");
+        assert!(tools::edited_file(call).is_some());
+    }
+    let (changes, counted) = drawn(&edit);
+    assert_eq!(counted, (650, 500));
+    assert_eq!(changes.last(), Some(&tools::Change::Gap(CUT.into())));
+    let (changes, counted) = drawn(&write);
+    assert_eq!(counted, (1200, 0));
+    assert_eq!(
+        changes.first(),
+        Some(&tools::Change::Added("w line 0".into()))
+    );
+    assert_eq!(changes.last(), Some(&tools::Change::Gap(CUT.into())));
+}
+
+#[test]
+fn a_long_opencode_and_pi_edit_keep_their_diff_and_exact_counts() {
+    let opencode = call_message(
+        "o",
+        "edit",
+        &json!({"filePath":"/w/a.rs", "oldString":numbered(300, "o"),
+            "newString":numbered(350, "p")}),
+        None,
+    );
+    let pi = call_message(
+        "p",
+        "edit",
+        &json!({"path":"/w/a.rs", "edits":[
+            {"oldText":numbered(300, "o"), "newText":numbered(310, "p")},
+            {"oldText":numbered(250, "q"), "newText":numbered(100, "r")}]}),
+        None,
+    );
+    assert_eq!(drawn(&opencode.tool.unwrap()).1, (350, 300));
+    assert_eq!(drawn(&pi.tool.unwrap()).1, (410, 550));
+}
+
+#[test]
+fn an_edit_cut_short_is_still_a_diff_of_its_start() {
+    let call = call_message(
+        "e",
+        "Edit",
+        &json!({"file_path":"/w/a.rs", "old_string":numbered(400, "x"),
+            "new_string":format!("{}\nadded", numbered(400, "x"))}),
+        None,
+    )
+    .tool
+    .unwrap();
+    // The one line it adds lies past the cut, so the diff of its start has
+    // none, while the count holds it.
+    let (changes, counted) = drawn(&call);
+    assert_eq!(counted, (1, 0));
+    assert!(matches!(changes.first(), Some(tools::Change::Same(l)) if l == "x line 0"));
+    assert_eq!(changes.last(), Some(&tools::Change::Gap(CUT.into())));
+}

@@ -1,7 +1,7 @@
 //! User-facing text and recorded thinking, from normalized transcript records.
 
 use serde_json::Value;
-use tsumugi_model::conversation::{Message, Role, Tool, asks, kept};
+use tsumugi_model::conversation::{Message, Role, Tool, asks, given, kept};
 
 #[derive(Debug, Clone, Default)]
 pub(super) struct Conversation {
@@ -217,6 +217,7 @@ impl Conversation {
 /// The message of the assistant calling tool `name` with `input`, as the
 /// conversation reads a call from its transcript.
 pub fn call_message(id: &str, name: &str, input: &Value, at_ms: Option<u64>) -> Message {
+    let (given, lines) = given(name, input);
     Message {
         role: Role::Assistant,
         text: String::new(),
@@ -226,9 +227,10 @@ pub fn call_message(id: &str, name: &str, input: &Value, at_ms: Option<u64>) -> 
             id: id.into(),
             name: name.into(),
             summary: summary(name, input),
-            input: detail(name, input),
+            input: given,
             output: None,
             failed: false,
+            lines,
         }),
     }
 }
@@ -251,6 +253,7 @@ fn summary_of(record: &Value) -> Option<Tool> {
         input: String::new(),
         output: Some(kept(&text)),
         failed: false,
+        lines: None,
     })
 }
 
@@ -297,6 +300,7 @@ fn notice_of(record: &Value) -> Option<Tool> {
         input: String::new(),
         output: Some(kept(said.as_deref().unwrap_or(&result))),
         failed,
+        lines: None,
     })
 }
 
@@ -389,20 +393,6 @@ fn summary(name: &str, input: &Value) -> String {
     let line = text.lines().find(|l| !l.trim().is_empty()).unwrap_or("");
     let line: String = line.trim().chars().take(120).collect();
     if line.is_empty() { name.into() } else { line }
-}
-
-/// The input of call `name` as it is worth reading: a string as it is, an
-/// object as JSON. A question's input is read back as JSON, so it is neither
-/// cut nor spread over lines.
-fn detail(name: &str, input: &Value) -> String {
-    if asks(name) && !input.is_string() {
-        return input.to_string();
-    }
-    kept(&match input {
-        Value::String(s) => s.clone(),
-        Value::Null => String::new(),
-        other => serde_json::to_string_pretty(other).unwrap_or_default(),
-    })
 }
 
 pub(super) fn is_thinking(record: &Value) -> bool {
