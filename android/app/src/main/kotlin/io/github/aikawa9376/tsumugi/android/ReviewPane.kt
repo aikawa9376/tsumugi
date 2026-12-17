@@ -216,7 +216,10 @@ internal fun ReviewPane(
             Modifier.fillMaxWidth().selectableGroup().padding(horizontal = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Row(Modifier.weight(1f).horizontalScroll(rememberScrollState())) {
+            Row(
+                Modifier.weight(1f).horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
                 ReviewChoice("ガイド", shown == ReviewPage.GUIDE) { page = ReviewPage.GUIDE }
                 ReviewChoice("全ファイル一覧", shown == ReviewPage.FILES) { page = ReviewPage.FILES }
                 if (resume.supported) {
@@ -332,7 +335,7 @@ private enum class ReviewPage(val needsResume: Boolean) {
 private fun RangeBar(bar: ReviewRangeBar, choose: (Boolean) -> Unit) {
     if (bar.hidden) return
     Row(
-        Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+        Modifier.fillMaxWidth().padding(start = 12.dp, end = 8.dp, top = 8.dp, bottom = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
@@ -347,7 +350,7 @@ private fun RangeBar(bar: ReviewRangeBar, choose: (Boolean) -> Unit) {
             )
         }
         if (bar.toggle) {
-            Row(Modifier.selectableGroup()) {
+            Row(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 ReviewChoice("Worktree", !bar.uncommittedOnly) { choose(false) }
                 ReviewChoice("Uncommitted only", bar.uncommittedOnly) { choose(true) }
             }
