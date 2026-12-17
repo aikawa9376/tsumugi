@@ -202,16 +202,22 @@ impl Transcript {
         let call = file_call(id, name, path)
             .unwrap_or_else(|| json!({"type":"tool_use", "id":id, "name":name, "input":input}));
         let state = &part["state"];
-        let result = (state["status"] == "completed").then(|| {
-            let texts: Vec<Value> = state["content"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .filter(|c| c["type"] == "text")
-                .map(|c| json!({"type":"text", "text":c["text"]}))
-                .collect();
-            json!({"type":"tool_result", "tool_use_id":id, "content":texts})
-        });
+        let result = match state["status"].as_str() {
+            Some("completed") => {
+                let texts: Vec<Value> = state["content"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter(|c| c["type"] == "text")
+                    .map(|c| json!({"type":"text", "text":c["text"]}))
+                    .collect();
+                Some(json!({"type":"tool_result", "tool_use_id":id, "content":texts}))
+            }
+            // A question the user dismissed, as a call that failed.
+            Some("error") => Some(json!({"type":"tool_result", "tool_use_id":id,
+                "is_error":true, "content":state["error"]})),
+            _ => None,
+        };
         Some((call, result))
     }
 }
@@ -390,6 +396,37 @@ mod tests {
                 cache_write: Some(0),
             })
         );
+    }
+
+    #[test]
+    #[cfg_attr(windows, ignore = "written with Unix paths")]
+    fn a_question_is_read_asked_answered_and_turned_away() {
+        let dir = tempfile::tempdir().unwrap();
+        let long = "o".repeat(5_000);
+        let input = json!({"questions":[{"header":"Way", "question":long, "multiple":false,
+            "options":[{"label":"A", "description":"a"}, {"label":"B", "description":"b"}]}]});
+        let question = |id: &str, state: Value| json!({"type":"tool", "id":id, "name":"question", "state":state});
+        let exported = json!({"messages":[
+            {"type":"assistant", "id":"m1", "time":{"created":1_u64}, "content":[
+                question("q1", json!({"status":"completed", "input":input,
+                    "content":[{"type":"text", "text":format!(
+                        "User has answered your questions: \"{long}\"=\"B\". Go on.")}]})),
+                question("q2", json!({"status":"error", "input":input,
+                    "error":"The user dismissed this question"})),
+                question("q3", json!({"status":"running", "input":input}))]}
+        ]});
+        let (mut reader, _held, _) = reader(dir.path(), &exported);
+        settled(&mut reader);
+        let asked: Vec<_> = reader
+            .messages()
+            .into_iter()
+            .filter_map(|m| m.tool)
+            .collect();
+        assert_eq!(asked[0].questions().unwrap()[0].text, long);
+        assert_eq!(asked[0].answered(), [Some("B".into())]);
+        assert!(!asked[0].dismissed() && !asked[0].asks_still());
+        assert!(asked[1].dismissed() && !asked[1].asks_still());
+        assert!(asked[2].asks_still());
     }
 
     #[test]

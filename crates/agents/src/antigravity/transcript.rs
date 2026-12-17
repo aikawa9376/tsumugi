@@ -387,4 +387,44 @@ mod tests {
         assert_eq!(plans[0].tool, "update_steps");
         assert_eq!(plans[0].input["steps"][1]["title"], "b");
     }
+
+    #[test]
+    fn a_question_asked_and_its_answers_are_read_as_questions_however_long() {
+        let root = tempfile::tempdir().unwrap();
+        let long = "o".repeat(5_000);
+        let questions = json!([
+            {"is_multi_select": false, "question": "Which one?", "options": [long, "B"]},
+            {"is_multi_select": true, "question": "Which more?", "options": ["C", "D"]},
+        ]);
+        let path = kept(
+            root.path(),
+            "c1",
+            &[line(json!({
+                "type": "PLANNER_RESPONSE",
+                "created_at": "2026-12-08T05:01:01Z",
+                "tool_calls": [{"name": "ask_question",
+                    "args": {"questions": questions.to_string()}}]
+            }))],
+        );
+        let mut reader =
+            Transcript::open(root.path().into(), "c1".into(), root.path(), root.path());
+        reader.read();
+        let waiting = reader.messages()[0].tool.clone().unwrap();
+        assert!(waiting.asks_still());
+        let asked = waiting.questions().unwrap();
+        assert_eq!(asked[0].options[0].0, long);
+        assert!(asked[1].multiple);
+
+        append(
+            &path,
+            &line(json!({
+                "type": "GENERIC", "status": "DONE",
+                "content": format!("Created At: 2026-12-08T14:01:17+09:00\nDuration: 30s\nA1: {long}\nA2: C, D"),
+            })),
+        );
+        reader.read();
+        let answered = reader.messages()[0].tool.clone().unwrap();
+        assert!(!answered.asks_still());
+        assert_eq!(answered.answered(), [Some(long), Some("C, D".into())]);
+    }
 }
