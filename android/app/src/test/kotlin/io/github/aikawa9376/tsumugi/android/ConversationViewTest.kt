@@ -21,6 +21,13 @@ class ConversationViewTest {
     }
 
     @Test
+    fun a_summary_of_progress_is_kept_by_its_message_beside_the_parts_it_divides() {
+        val progress = ConversationPart.Progress(6u, "Reading the module", null)
+        val work = ConversationPart.Work(5u, null, emptyList())
+        assertEquals(listOf(5L, 6L, 7L), listOf(work, progress, ConversationPart.Work(7u, null, emptyList())).map(::partKey))
+    }
+
+    @Test
     fun a_plan_counts_the_steps_done() {
         val steps = listOf(
             PlanStep(StepState.DONE, "a"),

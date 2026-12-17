@@ -6,6 +6,7 @@ fn said(role: Role, text: &str) -> Message {
         text: text.into(),
         at_ms: Some(7),
         thinking: false,
+        narration: false,
         tool: None,
     }
 }
@@ -14,6 +15,13 @@ fn thought(text: &str) -> Message {
     Message {
         thinking: true,
         ..said(Role::Assistant, text)
+    }
+}
+
+fn progress(text: &str) -> Message {
+    Message {
+        narration: true,
+        ..thought(text)
     }
 }
 
@@ -103,6 +111,27 @@ fn a_conversation_reads_as_what_was_said_plans_questions_and_runs_of_work_betwee
     assert!(
         matches!(&parts[4], ConversationPart::Said { user: false, text, .. } if text == "Done **now**")
     );
+}
+
+#[test]
+fn a_summary_of_progress_is_a_part_of_its_own_that_divides_the_run_and_thinking_stays_folded() {
+    let parts = read(
+        &[
+            thought("hm"),
+            called("Read", r#"{"file_path":"/r/a.rs"}"#, Some("x"), false),
+            progress("Reading the module"),
+            called("Bash", r#"{"command":"ls"}"#, Some("a"), false),
+            called("Grep", r#"{"pattern":"x"}"#, Some("b"), false),
+        ],
+        false,
+    );
+    assert_eq!(parts.len(), 3);
+    assert!(matches!(&parts[0], ConversationPart::Work { items, .. } if items.len() == 2));
+    assert!(matches!(
+        &parts[1],
+        ConversationPart::Progress { index: 2, text, at_ms: Some(7) } if text == "Reading the module"
+    ));
+    assert!(matches!(&parts[2], ConversationPart::Work { items, .. } if items.len() == 2));
 }
 
 #[test]

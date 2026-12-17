@@ -11,7 +11,15 @@ fn said(role: Role, text: &str, thinking: bool) -> Message {
         text: text.into(),
         at_ms: None,
         thinking,
+        narration: false,
         tool: None,
+    }
+}
+
+fn progress(text: &str) -> Message {
+    Message {
+        narration: true,
+        ..said(Role::Assistant, text, true)
     }
 }
 
@@ -437,4 +445,28 @@ fn a_long_edit_shows_the_start_of_its_diff_says_it_was_cut_and_counts_the_whole(
     );
     assert!(html.contains("line 0"));
     assert!(!html.contains("line 700"));
+}
+
+#[test]
+fn a_summary_of_progress_shows_dimmed_and_unfolded_between_the_runs_it_divides() {
+    let html = drawn(&[
+        said(Role::User, "Fix it", false),
+        said(Role::Assistant, "plain thought", true),
+        called("Read", r#"{"file_path":"/r/a.rs"}"#, Some("x"), false),
+        progress("Reading the **module** first"),
+        called("Bash", r#"{"command":"ls"}"#, Some("a"), false),
+        called("Grep", r#"{"pattern":"x"}"#, Some("b"), false),
+    ]);
+    let note = html
+        .find("conversation-progress")
+        .expect("the note is drawn");
+    assert!(html[note..].contains("Progress (summary)"));
+    assert!(html.contains("Reading the <strong>module</strong> first"));
+    // Not inside a folded run, nor the folded thinking.
+    let before = &html[..note];
+    assert!(before.matches("<details").count() == before.matches("</details>").count());
+    // The thinking proper stays folded.
+    assert!(html.contains("conversation-thought"));
+    assert_eq!(html.matches("conversation-progress\"").count(), 1);
+    assert!(html.find("Fix it").unwrap() < note);
 }

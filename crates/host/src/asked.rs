@@ -192,6 +192,7 @@ mod tests {
             text: "hi".into(),
             at_ms: None,
             thinking: false,
+            narration: false,
             tool: None,
         }];
         asked.complete(&waiting(), &mut messages, now, 7);

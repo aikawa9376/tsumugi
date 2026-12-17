@@ -18,7 +18,11 @@ pub(super) struct Conversation {
 
 /// What one record said, in the order it said it.
 enum Part<'a> {
-    Words { thinking: bool, text: &'a str },
+    Words {
+        thinking: bool,
+        narration: bool,
+        text: &'a str,
+    },
     Call(&'a Value),
     Returned(&'a Value),
 }
@@ -42,6 +46,7 @@ impl Conversation {
                 text: String::new(),
                 at_ms,
                 thinking: false,
+                narration: false,
                 tool: Some(notice),
             });
             return;
@@ -55,17 +60,21 @@ impl Conversation {
         let parts: Vec<Part> = match content {
             Value::String(s) => vec![Part::Words {
                 thinking,
+                narration: false,
                 text: s.as_str(),
             }],
             Value::Array(parts) => parts
                 .iter()
                 .filter_map(|p| match p["type"].as_str() {
-                    Some("text") => p["text"]
-                        .as_str()
-                        .map(|text| Part::Words { thinking, text }),
+                    Some("text") => p["text"].as_str().map(|text| Part::Words {
+                        thinking,
+                        narration: false,
+                        text,
+                    }),
                     Some("thinking") if role == Role::Assistant => {
                         p["thinking"].as_str().map(|text| Part::Words {
                             thinking: true,
+                            narration: is_narration(p, text),
                             text,
                         })
                     }
@@ -77,9 +86,9 @@ impl Conversation {
             _ => return,
         };
         // Words next to each other of one kind are one message.
-        let mut spans: Vec<(bool, String)> = Vec::new();
-        let flush = |this: &mut Self, spans: &mut Vec<(bool, String)>| {
-            for (thinking, text) in spans.drain(..) {
+        let mut spans: Vec<(bool, bool, String)> = Vec::new();
+        let flush = |this: &mut Self, spans: &mut Vec<(bool, bool, String)>| {
+            for (thinking, narration, text) in spans.drain(..) {
                 let text = super::without_reminders(&text);
                 let text = if role == Role::User {
                     unwrapped(&text)
@@ -94,20 +103,26 @@ impl Conversation {
                     text,
                     at_ms,
                     thinking,
+                    narration,
                     tool: None,
                 });
             }
         };
         for part in parts {
             match part {
-                Part::Words { thinking, text } => {
-                    if let Some((was, joined)) = spans.last_mut()
+                Part::Words {
+                    thinking,
+                    narration,
+                    text,
+                } => {
+                    if let Some((was, summary, joined)) = spans.last_mut()
                         && *was == thinking
+                        && *summary == narration
                     {
                         joined.push('\n');
                         joined.push_str(text);
                     } else {
-                        spans.push((thinking, text.into()));
+                        spans.push((thinking, narration, text.into()));
                     }
                 }
                 Part::Call(call) => {
@@ -223,6 +238,7 @@ pub fn call_message(id: &str, name: &str, input: &Value, at_ms: Option<u64>) -> 
         text: String::new(),
         at_ms,
         thinking: false,
+        narration: false,
         tool: Some(Tool {
             id: id.into(),
             name: name.into(),
@@ -393,6 +409,33 @@ fn summary(name: &str, input: &Value) -> String {
     let line = text.lines().find(|l| !l.trim().is_empty()).unwrap_or("");
     let line: String = line.trim().chars().take(120).collect();
     if line.is_empty() { name.into() } else { line }
+}
+
+/// Whether a thinking block is a summary of what the agent wrote before a
+/// tool call, which Claude Code records in place of those words, rather than
+/// thinking. The words of the summary are kept, those of thinking are not,
+/// but what tells them apart is the label its signature carries in plain
+/// bytes: a protobuf string `narration` where thinking has `thinking`.
+fn is_narration(block: &Value, text: &str) -> bool {
+    use base64::{
+        Engine,
+        alphabet::STANDARD,
+        engine::{DecodePaddingMode, GeneralPurpose, GeneralPurposeConfig},
+    };
+    const LABEL: &[u8] = b"\x42\x09narration";
+    let Some(signature) = block["signature"].as_str() else {
+        return false;
+    };
+    if text.trim().is_empty() {
+        return false;
+    }
+    let engine = GeneralPurpose::new(
+        &STANDARD,
+        GeneralPurposeConfig::new().with_decode_padding_mode(DecodePaddingMode::Indifferent),
+    );
+    engine
+        .decode(signature)
+        .is_ok_and(|bytes| bytes.windows(LABEL.len()).any(|w| w == LABEL))
 }
 
 pub(super) fn is_thinking(record: &Value) -> bool {

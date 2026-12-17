@@ -1289,6 +1289,7 @@ mod tests {
             role: Role::Assistant,
             text: text.into(),
             thinking: false,
+            narration: false,
             tool: None,
             at_ms: None,
         };
@@ -1345,6 +1346,7 @@ mod tests {
                             role: Role::User,
                             text: "[Image #1] look".into(),
                             thinking: false,
+                            narration: false,
                             tool: None,
                             at_ms: None,
                         }],
@@ -1387,6 +1389,7 @@ mod tests {
                             role: Role::User,
                             text: "fix   the\nbuild".into(),
                             thinking: false,
+                            narration: false,
                             tool: None,
                             at_ms: None,
                         },
@@ -1394,6 +1397,7 @@ mod tests {
                             role: Role::Assistant,
                             text: "hello".into(),
                             thinking: false,
+                            narration: false,
                             tool: None,
                             at_ms: None,
                         },
@@ -1401,6 +1405,7 @@ mod tests {
                             role: Role::Assistant,
                             text: "pondering".into(),
                             thinking: true,
+                            narration: false,
                             tool: None,
                             at_ms: None,
                         },
@@ -1572,6 +1577,7 @@ mod tests {
             text,
             at_ms: Some(1),
             thinking: false,
+            narration: false,
             tool: None,
         };
         let full = "Hello\n".repeat(1000);
@@ -1661,6 +1667,7 @@ mod tests {
             role: Role::Assistant,
             text: String::new(),
             thinking: false,
+            narration: false,
             at_ms: None,
             tool: Some(Tool {
                 id: "q".into(),

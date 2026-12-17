@@ -95,6 +95,7 @@ mod tests {
             text: text.into(),
             at_ms: None,
             thinking: false,
+            narration: false,
             tool: None,
         }
     }

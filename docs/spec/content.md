@@ -95,7 +95,12 @@ while new messages come in.
 The conversation shows the user's words, as bubbles, and the assistant's
 replies, without injected instructions or the tags an agent wraps pasted text
 in. All replies addressed to the user
-remain visible, including progress reports. The thinking and tool calls
+remain visible, including progress reports. What Claude Code says before a
+tool call it records as a summary of its thinking, the words themselves lost;
+that summary is not thinking to fold away but the agent's own progress, so it
+stays in view between the calls as a dimmed note headed *Progress (summary)*,
+and the thinking proper stays folded. A window or phone that is older than the
+host shows it folded with the thinking. The thinking and tool calls
 between two replies fold into one line that tells what they did, such as the
 files read and the commands run, with the lines the edits changed and the
 calls that failed; while the latest of them runs, the line tells what it is
@@ -632,3 +637,6 @@ by its key, its close button or a click outside it.
 - the commands, searches and listings of OpenCode and Pi show among their calls
 - what a command or a search of OpenCode or Pi printed, and what it was given, is not searched for links
 - a call OpenCode or Pi recorded as failed shows as failed
+- a summary Claude Code wrote before a call is told from thinking by the label its signature carries, and thinking, even with words, stays folded
+- a summary of progress stands between the runs of work, and splits a run that it falls in
+- a host that does not mark a summary shows it folded with the thinking, as before
