@@ -25,11 +25,21 @@ pub(super) async fn create_local_issue(
     caller: &Session,
     asked: protocol::CreateLocalIssue,
 ) -> Result<Value> {
-    let dir = asked.dir.unwrap_or_else(|| caller.cwd.clone());
+    create_local_issue_in(context, &caller.cwd, asked).await
+}
+
+/// [`create_local_issue`] for one that works in `cwd`, which a relative or
+/// missing directory is taken from.
+pub(super) async fn create_local_issue_in(
+    context: &Context,
+    cwd: &std::path::Path,
+    asked: protocol::CreateLocalIssue,
+) -> Result<Value> {
+    let dir = asked.dir.unwrap_or_else(|| cwd.to_path_buf());
     let dir = if dir.is_absolute() {
         dir
     } else {
-        caller.cwd.join(dir)
+        cwd.join(dir)
     };
     let dir = tsumugi_sys::fs::canonicalize(&dir)
         .ok()
@@ -130,8 +140,20 @@ pub(super) async fn start_local_issue(
     asked: protocol::StartLocalIssue,
 ) -> Result<Value> {
     let asker = asker_of(context, caller).await?;
-    let queue = IssueQueue::new(&context.watched, context.root.clone(), context.settings()?)
-        .asked_by(asker);
+    queue_saved_task(context, Some(asker), asked).await
+}
+
+/// Queue a saved task for `asker`, or for none: a task the user is only
+/// shown, as one an external client starts.
+pub(super) async fn queue_saved_task(
+    context: &Context,
+    asker: Option<Asker>,
+    asked: protocol::StartLocalIssue,
+) -> Result<Value> {
+    let queue = queue_for(
+        IssueQueue::new(&context.watched, context.root.clone(), context.settings()?),
+        asker,
+    );
     let (number, issue) = queue
         .start_saved_task(
             asked.issue,
@@ -151,8 +173,19 @@ pub(super) async fn start_task(
     asked: protocol::StartTask,
 ) -> Result<Value> {
     let asker = asker_of(context, caller).await?;
-    let queue = IssueQueue::new(&context.watched, context.root.clone(), context.settings()?)
-        .asked_by(asker);
+    queue_new_task(context, Some(asker), asked).await
+}
+
+/// Save and queue a new task for `asker`, or for none.
+pub(super) async fn queue_new_task(
+    context: &Context,
+    asker: Option<Asker>,
+    asked: protocol::StartTask,
+) -> Result<Value> {
+    let queue = queue_for(
+        IssueQueue::new(&context.watched, context.root.clone(), context.settings()?),
+        asker,
+    );
     let issue = tsumugi_model::NewLocalIssue {
         id: tsumugi_model::SessionId::new().to_string(),
         dir: Default::default(),
@@ -165,6 +198,13 @@ pub(super) async fn start_task(
     };
     let (number, issue) = queue.start_task(issue, asked.launch, asked.worker).await?;
     queued_issue(context, number, issue).await
+}
+
+fn queue_for(queue: IssueQueue<'_>, asker: Option<Asker>) -> IssueQueue<'_> {
+    match asker {
+        Some(asker) => queue.asked_by(asker),
+        None => queue,
+    }
 }
 
 async fn queued_issue(
@@ -204,6 +244,16 @@ pub(super) async fn local_issues(
     caller: &Session,
     asked: protocol::LocalIssues,
 ) -> Result<Value> {
+    local_issues_in(context, &caller.cwd, asked).await
+}
+
+/// [`local_issues`] for one that works in `cwd`, which a relative directory
+/// is taken from.
+pub(super) async fn local_issues_in(
+    context: &Context,
+    cwd: &std::path::Path,
+    asked: protocol::LocalIssues,
+) -> Result<Value> {
     let state = asked
         .state
         .as_deref()
@@ -217,7 +267,7 @@ pub(super) async fn local_issues(
         })
         .transpose()?;
     let dir = asked.dir.map(|dir| {
-        let dir = caller.cwd.join(dir);
+        let dir = cwd.join(dir);
         tsumugi_sys::fs::canonicalize(&dir).unwrap_or(dir)
     });
     let (project, all, links) = context
@@ -335,11 +385,18 @@ async fn project_of(
     caller: &Session,
     dir: Option<std::path::PathBuf>,
 ) -> Result<std::path::PathBuf> {
-    let dir = dir.unwrap_or_else(|| caller.cwd.clone());
+    project_in(&caller.cwd, dir).await
+}
+
+async fn project_in(
+    cwd: &std::path::Path,
+    dir: Option<std::path::PathBuf>,
+) -> Result<std::path::PathBuf> {
+    let dir = dir.unwrap_or_else(|| cwd.to_path_buf());
     let dir = if dir.is_absolute() {
         dir
     } else {
-        caller.cwd.join(dir)
+        cwd.join(dir)
     };
     let dir = tsumugi_sys::fs::canonicalize(&dir)
         .ok()
@@ -404,7 +461,17 @@ pub(super) async fn resources(
     caller: &Session,
     asked: protocol::Resources,
 ) -> Result<Value> {
-    let project = project_of(caller, asked.dir).await?;
+    resources_in(context, &caller.cwd, asked).await
+}
+
+/// [`resources`] for one that works in `cwd`, which a relative or missing
+/// directory is taken from.
+pub(super) async fn resources_in(
+    context: &Context,
+    cwd: &std::path::Path,
+    asked: protocol::Resources,
+) -> Result<Value> {
+    let project = project_in(cwd, asked.dir).await?;
     let kept = {
         let project = project.clone();
         context

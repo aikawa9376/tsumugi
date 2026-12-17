@@ -211,6 +211,7 @@ fn request(credential: &str, command: Command) -> Request {
         version: VERSION,
         credential: credential.into(),
         command,
+        client: None,
         thread: None,
     }
 }
@@ -538,4 +539,120 @@ async fn a_proxy_that_goes_away_withdraws_the_question_it_waited_on() {
         !crate::approvals::holds(&session),
         "the question is withdrawn with it"
     );
+}
+
+fn as_client(grant: protocol::Grant, command: Command) -> Request {
+    Request {
+        client: Some(grant),
+        ..request("", command)
+    }
+}
+
+fn command_of(json: serde_json::Value) -> Command {
+    serde_json::from_value(json).unwrap()
+}
+
+#[tokio::test]
+async fn a_request_that_names_a_client_is_served_as_the_client_whatever_credential_it_holds() {
+    use protocol::Grant;
+    let (_dir, context, _, _) = super::super::fixtures::conversation_watch("lead");
+    let (_, credential) = credentialed(&context).await;
+    // A session's own commands are no client's, even with the session's
+    // credential in hand.
+    for command in [
+        Command::AwaitReply,
+        Command::Timeline,
+        Command::ResetHomeChat,
+        command_of(serde_json::json!({"op": "close"})),
+        command_of(
+            serde_json::json!({"op": "report_done", "outcome": "succeeded", "summary": "x"}),
+        ),
+    ] {
+        let mut asked = as_client(Grant::Start, command.clone());
+        asked.credential = credential.clone();
+        let refused = dispatch(&context, asked).await.unwrap_err();
+        assert_eq!(refused.code, Code::Refused, "{command:?}");
+    }
+    // The same request without the client is the session's, and works.
+    let mut session = request(&credential, Command::Timeline);
+    session.client = None;
+    dispatch(&context, session).await.unwrap();
+}
+
+#[tokio::test]
+async fn a_client_is_answered_only_for_what_its_grant_allows() {
+    use protocol::Grant;
+    let (dir, context, _, _) = super::super::fixtures::conversation_watch("lead");
+    let work = dir.path().to_string_lossy().into_owned();
+    let read = vec![
+        Command::Context,
+        Command::Models,
+        Command::Projects,
+        command_of(serde_json::json!({"op": "sessions"})),
+        command_of(serde_json::json!({"op": "local_issues"})),
+    ];
+    let write = vec![
+        command_of(
+            serde_json::json!({"op": "create_local_issue", "title": "t", "body": "b", "dir": work}),
+        ),
+        command_of(serde_json::json!({"op": "bot_chat", "bot": "nobody"})),
+    ];
+    let start = vec![
+        command_of(serde_json::json!({"op": "start_local_issue", "issue": "nope"})),
+        command_of(
+            serde_json::json!({"op": "start_task", "project": "none", "title": "t", "body": "b"}),
+        ),
+    ];
+    let refused = |outcome: Result<Value>| {
+        matches!(
+            outcome,
+            Err(Error {
+                code: Code::Refused,
+                ..
+            })
+        )
+    };
+    for (grant, allowed, left_out) in [
+        (Grant::Read, vec![&read], vec![&write, &start]),
+        (Grant::Write, vec![&read, &write], vec![&start]),
+        (Grant::Start, vec![&read, &write, &start], vec![]),
+    ] {
+        for command in allowed.into_iter().flatten() {
+            let outcome = dispatch(&context, as_client(grant, command.clone())).await;
+            // Refused by the grant would say Refused; the commands that reach
+            // their work may fail for other reasons, such as an unknown bot.
+            assert!(!refused(outcome), "{grant:?} {command:?}");
+        }
+        for command in left_out.into_iter().flatten() {
+            let outcome = dispatch(&context, as_client(grant, command.clone())).await;
+            assert!(refused(outcome), "{grant:?} {command:?}");
+        }
+    }
+}
+
+#[tokio::test]
+async fn nothing_a_client_reads_holds_the_credential_of_a_session() {
+    use protocol::Grant;
+    let (_dir, context, _, _) = super::super::fixtures::conversation_watch("lead");
+    let (_, credential) = credentialed(&context).await;
+    context
+        .call(|store| store.create_project("p1", "EC", ""))
+        .await
+        .unwrap();
+    let mut told = String::new();
+    for command in [
+        Command::Context,
+        Command::Models,
+        Command::Projects,
+        command_of(serde_json::json!({"op": "sessions"})),
+        command_of(serde_json::json!({"op": "local_issues"})),
+        command_of(serde_json::json!({"op": "bots", "project": "EC"})),
+    ] {
+        let answer = dispatch(&context, as_client(Grant::Read, command.clone()))
+            .await
+            .unwrap_or_else(|error| panic!("{command:?}: {error}"));
+        told.push_str(&answer.to_string());
+    }
+    assert!(told.contains("bridged"), "the session is listed: {told}");
+    assert!(!told.contains(&credential), "{told}");
 }

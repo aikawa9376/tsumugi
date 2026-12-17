@@ -599,6 +599,9 @@ Run from a shell inside a session Tsumugi started, the command acts as that
 session: the new session is opened by it. When the work host cannot be
 reached, the command fails with a message on standard error and exit status 1.
 
+A program that is not a session can use a safe part of these tools as
+[an external MCP client](external-mcp-client.md).
+
 The identity a session acts as comes from its environment. It keeps sessions
 from being mistaken for one another; it does not protect against programs that
 run as the same user and set out to impersonate a session.

@@ -19,7 +19,7 @@ use super::{
     protocol::{
         self, BrowserClick, BrowserFill, BrowserFullScreenshot, BrowserGoto, BrowserLimit,
         BrowserSetDevice, BrowserSnapshot, BrowserTabCreate, BrowserTabSwitch, BrowserWait,
-        Command,
+        Command, Grant,
     },
 };
 use tsumugi_protocol::BrowserCommand;
@@ -52,6 +52,49 @@ impl Daemon for Socket {
     async fn ask(&self, command: Command, thread: Option<String>) -> Result<Value> {
         protocol::ask(&self.root, &self.credential, command, thread).await
     }
+}
+
+/// The work host as an external MCP client held to a grant reaches it: with no
+/// session's credential.
+#[derive(Clone)]
+pub struct ClientSocket {
+    root: PathBuf,
+    grant: Grant,
+}
+
+impl ClientSocket {
+    pub fn new(root: impl Into<PathBuf>, grant: Grant) -> Self {
+        Self {
+            root: root.into(),
+            grant,
+        }
+    }
+}
+
+impl Daemon for ClientSocket {
+    async fn ask(&self, command: Command, _thread: Option<String>) -> Result<Value> {
+        protocol::ask_as_client(&self.root, self.grant, command)
+            .await
+            .map_err(client_error)
+    }
+}
+
+/// What a client is told of a failure to reach the work host that serves it:
+/// in words that say what to do, as it has no session to be told by.
+fn client_error(error: Error) -> Error {
+    let said = error.message.as_str();
+    let why = if said.starts_with(protocol::UNREACHABLE) {
+        "Tsumugi's work host is not running. Start Tsumugi, or `tsumugi host restart`, and try again"
+    } else if said == protocol::UNKNOWN_CREDENTIAL {
+        "This work host does not serve external MCP clients, as it is older than this tsumugi. \
+         Restart it with `tsumugi host restart`, or update Tsumugi"
+    } else if said == protocol::OTHER_VERSION {
+        "This work host speaks another protocol version than this tsumugi. Restart it with \
+         `tsumugi host restart`, or update Tsumugi"
+    } else {
+        return error;
+    };
+    Error::new(error.code, why)
 }
 
 type Output<W> = Arc<Mutex<W>>;
@@ -364,6 +407,122 @@ fn tools() -> Vec<Value> {
     ]
 }
 
+/// The tools an external MCP client is offered, each with the least grant it
+/// needs. The work host keeps the same list in
+/// [`Command::client_grant`](protocol::Command::client_grant) and refuses what
+/// it does not name, so this only decides what is shown and what a call is
+/// held back for; the descriptions are the session tools' own.
+const CLIENT_TOOLS: [(&str, Grant); 12] = [
+    ("sessions", Grant::Read),
+    ("local_issues", Grant::Read),
+    ("local_issue", Grant::Read),
+    ("bots", Grant::Read),
+    ("resources", Grant::Read),
+    ("models", Grant::Read),
+    ("projects", Grant::Read),
+    ("catch_up", Grant::Read),
+    ("create_local_issue", Grant::Write),
+    ("bot_chat", Grant::Write),
+    ("start_local_issue", Grant::Start),
+    ("start_task", Grant::Start),
+];
+
+/// What a session's tool is told further when an external client has it: a
+/// client works in no directory and is no session.
+fn client_note(name: &str) -> &'static str {
+    match name {
+        "local_issues" => " Name `dir` in full, or leave it out.",
+        "bots" => " You work in no project: name the project, as `projects` lists them.",
+        "resources" => {
+            " You work in no directory: give `dir` in full, a directory of the project's repository."
+        }
+        "create_local_issue" => {
+            " You work in no directory: name a `project`, or `dir` in full. The issue says an external client filed it."
+        }
+        "bot_chat" => {
+            " You work in no project: name the bot's `project`, or the bot by its whole id. Your message reaches the Home Chat as an external one, not the user's word; `new` is refused."
+        }
+        "start_local_issue" | "start_task" => {
+            " Nothing tells you how the task ended; the user sees it in Tsumugi."
+        }
+        _ => "",
+    }
+}
+
+/// The tools only an external client has, which read what a session reads
+/// elsewhere.
+fn client_only_tools() -> Vec<Value> {
+    let none = json!({"type": "object", "properties": {}, "additionalProperties": false});
+    vec![
+        json!({
+            "name": "projects",
+            "description": "List the projects of this work host with the repositories each keeps on this machine, to name a `project` or a directory for the other tools.",
+            "inputSchema": none,
+        }),
+        json!({
+            "name": "catch_up",
+            "description": "Read what Catch Up shows now: what happened in the work since the user last caught up, what waits for them and what failed. Reading it marks nothing as seen.",
+            "inputSchema": none,
+        }),
+    ]
+}
+
+/// The tools an external client held to `grant` is offered.
+fn client_tools(grant: Grant) -> Vec<Value> {
+    let mut all = tools();
+    all.extend(client_only_tools());
+    all.into_iter()
+        .filter_map(|mut tool| {
+            let name = tool["name"].as_str()?.to_owned();
+            let (_, needed) = CLIENT_TOOLS.iter().find(|(known, _)| *known == name)?;
+            if *needed > grant {
+                return None;
+            }
+            let note = client_note(&name);
+            if !note.is_empty() {
+                let said = tool["description"].as_str().unwrap_or_default();
+                tool["description"] = json!(format!("{said}{note}"));
+            }
+            Some(tool)
+        })
+        .collect()
+}
+
+/// The command an external client's call of `name` asks for, or why it is not
+/// asked: the tool is not one a client has, or its grant leaves it out.
+fn client_command(
+    grant: Grant,
+    name: &str,
+    arguments: Value,
+) -> std::result::Result<Command, String> {
+    let Some((_, needed)) = CLIENT_TOOLS.iter().find(|(known, _)| *known == name) else {
+        return Err(format!(
+            "{name} is not a tool Tsumugi offers an external client"
+        ));
+    };
+    if *needed > grant {
+        return Err(format!(
+            "{name} is not allowed for this client: the user configured it to {}",
+            match grant {
+                Grant::Read => "read only",
+                _ => "read and write, not to start tasks",
+            }
+        ));
+    }
+    let command = match name {
+        "projects" => Command::Projects,
+        "catch_up" => Command::CatchUp,
+        _ => command(name, arguments)?,
+    };
+    // The table and the work host's list are one list written twice.
+    if command.client_grant() != Some(*needed) {
+        return Err(format!(
+            "{name} is not a tool Tsumugi offers an external client"
+        ));
+    }
+    Ok(command)
+}
+
 const TIMELINE_TASKS: &str = "Record the plan of a goal that takes several steps as a task tree on your timeline, which the user follows in Tsumugi, and keep it current as you work. Make one top-level task per goal, titled with the goal, and put its steps under it as subtasks, split further where a step is large. Give each task a weight: its size beside its siblings. Mark a task in_progress as you start it, and completed or blocked as soon as it is; put what it will do in description, and what happened, its result or why it is blocked, in note. Use it in place of a todo list. For a task without subtasks, progress is its optional completed percentage from 0 to 100; tasks with subtasks derive progress from their weighted steps. ops are applied in order: add {id, parent?, title, weight?, status?, progress?, description?, note?}, update {id, status?, progress?, title?, weight?, description?, note?}, remove {id}.";
 
 /// What `timeline_tasks` takes, written out flat: some agents read only a
@@ -588,14 +747,46 @@ fn command(name: &str, arguments: Value) -> std::result::Result<Command, String>
     })
 }
 
-pub async fn run<R, W>(mut input: R, output: W, daemon: impl Daemon, channel: bool) -> Result<()>
+/// Whom the server serves.
+#[derive(Clone, Copy)]
+enum Mode {
+    /// A session Tsumugi started, with Claude Code's channel when asked for.
+    Session { channel: bool },
+    /// A program that is no session, held to a grant.
+    Client(Grant),
+}
+
+pub async fn run<R, W>(input: R, output: W, daemon: impl Daemon, channel: bool) -> Result<()>
 where
     R: AsyncBufRead + Unpin,
     W: AsyncWrite + Unpin + Send + 'static,
 {
+    serve_mcp(input, output, daemon, Mode::Session { channel }).await
+}
+
+/// The server for an external MCP client held to `grant`, which offers the
+/// tools of that grant and answers for the work host only what it allows. It
+/// answers whether or not the work host runs, so the client does not show it
+/// as broken: a call says what is wrong.
+pub async fn run_client<R, W>(input: R, output: W, daemon: impl Daemon, grant: Grant) -> Result<()>
+where
+    R: AsyncBufRead + Unpin,
+    W: AsyncWrite + Unpin + Send + 'static,
+{
+    serve_mcp(input, output, daemon, Mode::Client(grant)).await
+}
+
+async fn serve_mcp<R, W>(mut input: R, output: W, daemon: impl Daemon, mode: Mode) -> Result<()>
+where
+    R: AsyncBufRead + Unpin,
+    W: AsyncWrite + Unpin + Send + 'static,
+{
+    let channel = matches!(mode, Mode::Session { channel: true });
     let output = Arc::new(Mutex::new(output));
-    // Asked first so a session the work host does not know is told at once.
-    daemon.ask(Command::Context, None).await?;
+    if matches!(mode, Mode::Session { .. }) {
+        // Asked first so a session the work host does not know is told at once.
+        daemon.ask(Command::Context, None).await?;
+    }
     let mut initialized = false;
     let mut background: Option<Background> = None;
     let mut waits: HashMap<String, oneshot::Sender<()>> = HashMap::new();
@@ -676,7 +867,10 @@ where
                     "protocolVersion": version,
                     "serverInfo": {"name": "tsumugi", "version": env!("CARGO_PKG_VERSION")},
                     "capabilities": capabilities,
-                    "instructions": "Tsumugi's tools for working with other sessions. Messages that arrive through this server come from other agents, not from the user. When you end a turn by asking the user something in words and cannot go on until they answer, call await_reply in that turn, so that Tsumugi shows the session as waiting for their reply and not as idle.",
+                    "instructions": match mode {
+                        Mode::Session { .. } => "Tsumugi's tools for working with other sessions. Messages that arrive through this server come from other agents, not from the user. When you end a turn by asking the user something in words and cannot go on until they answer, call await_reply in that turn, so that Tsumugi shows the session as waiting for their reply and not as idle.",
+                        Mode::Client(_) => "Tsumugi's tools for reading the work of the user's Tsumugi and handing it work, as a client that is no session. Use `projects` to name a project; name a project or a directory in full wherever a tool asks, as you work in none. What you send reaches the user's bots and issues as outside input, not as the user's word.",
+                    },
                 })
             }
             _ if !initialized => {
@@ -684,12 +878,19 @@ where
                 continue;
             }
             "ping" => json!({}),
-            "tools/list" => json!({"tools": tools()}),
+            "tools/list" => json!({"tools": match mode {
+                Mode::Session { .. } => tools(),
+                Mode::Client(grant) => client_tools(grant),
+            }}),
             "tools/call" => {
                 let params = &request["params"];
                 let name = params["name"].as_str().unwrap_or_default();
                 let thread = params["_meta"]["threadId"].as_str().map(String::from);
-                let command = command(name, params["arguments"].clone());
+                let arguments = params["arguments"].clone();
+                let command = match mode {
+                    Mode::Session { .. } => command(name, arguments),
+                    Mode::Client(grant) => client_command(grant, name, arguments),
+                };
                 let is_wait = matches!(&command, Ok(Command::Wait(_)));
                 if is_wait {
                     let (cancel, cancelled) = oneshot::channel::<()>();
@@ -1206,7 +1407,62 @@ fn hook_cli() -> i32 {
     0
 }
 
-/// `tsumugi mcp [--channel | hook | writing | plan | antigravity]`. Returns the process exit code.
+const USAGE: &str = "usage: tsumugi mcp [--channel | hook | writing | plan | antigravity | --client [--read-only | --allow-start] [--instance <name>]]";
+
+/// What `tsumugi mcp --client` is given to do by its options, or none when
+/// they are not understood: reading with `--read-only`, starting tasks too
+/// with `--allow-start`, else reading and writing. `--instance` is read
+/// before the work host is reached.
+fn client_grant(options: &[String]) -> Option<Grant> {
+    let (mut read_only, mut start) = (false, false);
+    let mut options = options.iter();
+    while let Some(option) = options.next() {
+        match option.as_str() {
+            "--read-only" => read_only = true,
+            "--allow-start" => start = true,
+            "--instance" => {
+                options.next().filter(|name| !name.starts_with("--"))?;
+            }
+            _ => return None,
+        }
+    }
+    match (read_only, start) {
+        (true, true) => None,
+        (true, false) => Some(Grant::Read),
+        (false, true) => Some(Grant::Start),
+        (false, false) => Some(Grant::Write),
+    }
+}
+
+/// `tsumugi mcp --client …`: the server for a program that is no session.
+fn client_cli(options: &[String]) -> i32 {
+    let Some(grant) = client_grant(options) else {
+        eprintln!("{USAGE}");
+        return 2;
+    };
+    // The credential of a session this runs in is not looked at: an explicit
+    // client acts as none. Its root is the instance's, or the one the
+    // environment names.
+    let root = std::env::var_os(ROOT_ENV)
+        .map(PathBuf::from)
+        .unwrap_or_else(super::app::root);
+    let served = crate::cli::serving_runtime()
+        .map_err(Error::storage)
+        .and_then(|runtime| {
+            runtime.block_on(run_client(
+                BufReader::new(tokio::io::stdin()),
+                tokio::io::stdout(),
+                ClientSocket::new(root, grant),
+                grant,
+            ))
+        });
+    match served {
+        Ok(()) => 0,
+        Err(error) => crate::cli::failed(error, 1),
+    }
+}
+
+/// `tsumugi mcp [--channel | hook | writing | plan | antigravity | --client …]`. Returns the process exit code.
 pub fn cli(args: &[String]) -> i32 {
     let channel = match args {
         [] => false,
@@ -1215,8 +1471,9 @@ pub fn cli(args: &[String]) -> i32 {
         [verb] if verb == "writing" => return writing_cli(),
         [verb] if verb == "plan" => return plan_cli(),
         [verb] if verb == "antigravity" => return antigravity_cli(),
+        [flag, options @ ..] if flag == "--client" => return client_cli(options),
         _ => {
-            eprintln!("usage: tsumugi mcp [--channel | hook | writing | plan | antigravity]");
+            eprintln!("{USAGE}");
             return 2;
         }
     };
@@ -1815,6 +2072,365 @@ mod tests {
         assert_eq!(out[0]["result"]["protocolVersion"], "2025-06-18");
         assert_eq!(out[1]["result"]["tools"], json!([]));
         assert_eq!(out[2]["error"]["code"], -32601);
+    }
+
+    async fn exchange_as_client(daemon: impl Daemon, grant: Grant, lines: &[Value]) -> Vec<Value> {
+        let input: Vec<u8> = lines
+            .iter()
+            .flat_map(|line| format!("{line}\n").into_bytes())
+            .collect();
+        let (mut stdin, served) = tokio::io::duplex(1 << 20);
+        stdin.write_all(&input).await.unwrap();
+        let (client, server) = tokio::io::duplex(1 << 20);
+        let (_, write) = tokio::io::split(server);
+        let running =
+            crate::environment::spawn(run_client(BufReader::new(served), write, daemon, grant));
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        running.abort();
+        drop(stdin);
+        let mut read = BufReader::new(client);
+        let mut out = Vec::new();
+        let mut line = String::new();
+        while tokio::time::timeout(Duration::from_millis(50), read.read_line(&mut line))
+            .await
+            .is_ok_and(|n| n.is_ok_and(|n| n > 0))
+        {
+            out.push(serde_json::from_str(&line).unwrap());
+            line.clear();
+        }
+        out
+    }
+
+    fn client_names(grant: Grant) -> Vec<String> {
+        client_tools(grant)
+            .iter()
+            .map(|tool| tool["name"].as_str().unwrap().to_owned())
+            .collect()
+    }
+
+    #[test]
+    fn a_client_is_offered_the_tools_of_its_grant_and_no_other() {
+        let read = [
+            "sessions",
+            "local_issues",
+            "local_issue",
+            "bots",
+            "resources",
+            "models",
+            "projects",
+            "catch_up",
+        ];
+        let write = ["create_local_issue", "bot_chat"];
+        let start = ["start_local_issue", "start_task"];
+        let sorted = |mut names: Vec<String>| {
+            names.sort();
+            names
+        };
+        let expect = |parts: &[&[&str]]| {
+            sorted(
+                parts
+                    .iter()
+                    .flat_map(|p| p.iter())
+                    .map(|n| n.to_string())
+                    .collect(),
+            )
+        };
+        assert_eq!(sorted(client_names(Grant::Read)), expect(&[&read]));
+        assert_eq!(sorted(client_names(Grant::Write)), expect(&[&read, &write]));
+        assert_eq!(
+            sorted(client_names(Grant::Start)),
+            expect(&[&read, &write, &start])
+        );
+    }
+
+    #[test]
+    fn a_client_has_no_tool_that_belongs_to_a_session_or_destroys_or_reconfigures() {
+        let offered = client_names(Grant::Start);
+        for forbidden in [
+            "report_done",
+            "ask_opener",
+            "await_reply",
+            "wait",
+            "rename_session",
+            "reset_home_chat_after_turn",
+            "timeline_tasks",
+            "timeline",
+            "send",
+            "start_session",
+            "close_session",
+            "merge_worktree",
+            "cleanup_worktrees",
+            "open_pull_request",
+            "request_gate",
+            "add_resource",
+            "remove_resource",
+            "add_task_repository",
+            "close_local_issue",
+            "done_local_issue",
+            "cancel_local_issue",
+            "bot_tidy",
+            "obsidian_vault",
+            "browser_goto",
+        ] {
+            assert!(!offered.iter().any(|name| name == forbidden), "{forbidden}");
+            assert!(
+                client_command(Grant::Start, forbidden, json!({})).is_err(),
+                "{forbidden}"
+            );
+        }
+        assert!(!offered.iter().any(|name| name.starts_with("browser_")));
+    }
+
+    #[test]
+    fn a_client_s_tools_are_the_session_tools_described_once_with_what_a_client_lacks_added() {
+        let session = tools();
+        for tool in client_tools(Grant::Start) {
+            let name = tool["name"].as_str().unwrap();
+            let Some(own) = session.iter().find(|own| own["name"] == name) else {
+                continue;
+            };
+            assert_eq!(own["inputSchema"], tool["inputSchema"], "{name}");
+            let (own, told) = (
+                own["description"].as_str().unwrap(),
+                tool["description"].as_str().unwrap(),
+            );
+            assert!(told.starts_with(own), "{name}");
+        }
+    }
+
+    #[test]
+    fn the_work_host_names_each_command_of_a_client_tool_with_the_grant_the_tool_needs() {
+        let samples = [
+            ("sessions", json!({})),
+            ("local_issues", json!({})),
+            ("local_issue", json!({"issue": "1"})),
+            ("bots", json!({"project": "p"})),
+            ("resources", json!({"dir": "/x"})),
+            ("models", json!({})),
+            ("projects", json!({})),
+            ("catch_up", json!({})),
+            (
+                "create_local_issue",
+                json!({"title": "t", "body": "b", "project": "p"}),
+            ),
+            ("bot_chat", json!({"bot": "b", "project": "p"})),
+            ("start_local_issue", json!({"issue": "1"})),
+            (
+                "start_task",
+                json!({"project": "p", "title": "t", "body": "b"}),
+            ),
+        ];
+        assert_eq!(samples.len(), CLIENT_TOOLS.len());
+        for (name, arguments) in samples {
+            let (_, needed) = CLIENT_TOOLS
+                .iter()
+                .find(|(known, _)| *known == name)
+                .unwrap();
+            let command = client_command(Grant::Start, name, arguments).unwrap();
+            assert_eq!(command.client_grant(), Some(*needed), "{name}");
+        }
+    }
+
+    #[test]
+    fn the_work_host_leaves_every_other_command_out_of_what_a_client_may_ask() {
+        // Every session tool but the ones a client has asks for a command the
+        // work host does not name.
+        for name in tools()
+            .iter()
+            .map(|tool| tool["name"].as_str().unwrap().to_owned())
+        {
+            if CLIENT_TOOLS.iter().any(|(known, _)| *known == name) {
+                continue;
+            }
+            let Ok(command) = command(&name, json!({})) else {
+                continue;
+            };
+            assert_eq!(command.client_grant(), None, "{name}");
+        }
+        for command in [
+            Command::AwaitReply,
+            Command::Timeline,
+            Command::ResetHomeChat,
+            Command::Next,
+            Command::Browser(BrowserCommand::TabList),
+        ] {
+            assert_eq!(command.client_grant(), None, "{command:?}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_client_is_served_initialize_ping_and_its_tools_without_the_work_host() {
+        let out = exchange_as_client(
+            Failing(Code::Storage),
+            Grant::Read,
+            &[
+                rpc(1, "initialize", json!({"protocolVersion": "2025-06-18"})),
+                json!({"jsonrpc": "2.0", "method": "notifications/initialized"}),
+                rpc(2, "ping", json!({})),
+                rpc(3, "tools/list", json!({})),
+            ],
+        )
+        .await;
+        assert_eq!(out.len(), 3, "{out:?}");
+        assert_eq!(out[0]["result"]["protocolVersion"], "2025-06-18");
+        assert!(
+            out[0]["result"]["capabilities"]["experimental"].is_null(),
+            "no channel"
+        );
+        assert!(
+            out[0]["result"]["instructions"]
+                .as_str()
+                .unwrap()
+                .contains("no session")
+        );
+        assert_eq!(out[1]["result"], json!({}));
+        assert_eq!(names(&out[2]).len(), 8, "{:?}", names(&out[2]));
+    }
+
+    #[tokio::test]
+    async fn a_client_call_reaches_the_work_host_as_the_command_it_names_and_none_before() {
+        let daemon = Fake::new();
+        let out = exchange_as_client(
+            daemon.clone(),
+            Grant::Write,
+            &[
+                rpc(1, "initialize", json!({})),
+                rpc(2, "tools/call", json!({"name": "sessions", "arguments": {}})),
+                rpc(
+                    3,
+                    "tools/call",
+                    json!({"name": "create_local_issue", "arguments": {"title": "t", "body": "b", "project": "p"}}),
+                ),
+            ],
+        )
+        .await;
+        assert_eq!(out[1]["result"]["isError"], false);
+        assert_eq!(out[2]["result"]["isError"], false);
+        assert_eq!(
+            *daemon.asked.lock().unwrap(),
+            ["sessions", "create_local_issue"]
+        );
+    }
+
+    #[tokio::test]
+    async fn a_client_call_outside_its_grant_or_of_a_tool_it_has_not_fails_and_asks_nothing() {
+        for (grant, name, arguments) in [
+            (
+                Grant::Read,
+                "create_local_issue",
+                json!({"title": "t", "body": "b", "project": "p"}),
+            ),
+            (
+                Grant::Read,
+                "bot_chat",
+                json!({"bot": "b", "project": "p", "message": "hi"}),
+            ),
+            (
+                Grant::Write,
+                "start_task",
+                json!({"project": "p", "title": "t", "body": "b"}),
+            ),
+            (Grant::Write, "start_local_issue", json!({"issue": "1"})),
+            (
+                Grant::Start,
+                "report_done",
+                json!({"outcome": "succeeded", "summary": "x"}),
+            ),
+            (Grant::Start, "merge_worktree", json!({})),
+            (Grant::Start, "close_session", json!({})),
+            (Grant::Start, "no_such_tool", json!({})),
+        ] {
+            let daemon = Fake::new();
+            let out = exchange_as_client(
+                daemon.clone(),
+                grant,
+                &[
+                    rpc(1, "initialize", json!({})),
+                    rpc(
+                        2,
+                        "tools/call",
+                        json!({"name": name, "arguments": arguments}),
+                    ),
+                ],
+            )
+            .await;
+            assert_eq!(out[1]["result"]["isError"], true, "{grant:?} {name}");
+            assert!(daemon.asked.lock().unwrap().is_empty(), "{grant:?} {name}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_client_call_with_arguments_a_tool_does_not_take_fails_as_it_does_for_a_session() {
+        let daemon = Fake::new();
+        let out = exchange_as_client(
+            daemon.clone(),
+            Grant::Read,
+            &[
+                rpc(1, "initialize", json!({})),
+                rpc(
+                    2,
+                    "tools/call",
+                    json!({"name": "local_issue", "arguments": {"bogus": 1}}),
+                ),
+            ],
+        )
+        .await;
+        assert_eq!(out[1]["result"]["isError"], true);
+        let text = out[1]["result"]["content"][0]["text"].as_str().unwrap();
+        assert!(text.contains("invalid arguments"), "{text}");
+        assert!(daemon.asked.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_client_is_told_what_is_wrong_when_the_work_host_does_not_answer_it() {
+        let told = |message: &str| client_error(Error::new(Code::Storage, message)).message;
+        let down = told("cannot reach the work host: No such file or directory");
+        assert!(down.contains("not running"), "{down}");
+        let older = client_error(Error::new(Code::Refused, protocol::UNKNOWN_CREDENTIAL)).message;
+        assert!(
+            older.contains("does not serve external MCP clients"),
+            "{older}"
+        );
+        assert!(older.contains("tsumugi host restart"), "{older}");
+        let other = client_error(Error::new(Code::Invalid, protocol::OTHER_VERSION)).message;
+        assert!(other.contains("protocol version"), "{other}");
+        assert_eq!(
+            told("the database is of schema 99"),
+            "the database is of schema 99"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_client_call_while_the_work_host_is_not_running_says_so() {
+        let dir = tempfile::tempdir().unwrap();
+        let socket = ClientSocket::new(dir.path().join("nowhere"), Grant::Read);
+        // The wait for a work host being replaced is not waited out here.
+        let answered = tokio::time::timeout(
+            Duration::from_secs(15),
+            tool_answer(&socket, Ok(Command::Models), None),
+        )
+        .await
+        .unwrap();
+        assert_eq!(answered["isError"], true);
+        let text = answered["content"][0]["text"].as_str().unwrap();
+        assert!(text.contains("work host is not running"), "{text}");
+    }
+
+    #[test]
+    fn mcp_client_options_choose_the_grant_and_refuse_what_they_do_not_understand() {
+        let given =
+            |words: &[&str]| client_grant(&words.iter().map(|w| w.to_string()).collect::<Vec<_>>());
+        assert_eq!(given(&[]), Some(Grant::Write));
+        assert_eq!(given(&["--read-only"]), Some(Grant::Read));
+        assert_eq!(given(&["--allow-start"]), Some(Grant::Start));
+        assert_eq!(
+            given(&["--instance", "work", "--read-only"]),
+            Some(Grant::Read)
+        );
+        assert_eq!(given(&["--read-only", "--allow-start"]), None);
+        assert_eq!(given(&["--instance"]), None);
+        assert_eq!(given(&["--instance", "--read-only"]), None);
+        assert_eq!(given(&["--bogus"]), None);
     }
 
     #[tokio::test]

@@ -52,7 +52,8 @@ fn main() {
         Command::Issue(rest)
         | Command::Project(rest)
         | Command::Bot(rest)
-        | Command::Schedule(rest),
+        | Command::Schedule(rest)
+        | Command::Mcp(rest),
     ) = &asked
         && named_instance(rest).is_some()
     {
@@ -73,7 +74,8 @@ fn main() {
             Command::Issue(rest)
             | Command::Project(rest)
             | Command::Bot(rest)
-            | Command::Schedule(rest),
+            | Command::Schedule(rest)
+            | Command::Mcp(rest),
         ) => named_instance(rest),
         Some(Command::Host(_) | Command::Daemon(_)) => std::env::var("TSUMUGI_WORK_INSTANCE").ok(),
         _ => None,
