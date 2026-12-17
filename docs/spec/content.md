@@ -112,7 +112,13 @@ What the user typed while a turn ran, which Claude Code takes in once the
 turn reaches a point to, is the user's own message as well: it shows as a
 bubble where it was taken in, in order with the rest.
 A question the assistant asks shows as a card of numbered options, which
-keeps the answer given once it is answered. A message can be copied as it was
+keeps the answer given once it is answered. Claude Code, Codex, Antigravity and
+OpenCode each ask through a question tool of their own, and a question of any
+of them shows as the same card, waiting and answered, however long it is, with
+the options picked marked and words the user wrote kept; one the user turned
+away shows as not answered. Pi has no question tool of its own, and Cursor
+records neither what a call returned nor when, so a question it asks stays a
+line among its calls. A message can be copied as it was
 written, and tells when it was said; a turn that ended tells how long it
 worked, when the agent recorded when it began and ended. A
 script Codex runs shows as the commands, edits and tools it ran. A Codex
@@ -586,3 +592,7 @@ by its key, its close button or a click outside it.
 - a number the question has no option under picks nothing
 - a draft for other questions than the ones read sends nothing
 - the number keys pick for the first question left unanswered
+- the question tools of Claude Code, Codex, Antigravity and OpenCode read as the same questions, and what each returned is read back to the question it answered
+- a question of any length is kept whole, in the call and in what it returned
+- a question that came back with no answer, or was turned away, shows as not answered
+- the calls of Pi and Cursor are never drawn as a question
