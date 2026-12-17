@@ -30,13 +30,9 @@ fn selected(watched: &Watched, id: &str) -> Result<Session, String> {
 }
 
 async fn scope(worktree: &Worktree) -> ReviewScope {
-    let rev = tsumugi_vcs::branch::compare(&worktree.path, None)
-        .await
-        .merge_base
-        .map_or(Rev::WorkingCopy, Rev::Base);
     ReviewScope {
         worktree: worktree.path.clone(),
-        rev,
+        rev: tsumugi_vcs::branch::basis(&worktree.path).await.rev,
     }
 }
 
