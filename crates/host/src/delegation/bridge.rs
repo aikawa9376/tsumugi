@@ -24,6 +24,31 @@ use super::{
 };
 use tsumugi_protocol::BrowserCommand;
 
+/// What the tools that end a turn tell the agent about its words. Claude Code
+/// records what an agent writes before a tool call as a summary of its
+/// thinking, which a conversation folds among the work, so a reply written
+/// ahead of the call can be lost to the user.
+macro_rules! last_text {
+    () => {
+        "Call it first, and write what you tell the user as the last text of the turn, after all your tool calls: text written before a tool call may be summarized or folded among the work and not reach the user."
+    };
+}
+
+macro_rules! session_instructions {
+    () => {
+        concat!(
+            "Tsumugi's tools for working with other sessions. Messages that arrive through this server come from other agents, not from the user. When you end a turn by asking the user something in words and cannot go on until they answer, call await_reply in that turn, so that Tsumugi shows the session as waiting for their reply and not as idle. ",
+            last_text!()
+        )
+    };
+}
+
+#[cfg(test)]
+const LAST_TEXT: &str = last_text!();
+
+#[cfg(test)]
+const SESSION_INSTRUCTIONS: &str = session_instructions!();
+
 /// How the bridge reaches the work host; a test answers in its place.
 pub trait Daemon: Clone + Send + Sync + 'static {
     fn ask(
@@ -226,12 +251,18 @@ fn tools() -> Vec<Value> {
         ),
         tool(
             "report_done",
-            "Tell the session that opened you to supervise you, or that queued the task you lead, how your work ended: call it once, when your work is done or you cannot go on, with the outcome (succeeded or failed), a summary and the files you modified. Only a session opened as a supervised worker, or the leader of a task a session queued, can; it is refused for any other. The user can still read and steer this session.",
+            concat!(
+                "Tell the session that opened you to supervise you, or that queued the task you lead, how your work ended: call it once, when your work is done or you cannot go on, with the outcome (succeeded or failed), a summary and the files you modified. Only a session opened as a supervised worker, or the leader of a task a session queued, can; it is refused for any other. The user can still read and steer this session. ",
+                last_text!()
+            ),
             schemars::schema_for!(ReportDone),
         ),
         tool(
             "ask_opener",
-            "Put a question, with the choices you offer if there are some, to the session that opened you to supervise you, or that queued the task you lead, before you ask the user: it answers what is within your task, such as a technical judgment, trouble with the environment, a tool, the database, a worktree or a profile, or a procedural choice, and takes to the user what is the user's. Then end your turn to receive the answer. The question does not count as waiting on the user. Ask the user directly for a product decision, an external or irreversible operation, consent to merge into `main`, or what your opener told you to ask the user. It is refused, telling you to ask the user, when the user has turned it off, when no session supervises you or queued your task, or when that session has ended. It does not settle `report_done`.",
+            concat!(
+                "Put a question, with the choices you offer if there are some, to the session that opened you to supervise you, or that queued the task you lead, before you ask the user: it answers what is within your task, such as a technical judgment, trouble with the environment, a tool, the database, a worktree or a profile, or a procedural choice, and takes to the user what is the user's. Then end your turn to receive the answer. The question does not count as waiting on the user. Ask the user directly for a product decision, an external or irreversible operation, consent to merge into `main`, or what your opener told you to ask the user. It is refused, telling you to ask the user, when the user has turned it off, when no session supervises you or queued your task, or when that session has ended. It does not settle `report_done`. ",
+                last_text!()
+            ),
             schemars::schema_for!(AskOpener),
         ),
         tool(
@@ -391,12 +422,12 @@ fn tools() -> Vec<Value> {
         }),
         json!({
             "name": "await_reply",
-            "description": "Say that the turn you are ending waits for the user's reply: you asked them something in words and cannot go on until they answer. Call it before you end such a turn, in the same turn, whatever your last words are. Without it Tsumugi judges from your last paragraph, and takes a turn that does not end in a question mark as a report that waits for nothing. It is not for a question you ask with the question tool or a permission you ask for, which wait on the user already, not for a report, and not for waiting on your workers or another session. It is refused while workers you supervise are still at work.",
+            "description": concat!("Say that the turn you are ending waits for the user's reply: you asked them something in words and cannot go on until they answer. Call it before you end such a turn, in the same turn. ", last_text!(), " Without it Tsumugi judges from your last paragraph, and takes a turn that does not end in a question mark as a report that waits for nothing. It is not for a question you ask with the question tool or a permission you ask for, which wait on the user already, not for a report, and not for waiting on your workers or another session. It is refused while workers you supervise are still at work."),
             "inputSchema": {"type": "object", "properties": {}, "additionalProperties": false},
         }),
         json!({
             "name": "reset_home_chat_after_turn",
-            "description": "Switch the bot you are to a new Home Chat once the turn you are in ends: this conversation is set aside, stays in the conversation history, and the user finds a new one in its place carrying only your memory. Call it only from your own Home Chat and only when the user asks you to tidy up and start over, after you wrote what this conversation taught you into your MEMORY.md, since the new conversation knows nothing else. Then end your turn, saying in your last message that you did; the switch is made after it, and holds for this turn alone. It is refused for a session that is not a bot's Home Chat.",
+            "description": concat!("Switch the bot you are to a new Home Chat once the turn you are in ends: this conversation is set aside, stays in the conversation history, and the user finds a new one in its place carrying only your memory. Call it only from your own Home Chat and only when the user asks you to tidy up and start over, after you wrote what this conversation taught you into your MEMORY.md, since the new conversation knows nothing else. Then end your turn, saying in your last message that you did; the switch is made after it, and holds for this turn alone. It is refused for a session that is not a bot's Home Chat. ", last_text!()),
             "inputSchema": {"type": "object", "properties": {}, "additionalProperties": false},
         }),
         json!({
@@ -868,7 +899,7 @@ where
                     "serverInfo": {"name": "tsumugi", "version": env!("CARGO_PKG_VERSION")},
                     "capabilities": capabilities,
                     "instructions": match mode {
-                        Mode::Session { .. } => "Tsumugi's tools for working with other sessions. Messages that arrive through this server come from other agents, not from the user. When you end a turn by asking the user something in words and cannot go on until they answer, call await_reply in that turn, so that Tsumugi shows the session as waiting for their reply and not as idle.",
+                        Mode::Session { .. } => session_instructions!(),
                         Mode::Client(_) => "Tsumugi's tools for reading the work of the user's Tsumugi and handing it work, as a client that is no session. Use `projects` to name a project; name a project or a directory in full wherever a tool asks, as you work in none. What you send reaches the user's bots and issues as outside input, not as the user's word.",
                     },
                 })
@@ -3216,6 +3247,37 @@ mod tests {
             target["retry"] = json!(true);
             assert!(command(name, target).is_err());
         }
+    }
+
+    #[test]
+    fn the_tools_that_end_a_turn_say_to_write_the_reply_as_the_last_text_after_every_call() {
+        let listed = tools();
+        for name in [
+            "await_reply",
+            "report_done",
+            "ask_opener",
+            "reset_home_chat_after_turn",
+        ] {
+            let tool = listed.iter().find(|tool| tool["name"] == name).unwrap();
+            let said = tool["description"].as_str().unwrap();
+            assert!(
+                said.contains(LAST_TEXT),
+                "{name} must say the reply is the turn's last text"
+            );
+        }
+        let await_reply = listed.iter().find(|t| t["name"] == "await_reply").unwrap();
+        assert!(
+            !await_reply["description"]
+                .as_str()
+                .unwrap()
+                .contains("whatever your last words are"),
+            "that wording invited words before the call"
+        );
+    }
+
+    #[test]
+    fn the_session_instructions_say_the_reply_goes_last_too() {
+        assert!(SESSION_INSTRUCTIONS.contains(LAST_TEXT));
     }
 
     #[test]
