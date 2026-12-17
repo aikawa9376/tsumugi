@@ -285,16 +285,40 @@ two parted. Under the working copy's changes, **Committed on Branch** lists the
 files the branch committed since then, each opening its diff. What is only
 edited in the worktree is not counted there.
 
-The base is the one chosen for the branch, else the default branch of
-`origin`, else `main` or `master`. `b` writes it in the prompt, and sending
-chooses it; an empty prompt goes back to the one found. A base that is not a
-commit of the repository is refused. The choice is kept in the repository's own
+The base is the one chosen for the branch, else the branch or commit the
+worktree was made from, else the branch the main checkout has checked out,
+else the default branch of `origin`, else `main` or `master`. Every place that
+shows or hands on a worktree's change, the diff tabs and guides, a phone's
+review, a pull request draft and the merge, uses that same base. The main
+checkout, with none chosen, has no base to be ahead of: what it shows as its
+change is its uncommitted changes alone, so commits it has not pushed are not
+taken for a change. `b` writes the base in the prompt, and sending chooses it;
+an empty prompt goes back to where the worktree was made from, else the one
+found. A base that is not a commit of the repository is refused. The choice is kept in the repository's own
 Git configuration, as `branch.<name>.tsumugiBase`, and so is read from a
 worktree wherever it is made. When the branch cannot be compared, because no
 base is found or the one named does not exist, because the branch has no
 commit, or because it and the base share none, as in a clone too shallow to
 reach where they parted, the panel says why in place of numbers and lists
 nothing as committed.
+
+### Base tests
+
+- A choice is compared with before where the worktree was made from.
+- A worktree made from a branch is compared with that branch, and still is
+  after the branch moves on or the worktree is rebased.
+- A worktree made from a commit, or from a detached checkout, is compared with
+  that commit.
+- A worktree made from a remote's branch is compared with it.
+- Clearing the choice goes back to where the worktree was made from.
+- A worktree with nothing recorded is compared with the branch the main
+  checkout has checked out, whatever commits that branch has not pushed.
+- A branch the worktree was made from that is gone leaves the next in order.
+- The main checkout with none chosen shows its uncommitted changes alone, and
+  with one chosen shows against it.
+- The remote's default branch is the base only where nothing before it names
+  one.
+- A review, a guide, a pull request draft and the merge read the same base.
 
 A merge, rebase, cherry-pick or revert that Git has not finished shows above
 the changes, with how many files it waits on. Its files in conflict are marked
@@ -686,7 +710,8 @@ is one of these:
 
 - the worktree against its branch's base, the default: what the branch
   committed since the two parted, together with what is staged, unstaged and
-  untracked;
+  untracked; the main checkout, with no base chosen, shows its uncommitted
+  changes alone ([base](#branch-and-conflicts));
 - the worktree's uncommitted changes alone;
 - one commit;
 - any two revisions you name, the later read against the earlier.
