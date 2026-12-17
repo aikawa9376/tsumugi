@@ -159,6 +159,16 @@ from the work host, such as a question answered elsewhere first, is shown on
 the card. The card goes when the host no longer tells the question, and a new
 question starts with nothing chosen.
 
+The card answers the questions of Claude Code, Codex and Antigravity. An
+Antigravity question, one or several, each taking one option or several, is
+answered from the card the same way, with words of one's own written under
+the dialog's last row; the work host presses nothing until its terminal shows
+the first question drawn as the agent asked it and untouched.
+OpenCode's question is drawn in the conversation but not answered from the
+card, since its keys have not been checked against a running OpenCode, and
+Pi and Cursor have no question tool to answer; each is answered in the
+session's own screen.
+
 ## Opening
 
 Nothing opened takes the place of what a window shows, but for a document
@@ -594,5 +604,8 @@ by its key, its close button or a click outside it.
 - the number keys pick for the first question left unanswered
 - the question tools of Claude Code, Codex, Antigravity and OpenCode read as the same questions, and what each returned is read back to the question it answered
 - a question of any length is kept whole, in the call and in what it returned
-- a question that came back with no answer, or was turned away, shows as not answered
+- an Antigravity question is offered once its dialog is open, and answered by the number of each option picked, with a question that takes several options ticked by number and moved on, and words of one's own written under the number after the options
+- an Antigravity question is not answered while its terminal shows another question, a partly ticked one, or a field already opened
+- a question of OpenCode, Pi or Cursor is not answered from the card
+- a question that came back with no answer, or was turned away or skipped, shows as not answered
 - the calls of Pi and Cursor are never drawn as a question

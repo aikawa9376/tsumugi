@@ -209,8 +209,13 @@ the last is answered.
 
 The phone offers Claude Code's questions even when the hook has reported a
 question ahead of the conversation. It also offers Codex's supported
-tool choice questions and the rate-limit model choice. The rate-limit
-choice offers only its buttons. Unrecognized, incomplete or text-only
+tool choice questions and the rate-limit model choice, and Antigravity's
+questions, one or several, each taking one option or several, with words of
+your own. The rate-limit
+choice offers only its buttons. OpenCode's question is drawn in the
+conversation but left to a window, as is a question of an agent that has no
+question tool, Pi and Cursor; the phone does not press keys it has not
+checked against that agent's dialog. Unrecognized, incomplete or text-only
 dialogues are answered at a window. An older work machine can still offer the
 Claude Code questions it reports through the conversation.
 
