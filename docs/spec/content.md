@@ -107,7 +107,9 @@ names its tools, the same work reads the same: a file edited or written opens to
 its diff with the lines it changed counted, a command, a search, a web search
 and a sub-agent are told as what they are, and a call that failed shows as
 failed. The commands and searches of OpenCode and Pi are among the calls too,
-though what they print is not searched for links. A plan the assistant writes shows as a checklist.
+though what they print is not searched for links. An edit or a file written
+too long to keep whole opens to the start of its diff, which says it was cut,
+and its changed lines are counted from the whole of it. A plan the assistant writes shows as a checklist.
 A notice the agent's program puts in the user's turn, as Claude Code does when
 a task it ran in the background ends, is not the user's words: it folds in
 with the calls as a line of its own, saying which task ended or, for a
@@ -140,6 +142,16 @@ the conversation too, and what is typed or pasted there is written in the
 prompt. While the session waits on a numbered choice, such as a question
 or an approval, a number pressed picks that option; anything else in the
 agent's interface is answered by switching back to the console.
+
+### Tests
+
+- `a_long_input_is_cut_in_each_of_its_strings_and_stays_json`
+- `a_long_edit_is_counted_whole_and_opens_to_a_diff_that_says_it_was_cut`
+- `a_long_claude_edit_and_write_keep_their_diff_and_exact_counts`
+- `a_long_antigravity_write_file_keeps_its_diff_and_exact_counts`
+- `a_long_opencode_and_pi_edit_keep_their_diff_and_exact_counts`
+- `a_long_patch_is_counted_whole`
+- `a_question_longer_than_a_tool_s_cut_is_kept_whole_with_its_answer`
 
 ## Answering a session's question
 
