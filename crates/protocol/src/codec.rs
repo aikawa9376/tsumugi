@@ -214,15 +214,18 @@ mod tests {
                 scope: scope.clone(),
                 path: "src/メモ.rs".into(),
             },
+            range: Default::default(),
         };
         let generate = Ask::StartMobileReviewGuide {
             session: "one".into(),
             scope: scope.clone(),
+            range: Default::default(),
         };
         let send = Ask::SendMobileReview {
             session: "one".into(),
             scope,
             preview: "Review these changes".into(),
+            range: Default::default(),
         };
         assert!(!read.mutates());
         assert!(generate.mutates());
@@ -233,6 +236,101 @@ mod tests {
                 ask: Box::new(ask),
             });
         }
+    }
+
+    #[test]
+    fn a_review_range_is_sent_only_where_it_is_not_the_default() {
+        use crate::{
+            Answer, Ask, MobileReviewOverview, MobileReviewRead, ReviewRange, ReviewScope,
+        };
+        use tsumugi_model::repository::Rev;
+
+        let scope = ReviewScope {
+            worktree: "/w".into(),
+            rev: Rev::WorkingCopy,
+        };
+        let asks = |range| {
+            [
+                Ask::ReadMobileReview {
+                    session: "one".into(),
+                    read: MobileReviewRead::Overview,
+                    range,
+                },
+                Ask::StartMobileReviewGuide {
+                    session: "one".into(),
+                    scope: scope.clone(),
+                    range,
+                },
+                Ask::SendMobileReview {
+                    session: "one".into(),
+                    scope: scope.clone(),
+                    preview: "p".into(),
+                    range,
+                },
+            ]
+        };
+        for ask in asks(ReviewRange::Uncommitted) {
+            assert_eq!(ask.review_range(), ReviewRange::Uncommitted);
+            assert!(
+                encode(&Request::Ask {
+                    asked: 1,
+                    ask: Box::new(ask.clone()),
+                })
+                .contains(r#""range":"uncommitted""#)
+            );
+            round_trips(Request::Ask {
+                asked: 1,
+                ask: Box::new(ask),
+            });
+        }
+        // The default is not written, so a host that predates the range reads
+        // the ask exactly as it was, and an ask that omits it is the default.
+        for ask in asks(ReviewRange::Worktree) {
+            let line = encode(&Request::Ask {
+                asked: 1,
+                ask: Box::new(ask.clone()),
+            });
+            assert!(!line.contains("range"), "{line}");
+            assert_eq!(ask.review_range(), ReviewRange::Worktree);
+            assert_eq!(
+                decode::<Request>(&line).unwrap(),
+                Request::Ask {
+                    asked: 1,
+                    ask: Box::new(ask)
+                }
+            );
+        }
+        assert_eq!(Ask::ReadCatchUp.review_range(), ReviewRange::Worktree);
+
+        let overview = |range, worktree_base: Option<&str>| MobileReviewOverview {
+            scope: scope.clone(),
+            files: vec![],
+            generation: None,
+            range,
+            worktree_base: worktree_base.map(str::to_owned),
+        };
+        for shown in [
+            overview(ReviewRange::Worktree, Some("main")),
+            overview(ReviewRange::Uncommitted, Some("origin/メイン")),
+            overview(ReviewRange::Worktree, None),
+        ] {
+            round_trips(Event::Answer {
+                asked: 1,
+                answer: Answer::MobileReviewOverview {
+                    overview: Box::new(shown),
+                },
+            });
+        }
+        // What a host without version 70 answers is still an overview.
+        let old = r#"{"scope":{"worktree":"/w","rev":"WorkingCopy"},"files":[],"generation":null}"#;
+        let old: MobileReviewOverview = serde_json::from_str(old).unwrap();
+        assert_eq!(old.range, ReviewRange::Worktree);
+        assert_eq!(old.worktree_base, None);
+        let line = serde_json::to_string(&old).unwrap();
+        assert!(
+            !line.contains("range") && !line.contains("worktree_base"),
+            "{line}"
+        );
     }
 
     #[test]
@@ -293,6 +391,7 @@ mod tests {
             let ask = Ask::ReadMobileReview {
                 session: "one".into(),
                 read,
+                range: Default::default(),
             };
             assert!(!ask.mutates());
             round_trips(Request::Ask {

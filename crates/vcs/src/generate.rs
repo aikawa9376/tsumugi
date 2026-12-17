@@ -345,6 +345,75 @@ mod tests {
         assert!(!files[0].lines.iter().any(|l| l.text.contains("working")));
     }
 
+    /// A worktree `work`, made from `parent` which is a commit ahead of
+    /// `main`, with a commit of its own.
+    fn made_from_a_parent() -> (tempfile::TempDir, tempfile::TempDir, std::path::PathBuf) {
+        let dir = repo();
+        run(&dir, &["switch", "-q", "-c", "parent"]);
+        std::fs::write(dir.path().join("parent.rs"), "p\n").unwrap();
+        run(&dir, &["add", "."]);
+        run(&dir, &["commit", "-qm", "parent work"]);
+        run(&dir, &["switch", "-q", "main"]);
+        let keep = tempfile::tempdir().unwrap();
+        let work = keep.path().join("work");
+        run(
+            &dir,
+            &[
+                "worktree",
+                "add",
+                "-q",
+                "-b",
+                "work",
+                work.to_str().unwrap(),
+                "parent",
+            ],
+        );
+        run(&dir, &["config", "branch.work.tsumugiOriginBase", "parent"]);
+        std::fs::write(work.join("mine.rs"), "m\n").unwrap();
+        let out = std::process::Command::new("git")
+            .args(["-c", "user.name=a", "-c", "user.email=a@b"])
+            .args(["add", "."])
+            .current_dir(&work)
+            .output()
+            .unwrap();
+        assert!(out.status.success());
+        let out = std::process::Command::new("git")
+            .args(["-c", "user.name=a", "-c", "user.email=a@b"])
+            .args(["commit", "-qm", "mine"])
+            .current_dir(&work)
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{out:?}");
+        (dir, keep, work)
+    }
+
+    #[tokio::test]
+    async fn a_pull_request_draft_and_a_guide_read_the_base_the_worktree_was_made_from() {
+        let (_dir, _keep, work) = made_from_a_parent();
+
+        let pull = pull_context(&work).await.unwrap();
+        assert_eq!(pull.base, "parent");
+        assert!(pull.changed_files.contains("mine.rs"));
+        assert!(!pull.changed_files.contains("parent.rs"));
+
+        let merge_base = crate::git::commit_id(&work, "parent").await.unwrap();
+        let guide = review_context(&work, &Rev::Base(merge_base), &[])
+            .await
+            .unwrap();
+        assert_eq!(guide.base_branch, "parent");
+    }
+
+    #[tokio::test]
+    async fn a_pull_request_draft_reads_the_base_chosen_before_the_one_it_was_made_from() {
+        let (dir, _keep, work) = made_from_a_parent();
+        run(&dir, &["config", "branch.work.tsumugiBase", "main"]);
+
+        let pull = pull_context(&work).await.unwrap();
+
+        assert_eq!(pull.base, "main");
+        assert!(pull.changed_files.contains("parent.rs"));
+    }
+
     #[tokio::test]
     async fn a_review_guide_detects_binary_edits_and_edits_beyond_the_display_limit() {
         let dir = repo();

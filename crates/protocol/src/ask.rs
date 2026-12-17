@@ -739,10 +739,13 @@ pub enum Ask {
     ReadMobileReadiness {
         path: PathBuf,
     },
-    /// Read the selected session's branch review at the requested level.
+    /// Read the selected session's branch review at the requested level, of
+    /// `range`. A range other than the default needs version 70 advertised.
     ReadMobileReview {
         session: String,
         read: crate::MobileReviewRead,
+        #[serde(default, skip_serializing_if = "crate::ReviewRange::is_default")]
+        range: crate::ReviewRange,
     },
     /// Where the shared guided review is read to. Reads only; needs version 66
     /// advertised, as do the asks below to `ReadReviewCommentHistory`.
@@ -777,12 +780,16 @@ pub enum Ask {
     StartMobileReviewGuide {
         session: String,
         scope: crate::ReviewScope,
+        #[serde(default, skip_serializing_if = "crate::ReviewRange::is_default")]
+        range: crate::ReviewRange,
     },
     /// Send a preview if it still represents every unresolved comment.
     SendMobileReview {
         session: String,
         scope: crate::ReviewScope,
         preview: String,
+        #[serde(default, skip_serializing_if = "crate::ReviewRange::is_default")]
+        range: crate::ReviewRange,
     },
     /// Keep what a window changed of what is written in the prompts.
     KeepDrafts(Box<DraftChanges>),

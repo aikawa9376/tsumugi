@@ -208,7 +208,9 @@ differently or were edited.
 On request, an agent can write a short summary and an ordered guide to the
 change open in a diff tab. The work host keeps one guide per worktree and
 change. By default the diff tab compares the worktree against its branch's
-base. Switching to another change reads its own guide.
+base, as [Branch and conflicts](details.md#branch-and-conflicts) says, and the
+phone's review, the guide and a pull request draft read that same change.
+Switching to another change reads its own guide.
 
 The host checks saved guides against the current diff and names the files
 whose diffs changed, were added or went away. A stale guide is still kept.
@@ -252,6 +254,8 @@ is not marked as sent.
 - What was edited while sending is not marked sent.
 - A note is kept and checked as a comment is, and is told apart from one.
 - An agent reads every comment and note of its own worktree only.
+- A worktree's review, its guide's context and a pull request draft read the
+  change against the base the Changes list shows.
 - A GitHub thread is drawn only in a diff against the base, and stands only
   where the lines it quoted read so.
 - The local diff review prompt carries GitHub threads only after taking

@@ -19,6 +19,7 @@ fn read(what: MobileReviewRead) -> Ask {
     Ask::ReadMobileReview {
         session: "one".into(),
         read: what,
+        range: Default::default(),
     }
 }
 

@@ -6,12 +6,13 @@
 
 use super::*;
 use crate::manage::{Reached, reached_change, reached_read};
+use crate::review::range_of;
 use crate::review_resume::{
     self as resume, Begin, ReviewConfirmOutcome, ReviewHistoryOutcome, ReviewMoveOutcome,
     ReviewNavigation, ReviewResumeOutcome, ReviewSinceOutcome,
 };
 use link::manage::Sent;
-use tsumugi_protocol::{MobileReviewRead, ReviewScope};
+use tsumugi_protocol::{MobileReviewRead, ReviewRange as WireRange, ReviewScope};
 
 impl Phone {
     /// Send `ask` on the review route of `session`, and whether that route is
@@ -49,10 +50,12 @@ impl Phone {
         generation: &str,
         session: &str,
         read: MobileReviewRead,
+        range: WireRange,
     ) -> Reached {
         let ask = Ask::ReadMobileReview {
             session: session.to_owned(),
             read,
+            range,
         };
         let (sent, current) = self.send_review(watch, generation, session, ask);
         reached_read(sent, current)
@@ -65,13 +68,21 @@ impl Phone {
     /// review opens, after `review_overview`, never to move anything.
     /// `Unsupported` means the work host does not keep positions, and the
     /// review reads as before.
+    #[uniffi::method(default(uncommitted_only = false))]
     pub fn review_resume(
         &self,
         watch: Arc<WorkWatch>,
         generation: String,
         session: String,
+        uncommitted_only: bool,
     ) -> ReviewResumeOutcome {
-        let reached = self.read_review(&watch, &generation, &session, MobileReviewRead::Resume);
+        let reached = self.read_review(
+            &watch,
+            &generation,
+            &session,
+            MobileReviewRead::Resume,
+            range_of(uncommitted_only),
+        );
         watch.manage(&generation, |m| m.review.finish_read(&session, reached))
     }
 
@@ -106,13 +117,21 @@ impl Phone {
     }
 
     /// What changed since the review point the user confirmed. Reads only.
+    #[uniffi::method(default(uncommitted_only = false))]
     pub fn review_since(
         &self,
         watch: Arc<WorkWatch>,
         generation: String,
         session: String,
+        uncommitted_only: bool,
     ) -> ReviewSinceOutcome {
-        let reached = self.read_review(&watch, &generation, &session, MobileReviewRead::Since);
+        let reached = self.read_review(
+            &watch,
+            &generation,
+            &session,
+            MobileReviewRead::Since,
+            range_of(uncommitted_only),
+        );
         resume::finish_since(reached)
     }
 
@@ -134,13 +153,21 @@ impl Phone {
 
     /// The comments of the change with the lines around them as they were and
     /// as they read now. Reads only, and moves, resolves and rebinds nothing.
+    #[uniffi::method(default(uncommitted_only = false))]
     pub fn review_comment_history(
         &self,
         watch: Arc<WorkWatch>,
         generation: String,
         session: String,
+        uncommitted_only: bool,
     ) -> ReviewHistoryOutcome {
-        let reached = self.read_review(&watch, &generation, &session, MobileReviewRead::Comments);
+        let reached = self.read_review(
+            &watch,
+            &generation,
+            &session,
+            MobileReviewRead::Comments,
+            range_of(uncommitted_only),
+        );
         resume::finish_history(reached)
     }
 }

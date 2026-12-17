@@ -355,7 +355,9 @@ async fn fallback_base(root: &Path, head: Option<&str>) -> Option<String> {
         .as_deref()
         .and_then(|name| std::str::from_utf8(name).ok())
         .map(str::trim_end);
-    for branch in default.into_iter().chain(crate::branch::DEFAULT_BASES) {
+    let own = crate::branch::base_ref(root).await;
+    let named = own.as_deref().into_iter().chain(default);
+    for branch in named.chain(crate::branch::DEFAULT_BASES) {
         if let Some(base) = git(root, &["merge-base", "--", branch, head], 128, None).await
             && let Some(base) = oid(&base)
         {

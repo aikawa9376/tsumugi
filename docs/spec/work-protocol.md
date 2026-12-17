@@ -800,3 +800,37 @@ answered done; one the console may not have taken is answered unconfirmed.
 - keys outside the set, more keys than one ask may carry, and an empty list are refused
 - the phone reads the styles of a row into coloured runs and drops every other escape sequence
 - the phone offers to pause only a working session of an agent that has a safe key
+
+## Reading a review's uncommitted changes alone
+
+Work protocol 70 lets a phone say what a review's change is compared with and
+read a worktree's uncommitted changes alone instead of its whole change. The
+whole change stays the default, the one every other reader of the worktree
+takes, against the base the host resolves for it. Because 67 is held for
+another change, a phone asks for the uncommitted changes only of a host that
+advertised version 70 in `Hello.speaks` and negotiated it or newer; a host that
+did not is sent no range, and would answer the whole change to one. The host refuses such an ask from a peer that
+did not advertise it with a failure, also inside a stamped request.
+
+The range is named by `range`, `worktree` or `uncommitted`, on the three asks
+of the selected session's review: `ReadMobileReview`, `StartMobileReviewGuide`
+and `SendMobileReview`. It is left out where it is `worktree`, so those asks
+are as they were. It decides the change every read of the review is of: the
+overview, a file, the position, the changes since, the comment history, the
+guide to generate and the review to send. A `ReviewScope` the phone holds is
+refused as moved when it is not the change of that range now. The count on the
+session's button is of the whole change whichever range is asked for.
+
+`MobileReviewOverview` says what it is of: its `range`, and `worktree_base`,
+what the worktree's own change is compared with, left out where it has none
+and is its uncommitted changes alone. Both are left out of an answer of a host
+before 70, and an overview that names neither is the whole change.
+
+### Tests
+
+- version 70 requires an explicit advertisement even when both peers speak 69
+- an ask or overview without a range reads as the whole change, and one of the whole change is written without it
+- a review of the uncommitted changes alone is refused for a peer without the advertisement, also inside a stamped request, and the whole change is not
+- the change of each range is its own, and a scope of one is refused as moved for the other
+- a worktree with no base has one change whichever range is asked for, and the count stays that of the whole change
+- the phone sends no range to a host that did not advertise version 70

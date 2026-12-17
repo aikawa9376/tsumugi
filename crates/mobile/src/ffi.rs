@@ -25,7 +25,7 @@ use crate::pairing::{self, Step};
 use crate::pull_comments::{PullFeedback, PullFeedbackDelivery, PullFeedbackSelection};
 use crate::readiness::ReadinessOutcome;
 use crate::reply::{Outcome, Replies, ReplyKey};
-use crate::review::{ReviewAction, ReviewPatch, ReviewSnapshot, ReviewTarget};
+use crate::review::{ReviewAction, ReviewPatch, ReviewSnapshot, ReviewTarget, range_of};
 use crate::sessions::{
     self, BotProject, PendingQuestion, QuestionChoice, SessionDetail, SessionEntry,
 };
@@ -1696,11 +1696,16 @@ impl Phone {
             .map_err(failed)
     }
 
+    /// The review of the worktree's whole change, or of its uncommitted
+    /// changes alone. The latter is for a review whose snapshot said
+    /// `range_choosable`, and fails for a work machine that reads no other.
+    #[uniffi::method(default(uncommitted_only = false))]
     pub fn review_overview(
         &self,
         watch: Arc<WorkWatch>,
         generation: String,
         session: String,
+        uncommitted_only: bool,
     ) -> Result<ReviewSnapshot, PhoneError> {
         let route = watch
             .review_route(&generation, &session)
@@ -1711,6 +1716,7 @@ impl Phone {
                 &route.remote,
                 &route.identity,
                 &session,
+                range_of(uncommitted_only),
             ))
             .map_err(failed)?;
         // The navigations of the review are made in the guide this shows.
@@ -1736,7 +1742,8 @@ impl Phone {
                 &route.remote,
                 &route.identity,
                 &session,
-                target.into(),
+                target.clone().into(),
+                target.range(),
                 path,
             ))
             .map_err(failed)
@@ -1760,7 +1767,8 @@ impl Phone {
                 &route.remote,
                 &route.identity,
                 session.clone(),
-                target.into(),
+                target.clone().into(),
+                target.range(),
                 action,
                 || {
                     watch

@@ -6,6 +6,7 @@ use std::{
     time::Duration,
 };
 
+use tsumugi_model::repository::Head;
 use tsumugi_model::{NewWorktree, StartPoint};
 
 use crate::Backend;
@@ -85,7 +86,36 @@ pub async fn create_new(source: &Path, new: &NewWorktree) -> Result<Worktree> {
         base.as_ref(),
     ]);
     spot.git(&args).await?;
+    let origin = match &new.start {
+        StartPoint::Local { branch } => branch.clone(),
+        StartPoint::Remote { remote, branch } => format!("{remote}/{branch}"),
+        StartPoint::Head => checked_out(&spot.source, &base).await,
+        StartPoint::Rev { .. } => base.clone(),
+    };
+    record_origin(&spot.root, &branch, &origin).await;
     Ok(spot.with(base, Some(branch)))
+}
+
+/// The branch checked out at `source`, or else `commit`, for a worktree made
+/// from where `source` is.
+async fn checked_out(source: &Path, commit: &str) -> String {
+    match crate::branch::head(source).await {
+        Ok(Head::Branch(name)) => name,
+        _ => commit.to_string(),
+    }
+}
+
+/// Keeps what the worktree on `branch` was made from, for its change to be
+/// read against. A worktree that cannot keep it is read as one with nothing
+/// recorded, which is no reason to undo a worktree that was made.
+async fn record_origin(root: &Path, branch: &str, origin: &str) {
+    let key = crate::branch::origin_key(branch);
+    let _ = command(
+        root,
+        "git",
+        &["config".as_ref(), key.as_ref(), origin.as_ref()],
+    )
+    .await;
 }
 
 /// Makes a worktree of the repository holding `source` at `path`, on the
@@ -109,6 +139,10 @@ pub async fn create_at(
         return Err(format!("{} is there already", path.display()));
     }
     let primary = primary(&source).await?;
+    let origin = match base {
+        Some(_) => None,
+        None => Some(checked_out(&primary, &revision(&primary, "HEAD").await?).await),
+    };
     let base = revision(&primary, base.unwrap_or("HEAD")).await?;
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)
@@ -127,6 +161,7 @@ pub async fn create_at(
         base.as_ref(),
     ])
     .await?;
+    record_origin(&spot.root, branch, origin.as_deref().unwrap_or(&base)).await;
     Ok(spot.with(base, Some(branch.to_string())))
 }
 
@@ -1177,6 +1212,117 @@ mod tests {
         run(path, "git", &["branch", "--show-current"])
             .trim()
             .to_string()
+    }
+
+    /// What was recorded as where the worktree on `branch` was made from.
+    fn origin_of(dir: &Path, branch: &str) -> Option<String> {
+        let out = Command::new("git")
+            .args(["config", "--get", &crate::branch::origin_key(branch)])
+            .current_dir(dir)
+            .output()
+            .unwrap();
+        out.status
+            .success()
+            .then(|| String::from_utf8(out.stdout).unwrap().trim().to_string())
+    }
+
+    #[tokio::test]
+    async fn a_worktree_made_from_a_local_branch_records_the_branch_it_was_made_from() {
+        let dir = tempfile::tempdir().unwrap();
+        let source = git_repository(dir.path());
+        run(&source, "git", &["branch", "parent"]);
+        let mut asked = new("child");
+        asked.start = StartPoint::Local {
+            branch: "parent".into(),
+        };
+
+        let made = create_new(&source, &asked).await.unwrap();
+
+        assert_eq!(origin_of(&source, "child").as_deref(), Some("parent"));
+        assert_eq!(branch_of(&made.path), "child");
+    }
+
+    #[tokio::test]
+    async fn a_worktree_made_from_a_checkout_on_a_branch_records_that_branch() {
+        let dir = tempfile::tempdir().unwrap();
+        let source = git_repository(dir.path());
+        run(&source, "git", &["switch", "-q", "-c", "task"]);
+
+        create_new(&source, &new("child")).await.unwrap();
+
+        assert_eq!(origin_of(&source, "child").as_deref(), Some("task"));
+    }
+
+    #[tokio::test]
+    async fn a_worktree_made_from_a_detached_checkout_or_a_revision_records_the_commit() {
+        let dir = tempfile::tempdir().unwrap();
+        let source = git_repository(dir.path());
+        let first = run(&source, "git", &["rev-parse", "HEAD"]);
+        commit_file(&source, "b.txt");
+        let mut asked = new("by-rev");
+        asked.start = StartPoint::Rev {
+            rev: "main~1".into(),
+        };
+        create_new(&source, &asked).await.unwrap();
+        run(&source, "git", &["checkout", "-q", "--detach"]);
+
+        create_new(&source, &new("detached")).await.unwrap();
+
+        assert_eq!(origin_of(&source, "by-rev").as_deref(), Some(first.trim()));
+        let head = run(&source, "git", &["rev-parse", "HEAD"]);
+        assert_eq!(origin_of(&source, "detached").as_deref(), Some(head.trim()));
+    }
+
+    #[tokio::test]
+    async fn a_worktree_made_from_a_remote_branch_records_the_remote_branch() {
+        let dir = tempfile::tempdir().unwrap();
+        let (_origin, clone) = cloned_with_newer_remote_branch(dir.path());
+        let mut asked = new("try-feature");
+        asked.start = StartPoint::Remote {
+            remote: "origin".into(),
+            branch: "feature".into(),
+        };
+
+        create_new(&clone, &asked).await.unwrap();
+
+        assert_eq!(
+            origin_of(&clone, "try-feature").as_deref(),
+            Some("origin/feature")
+        );
+    }
+
+    #[tokio::test]
+    async fn a_worktree_made_at_a_path_records_where_it_was_made_from() {
+        let dir = tempfile::tempdir().unwrap();
+        let source = git_repository(dir.path());
+        let head = run(&source, "git", &["rev-parse", "HEAD"]);
+        create_at(&source, &dir.path().join("one"), "one", None)
+            .await
+            .unwrap();
+        create_at(&source, &dir.path().join("two"), "two", Some(head.trim()))
+            .await
+            .unwrap();
+
+        assert_eq!(origin_of(&source, "one").as_deref(), Some("main"));
+        assert_eq!(origin_of(&source, "two").as_deref(), Some(head.trim()));
+    }
+
+    #[tokio::test]
+    async fn a_branch_checked_out_as_it_is_records_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let source = git_repository(dir.path());
+        run(&source, "git", &["branch", "topic"]);
+
+        create_new(
+            &source,
+            &checking_out(StartPoint::Local {
+                branch: "topic".into(),
+            }),
+        )
+        .await
+        .unwrap();
+
+        assert_eq!(origin_of(&source, "topic"), None);
     }
 
     #[tokio::test]

@@ -36,9 +36,7 @@ fn author(caller: &Session) -> String {
 /// branch can be compared, what is not committed, or a commit.
 async fn change_of(worktree: &Path, named: Option<&str>) -> Result<Rev> {
     match named.map(str::trim).filter(|n| !n.is_empty()) {
-        None | Some("branch") => Ok(tsumugi_vcs::branch::standing(worktree)
-            .await
-            .map_or(Rev::WorkingCopy, |s| Rev::Base(s.merge_base))),
+        None | Some("branch") => Ok(tsumugi_vcs::branch::basis(worktree).await.rev),
         Some("uncommitted") => Ok(Rev::WorkingCopy),
         Some(commit) => tsumugi_vcs::git::commit_id(worktree, commit)
             .await
@@ -244,6 +242,53 @@ mod tests {
         assert_eq!(side_of(Some("new")).unwrap(), Side::New);
         assert_eq!(side_of(Some("old")).unwrap(), Side::Old);
         assert!(side_of(Some("left")).is_err());
+    }
+
+    #[tokio::test]
+    async fn the_branch_change_of_a_worktree_is_read_against_its_base_and_of_the_main_checkout_alone()
+     {
+        let git = |dir: &Path, args: &[&str]| {
+            let out = std::process::Command::new("git")
+                .args(["-c", "user.name=a", "-c", "user.email=a@b"])
+                .args(args)
+                .current_dir(dir)
+                .output()
+                .unwrap();
+            assert!(out.status.success(), "{out:?}");
+            String::from_utf8(out.stdout).unwrap().trim().to_string()
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let main = dir.path().join("main");
+        std::fs::create_dir(&main).unwrap();
+        git(&main, &["init", "-q", "-b", "main"]);
+        std::fs::write(main.join("a"), "1").unwrap();
+        git(&main, &["add", "."]);
+        git(&main, &["commit", "-qm", "a"]);
+        let work = dir.path().join("work");
+        git(
+            &main,
+            &[
+                "worktree",
+                "add",
+                "-q",
+                "-b",
+                "work",
+                work.to_str().unwrap(),
+            ],
+        );
+        std::fs::write(work.join("b"), "2").unwrap();
+        git(&work, &["add", "."]);
+        git(&work, &["commit", "-qm", "b"]);
+        std::fs::write(main.join("c"), "3").unwrap();
+        git(&main, &["add", "."]);
+        git(&main, &["commit", "-qm", "c"]);
+
+        let base = git(&main, &["rev-parse", "main~1"]);
+        assert_eq!(change_of(&work, None).await.unwrap(), Rev::Base(base));
+        assert_eq!(
+            change_of(&main, Some("branch")).await.unwrap(),
+            Rev::WorkingCopy
+        );
     }
 
     #[tokio::test]

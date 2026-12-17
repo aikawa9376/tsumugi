@@ -27,5 +27,6 @@ configuration, under that branch, and nowhere in Tsumugi's state.
 - The choice follows the branch to every worktree of the repository and
   survives Tsumugi being reinstalled.
 - Git tools and scripts can read and set it.
-- Without a choice, the base is found from the repository: the remote's
-  default branch, else the usual names.
+- Without a choice, the base is found from the repository, as
+  20261217-compare-a-worktree-with-where-it-was-made-from-and-the-main-checkout-with-its-working-copy-alone.md
+  says.
