@@ -1,5 +1,6 @@
 //! The active choice the host can identify and answer in an agent's terminal.
 
+mod antigravity;
 mod codex;
 #[cfg(test)]
 mod tests;
@@ -15,6 +16,7 @@ pub(crate) enum Source {
     ClaudeCall(String),
     CodexCall(String),
     CodexRateLimit,
+    AntigravityCall(String),
     /// An approval a connector's proxy waits on, held by the work host; its
     /// answer goes to the proxy and no key is typed.
     ConnectorProxy(String),
@@ -34,7 +36,7 @@ pub(crate) struct Live {
 
 /// Whether a dialog of the agent can be read and answered in its terminal.
 pub(crate) fn supported(agent: Agent) -> bool {
-    matches!(agent, Agent::Claude | Agent::Codex)
+    matches!(agent, Agent::Claude | Agent::Codex | Agent::Antigravity)
 }
 
 /// Whether the questions of the agent's sessions are read: those it asks in
@@ -45,21 +47,20 @@ pub(crate) fn reads(agent: Agent) -> bool {
 }
 
 fn find(agent: Agent, messages: &[Message], screen: &[String]) -> Option<Live> {
-    let tool = messages
-        .last()
-        .and_then(|message| message.tool.as_ref())
-        .filter(|tool| !tool.failed && tool.output.is_none() && !tool.id.is_empty());
+    // An agent may call another tool beside its question in the same turn.
+    let asking = || tsumugi_model::conversation::asking_now(messages).filter(|t| !t.id.is_empty());
     match agent {
-        // Claude may call another tool beside its question in the same turn.
-        Agent::Claude => {
-            claude(tsumugi_model::conversation::asking_now(messages).filter(|t| !t.id.is_empty())?)
-        }
-        Agent::Codex => codex::find(tool, screen),
+        Agent::Claude => from_call(asking()?, Source::ClaudeCall),
+        Agent::Codex => codex::find(asking(), screen),
+        Agent::Antigravity => from_call(asking()?, Source::AntigravityCall),
         _ => None,
     }
 }
 
-fn claude(tool: &Tool) -> Option<Live> {
+/// The questions of an agent's question tool call, each with its listed
+/// options, which the dialog numbers and follows with a row for the user's
+/// own words.
+fn from_call(tool: &Tool, source: fn(String) -> Source) -> Option<Live> {
     let questions = tool
         .questions()?
         .into_iter()
@@ -82,7 +83,7 @@ fn claude(tool: &Tool) -> Option<Live> {
         .collect::<Option<_>>()?;
     Some(Live {
         active: Active {
-            source: Source::ClaudeCall(tool.id.clone()),
+            source: source(tool.id.clone()),
             questions,
         },
         selected: None,
@@ -169,8 +170,9 @@ pub(crate) async fn confirm(mut session: Session, id: u128) -> Option<Live> {
         crate::asked::complete(&session, &mut messages);
     }
     let screen = visible(id).await?;
-    // Codex's own picker does not report its wait through the terminal tags.
-    if session.agent == Agent::Codex {
+    // Codex's own picker and Antigravity's dialog do not report their wait
+    // through the terminal tags.
+    if matches!(session.agent, Agent::Codex | Agent::Antigravity) {
         session.state = tsumugi_agents::adapter(session.agent).screen_state(&screen)?;
     }
     if session.state != State::Waiting(Wait::Input) {
@@ -178,6 +180,11 @@ pub(crate) async fn confirm(mut session: Session, id: u128) -> Option<Live> {
     }
     let live = find(session.agent, &messages, &screen)?;
     if session.agent == Agent::Claude && !claude_visible(&live, &screen) {
+        return None;
+    }
+    if session.agent == Agent::Antigravity
+        && !antigravity::shows(&live.active.questions, 0, &screen)
+    {
         return None;
     }
     Some(live)
@@ -311,7 +318,7 @@ fn typing(live: &Live, replies: &[QuestionReply]) -> Result<Vec<Typing>, String>
             let selected = live.selected.ok_or("the dialog shows no selected option")?;
             codex_typing(selected, reply)
         }
-        Source::ClaudeCall(_) | Source::ConnectorProxy(_) => {
+        Source::ClaudeCall(_) | Source::AntigravityCall(_) | Source::ConnectorProxy(_) => {
             Err("this is not a Codex question".into())
         }
     }
@@ -349,6 +356,21 @@ pub(crate) async fn codex_next(
             && let Some(selected) = codex::page(&live.active.questions, at, &screen)
         {
             return codex_typing(selected, reply);
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    Err("the next question was not confirmed; finish answering at a window".into())
+}
+
+/// Each question of the dialog is drawn in turn. Check the page the agent
+/// moved on to before pressing its keys, since a desktop user can also leave
+/// the dialog or answer it.
+pub(crate) async fn antigravity_next(id: u128, live: &Live, at: usize) -> Result<(), String> {
+    for _ in 0..20 {
+        if let Some(screen) = visible(id).await
+            && antigravity::shows(&live.active.questions, at, &screen)
+        {
+            return Ok(());
         }
         tokio::time::sleep(Duration::from_millis(50)).await;
     }

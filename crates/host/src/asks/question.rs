@@ -122,6 +122,56 @@ fn question(reply: &QuestionReply) -> Result<Vec<Typing>, String> {
     Ok(steps)
 }
 
+/// The steps that answer one question of Antigravity's dialog, or why they
+/// cannot be pressed.
+///
+/// Every row is pressed by its number: a question that takes one option moves
+/// the dialog on at once, and one that takes several has each option ticked
+/// and is moved on by Enter. The row for the user's own words is the number
+/// after the options; it opens a field, which Enter closes, with the ticks
+/// kept. The last question's own move submits the dialog.
+pub(super) fn antigravity(reply: &QuestionReply) -> Result<Vec<Typing>, String> {
+    let key = |name: &str| Typing::Key { name: name.into() };
+    let options = reply.options;
+    if !(1..=8).contains(&options) {
+        return Err("a dialog draws one to eight options".into());
+    }
+    let own = match reply.own.as_deref() {
+        Some(text) if text.trim().is_empty() => return Err("the answer is empty".into()),
+        own => own,
+    };
+    let words = |text: &str| {
+        [
+            key(&(options + 1).to_string()),
+            Typing::Pause { ms: FIELD_MS },
+            Typing::Paste { text: text.into() },
+            key("Enter"),
+        ]
+    };
+    let mut picked = reply.picked.clone();
+    picked.sort_unstable();
+    picked.dedup();
+    if picked.iter().any(|number| !(1..=options).contains(number)) {
+        return Err("a dialog does not draw that option".into());
+    }
+    if !reply.multiple {
+        return match (picked.as_slice(), own) {
+            ([number], None) => Ok(vec![key(&number.to_string())]),
+            ([], Some(text)) => Ok(words(text).into()),
+            _ => Err("a question that takes one option is answered by one or by words".into()),
+        };
+    }
+    if picked.is_empty() && own.is_none() {
+        return Err("a question is answered with nothing".into());
+    }
+    let mut steps: Vec<Typing> = picked.iter().map(|n| key(&n.to_string())).collect();
+    match own {
+        Some(text) => steps.extend(words(text)),
+        None => steps.push(key("Enter")),
+    }
+    Ok(steps)
+}
+
 pub(super) async fn answer_questions(
     session: &str,
     agent: Agent,
@@ -133,6 +183,14 @@ pub(super) async fn answer_questions(
         Source::ClaudeCall(_) => {
             live.validate(replies)?;
             typings(replies)?
+        }
+        Source::AntigravityCall(_) => {
+            live.validate(replies)?;
+            // Nothing is pressed unless every question can be answered.
+            for reply in replies {
+                antigravity(reply)?;
+            }
+            antigravity(&replies[0])?
         }
         Source::CodexCall(_) | Source::CodexRateLimit => live.codex_typing(replies)?,
         Source::ConnectorProxy(_) => {
@@ -158,6 +216,17 @@ pub(super) async fn answer_questions(
             }
         }
     }
+    if matches!(live.active.source, Source::AntigravityCall(_)) {
+        for (at, reply) in replies.iter().enumerate().skip(1) {
+            if let Err(text) = questions::antigravity_next(id, &live, at).await {
+                return Ok(Answer::Unconfirmed { text });
+            }
+            steps = antigravity(reply)?;
+            if let Err(text) = super::type_prompt(id, &steps).await {
+                return Ok(Answer::Unconfirmed { text });
+            }
+        }
+    }
     Ok(Answer::Done)
 }
 
@@ -171,7 +240,11 @@ pub(super) async fn answer_question(
     let [question] = live.active.questions.as_slice() else {
         return Err("the session asks more than one question".into());
     };
-    if !matches!(live.active.source, Source::ClaudeCall(_)) || question.multiple {
+    if !matches!(
+        live.active.source,
+        Source::ClaudeCall(_) | Source::AntigravityCall(_)
+    ) || question.multiple
+    {
         return Err("this dialog takes the answer to all its questions".into());
     }
     let options = question.options.len();
@@ -372,6 +445,56 @@ mod tests {
         assert!(refused(&[reply(false, 9, &[], Some("no row 10"))]));
         assert!(refused(&[reply(true, 2, &[1], Some("  "))]));
         assert!(refused(&[reply(false, 0, &[1], None)]));
+    }
+
+    #[test]
+    fn an_antigravity_question_is_answered_by_numbers_with_a_tick_row_left_by_enter() {
+        // One option is pressed by its number, which moves the dialog on.
+        assert_eq!(
+            without_pauses(antigravity(&reply(false, 3, &[2], None)).unwrap()),
+            [key("2")]
+        );
+        // Several are ticked by number and left by Enter, however they were given.
+        assert_eq!(
+            without_pauses(antigravity(&reply(true, 3, &[3, 1, 3], None)).unwrap()),
+            [key("1"), key("3"), key("Enter")]
+        );
+        // Words go in the row after the options, under its number, ticks kept.
+        let words = antigravity(&reply(true, 2, &[2], Some("teal\nblue"))).unwrap();
+        assert!(
+            words
+                .iter()
+                .any(|step| matches!(step, Typing::Pause { .. }))
+        );
+        assert_eq!(
+            without_pauses(words),
+            [
+                key("2"),
+                key("3"),
+                Typing::Paste {
+                    text: "teal\nblue".into()
+                },
+                key("Enter")
+            ]
+        );
+        assert_eq!(
+            without_pauses(antigravity(&reply(false, 4, &[], Some("so"))).unwrap()),
+            [key("5"), Typing::Paste { text: "so".into() }, key("Enter")]
+        );
+    }
+
+    #[test]
+    fn an_antigravity_answer_that_names_no_row_the_dialog_draws_is_refused() {
+        let refused = |reply: QuestionReply| antigravity(&reply).is_err();
+        assert!(refused(reply(false, 2, &[], None)));
+        assert!(refused(reply(true, 2, &[], None)));
+        assert!(refused(reply(false, 2, &[1, 2], None)));
+        assert!(refused(reply(false, 2, &[1], Some("both"))));
+        assert!(refused(reply(true, 2, &[3], None)));
+        assert!(refused(reply(true, 2, &[0], None)));
+        assert!(refused(reply(false, 9, &[1], None)));
+        assert!(refused(reply(false, 0, &[1], None)));
+        assert!(refused(reply(true, 2, &[1], Some("  "))));
     }
 
     #[test]
