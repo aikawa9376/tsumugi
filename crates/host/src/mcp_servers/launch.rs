@@ -3,7 +3,9 @@
 //! name (see [`super::run`]), so that no secret is in an argument, an
 //! environment or a log. The arguments add to those a session already has for
 //! Tsumugi's own server and a bot's connectors: each agent takes servers of
-//! several flags or fragments together.
+//! several flags or fragments together. Pi and Antigravity take no flag for
+//! it: Pi is told them in the launch's environment, for the extension Tsumugi
+//! loads to register, and Antigravity's plugin of Tsumugi's declares them.
 
 use std::path::Path;
 
@@ -20,13 +22,13 @@ fn remote(server: &ResolvedServer) -> bool {
 
 /// The arguments of `tsumugi` that run `server`, whose definitions `dir`
 /// keeps. A remote server may ask the user to approve a call, so the program
-/// is told how long it may wait.
+/// is told how long it may wait, `patience` seconds.
+fn wrapper_for(server: &ResolvedServer, dir: &Path, patience: u64) -> Vec<String> {
+    run::args(&server.name, dir, remote(server).then_some(patience))
+}
+
 fn wrapper(server: &ResolvedServer, dir: &Path) -> Vec<String> {
-    run::args(
-        &server.name,
-        dir,
-        remote(server).then_some(PATIENCE_SECONDS),
-    )
+    wrapper_for(server, dir, PATIENCE_SECONDS)
 }
 
 /// Whether the agent's own limit on a tool call has to be raised for these
@@ -55,6 +57,53 @@ pub(crate) fn args(
         Agent::OpenCode => opencode(program, dir, servers),
         _ => Vec::new(),
     }
+}
+
+/// What the launch of a Pi session tells its extension: the servers as a JSON
+/// list of the arguments that run each by its name, which hold no secret, the
+/// limit on a request a remote server's approval may need, and the variables
+/// of this environment the server takes. None when there is none to give.
+pub(crate) fn pi_env(dir: &Path, servers: &[ResolvedServer]) -> Option<(String, String)> {
+    if servers.is_empty() {
+        return None;
+    }
+    let list: Vec<_> = servers
+        .iter()
+        .map(|server| {
+            let mut entry = json!({"name": server.name, "args": wrapper(server, dir)});
+            if remote(server) {
+                entry["remote"] = json!(true);
+                entry["timeout"] = json!(TOOL_SECONDS);
+            }
+            if !server.inherited.is_empty() {
+                entry["inherit"] = json!(server.inherited);
+            }
+            entry
+        })
+        .collect();
+    Some((
+        tsumugi_agents::pi::SERVERS_ENV.to_owned(),
+        serde_json::Value::from(list).to_string(),
+    ))
+}
+
+/// The servers Tsumugi's plugin of Antigravity declares: each is run with the
+/// patience of Antigravity's own limit on a tool call.
+pub(crate) fn antigravity_servers(
+    dir: &Path,
+    servers: &[ResolvedServer],
+) -> Vec<tsumugi_agents::antigravity::plugin::Kept> {
+    servers
+        .iter()
+        .map(|server| tsumugi_agents::antigravity::plugin::Kept {
+            name: server.name.clone(),
+            args: wrapper_for(
+                server,
+                dir,
+                u64::from(tsumugi_agents::antigravity::plugin::APPROVAL_SECONDS),
+            ),
+        })
+        .collect()
 }
 
 fn claude(program: &Path, dir: &Path, servers: &[ResolvedServer], delegated: bool) -> Vec<String> {

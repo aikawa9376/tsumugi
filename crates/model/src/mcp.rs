@@ -96,9 +96,15 @@ pub enum McpOrigin {
     },
 }
 
-/// Whether sessions of `agent` are given the user's MCP servers.
+/// Whether sessions of `agent` are given the user's MCP servers: through the
+/// launch (Claude, Codex, OpenCode), through the extension Tsumugi loads into
+/// each Pi, or through Tsumugi's own plugin of Antigravity. Cursor takes
+/// servers only from files of the user's own, and so is not given them.
 pub fn taken_by(agent: Agent) -> bool {
-    matches!(agent, Agent::Claude | Agent::Codex | Agent::OpenCode)
+    matches!(
+        agent,
+        Agent::Claude | Agent::Codex | Agent::OpenCode | Agent::Pi | Agent::Antigravity
+    )
 }
 
 /// The names no definition may take: Tsumugi's own server and those of the
@@ -495,9 +501,12 @@ mod tests {
     }
 
     #[test]
-    fn claude_codex_and_opencode_take_the_servers() {
+    fn the_agents_with_a_way_that_leaves_their_own_files_alone_take_the_servers() {
         for agent in Agent::ALL {
-            let wants = matches!(agent, Agent::Claude | Agent::Codex | Agent::OpenCode);
+            let wants = matches!(
+                agent,
+                Agent::Claude | Agent::Codex | Agent::OpenCode | Agent::Pi | Agent::Antigravity
+            );
             assert_eq!(taken_by(agent), wants, "{agent:?}");
         }
     }

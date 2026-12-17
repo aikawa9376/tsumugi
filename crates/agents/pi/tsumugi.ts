@@ -2,8 +2,9 @@
 // afresh into its state folder before each session, so a change made to
 // the copy there is lost.
 //
-// It gives the session tsumugi's tools, hands it the messages other sessions
-// send it, and keeps a record of the conversation the process holds, which
+// It gives the session tsumugi's tools and the MCP servers the user keeps
+// (named in the launch's environment, never with a secret), hands it the
+// messages other sessions send it, and keeps a record of the conversation the process holds, which
 // tsumugi reads to follow a session to the conversation `/new` or `/resume`
 // moves it to.
 
@@ -33,6 +34,20 @@ const shared = (globalThis[Symbol.for("tsumugi.pi")] ??= {
 /** When this process started, in seconds since the epoch, as tsumugi checks it. */
 const STARTED = Math.round(Date.now() / 1000 - process.uptime());
 
+/**
+ * The MCP servers the user keeps, which tsumugi named in this process's
+ * environment when it started it: each a local server that is tsumugi running
+ * the server by its name, so that no secret is in the script or the launch.
+ */
+function managed() {
+	try {
+		const servers = JSON.parse(process.env.TSUMUGI_PI_MCP_SERVERS ?? "[]");
+		return Array.isArray(servers) ? servers : [];
+	} catch {
+		return [];
+	}
+}
+
 export default function (pi) {
 	// Only a session tsumugi keeps a record of carries the credential its
 	// tools act with; any other Pi gets none of them.
@@ -44,6 +59,37 @@ export default function (pi) {
 			exposure: "direct",
 			description: "Tsumugi's tools for starting and messaging the sessions the user watches in Tsumugi",
 		});
+	}
+	for (const server of managed()) {
+		// Pi does not save what an extension registers, and a conversation it
+		// moves to loads this again, so each is registered on every load. One
+		// that Pi refuses does not keep the others from being given.
+		try {
+			if (typeof server?.name !== "string" || server.name === "tsumugi") continue;
+			const entry = {
+				command: TSUMUGI,
+				args: server.args,
+				exposure: "direct",
+				description: `The MCP server ${server.name}, which the user keeps in Tsumugi`,
+			};
+			// A remote server may wait for the user to approve a call, longer
+			// than Pi's own limit on a request, and asks through the session.
+			if (typeof server.timeout === "number") entry.timeout = server.timeout;
+			if (server.remote && delegated) {
+				entry.env = {
+					TSUMUGI_DELEGATION_TOKEN: "${TSUMUGI_DELEGATION_TOKEN}",
+					TSUMUGI_DELEGATION_ROOT: "${TSUMUGI_DELEGATION_ROOT}",
+				};
+			}
+			// What the server takes from tsumugi's environment by name: Pi may
+			// start a server with an environment cut down to what it is told.
+			for (const name of Array.isArray(server.inherit) ? server.inherit : []) {
+				if (typeof name === "string" && process.env[name] !== undefined) {
+					(entry.env ??= {})[name] = `\${${name}}`;
+				}
+			}
+			pi.registerMcpServer(server.name, entry);
+		} catch {}
 	}
 	if (delegated) {
 		// Pi waits for each before its tool runs and before it goes on, so

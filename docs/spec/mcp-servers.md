@@ -1,11 +1,12 @@
 # MCP servers
 
 The user keeps their MCP servers once, on the work host. Every new session of
-an agent that takes MCP servers (Claude, Codex and OpenCode) is started with
-the enabled ones. The servers of a bot's connectors are a separate catalog
+an agent that takes MCP servers (Claude, Codex, OpenCode, Pi and Antigravity)
+is started with the enabled ones. The servers of a bot's connectors are a separate catalog
 Tsumugi ships and are not listed here.
 
-Tsumugi never writes an agent's own configuration. What it keeps is its own
+Tsumugi never writes an agent's own configuration, nor the user's: an agent
+is given servers by its launch or by a file of Tsumugi's own. What it keeps is its own
 list, on the work host: a definition has a name, whether it is enabled, the
 agents it is limited to (none: every agent that takes MCP servers), and either
 a remote server (an address and headers) or a command (program, arguments and
@@ -16,7 +17,7 @@ afterwards; a running session keeps what it was started with.
 
 ## What an agent is given
 
-A new session of Claude, Codex or OpenCode is started with each enabled,
+A new session of Claude, Codex, OpenCode, Pi or Antigravity is started with each enabled,
 confirmed and valid server that is not limited to other agents. The agent is
 never handed a secret: what it is started with is a local server that is
 Tsumugi itself, told only the server's name. That wrapper reads the definition
@@ -32,10 +33,26 @@ its input; none is left behind.
 A bot's connector is never replaced by a server of the same name: such a name
 is refused when saved. The agents' own configuration is left as it is.
 
-Pi, Cursor, Antigravity and agents run as commands are not given the servers
-yet, because each takes servers only from files Tsumugi does not write. The
-list says which agents are given them, so that a client can tell the user
-before they start a session that has none.
+Claude, Codex and OpenCode are given them in their launch. Pi is given them
+by the extension Tsumugi loads into each of its runs, which registers them
+again in each conversation Pi moves to (`/new`, `/resume`) with the same
+list the run started with; a server of the same name in Pi's own
+configuration takes precedence there. Antigravity takes no server for one
+run, so each is declared in Tsumugi's own plugin of it, with the approval
+wait of a remote server cut to 150 seconds, under Antigravity's limit of
+three minutes on a tool call. The plugin is written when a session of
+Antigravity is started from Tsumugi, from the servers then kept: a server
+that is disabled, removed, or limited to other agents is no longer declared
+from the next such start, and until then the wrapper refuses it. Antigravity
+declares them to every session it runs, also one the user starts by hand, and
+a session already running may see the plugin change, which Tsumugi has no way to tell.
+
+Cursor and agents run as commands are not given the servers. Cursor takes
+servers only from the user's `~/.cursor/mcp.json` and a project's
+`.cursor/mcp.json`; its command line has no flag or variable that gives a
+server to one run, and Tsumugi does not write the user's files. The list says
+which agents are given the servers, so that a client can tell the user before
+they start a session that has none.
 
 ## Probing
 
@@ -120,9 +137,8 @@ failure.
 
 The Settings window's MCP servers page, one of the work machine's pages, lists
 the servers kept on the machine it edits, and is where they are added,
-changed and removed. It says that servers go to new sessions of Claude, Codex
-and OpenCode only, that Pi, Cursor, Antigravity and agents run as commands are
-not given any yet, that a change applies to sessions started afterwards, and
+changed and removed. It says which agents are given servers and which are not,
+and why, that a change applies to sessions started afterwards, and
 that a bot's Google and Slack connectors are set up in the bot's sheet, not
 here. A work host that does not speak this page's protocol is explained as too
 old, and one that cannot be reached shows the offline state of the other work
@@ -192,7 +208,15 @@ continue to work without them.
   behaves as before.
 - Each of Claude, Codex and OpenCode is launched with the servers together
   with Tsumugi's own and a bot's connectors, no argument holds a secret, and
-  the other agents are given none.
+  Cursor and the command agents are given none.
+- A Pi launch names the servers, as the arguments that run each by its name,
+  in its environment, with a longer limit and the session's credential only
+  for a remote one, and the extension registers each (not Tsumugi's own),
+  again in each conversation it loads for.
+- Antigravity's plugin declares the servers kept, a remote one waiting 150
+  seconds for an approval, never in place of Tsumugi's own or a connector's,
+  leaves out one that is no longer kept, and leaves the user's own files as
+  they are.
 - A probe of each kind of answer, against a command and a remote server that
   are faked, is typed; a secret never appears in its answer; it asks only about
   a server that is enabled and confirmed.

@@ -11,7 +11,16 @@ fn nothing_kept_reads_as_an_empty_list_with_the_names_to_avoid() {
     assert!(list.servers.is_empty());
     assert!(list.reserved.contains(&"tsumugi".to_owned()));
     assert!(list.reserved.contains(&"google_gmail".to_owned()));
-    assert_eq!(list.agents, [Agent::Claude, Agent::Codex, Agent::OpenCode]);
+    assert_eq!(
+        list.agents,
+        [
+            Agent::Claude,
+            Agent::Codex,
+            Agent::Pi,
+            Agent::OpenCode,
+            Agent::Antigravity
+        ]
+    );
     assert_eq!(current(dir.path()).revision, list.revision);
 }
 
@@ -681,9 +690,36 @@ fn a_launch_gets_the_enabled_servers_of_its_agent_with_secrets_resolved() {
 }
 
 #[test]
+fn pi_and_antigravity_get_the_unlimited_servers_and_those_limited_to_them_only() {
+    let (dir, _) = launch_dir();
+    for agent in [Agent::Pi, Agent::Antigravity] {
+        let names: Vec<_> = enabled_in(dir.path(), agent, &environment)
+            .into_iter()
+            .map(|server| server.name)
+            .collect();
+        assert_eq!(
+            names,
+            ["files"],
+            "{agent:?}: not a disabled or other agents' server"
+        );
+    }
+    let mut only_pi = remote("p", "only-pi", true);
+    only_pi.agents = vec![Agent::Pi];
+    save_confirmed(dir.path(), vec![edit(only_pi, Some("Bearer header"))]);
+    let names = |agent| -> Vec<String> {
+        enabled_in(dir.path(), agent, &environment)
+            .into_iter()
+            .map(|server| server.name)
+            .collect()
+    };
+    assert_eq!(names(Agent::Pi), ["only-pi"]);
+    assert!(names(Agent::Antigravity).is_empty());
+}
+
+#[test]
 fn agents_that_take_no_mcp_server_and_a_folder_with_nothing_get_none() {
     let (dir, _) = launch_dir();
-    for agent in [Agent::Pi, Agent::Cursor, Agent::Antigravity, Agent::Generic] {
+    for agent in [Agent::Cursor, Agent::Generic] {
         assert!(
             enabled_in(dir.path(), agent, &environment).is_empty(),
             "{agent:?}"

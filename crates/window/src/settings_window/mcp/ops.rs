@@ -228,7 +228,7 @@ pub(super) fn agents_note(given: &[Agent]) -> String {
         (true, _) => "No agent is given these servers yet.".to_owned(),
         (false, true) => format!("New sessions of {yes} are given these servers."),
         (false, false) => format!(
-            "New sessions of {yes} are given these servers; {no} are not yet. A change applies to sessions started afterwards."
+            "New sessions of {yes} are given these servers; {no} are not, as they take servers only from files that Tsumugi never writes. A change applies to sessions started afterwards."
         ),
     }
 }
@@ -511,11 +511,23 @@ mod tests {
 
     #[test]
     fn the_page_names_the_agents_that_are_given_the_servers_and_those_that_are_not() {
-        let note = agents_note(&[Agent::Claude, Agent::Codex, Agent::OpenCode]);
-        assert!(note.starts_with("New sessions of Claude Code, Codex and OpenCode are given"));
-        for left in ["Pi", "Cursor CLI", "Antigravity", "Command"] {
+        let note = agents_note(&[
+            Agent::Claude,
+            Agent::Codex,
+            Agent::Pi,
+            Agent::OpenCode,
+            Agent::Antigravity,
+        ]);
+        assert!(
+            note.starts_with(
+                "New sessions of Claude Code, Codex, Pi, OpenCode and Antigravity are given"
+            ),
+            "{note}"
+        );
+        for left in ["Cursor CLI", "Command"] {
             assert!(note.contains(left), "{left}");
         }
+        assert!(note.contains("only from files that Tsumugi never writes"));
         assert!(note.contains("sessions started afterwards"));
         assert!(agents_note(&Agent::ALL).contains("are given these servers."));
         assert!(agents_note(&[]).contains("No agent"));

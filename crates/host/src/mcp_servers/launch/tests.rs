@@ -299,7 +299,7 @@ fn opencode_with_tsumugis_server_a_connector_and_the_users_servers_merges_them()
 
 #[test]
 fn an_agent_that_takes_none_is_started_without_them() {
-    for agent in [Agent::Pi, Agent::Cursor, Agent::Antigravity, Agent::Generic] {
+    for agent in [Agent::Cursor, Agent::Generic] {
         let launch = resolve_with(
             &Settings::default(),
             StartRequest {
@@ -328,4 +328,100 @@ fn an_agent_that_takes_none_is_started_without_them() {
             );
         }
     }
+}
+
+fn pi_list(servers: &[ResolvedServer]) -> (String, Vec<Value>) {
+    let (name, value) = pi_env(Path::new(DIR), servers).expect("a list");
+    (name, serde_json::from_str(&value).unwrap())
+}
+
+#[test]
+fn pi_is_told_each_server_by_the_arguments_that_run_it_with_no_secret() {
+    let (name, list) = pi_list(&files_and_api());
+    assert_eq!(name, "TSUMUGI_PI_MCP_SERVERS");
+    assert_eq!(list.len(), 2);
+    assert_eq!(list[0]["name"], "files");
+    assert_eq!(
+        words(&list[0]["args"]),
+        ["mcp-server", "run", "files", "--root", DIR]
+    );
+    assert_eq!(list[0]["inherit"], serde_json::json!(["HOME_TOKEN"]));
+    assert!(list[0]["remote"].is_null() && list[0]["timeout"].is_null());
+    assert_eq!(list[1]["name"], "api");
+    assert_eq!(
+        words(&list[1]["args"]),
+        [
+            "mcp-server",
+            "run",
+            "api",
+            "--root",
+            DIR,
+            "--patience",
+            "840"
+        ]
+    );
+    assert_eq!(list[1]["remote"], true);
+    assert_eq!(list[1]["timeout"], 900);
+    let (_, text) = pi_env(Path::new(DIR), &files_and_api()).unwrap();
+    assert!(!text.contains(SECRET), "{text}");
+    assert!(pi_env(Path::new(DIR), &[]).is_none());
+}
+
+#[test]
+fn a_pi_launch_carries_them_in_its_environment_beside_tsumugis_own() {
+    let launch = launched(Agent::Pi, files_and_api());
+    let (_, value) = launch
+        .spawn
+        .env
+        .iter()
+        .find(|(name, _)| name == "TSUMUGI_PI_MCP_SERVERS")
+        .expect("the servers are named in the launch");
+    let list: Vec<Value> = serde_json::from_str(value).unwrap();
+    let names: Vec<_> = list.iter().map(|s| s["name"].as_str().unwrap()).collect();
+    assert_eq!(names, ["files", "api"]);
+    assert!(!value.contains(SECRET));
+    assert!(!launch.spawn.args.join("\n").contains(SECRET));
+    // Pi takes no flag for a server: the extension registers them.
+    assert!(!launch.spawn.args.join("\n").contains("mcp-server"));
+}
+
+#[test]
+fn a_pi_launch_with_no_server_names_none() {
+    let launch = launched(Agent::Pi, vec![]);
+    assert!(
+        !launch
+            .spawn
+            .env
+            .iter()
+            .any(|(name, _)| name == "TSUMUGI_PI_MCP_SERVERS")
+    );
+}
+
+#[test]
+fn antigravity_s_plugin_runs_each_server_waiting_for_an_approval_no_longer_than_its_limit_allows() {
+    let kept = antigravity_servers(Path::new(DIR), &files_and_api());
+    assert_eq!(kept.len(), 2);
+    assert_eq!(kept[0].name, "files");
+    assert_eq!(kept[0].args, ["mcp-server", "run", "files", "--root", DIR]);
+    assert_eq!(kept[1].name, "api");
+    assert_eq!(
+        kept[1].args,
+        [
+            "mcp-server",
+            "run",
+            "api",
+            "--root",
+            DIR,
+            "--patience",
+            "150"
+        ]
+    );
+    assert!(!format!("{kept:?}").contains(SECRET));
+}
+
+#[test]
+fn an_antigravity_launch_is_given_no_flag_for_them() {
+    let launch = launched(Agent::Antigravity, files_and_api());
+    assert!(!launch.spawn.args.join("\n").contains("mcp-server"));
+    assert!(!format!("{:?}", launch.spawn.env).contains("mcp-server"));
 }
