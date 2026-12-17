@@ -173,6 +173,13 @@ internal fun WorkScreen(
     }
     var view by rememberSaveable(machine.key) { mutableStateOf(WorkView.Sessions) }
     var returnView by rememberSaveable(machine.key) { mutableStateOf(WorkView.Sessions) }
+    // The screen the Overview sent the user to; Back from it returns to the Overview.
+    var overviewTarget by rememberSaveable(machine.key) { mutableStateOf<WorkView?>(null) }
+    var issueFilter by rememberSaveable(machine.key) { mutableStateOf(IssueFilter.All) }
+    val leaveOverviewFor = { target: WorkView ->
+        overviewTarget = target
+        view = target
+    }
     var settingsRoute by remember(machine.key) { mutableStateOf<SettingsRoute>(SettingsRoute.Home) }
     var asking by remember(machine.key) { mutableStateOf<BotRequest?>(null) }
     var catchUpQuestion by remember(machine.key) { mutableStateOf<CatchUpDestination.Question?>(null) }
@@ -204,6 +211,7 @@ internal fun WorkScreen(
         if (screen.notificationOpen != null && screen.notificationOpen != handledNotification) {
             handledNotification = screen.notificationOpen
             view = if (screen.pullComments == null) WorkView.Sessions else WorkView.Overview
+            overviewTarget = null
             settingsRoute = SettingsRoute.Home
             choosingBot = false
             asking = null
@@ -238,10 +246,14 @@ internal fun WorkScreen(
     }
     BackHandler(enabled = drawer.isOpen) { scope.launch { drawer.close() } }
     BackHandler(enabled = view == WorkView.Settings && !drawer.isOpen) { stepBackSettings() }
-    BackHandler(enabled = view != WorkView.Sessions && view != WorkView.Settings && !drawer.isOpen) {
-        view = if (view == WorkView.CatchUp) WorkView.Overview else WorkView.Sessions
+    val backStep = OverviewTrail(overviewTarget).back(view, hasSession = selection != null)
+    BackHandler(enabled = backStep != null && !drawer.isOpen) {
+        backStep?.let {
+            if (it.closeSession) open(null)
+            view = it.view
+            if (it.view == WorkView.Overview) overviewTarget = null
+        }
     }
-    BackHandler(enabled = selection != null && view == WorkView.Sessions && !drawer.isOpen) { open(null) }
     if (editBot == null && (choosingBot || asking != null)) {
         val about = asking
         BotChooser(
@@ -258,7 +270,8 @@ internal fun WorkScreen(
                 choosingBot = false
                 asking = null
                 focus.clearFocus()
-                if (about != null) view = WorkView.Sessions
+                if (view == WorkView.Overview) leaveOverviewFor(WorkView.Sessions)
+                else if (about != null) view = WorkView.Sessions
                 onOpenBot(project, bot, about)
             },
         )
@@ -277,6 +290,8 @@ internal fun WorkScreen(
                 ModalDrawerSheet(Modifier.width(sheetWidth)) {
                     DrawerContent(sections) { destination ->
                         scope.launch { drawer.close() }
+                        // A screen chosen from the drawer is a place of its own, not a step from the Overview.
+                        overviewTarget = null
                         when (destination) {
                             DrawerDestination.Sessions -> {
                                 settingsRoute = SettingsRoute.Home
@@ -314,11 +329,21 @@ internal fun WorkScreen(
                         manageActions = manageActions,
                         selection, selected, paneState, open,
                         onOpenSessionFromOverview = { session ->
-                            view = WorkView.Sessions
+                            leaveOverviewFor(WorkView.Sessions)
                             open(SessionKey(machine.key, session))
                         },
+                        onOpenSessions = { leaveOverviewFor(WorkView.Sessions) },
+                        onOpenIssues = { filter ->
+                            issueFilter = filter
+                            leaveOverviewFor(WorkView.Issues)
+                        },
+                        issueFilter = issueFilter,
+                        onIssueFilter = { issueFilter = it },
                         usageActions, issueNavigation, catchUpActions,
-                        onCatchUp = { view = WorkView.CatchUp },
+                        onCatchUp = {
+                            overviewTarget = null
+                            view = WorkView.CatchUp
+                        },
                         onCatchUpDestination = { destination ->
                             when (destination) {
                                 is CatchUpDestination.Question -> {
@@ -407,6 +432,10 @@ private fun WorkContent(
     paneState: androidx.compose.runtime.saveable.SaveableStateHolder,
     open: (SessionKey?) -> Unit,
     onOpenSessionFromOverview: (String) -> Unit,
+    onOpenSessions: () -> Unit,
+    onOpenIssues: (IssueFilter) -> Unit,
+    issueFilter: IssueFilter,
+    onIssueFilter: (IssueFilter) -> Unit,
     usageActions: UsageActions,
     issueNavigation: IssueNavigator,
     catchUpActions: CatchUpActions,
@@ -522,7 +551,10 @@ private fun WorkContent(
                     )
                     WorkView.Overview -> Box(Modifier.weight(1f).fillMaxWidth()) {
                         paneState.SaveableStateProvider("overview/${machine.key}") {
-                            OverviewScreen(screen, usageActions, onOpenSessionFromOverview, onCatchUp, Modifier.fillMaxSize())
+                            OverviewScreen(
+                                screen, usageActions, onOpenSessionFromOverview, onCatchUp, onBots, onOpenSessions,
+                                onOpenIssues, onOpenIssue = issueNavigation.show, onAgentLogin, Modifier.fillMaxSize(),
+                            )
                         }
                     }
                     WorkView.CatchUp -> Box(Modifier.weight(1f).fillMaxWidth()) {
@@ -532,7 +564,7 @@ private fun WorkContent(
                     }
                     WorkView.Issues -> Box(Modifier.weight(1f).fillMaxWidth()) {
                         paneState.SaveableStateProvider("issues/${machine.key}") {
-                            IssuesScreen(screen, issueNavigation, Modifier.fillMaxSize())
+                            IssuesScreen(screen, issueNavigation, issueFilter, onIssueFilter, Modifier.fillMaxSize())
                         }
                     }
                     WorkView.Sessions -> Row(Modifier.weight(1f).fillMaxWidth()) {

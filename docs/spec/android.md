@@ -611,6 +611,17 @@ sessions wait on you beside **Overview**. The screen is made from the work the
 app already holds, so it changes as that does and shows the last work received
 while disconnected.
 
+A row of actions under the heading opens **Catch Up** and **Bots**. The
+Overview also leads on to the screens behind what it shows: a task running or
+waiting opens its issue; a project's heading or count chips open Issues on
+**Tasks**, and those of **Repository issues** on **Issues**; the heading or chips
+of **Sessions** open the session list; and an AI usage row that is signed out
+opens the agent login. Panels that only report, such as System usage and the
+logins that are signed in, are not pressed. Back from a screen the Overview
+opened, whether the list, a session, Issues or Catch Up, returns to the
+Overview where it was scrolled to. A screen chosen from the drawer is not
+a step from the Overview, so Back from it goes where it always did.
+
 **Pull requests awaiting review** lists the selected machine's pull requests
 linked to tasks or local issues in the lists. A draft awaits your own review,
 an open pull request with no reviewers chosen can be handed to the team,
@@ -1276,6 +1287,11 @@ using the same signing key to begin receiving updates.
 - a code block is coloured by comments, strings, numbers and keywords of its language, and left plain in a language not known
 - a bare web address in text is a link
 
+- the Overview opens Catch Up, the bot list, an issue, Issues filtered to
+  tasks or to repository issues, the session list and the agent login from
+  what it shows, and only a signed-out usage row leads to the login
+- Back from a screen the Overview opened returns to the Overview, closing a
+  session first; a screen chosen from the drawer does not
 - the Overview lists each linked draft, open or review-requested pull request
   once for the selected machine and opens its GitHub page when chosen
 - the Overview leaves other stages to Issues, which keeps their links
