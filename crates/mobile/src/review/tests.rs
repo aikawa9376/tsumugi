@@ -66,3 +66,83 @@ fn review_comments_and_viewed_marks_belong_to_the_snapshot_change() {
     ));
     assert!(viewed(&rev, &current, &[mark(rev.clone(), "after")]));
 }
+
+fn overview(range: WireRange, worktree_base: Option<&str>) -> MobileReviewOverview {
+    MobileReviewOverview {
+        scope: ReviewScope {
+            worktree: "/work".into(),
+            rev: match (range, worktree_base) {
+                (WireRange::Worktree, Some(_)) => Rev::Base("abc".into()),
+                _ => Rev::WorkingCopy,
+            },
+        },
+        files: Vec::new(),
+        generation: None,
+        range,
+        worktree_base: worktree_base.map(str::to_owned),
+    }
+}
+
+fn shown(overview: MobileReviewOverview, supported: bool) -> ReviewSnapshot {
+    snapshot(overview, None, Vec::new(), &[], supported)
+}
+
+#[test]
+fn a_review_says_what_it_is_compared_with_and_whether_the_range_can_be_switched() {
+    let whole = shown(overview(WireRange::Worktree, Some("main")), true);
+    assert_eq!(
+        whole.comparison,
+        ReviewComparison::Base {
+            name: "main".into()
+        }
+    );
+    assert!(whole.range_choosable);
+    assert!(!whole.target.uncommitted_only);
+    assert_eq!(whole.target.base.as_deref(), Some("abc"));
+
+    // Only the uncommitted changes are shown, and the whole change is one
+    // switch away.
+    let wip = shown(overview(WireRange::Uncommitted, Some("main")), true);
+    assert_eq!(wip.comparison, ReviewComparison::Uncommitted);
+    assert!(wip.range_choosable);
+    assert!(wip.target.uncommitted_only);
+    assert_eq!(wip.target.base, None);
+
+    // A worktree without a base has the one change, so there is nothing to
+    // switch to.
+    let alone = shown(overview(WireRange::Worktree, None), true);
+    assert_eq!(alone.comparison, ReviewComparison::Uncommitted);
+    assert!(!alone.range_choosable);
+    assert!(!alone.target.uncommitted_only);
+}
+
+#[test]
+fn a_work_host_without_the_range_is_not_said_to_compare_with_anything_and_cannot_switch() {
+    // Its overview carries neither field, so what it is against is unknown
+    // rather than the uncommitted changes.
+    let old = shown(overview(WireRange::Worktree, None), false);
+    assert_eq!(old.comparison, ReviewComparison::Unknown);
+    assert!(!old.range_choosable);
+    let old = shown(overview(WireRange::Worktree, Some("main")), false);
+    assert_eq!(old.comparison, ReviewComparison::Unknown);
+    assert!(!old.range_choosable);
+}
+
+#[test]
+fn a_target_keeps_the_range_it_was_read_in_through_the_scope_the_host_checks() {
+    let target = |uncommitted_only| ReviewTarget {
+        worktree: "/work".into(),
+        base: None,
+        uncommitted_only,
+    };
+    assert_eq!(target(false).range(), WireRange::Worktree);
+    assert_eq!(target(true).range(), WireRange::Uncommitted);
+    assert_eq!(range_of(true), WireRange::Uncommitted);
+    assert_eq!(range_of(false), WireRange::Worktree);
+    // The same scope, but two targets: the range is what tells them apart.
+    assert_ne!(target(false), target(true));
+    assert_eq!(
+        ReviewScope::from(target(true)),
+        ReviewScope::from(target(false))
+    );
+}

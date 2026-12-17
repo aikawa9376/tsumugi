@@ -76,7 +76,7 @@ fn clone_ahead_with_a_worktree() -> (tempfile::TempDir, std::path::PathBuf, Work
 async fn the_phone_reads_a_worktree_against_the_main_checkouts_branch_not_the_remotes_default() {
     let (_dir, clone, work) = clone_ahead_with_a_worktree();
 
-    let read = scope(&work).await;
+    let read = scope(&work, ReviewRange::Worktree).await;
 
     assert_eq!(read.rev, Rev::Base(git_in(&clone, &["rev-parse", "main"])));
     let files = files(&read).await.unwrap();
@@ -94,7 +94,7 @@ async fn the_phone_reads_the_base_the_user_chose_before_any_other() {
         &["config", "branch.work.tsumugiBase", "origin/main"],
     );
 
-    let read = scope(&work).await;
+    let read = scope(&work, ReviewRange::Worktree).await;
 
     assert_eq!(
         read.rev,
@@ -111,5 +111,69 @@ async fn the_phone_reads_the_main_checkout_as_its_uncommitted_changes_alone() {
         branch: Some("main".into()),
     };
 
-    assert_eq!(scope(&main).await.rev, Rev::WorkingCopy);
+    assert_eq!(
+        scope(&main, ReviewRange::Worktree).await.rev,
+        Rev::WorkingCopy
+    );
+}
+
+#[tokio::test]
+async fn the_phone_reads_a_worktrees_uncommitted_changes_alone_and_still_says_what_it_is_against() {
+    let (_dir, clone, work) = clone_ahead_with_a_worktree();
+    std::fs::write(work.path.join("wip.txt"), "w\n").unwrap();
+
+    let (whole, whole_base) = reading(&work, ReviewRange::Worktree).await;
+    let (uncommitted, uncommitted_base) = reading(&work, ReviewRange::Uncommitted).await;
+
+    assert_eq!(whole.rev, Rev::Base(git_in(&clone, &["rev-parse", "main"])));
+    assert_eq!(uncommitted.rev, Rev::WorkingCopy);
+    assert_eq!(uncommitted.worktree, whole.worktree);
+    // The base is the worktree's own, so the phone can offer to go back.
+    assert_eq!(whole_base.as_deref(), Some("main"));
+    assert_eq!(uncommitted_base, whole_base);
+    let paths = |files: Vec<Change>| files.into_iter().map(|c| c.path).collect::<Vec<_>>();
+    let mut all = paths(files(&whole).await.unwrap());
+    all.sort();
+    assert_eq!(all, ["mine.txt", "wip.txt"]);
+    assert_eq!(paths(files(&uncommitted).await.unwrap()), ["wip.txt"]);
+}
+
+#[tokio::test]
+async fn a_read_of_one_range_is_refused_against_the_other_ranges_change() {
+    let (_dir, _clone, work) = clone_ahead_with_a_worktree();
+    let whole = scope(&work, ReviewRange::Worktree).await;
+    let uncommitted = scope(&work, ReviewRange::Uncommitted).await;
+
+    assert!(still(&work, &whole, ReviewRange::Worktree).await.is_ok());
+    assert!(
+        still(&work, &uncommitted, ReviewRange::Uncommitted)
+            .await
+            .is_ok()
+    );
+    assert!(
+        still(&work, &uncommitted, ReviewRange::Worktree)
+            .await
+            .is_err()
+    );
+    assert!(
+        still(&work, &whole, ReviewRange::Uncommitted)
+            .await
+            .is_err()
+    );
+}
+
+#[tokio::test]
+async fn the_main_checkout_has_one_change_whichever_range_is_asked_for() {
+    let (_dir, clone, _work) = clone_ahead_with_a_worktree();
+    let main = Worktree {
+        path: clone.clone(),
+        repo: clone,
+        branch: Some("main".into()),
+    };
+
+    let (whole, base) = reading(&main, ReviewRange::Worktree).await;
+    let (uncommitted, _) = reading(&main, ReviewRange::Uncommitted).await;
+
+    assert_eq!(whole, uncommitted);
+    assert_eq!(base, None);
 }

@@ -617,17 +617,22 @@ async fn answer(watched: &Watched, judged: &watch::Sender<Judged>, ask: Ask) -> 
             args,
             template,
         } => crate::generate::generate(worktree, action, profile, args, template).await,
-        Ask::ReadMobileReview { session, read } => {
-            crate::review_mobile::read(watched, &session, read).await
-        }
-        Ask::StartMobileReviewGuide { session, scope } => {
-            crate::review_mobile::start_guide(watched, &session, scope).await
-        }
+        Ask::ReadMobileReview {
+            session,
+            read,
+            range,
+        } => crate::review_mobile::read(watched, &session, read, range).await,
+        Ask::StartMobileReviewGuide {
+            session,
+            scope,
+            range,
+        } => crate::review_mobile::start_guide(watched, &session, scope, range).await,
         Ask::SendMobileReview {
             session,
             scope,
             preview,
-        } => crate::review_mobile::send(watched, &session, scope, &preview).await,
+            range,
+        } => crate::review_mobile::send(watched, &session, scope, &preview, range).await,
         Ask::GenerateReviewGuide {
             worktree,
             rev,

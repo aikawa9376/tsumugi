@@ -186,6 +186,12 @@ pub const MOBILE_EFFORT: Version = Version(68);
 /// for another change and 66 and below are spoken without it.
 pub const SESSION_CONSOLE: Version = Version(69);
 
+/// Reading a review as its uncommitted changes alone, and telling the phone
+/// what the worktree's change is compared with. Used only with a host that
+/// advertised this version itself, since version 67 is held for another change
+/// and 66 and below are spoken without it.
+pub const REVIEW_SCOPE: Version = Version(70);
+
 /// The versions this build speaks, oldest first.
 pub const SPOKEN: &[Version] = &[
     Version(20),
@@ -232,6 +238,7 @@ pub const SPOKEN: &[Version] = &[
     REVIEW_RESUME,
     MOBILE_EFFORT,
     SESSION_CONSOLE,
+    REVIEW_SCOPE,
 ];
 
 /// The version two peers work in: the newest both speak, or none.
@@ -289,6 +296,10 @@ impl Hello {
 
     pub fn supports_session_console(&self, negotiated: Version) -> bool {
         negotiated >= SESSION_CONSOLE && self.speaks.contains(&SESSION_CONSOLE)
+    }
+
+    pub fn supports_review_scope(&self, negotiated: Version) -> bool {
+        negotiated >= REVIEW_SCOPE && self.speaks.contains(&REVIEW_SCOPE)
     }
 
     pub fn supports_bot_connector_login(&self, negotiated: Version) -> bool {
@@ -872,8 +883,38 @@ fn the_session_console_requires_an_exact_advertisement_even_if_both_peers_speak_
         speaks: SPOKEN.to_vec(),
         ..old
     };
-    assert_eq!(agree(SPOKEN, &new.speaks), SPOKEN.last().copied());
-    assert_eq!(SPOKEN.last(), Some(&SESSION_CONSOLE));
+    assert!(SPOKEN.contains(&SESSION_CONSOLE));
     assert!(new.supports_session_console(SESSION_CONSOLE));
     assert!(!new.supports_session_console(MOBILE_EFFORT));
+}
+
+#[cfg(test)]
+#[test]
+fn the_review_scope_requires_an_exact_advertisement_even_if_both_peers_speak_69() {
+    let old = Hello {
+        speaks: vec![
+            SKILLS,
+            MCP_SERVERS,
+            REVIEW_RESUME,
+            MOBILE_EFFORT,
+            SESSION_CONSOLE,
+        ],
+        build: "old".into(),
+        endpoint: None,
+        terminal: None,
+        mutation_epoch: None,
+    };
+    assert_eq!(REVIEW_SCOPE, Version(70));
+    assert!(SPOKEN.contains(&REVIEW_SCOPE));
+    assert_eq!(agree(SPOKEN, &old.speaks), Some(SESSION_CONSOLE));
+    assert!(!old.supports_review_scope(SESSION_CONSOLE));
+    assert!(!old.supports_review_scope(REVIEW_SCOPE));
+    let new = Hello {
+        speaks: SPOKEN.to_vec(),
+        ..old
+    };
+    assert_eq!(agree(SPOKEN, &new.speaks), SPOKEN.last().copied());
+    assert_eq!(SPOKEN.last(), Some(&REVIEW_SCOPE));
+    assert!(new.supports_review_scope(REVIEW_SCOPE));
+    assert!(!new.supports_review_scope(SESSION_CONSOLE));
 }

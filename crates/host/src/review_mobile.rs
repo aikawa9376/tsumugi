@@ -8,7 +8,7 @@ use tsumugi_model::repository::{Change, DiffLine, Listing, Rev, Spot};
 use tsumugi_model::{AiAction, Session, Worktree, review};
 use tsumugi_protocol::{
     Answer, MobileReviewFile, MobileReviewGeneration, MobileReviewOverview, MobileReviewPatch,
-    MobileReviewRead, ReviewScope,
+    MobileReviewRead, ReviewRange, ReviewScope,
 };
 
 use crate::asks::blocking;
@@ -29,21 +29,47 @@ fn selected(watched: &Watched, id: &str) -> Result<Session, String> {
         .ok_or_else(|| "The review session is no longer listed".into())
 }
 
-async fn scope(worktree: &Worktree) -> ReviewScope {
-    ReviewScope {
+/// The change of `worktree` read as `range`, with what its own change is
+/// compared with, which the uncommitted changes alone leave unsaid.
+async fn reading(worktree: &Worktree, range: ReviewRange) -> (ReviewScope, Option<String>) {
+    let basis = tsumugi_vcs::branch::basis(&worktree.path).await;
+    let rev = match range {
+        ReviewRange::Worktree => basis.rev,
+        ReviewRange::Uncommitted => tsumugi_vcs::branch::Basis::uncommitted().rev,
+    };
+    let scope = ReviewScope {
         worktree: worktree.path.clone(),
-        rev: tsumugi_vcs::branch::basis(&worktree.path).await.rev,
-    }
+        rev,
+    };
+    (scope, basis.base)
 }
 
-async fn check(session: &Session, expected: &ReviewScope) -> Result<Worktree, String> {
+async fn scope(worktree: &Worktree, range: ReviewRange) -> ReviewScope {
+    reading(worktree, range).await.0
+}
+
+async fn check(
+    session: &Session,
+    expected: &ReviewScope,
+    range: ReviewRange,
+) -> Result<Worktree, String> {
     let worktree = tsumugi_vcs::inspect(&session.cwd)
         .await
         .ok_or("The session is in no Git worktree")?;
-    if scope(&worktree).await != *expected {
+    still(&worktree, expected, range).await?;
+    Ok(worktree)
+}
+
+/// Whether the change of `worktree` read as `range` is still `expected`.
+async fn still(
+    worktree: &Worktree,
+    expected: &ReviewScope,
+    range: ReviewRange,
+) -> Result<(), String> {
+    if scope(worktree, range).await != *expected {
         return Err("The session's change moved. Reload the review to continue".into());
     }
-    Ok(worktree)
+    Ok(())
 }
 
 async fn listing(scope: &ReviewScope, spot: Spot) -> Result<Listing, String> {
@@ -61,6 +87,7 @@ pub(crate) async fn read(
     watched: &Watched,
     session: &str,
     read: MobileReviewRead,
+    range: ReviewRange,
 ) -> Result<Answer, String> {
     let session = selected(watched, session)?;
     let Some(worktree) = tsumugi_vcs::inspect(&session.cwd).await else {
@@ -69,11 +96,20 @@ pub(crate) async fn read(
             _ => Err("The session is in no Git worktree".into()),
         };
     };
-    let scope = scope(&worktree).await;
+    // The count on the session's tab is of the default change, whatever the
+    // review is read as.
+    if matches!(read, MobileReviewRead::Count) {
+        return Ok(Answer::MobileReviewCount {
+            count: Some(
+                files(&scope(&worktree, ReviewRange::Worktree).await)
+                    .await?
+                    .len() as u32,
+            ),
+        });
+    }
+    let (scope, worktree_base) = reading(&worktree, range).await;
     match read {
-        MobileReviewRead::Count => Ok(Answer::MobileReviewCount {
-            count: Some(files(&scope).await?.len() as u32),
-        }),
+        MobileReviewRead::Count => unreachable!("answered above"),
         MobileReviewRead::Overview => {
             let base = match &scope.rev {
                 Rev::Base(base) => Some(base.as_str()),
@@ -97,6 +133,8 @@ pub(crate) async fn read(
                     files: summarize(&lines, &counts),
                     scope,
                     generation,
+                    range,
+                    worktree_base,
                 }),
             })
         }
@@ -153,8 +191,9 @@ pub(crate) async fn start_guide(
     watched: &Watched,
     session: &str,
     scope: ReviewScope,
+    range: ReviewRange,
 ) -> Result<Answer, String> {
-    let worktree = check(&selected(watched, session)?, &scope).await?;
+    let worktree = check(&selected(watched, session)?, &scope, range).await?;
     let recipe = crate::settings::current()
         .ai_actions
         .resolve(AiAction::ReviewGuide, &worktree.repo)?;
@@ -200,6 +239,7 @@ pub(crate) async fn send(
     id: &str,
     scope: ReviewScope,
     preview: &str,
+    range: ReviewRange,
 ) -> Result<Answer, String> {
     let comments = open_comments(&scope.worktree).await?;
     let prompt = review::prompt(&comments);
@@ -207,7 +247,7 @@ pub(crate) async fn send(
         return Err("The review changed. Read the comments again before sending".into());
     }
     let session = selected(watched, id)?;
-    check(&session, &scope).await?;
+    check(&session, &scope, range).await?;
     if session.state.takes_every_key() {
         return Err("Answer the session before sending the review".into());
     }

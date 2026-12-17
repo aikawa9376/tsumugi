@@ -197,6 +197,7 @@ impl Served {
         let mut skills = false;
         let mut mcp_servers = false;
         let mut review_resume = false;
+        let mut review_scope = false;
         let _ = out.send(encode(&hello));
         let mut writer = crate::environment::spawn(async move {
             while let Some((line, _room)) = outgoing.recv().await {
@@ -397,6 +398,16 @@ impl Served {
                         }));
                         continue;
                     }
+                    if review_scope_refused(&ask, negotiated, review_scope) {
+                        let _ = out.send(encode(&Event::Answer {
+                            asked,
+                            answer: Answer::Failed {
+                                text: "The negotiated work protocol does not support reading a review's uncommitted changes alone"
+                                    .into(),
+                            },
+                        }));
+                        continue;
+                    }
                     if obsidian_vault_refused(&ask, negotiated) {
                         let _ = out.send(encode(&Event::Answer {
                             asked,
@@ -523,6 +534,7 @@ impl Served {
                         advertised_skills,
                         advertised_mcp_servers,
                         advertised_review_resume,
+                        advertised_review_scope,
                     ) = match &request {
                         Request::Hello { versions } | Request::HelloSessionStates { versions } => (
                             versions.contains(&tsumugi_protocol::CATCH_UP),
@@ -532,8 +544,9 @@ impl Served {
                             versions.contains(&tsumugi_protocol::SKILLS),
                             versions.contains(&tsumugi_protocol::MCP_SERVERS),
                             versions.contains(&tsumugi_protocol::REVIEW_RESUME),
+                            versions.contains(&tsumugi_protocol::REVIEW_SCOPE),
                         ),
-                        _ => (false, false, false, false, false, false, false),
+                        _ => (false, false, false, false, false, false, false, false),
                     };
                     let sent = host.handle(window, request);
                     let welcomed = sent.iter().find_map(|(to, event)| match event {
@@ -560,6 +573,8 @@ impl Served {
                         mcp_servers = advertised_mcp_servers && hello.supports_mcp_servers(version);
                         review_resume =
                             advertised_review_resume && hello.supports_review_resume(version);
+                        review_scope =
+                            advertised_review_scope && hello.supports_review_scope(version);
                         negotiated = Some(version);
                         windows.insert(window, out.clone());
                     }
@@ -804,6 +819,26 @@ fn review_resume_refused(
             _ => false,
         },
         _ => false,
+    }
+}
+
+/// A review of its uncommitted changes alone is read only by a peer that
+/// advertised version 70, as a host without it would answer the default change
+/// to the same ask.
+fn review_scope_refused(
+    ask: &Ask,
+    negotiated: Option<tsumugi_protocol::Version>,
+    advertised: bool,
+) -> bool {
+    if advertised && negotiated >= Some(tsumugi_protocol::REVIEW_SCOPE) {
+        return false;
+    }
+    match ask {
+        Ask::Apply { request, .. } => match &**request {
+            Request::Ask { ask, .. } => review_scope_refused(ask, negotiated, advertised),
+            _ => false,
+        },
+        ask => !ask.review_range().is_default(),
     }
 }
 
@@ -1300,6 +1335,7 @@ fn review_resume_rejects_old_peers_and_checks_every_stamped_ask() {
     let mobile = |read| Ask::ReadMobileReview {
         session: "one".into(),
         read,
+        range: Default::default(),
     };
     let asks = [
         Ask::ReadReviewResume { scope: scope() },
@@ -1341,5 +1377,85 @@ fn review_resume_rejects_old_peers_and_checks_every_stamped_ask() {
         Ask::ReadCatchUp,
     ] {
         assert!(!review_resume_refused(&ask, None, false));
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn an_uncommitted_review_is_refused_without_the_advertisement_also_inside_a_stamped_request() {
+    use tsumugi_model::repository::Rev;
+    use tsumugi_protocol::{
+        MobileReviewRead, MutationStamp, REVIEW_RESUME, REVIEW_SCOPE, ReviewRange, ReviewScope,
+        SESSION_CONSOLE,
+    };
+
+    let stamp = MutationStamp {
+        instance: "test".into(),
+        work: "test".into(),
+        terminal: "test".into(),
+        epoch: 0,
+        id: "test".into(),
+    };
+    let wrap = |ask| Ask::Apply {
+        stamp: stamp.clone(),
+        request: Box::new(Request::Ask {
+            asked: 1,
+            ask: Box::new(ask),
+        }),
+    };
+    let scope = || ReviewScope {
+        worktree: "/w".into(),
+        rev: Rev::WorkingCopy,
+    };
+    let range = ReviewRange::Uncommitted;
+    let asks = [
+        Ask::ReadMobileReview {
+            session: "one".into(),
+            read: MobileReviewRead::Overview,
+            range,
+        },
+        Ask::ReadMobileReview {
+            session: "one".into(),
+            read: MobileReviewRead::Resume,
+            range,
+        },
+        Ask::StartMobileReviewGuide {
+            session: "one".into(),
+            scope: scope(),
+            range,
+        },
+        Ask::SendMobileReview {
+            session: "one".into(),
+            scope: scope(),
+            preview: "p".into(),
+            range,
+        },
+    ];
+    for ask in asks {
+        for ask in [ask.clone(), wrap(wrap(ask))] {
+            assert!(review_scope_refused(&ask, None, false));
+            assert!(review_scope_refused(&ask, Some(SESSION_CONSOLE), true));
+            assert!(review_scope_refused(&ask, Some(REVIEW_RESUME), true));
+            // Both peers speaking 70 is not enough without the advertisement.
+            assert!(review_scope_refused(&ask, Some(REVIEW_SCOPE), false));
+            assert!(!review_scope_refused(&ask, Some(REVIEW_SCOPE), true));
+        }
+    }
+    // The default change is read by every peer, and so is any other ask.
+    for ask in [
+        Ask::ReadMobileReview {
+            session: "one".into(),
+            read: MobileReviewRead::Overview,
+            range: ReviewRange::Worktree,
+        },
+        Ask::ReadMobileReview {
+            session: "one".into(),
+            read: MobileReviewRead::Count,
+            range: ReviewRange::Worktree,
+        },
+        Ask::ReadCatchUp,
+    ] {
+        assert!(!review_scope_refused(&ask, None, false));
+        assert!(!review_scope_refused(&wrap(ask), None, false));
     }
 }

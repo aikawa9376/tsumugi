@@ -5,16 +5,32 @@ use tsumugi_model::repository::{DiffKind as GitKind, DiffLine as GitLine, Rev};
 use tsumugi_model::review::{
     self, Freshness, GuideFreshness, GuideKind, Judged, JudgedGuide, Side, Viewed,
 };
+use tsumugi_protocol::ReviewRange as WireRange;
 use tsumugi_protocol::{
     MobileReviewFile, MobileReviewGeneration, MobileReviewOverview, ReviewScope,
 };
 
 use crate::conversation::{DiffKind, DiffLine};
 
+/// The range a review reads: the uncommitted changes alone, or the default,
+/// the worktree's whole change.
+pub(crate) fn range_of(uncommitted_only: bool) -> WireRange {
+    if uncommitted_only {
+        WireRange::Uncommitted
+    } else {
+        WireRange::Worktree
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Hash, uniffi::Record)]
 pub struct ReviewTarget {
     pub worktree: String,
     pub base: Option<String>,
+    /// Whether this is the worktree's uncommitted changes alone rather than its
+    /// whole change, which `worktree` and `base` do not say where the worktree
+    /// has no base.
+    #[uniffi(default = false)]
+    pub uncommitted_only: bool,
 }
 
 impl From<ReviewTarget> for ReviewScope {
@@ -26,16 +42,35 @@ impl From<ReviewTarget> for ReviewScope {
     }
 }
 
-impl From<ReviewScope> for ReviewTarget {
-    fn from(scope: ReviewScope) -> Self {
+impl ReviewTarget {
+    pub(crate) fn of(scope: ReviewScope, range: WireRange) -> Self {
         Self {
             worktree: scope.worktree.to_string_lossy().into_owned(),
             base: match scope.rev {
                 Rev::Base(base) => Some(base),
                 _ => None,
             },
+            uncommitted_only: range == WireRange::Uncommitted,
         }
     }
+}
+
+impl ReviewTarget {
+    pub(crate) fn range(&self) -> WireRange {
+        range_of(self.uncommitted_only)
+    }
+}
+
+/// What a review's change is compared with, for the screen to name; the
+/// screen words it and decides nothing from it.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
+pub enum ReviewComparison {
+    /// The work host does not say, as one that predates the range.
+    Unknown,
+    /// What is not committed.
+    Uncommitted,
+    /// The worktree against the branch or commit `name`.
+    Base { name: String },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
@@ -156,6 +191,11 @@ pub struct ReviewRemark {
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct ReviewSnapshot {
     pub target: ReviewTarget,
+    /// What the files below are compared with.
+    pub comparison: ReviewComparison,
+    /// Whether the user may switch between the worktree's whole change and its
+    /// uncommitted changes alone: the work host reads both, and they differ.
+    pub range_choosable: bool,
     pub files: Vec<ReviewFile>,
     pub guide: Option<ReviewGuide>,
     pub generating: bool,
@@ -171,12 +211,25 @@ fn viewed(rev: &Rev, file: &MobileReviewFile, marks: &[Viewed]) -> bool {
         .any(|mark| &mark.rev == rev && mark.path == file.path && mark.digest == file.digest)
 }
 
+fn comparison(overview: &MobileReviewOverview, range_supported: bool) -> ReviewComparison {
+    if !range_supported {
+        return ReviewComparison::Unknown;
+    }
+    match (&overview.range, &overview.worktree_base) {
+        (WireRange::Worktree, Some(base)) => ReviewComparison::Base { name: base.clone() },
+        _ => ReviewComparison::Uncommitted,
+    }
+}
+
 pub(crate) fn snapshot(
     overview: MobileReviewOverview,
     guide: Option<Box<JudgedGuide>>,
     comments: Vec<Judged>,
     marks: &[Viewed],
+    range_supported: bool,
 ) -> ReviewSnapshot {
+    let comparison = comparison(&overview, range_supported);
+    let range_choosable = range_supported && overview.worktree_base.is_some();
     let files = overview
         .files
         .into_iter()
@@ -216,7 +269,9 @@ pub(crate) fn snapshot(
         })
         .collect();
     ReviewSnapshot {
-        target: overview.scope.into(),
+        target: ReviewTarget::of(overview.scope, overview.range),
+        comparison,
+        range_choosable,
         files,
         guide: guide.map(|g| (*g).into()),
         generating,
