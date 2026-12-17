@@ -365,6 +365,16 @@ The Slack bridge passes `--slack-reply` on the prompt to ask the bot to
 designate its final answer for Slack. The same flag on `reply-draft` reads
 only the final answer designated for that request.
 
+### From an external MCP client
+
+A program that is no session can consult a bot through `bot_chat` of
+[`tsumugi mcp --client`](external-mcp-client.md). It names the bot's project
+or the bot by its whole id, and its message reaches the Home Chat as an
+external message, as the local entry above delivers one, saying that an
+external MCP client sent it and that it is no word of the user's. A bot takes
+no merge, push or change of settings from it on its word alone. The client
+cannot switch the Home Chat to a new one.
+
 ## Connectors
 
 A connector lets a bot work in an outside service with tools of its own:
@@ -722,6 +732,7 @@ claiming a review or lost confirmation, check its Home Chat and the
 - a refused task start leaves its bot unchanged
 - an external address requires the full ids of a bot and its project
 - external prompt text cannot become a terminal command or carry control keys
+- a message an external MCP client sends a bot arrives as an external message that names its origin, and the client cannot switch the Home Chat
 - a reply draft stays within the referenced turn and contains only assistant prose
 - an automatic Slack draft contains only the last answer designated for its own request
 - Slack accepts signed messages from the bound app, workspace, DM and user
