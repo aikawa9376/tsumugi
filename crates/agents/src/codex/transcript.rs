@@ -61,6 +61,9 @@ pub(super) struct Transcript {
     /// The scripts of Codex's code mode still running, by the call's id,
     /// shown until a call they make is told.
     scripts: Vec<String>,
+    /// How many web searches were taken in, which names the next: Codex
+    /// gives none an id.
+    searches: usize,
     metrics: super::metrics::Collector,
 }
 
@@ -73,6 +76,7 @@ impl Transcript {
             tail: Tail::default(),
             found: Collector::new(cwd, home),
             results: HashSet::new(),
+            searches: 0,
             scripts: Vec::new(),
             metrics: super::metrics::Collector::default(),
         }
@@ -121,6 +125,21 @@ impl Transcript {
                 if name == "exec" && !id.is_empty() {
                     self.scripts.push(id.into());
                 }
+            }
+            // What Codex searched, or opened, on the web, told once done.
+            Some("web_search_call") => {
+                let action = &payload["action"];
+                let input: serde_json::Map<String, Value> = ["query", "url", "pattern"]
+                    .into_iter()
+                    .filter(|key| action[*key].is_string())
+                    .map(|key| (key.to_string(), action[key].clone()))
+                    .collect();
+                let input = Value::Object(input);
+                self.searches += 1;
+                let id = format!("codex-web-search-{}", self.searches);
+                self.found.called(&id, "web_search", &input, at_ms);
+                self.found
+                    .returned(&id, &json!(""), payload["status"] == "failed");
             }
             Some("function_call_output" | "custom_tool_call_output") => {
                 self.scripts.retain(|s| s != id);
@@ -266,6 +285,7 @@ impl Follow for Transcript {
         self.found.clear();
         self.results.clear();
         self.scripts.clear();
+        self.searches = 0;
         self.metrics = super::metrics::Collector::default();
     }
 
@@ -534,6 +554,48 @@ mod tests {
         assert!(!messages[4].thinking);
         reader.read();
         assert_eq!(reader.messages(), messages);
+    }
+
+    #[test]
+    fn a_web_search_codex_made_is_a_call_of_the_conversation() {
+        use tsumugi_model::conversation::tools::Kind as Work;
+        let dir = tempfile::tempdir().unwrap();
+        let mut reader = rollout(
+            dir.path(),
+            &[
+                record(
+                    "response_item",
+                    json!({"type":"web_search_call", "status":"completed",
+                        "action":{"type":"search", "query":"nvim-dbee drivers",
+                            "queries":["nvim-dbee drivers"]}}),
+                ),
+                record(
+                    "response_item",
+                    json!({"type":"web_search_call", "status":"completed",
+                        "action":{"type":"open_page", "url":"https://github.com/kndndrj/nvim-dbee"}}),
+                ),
+                record(
+                    "response_item",
+                    json!({"type":"web_search_call", "status":"completed",
+                        "action":{"type":"find_in_page", "pattern":"driver"}}),
+                ),
+            ],
+        );
+        let links = reader.read();
+        let tools = tools(&reader);
+        assert_eq!(
+            tools
+                .iter()
+                .map(|t| (Work::of(&t.name), t.summary.as_str(), t.output.is_some()))
+                .collect::<Vec<_>>(),
+            [
+                (Work::Web, "nvim-dbee drivers", true),
+                (Work::Web, "https://github.com/kndndrj/nvim-dbee", true),
+                (Work::Web, "driver", true),
+            ]
+        );
+        assert_ne!(tools[0].id, tools[1].id);
+        assert!(links.urls.is_empty(), "{:?}", links.urls);
     }
 
     #[test]

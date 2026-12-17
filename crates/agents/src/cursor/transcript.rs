@@ -213,4 +213,36 @@ mod tests {
         reader.read();
         assert_eq!(reader.messages()[0].text, "hi");
     }
+
+    #[test]
+    fn cursor_s_replacements_commands_and_searches_are_told_as_such() {
+        use tsumugi_model::conversation::tools::{self, Kind as Work};
+        let root = tempfile::tempdir().unwrap();
+        kept(
+            root.path(),
+            "c1",
+            &[line(json!({"role":"assistant","message":{"content":[
+                {"type":"tool_use","name":"StrReplace","input":{"path":"/r/a.rs",
+                    "old_string":"1","new_string":"2\n3"}},
+                {"type":"tool_use","name":"ApplyPatch","input":
+                    "*** Begin Patch\n*** Update File: b.rs\n@@\n-x\n+y\n*** End Patch"},
+                {"type":"tool_use","name":"Shell","input":{"command":"cargo test"}},
+                {"type":"tool_use","name":"Glob","input":{"glob_pattern":"*.rs"}},
+                {"type":"tool_use","name":"WebSearch","input":{"search_term":"tsumugi"}}]}}))],
+        );
+        let mut reader =
+            Transcript::open(root.path().into(), "c1".into(), root.path(), root.path());
+        reader.read();
+        let calls: Vec<_> = reader
+            .messages()
+            .into_iter()
+            .filter_map(|m| m.tool)
+            .collect();
+        let counted = |t: &_| tools::edit(t).map(|e| tools::counts(&e));
+        assert_eq!(counted(&calls[0]), Some((2, 1)));
+        assert_eq!(counted(&calls[1]), Some((1, 1)));
+        assert_eq!(tools::command(&calls[2]).as_deref(), Some("cargo test"));
+        assert_eq!(Work::of(&calls[3].name), Work::List);
+        assert_eq!(Work::of(&calls[4].name), Work::Web);
+    }
 }

@@ -916,7 +916,7 @@ fn an_agent_s_file_tools_are_called_as_claude_code_s_with_the_path_resolved() {
         ("t4", "read", "~"),
     ]
     .into_iter()
-    .filter_map(|(id, name, path)| file_call(id, name, Some(path)))
+    .filter_map(|(id, name, path)| file_call(id, name, &Value::Null, Some(path)))
     .collect();
     c.said("assistant", &Value::Null, json!(calls), &|_| false);
     assert_eq!(
@@ -932,6 +932,42 @@ fn an_agent_s_file_tools_are_called_as_claude_code_s_with_the_path_resolved() {
 
 #[test]
 fn a_tool_that_is_not_a_file_tool_or_names_no_path_is_no_file_call() {
-    assert_eq!(file_call("t1", "bash", Some("/w/a")), None);
-    assert_eq!(file_call("t1", "read", None), None);
+    assert_eq!(file_call("t1", "bash", &Value::Null, Some("/w/a")), None);
+    assert_eq!(file_call("t1", "read", &Value::Null, None), None);
+}
+
+#[test]
+fn an_agent_s_file_call_keeps_what_it_was_given_for_the_conversation_to_draw() {
+    let given = json!({"path":"a.rs", "oldString":"1", "newString":"2"});
+    let call = file_call("t1", "edit", &given, Some("a.rs")).unwrap();
+    assert_eq!(call["name"], "Edit");
+    assert_eq!(call["input"]["file_path"], "a.rs");
+    assert_eq!(call["input"]["oldString"], "1");
+    let mut c = Collector::new("/w", "/home/me");
+    c.said("assistant", &Value::Null, json!([call]), &|_| false);
+    let tool = c.messages().remove(0).tool.unwrap();
+    assert_eq!(
+        tsumugi_model::conversation::tools::edit(&tool)
+            .map(|e| tsumugi_model::conversation::tools::counts(&e)),
+        Some((1, 1))
+    );
+}
+
+#[test]
+fn an_unlinked_call_is_in_the_conversation_and_names_no_link() {
+    let mut c = Collector::new("/w", "/home/me");
+    let call = unlinked(json!({"type":"tool_use", "id":"t1", "name":"shell",
+        "input":{"command":"curl https://given.example"}}));
+    c.said("assistant", &Value::Null, json!([call]), &|_| false);
+    c.said(
+        "user",
+        &Value::Null,
+        json!([{"type":"tool_result", "tool_use_id":"t1",
+            "content":[{"type":"text", "text":"https://printed.example"}]}]),
+        &|_| false,
+    );
+    assert_eq!(targets(&c.links().urls), Vec::<&str>::new());
+    let tool = c.messages().remove(0).tool.unwrap();
+    assert_eq!(tool.name, "shell");
+    assert_eq!(tool.output.as_deref(), Some("https://printed.example"));
 }

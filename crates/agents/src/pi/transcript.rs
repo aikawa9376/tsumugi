@@ -8,12 +8,13 @@ use serde_json::{Value, json};
 use tsumugi_model::{ConversationStats, Tokens};
 
 use crate::ConversationReader;
-use crate::links::{Collector, Links, file_call};
+use crate::links::{Collector, Links, file_call, unlinked};
 use crate::tail::{Follow, Tail};
 use crate::time::timestamp_ms;
 
 /// The tools whose calls name no link of the conversation's own: what they
-/// find is the contents of files and of the shell.
+/// are given and what they find are the contents of files and of the shell.
+/// They are still calls of the conversation.
 const SEARCHING: [&str; 4] = ["bash", "grep", "find", "ls"];
 
 pub(super) struct Transcript {
@@ -56,17 +57,19 @@ impl Transcript {
     }
 
     /// The call `part` as the collector reads one: Pi's file tools as the
-    /// ones it knows, by the file's whole path; none for a search.
+    /// ones it knows, by the file's whole path.
     fn call(&mut self, part: &Value) -> Option<Value> {
         self.stats.tool_calls += 1;
         let name = part["name"].as_str()?;
         let id = part["id"].as_str()?;
-        if SEARCHING.contains(&name) {
-            return None;
-        }
         let arguments = &part["arguments"];
-        let call = file_call(id, name, arguments["path"].as_str())
+        let call = file_call(id, name, arguments, arguments["path"].as_str())
             .unwrap_or_else(|| json!({"type":"tool_use", "id":id, "name":name, "input":arguments}));
+        let call = if SEARCHING.contains(&name) {
+            unlinked(call)
+        } else {
+            call
+        };
         self.calls.insert(id.into());
         Some(call)
     }
@@ -154,6 +157,7 @@ impl Follow for Transcript {
                         timestamp,
                         "user",
                         json!([{"type":"tool_result", "tool_use_id":id,
+                            "is_error":message["isError"] == true,
                             "content":texts(&message["content"])}]),
                     );
                 }
@@ -314,6 +318,59 @@ mod tests {
             Kind::File(Touch::Edited)
         )));
         assert_eq!(reader.stats().tool_calls, 3);
+    }
+
+    #[test]
+    fn every_call_is_in_the_conversation_with_what_it_was_given_and_whether_it_failed() {
+        use tsumugi_model::conversation::tools;
+        let dir = tempfile::tempdir().unwrap();
+        let (mut reader, path) = reader(dir.path(), dir.path(), "c4");
+        append(
+            &path,
+            &[
+                entry(json!({"role":"assistant", "content":[
+                    {"type":"toolCall", "id":"t1", "name":"edit", "arguments":{"path":"a.rs",
+                        "edits":[{"oldText":"1", "newText":"2\n3"}]}},
+                    {"type":"toolCall", "id":"t2", "name":"write", "arguments":{"path":"b.rs", "content":"x"}},
+                    {"type":"toolCall", "id":"t3", "name":"bash", "arguments":{"command":"cargo test"}},
+                    {"type":"toolCall", "id":"t4", "name":"grep", "arguments":{"pattern":"main"}},
+                    {"type":"toolCall", "id":"t5", "name":"find", "arguments":{"pattern":"*.rs"}},
+                    {"type":"toolCall", "id":"t6", "name":"ls", "arguments":{"path":"src"}}]})),
+                entry(json!({"role":"toolResult", "toolCallId":"t3", "toolName":"bash", "isError":true,
+                    "content":[{"type":"text", "text":"exit 1"}]})),
+                entry(json!({"role":"toolResult", "toolCallId":"t4", "toolName":"grep", "isError":false,
+                    "content":[{"type":"text", "text":"a.rs:1: main"}]})),
+            ]
+            .concat(),
+        );
+        reader.read();
+        let calls: Vec<_> = reader
+            .messages()
+            .into_iter()
+            .filter_map(|m| m.tool)
+            .collect();
+        let said: Vec<_> = calls.iter().map(|t| (t.name.as_str(), t.failed)).collect();
+        assert_eq!(
+            said,
+            [
+                ("Edit", false),
+                ("Write", false),
+                ("bash", true),
+                ("grep", false),
+                ("find", false),
+                ("ls", false)
+            ]
+        );
+        assert_eq!(
+            tools::edit(&calls[0]).map(|e| tools::counts(&e)),
+            Some((2, 1))
+        );
+        assert_eq!(
+            tools::edit(&calls[1]).map(|e| tools::counts(&e)),
+            Some((1, 0))
+        );
+        assert_eq!(tools::command(&calls[2]).as_deref(), Some("cargo test"));
+        assert_eq!(calls[2].output.as_deref(), Some("exit 1"));
     }
 
     #[test]
