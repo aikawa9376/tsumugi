@@ -4,7 +4,7 @@
 use tsumugi_core::icons::Icon;
 use tsumugi_model::conversation::runs::{self, Item, Part, RunState};
 use tsumugi_model::conversation::tools::{self, Change, Kind, Phase, Question, Step};
-use tsumugi_model::conversation::{Message, Role, Tool};
+use tsumugi_model::conversation::{CUT, Message, Role, Tool};
 
 use super::{escape, render_post};
 
@@ -188,7 +188,7 @@ fn call(tool: &Tool, index: usize, live: bool) -> String {
     let edit = tools::edit(tool);
     let counts = edit
         .as_deref()
-        .map(tools::counts)
+        .map(|changes| tools::counted(tool, changes))
         .map(|(a, r)| counts(a, r))
         .unwrap_or_default();
     let mark = match phase {
@@ -261,7 +261,7 @@ fn diff(changes: &[Change], path: Option<&str>) -> String {
                 Change::Removed(t) => ("removed", "−", t.as_str()),
                 Change::Added(t) => ("added", "+", t.as_str()),
                 Change::Gap(t) => {
-                    if !t.is_empty() {
+                    if !t.is_empty() && t != CUT {
                         language = tools::language(t);
                     }
                     ("gap", "", t.as_str())

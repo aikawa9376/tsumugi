@@ -121,6 +121,7 @@ mod tests {
                 input: String::new(),
                 output: None,
                 failed: false,
+                lines: None,
             }),
         }
     }

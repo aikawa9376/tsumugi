@@ -2375,6 +2375,7 @@ mod tests {
                     .into(),
                 output: None,
                 failed: false,
+                lines: None,
             }),
             ..said("")
         };

@@ -24,6 +24,7 @@ fn called(name: &str, input: &str, output: Option<&str>, failed: bool) -> Messag
             input: input.into(),
             output: output.map(Into::into),
             failed,
+            lines: None,
         }),
         ..said(Role::Assistant, "", false)
     }
@@ -417,4 +418,23 @@ fn a_question_codex_and_antigravity_ask_is_the_same_card_with_the_option_picked(
     let html = drawn(&[agy(Some("Duration: 3s\nA1: A, B"))]);
     assert_eq!(html.matches("<li class=\"picked\"").count(), 2);
     assert!(drawn(&[agy(Some("nothing useful"))]).contains("conversation-question dismissed"));
+}
+
+#[test]
+fn a_long_edit_shows_the_start_of_its_diff_says_it_was_cut_and_counts_the_whole() {
+    let body: String = (0..800).map(|i| format!("line {i}\n")).collect();
+    let (input, lines) = tsumugi_model::conversation::given(
+        "Write",
+        &serde_json::json!({"file_path":"/r/a.rs", "content": body}),
+    );
+    let mut message = called("Write", &input, Some("ok"), false);
+    message.tool.as_mut().unwrap().lines = lines;
+    let html = drawn(&[message]);
+    assert!(html.contains("<span class=\"added\">+800</span>"), "{html}");
+    assert!(
+        html.contains("<div class=\"gap\"><span class=\"mark\"></span><span>… cut</span></div>"),
+        "{html}"
+    );
+    assert!(html.contains("line 0"));
+    assert!(!html.contains("line 700"));
 }
