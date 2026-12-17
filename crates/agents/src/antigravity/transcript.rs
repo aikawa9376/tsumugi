@@ -79,16 +79,41 @@ fn normalize_tool(raw_name: &str, raw_args: &Value) -> (String, Value) {
             "Read".to_string()
         }
         "write_file" => {
-            if let Some(path) = map.get("Path").cloned() {
-                map.entry("file_path".to_string()).or_insert(path);
-            }
+            moved(&mut map, "Path", "file_path");
+            moved(&mut map, "Content", "content");
             "Write".to_string()
         }
         "edit_file" => {
-            if let Some(path) = map.get("Path").cloned() {
-                map.entry("file_path".to_string()).or_insert(path);
+            moved(&mut map, "Path", "file_path");
+            moved(&mut map, "Target", "old_string");
+            moved(&mut map, "Replacement", "new_string");
+            if let Some(Value::Array(edits)) = map.remove("Edits") {
+                let edits = edits.into_iter().map(|mut e| {
+                    if let Some(e) = e.as_object_mut() {
+                        moved(e, "Target", "old_string");
+                        moved(e, "Replacement", "new_string");
+                    }
+                    e
+                });
+                map.insert("edits".into(), Value::Array(edits.collect()));
             }
             "Edit".to_string()
+        }
+        "list_dir" => {
+            if let Some(dir) = map.get("DirectoryPath").cloned() {
+                map.entry("path".to_string()).or_insert(dir);
+            }
+            "list_dir".to_string()
+        }
+        // The tool a call of the agent's MCP client reached, by the name the
+        // conversation tells MCP tools by.
+        "call_mcp_tool" => {
+            let named = |key: &str| map.get(key).and_then(Value::as_str).map(str::to_string);
+            if let (Some(server), Some(tool)) = (named("ServerName"), named("ToolName")) {
+                let arguments = map.remove("Arguments").unwrap_or_default();
+                return (format!("mcp__{server}__{tool}"), arguments);
+            }
+            "call_mcp_tool".to_string()
         }
         "run_command" => {
             if let Some(cmd) = map.get("CommandLine").cloned() {
@@ -107,6 +132,14 @@ fn normalize_tool(raw_name: &str, raw_args: &Value) -> (String, Value) {
         }
     };
     (name, Value::Object(map))
+}
+
+/// The value of `from` under the name `to`, where Claude Code's shape has
+/// one; the agent's own name is no longer kept beside it.
+fn moved(map: &mut Map<String, Value>, from: &str, to: &str) {
+    if let Some(value) = map.remove(from) {
+        map.entry(to.to_string()).or_insert(value);
+    }
 }
 
 impl Follow for Transcript {
@@ -426,5 +459,65 @@ mod tests {
         let answered = reader.messages()[0].tool.clone().unwrap();
         assert!(!answered.asks_still());
         assert_eq!(answered.answered(), [Some(long), Some("C, D".into())]);
+    }
+
+    #[test]
+    fn edits_files_written_searches_and_agents_are_told_as_the_work_they_did() {
+        use tsumugi_model::conversation::tools::{self, Kind as Work};
+        let root = tempfile::tempdir().unwrap();
+        let one = |s: &str| json!(format!("\"{s}\""));
+        let edits = json!([
+            {"Target": "a", "Replacement": "b\nc"},
+            {"Target": "d", "Replacement": "e"},
+        ]);
+        kept(
+            root.path(),
+            "c1",
+            &[line(json!({
+                "type": "PLANNER_RESPONSE",
+                "created_at": "2026-12-08T02:51:29Z",
+                "tool_calls": [
+                    {"name": "edit_file", "args": {"Path": one("/r/a.rs"),
+                        "Target": one("a\nb"), "Replacement": one("a\nc\nd")}},
+                    {"name": "edit_file", "args": {"Path": one("/r/a.rs"),
+                        "Edits": edits.to_string()}},
+                    {"name": "write_file", "args": {"Path": one("/r/new.rs"),
+                        "Content": one("x\ny"), "Overwrite": "true"}},
+                    {"name": "search_web", "args": {"query": one("agy tools")}},
+                    {"name": "invoke_subagent", "args": {"Prompt": one("audit it"),
+                        "Role": one("auditor"), "TypeName": one("general")}},
+                    {"name": "list_dir", "args": {"DirectoryPath": one("/r/src")}},
+                    {"name": "call_mcp_tool", "args": {"ServerName": one("tsumugi"),
+                        "ToolName": one("resources"), "Arguments": "{\"id\":\"1\"}"}}
+                ]
+            }))],
+        );
+        let mut reader =
+            Transcript::open(root.path().into(), "c1".into(), root.path(), root.path());
+        let links = reader.read();
+        let calls: Vec<_> = reader
+            .messages()
+            .into_iter()
+            .filter_map(|m| m.tool)
+            .collect();
+        let counted = |t: &_| tools::edit(t).map(|e| tools::counts(&e));
+        assert_eq!(counted(&calls[0]), Some((2, 1)));
+        assert_eq!(counted(&calls[1]), Some((3, 2)));
+        assert_eq!(counted(&calls[2]), Some((2, 0)));
+        assert_eq!(tools::edited_file(&calls[0]).as_deref(), Some("/r/a.rs"));
+        assert!(
+            links
+                .files
+                .iter()
+                .any(|f| f.target == "/r/new.rs" && f.kind == Kind::File(Touch::Edited))
+        );
+        assert_eq!(Work::of(&calls[3].name), Work::Web);
+        assert_eq!(calls[3].summary, "agy tools");
+        assert_eq!(Work::of(&calls[4].name), Work::Agent);
+        assert_eq!(calls[4].summary, "audit it");
+        assert_eq!(Work::of(&calls[5].name), Work::List);
+        assert_eq!(calls[5].summary, "/r/src");
+        assert_eq!(calls[6].name, "mcp__tsumugi__resources");
+        assert_eq!(calls[6].summary, "1");
     }
 }

@@ -102,7 +102,12 @@ calls that failed; while the latest of them runs, the line tells what it is
 doing. Opened, it shows a line for each call, saying what it did to which
 file or command, coloured by the kind of work; a call opens to the edit it
 made as a diff highlighted in its file's language, the command it ran,
-highlighted, and what it returned. A plan the assistant writes shows as a checklist.
+highlighted, and what it returned. Whichever agent made a call and whatever it
+names its tools, the same work reads the same: a file edited or written opens to
+its diff with the lines it changed counted, a command, a search, a web search
+and a sub-agent are told as what they are, and a call that failed shows as
+failed. The commands and searches of OpenCode and Pi are among the calls too,
+though what they print is not searched for links. A plan the assistant writes shows as a checklist.
 A notice the agent's program puts in the user's turn, as Claude Code does when
 a task it ran in the background ends, is not the user's words: it folds in
 with the calls as a line of its own, saying which task ended or, for a
@@ -609,3 +614,9 @@ by its key, its close button or a click outside it.
 - a question of OpenCode, Pi or Cursor is not answered from the card
 - a question that came back with no answer, or was turned away or skipped, shows as not answered
 - the calls of Pi and Cursor are never drawn as a question
+- the edits and file writes of Claude Code, Codex, Antigravity, OpenCode, Pi and Cursor each open to a diff with its lines counted
+- an Antigravity edit of several places opens as one diff, and a file it writes as lines added
+- the web searches and sub-agents of Antigravity and Codex are told as a web search and an agent, and Antigravity's MCP calls by the tool they called
+- the commands, searches and listings of OpenCode and Pi show among their calls
+- what a command or a search of OpenCode or Pi printed, and what it was given, is not searched for links
+- a call OpenCode or Pi recorded as failed shows as failed

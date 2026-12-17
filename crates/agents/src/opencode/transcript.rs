@@ -11,11 +11,12 @@ use std::time::{Duration, Instant, SystemTime};
 use serde_json::{Value, json};
 use tsumugi_model::{ConversationStats, Tokens};
 
-use crate::links::{Collector, Links, file_call};
+use crate::links::{Collector, Links, file_call, unlinked};
 use crate::{AgentContext, ConversationReader};
 
 /// The tools whose calls name no link of the conversation's own: what they
-/// find is the contents of files and of the shell.
+/// are given and what they find are the contents of files and of the shell.
+/// They are still calls of the conversation.
 const SEARCHING: [&str; 3] = ["shell", "grep", "glob"];
 
 /// How long an export stands for the conversation when the database cannot
@@ -190,17 +191,19 @@ impl Transcript {
 
     /// The call `part` as the collector reads one, OpenCode's file tools as
     /// the ones it knows by the file's whole path, and its result once it
-    /// has one; none for a search.
+    /// has one.
     fn call(&self, part: &Value) -> Option<(Value, Option<Value>)> {
         let name = part["name"].as_str()?;
         let id = part["id"].as_str()?;
-        if SEARCHING.contains(&name) {
-            return None;
-        }
         let input = &part["state"]["input"];
         let path = input["filePath"].as_str().or(input["path"].as_str());
-        let call = file_call(id, name, path)
+        let call = file_call(id, name, input, path)
             .unwrap_or_else(|| json!({"type":"tool_use", "id":id, "name":name, "input":input}));
+        let call = if SEARCHING.contains(&name) {
+            unlinked(call)
+        } else {
+            call
+        };
         let state = &part["state"];
         let result = match state["status"].as_str() {
             Some("completed") => {
@@ -213,7 +216,7 @@ impl Transcript {
                     .collect();
                 Some(json!({"type":"tool_result", "tool_use_id":id, "content":texts}))
             }
-            // A question the user dismissed, as a call that failed.
+            // A call that failed, as a question the user dismissed does.
             Some("error") => Some(json!({"type":"tool_result", "tool_use_id":id,
                 "is_error":true, "content":state["error"]})),
             _ => None,
@@ -396,6 +399,63 @@ mod tests {
                 cache_write: Some(0),
             })
         );
+    }
+
+    #[test]
+    #[cfg_attr(windows, ignore = "written with Unix paths")]
+    fn every_call_is_in_the_conversation_with_what_it_was_given_and_whether_it_failed() {
+        use tsumugi_model::conversation::tools;
+        let dir = tempfile::tempdir().unwrap();
+        let tool = |id: &str, name: &str, state: Value| json!({"type":"tool", "id":id, "name":name, "state":state});
+        let done = |input: Value, text: &str| {
+            json!({"status":"completed", "input":input,
+            "content":[{"type":"text", "text":text}]})
+        };
+        let exported = json!({"messages":[
+            {"type":"assistant", "id":"m1", "time":{"created":1_u64}, "content":[
+                tool("t1", "edit", done(json!({"path":"a.rs", "oldString":"1", "newString":"2\n3"}), "")),
+                tool("t2", "write", done(json!({"filePath":"b.rs", "content":"x"}), "")),
+                tool("t3", "shell", json!({"status":"error", "input":{"command":"curl https://given.example"},
+                    "error":"exit 1 https://error.example"})),
+                tool("t4", "grep", done(json!({"pattern":"main"}), "https://found.example")),
+                tool("t5", "glob", done(json!({"pattern":"*.rs"}), "a.rs"))]}
+        ]});
+        let (mut reader, _held, _) = reader(dir.path(), &exported);
+        let links = settled(&mut reader);
+        assert!(links.urls.is_empty(), "{:?}", links.urls);
+        let calls: Vec<_> = reader
+            .messages()
+            .into_iter()
+            .filter_map(|m| m.tool)
+            .collect();
+        let said: Vec<_> = calls.iter().map(|t| (t.name.as_str(), t.failed)).collect();
+        assert_eq!(
+            said,
+            [
+                ("Edit", false),
+                ("Write", false),
+                ("shell", true),
+                ("grep", false),
+                ("glob", false)
+            ]
+        );
+        assert_eq!(
+            tools::edit(&calls[0]).map(|e| tools::counts(&e)),
+            Some((2, 1))
+        );
+        assert_eq!(
+            tools::edit(&calls[1]).map(|e| tools::counts(&e)),
+            Some((1, 0))
+        );
+        assert_eq!(
+            tools::command(&calls[2]).as_deref(),
+            Some("curl https://given.example")
+        );
+        assert_eq!(
+            calls[2].output.as_deref(),
+            Some("exit 1 https://error.example")
+        );
+        assert_eq!(reader.stats().tool_calls, 5);
     }
 
     #[test]

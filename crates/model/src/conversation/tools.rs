@@ -31,10 +31,14 @@ impl Kind {
             "edit" | "multiedit" | "write" | "notebookedit" | "apply_patch" | "patch"
             | "write_file" | "edit_file" | "str_replace" | "strreplace" | "applypatch"
             | "delete" => Kind::Edit,
-            "grep" | "search" | "rg" | "codebase_search" | "grep_search" => Kind::Search,
+            "grep" | "search" | "rg" | "codebase_search" | "grep_search" | "codesearch" => {
+                Kind::Search
+            }
             "glob" | "ls" | "list" | "list_dir" | "list_files" | "find" => Kind::List,
-            "webfetch" | "websearch" | "web_search" | "web_fetch" | "fetch" => Kind::Web,
-            "task" | "agent" | "spawn_agent" => Kind::Agent,
+            "webfetch" | "websearch" | "web_search" | "web_fetch" | "fetch" | "search_web" => {
+                Kind::Web
+            }
+            "task" | "agent" | "spawn_agent" | "subagent" | "invoke_subagent" => Kind::Agent,
             "todowrite" | "update_plan" | "todo_write" | "update_steps" | "taskcreate"
             | "taskupdate" => Kind::Plan,
             NOTICE => Kind::Notice,
@@ -315,6 +319,7 @@ pub fn edit(tool: &Tool) -> Option<Vec<Change>> {
     };
     if let Some(text) = input
         .get("patch")
+        .or_else(|| input.get("patchText"))
         .or_else(|| input.get("input"))
         .and_then(Value::as_str)
         .filter(|t| t.contains("*** Begin Patch"))
@@ -327,24 +332,32 @@ pub fn edit(tool: &Tool) -> Option<Vec<Change>> {
             if i > 0 {
                 out.push(Change::Gap(String::new()));
             }
-            out.extend(replaced(
-                e.get("old_string").and_then(Value::as_str).unwrap_or(""),
-                e.get("new_string").and_then(Value::as_str).unwrap_or(""),
-            ));
+            let (old, new) = replacement(e);
+            out.extend(replaced(old.unwrap_or(""), new.unwrap_or("")));
         }
         return Some(out);
     }
-    if let Some(new) = input.get("new_string").and_then(Value::as_str) {
-        let old = input
-            .get("old_string")
-            .and_then(Value::as_str)
-            .unwrap_or("");
-        return Some(replaced(old, new));
+    if let (old, Some(new)) = replacement(&input) {
+        return Some(replaced(old.unwrap_or(""), new));
     }
     input
         .get("content")
         .and_then(Value::as_str)
         .map(|c| c.lines().map(|l| Change::Added(l.into())).collect())
+}
+
+/// The text a replacement takes out and the text it puts in, as the agent
+/// words them: Claude Code and Cursor `old_string`, OpenCode `oldString`,
+/// Pi `oldText`.
+fn replacement(edit: &Value) -> (Option<&str>, Option<&str>) {
+    let text = |keys: [&str; 3]| {
+        keys.iter()
+            .find_map(|k| edit.get(*k).and_then(Value::as_str))
+    };
+    (
+        text(["old_string", "oldString", "oldText"]),
+        text(["new_string", "newString", "newText"]),
+    )
 }
 
 /// `old` replaced by `new`: the lines both begin and end with kept, those
@@ -570,6 +583,80 @@ mod plan_tests {
                 (Step::Done, "a".to_string()),
                 (Step::Doing, "b".to_string())
             ]
+        );
+    }
+}
+
+#[cfg(test)]
+mod agent_tests {
+    use super::*;
+    use serde_json::json;
+
+    fn call(name: &str, input: Value) -> Tool {
+        Tool {
+            id: "1".into(),
+            name: name.into(),
+            summary: String::new(),
+            input: input.to_string(),
+            output: None,
+            failed: false,
+        }
+    }
+
+    fn diff(name: &str, input: Value) -> (usize, usize) {
+        counts(&edit(&call(name, input)).expect("an edit"))
+    }
+
+    #[test]
+    fn the_tools_of_every_agent_are_told_as_the_work_they_do() {
+        for (name, kind) in [
+            ("search_web", Kind::Web),
+            ("websearch", Kind::Web),
+            ("invoke_subagent", Kind::Agent),
+            ("subagent", Kind::Agent),
+            ("spawn_agent", Kind::Agent),
+            ("codesearch", Kind::Search),
+            ("list_dir", Kind::List),
+            ("patch", Kind::Edit),
+            ("StrReplace", Kind::Edit),
+            ("Shell", Kind::Command),
+            ("exec_command", Kind::Command),
+        ] {
+            assert_eq!(Kind::of(name), kind, "{name}");
+        }
+    }
+
+    #[test]
+    fn opencode_s_and_pi_s_edits_and_writes_are_read_as_diffs() {
+        // OpenCode: `oldString`/`newString`, and `content` for a file written.
+        assert_eq!(
+            diff(
+                "edit",
+                json!({"path":"/a.rs", "oldString":"a\nb", "newString":"a\nc\nd"})
+            ),
+            (2, 1)
+        );
+        assert_eq!(
+            diff("write", json!({"path":"/a.rs", "content":"x\ny"})),
+            (2, 0)
+        );
+        let patch = "*** Begin Patch\n*** Update File: a.rs\n@@\n-old\n+new\n*** End Patch";
+        assert_eq!(diff("patch", json!({"patchText": patch})), (1, 1));
+        // Pi: one or several `oldText`/`newText`, and the older flat pair.
+        assert_eq!(
+            diff(
+                "edit",
+                json!({"path":"/a.rs", "edits":[
+                    {"oldText":"1", "newText":"2"}, {"oldText":"3", "newText":"4\n5"}]})
+            ),
+            (3, 2)
+        );
+        assert_eq!(
+            diff(
+                "edit",
+                json!({"path":"/a.rs", "oldText":"1", "newText":"2"})
+            ),
+            (1, 1)
         );
     }
 }

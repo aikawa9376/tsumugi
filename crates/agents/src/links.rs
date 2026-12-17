@@ -388,6 +388,12 @@ impl Collector {
         if touch.is_some() {
             return;
         }
+        if item["unlinked"] == true {
+            if let Some(id) = item["id"].as_str() {
+                self.reading.insert(id.to_string());
+            }
+            return;
+        }
         let mut texts = Vec::new();
         strings(input, &mut texts);
         for text in texts {
@@ -570,18 +576,28 @@ impl Collector {
 }
 
 /// The call `id` of another agent's file tool `name` on `path`, as the
-/// collector reads Claude Code's own; none for a tool that is not one of
-/// them, or a call that names no path.
-pub(crate) fn file_call(id: &str, name: &str, path: Option<&str>) -> Option<Value> {
+/// collector reads Claude Code's own, with the whole of what the agent gave
+/// it, so the conversation can draw the edit; none for a tool that is not
+/// one of them, or a call that names no path.
+pub(crate) fn file_call(id: &str, name: &str, input: &Value, path: Option<&str>) -> Option<Value> {
     let name = match name {
         "read" => "Read",
         "edit" => "Edit",
         "write" => "Write",
         _ => return None,
     };
-    Some(
-        serde_json::json!({"type": "tool_use", "id": id, "name": name, "input": {"file_path": path?}}),
-    )
+    let mut given = input.as_object().cloned().unwrap_or_default();
+    given.insert("file_path".into(), Value::String(path?.into()));
+    Some(serde_json::json!({"type": "tool_use", "id": id, "name": name, "input": given}))
+}
+
+/// `call`, a call of another agent's, marked as one that names no link of the
+/// conversation's own, as a command or a search does: what it is given and
+/// what it finds are the contents of files and of the shell. It is still a
+/// call of the conversation.
+pub(crate) fn unlinked(mut call: Value) -> Value {
+    call["unlinked"] = Value::Bool(true);
+    call
 }
 
 #[cfg(test)]
