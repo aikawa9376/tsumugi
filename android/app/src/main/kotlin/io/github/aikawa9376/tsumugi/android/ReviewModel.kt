@@ -52,7 +52,13 @@ data class ReviewDrafts(
         if (text[line] == words) ReviewDrafts(text - line, externalRevision + 1) else this
 }
 
-internal data class ReviewSource(val session: SessionKey, val generation: String, val directory: String)
+/** What a review reads: the session, and which range of its change the user chose to read. */
+internal data class ReviewSource(
+    val session: SessionKey,
+    val generation: String,
+    val directory: String,
+    val uncommittedOnly: Boolean = false,
+)
 
 internal class ReviewActions(
     val count: suspend (ReviewSource) -> Result<UInt?>,
@@ -66,6 +72,8 @@ internal class ReviewActions(
     /** "Reviewed up to here", with the token of the list shown. */
     val confirm: suspend (ReviewSource, ReviewTarget, String) -> Result<ReviewConfirmOutcome>,
     val history: suspend (ReviewSource) -> Result<ReviewHistoryOutcome>,
+    /** Remembers which range the session's review reads; the pane reloads from the source that follows. */
+    val chooseRange: (SessionKey, Boolean) -> Unit,
     val edit: (ReviewDraftLine, String) -> Unit,
     val apply: (ReviewSource, ReviewTarget, ReviewAction, ReviewDraftLine?, (ReplyOutcome) -> Unit) -> Unit,
 )

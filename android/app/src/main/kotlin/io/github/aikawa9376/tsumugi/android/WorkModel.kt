@@ -152,6 +152,8 @@ data class Screen(
     val pauses: Pauses = Pauses(),
     val reviewDrafts: ReviewDrafts = ReviewDrafts(),
     val reviewBusy: Set<SessionKey> = emptySet(),
+    /** The sessions whose review reads the uncommitted changes alone; the others read the whole worktree. */
+    val reviewUncommitted: Set<SessionKey> = emptySet(),
     /** Where sending each session's queued messages now stands. */
     val queueSends: QueueSends = QueueSends(),
     /** The answers chosen for questions, by the session they were asked in. */
@@ -1288,20 +1290,26 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
 
     internal val reviewActions = ReviewActions(
         count = { source -> reviewRead(source) { phone.reviewCount(it, source.generation, source.session.session) } },
-        overview = { source -> reviewRead(source) { phone.reviewOverview(it, source.generation, source.session.session) } },
+        overview = { source -> reviewRead(source) { phone.reviewOverview(it, source.generation, source.session.session, source.uncommittedOnly) } },
         patch = { source, target, path ->
             reviewRead(source) { phone.reviewPatch(it, source.generation, source.session.session, target, path) }
         },
-        resume = { source -> reviewRead(source) { phone.reviewResume(it, source.generation, source.session.session) } },
+        resume = { source -> reviewRead(source) { phone.reviewResume(it, source.generation, source.session.session, source.uncommittedOnly) } },
         moveTo = { source, target, to ->
             reviewRead(source) { phone.reviewMoveTo(it, source.generation, source.session.session, target, to) }
         },
-        since = { source -> reviewRead(source) { phone.reviewSince(it, source.generation, source.session.session) } },
+        since = { source -> reviewRead(source) { phone.reviewSince(it, source.generation, source.session.session, source.uncommittedOnly) } },
         confirm = { source, target, token ->
             reviewRead(source) { phone.reviewConfirm(it, source.generation, source.session.session, target, token) }
         },
         history = { source ->
-            reviewRead(source) { phone.reviewCommentHistory(it, source.generation, source.session.session) }
+            reviewRead(source) { phone.reviewCommentHistory(it, source.generation, source.session.session, source.uncommittedOnly) }
+        },
+        chooseRange = { session, uncommitted ->
+            state.update {
+                val chosen = if (uncommitted) it.reviewUncommitted + session else it.reviewUncommitted - session
+                it.copy(reviewUncommitted = chosen)
+            }
         },
         edit = { line, words -> state.update { it.copy(reviewDrafts = it.reviewDrafts.edited(line, words)) } },
         apply = ::applyReview,

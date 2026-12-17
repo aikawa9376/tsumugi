@@ -115,14 +115,16 @@ internal fun SessionPane(
     val reviewActions = LocalReviewActions.current
     val onPause = LocalPauseSession.current
     val reviewSource = if (screen.reviewSupported && session != null) {
-        screen.generation?.let { ReviewSource(selection, it, session.cwd) }
+        screen.generation?.let { ReviewSource(selection, it, session.cwd, selection in screen.reviewUncommitted) }
     } else null
     val connected = screen.standing == Standing.Live
-    var changedFiles by remember(reviewSource) { mutableStateOf<UInt?>(null) }
-    LaunchedEffect(reviewSource, reviewActions, connected) {
-        if (reviewSource != null && reviewActions != null && connected) {
+    // The button's number is that of the whole change, so choosing a range does not restart it.
+    val countSource = reviewSource?.copy(uncommittedOnly = false)
+    var changedFiles by remember(countSource) { mutableStateOf<UInt?>(null) }
+    LaunchedEffect(countSource, reviewActions, connected) {
+        if (countSource != null && reviewActions != null && connected) {
             while (true) {
-                reviewActions.count(reviewSource).onSuccess { changedFiles = it }
+                reviewActions.count(countSource).onSuccess { changedFiles = it }
                 delay(8_000)
             }
         }

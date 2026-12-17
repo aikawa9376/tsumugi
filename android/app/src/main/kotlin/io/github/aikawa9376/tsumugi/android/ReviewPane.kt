@@ -91,7 +91,16 @@ internal fun ReviewPane(
     var sinceRefresh by remember(source) { mutableIntStateOf(0) }
     var historyRefresh by remember(source) { mutableIntStateOf(0) }
     var confirming by remember(source) { mutableStateOf(false) }
+    // What the range bar shows is kept across a change of range, so that choosing one does not hide the choice
+    // while the other range loads.
+    var rangeBar by remember(source.session, source.generation) { mutableStateOf<ReviewRangeBar?>(null) }
     val scope = rememberCoroutineScope()
+    val chooseRange: (Boolean) -> Unit = { uncommitted ->
+        if (uncommitted != source.uncommittedOnly) {
+            filePath = null
+            actions.chooseRange(source.session, uncommitted)
+        }
+    }
 
     LaunchedEffect(source, actions, active, connected, refresh) {
         if (!active || !connected) return@LaunchedEffect
@@ -102,7 +111,9 @@ internal fun ReviewPane(
             }
             problem = null
             snapshot = next
-            onFileCount(next.files.size.toUInt())
+            rangeBar = reviewRangeBar(next.comparison, next.rangeChoosable, source.uncommittedOnly)
+            // The session's button counts the whole change, whichever range is read here.
+            if (!source.uncommittedOnly) onFileCount(next.files.size.toUInt())
             // The host's position is read after the overview, which tells the core the guide shown. Reading
             // writes nothing.
             if (resume.supported) actions.resume(source).onSuccess { resume = resume.read(it) }
@@ -123,7 +134,9 @@ internal fun ReviewPane(
 
     val review = snapshot
     if (review == null) {
-        if (active) Column(Modifier.fillMaxWidth().padding(16.dp)) {
+        if (active) Column(Modifier.fillMaxWidth()) {
+            rangeBar?.let { RangeBar(it.copy(uncommittedOnly = source.uncommittedOnly), chooseRange) }
+            Column(Modifier.fillMaxWidth().padding(16.dp)) {
             when {
                 !connected -> Caption("接続を待っています")
                 problem != null -> {
@@ -131,6 +144,7 @@ internal fun ReviewPane(
                     TextButton(onClick = { refresh++ }) { Text("再読み込み") }
                 }
                 else -> LinearProgressIndicator(Modifier.fillMaxWidth())
+            }
             }
         }
         return
@@ -197,6 +211,7 @@ internal fun ReviewPane(
     )
 
     Column {
+        RangeBar(reviewRangeBar(review.comparison, review.rangeChoosable, source.uncommittedOnly), chooseRange)
         Row(
             Modifier.fillMaxWidth().selectableGroup().padding(horizontal = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -310,6 +325,34 @@ private enum class ReviewPage(val needsResume: Boolean) {
     FILES(false),
     SINCE(true),
     HISTORY(true),
+}
+
+/** What the review is compared with, and where the host allows it, the choice of the whole worktree or its uncommitted changes. */
+@Composable
+private fun RangeBar(bar: ReviewRangeBar, choose: (Boolean) -> Unit) {
+    if (bar.hidden) return
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        bar.label?.let {
+            Text(
+                it,
+                Modifier.weight(1f),
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        if (bar.toggle) {
+            Row(Modifier.selectableGroup()) {
+                ReviewChoice("Worktree", !bar.uncommittedOnly) { choose(false) }
+                ReviewChoice("Uncommitted only", bar.uncommittedOnly) { choose(true) }
+            }
+        }
+    }
 }
 
 @Composable
