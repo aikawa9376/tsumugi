@@ -240,6 +240,16 @@ A session in a Git worktree has a Review page on a work host that supports
 of changed files. The change is the worktree against its branch's base, or
 its uncommitted changes when there is no base to compare with.
 
+On a work host that supports [reading a review's uncommitted changes alone](work-protocol.md#reading-a-reviews-uncommitted-changes-alone),
+Review says what the change is compared with, such as the branch, or that it is
+the uncommitted changes. Where the worktree has a base, it offers to read the
+worktree's whole change or its uncommitted changes alone. The guide, the file
+list, the position, the changes since, the comments and what is sent are all of
+the range chosen, and the number on the session's button stays that of the
+whole change. A work host without it is not said to compare with anything and
+offers no choice. The core tells the comparison and whether the choice is
+offered; the screen only words it.
+
 Review opens on the saved [guide](review.md#guided-review), with its summary,
 freshness and selected hunks. You can generate a guide using the work host's
 recipe and regenerate a stale guide. The file list is always available. It
@@ -1178,6 +1188,8 @@ using the same signing key to begin receiving updates.
 - a host that does not speak the rollup is shown the session's timeline alone
 - the detail offers Review after the conversation and timeline only when supported
 - a work host negotiating version 38 or 39 receives no mobile review asks
+- the phone asks for the uncommitted changes alone only of a work host that advertised version 70, and tells the comparison and the choice for a review of either range
+- a work host without version 70 is read as the whole change, named by no base and offered no choice, and sent no range by any of the reads and changes
 - the phone reads the same change, guide, and Viewed marks as the desktop
 - review line numbering, word marks and syntax highlighting preserve Unicode
 - guide sections put core and supporting changes first and start glue and tests folded
