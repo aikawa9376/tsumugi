@@ -190,16 +190,30 @@ fn coded_answers(output: &str) -> Option<Vec<(String, String)>> {
     )
 }
 
+/// What Antigravity records for a question the user skipped.
+const SKIPPED: &str = "User Skipped";
+
 /// The answers Antigravity records, one line `A1: …` for each question, by
 /// the number of the question each answers.
 fn numbered_answers(output: &str) -> Option<Vec<(usize, String)>> {
-    let found: Vec<(usize, String)> = output
-        .lines()
-        .filter_map(|line| {
-            let (number, answer) = line.strip_prefix('A')?.split_once(": ")?;
-            Some((number.parse().ok()?, answer.trim().to_string()))
-        })
-        .collect();
+    let mut found: Vec<(usize, String)> = Vec::new();
+    for line in output.lines() {
+        let numbered = line
+            .strip_prefix('A')
+            .and_then(|rest| rest.split_once(": "))
+            .and_then(|(number, answer)| Some((number.parse().ok()?, answer)));
+        match (numbered, found.last_mut()) {
+            (Some((number, answer)), _) => found.push((number, answer.trim().to_string())),
+            // Words written over several lines continue the answer before.
+            (None, Some((_, answer))) => {
+                answer.push('\n');
+                answer.push_str(line);
+            }
+            (None, None) => {}
+        }
+    }
+    // Escape on a question records it as skipped, which is no answer.
+    found.retain(|(_, answer)| answer != SKIPPED);
     (!found.is_empty()).then_some(found)
 }
 
@@ -443,6 +457,27 @@ mod tests {
             tool.answered(),
             [Some("x".into()), Some("(Recommended) y: z".into())]
         );
+    }
+
+    #[test]
+    fn an_antigravity_answer_written_over_several_lines_or_skipped_is_read_as_it_was() {
+        let tool = |output: &str| {
+            named(
+                "ask_question",
+                r#"{"questions":[{"question":"A?","options":["x"]},{"question":"B?","options":["y"]}]}"#,
+                Some(output),
+            )
+        };
+        let own = tool("Duration: 30s\nA1: kiwi\nfruit\nA2: y");
+        assert_eq!(
+            own.answered(),
+            [Some("kiwi\nfruit".into()), Some("y".into())]
+        );
+        // Escape on a question records that the user skipped it.
+        let skipped = tool("Duration: 30s\nA1: x\nA2: User Skipped");
+        assert_eq!(skipped.answered(), [Some("x".into()), None]);
+        assert!(!skipped.dismissed());
+        assert!(tool("A1: User Skipped\nA2: User Skipped").dismissed());
     }
 
     #[test]
