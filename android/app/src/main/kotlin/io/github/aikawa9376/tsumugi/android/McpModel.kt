@@ -40,8 +40,8 @@ internal const val MCP_APPLIES_LATER: String = "A change applies to sessions sta
 
 /** What the page says of who is given servers, when the core has not said it (before the list is read). */
 internal const val MCP_AGENTS_NOTE: String =
-    "Servers go to new sessions of Claude, Codex and OpenCode only. Pi, Cursor, Antigravity and agents run as " +
-        "commands are not given any yet."
+    "Servers go to new sessions of Claude, Codex, OpenCode, Pi and Antigravity only. Cursor and agents run as " +
+        "commands are not given any: they take servers only from files that Tsumugi never writes."
 
 internal const val MCP_BOT_NOTE: String =
     "A bot's Google and Slack connectors are set up in the bot's sheet, not here."

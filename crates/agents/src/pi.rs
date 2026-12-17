@@ -14,6 +14,10 @@ mod trusted;
 
 pub(crate) use trusted::trust;
 
+/// The environment variable that names, as JSON, the MCP servers the user
+/// keeps for the extension to register in the session it is loaded into.
+pub use extension::SERVERS_ENV;
+
 pub struct Pi;
 
 /// The tools a read-only session is given: Pi's own that read, none that

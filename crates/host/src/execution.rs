@@ -459,6 +459,14 @@ pub(crate) fn resolve_with(
         }
     }
     let (program, args, mut env) = agents::launch_in(&context, args, request.env);
+    // Pi takes no flag for a server: its extension registers the ones named.
+    if request.agent == Agent::Pi
+        && let Some((name, value)) =
+            crate::mcp_servers::launch::pi_env(&crate::mcp_servers::root(), &servers)
+    {
+        env.retain(|(set, _)| *set != name);
+        env.push((name, value));
+    }
     if longer_calls {
         // The user's own limit, if they set one, stands.
         let (name, value) = crate::connectors::claude_env();

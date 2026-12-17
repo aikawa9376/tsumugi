@@ -11,6 +11,11 @@ use crate::integration::{write_skill, write_whole};
 const EXTENSION: &str = include_str!("../../pi/tsumugi.ts");
 const LOGIN: &str = include_str!("../../pi/login.ts");
 
+/// The environment variable the launch names the user's MCP servers in: a JSON
+/// list of `{name, args, timeout?, remote?, inherit?}`, which holds no secret
+/// as each server is `tsumugi` run by its name.
+pub const SERVERS_ENV: &str = "TSUMUGI_PI_MCP_SERVERS";
+
 /// How far apart the start a record names and the one the system tells of
 /// its process may be for both to be the same process: the extension can
 /// only reckon its own from how long it has run.
@@ -215,14 +220,30 @@ process.exit(0);
     /// What the harness saw, the extension naming `tsumugi` as tsumugi's
     /// command, with a session's credential when `delegated`.
     fn run_in_node(dir: &Path, tsumugi: &Path, delegated: bool) -> serde_json::Value {
+        run_in_node_with(dir, tsumugi, delegated, None)
+    }
+
+    /// The same, the launch naming the user's MCP servers as `servers` when given.
+    fn run_in_node_with(
+        dir: &Path,
+        tsumugi: &Path,
+        delegated: bool,
+        servers: Option<&str>,
+    ) -> serde_json::Value {
         let script = dir.join("tsumugi.mjs");
         std::fs::write(&script, extension(tsumugi, &running_in(dir))).unwrap();
         let harness = dir.join("harness.mjs");
         std::fs::write(&harness, HARNESS).unwrap();
-        let out = std::process::Command::new("node")
-            .arg(&harness)
+        let mut node = std::process::Command::new("node");
+        node.arg(&harness)
             .arg(&script)
-            .arg(if delegated { "yes" } else { "no" })
+            .arg(if delegated { "yes" } else { "no" });
+        match servers {
+            Some(servers) => node.env(SERVERS_ENV, servers),
+            None => node.env_remove(SERVERS_ENV),
+        };
+        let out = node
+            .env("HOME_TOKEN", "a-value")
             .env("TSUMUGI_DELEGATION_TOKEN", "secret")
             .env("TSUMUGI_DELEGATION_ROOT", dir)
             .env("RECORDS", running_in(dir))
@@ -310,6 +331,90 @@ exec sleep 30"#,
         assert_eq!(seen["servers"], serde_json::json!([]));
         assert_eq!(seen["handed"], serde_json::json!([]));
         assert!(!dir.path().join("ran").exists());
+    }
+
+    const KEPT: &str = r#"[
+        {"name": "files", "args": ["mcp-server", "run", "files", "--root", "/data/mcp"],
+         "inherit": ["HOME_TOKEN", "NOT_SET_HERE"]},
+        {"name": "api", "args": ["mcp-server", "run", "api", "--root", "/data/mcp", "--patience", "840"],
+         "remote": true, "timeout": 900},
+        {"name": "tsumugi", "args": ["mcp-server", "run", "tsumugi"]},
+        {"args": ["mcp-server"]}
+    ]"#;
+
+    #[test]
+    #[cfg_attr(windows, ignore = "fakes tsumugi with a shell script")]
+    fn the_servers_the_launch_names_are_registered_as_tsumugi_running_each_by_its_name() {
+        let dir = tempfile::tempdir().unwrap();
+        let (_bin, tsumugi) = crate::testing::program("tsumugi", "exit 0");
+        let program = tsumugi.display().to_string();
+        let seen = run_in_node_with(dir.path(), &tsumugi, false, Some(KEPT));
+        let servers = seen["servers"].as_array().unwrap();
+        // One that names Tsumugi's own server, or no name, is not registered.
+        let names: Vec<_> = servers
+            .iter()
+            .map(|s| s["name"].as_str().unwrap())
+            .collect();
+        assert_eq!(names, ["files", "api"]);
+        assert_eq!(servers[0]["command"], program);
+        assert_eq!(
+            servers[0]["args"],
+            serde_json::json!(["mcp-server", "run", "files", "--root", "/data/mcp"])
+        );
+        assert_eq!(servers[0]["exposure"], "direct");
+        assert!(servers[0]["timeout"].is_null());
+        assert_eq!(servers[1]["timeout"], 900);
+        assert!(servers[1]["env"].is_null(), "no session, no credential");
+    }
+
+    #[test]
+    #[cfg_attr(windows, ignore = "fakes tsumugi with a shell script")]
+    fn a_remote_server_and_an_inherited_variable_are_given_by_reference_only() {
+        let dir = tempfile::tempdir().unwrap();
+        let (_bin, tsumugi) = crate::testing::program(
+            "tsumugi",
+            r#"IFS= read -r initialize
+echo '{"jsonrpc":"2.0","id":1,"result":{}}'
+IFS= read -r initialized
+echo '{"jsonrpc":"2.0","method":"notifications/claude/channel","params":{"content":"one"}}'
+sleep 1
+echo '{"jsonrpc":"2.0","method":"notifications/claude/channel","params":{"content":"two"}}'
+exec sleep 30"#,
+        );
+        let seen = run_in_node_with(dir.path(), &tsumugi, true, Some(KEPT));
+        let servers = seen["servers"].as_array().unwrap();
+        let api = servers.iter().find(|s| s["name"] == "api").unwrap();
+        assert_eq!(
+            api["env"],
+            serde_json::json!({
+                "TSUMUGI_DELEGATION_TOKEN": "${TSUMUGI_DELEGATION_TOKEN}",
+                "TSUMUGI_DELEGATION_ROOT": "${TSUMUGI_DELEGATION_ROOT}",
+            })
+        );
+        let files = servers.iter().find(|s| s["name"] == "files").unwrap();
+        assert_eq!(
+            files["env"],
+            serde_json::json!({"HOME_TOKEN": "${HOME_TOKEN}"}),
+            "a variable the process lacks is not named"
+        );
+        let all = seen.to_string();
+        assert!(!all.contains("secret") && !all.contains("a-value"), "{all}");
+        // Loaded again for the next conversation, each is registered again.
+        assert_eq!(
+            servers.iter().filter(|s| s["name"] == "api").count(),
+            2,
+            "{servers:?}"
+        );
+    }
+
+    #[test]
+    fn a_launch_that_names_no_servers_or_names_them_badly_registers_none() {
+        let dir = tempfile::tempdir().unwrap();
+        let (_bin, tsumugi) = crate::testing::program("tsumugi", "exit 0");
+        for named in [None, Some("not json"), Some(r#"{"name": "x"}"#), Some("[]")] {
+            let seen = run_in_node_with(dir.path(), &tsumugi, false, named);
+            assert_eq!(seen["servers"], serde_json::json!([]), "{named:?}");
+        }
     }
 
     /// A stand-in for Pi that runs the tools named on its command line,

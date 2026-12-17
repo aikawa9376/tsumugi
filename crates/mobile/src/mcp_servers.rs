@@ -777,7 +777,7 @@ fn agents_note(given: &[Agent]) -> String {
         (true, _) => "No agent is given these servers yet.".to_owned(),
         (false, true) => format!("New sessions of {yes} are given these servers."),
         (false, false) => format!(
-            "New sessions of {yes} are given these servers; {no} are not yet. A change applies to sessions started afterwards."
+            "New sessions of {yes} are given these servers; {no} are not, as they take servers only from files that Tsumugi never writes. A change applies to sessions started afterwards."
         ),
     }
 }

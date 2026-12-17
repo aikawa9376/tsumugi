@@ -36,9 +36,12 @@ sees only names and whether a value is set. Tsumugi resolves them only inside
 its own processes. A session's launch holds no value: the agent is given a
 local server that is `tsumugi` run with the server's name, which reads the
 definition when the agent starts it, runs the command or bridges the remote
-server with the headers, and ends with the agent. Only Claude, Codex and
-OpenCode, which take servers in the launch, are given them; for the others
-Tsumugi says that they are not.
+server with the headers, and ends with the agent. An agent is given them only
+by a way that leaves its own and the user's files alone: its launch, or the
+extension or plugin Tsumugi owns for it. Claude, Codex and OpenCode take them
+in the launch, Pi through the extension Tsumugi loads into each run, and
+Antigravity through Tsumugi's own plugin. An agent with no such way, today
+Cursor, is not given them, and Tsumugi says so.
 
 A client changes the list as it read it: a save names the revision it was
 made from, and one that is stale is refused with the list as it is now.
@@ -72,9 +75,12 @@ Changes apply to sessions started afterwards, not to running ones.
 - **Put the values in the agent's launch.** Arguments and environment of a
   launch are visible to every process of the user and reach logs, so a secret
   is resolved in the process the agent starts instead.
-- **Write the other agents' own files to reach them.** Cursor's and
-  Antigravity's servers come only from files Tsumugi would then own; they are
-  left without the servers until an agent takes them in a launch.
+- **Write the other agents' own files to reach them.** Cursor takes servers
+  only from `~/.cursor/mcp.json` and a project's `.cursor/mcp.json`, and no
+  flag or variable gives it a server for one run, as its users' reports
+  say; its `--plugin-dir` is not known to carry servers. Reaching it would
+  mean writing the user's files, so it is left without the servers until it
+  takes them another way.
 - **Leave the confirmation to the window.** Another client, or a window with
   a bug, would then enable a command that runs on the work machine with one
   call.
@@ -88,5 +94,8 @@ Changes apply to sessions started afterwards, not to running ones.
   files, and the agents' own entries stay theirs.
 - Anything that lists the definitions answers names and set flags only; a
   secret that was typed and lost has to be typed again.
+- An agent that loads a plugin of Tsumugi's for every session, as
+  Antigravity does, is declared the servers kept when its last session was
+  started, and sessions it runs outside Tsumugi are declared them too.
 - A client that does not speak the protocol of this version never sends these
   asks, so a phone is unaffected.

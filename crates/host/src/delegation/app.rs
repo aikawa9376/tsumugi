@@ -322,8 +322,14 @@ pub async fn prepare(
         tracing::warn!(%error, "Cursor was not given Tsumugi's MCP server");
     }
     if request.agent == Agent::Antigravity
-        && let Err(error) =
-            tsumugi_agents::antigravity::plugin::install(&tsumugi_model::paths::home(), program)
+        && let Err(error) = tsumugi_agents::antigravity::plugin::install(
+            &tsumugi_model::paths::home(),
+            program,
+            &crate::mcp_servers::launch::antigravity_servers(
+                &crate::mcp_servers::root(),
+                &crate::mcp_servers::enabled_for(Agent::Antigravity),
+            ),
+        )
     {
         tracing::warn!(%error, "Antigravity was not given Tsumugi's plugin");
     }
