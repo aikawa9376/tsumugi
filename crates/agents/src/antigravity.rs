@@ -436,6 +436,33 @@ mod tests {
     }
 
     #[test]
+    fn a_question_dialog_is_a_dialog_though_the_footer_says_esc_to_cancel() {
+        use crate::testing::screen;
+        use tsumugi_model::{State, Wait};
+        let gap = " ".repeat(40);
+        let footer = format!("esc to cancel{gap}auto · Gemini 4 Hydrogen · low");
+        for hint in [
+            "↑/↓ Navigate · enter Select · esc Skip",
+            "↑/↓ Navigate · → Next · space Toggle · enter Submit · esc Skip",
+            "↑/↓ Navigate · ← Back · enter Submit All · esc Skip",
+            "enter Submit · esc Back",
+        ] {
+            let shown = format!(
+                "Question 1/1: Pick a colour\n\n> 1. Red\n  2. Green\n  3. Write-in...\n\n  {hint}\n{footer}"
+            );
+            assert!(Antigravity.dialog_open(&screen(&shown)), "{hint}");
+            assert_eq!(
+                Antigravity.screen_state(&screen(&shown)),
+                Some(State::Waiting(Wait::Input)),
+                "{hint}"
+            );
+        }
+        // The trust question at the start says "enter Confirm".
+        let trust = "> Yes, I trust this folder\n  No, exit\n\n  ↑/↓ Navigate · enter Confirm";
+        assert!(Antigravity.dialog_open(&screen(trust)));
+    }
+
+    #[test]
     fn capabilities_login_and_rename_match_agy() {
         let capabilities = Antigravity.capabilities();
         assert!(capabilities.command_probe);

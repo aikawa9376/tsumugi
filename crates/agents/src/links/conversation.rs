@@ -1,7 +1,7 @@
 //! User-facing text and recorded thinking, from normalized transcript records.
 
 use serde_json::Value;
-use tsumugi_model::conversation::{Message, Role, Tool, kept};
+use tsumugi_model::conversation::{Message, Role, Tool, asks, kept};
 
 #[derive(Debug, Clone, Default)]
 pub(super) struct Conversation {
@@ -206,7 +206,10 @@ impl Conversation {
         else {
             return;
         };
-        tool.output = Some(kept(&flatten(content)));
+        let text = flatten(content);
+        // A question's answers are read back out of what it returned, so a
+        // long one is not cut.
+        tool.output = Some(if asks(&tool.name) { text } else { kept(&text) });
         tool.failed = failed;
     }
 }
@@ -223,7 +226,7 @@ pub fn call_message(id: &str, name: &str, input: &Value, at_ms: Option<u64>) -> 
             id: id.into(),
             name: name.into(),
             summary: summary(name, input),
-            input: detail(input),
+            input: detail(name, input),
             output: None,
             failed: false,
         }),
@@ -388,8 +391,13 @@ fn summary(name: &str, input: &Value) -> String {
     if line.is_empty() { name.into() } else { line }
 }
 
-/// The input as it is worth reading: a string as it is, an object as JSON.
-fn detail(input: &Value) -> String {
+/// The input of call `name` as it is worth reading: a string as it is, an
+/// object as JSON. A question's input is read back as JSON, so it is neither
+/// cut nor spread over lines.
+fn detail(name: &str, input: &Value) -> String {
+    if asks(name) && !input.is_string() {
+        return input.to_string();
+    }
     kept(&match input {
         Value::String(s) => s.clone(),
         Value::Null => String::new(),

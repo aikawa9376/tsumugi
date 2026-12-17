@@ -285,6 +285,130 @@ fn claude_confirms_a_question_drawn_behind_a_quote_bar() {
     ));
 }
 
+#[test]
+fn a_codex_question_is_still_read_when_the_agent_calls_another_tool_beside_it() {
+    let beside = tsumugi_agents::links::call_message("call_2", "shell", &json!({}), None);
+    let lines = tool_screen();
+    let read = find(Agent::Codex, &[codex_call(), beside], &lines).unwrap();
+    assert_eq!(read.active.source, Source::CodexCall("call_1".into()));
+}
+
+fn antigravity_call(questions: serde_json::Value) -> Message {
+    tsumugi_agents::links::call_message(
+        "antigravity-1",
+        "ask_question",
+        &json!({ "questions": questions }),
+        None,
+    )
+}
+
+fn size_and_extras() -> Message {
+    antigravity_call(json!([
+        {"question": "Pick size", "options": ["Small", "Large"], "is_multi_select": false},
+        {"question": "Pick extras", "options": ["Salt", "Pepper"], "is_multi_select": true},
+    ]))
+}
+
+#[test]
+fn an_antigravity_question_is_read_from_its_open_call_with_its_options_and_a_write_in_row() {
+    let read = find(Agent::Antigravity, &[size_and_extras()], &[]).unwrap();
+    assert_eq!(
+        read.active.source,
+        Source::AntigravityCall("antigravity-1".into())
+    );
+    let [size, extras] = read.active.questions.as_slice() else {
+        panic!("two questions")
+    };
+    assert_eq!(size.text, "Pick size");
+    assert_eq!(size.options, [option("Small", ""), option("Large", "")]);
+    assert!(!size.multiple && size.allows_own);
+    assert!(extras.multiple && extras.allows_own);
+
+    // A call beside it in the same turn does not hide it; one answered, one
+    // with more options than the number keys reach, and none at all do.
+    let beside =
+        tsumugi_agents::links::call_message("antigravity-2", "run_command", &json!({}), None);
+    assert!(find(Agent::Antigravity, &[size_and_extras(), beside], &[]).is_some());
+    let mut answered = size_and_extras();
+    answered.tool.as_mut().unwrap().output = Some("A1: Small\nA2: Salt".into());
+    assert!(find(Agent::Antigravity, &[answered], &[]).is_none());
+    let nine: Vec<String> = (1..=9).map(|n| n.to_string()).collect();
+    let wide = antigravity_call(json!([{"question": "Which?", "options": nine}]));
+    assert!(find(Agent::Antigravity, &[wide], &[]).is_none());
+    assert!(find(Agent::Antigravity, &[], &[]).is_none());
+}
+
+const AGY_FOOT: &str =
+    "esc to cancel                                        auto · Gemini 4 Hydrogen · low";
+
+fn agy_page(of: &str, text: &str, rows: &[&str], hint: &str) -> Vec<String> {
+    let rows = rows.join("\n");
+    screen(&format!(
+        "> ask me\n\n? Pick size\n? Pick extras\n\nQuestion\n{rule}\n\nQuestion {of}: {text}\n\n{rows}\n\n  {hint}\n{AGY_FOOT}",
+        rule = "─".repeat(40)
+    ))
+}
+
+#[test]
+fn an_antigravity_dialog_is_confirmed_page_by_page_against_the_call() {
+    let live = find(Agent::Antigravity, &[size_and_extras()], &[]).unwrap();
+    let questions = &live.active.questions;
+    let first = agy_page(
+        "1/2",
+        "Pick size",
+        &["> 1. Small", "  2. Large", "  3. Write-in..."],
+        "↑/↓ Navigate · → Next · enter Select · esc Skip",
+    );
+    assert!(antigravity::shows(questions, 0, &first));
+    assert!(!antigravity::shows(questions, 1, &first));
+
+    let second = agy_page(
+        "2/2",
+        "Pick extras",
+        &["> 1. [ ] Salt", "  2. [ ] Pepper", "  3. Write-in..."],
+        "↑/↓ Navigate · ← Back · space Toggle · enter Submit All · esc Skip",
+    );
+    assert!(antigravity::shows(questions, 1, &second));
+    assert!(!antigravity::shows(questions, 0, &second));
+
+    // Another question, other options, a ticked box left at a window, a field
+    // already open and a screen that holds no dialog are not this question.
+    let other = first.join("\n").replace("Pick size", "Pick shape");
+    assert!(!antigravity::shows(questions, 0, &screen(&other)));
+    let renamed = first.join("\n").replace("Large", "Huge");
+    assert!(!antigravity::shows(questions, 0, &screen(&renamed)));
+    let ticked = second.join("\n").replace("[ ] Salt", "[x] Salt");
+    assert!(!antigravity::shows(questions, 1, &screen(&ticked)));
+    let writing = agy_page(
+        "1/2",
+        "Pick size",
+        &[
+            "  1. Small",
+            "  2. Large",
+            "> 3. Write-in...",
+            "",
+            "  Your answer:",
+            "  sm",
+        ],
+        "enter Next · esc Back",
+    );
+    assert!(!antigravity::shows(questions, 0, &writing));
+    let working = screen(&format!("? Pick size\n> Small\n⣽  Working...\n{AGY_FOOT}"));
+    assert!(!antigravity::shows(questions, 0, &working));
+}
+
+#[test]
+fn an_antigravity_question_wrapped_inside_a_word_is_still_confirmed() {
+    let call = antigravity_call(json!([{
+        "question": "検証が終わりました。main を取り込んでマージしますか？",
+        "options": ["マージする", "まだしない"], "is_multi_select": false}]));
+    let live = find(Agent::Antigravity, &[call], &[]).unwrap();
+    let wrapped = screen(&format!(
+        "Question 1/1: 検証が終わりました。main を取り込\n  んでマージしますか？\n\n> 1. マージする\n  2. まだしない\n  3. Write-in...\n\n  ↑/↓ Navigate · enter Select · esc Skip\n{AGY_FOOT}"
+    ));
+    assert!(antigravity::shows(&live.active.questions, 0, &wrapped));
+}
+
 fn an_approval() -> tsumugi_protocol::ChoiceQuestion {
     ChoiceQuestion {
         header: "Google Workspace (google_drive)".into(),

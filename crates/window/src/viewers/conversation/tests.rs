@@ -388,3 +388,33 @@ fn an_answered_question_keeps_the_answer_and_one_never_answered_says_so() {
     assert!(dismissed.contains("conversation-question dismissed"));
     assert!(drawn(&[asked(None, false)]).contains("Not answered"));
 }
+
+#[test]
+fn a_question_codex_and_antigravity_ask_is_the_same_card_with_the_option_picked() {
+    let codex = called(
+        "request_user_input",
+        r#"{"questions":[{"id":"way","question":"Which way?",
+        "options":[{"label":"Fast","description":"quick"},{"label":"Slow","description":""}]}]}"#,
+        Some(r#"{"answers":{"way":{"answers":["Slow"]}}}"#),
+        false,
+    );
+    let html = drawn(&[codex]);
+    assert!(html.contains("conversation-question answered"));
+    assert!(
+        html.contains("<li class=\"picked\"><span class=\"conversation-option-number\">2</span>")
+    );
+
+    let agy = |output: Option<&str>| {
+        called(
+            "ask_question",
+            r#"{"questions":[{"is_multi_select":true,"question":"Which?","options":["A","B"]}]}"#,
+            output,
+            false,
+        )
+    };
+    let html = conversation_fragment(&[agy(None)], true);
+    assert!(html.contains("conversation-question waiting"));
+    let html = drawn(&[agy(Some("Duration: 3s\nA1: A, B"))]);
+    assert_eq!(html.matches("<li class=\"picked\"").count(), 2);
+    assert!(drawn(&[agy(Some("nothing useful"))]).contains("conversation-question dismissed"));
+}

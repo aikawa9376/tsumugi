@@ -283,3 +283,41 @@ fn a_question_in_the_conversation_carries_its_options_and_the_answer_given() {
     assert_eq!(given[0].answer.as_deref(), Some("Neither"));
     assert!(questions_of(None, true)[0].dismissed);
 }
+
+#[test]
+fn a_question_codex_and_antigravity_ask_carries_its_answers_like_claude_code_s() {
+    let part = |name: &str, input: &str, output: Option<&str>| match read(
+        &[called(name, input, output, false)],
+        false,
+    )
+    .into_iter()
+    .next()
+    .unwrap()
+    {
+        ConversationPart::Asked { questions, .. } => questions,
+        other => panic!("{other:?}"),
+    };
+    let codex = r#"{"questions":[{"header":"Way","id":"way","question":"Which way?",
+        "options":[{"label":"Fast","description":"quick"},{"label":"Slow","description":""}]}]}"#;
+    assert_eq!(part("request_user_input", codex, None)[0].answer, None);
+    let given = part(
+        "request_user_input",
+        codex,
+        Some(r#"{"answers":{"way":{"answers":["Slow"]}}}"#),
+    );
+    assert_eq!(given[0].answer.as_deref(), Some("Slow"));
+    assert!(!given[0].dismissed);
+    let turned_away = part("request_user_input", codex, Some(r#"{"answers":{}}"#));
+    assert!(turned_away[0].dismissed);
+
+    let agy = r#"{"questions":[{"is_multi_select":true,"question":"Which?","options":["A","B"]},
+        {"is_multi_select":false,"question":"And?","options":["C"]}]}"#;
+    let given = part(
+        "ask_question",
+        agy,
+        Some("Created At: 2026-12-08T14:01:17+09:00\nA1: A, B\nA2: C"),
+    );
+    assert_eq!(given[0].answer.as_deref(), Some("A, B"));
+    assert_eq!(given[1].answer.as_deref(), Some("C"));
+    assert!(given[0].multiple && given[0].options[0].about.is_empty());
+}

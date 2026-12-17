@@ -197,8 +197,9 @@ Tapping one opens it over the whole screen, where pinching zooms and a double
 tap zooms in and out. Pictures show only from a work machine that sends them;
 an older one leaves the words.
 
-A question with options that Claude Code asks is drawn in the conversation as
-its question and numbered options, and afterwards with what was answered.
+A question with options that Claude Code, Codex, Antigravity or OpenCode asks
+is drawn in the conversation as its question and numbered options, and
+afterwards with what was answered, however long it is.
 While the session waits on supported questions with options, the app shows
 the choices read by the work machine. A question that takes one option shows
 buttons, and one that takes several shows checkboxes. Where the question
@@ -208,8 +209,13 @@ the last is answered.
 
 The phone offers Claude Code's questions even when the hook has reported a
 question ahead of the conversation. It also offers Codex's supported
-tool choice questions and the rate-limit model choice. The rate-limit
-choice offers only its buttons. Unrecognized, incomplete or text-only
+tool choice questions and the rate-limit model choice, and Antigravity's
+questions, one or several, each taking one option or several, with words of
+your own. The rate-limit
+choice offers only its buttons. OpenCode's question is drawn in the
+conversation but left to a window, as is a question of an agent that has no
+question tool, Pi and Cursor; the phone does not press keys it has not
+checked against that agent's dialog. Unrecognized, incomplete or text-only
 dialogues are answered at a window. An older work machine can still offer the
 Claude Code questions it reports through the conversation.
 
@@ -1238,6 +1244,8 @@ using the same signing key to begin receiving updates.
 - an option is chosen by the number its dialog draws, and words of one's own go under the number after the options
 - an answer that did not reach the session is told, and one that did is not
 - a question in the conversation marks the options picked and keeps words written by the user
+- a question that Codex, Antigravity or OpenCode asks is drawn as one of Claude Code's is, with the answer given to each of its questions
+- a question turned away or left without an answer is drawn as not answered
 - a question waiting on the user is offered with its options, one question or several
 - a question Claude Code told the work host of and left out of the conversation is offered all the same, and only while it waits
 - a question that arrives as an append to the conversation is offered at once

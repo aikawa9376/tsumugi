@@ -287,12 +287,8 @@ fn diff(changes: &[Change], path: Option<&str>) -> String {
 /// session waits on them, a number pressed picks one there; once answered,
 /// the card keeps the answers.
 fn question(tool: &Tool, asked: &[Question], index: usize, live: bool) -> String {
-    let answers = tool
-        .output
-        .as_deref()
-        .map(tools::answers)
-        .unwrap_or_default();
-    let (state, foot) = match (&tool.output, tool.failed) {
+    let answers = tool.answered();
+    let (state, foot) = match (&tool.output, tool.dismissed()) {
         (_, true) => ("dismissed", "Not answered".to_string()),
         (Some(_), false) => ("answered", "Answered".to_string()),
         (None, false) if live => {
@@ -310,11 +306,9 @@ fn question(tool: &Tool, asked: &[Question], index: usize, live: bool) -> String
     };
     let cards: String = asked
         .iter()
-        .map(|q| {
-            let answer = answers
-                .iter()
-                .find(|(text, _)| *text == q.text)
-                .map(|(_, a)| a.as_str());
+        .enumerate()
+        .map(|(at, q)| {
+            let answer = answers.get(at).and_then(Option::as_deref);
             let picked = |label: &str| {
                 answer.is_some_and(|a| a == label || a.split(", ").any(|part| part == label))
             };

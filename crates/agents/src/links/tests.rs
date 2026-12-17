@@ -295,6 +295,36 @@ fn a_long_tool_output_is_cut_and_says_so() {
 }
 
 #[test]
+fn a_question_longer_than_a_tool_s_cut_is_kept_whole_with_its_answer() {
+    let long = "w".repeat(6_000);
+    let mut c = Collector::new("/w", "/home/me");
+    c.feed(
+        &tool(
+            "q",
+            "request_user_input",
+            json!({"questions":[
+                {"id":"a","question":long,"options":[{"label":"x","description":long}]},
+                {"id":"b","question":"Second?","options":[{"label":"y","description":""}]}]}),
+        ),
+        &|_| false,
+    );
+    c.feed(
+        &result(
+            "q",
+            json!(format!(r#"{{"answers":{{"a":{{"answers":["{long}"]}}}}}}"#)),
+        ),
+        &|_| false,
+    );
+    let asked = c.messages()[0].tool.clone().unwrap();
+    let questions = asked
+        .questions()
+        .expect("the call still reads as questions");
+    assert_eq!(questions.len(), 2);
+    assert_eq!(questions[0].text, long);
+    assert_eq!(asked.answered(), [Some(long), None]);
+}
+
+#[test]
 fn conversation_separates_thinking_from_user_facing_text_without_folding_progress() {
     let mut c = Collector::new("/w", "/home/me");
     for record in [

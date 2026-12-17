@@ -112,7 +112,13 @@ What the user typed while a turn ran, which Claude Code takes in once the
 turn reaches a point to, is the user's own message as well: it shows as a
 bubble where it was taken in, in order with the rest.
 A question the assistant asks shows as a card of numbered options, which
-keeps the answer given once it is answered. A message can be copied as it was
+keeps the answer given once it is answered. Claude Code, Codex, Antigravity and
+OpenCode each ask through a question tool of their own, and a question of any
+of them shows as the same card, waiting and answered, however long it is, with
+the options picked marked and words the user wrote kept; one the user turned
+away shows as not answered. Pi has no question tool of its own, and Cursor
+records neither what a call returned nor when, so a question it asks stays a
+line among its calls. A message can be copied as it was
 written, and tells when it was said; a turn that ended tells how long it
 worked, when the agent recorded when it began and ended. A
 script Codex runs shows as the commands, edits and tools it ran. A Codex
@@ -152,6 +158,16 @@ card to a bar, and the question is left to the session's own screen. A refusal
 from the work host, such as a question answered elsewhere first, is shown on
 the card. The card goes when the host no longer tells the question, and a new
 question starts with nothing chosen.
+
+The card answers the questions of Claude Code, Codex and Antigravity. An
+Antigravity question, one or several, each taking one option or several, is
+answered from the card the same way, with words of one's own written under
+the dialog's last row; the work host presses nothing until its terminal shows
+the first question drawn as the agent asked it and untouched.
+OpenCode's question is drawn in the conversation but not answered from the
+card, since its keys have not been checked against a running OpenCode, and
+Pi and Cursor have no question tool to answer; each is answered in the
+session's own screen.
 
 ## Opening
 
@@ -586,3 +602,10 @@ by its key, its close button or a click outside it.
 - a number the question has no option under picks nothing
 - a draft for other questions than the ones read sends nothing
 - the number keys pick for the first question left unanswered
+- the question tools of Claude Code, Codex, Antigravity and OpenCode read as the same questions, and what each returned is read back to the question it answered
+- a question of any length is kept whole, in the call and in what it returned
+- an Antigravity question is offered once its dialog is open, and answered by the number of each option picked, with a question that takes several options ticked by number and moved on, and words of one's own written under the number after the options
+- an Antigravity question is not answered while its terminal shows another question, a partly ticked one, or a field already opened
+- a question of OpenCode, Pi or Cursor is not answered from the card
+- a question that came back with no answer, or was turned away or skipped, shows as not answered
+- the calls of Pi and Cursor are never drawn as a question

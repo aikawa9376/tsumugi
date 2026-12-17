@@ -582,6 +582,38 @@ mod tests {
         assert_eq!(reader.messages(), messages);
     }
 
+    #[test]
+    fn a_question_codex_asks_is_read_with_the_answers_by_the_id_of_each_question() {
+        let dir = tempfile::tempdir().unwrap();
+        let asked = r#"{"questions":[{"header":"Key","id":"key","question":"Which key?","options":[{"label":"Ctrl-g","description":"same key"},{"label":"Alt-s","description":"near"}]},{"header":"Else","id":"else","question":"And?","options":[{"label":"No","description":"none"}]}]}"#;
+        let mut reader = rollout(
+            dir.path(),
+            &[
+                message("user", "Ask me"),
+                record(
+                    "response_item",
+                    json!({"type":"function_call","name":"request_user_input",
+                    "call_id":"q1","arguments":asked}),
+                ),
+            ],
+        );
+        reader.read();
+        assert!(tools(&reader)[0].asks_still());
+        append(
+            &dir.path().join("rollout.jsonl"),
+            &record(
+                "response_item",
+                json!({"type":"function_call_output","call_id":"q1",
+                "output":r#"{"answers":{"key":{"answers":["Alt-s"]}}}"#}),
+            ),
+        );
+        reader.read();
+        let tool = &tools(&reader)[0];
+        assert!(!tool.asks_still() && !tool.dismissed());
+        assert_eq!(tool.questions().unwrap()[1].id, "else");
+        assert_eq!(tool.answered(), [Some("Alt-s".into()), None]);
+    }
+
     fn tools(reader: &Transcript) -> Vec<tsumugi_model::conversation::Tool> {
         reader
             .messages()
