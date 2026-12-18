@@ -101,7 +101,8 @@ pub fn link_sections(
         let row = match entry {
             // The timeline's rows are drawn as cards and bars, and the
             // repository's as its files and its graph, not as links.
-            Entry::Tree(_)
+            Entry::Completed { .. }
+            | Entry::Tree(_)
             | Entry::Task(_)
             | Entry::Below(_)
             | Entry::Changed(_)

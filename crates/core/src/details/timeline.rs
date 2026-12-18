@@ -3,7 +3,10 @@
 use std::collections::HashSet;
 
 use tsumugi_model::timeline::rollup::{Kind, Node, Rollup, Standing, Summary};
-use tsumugi_model::timeline::{Revision, Shares, Status, Task, Timeline, Tree};
+use tsumugi_model::timeline::{
+    Revision, Shares, Status, Task, Timeline,
+    display::{Card, RECENT},
+};
 
 use super::{Entry, Group, lasted};
 
@@ -69,6 +72,10 @@ pub struct TreeCard {
     pub title: String,
     pub status: Status,
     pub bar: Bar,
+    pub label: String,
+    pub current: Option<String>,
+    pub expandable: bool,
+    pub open: bool,
     pub leaves_done: usize,
     pub leaves: usize,
     pub started_ms: u64,
@@ -78,8 +85,14 @@ pub struct TreeCard {
 }
 
 impl TreeCard {
-    fn of(tree: &Tree, folded: bool) -> TreeCard {
+    fn of(card: &Card, toggled: &HashSet<String>) -> TreeCard {
+        let tree = &card.tree;
+        let folded = card.open() == toggled.contains(&tree.id);
         TreeCard {
+            label: card.progress.label(),
+            current: card.progress.current.clone(),
+            expandable: !card.steps.is_empty(),
+            open: card.open(),
             key: tree_key(&tree.id),
             id: tree.id.clone(),
             title: tree.title.clone(),
@@ -99,12 +112,7 @@ impl TreeCard {
             .ended_ms
             .unwrap_or(now_ms)
             .saturating_sub(self.started_ms);
-        format!(
-            "{}/{} leaf tasks · {}",
-            self.leaves_done,
-            self.leaves,
-            lasted(took)
-        )
+        lasted(took)
     }
 }
 
@@ -124,37 +132,19 @@ fn tree_key(id: &str) -> String {
     format!("\0tree:{id}")
 }
 
-/// Whether the tree `card` stands for is folded: a completed one is, until
-/// the user unfolds it, and any other is not, until the user folds it.
-fn folded(tree: &Tree, toggled: &HashSet<String>) -> bool {
-    (tree.status == Status::Completed) != toggled.contains(&tree.id)
-}
+pub const COMPLETED: &str = "\0completed";
 
-/// The newest `shown` trees, the newest first, each with its tasks unless it
-/// is folded, then a row standing for the rest; `toggled` holds the trees the
-/// user folded or unfolded.
 pub fn timeline_entries(
     timeline: &Timeline,
     toggled: &HashSet<String>,
     shown: usize,
+    all: bool,
 ) -> Vec<Entry> {
-    let mut trees = timeline.trees();
-    trees.reverse();
-    let hidden = trees.len().saturating_sub(shown);
-    trees.truncate(shown);
+    let cards = timeline.cards();
     let mut entries = Vec::new();
-    for tree in trees {
-        let card = TreeCard::of(&tree, folded(&tree, toggled));
-        let shut = card.folded;
-        entries.push(Entry::Tree(card));
-        if !shut {
-            entries.extend(
-                timeline
-                    .rows(&tree.id)
-                    .into_iter()
-                    .map(|row| Entry::Task(line(&row.task, row.status, row.depth, &row.shares))),
-            );
-        }
+    let hidden = cards.active.len().saturating_sub(shown);
+    for card in cards.active.into_iter().take(shown) {
+        append_card(&mut entries, card, toggled);
     }
     if hidden > 0 {
         entries.push(Entry::More {
@@ -162,7 +152,37 @@ pub fn timeline_entries(
             hidden,
         });
     }
+    let count = cards.completed.len();
+    if count > 0 {
+        let open = toggled.contains(COMPLETED);
+        entries.push(Entry::Completed { count, open });
+        if open {
+            let limit = if all { count } else { RECENT };
+            for card in cards.completed.into_iter().take(limit) {
+                append_card(&mut entries, card, toggled);
+            }
+            if count > limit && hidden == 0 {
+                entries.push(Entry::More {
+                    group: Group::Timeline,
+                    hidden: count - limit,
+                });
+            }
+        }
+    }
     entries
+}
+
+fn append_card(entries: &mut Vec<Entry>, card: Card, toggled: &HashSet<String>) {
+    let head = TreeCard::of(&card, toggled);
+    let folded = head.folded;
+    entries.push(Entry::Tree(head));
+    if !folded {
+        entries.extend(
+            card.steps
+                .into_iter()
+                .map(|row| Entry::Task(line(&row.task, row.status, row.depth, &row.shares))),
+        );
+    }
 }
 
 fn line(task: &Task, status: Status, depth: usize, shares: &Shares) -> TaskLine {
@@ -246,6 +266,9 @@ pub struct NodeCard {
     pub kind: Kind,
     pub title: String,
     pub standing: Standing,
+    pub label: String,
+    pub current: Option<String>,
+    pub open: bool,
     /// The share completed, from 0 to 100, when it has one to show.
     pub progress: Option<u8>,
     /// The session it stands for, as the host lists it, which opens it.
@@ -305,17 +328,14 @@ impl CutLine {
     }
 }
 
-/// Whether a node starts folded: a finished or not started one does, and one that
-/// runs, is blocked or awaits the user does not.
-fn folded_at_first(standing: Standing) -> bool {
-    !standing.is_active()
-}
-
 /// The rollup as rows: its summary bar, then the nodes each followed by what
 /// it holds unless it is folded; `toggled` holds the nodes, by key, that the
 /// user folded or unfolded against how they start.
 pub fn below_entries(rollup: &Rollup, toggled: &HashSet<String>) -> Vec<Entry> {
-    let mut out = vec![Entry::Below(Below::Summary(SummaryBar::of(rollup)))];
+    let mut out = Vec::new();
+    if rollup.show_summary() {
+        out.push(Entry::Below(Below::Summary(SummaryBar::of(rollup))));
+    }
     list(&rollup.nodes, rollup.cut, "", None, 0, toggled, &mut out);
     out
 }
@@ -331,14 +351,17 @@ fn list(
 ) {
     for node in nodes {
         let key = format!("\0node:{parent}/{:?}:{}", node.kind, node.id);
-        let steps = steps_of(node);
-        let expandable = !node.children.is_empty() || node.cut > 0 || !steps.is_empty();
-        let folded = expandable && folded_at_first(node.standing) != toggled.contains(&key);
+        let display = node.display();
+        let expandable = display.expandable;
+        let folded = expandable && display.open == toggled.contains(&key);
         out.push(Entry::Below(Below::Node(NodeCard {
             key: key.clone(),
             kind: node.kind,
             title: node.title.clone(),
             standing: node.standing,
+            label: display.progress.label(),
+            current: display.progress.current,
+            open: display.open,
             progress: node.progress,
             session: node.session.clone(),
             code: node.code.as_ref().map(ToString::to_string),
@@ -352,10 +375,11 @@ fn list(
         if folded {
             continue;
         }
-        for (n, mut line) in steps.into_iter().enumerate() {
+        for row in display.steps {
+            let mut line = line(&row.task, row.status, row.depth, &row.shares);
             line.depth += depth + 1;
             out.push(Entry::Below(Below::Step(StepLine {
-                key: format!("{key}\0step{n}:{}", line.id),
+                key: format!("{key}\0step:{}", line.id),
                 owner: key.clone(),
                 line,
             })));
@@ -385,20 +409,17 @@ fn below(node: &Node) -> usize {
     node.children.iter().map(|c| 1 + below(c)).sum::<usize>() + node.cut as usize
 }
 
-/// The tasks of the trees `node`'s agent recorded, the newest tree first,
-/// each task under the one it is a step of.
-fn steps_of(node: &Node) -> Vec<TaskLine> {
-    if node.entries.is_empty() {
-        return Vec::new();
+pub fn step_detail(nodes: &[Node], parent: &str, key: &str) -> Option<TaskDetail> {
+    for node in nodes {
+        let owner = format!("\0node:{parent}/{:?}:{}", node.kind, node.id);
+        if let Some(id) = key.strip_prefix(&format!("{owner}\0step:")) {
+            return task_detail(&Timeline::replay(&node.entries), id);
+        }
+        if let Some(detail) = step_detail(&node.children, &owner, key) {
+            return Some(detail);
+        }
     }
-    let timeline = Timeline::replay(&node.entries);
-    let mut trees = timeline.trees();
-    trees.reverse();
-    trees
-        .iter()
-        .flat_map(|tree| timeline.rows(&tree.id))
-        .map(|row| line(&row.task, row.status, row.depth, &row.shares))
-        .collect()
+    None
 }
 
 /// The node of `entries` by `key`.
@@ -491,6 +512,7 @@ mod tests {
         entries
             .iter()
             .map(|e| match e {
+                Entry::Completed { count, .. } => format!("completed {count}"),
                 Entry::Tree(card) => format!("tree {}", card.id),
                 Entry::Task(line) => format!("{}{}", "  ".repeat(line.depth), line.id),
                 Entry::More { hidden, .. } => format!("more {hidden}"),
@@ -653,13 +675,9 @@ mod tests {
     }
 
     #[test]
-    fn the_summary_tells_the_overall_share_of_the_rollup() {
+    fn a_single_node_needs_no_summary() {
         let r = rollup(vec![node("a", Standing::Waiting, Vec::new())]);
-        let Entry::Below(Below::Summary(bar)) = &below_entries(&r, &HashSet::new())[0] else {
-            panic!("no summary");
-        };
-        assert_eq!(bar.progress, r.overall());
-        assert_eq!(bar.progress, Some(0));
+        assert_eq!(below_keys(&below_entries(&r, &HashSet::new())), ["A"]);
     }
 
     #[test]
@@ -795,14 +813,14 @@ mod tests {
             add("new-a1", Some("new-a"), Status::Pending),
         ]);
         assert_eq!(
-            keys(&timeline_entries(&t, &HashSet::new(), usize::MAX)),
+            keys(&timeline_entries(&t, &HashSet::new(), usize::MAX, false)),
             [
                 "tree new",
                 "new-a",
                 "  new-a1",
-                "tree done",
                 "tree old",
                 "old-a",
+                "completed 1",
             ]
         );
     }
@@ -815,10 +833,10 @@ mod tests {
             add("done", None, Status::Pending),
             add("done-a", Some("done"), Status::Completed),
         ]);
-        let toggled = HashSet::from(["open".to_owned(), "done".to_owned()]);
+        let toggled = HashSet::from(["open".to_owned(), "done".to_owned(), COMPLETED.into()]);
         assert_eq!(
-            keys(&timeline_entries(&t, &toggled, usize::MAX)),
-            ["tree done", "done-a", "tree open"]
+            keys(&timeline_entries(&t, &toggled, usize::MAX, false)),
+            ["tree open", "completed 1", "tree done", "done-a"]
         );
     }
 
@@ -830,11 +848,11 @@ mod tests {
             add("c", None, Status::Pending),
         ]);
         assert_eq!(
-            keys(&timeline_entries(&t, &HashSet::new(), 2)),
+            keys(&timeline_entries(&t, &HashSet::new(), 2, false)),
             ["tree c", "tree b", "more 1"]
         );
         assert_eq!(
-            keys(&timeline_entries(&t, &HashSet::new(), 3)),
+            keys(&timeline_entries(&t, &HashSet::new(), 3, false)),
             ["tree c", "tree b", "tree a"]
         );
     }
@@ -846,11 +864,14 @@ mod tests {
             add("a", Some("goal"), Status::Completed),
             add("b", Some("goal"), Status::Pending),
         ]);
-        let Some(Entry::Tree(card)) = timeline_entries(&t, &HashSet::new(), 1).into_iter().next()
+        let Some(Entry::Tree(card)) = timeline_entries(&t, &HashSet::new(), 1, false)
+            .into_iter()
+            .next()
         else {
             panic!("no card");
         };
-        assert_eq!(card.tag(1_000 + 25 * 60_000), "1/2 leaf tasks · 25 min");
+        assert_eq!(card.label, "1/2 · 50%");
+        assert_eq!(card.tag(1_000 + 25 * 60_000), "25 min");
     }
 
     #[test]
@@ -891,7 +912,7 @@ mod tests {
             {"op":"add", "id":"leaf", "parent":"goal", "title":"LEAF", "status":"in_progress", "progress":37}
         ])).unwrap();
         let t = timeline(ops);
-        let entries = timeline_entries(&t, &HashSet::new(), usize::MAX);
+        let entries = timeline_entries(&t, &HashSet::new(), usize::MAX, false);
         let Entry::Tree(card) = &entries[0] else {
             panic!("no tree card")
         };

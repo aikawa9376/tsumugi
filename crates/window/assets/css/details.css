@@ -258,3 +258,8 @@ button.readiness-row:hover, button.readiness-row:focus-visible { background: var
 .facts-copy.copied { color: var(--done); }
 .details-line.beside > .details-button.icon-only { flex: none; }
 .details-button.icon-only .button { padding: 0 8px; }
+
+.timeline-current { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-weight: 600; }
+.timeline-task .timeline-mark:is(.idle, .done) + .list-row-name { color: var(--text-3); }
+.timeline-task .timeline-mark.run + .list-row-name { color: var(--run); font-weight: 600; }
+.timeline-task .timeline-mark.fail + .list-row-name { color: var(--fail); font-weight: 600; }

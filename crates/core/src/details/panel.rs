@@ -27,7 +27,7 @@ use crate::effect::Effect;
 use crate::host::Work;
 use crate::settings::DetailsSettings;
 use crate::tree::nav::Item;
-use tsumugi_model::timeline::{Status, Timeline};
+use tsumugi_model::timeline::Timeline;
 use tsumugi_model::usage::ShownLimits;
 
 #[cfg(test)]
@@ -472,6 +472,10 @@ pub(crate) fn click(details: &mut Details, work: Option<Work<'_>>, at: usize) ->
         // session ([`jump_to`]).
         Some(Entry::Below(Below::Node(card))) => {
             fold_below(details, work, card, !card.folded);
+            Vec::new()
+        }
+        Some(Entry::Below(Below::Step(_))) => {
+            details.drill.open(&l);
             Vec::new()
         }
         Some(Entry::Below(_)) => Vec::new(),
@@ -986,12 +990,24 @@ fn opened(details: &mut Details, l: &Listing, entry: &Entry, how: Opening) -> Ve
         Entry::Agent(_)
         | Entry::Message(_)
         | Entry::Process(_)
+        | Entry::Below(Below::Step(_))
         | Entry::Task(_)
         | Entry::Changed(_)
         | Entry::Compared(_)
         | Entry::Commit(_)
         | Entry::Prompt(_) => {
             details.drill.open(l);
+            Vec::new()
+        }
+        Entry::Completed { open, .. } => {
+            if let Some(session) = details.shown.session.clone() {
+                let key = (session, super::COMPLETED.to_owned());
+                if *open {
+                    details.trees.remove(&key);
+                } else {
+                    details.trees.insert(key);
+                }
+            }
             Vec::new()
         }
         Entry::Tree(card) => {
@@ -1094,7 +1110,7 @@ fn fold_below(details: &mut Details, work: Option<Work<'_>>, card: &NodeCard, sh
     let key = (session, card.key.clone());
     // A node starts folded unless it is active, and the set keeps what the
     // user turned against that.
-    if shut == !card.marked() {
+    if shut != card.open {
         details.nodes.remove(&key);
     } else {
         details.nodes.insert(key);
@@ -1122,7 +1138,7 @@ fn fold_tree(details: &mut Details, card: &TreeCard, shut: bool) {
         return;
     };
     let key = (session, card.id.clone());
-    if shut == (card.status == Status::Completed) {
+    if shut != card.open {
         details.trees.remove(&key);
     } else {
         details.trees.insert(key);
@@ -1208,7 +1224,10 @@ fn used(details: &Details, entry: &Entry, how: Use) -> Vec<Effect> {
         Entry::Operation(_) => Vec::new(),
         Entry::Commit(c) => copied(how, &c.short, format!("Copied {}", c.short)),
         Entry::Prompt(p) => copied(how, &p.prompt.text, "Copied the prompt".into()),
-        Entry::Heading { .. } | Entry::More { .. } | Entry::TurnSnapshots => Vec::new(),
+        Entry::Completed { .. }
+        | Entry::Heading { .. }
+        | Entry::More { .. }
+        | Entry::TurnSnapshots => Vec::new(),
     }
 }
 
@@ -1559,6 +1578,7 @@ fn rows_of(details: &Details, work: Option<Work<'_>>, placed: &Placed, alone: bo
                 &timeline_of(read),
                 &toggled_trees(details),
                 shown,
+                opened.contains(&Group::Timeline),
             ));
             entries
         }
@@ -1877,7 +1897,14 @@ pub fn opened_prompt(
 /// The task opened.
 pub fn opened_task(details: &Details, work: Option<Work<'_>>) -> Option<TaskDetail> {
     let id = details.drill.task()?;
-    task_detail(&timeline_of(session_read(details, work)), id)
+    detail_in(session_read(details, work), id)
+}
+
+fn detail_in(read: Option<&SessionRead>, id: &str) -> Option<TaskDetail> {
+    if id.starts_with("\0node:") {
+        return super::step_detail(&read?.rollup.as_ref()?.nodes, "", id);
+    }
+    task_detail(&timeline_of(read), id)
 }
 
 /// The conversations the agents kept in the worktree shown, as the host
@@ -2062,7 +2089,7 @@ pub(crate) fn forget_gone(details: &mut Details, work: Option<&DetailsWork>) {
     }) || details
         .drill
         .task()
-        .is_some_and(|id| timeline_of(read).task(id).is_none());
+        .is_some_and(|id| detail_in(read, id).is_none());
     if gone {
         details.drill.back();
     }
@@ -2978,6 +3005,38 @@ pub(crate) mod tests {
         scenario()
             .event(work(read("a", rolled())))
             .send_all([shown(Some("a"), None), Msg::DetailsTab(TIMELINE)])
+    }
+
+    #[test]
+    fn timeline_completed_group_opens_with_enter_and_closes_with_a_click() {
+        let mut session = working();
+        session.timeline = Some(journal(serde_json::json!([
+            {"op":"add","id":"past","title":"Finished","status":"completed"}
+        ])));
+        let folded = scenario()
+            .event(work(read("a", session)))
+            .send_all([shown(Some("a"), None), Msg::DetailsTab(TIMELINE)]);
+        assert_eq!(timeline_rows(&folded), 1);
+        let open = folded.send(Msg::DetailsKey(Key::Open));
+        assert_eq!(timeline_keys(&open), ["tree past"]);
+        assert_eq!(timeline_rows(&open.send(Msg::DetailsClick(0))), 1);
+    }
+
+    #[test]
+    fn timeline_worker_step_opens_its_own_history_even_with_an_identical_local_id() {
+        let mut session = rolled();
+        session.rollup.as_mut().unwrap().nodes[0].entries = journal(serde_json::json!([
+            {"op":"add","id":"goal","title":"Worker"},
+            {"op":"add","id":"a","parent":"goal","title":"Child","status":"blocked","note":"waiting"}
+        ]));
+        let opened = scenario().event(work(read("a", session))).send_all([
+            shown(Some("a"), None),
+            Msg::DetailsTab(TIMELINE),
+            Msg::DetailsClick(2),
+        ]);
+        let detail = opened_task(&opened.state().details, opened.state().hosts.own_work()).unwrap();
+        assert_eq!(detail.tree, "Worker");
+        assert_eq!(detail.history[0].note.as_deref(), Some("waiting"));
     }
 
     #[test]
