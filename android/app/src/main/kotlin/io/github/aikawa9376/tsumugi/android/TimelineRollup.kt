@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -32,7 +31,6 @@ import io.github.aikawa9376.tsumugi.core.RollupStanding
 import io.github.aikawa9376.tsumugi.core.RollupSummary
 import io.github.aikawa9376.tsumugi.core.TimelineRollup
 import io.github.aikawa9376.tsumugi.core.rollupCountRows
-import kotlin.math.roundToInt
 
 /** A row of the rollup as it is drawn: a card, or the count of finished nodes left out under one. */
 internal sealed interface RollupItem {
@@ -192,7 +190,7 @@ internal fun RollupCardView(
                         else -> colors.onSurface
                     },
                 )
-                Box(
+                if (card.expandable) Box(
                     Modifier.size(48.dp).clickable(
                         role = Role.Button,
                         onClickLabel = if (item.unfolded) "Fold" else "Unfold",
@@ -211,9 +209,9 @@ internal fun RollupCardView(
                 Box(Modifier.weight(1f)) {
                     StatusBadge(card.word, if (prominent) colors.surface else palette.container, palette.content)
                 }
-                card.percent?.let {
+                card.progressLabel?.let {
                     Text(
-                        "${it.roundToInt()}%",
+                        it,
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = FontWeight.SemiBold,
                     )
@@ -227,6 +225,7 @@ internal fun RollupCardView(
                     trackColor = if (prominent) colors.surface else colors.surfaceContainerHigh,
                 )
             }
+            card.current?.let { CurrentStep(it) }
             val facts = listOfNotNull(
                 if (card.task) "Task" else "Session",
                 card.code,
@@ -241,25 +240,7 @@ internal fun RollupCardView(
             )
             if (item.unfolded && card.steps.isNotEmpty()) {
                 Column(Modifier.padding(end = 10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    for (step in card.steps) {
-                        Row(
-                            Modifier.padding(start = (step.depth.toInt().coerceAtMost(4) * 12).dp),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            verticalAlignment = Alignment.Top,
-                        ) {
-                            Text(
-                                step.title,
-                                Modifier.weight(1f),
-                                style = MaterialTheme.typography.bodyMedium,
-                                maxLines = 2, overflow = TextOverflow.Ellipsis,
-                            )
-                            StatusWords(
-                                "${step.status.replaceFirstChar(Char::uppercaseChar)} · ${step.percent.roundToInt()}%",
-                                timelineTaskTone(step.status),
-                                Modifier.widthIn(max = 150.dp),
-                            )
-                        }
-                    }
+                    TimelineSteps(card.steps)
                 }
             }
         }
