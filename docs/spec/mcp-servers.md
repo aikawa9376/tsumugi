@@ -54,6 +54,23 @@ server to one run, and Tsumugi does not write the user's files. The list says
 which agents are given the servers, so that a client can tell the user before
 they start a session that has none.
 
+## Signing in to a remote server
+
+In Settings → MCP servers, save and confirm the remote server, then choose
+Sign in. The work host discovers the authorization service and can register
+a client automatically. You can supply endpoints, a registered client and
+scopes yourself. Review the target and authorization details before opening
+the browser. The PC window catches the redirect even for a remote work
+machine. If that fails, paste the final address into the window.
+
+The work host keeps the client secret and tokens private. The bridge adds
+the bearer token alongside other headers and renews it before expiry when
+possible. The page shows when to sign in again. Sign out forgets tokens and
+any unfinished login. Changing the server address discards the registration
+and sign-in. Authorization endpoints are pinned to the review. Changing
+them requires a fresh confirmation and sign-in, and never forwards the old
+client secret to the new service.
+
 ## Probing
 
 The user can ask whether a saved server answers. The work host connects to the
@@ -183,7 +200,9 @@ Clients that negotiate version 64, and whose host advertises it, can use
 `ReadMcpServers`, `SaveMcpServers`, `SearchMcpRegistry`, `ProbeMcpServer` and
 `DiscoverMcpServers`. None of them is
 journaled as a mutation, so that no secret is kept in a journal. Older peers
-continue to work without them.
+continue to work without them. Remote server sign-in requires version 71.
+A window connected to an older host explains this and leaves the other
+server controls available.
 
 ## Tests
 
