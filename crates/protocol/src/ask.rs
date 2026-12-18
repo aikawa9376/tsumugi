@@ -481,6 +481,10 @@ pub enum Ask {
     ProbeMcpServer {
         id: String,
     },
+    McpOAuth {
+        id: String,
+        action: Box<crate::McpOAuthAction>,
+    },
     /// List the MCP servers the user's other tools already have, in files
     /// that are only read, with names and no values. Not a mutation.
     DiscoverMcpServers,
@@ -1284,6 +1288,11 @@ pub enum Answer {
     /// The registry gave no page.
     McpRegistryFailed {
         error: crate::McpRegistryError,
+    },
+    McpOAuth(Box<crate::McpOAuthStatus>),
+    McpOAuthLogin {
+        authorize_url: String,
+        redirect_uri: String,
     },
     /// What probing the kept server of `id` found.
     McpProbed {

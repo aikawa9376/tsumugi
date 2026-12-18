@@ -18,7 +18,9 @@ mod discover;
 mod edit;
 mod form;
 mod found;
+mod oauth;
 mod ops;
+pub(super) use ops::oauth as oauth_supported;
 mod registry;
 mod search;
 
@@ -64,6 +66,10 @@ enum Scan {
 /// Everything the page holds, which its parts share.
 #[derive(Clone, Copy)]
 struct State {
+    oauth: bool,
+    auth: Signal<BTreeMap<String, tsumugi_protocol::McpOAuthStatus>>,
+    login: Signal<Option<String>>,
+    setup: Signal<bool>,
     link: Signal<Link>,
     list: Signal<Option<McpServerList>>,
     load_error: Signal<Option<String>>,
@@ -89,9 +95,13 @@ fn scroll_to_top() {
 }
 
 impl State {
-    fn new(link: Link) -> Self {
+    fn new(link: Link, oauth: bool) -> Self {
         Self {
             link: Signal::new(link),
+            oauth,
+            auth: Signal::new(BTreeMap::new()),
+            login: Signal::new(None),
+            setup: Signal::new(false),
             list: Signal::new(None),
             load_error: Signal::new(None),
             form: Signal::new(None),
@@ -130,6 +140,14 @@ impl State {
     /// Take `list` as the list now, and the form as it stands against it.
     fn take(mut self, list: McpServerList) {
         let rebased = self.form.peek().clone().map(|form| form.rebased(&list));
+        for view in &list.servers {
+            if matches!(
+                view.server.transport,
+                tsumugi_model::mcp::McpTransport::Remote { .. }
+            ) {
+                self.auth_status(view.server.id.clone());
+            }
+        }
         self.list.set(Some(list));
         if rebased.is_some() {
             self.form.set(rebased);
@@ -137,6 +155,8 @@ impl State {
     }
 
     fn open_form(mut self, form: Form) {
+        self.setup.set(false);
+        self.login.set(None);
         self.form.set(Some(form));
         self.attempted.set(false);
         self.pending.set(None);
@@ -177,7 +197,19 @@ impl State {
                 self.deleting.set(None);
                 // What they found is of the servers as they were.
                 self.probes.write().clear();
-                if matches!(op, Op::Upsert(_)) {
+                if let Op::Upsert(edit) = op {
+                    if self.oauth
+                        && *self.setup.peek()
+                        && edit.server.enabled
+                        && matches!(
+                            edit.server.transport,
+                            tsumugi_model::mcp::McpTransport::Remote { .. }
+                        )
+                    {
+                        self.auth.write().remove(&edit.server.id);
+                        self.login.set(Some(edit.server.id));
+                        scroll_to_top();
+                    }
                     self.form.set(None);
                     self.attempted.set(false);
                 }
@@ -276,9 +308,9 @@ impl State {
 
 /// The page, or why it cannot be used now.
 #[component]
-pub(super) fn McpPane(gate: Gate) -> Element {
+pub(super) fn McpPane(gate: Gate, oauth: bool) -> Element {
     match gate {
-        Gate::Ready => rsx! { Ready {} },
+        Gate::Ready => rsx! { Ready {key:"{oauth}",oauth} },
         Gate::Offline => rsx! {
             SettingGroup {
                 div { class: "settings-row",
@@ -300,10 +332,10 @@ pub(super) fn McpPane(gate: Gate) -> Element {
 }
 
 #[component]
-fn Ready() -> Element {
+fn Ready(oauth: bool) -> Element {
     let link = use_context::<Link>();
     let state = use_hook(|| {
-        let state = State::new(link);
+        let state = State::new(link, oauth);
         provide_context(state);
         state
     });
@@ -327,6 +359,11 @@ fn Ready() -> Element {
         }
         Notices {}
         Review {}
+        if let Some(id) = (state.login)() {
+            if let Some(initial) = state.auth.read().get(&id).cloned() {
+                oauth::Panel { key: "{id}", id: id.clone(), initial }
+            }
+        }
         edit::FormPanel {}
         Servers {}
         registry::Registry {}
@@ -546,6 +583,9 @@ fn Row(view: tsumugi_protocol::McpServerView) -> Element {
             }
             if let Some(Probe::Done(result)) = probe {
                 {probe_line(result)}
+            }
+            if matches!(view.server.transport, tsumugi_model::mcp::McpTransport::Remote { .. }) {
+                oauth::Controls { id: id.clone(), enabled: standing == Standing::On }
             }
             for problem in problems {
                 p { key: "{problem}", class: "settings-error mcp-problem", "{problem}" }

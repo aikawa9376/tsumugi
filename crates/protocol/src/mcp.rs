@@ -7,6 +7,47 @@ use tsumugi_model::Agent;
 use tsumugi_model::mcp::{McpOrigin, McpServer, McpTransport};
 
 use crate::Secret;
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "operation", rename_all = "snake_case")]
+pub enum McpOAuthAction {
+    Status,
+    Review {
+        config: McpOAuthConfig,
+    },
+    Start {
+        review: McpOAuthReview,
+        client_secret: Option<Secret>,
+    },
+    Finish {
+        redirected: Secret,
+    },
+    SignOut,
+}
+
+#[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct McpOAuthConfig {
+    pub issuer: String,
+    pub authorize: String,
+    pub token: String,
+    pub registration: String,
+    pub client_id: String,
+    pub scopes: String,
+}
+
+#[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct McpOAuthReview {
+    pub config: McpOAuthConfig,
+    pub resource: String,
+    pub fingerprint: String,
+}
+
+#[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct McpOAuthStatus {
+    pub review: McpOAuthReview,
+    pub secret_set: bool,
+    pub signed_in: bool,
+    pub needs_login: bool,
+}
 
 /// A definition as a client saves it, with the secret values it is giving.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -682,4 +723,28 @@ mod tests {
             "the wire carries it once"
         );
     }
+}
+
+#[test]
+fn oauth_is_unjournaled_and_only_the_request_carries_the_secret() {
+    use crate::*;
+    assert_eq!(SPOKEN.last(), Some(&Version(71)));
+    let ask = Ask::McpOAuth {
+        id: "a".into(),
+        action: Box::new(McpOAuthAction::Start {
+            review: McpOAuthReview::default(),
+            client_secret: Some(Secret::new("private-value")),
+        }),
+    };
+    assert!(!ask.mutates());
+    assert!(!format!("{ask:?}").contains("private-value"));
+    assert_eq!(
+        ask,
+        serde_json::from_value(serde_json::to_value(&ask).unwrap()).unwrap()
+    );
+    let answer = Answer::McpOAuth(Box::default());
+    assert_eq!(
+        answer,
+        serde_json::from_value(serde_json::to_value(&answer).unwrap()).unwrap()
+    );
 }

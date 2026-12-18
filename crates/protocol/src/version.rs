@@ -192,6 +192,8 @@ pub const SESSION_CONSOLE: Version = Version(69);
 /// and 66 and below are spoken without it.
 pub const REVIEW_SCOPE: Version = Version(70);
 
+pub const MCP_OAUTH: Version = Version(71);
+
 /// The versions this build speaks, oldest first.
 pub const SPOKEN: &[Version] = &[
     Version(20),
@@ -239,6 +241,7 @@ pub const SPOKEN: &[Version] = &[
     MOBILE_EFFORT,
     SESSION_CONSOLE,
     REVIEW_SCOPE,
+    MCP_OAUTH,
 ];
 
 /// The version two peers work in: the newest both speak, or none.
@@ -280,6 +283,10 @@ impl Hello {
 
     pub fn supports_skills(&self, negotiated: Version) -> bool {
         negotiated >= SKILLS && self.speaks.contains(&SKILLS)
+    }
+
+    pub fn supports_mcp_oauth(&self, negotiated: Version) -> bool {
+        negotiated >= MCP_OAUTH && self.speaks.contains(&MCP_OAUTH)
     }
 
     pub fn supports_mcp_servers(&self, negotiated: Version) -> bool {
@@ -909,12 +916,14 @@ fn the_review_scope_requires_an_exact_advertisement_even_if_both_peers_speak_69(
     assert_eq!(agree(SPOKEN, &old.speaks), Some(SESSION_CONSOLE));
     assert!(!old.supports_review_scope(SESSION_CONSOLE));
     assert!(!old.supports_review_scope(REVIEW_SCOPE));
+    assert!(!old.supports_mcp_oauth(MCP_OAUTH));
     let new = Hello {
         speaks: SPOKEN.to_vec(),
         ..old
     };
     assert_eq!(agree(SPOKEN, &new.speaks), SPOKEN.last().copied());
-    assert_eq!(SPOKEN.last(), Some(&REVIEW_SCOPE));
+    assert!(new.supports_mcp_oauth(MCP_OAUTH));
+    assert!(!new.supports_mcp_oauth(REVIEW_SCOPE));
     assert!(new.supports_review_scope(REVIEW_SCOPE));
     assert!(!new.supports_review_scope(SESSION_CONSOLE));
 }

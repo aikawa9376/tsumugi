@@ -789,6 +789,7 @@ fn a_file_edited_by_hand_cannot_launch_what_was_not_confirmed_or_is_not_valid() 
 #[test]
 fn the_debug_print_of_a_launch_names_the_variables_and_hides_every_value() {
     let server = ResolvedServer {
+        id: "a".into(),
         name: "files".into(),
         transport: ResolvedTransport::Stdio {
             command: "npx".into(),
@@ -801,6 +802,7 @@ fn the_debug_print_of_a_launch_names_the_variables_and_hides_every_value() {
     assert!(text.contains("API_KEY") && text.contains("files"));
     assert!(!text.contains(SENTINEL), "{text}");
     let server = ResolvedServer {
+        id: "a".into(),
         name: "api".into(),
         transport: ResolvedTransport::Remote {
             url: "https://example.com".into(),

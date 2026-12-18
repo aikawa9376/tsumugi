@@ -14,6 +14,7 @@ use tsumugi_model::connector::{self, Connector, REDIRECT_URI, Server};
 
 pub(crate) mod approval;
 pub(crate) mod proxy;
+pub(crate) mod remote;
 
 /// How long before its end an access token is renewed, in milliseconds.
 const RENEW_BEFORE_MS: u64 = 60_000;
@@ -29,6 +30,10 @@ fn file(dir: &Path, bot: &str, connector: &str) -> PathBuf {
 
 #[derive(Default, Serialize, Deserialize)]
 struct Credentials {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    remote: Option<tsumugi_protocol::McpOAuthReview>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    rejected: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     client_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -165,6 +170,101 @@ pub(crate) fn sign_out(dir: &Path, bot: &str, connector: &str) -> Result<(), Str
     save(dir, bot, connector, &kept)
 }
 
+impl Credentials {
+    fn begin<'a>(
+        &mut self,
+        client: String,
+        extra: impl IntoIterator<Item = (&'a str, String)>,
+    ) -> String {
+        let random = || format!("{}{}", SessionIdText::new(), SessionIdText::new());
+        let (state, verifier) = (random(), random());
+        let challenge = base64::engine::general_purpose::URL_SAFE_NO_PAD
+            .encode(Sha256::digest(verifier.as_bytes()));
+        let mut query = vec![
+            ("response_type", "code".to_owned()),
+            ("client_id", client),
+            ("redirect_uri", REDIRECT_URI.to_owned()),
+            ("state", state.clone()),
+            ("code_challenge", challenge),
+            ("code_challenge_method", "S256".to_owned()),
+        ];
+        query.extend(extra);
+        let query = query
+            .iter()
+            .map(|(k, v)| format!("{}={}", encode(k), encode(v)))
+            .collect::<Vec<_>>()
+            .join("&");
+        self.pending = Some(Pending { state, verifier });
+        query
+    }
+    fn client_fields<'a>(&'a self, fields: &mut Vec<(&'a str, &'a str)>) {
+        fields.push(("client_id", self.client_id.as_deref().unwrap_or_default()));
+        if let Some(secret) = &self.client_secret {
+            fields.push(("client_secret", secret));
+        }
+        if let Some(review) = &self.remote {
+            fields.push(("resource", &review.resource));
+        }
+    }
+    fn exchange(
+        &mut self,
+        redirected: &str,
+        endpoint: &str,
+        now_ms: u64,
+        post: &dyn Fn(&str, &str) -> Result<String, String>,
+    ) -> Result<(), String> {
+        let Some(pending) = self.pending.take() else {
+            return Err("No login is under way: start the sign-in first".into());
+        };
+        let query = redirected
+            .trim()
+            .split_once('?')
+            .map_or("", |(_, query)| query.split('#').next().unwrap_or(""));
+        let param = |name: &str| {
+            query.split('&').find_map(|pair| {
+                let (key, value) = pair.split_once('=')?;
+                (key == name).then(|| decode(value))
+            })
+        };
+        if let Some(error) = param("error") {
+            return Err(format!("The service refused the login: {error}"));
+        }
+        if param("state").as_deref() != Some(pending.state.as_str()) {
+            return Err(
+                "That address does not belong to this login: start the sign-in again".into(),
+            );
+        }
+        let code = param("code").ok_or("That address carries no code")?;
+        let mut fields = vec![
+            ("grant_type", "authorization_code"),
+            ("code", &code),
+            ("redirect_uri", REDIRECT_URI),
+            ("code_verifier", &pending.verifier),
+        ];
+        self.client_fields(&mut fields);
+        let body = form(&fields);
+        self.tokens = Some(tokens_of(&post(endpoint, &body)?, None, now_ms)?);
+        Ok(())
+    }
+    fn renew(
+        &mut self,
+        refresh: String,
+        endpoint: &str,
+        now_ms: u64,
+        post: &dyn Fn(&str, &str) -> Result<String, String>,
+    ) -> Result<String, String> {
+        let mut fields = vec![
+            ("grant_type", "refresh_token"),
+            ("refresh_token", refresh.as_str()),
+        ];
+        self.client_fields(&mut fields);
+        let body = form(&fields);
+        let renewed = tokens_of(&post(endpoint, &body)?, Some(refresh), now_ms)?;
+        let access = renewed.access_token.clone();
+        self.tokens = Some(renewed);
+        Ok(access)
+    }
+}
 /// The address the user opens to let the bot into their account, which
 /// begins a login. It carries the client's id, never its secret.
 pub(crate) fn login_url(dir: &Path, bot: &str, found: &Connector) -> Result<String, String> {
@@ -180,26 +280,9 @@ pub(crate) fn login_url(dir: &Path, bot: &str, found: &Connector) -> Result<Stri
             found.label, found.id
         ));
     };
-    let random = || format!("{}{}", SessionIdText::new(), SessionIdText::new());
-    let (state, verifier) = (random(), random());
-    let challenge = base64::engine::general_purpose::URL_SAFE_NO_PAD
-        .encode(Sha256::digest(verifier.as_bytes()));
-    let mut query = vec![
-        ("response_type", "code".to_owned()),
-        ("client_id", client),
-        ("redirect_uri", REDIRECT_URI.to_owned()),
-        (found.oauth.scope_param, found.scope()),
-        ("state", state.clone()),
-        ("code_challenge", challenge),
-        ("code_challenge_method", "S256".to_owned()),
-    ];
-    query.extend(found.oauth.extra.iter().map(|(k, v)| (*k, (*v).to_owned())));
-    let query = query
-        .iter()
-        .map(|(k, v)| format!("{}={}", encode(k), encode(v)))
-        .collect::<Vec<_>>()
-        .join("&");
-    kept.pending = Some(Pending { state, verifier });
+    let extra = std::iter::once((found.oauth.scope_param, found.scope()))
+        .chain(found.oauth.extra.iter().map(|(k, v)| (*k, (*v).to_owned())));
+    let query = kept.begin(client, extra);
     save(dir, bot, found.id, &kept)?;
     Ok(format!("{}?{query}", found.oauth.authorize_url))
 }
@@ -217,44 +300,14 @@ pub(crate) fn finish_login(
 ) -> Result<(), String> {
     let _lock = locked(dir, bot, found.id)?;
     let mut kept = load(dir, bot, found.id);
-    let Some(pending) = kept.pending.take() else {
-        return Err("No login is under way: start the sign-in first".into());
-    };
-    let query = redirected
-        .trim()
-        .split_once('?')
-        .map_or("", |(_, query)| query.split('#').next().unwrap_or(""));
-    let param = |name: &str| {
-        query.split('&').find_map(|pair| {
-            let (key, value) = pair.split_once('=')?;
-            (key == name).then(|| decode(value))
-        })
-    };
-    if let Some(error) = param("error") {
-        return Err(format!("The service refused the login: {error}"));
-    }
-    if param("state").as_deref() != Some(pending.state.as_str()) {
-        return Err("That address does not belong to this login: start the sign-in again".into());
-    }
-    let code = param("code").ok_or("That address carries no code")?;
-    let (client, secret) = (
-        kept.client_id.clone().unwrap_or_default(),
-        kept.client_secret.clone().unwrap_or_default(),
-    );
-    let body = form(&[
-        ("grant_type", "authorization_code"),
-        ("code", &code),
-        ("redirect_uri", REDIRECT_URI),
-        ("client_id", &client),
-        ("client_secret", &secret),
-        ("code_verifier", &pending.verifier),
-    ]);
-    kept.tokens = Some(tokens_of(
-        &post(found.oauth.token_url, &body)?,
-        None,
-        now_ms,
-    )?);
+    kept.exchange(redirected, found.oauth.token_url, now_ms, post)?;
     save(dir, bot, found.id, &kept)
+}
+
+fn ending(tokens: &Tokens, now_ms: u64) -> bool {
+    tokens
+        .expires_at_ms
+        .is_some_and(|end| now_ms.saturating_add(RENEW_BEFORE_MS) >= end)
 }
 
 /// The access token to give the connector's server now, renewed first when
@@ -266,11 +319,6 @@ pub(crate) fn access_token(
     now_ms: u64,
     post: &dyn Fn(&str, &str) -> Result<String, String>,
 ) -> Result<String, String> {
-    let ending = |tokens: &Tokens| {
-        tokens
-            .expires_at_ms
-            .is_some_and(|end| now_ms + RENEW_BEFORE_MS >= end)
-    };
     let signed_out = || {
         format!(
             "{} is not signed in: run `tsumugi bot connector login <bot> {}`",
@@ -279,7 +327,7 @@ pub(crate) fn access_token(
     };
     match load(dir, bot, found.id).tokens {
         None => return Err(signed_out()),
-        Some(tokens) if !ending(&tokens) => return Ok(tokens.access_token),
+        Some(tokens) if !ending(&tokens, now_ms) => return Ok(tokens.access_token),
         Some(_) => {}
     }
     // Another session may have renewed while this one waited for the lock.
@@ -288,7 +336,7 @@ pub(crate) fn access_token(
     let Some(tokens) = &kept.tokens else {
         return Err(signed_out());
     };
-    if !ending(tokens) {
+    if !ending(tokens, now_ms) {
         return Ok(tokens.access_token.clone());
     }
     let Some(refresh) = tokens.refresh_token.clone() else {
@@ -297,18 +345,7 @@ pub(crate) fn access_token(
             found.label, found.id
         ));
     };
-    let body = form(&[
-        ("grant_type", "refresh_token"),
-        ("refresh_token", &refresh),
-        ("client_id", kept.client_id.as_deref().unwrap_or_default()),
-        (
-            "client_secret",
-            kept.client_secret.as_deref().unwrap_or_default(),
-        ),
-    ]);
-    let renewed = tokens_of(&post(found.oauth.token_url, &body)?, Some(refresh), now_ms)?;
-    let access = renewed.access_token.clone();
-    kept.tokens = Some(renewed);
+    let access = kept.renew(refresh, found.oauth.token_url, now_ms, post)?;
     save(dir, bot, found.id, &kept)?;
     Ok(access)
 }
@@ -604,7 +641,7 @@ fn tokens_of(reply: &str, kept_refresh: Option<String>, now_ms: u64) -> Result<T
     Ok(Tokens {
         access_token,
         refresh_token: said("refresh_token").or(kept_refresh),
-        expires_at_ms: lifetime.map(|seconds| now_ms + seconds * 1000),
+        expires_at_ms: lifetime.map(|seconds| now_ms.saturating_add(seconds.saturating_mul(1000))),
     })
 }
 
@@ -667,11 +704,15 @@ impl SessionIdText {
 /// the reply's body, whatever its status: the services say why they refuse
 /// in it.
 pub(crate) fn post_form(url: &str, body: &str) -> Result<String, String> {
-    if !(url.starts_with("https://") || url.starts_with("http://127.0.0.1")) {
+    if tsumugi_model::mcp::url_problem(url).is_some() {
         return Err("A sign-in is sent only over https".into());
     }
     let mut child = Command::new("curl")
         .args([
+            "-q",
+            "--globoff",
+            "--max-filesize",
+            "1048576",
             "--silent",
             "--show-error",
             "--max-time",
@@ -721,13 +762,15 @@ mod tests {
 
     /// A server that answers each request with the next of `replies`, and
     /// the bodies it was sent.
-    fn stub(replies: Vec<&'static str>) -> (String, Arc<Mutex<Vec<String>>>) {
+    pub(super) fn stub(replies: Vec<&'static str>) -> (String, Arc<Mutex<Vec<String>>>) {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let url = format!("http://{}/token", listener.local_addr().unwrap());
         let seen = Arc::new(Mutex::new(Vec::new()));
         let kept = seen.clone();
+        let endpoint = url.clone();
         std::thread::spawn(move || {
             for reply in replies {
+                let reply = reply.replace("$ENDPOINT", &endpoint);
                 let Ok((stream, _)) = listener.accept() else {
                     return;
                 };
@@ -828,7 +871,7 @@ mod tests {
         login_url(dir, "b1", connector::find("google").unwrap()).unwrap()
     }
 
-    fn state_of(address: &str) -> String {
+    pub(super) fn state_of(address: &str) -> String {
         address
             .split(['?', '&'])
             .find_map(|part| part.strip_prefix("state="))

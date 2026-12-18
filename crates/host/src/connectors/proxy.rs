@@ -512,7 +512,7 @@ fn post(
     }
     config.push_str(&format!("data-binary = {}\n", quoted(body)));
     let mut child = Command::new("curl")
-        .args(["--config", "-"])
+        .args(["-q", "--globoff", "--config", "-"])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())

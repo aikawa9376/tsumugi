@@ -129,7 +129,7 @@ pub fn cli(args: &[String]) -> i32 {
             };
             serve_remote(
                 &url,
-                headers,
+                crate::connectors::remote::headers(&dir, &server.id, &url, headers),
                 asked.name,
                 approver,
                 asked.patience.unwrap_or(DEFAULT_PATIENCE),
@@ -146,7 +146,7 @@ pub fn cli(args: &[String]) -> i32 {
 /// closes its end.
 pub(crate) fn serve_remote(
     url: &str,
-    headers: Vec<(String, String)>,
+    headers: proxy::Headers<'_>,
     name: &str,
     approver: &dyn Approver,
     patience: Duration,
@@ -155,14 +155,7 @@ pub(crate) fn serve_remote(
 ) {
     let source = format!("MCP server {name}");
     proxy::pump(
-        &Proxy::new(
-            url,
-            Box::new(move || Ok(headers.clone())),
-            &source,
-            approver,
-            patience,
-            REFUSED,
-        ),
+        &Proxy::new(url, headers, &source, approver, patience, REFUSED),
         input,
         output,
     );

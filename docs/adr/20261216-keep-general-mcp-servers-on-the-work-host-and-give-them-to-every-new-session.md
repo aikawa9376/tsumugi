@@ -25,7 +25,7 @@ The work host keeps the definitions in a file of its own data, and the values
 of secrets in another, private one. The definitions are not kept in the
 settings, which are sent to every window and phone. A definition is a name
 that becomes the agent's tool prefix, whether it is enabled, the agents it is
-limited to, and either a remote server (address and headers) or a local
+limited to, and either a remote server (address, headers and optional OAuth) or a local
 command (program, arguments and environment). Names Tsumugi's own servers and
 the connectors' servers use are refused.
 
@@ -84,9 +84,6 @@ Changes apply to sessions started afterwards, not to running ones.
 - **Leave the confirmation to the window.** Another client, or a window with
   a bug, would then enable a command that runs on the work machine with one
   call.
-- **OAuth for remote servers now.** It needs the connectors' client
-  registration and token machinery per server and is left to a later decision;
-  a remote server here takes no authentication or static headers.
 
 ## Consequences
 
