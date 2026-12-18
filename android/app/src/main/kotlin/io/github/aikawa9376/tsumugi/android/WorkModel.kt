@@ -230,13 +230,17 @@ internal fun Screen.promptPickerSource(): PromptPickerSource? {
     )
 }
 
-internal fun Screen.withPickedPrompt(source: PromptPickerSource, text: String, command: String? = null): Screen {
-    if (source.generation == null || promptPickerSource() != source) return this
+internal fun Screen.pickedPrompt(
+    source: PromptPickerSource,
+    text: String,
+    command: String? = null,
+    live: Drafts = drafts,
+): Drafts {
+    if (source.generation == null || promptPickerSource() != source) return live
     if (command != null && detail?.takeIf { it.session == session }?.commands.orEmpty().none { it.name == command }) {
-        return this
+        return live
     }
-    val picked = drafts.insertPicked(source.session, text)
-    return if (picked === drafts) this else copy(drafts = picked)
+    return live.insertPicked(source.session, text)
 }
 
 internal fun Screen.newAgentLoginAttempt(profile: AgentLoginProfile): LoginAttempt? {
@@ -265,6 +269,7 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
     private val multicast = work.multicast
     private val installedVersion = installedVersion(application)
     private val state = MutableStateFlow(Screen(phoneKey = phone.key()))
+    internal val draftFields = DraftFields(viewModelScope, state)
     val screen: StateFlow<Screen> = state.asStateFlow()
 
     private val confirmation = MutableStateFlow<Intent?>(null)
@@ -955,12 +960,16 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
                 onSuccess = { session ->
                     state.update {
                         val shown = it.showSession(session)
-                        val machine = it.machine
-                        if (prefill == null || machine == null) shown else {
-                            val key = SessionKey(machine, session)
-                            if (several) shown.copy(drafts = shown.drafts.requested(key, prefill))
-                            else if (pull == null) shown.copy(drafts = shown.drafts.prefilled(key, prefill))
-                            else shown.copy(pullComments = null, drafts = shown.drafts.append(key, prefill))
+                        if (pull == null) shown else shown.copy(pullComments = null)
+                    }
+                    if (prefill != null && current.machine != null) {
+                        val key = SessionKey(current.machine, session)
+                        draftFields.update(key) { drafts ->
+                            when {
+                                several -> drafts.requested(key, prefill)
+                                pull == null -> drafts.prefilled(key, prefill)
+                                else -> drafts.append(key, prefill)
+                            }
                         }
                     }
                     watch.select(session)
@@ -1028,7 +1037,9 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
                     } else screen.loginAttempts
                     val updatedSettings = screen.machine?.let { machineKey ->
                         screen.machineSettings[machineKey]?.let { existing ->
-                            val (nextState, shouldRefresh) = existing.noteHostConfigRevision(configRevision)
+                            val (nextState, shouldRefresh) = existing.noteHostConfigRevision(
+                                configRevision, pendingEdits = machineSettingsActions.fields(machineKey).pending,
+                            )
                             if (shouldRefresh) autoRefreshMachine = machineKey
                             if (nextState === existing) screen.machineSettings
                             else screen.machineSettings + (machineKey to nextState)
@@ -1245,20 +1256,14 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
         state.update { it.copy(updateTransfer = UpdateTransfer.Idle) }
     }
 
-    fun edit(session: SessionKey, text: String) {
-        state.update { it.copy(drafts = it.drafts.edit(session, text)) }
-    }
-
     internal fun recentPromptCommands(): List<String> = recentCommands.read()
 
     internal fun pickPrompt(source: PromptPickerSource, text: String, command: String?) {
-        while (true) {
-            val before = state.value
-            val picked = before.withPickedPrompt(source, text, command)
-            if (before === picked) return
-            if (state.compareAndSet(before, picked)) break
+        draftFields.update(source.session) { before ->
+            val picked = state.value.pickedPrompt(source, text, command, before)
+            if (before !== picked && command != null) recentCommands.used(command)
+            picked
         }
-        if (command != null) recentCommands.used(command)
     }
 
     private fun Screen.showsReview(source: ReviewSource): Boolean =
@@ -1542,11 +1547,11 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
         val watch = watching ?: return
         val screen = state.value
         if (screen.standing != Standing.Live || screen.machine != target.session.machine ||
-            screen.session != target.session.session || !screen.drafts.canSend(target)
+            screen.session != target.session.session
         ) return
         val session = screen.sessions.firstOrNull { it.session == target.session.session } ?: return
         if (session.target(target.session, screen.generation) != target) return
-        val draft = screen.drafts[target.session]
+        val draft = draftFields.forSend(target) ?: return
         val prompt = OutgoingPrompt(
             generation = target.generation,
             session = session.session,
@@ -1571,7 +1576,7 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
                     Delivery.NotSent("The connection closed before sending")
                 }
             }
-            state.update { it.copy(drafts = it.drafts.settled(target, delivery)) }
+            draftFields.update(target.session) { it.settled(target, delivery) }
             if (delivery is Delivery.NotSent && connection.foreground && watching === watch &&
                 state.value.generation == target.generation && state.value.session == session.session
             ) {

@@ -20,6 +20,10 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.flow.collectLatest
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -190,13 +194,15 @@ private fun DependencyLine(row: DependencyRow, side: Side, path: List<String>, v
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun PredecessorEditor(issue: IssueEntry, view: DependencyView, edit: PredecessorEdit, rules: PredecessorRules) {
-    var query by remember { mutableStateOf("") }
+    val search = remember { TextFieldState() }
     var settled by remember { mutableStateOf("") }
     var found by remember { mutableStateOf(emptyList<IssueLink>()) }
     val board = view.board
-    LaunchedEffect(query) {
-        if (query.isNotBlank()) delay(SEARCH_DEBOUNCE_MS)
-        settled = query
+    LaunchedEffect(search) {
+        snapshotFlow { search.text.toString() }.collectLatest { query ->
+            if (query.isNotBlank()) delay(SEARCH_DEBOUNCE_MS)
+            settled = query
+        }
     }
     LaunchedEffect(board, settled, issue.id) {
         found = if (board == null) emptyList() else withContext(Dispatchers.Default) {
@@ -281,10 +287,9 @@ private fun PredecessorEditor(issue: IssueEntry, view: DependencyView, edit: Pre
                     }
                 }
                 OutlinedTextField(
-                    value = query,
-                    onValueChange = { query = it },
+                    state = search,
                     label = { Text("Add an issue by number or title") },
-                    singleLine = true,
+                    lineLimits = TextFieldLineLimits.SingleLine,
                     enabled = !busy,
                     modifier = Modifier.fillMaxWidth(),
                 )

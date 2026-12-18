@@ -30,6 +30,9 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.InputTransformation
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
@@ -60,7 +63,9 @@ import kotlinx.coroutines.withContext
 
 private enum class AnnotationTool { Pen, Rectangle, Arrow, Pin }
 
-private data class PinNote(val index: Int, val text: String)
+private class PinNote(val index: Int, text: String) {
+    val field = TextFieldState(text)
+}
 
 private class AnnotationEditorState(initial: List<AnnotationShape>) {
     var history by mutableStateOf(AnnotationHistory(initial))
@@ -74,7 +79,7 @@ private class AnnotationEditorState(initial: List<AnnotationShape>) {
         val shapes = history.shapes
         val editing = note ?: return shapes
         val pin = shapes[editing.index] as AnnotationShape.Pin
-        return shapes.toMutableList().apply { this[editing.index] = pin.copy(note = editing.text.trim()) }
+        return shapes.toMutableList().apply { this[editing.index] = pin.copy(note = editing.field.text.toString().trim()) }
     }
 
     fun finishNote() {
@@ -253,15 +258,17 @@ private fun PinNoteEditor(editor: AnnotationEditorState, note: PinNote, enabled:
         verticalAlignment = Alignment.CenterVertically,
     ) {
         OutlinedTextField(
-            value = note.text,
-            onValueChange = { text ->
+            state = note.field,
+            inputTransformation = InputTransformation {
+                val text = asCharSequence().toString()
                 val singleLine = text.lineSequence().joinToString(" ")
-                if (singleLine.codePointCount(0, singleLine.length) <= 40) editor.note = note.copy(text = singleLine)
+                if (singleLine.codePointCount(0, singleLine.length) > 40) revertAllChanges()
+                else if (text != singleLine) replace(0, length, singleLine)
             },
             modifier = Modifier.weight(1f),
             enabled = enabled,
             label = { Text("Pin $number note") },
-            singleLine = true,
+            lineLimits = TextFieldLineLimits.SingleLine,
         )
         TextButton(onClick = editor::removePin, enabled = enabled) { Text("Delete pin") }
         TextButton(onClick = editor::finishNote, enabled = enabled) { Text("Done") }

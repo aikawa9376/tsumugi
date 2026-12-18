@@ -103,7 +103,7 @@ internal fun SessionPane(
     selection: SessionKey,
     showTitle: Boolean,
     modifier: Modifier,
-    onDraft: (SessionKey, String) -> Unit,
+    draftFields: DraftFields,
     onPickImage: (SessionKey, ImageSource) -> Unit,
     onRemoveImage: (SessionKey, DraftAttachment) -> Unit,
     onReplaceImage: (SessionKey, DraftImage, DraftImage) -> Unit,
@@ -264,7 +264,10 @@ internal fun SessionPane(
                     screen.consoleSupported && canInterruptSession(session.agentKey, session.state)
                 }
                 val pickerSource = screen.promptPickerSource()?.takeIf { it.session == selection }
-                if (pickerSource != null && (target != null || draft.text.isNotEmpty() || draft.images.isNotEmpty() ||
+                val hasWords by remember(selection, draftFields) {
+                    derivedStateOf { draftFields[selection].text.isNotEmpty() }
+                }
+                if (pickerSource != null && (target != null || hasWords || draft.images.isNotEmpty() ||
                     draft.files.isNotEmpty() || draft.preparingImage || draft.imageProblem != null || draft.sending || draft.delivery != null)
                 ) {
                     Composer(
@@ -278,8 +281,7 @@ internal fun SessionPane(
                         canAttach = screen.drafts.canAttach(selection),
                         canChoose = screen.drafts.canChoose(selection),
                         suggestions = detail?.suggestions.orEmpty(),
-                        onSuggestion = { onDraft(selection, it) },
-                        onDraft = { onDraft(selection, it) },
+                        draftFields = draftFields,
                         onPickImage = { onPickImage(selection, it) },
                         onRemoveImage = { onRemoveImage(selection, it) },
                         onReplaceImage = { old, new -> onReplaceImage(selection, old, new) },
@@ -483,8 +485,7 @@ private fun Composer(
     canAttach: Boolean,
     canChoose: Boolean,
     suggestions: List<String>,
-    onSuggestion: (String) -> Unit,
-    onDraft: (String) -> Unit,
+    draftFields: DraftFields,
     onPickImage: (ImageSource) -> Unit,
     onRemoveImage: (DraftAttachment) -> Unit,
     onReplaceImage: (DraftImage, DraftImage) -> Unit,
@@ -502,12 +503,7 @@ private fun Composer(
     var restoreFocus by remember(pickerSource.selection) { mutableStateOf(false) }
     val inputFocus = remember(pickerSource.session) { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
-    val field = rememberSyncedTextFieldState(
-        key = pickerSource.session,
-        text = draft.text,
-        externalRevision = draft.externalRevision,
-        onUserEdit = onDraft,
-    )
+    val field = draftFields[pickerSource.session]
     val dismissPicker = {
         showCommands = false
         showHistory = false
@@ -547,14 +543,14 @@ private fun Composer(
                 if (draft.canAllowAnotherSend) {
                     TextButton(onClick = onAllowAnotherSend) { Text("Allow another send") }
                 }
-                val typing by remember(field) { derivedStateOf { field.state.text.isNotEmpty() } }
-                val sendEnabled by remember(field, canSend) { derivedStateOf { canSend(field.text) } }
+                val input = remember(field, canSend) { ComposerInput(field, canSend) }
+                val typing = input.typing
                 val offered by remember(field, suggestions, draft) {
-                    derivedStateOf { offeredSuggestions(suggestions, draft.copy(text = field.text)) }
+                    derivedStateOf { offeredSuggestions(suggestions, draft.copy(text = field.text.toString())) }
                 }
                 ComposerImages(draft.attachments, draft.sending, compactHeight, onRemoveImage, onReplaceImage)
                 SuggestionChips(offered) { suggestion ->
-                    field.applyExternal(suggestion, onSuggestion)
+                    draftFields.edit(pickerSource.session) { if (it.isBlank()) suggestion else it }
                 }
                 // Send always sits beside the field at the right, grey while there is nothing
                 // to send and green once typed. Empty, the plus sits inside the field at the
@@ -569,8 +565,8 @@ private fun Composer(
                         justSent = false
                     }
                 }
-                val voice = rememberVoiceInput({ field.text }, enabled = !draft.sending) { dictated ->
-                    field.applyExternal(dictated, onDraft)
+                val voice = rememberVoiceInput(enabled = !draft.sending) { results ->
+                    if (!draft.sending) draftFields.edit(pickerSource.session) { appendDictation(it, results) }
                 }
                 val menu: @Composable () -> Unit = {
                     ComposerMenuButton(
@@ -580,8 +576,8 @@ private fun Composer(
                         canChoose = canChoose,
                         canReadCommands = pickerSource.generation != null,
                         voice = if (typing) voice else null,
-                        onCommands = { field.flush(onDraft); showCommands = true },
-                        onHistory = { field.flush(onDraft); showHistory = true },
+                        onCommands = { showCommands = true },
+                        onHistory = { showHistory = true },
                         onPickImage = onPickImage,
                     )
                 }
@@ -595,7 +591,7 @@ private fun Composer(
                     val colors = MaterialTheme.colorScheme
                     Box(Modifier.weight(1f)) {
                         OutlinedTextField(
-                            state = field.state,
+                            state = field,
                             placeholder = { Text(if (reply) "Reply · Waiting" else "Message…") },
                             leadingIcon = if (typing) null else menu,
                             trailingIcon = if (typing || voice == null) null else ({ VoiceInputButton(voice) }),
@@ -623,11 +619,8 @@ private fun Composer(
                         // The work stops with one key, and the same place sends again once words are typed.
                         ComposerButton.Pause -> PauseButton(pause, onPause)
                         ComposerButton.Send -> SendButton(
-                            onSend = {
-                                field.flush(onDraft)
-                                onSend()
-                            },
-                            enabled = sendEnabled,
+                            onSend = onSend,
+                            enabled = input.sendEnabled,
                             sending = draft.sending,
                             justSent = justSent,
                             ready = typing,

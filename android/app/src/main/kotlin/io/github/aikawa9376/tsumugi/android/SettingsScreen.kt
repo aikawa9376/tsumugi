@@ -291,7 +291,7 @@ private fun WorkMachineStatusStrip(
                 ) { Text("Discard") }
                 Button(
                     onClick = { fields.flush(); onSave() },
-                    enabled = state.editable && (validationError == null || fields.pending),
+                    enabled = state.editable && fields.valid && (validationError == null || fields.pending),
                 ) { Text(if (state.status == MachineSettingsStatus.Saving) "Saving…" else "Save") }
             }
         }
@@ -1312,21 +1312,16 @@ private fun LeaderSettingsPage(
 ) {
     val current = draft ?: return
     val leader = current.leader
-    var workersError by remember(machineKey) { mutableStateOf<String?>(null) }
     val workersField = rememberSyncedTextFieldState(
         key = "$machineKey/leader/maxWorkers",
         text = leader.maxWorkers.toString(),
         externalRevision = externalRevision,
+        validate = { validateIntRange(it, 1, 32) != null },
         onUserEdit = { text ->
-            val parsed = validateIntRange(text, 1, 32)
-            if (parsed != null) {
-                workersError = null
+            validateIntRange(text, 1, 32)?.let { parsed ->
                 onEdit { it.copy(leader = it.leader.copy(maxWorkers = parsed)) }
-            } else {
-                workersError = "Enter a number between 1 and 32"
             }
         },
-        onExternalSync = { workersError = null },
     )
     var pendingRelax by remember { mutableStateOf<DiscretionEntry?>(null) }
 
@@ -1407,8 +1402,8 @@ private fun LeaderSettingsPage(
             OutlinedTextField(
                 state = workersField.state,
                 label = { Text("Workers at once") },
-                isError = workersError != null,
-                supportingText = { Text(workersError ?: "The most workers a leader keeps running at once (1–32).") },
+                isError = !workersField.valid,
+                supportingText = { Text(if (workersField.valid) "The most workers a leader keeps running at once (1–32)." else "Enter a number between 1 and 32") },
                 enabled = editable,
                 lineLimits = TextFieldLineLimits.SingleLine,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
@@ -1704,27 +1699,18 @@ private fun RangeNumberField(
     enabled: Boolean,
     onValid: (UInt) -> Unit,
 ) {
-    var error by remember(fieldKey) { mutableStateOf<String?>(null) }
     val field = rememberSyncedTextFieldState(
         key = fieldKey,
         text = value.toString(),
         externalRevision = externalRevision,
-        onUserEdit = { next ->
-            val parsed = validateIntRange(next, min, max)
-            if (parsed != null) {
-                error = null
-                onValid(parsed)
-            } else {
-                error = "Enter a number between $min and $max"
-            }
-        },
-        onExternalSync = { error = null },
+        validate = { validateIntRange(it, min, max) != null },
+        onUserEdit = { next -> validateIntRange(next, min, max)?.let(onValid) },
     )
     OutlinedTextField(
         state = field.state,
         label = { Text(label) },
-        isError = error != null,
-        supportingText = { Text(error ?: hint) },
+        isError = !field.valid,
+        supportingText = { Text(if (field.valid) hint else "Enter a number between $min and $max") },
         enabled = enabled,
         lineLimits = TextFieldLineLimits.SingleLine,
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),

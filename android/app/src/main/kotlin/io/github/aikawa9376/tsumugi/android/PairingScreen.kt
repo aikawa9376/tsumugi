@@ -35,6 +35,10 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.OutputTransformation
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -50,8 +54,6 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -72,7 +74,7 @@ internal fun PairScreen(
     onCancel: () -> Unit,
     onDone: () -> Unit,
 ) {
-    var address by remember { mutableStateOf("") }
+    var address by remember { mutableStateOf(TextFieldState()) }
     var manual by rememberSaveable { mutableStateOf(false) }
     var automatic by rememberSaveable { mutableStateOf(!canCancel) }
     var target by rememberSaveable { mutableStateOf<String?>(null) }
@@ -91,7 +93,7 @@ internal fun PairScreen(
     }
     val cancel = {
         automatic = false
-        address = ""
+        address = TextFieldState()
         onCancel()
     }
     LaunchedEffect(lifecycle, search, pairing, manual) {
@@ -132,30 +134,35 @@ internal fun PairScreen(
                     }
                     if (manual) {
                         PairingHeading("Enter an address")
+                        val privateAddress by remember(address) {
+                            derivedStateOf { isPrivateAddress(address.text.toString()) }
+                        }
                         OutlinedTextField(
-                            value = address,
-                            onValueChange = { address = it },
+                            state = address,
                             label = { Text("Work machine or Tailcat address") },
                             placeholder = { Text("work-box.local or 100.64.0.7:47130") },
-                            singleLine = true,
-                            visualTransformation = if (isPrivateAddress(address)) PasswordVisualTransformation()
-                            else VisualTransformation.None,
+                            lineLimits = TextFieldLineLimits.SingleLine,
+                            outputTransformation = OutputTransformation {
+                                if (isPrivateAddress(asCharSequence().toString())) {
+                                    for (i in 0 until length) replace(i, i + 1, "•")
+                                }
+                            },
                             keyboardOptions = KeyboardOptions(
-                                keyboardType = if (isPrivateAddress(address)) KeyboardType.Password else KeyboardType.Text,
+                                keyboardType = if (privateAddress) KeyboardType.Password else KeyboardType.Text,
                             ),
                             modifier = Modifier.fillMaxWidth(),
                         )
                         PairingActions {
                             Button(
                                 onClick = {
-                                    val destination = address
-                                    address = ""
+                                    val destination = address.text.toString()
+                                    address = TextFieldState()
                                     chooseMachine(destination, null)
                                 },
-                                enabled = address.isNotBlank(),
+                                enabled = remember(address) { derivedStateOf { address.text.isNotBlank() } }.value,
                             ) { Text("Pair") }
                             TextButton(onClick = {
-                                address = ""
+                                address = TextFieldState()
                                 manual = false
                             }) { Text("Find work machines") }
                         }

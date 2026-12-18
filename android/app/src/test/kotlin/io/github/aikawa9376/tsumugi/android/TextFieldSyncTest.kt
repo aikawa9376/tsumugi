@@ -7,8 +7,6 @@ import io.github.aikawa9376.tsumugi.core.MachineAgentOptions
 import io.github.aikawa9376.tsumugi.core.ReviewSide
 import io.github.aikawa9376.tsumugi.core.ReviewTarget
 import io.github.aikawa9376.tsumugi.core.SkillHitView
-import kotlinx.coroutines.flow.flowOf
-import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -126,44 +124,20 @@ class TextFieldSyncTest {
     }
 
     @Test
-    fun local_external_apply_and_flush_keep_state_and_model_aligned() {
-        val state = TextFieldState(initialText = "")
-        val sync = TextFieldSync(initialText = "", initialExternalRevision = 0L)
-        val synced = SyncedTextField(state, sync)
-        val edits = mutableListOf<String>()
-
-        // Suggestion chip or dictation applies immediately without causing a duplicate report.
-        synced.applyExternal("提案テキスト") { edits += it }
-        assertEquals("提案テキスト", state.text.toString())
-        assertEquals(TextRange("提案テキスト".length), state.selection)
-        assertEquals(listOf("提案テキスト"), edits)
-        assertFalse(sync.reportIfChanged(state.text.toString()) { edits += it })
-
-        // Typing followed by flush before Send forwards the latest text exactly once.
-        state.edit { append("！") }
-        synced.flush { edits += it }
-        assertEquals(listOf("提案テキスト", "提案テキスト！"), edits)
-        assertFalse(sync.reportIfChanged(state.text.toString()) { edits += it })
-    }
-
-    @Test
-    fun can_send_uses_live_field_text_before_stateflow_catches_up_and_flush_syncs_before_send() {
-        val state = TextFieldState(initialText = "")
-        val sync = TextFieldSync(initialText = "", initialExternalRevision = 0L)
-        val synced = SyncedTextField(state, sync)
-        var drafts = Drafts()
-
-        assertFalse(drafts.canSend(target, synced.text))
-
-        // First character typed: local field enables Send immediately even while Drafts is still empty.
-        state.edit { append("あ") }
-        assertFalse(drafts.canSend(target))
-        assertTrue(drafts.canSend(target, synced.text))
-
-        // Tapping Send flushes synchronously so Drafts.canSend(target) succeeds with the typed text.
-        synced.flush { drafts = drafts.edit(session, it) }
-        assertTrue(drafts.canSend(target))
-        assertEquals("あ", drafts[session].text)
+    fun a_pending_number_is_validated_without_publishing_it() {
+        val group = TextFieldGroup()
+        val number = SyncedTextField(TextFieldState("1"), TextFieldSync("1")) {
+            validateIntRange(it, 1, 32) != null
+        }
+        var saved = "1"
+        group.register(number) { saved = it }
+        number.state.edit { append("00") }
+        assertFalse(group.valid)
+        number.state.edit { replace(0, length, "32") }
+        assertTrue(group.valid)
+        assertEquals("1", saved)
+        group.flush()
+        assertEquals("32", saved)
     }
 
     @Test
@@ -201,16 +175,7 @@ class TextFieldSyncTest {
     }
 
     @Test
-    fun rapid_edits_report_only_the_last_committed_value() = runBlocking {
-        val edits = mutableListOf<String>()
-        flowOf("は", "ば", "ぱ").afterTyping { edits += it }
-        assertEquals(listOf("ぱ"), edits)
-        flowOf("か", null).afterTyping { edits += it }
-        assertEquals(listOf("ぱ"), edits)
-    }
-
-    @Test
-    fun leaving_or_backgrounding_flushes_once_even_before_the_collector_runs() {
+    fun leaving_or_backgrounding_flushes_the_live_field_once() {
         val edits = mutableListOf<String>()
         val group = TextFieldGroup()
         val field = SyncedTextField(TextFieldState(), TextFieldSync(""))
@@ -222,6 +187,15 @@ class TextFieldSyncTest {
         field.state.edit { append("別") }
         group.flush()
         assertEquals(listOf("先", "先へ"), edits)
+    }
+
+    @Test
+    fun a_review_save_does_not_clear_words_typed_since_submission() {
+        val field = TextFieldState("comment")
+        val sync = TextFieldSync("comment")
+        field.edit { append(" revised") }
+        sync.syncExternal(field, "", 1, keepPending = true)
+        assertEquals("comment revised", field.text.toString())
     }
 
     @Test

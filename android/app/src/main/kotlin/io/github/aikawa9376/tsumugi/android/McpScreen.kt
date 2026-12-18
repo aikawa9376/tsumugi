@@ -59,6 +59,8 @@ import io.github.aikawa9376.tsumugi.core.McpServerRow
 import io.github.aikawa9376.tsumugi.core.McpStanding
 import io.github.aikawa9376.tsumugi.core.McpTone
 import io.github.aikawa9376.tsumugi.core.McpTransportView
+import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -660,10 +662,16 @@ private fun McpSearchScreen(
     val search = if (changed) McpSearchState() else state.search
     val available = state.available(source)
     // Typing that stops at three or more characters asks; the explicit submit asks at once.
-    LaunchedEffect(search.query, available, changed) {
-        if (changed) return@LaunchedEffect
-        delay(600)
-        controller.searchIfDue(source)
+    LaunchedEffect(queryField, available) {
+        if (!available) return@LaunchedEffect
+        snapshotFlow { if (queryField.state.composition == null) queryField.text else null }.collectLatest { query ->
+            if (query == null) return@collectLatest
+            delay(600)
+            if (queryField.state.composition == null && queryField.text == query) {
+                queryField.flush(controller::query)
+                controller.searchIfDue(source)
+            }
+        }
     }
     LazyColumn(
         modifier = modifier,
