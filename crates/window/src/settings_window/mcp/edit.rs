@@ -126,6 +126,17 @@ pub(super) fn FormPanel() -> Element {
                         oninput: move |e| edit(signal, |f| f.url = e.value()),
                     }
                 }
+                SettingRow { label: "OAuth · {state.auth_label(&form.id)}", hint: "Set up sign-in after saving and confirming this address. Turn the server on first.",
+                    if state.oauth {
+                        Toggle {
+                            label: "Sign in after saving",
+                            checked: (state.setup)(),
+                            disabled: !form.enabled,
+                            onchange: move |on| { let mut setup = state.setup; setup.set(on); },
+                        }
+                        "Sign in after saving"
+                    }
+                }
             } else {
                 SettingRow { label: "Command", hint: "The program an agent starts and talks to.",
                     input {

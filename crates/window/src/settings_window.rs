@@ -470,6 +470,7 @@ fn SettingsWindow(agents: AgentsWork, hosts: Signal<Hosts>) -> Element {
                         Pane::Programs => rsx! { ProgramsPane { now: now(), change } },
                         Pane::Mcp => rsx! {
                             mcp::McpPane {
+                                oauth: mcp::oauth_supported(hosts.read().get(&edited.environment).map(|host| &host.link)),
                                 gate: mcp::gate(
                                     hosts.read().get(&edited.environment).map(|host| &host.link),
                                     remote().is_none_or(|status| status.phase == crate::link::RemotePhase::Connected),

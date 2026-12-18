@@ -44,6 +44,16 @@ pub(crate) struct Listener {
     _tasks: JoinSet<()>,
 }
 
+/// Bind before launching the browser so a fast redirect cannot outrun us.
+pub(crate) async fn open(url: &str) -> Option<Listener> {
+    let listener = match state_of(url) {
+        Some(state) => listen(PORT, state).await.ok(),
+        None => None,
+    };
+    crate::bridge::open_args([url]);
+    listener
+}
+
 /// Listen for the redirect of the login whose state is `state`, on `port` of
 /// 127.0.0.1 and of ::1. Either is enough; none is [`Busy`]. A `port` of 0
 /// takes one the system picks, for tests.

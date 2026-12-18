@@ -14,6 +14,10 @@ use tsumugi_protocol::{
 
 use tsumugi_core::host::Link;
 
+pub(crate) fn oauth(link: Option<&Link>) -> bool {
+    matches!(link,Some(Link::Ready{version}) if *version>=tsumugi_protocol::MCP_OAUTH)
+}
+
 /// Whether the work host keeps MCP servers: it speaks protocol 64.
 pub(super) fn speaks(link: Option<&Link>) -> bool {
     matches!(link, Some(Link::Ready { version }) if *version >= MCP_SERVERS)
@@ -794,4 +798,14 @@ mod tests {
         assert_eq!(text.target_label, "Connects to");
         assert_eq!(text.kept, None);
     }
+}
+
+#[test]
+fn signing_in_needs_a_newer_host_than_editing_headers() {
+    use tsumugi_protocol::{MCP_OAUTH, REVIEW_SCOPE};
+    assert!(!oauth(None));
+    assert!(!oauth(Some(&Link::Ready {
+        version: REVIEW_SCOPE
+    })));
+    assert!(oauth(Some(&Link::Ready { version: MCP_OAUTH })));
 }

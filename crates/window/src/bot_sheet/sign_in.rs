@@ -250,13 +250,7 @@ pub(super) fn SignInPanel(
                         return;
                     }
                 };
-                crate::bridge::open_args([url.as_str()]);
-                let listener = match connector_callback::state_of(&url) {
-                    Some(state) => connector_callback::listen(connector_callback::PORT, state)
-                        .await
-                        .ok(),
-                    None => None,
-                };
+                let listener = connector_callback::open(&url).await;
                 let Some(listener) = listener else {
                     // Busy, or no state to look for: the address is pasted.
                     step.set(Step::Waiting {
