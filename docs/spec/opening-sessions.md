@@ -133,6 +133,11 @@ cannot act as another.
   the user). Their reports reach the caller as [messages](#messages). A
   refused call does not mark the turn as waiting
   ([how a session stands](sessions.md#how-a-session-stands)).
+- The tools that end a turn or hand it over (`await_reply`, `report_done`,
+  `ask_opener` and `reset_home_chat_after_turn`) tell the agent to call them
+  first and to write what it has to say to the user as the turn's last text,
+  after every call: text written before a call can reach the user only as a
+  summary, folded among the work.
 - **`rename_session`** names the caller's own session anew
   ([renaming](sessions.md#renaming-a-session)), and returns the name it
   took, numbered when another session has it. It is refused for a name you
@@ -667,6 +672,7 @@ run as the same user and set out to impersonate a session.
 - resuming work after `ask_opener` returns the worker to working
 - a turn that called `ask_opener` without a later `await_reply` does not wait on the user even when it ends with a question mark
 - a turn that called `await_reply` after `ask_opener` waits on the user
+- the tools that end a turn tell the agent to write its reply to the user as the last text, after every call
 - `ask_opener` refuses an empty question, an unsupervised session, an ended opener, and when `ask_opener` is turned off in settings
 - turning `ask_opener` off omits consult-opener guidance from worker and leader prompts
 - a `waiting` stop notice carries the worker's open structured question and options across supported agents

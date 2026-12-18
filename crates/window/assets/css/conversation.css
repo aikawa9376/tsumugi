@@ -15,6 +15,8 @@
 .conversation-message>footer .conversation-icon{width:14px;height:14px}
 .conversation-message>footer .conversation-icon svg{width:14px;height:14px}
 
+.conversation-progress{margin:0 0 8px;font-size:.8125rem;color:var(--fgColor-muted);opacity:.85}
+.conversation-progress-label{margin:0 0 2px;font-size:.6875rem;text-transform:uppercase;letter-spacing:.04em}
 .conversation-run,.conversation-tool,.conversation-thought{margin:0 0 4px;font-size:.8125rem}
 .conversation-run{margin-bottom:16px}
 .conversation-run>summary,.conversation-tool>summary,.conversation-thought>summary{display:flex;align-items:center;gap:8px;min-height:26px;padding:0 6px;margin:0 -6px;border-radius:6px;cursor:pointer;list-style:none;color:var(--fgColor-muted);overflow:hidden}

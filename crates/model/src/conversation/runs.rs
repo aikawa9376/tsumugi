@@ -9,6 +9,9 @@ pub enum Part<'a> {
     Said(usize, &'a Message),
     Plan(usize, &'a Tool, Vec<(Step, String)>),
     Asked(usize, &'a Tool, Vec<Question>),
+    /// A summary of progress the agent wrote before a call: drawn apart from
+    /// the work it sits in, which it divides.
+    Progress(usize, &'a Message),
     /// The thinking and the calls between two things said.
     Work(Vec<(usize, &'a Message)>),
 }
@@ -24,6 +27,10 @@ pub fn parts(messages: &[Message]) -> Vec<Part<'_>> {
             .and_then(|t| Some((t, tools::questions(t)?)))
         {
             out.push(Part::Asked(i, tool, asked));
+        } else if m.narration && m.tool.is_none() {
+            if !m.text.trim().is_empty() {
+                out.push(Part::Progress(i, m));
+            }
         } else if m.tool.is_some() || m.thinking {
             match out.last_mut() {
                 Some(Part::Work(work)) => work.push((i, m)),
@@ -142,5 +149,77 @@ pub fn heading(work: &[(usize, &Message)], live: bool) -> Heading {
         added,
         removed,
         failed: if running.is_none() { failed } else { 0 },
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::conversation::Role;
+
+    fn message(text: &str, thinking: bool, narration: bool) -> Message {
+        Message {
+            role: Role::Assistant,
+            text: text.into(),
+            at_ms: None,
+            thinking,
+            narration,
+            tool: None,
+        }
+    }
+
+    fn call() -> Message {
+        Message {
+            tool: Some(Tool {
+                id: "t".into(),
+                name: "Read".into(),
+                summary: "a.rs".into(),
+                input: String::new(),
+                output: None,
+                failed: false,
+                lines: None,
+            }),
+            ..message("", false, false)
+        }
+    }
+
+    #[test]
+    fn a_summary_of_progress_stands_apart_and_divides_the_work_it_falls_in() {
+        let messages = [
+            message("plain thought", true, false),
+            call(),
+            message("Reading the module", true, true),
+            call(),
+            message("Done.", false, false),
+        ];
+        let parts = parts(&messages);
+        assert!(matches!(parts[0], Part::Work(ref w) if w.len() == 2));
+        assert!(matches!(parts[1], Part::Progress(2, m) if m.text == "Reading the module"));
+        assert!(matches!(parts[2], Part::Work(ref w) if w.len() == 1));
+        assert!(matches!(parts[3], Part::Said(4, _)));
+        assert_eq!(parts.len(), 4);
+    }
+
+    #[test]
+    fn thinking_stays_in_the_work_and_an_empty_summary_draws_nothing() {
+        let messages = [
+            message("thought", true, false),
+            message("  ", true, true),
+            call(),
+        ];
+        let parts = parts(&messages);
+        assert_eq!(parts.len(), 1);
+        assert!(matches!(parts[0], Part::Work(ref w) if w.len() == 2));
+    }
+
+    #[test]
+    fn a_message_without_the_mark_serializes_as_before_and_one_with_it_says_so() {
+        let plain = serde_json::to_value(message("t", true, false)).unwrap();
+        assert!(plain.get("narration").is_none());
+        let old: Message = serde_json::from_value(plain).unwrap();
+        assert!(!old.narration);
+        let marked = serde_json::to_value(message("t", true, true)).unwrap();
+        assert_eq!(marked["narration"], true);
+        assert_eq!(marked["thinking"], true);
     }
 }

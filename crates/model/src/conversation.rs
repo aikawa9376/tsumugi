@@ -21,6 +21,11 @@ pub struct Message {
     pub at_ms: Option<u64>,
     /// The provider recorded thinking rather than text addressed to the user.
     pub thinking: bool,
+    /// Of `thinking`, the summary of progress an agent wrote before a tool
+    /// call, which is words to the user and not thought to fold away. Left
+    /// out when false, so a peer that does not know it reads plain thinking.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub narration: bool,
     /// The tool the assistant called, when this message is that call rather
     /// than words: `text` is then empty.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -397,6 +402,7 @@ mod tests {
             text: String::new(),
             at_ms: None,
             thinking: false,
+            narration: false,
             tool: Some(tool),
         };
         let question = asking(r#"{"questions":[{"question":"?"}]}"#);
@@ -409,6 +415,7 @@ mod tests {
             text: "done".into(),
             at_ms: None,
             thinking: false,
+            narration: false,
             tool: None,
         });
         assert_eq!(asking_now(&messages), None);

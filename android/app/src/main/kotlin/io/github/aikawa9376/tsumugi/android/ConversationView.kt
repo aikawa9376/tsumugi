@@ -39,6 +39,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Offset
@@ -72,6 +73,7 @@ internal fun partKey(part: ConversationPart): Long = when (part) {
     is ConversationPart.Said -> part.index.toLong()
     is ConversationPart.Plan -> part.index.toLong()
     is ConversationPart.Asked -> part.index.toLong()
+    is ConversationPart.Progress -> part.index.toLong()
     is ConversationPart.Work -> part.index.toLong()
 }
 
@@ -130,7 +132,18 @@ private fun PartView(part: ConversationPart, agent: String) {
         is ConversationPart.Said -> Said(part, agent)
         is ConversationPart.Plan -> PlanCard(part)
         is ConversationPart.Asked -> QuestionsCard(part)
+        is ConversationPart.Progress -> ProgressNote(part)
         is ConversationPart.Work -> WorkRun(part)
+    }
+}
+
+/** A summary of progress the agent wrote before a call: dimmed, never folded, and headed as a summary. */
+@Composable
+private fun ProgressNote(part: ConversationPart.Progress) {
+    val colors = MaterialTheme.colorScheme
+    Column(Modifier.alpha(0.85f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text("Progress (summary)", style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
+        MarkdownText(part.text, color = colors.onSurfaceVariant)
     }
 }
 

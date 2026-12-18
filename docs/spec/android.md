@@ -188,7 +188,9 @@ changed and the calls that failed; while the latest runs, the line tells what it
 is doing. Opening the line shows a line for each call, saying what it did to
 what and coloured by the kind of work, and a call opens to the command it ran,
 the edit it made as a diff, or what it was given, and to what it returned. A
-single thing done is one line without a heading. A plan is a checklist. The
+single thing done is one line without a heading. A summary of progress Claude
+Code wrote before a call is not folded into a line: it stands between the runs
+as a dimmed note headed *Progress (summary)*. A plan is a checklist. The
 light and the dark theme each have colours of their own for them.
 
 A message of yours that carried pictures shows them as small thumbnails in
@@ -1289,6 +1291,7 @@ using the same signing key to begin receiving updates.
 - the thinking and calls between two things said are one run, and a lone call is one line
 - a run is headed by what its calls did, or by what the latest call is doing while it runs
 - a run counts the lines its edits added and removed and the calls that failed
+- a summary of progress is drawn as a note of its own between the runs, never inside one, and thinking stays in the run
 - a call's line says its kind, its verb and its target, and opens to what it was given and returned
 - an edit opens to a diff whose lines carry the language of their file
 - Markdown is read into headings, paragraphs, lists, quotes, tables, rules and code blocks

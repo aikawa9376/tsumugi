@@ -566,6 +566,7 @@ mod tests {
                 text: "Hello".into(),
                 at_ms: Some(1),
                 thinking: false,
+                narration: false,
                 tool: None,
             }],
             ..Default::default()
@@ -601,6 +602,7 @@ mod tests {
             text: text.into(),
             at_ms: None,
             thinking: false,
+            narration: false,
             tool: None,
         }
     }

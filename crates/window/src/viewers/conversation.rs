@@ -55,6 +55,7 @@ pub fn conversation_fragment(messages: &[Message], working: bool) -> String {
             Part::Said(i, m) => out.push_str(&said(m, *i)),
             Part::Plan(i, tool, steps) => out.push_str(&plan(tool, steps, *i)),
             Part::Asked(i, tool, asked) => out.push_str(&question(tool, asked, *i, live)),
+            Part::Progress(i, m) => out.push_str(&progress(m, *i)),
             Part::Work(work) => out.push_str(&run(work, live)),
         }
     }
@@ -67,7 +68,9 @@ pub fn conversation_fragment(messages: &[Message], working: bool) -> String {
 /// When the latest of a part's messages was recorded.
 fn part_at(messages: &[Message], part: &Part) -> Option<u64> {
     match part {
-        Part::Said(i, _) | Part::Plan(i, ..) | Part::Asked(i, ..) => messages[*i].at_ms,
+        Part::Said(i, _) | Part::Progress(i, _) | Part::Plan(i, ..) | Part::Asked(i, ..) => {
+            messages[*i].at_ms
+        }
         Part::Work(work) => work.iter().filter_map(|(_, m)| m.at_ms).max(),
     }
 }
@@ -121,6 +124,18 @@ fn said(m: &Message, index: usize) -> String {
             foot(m)
         ),
     }
+}
+
+/// A summary of progress the agent wrote before a call, as a dimmed note
+/// that is not folded, headed as a summary, since the words are Claude
+/// Code's shortening of what the agent said.
+fn progress(m: &Message, index: usize) -> String {
+    format!(
+        "<section class=\"conversation-message conversation-progress\" data-message=\"{index}\">\
+        <div class=\"conversation-progress-label\">Progress (summary)</div>\
+        <div class=\"conversation-text markdown-body\">{}</div></section>",
+        render_post(&m.text),
+    )
 }
 
 /// The work between two things said: one line for a single thing done,

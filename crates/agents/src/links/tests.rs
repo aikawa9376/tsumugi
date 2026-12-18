@@ -360,6 +360,91 @@ fn conversation_separates_thinking_from_user_facing_text_without_folding_progres
     );
 }
 
+/// A thinking block's signature as Claude Code records it: protobuf whose
+/// inner message carries a plain label, `thinking` or `narration`, among
+/// bytes this test makes up.
+fn signed(label: &str) -> String {
+    use base64::Engine;
+    let mut inner = vec![
+        0x0a,
+        0x04,
+        1,
+        2,
+        3,
+        4,
+        0x18,
+        0x02,
+        0x38,
+        0x01,
+        0x42,
+        label.len() as u8,
+    ];
+    inner.extend(label.bytes());
+    inner.extend([0x12, 0x03, 9, 8, 7]);
+    let mut outer = vec![0x08, 0x04, 0x12, inner.len() as u8];
+    outer.extend(inner);
+    outer.extend([0x18, 0x01]);
+    base64::engine::general_purpose::STANDARD.encode(outer)
+}
+
+#[test]
+fn a_summary_claude_wrote_before_a_call_is_told_from_thinking_by_the_label_in_its_signature() {
+    let mut c = Collector::new("/w", "/home/me");
+    for record in [
+        json!({"type":"assistant","thinkingDisplay":"updates","staysIfReplyIsCut":true,
+            "message":{"content":[
+                {"type":"thinking","thinking":"Reading the module first.","signature":signed("narration")}]}}),
+        json!({"type":"assistant","message":{"content":[
+            {"type":"thinking","thinking":"","signature":signed("thinking")},
+            {"type":"tool_use","id":"t1","name":"Read","input":{"file_path":"/w/a.rs"}}]}}),
+        // Thinking whose words were kept is still thinking.
+        json!({"type":"assistant","message":{"content":[
+            {"type":"thinking","thinking":"My own reasoning","signature":signed("thinking")}]}}),
+        // Without a signature nothing says it is a summary.
+        json!({"type":"assistant","message":{"content":[
+            {"type":"thinking","thinking":"Unsigned"}]}}),
+        json!({"type":"assistant","message":{"content":[
+            {"type":"thinking","thinking":"Not base64","signature":"narration!"}]}}),
+    ] {
+        c.take(&record, &|_| false);
+    }
+    let messages = c.messages();
+    let said: Vec<_> = messages
+        .iter()
+        .filter(|m| m.tool.is_none())
+        .map(|m| (m.text.as_str(), m.thinking, m.narration))
+        .collect();
+    assert_eq!(
+        said,
+        [
+            ("Reading the module first.", true, true),
+            ("My own reasoning", true, false),
+            ("Unsigned", true, false),
+            ("Not base64", true, false),
+        ]
+    );
+}
+
+#[test]
+fn a_summary_never_joins_the_thinking_next_to_it() {
+    let mut c = Collector::new("/w", "/home/me");
+    c.take(
+        &json!({"type":"assistant","message":{"content":[
+            {"type":"thinking","thinking":"reasoning","signature":signed("thinking")},
+            {"type":"thinking","thinking":"Checking the tests","signature":signed("narration")},
+            {"type":"tool_use","id":"t1","name":"Bash","input":{"command":"ls"}}]}}),
+        &|_| false,
+    );
+    let messages = c.messages();
+    assert_eq!(
+        messages
+            .iter()
+            .map(|m| (m.thinking, m.narration))
+            .collect::<Vec<_>>(),
+        [(true, false), (true, true), (false, false)]
+    );
+}
+
 #[test]
 fn conversation_preserves_indented_code_and_trailing_newlines_for_reading_and_copying() {
     let mut c = Collector::new("/w", "/home/me");

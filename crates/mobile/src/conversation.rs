@@ -34,6 +34,13 @@ pub enum ConversationPart {
         index: u32,
         questions: Vec<ConversationQuestion>,
     },
+    /// A summary of progress the agent wrote before a call, drawn dimmed and
+    /// headed as a summary, between the runs of work it divides.
+    Progress {
+        index: u32,
+        text: String,
+        at_ms: Option<u64>,
+    },
     /// The thinking and the calls between two things said. A run of one
     /// thing has no heading and is drawn as that one line.
     Work {
@@ -195,6 +202,11 @@ pub fn read(messages: &[Message], live: bool) -> Vec<ConversationPart> {
             Part::Asked(i, tool, _) => ConversationPart::Asked {
                 index: *i as u32,
                 questions: questions(tool),
+            },
+            Part::Progress(i, m) => ConversationPart::Progress {
+                index: *i as u32,
+                text: m.text.clone(),
+                at_ms: m.at_ms,
             },
             Part::Work(work) => run(work, n == last && live),
         })

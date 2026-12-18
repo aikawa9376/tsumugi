@@ -6229,6 +6229,7 @@ dependencies = [
 name = "tsumugi-agents"
 version = "0.0.0"
 dependencies = [
+ "base64 0.23.1",
  "libc",
  "regex",
  "serde",
