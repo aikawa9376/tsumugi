@@ -42,6 +42,7 @@ impl Ask {
                 | Self::SaveMcpServers { .. }
                 | Self::SearchMcpRegistry { .. }
                 | Self::ProbeMcpServer { .. }
+                | Self::McpOAuth { .. }
                 | Self::DiscoverMcpServers
                 | Self::SetBotConnectorClient { .. }
                 | Self::StartBotConnectorLogin { .. }
