@@ -37,6 +37,41 @@ fn tabs(run: &Scenario) -> usize {
 }
 
 #[test]
+fn clicking_a_bot_opens_its_only_home_chat() {
+    let run = bots_open(a_bot(true)).send(Msg::RowClicked(bot_row()));
+    assert_eq!(run.state().content.active(), Some(&session_tab("chat")));
+    assert_eq!(run.state().content.focus, Area::Console);
+}
+
+#[test]
+fn clicking_a_bot_without_a_home_chat_asks_to_start_one() {
+    let run = bots_open(a_bot(false)).send(Msg::RowClicked(bot_row()));
+    assert!(matches!(
+        run.last_effects(),
+        [crate::effect::Effect::ChangeProject {
+            ask: tsumugi_protocol::Ask::OpenBotChat { fresh: false, .. },
+            ..
+        }]
+    ));
+}
+
+#[test]
+fn clicking_a_bot_with_several_home_chats_toggles_their_rows() {
+    let run = bots_open(a_bot_chatting(&["chat", "other"]));
+    let shown = |run: &Scenario| {
+        run.state()
+            .tree
+            .rows()
+            .contains(&Item::Session(here(), "chat".into()))
+    };
+    let before = shown(&run);
+    let run = run.send(Msg::RowClicked(bot_row()));
+    assert_ne!(shown(&run), before);
+    let run = run.send(Msg::RowClicked(bot_row()));
+    assert_eq!(shown(&run), before);
+}
+
+#[test]
 fn the_cursor_follows_a_bot_s_only_home_chat_to_its_bot_row() {
     let run = bots_open(a_bot(true))
         .send(Msg::TreeSelect(None))

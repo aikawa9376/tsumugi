@@ -146,7 +146,8 @@ A bot's Home Chat is its own session, started in its home with the bot's
 profile and model. The bot's row stands for it while it is the only one, and
 lists each under it while there are several. Opening the bot's row shows the
 Home Chat that runs, or else resumes its last conversation, or else starts
-one, shown as it starts.
+one, shown as it starts. A click opens the row unless the bot has several
+Home Chats, in which case it folds or unfolds their rows.
 
 While no Home Chat runs, showing the bot's row, as the cursor on it does,
 shows the bot's start screen instead: its name and description, and **Start

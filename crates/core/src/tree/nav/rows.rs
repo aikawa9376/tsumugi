@@ -148,14 +148,8 @@ pub fn organized(
                 let row = Item::Bot(keeper.clone(), project.id.clone(), bot.id.clone());
                 let open = folds.is_open(&row);
                 out.push(row, 2);
-                // A lone Home Chat is the bot's row itself: it carries the
-                // session's state and opens it, so no second row repeats
-                // the name under it.
-                if open
-                    && let Some(own) = own
-                    && sole_home_chat(own.tree, bot).is_none()
-                {
-                    for id in home_chats(own.tree, bot) {
+                if open && let Some(own) = own {
+                    for id in chats_under_bot(own.tree, bot) {
                         out.push(Item::Session(keeper.clone(), id), 3);
                     }
                 }
@@ -288,6 +282,12 @@ pub fn home_chats(tree: &Tree, bot: &tsumugi_model::bot::Bot) -> Vec<String> {
         .filter(|w| bot.is_home(&w.worktree.path))
         .flat_map(|w| w.sessions.iter().map(|s| s.id.clone()))
         .collect()
+}
+
+/// A lone Home Chat is the bot's row itself, so only several need rows beneath it.
+pub(crate) fn chats_under_bot(tree: &Tree, bot: &tsumugi_model::bot::Bot) -> Vec<String> {
+    let chats = home_chats(tree, bot);
+    if chats.len() > 1 { chats } else { Vec::new() }
 }
 
 /// The Home Chat of `bot` while it is the only session running in its home:

@@ -735,7 +735,15 @@ pub(crate) fn open_row(
 /// which a key opens once it is unfolded, for a click has no other way to
 /// fold it; any other row opens in place and takes the keys.
 pub(crate) fn click_row(state: &mut ViewState, item: Item) -> Vec<Effect> {
-    if !nav::holds(&item) {
+    let folds = match &item {
+        Item::Bot(environment, project, id) => {
+            let work = state.hosts.work(environment);
+            tree::listed_bot(work, project, id)
+                .is_some_and(|bot| !nav::chats_under_bot(tree::listed(work), bot).is_empty())
+        }
+        _ => nav::holds(&item),
+    };
+    if !folds {
         return open_row(state, item, Some(Opening::Existing), true);
     }
     let view = &mut state.tree;
