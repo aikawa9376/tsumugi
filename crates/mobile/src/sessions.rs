@@ -3,6 +3,7 @@
 use std::collections::BTreeSet;
 
 use tsumugi_model::conversation::Role;
+use tsumugi_model::project::Project;
 use tsumugi_model::timeline::{Status, Task, Timeline};
 use tsumugi_model::{Agent, Rest, Session, State, Wait};
 use tsumugi_protocol::{
@@ -238,6 +239,9 @@ pub struct SessionEntry {
     pub bot: Option<String>,
     /// The stable address of a session explicitly opened as a Home Chat.
     pub home_chat: Option<BotAddress>,
+    pub project_id: Option<String>,
+    pub project_name: Option<String>,
+    pub project_archived: bool,
 }
 
 /// The model `id` as the model is called: a Claude model by its family and
@@ -379,10 +383,8 @@ pub(crate) fn sessions_with_questions(
                 .and_then(|_| work.details.sessions.get(&session.id)?.permission.as_ref());
             // A task's leader is folded into the session that holds its
             // reports, and not into the one that opened it.
-            let opener = match &session.requester {
-                Some(_) => listed.tree.holder(session),
-                None => listed.tree.opener(session),
-            };
+            let opener = parent(&listed.tree, session);
+            let project = session_project(work, session);
             SessionEntry {
                 session: session.id.clone(),
                 name: session.name.clone(),
@@ -415,11 +417,67 @@ pub(crate) fn sessions_with_questions(
                 )
                 .map(|bot| bot.name.clone()),
                 home_chat: home_chat(work, session),
+                project_id: project.map(|p| p.id.clone()),
+                project_name: project.map(|p| p.name.clone()),
+                project_archived: project.is_some_and(|p| p.archived),
             }
         })
         .collect();
     sessions.sort_by_key(|s| std::cmp::Reverse(s.wait));
     sessions
+}
+
+fn parent<'a>(tree: &'a tsumugi_model::Tree, session: &Session) -> Option<&'a Session> {
+    if session.requester.is_some() {
+        tree.holder(session)
+    } else {
+        tree.opener(session)
+    }
+}
+
+fn session_project<'a>(work: &'a WorkSnapshot, mut session: &'a Session) -> Option<&'a Project> {
+    let tree = &work.tree.listed.as_ref()?.tree;
+    let projects = &work.tree.projects;
+    let mut seen = BTreeSet::new();
+    let mut fallback = None;
+    while seen.insert(&session.id) {
+        if let Some(bot) = &session.home_chat
+            && let Some(project) = projects
+                .iter()
+                .find(|p| p.bots.iter().any(|b| b.id == *bot))
+        {
+            return Some(project);
+        }
+        if let Some(id) = work
+            .tree
+            .local_issues
+            .iter()
+            .find(|issue| issue.session.as_ref() == Some(&session.id))
+            .and_then(|issue| issue.project.as_ref())
+            && let Some(project) = projects.iter().find(|p| p.id == *id)
+        {
+            return Some(project);
+        }
+        // An ancestor's unambiguous repository outranks the child's repository.
+        let (workspace, checkout, _) = tree.find(&session.id)?;
+        let mut matches = projects.iter().filter(|p| {
+            !p.archived
+                && p.repositories.iter().any(|member| {
+                    member.environment.is_none()
+                        && (member.path == checkout.worktree.repo || member.path == workspace.root)
+                })
+        });
+        if let Some(only) = matches.next()
+            && matches.next().is_none()
+        {
+            fallback = Some(only);
+        }
+        let Some(next) = parent(tree, session) else {
+            break;
+        };
+        session = next;
+    }
+    fallback
 }
 
 fn home_chat(work: &WorkSnapshot, session: &Session) -> Option<BotAddress> {
@@ -504,6 +562,9 @@ pub fn notification_sessions(states: &[SessionState]) -> Vec<SessionEntry> {
                 model: None,
                 bot: None,
                 home_chat: None,
+                project_id: None,
+                project_name: None,
+                project_archived: false,
             }
         })
         .collect()
@@ -1108,6 +1169,59 @@ mod tests {
     }
 
     #[test]
+    fn a_home_chat_and_its_worker_keep_their_project_even_in_another_repository() {
+        use tsumugi_model::{SessionId, testing::project};
+        let lead = SessionId::new();
+        let mut home = session("home").delegation(lead).cwd("/web").build();
+        home.home_chat = Some("a".into());
+        let work = snapshot()
+            .with(|work| {
+                work.tree.projects = vec![
+                    project("api", "API")
+                        .bot("a", "Planner", "/bots/a")
+                        .repo("/shared")
+                        .build(),
+                    project("web", "Web").repo("/web").repo("/shared").build(),
+                    project("old", "Old").repo("/web").archived().build(),
+                ];
+            })
+            .listed(
+                listed()
+                    .sessions([
+                        home,
+                        session("worker").parent(lead).cwd("/web").build(),
+                        session("shared").cwd("/shared").build(),
+                        session("branch").cwd("/checkout").build(),
+                    ])
+                    .found("/web", None)
+                    .found("/shared", None)
+                    .found(
+                        "/checkout",
+                        Some(tsumugi_model::testing::worktree(
+                            "/checkout",
+                            "/web",
+                            "branch",
+                        )),
+                    ),
+            )
+            .build();
+        let entries = sessions(&work);
+        assert_eq!(entries.len(), 4);
+        let name = |id: &str| {
+            entries
+                .iter()
+                .find(|s| s.session == id)
+                .unwrap()
+                .project_name
+                .as_deref()
+        };
+        assert_eq!(name("home"), Some("API"));
+        assert_eq!(name("worker"), Some("API"));
+        assert_eq!(name("shared"), None);
+        assert_eq!(name("branch"), Some("Web"));
+    }
+
+    #[test]
     fn a_session_names_the_bot_that_leads_its_task_or_whose_home_chat_it_is() {
         use tsumugi_model::testing::project;
         let task: tsumugi_model::LocalIssue = serde_json::from_value(serde_json::json!({
@@ -1133,6 +1247,15 @@ mod tests {
             ]))
             .build();
         let entries = sessions(&work);
+        assert_eq!(
+            entries
+                .iter()
+                .find(|s| s.session == "leader")
+                .unwrap()
+                .project_id
+                .as_deref(),
+            Some("api")
+        );
         let bot = |id: &str| {
             let entry = entries.iter().find(|entry| entry.session == id).unwrap();
             entry.bot.as_deref()

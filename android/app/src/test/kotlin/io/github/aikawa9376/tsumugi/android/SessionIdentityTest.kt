@@ -7,6 +7,15 @@ import org.junit.Test
 
 class SessionIdentityTest {
     @Test
+    fun a_hidden_workspace_still_leaves_the_project_in_the_header_and_sheet() {
+        val home = testSession("home", workspace = "12345678-1234-1234-1234-123456789abc")
+            .copy(projectId = "a", projectName = "API", projectArchived = true)
+        assertEquals(null, sessionLine(home, null).workspace)
+        assertEquals("API · archived", sessionLine(home, null).project)
+        assertEquals("API · archived", sessionFacts(home, null).toMap()["Project"])
+    }
+
+    @Test
     fun a_session_is_called_by_its_code_and_one_without_a_code_by_the_start_of_its_id() {
         assertEquals("29cf", sessionCode(testSession("8d84a085ac79411eae69a3b0d2527500", code = "29cf")))
         assertEquals("8d84a085", sessionCode(testSession("8d84a085ac79411eae69a3b0d2527500")))

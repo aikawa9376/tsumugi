@@ -43,4 +43,7 @@ internal fun testSession(
     model = model,
     bot = bot,
     homeChat = null,
+    projectId = null,
+    projectName = null,
+    projectArchived = false,
 )
